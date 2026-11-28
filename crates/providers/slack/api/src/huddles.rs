@@ -95,6 +95,31 @@ pub struct Huddles {
 /// The media region the web client asks `rooms.join` for in the capture.
 const JOIN_REGION: &str = "eu-west-3";
 
+/// What the media service lets an attendee do with one kind of media. The wire form is one of
+/// `"SendReceive"`, `"Send"`, `"Receive"` and `"None"`; unknown or missing values mean
+/// [`Capability::SendReceive`], the media service's default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Capability {
+    None,
+    Receive,
+    Send,
+    #[default]
+    SendReceive,
+}
+
+impl Capability {
+    /// Case-insensitive. Anything else (missing key, `null`, non-string, unknown string) is the
+    /// default and never an error.
+    fn parse(v: Option<&Value>) -> Capability {
+        match v.and_then(Value::as_str) {
+            Some(s) if s.eq_ignore_ascii_case("None") => Capability::None,
+            Some(s) if s.eq_ignore_ascii_case("Receive") => Capability::Receive,
+            Some(s) if s.eq_ignore_ascii_case("Send") => Capability::Send,
+            _ => Capability::SendReceive,
+        }
+    }
+}
+
 /// What `rooms.join` returns for the media session (`call.free_willy`). `Debug` redacts the
 /// join token.
 #[derive(Debug)]
@@ -105,6 +130,10 @@ pub struct RoomsJoin {
     pub join_token: Secret,
     pub signaling_url: String,
     pub audio_host_url: String,
+    /// Cameras.
+    pub video: Capability,
+    /// Screen shares.
+    pub content: Capability,
     pub turn_control_url: Option<String>,
 }
 
@@ -132,6 +161,8 @@ impl RoomsJoin {
             join_token: Secret::new(at(&format!("{base}/attendee/JoinToken"))?),
             signaling_url: at(&format!("{base}/meeting/MediaPlacement/SignalingUrl"))?,
             audio_host_url: at(&format!("{base}/meeting/MediaPlacement/AudioHostUrl"))?,
+            video: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Video"))),
+            content: Capability::parse(v.pointer(&format!("{base}/attendee/Capabilities/Content"))),
             turn_control_url: at(&format!("{base}/meeting/MediaPlacement/TurnControlUrl")).ok(),
         })
     }

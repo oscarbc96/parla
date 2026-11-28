@@ -23,16 +23,25 @@
 use std::sync::Arc;
 
 use calls::controller::{CallController, CallControllerEvent, HelperSpawner};
+use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
 use calls::native::{
     CallEvent, CallEvents, CpalSink, CpalSource, DeviceChange, DeviceWatcher, Devices, NativeCall,
-    OnDeviceChange, Participant,
+    OnDeviceChange, Participant, RemoteVideo,
 };
 use calls::{CallKey, CallPhase, CaptureState, FailReason, JoinRoute, ladder};
-use components::{CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState};
-use domain::{ChatProvider, ConversationId, NativeCallJoin, UserId, WorkspaceState};
+use components::{
+    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
+    VideoSide, VideoStageModel, VideoTileModel,
+};
+use domain::{
+    ChatProvider, ConversationId, MediaCapability, NativeCallJoin, UserId, WorkspaceState,
+};
 use futures::StreamExt as _;
 use gpui::SharedString;
-use gpui::{App, AppContext as _, Context, Entity, Global, PromptLevel, Subscription, Task};
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, Global, PromptLevel, Subscription, Task,
+    WindowHandle, size,
+};
 use i18n::LocalizedText;
 use settings::{CallSettings, SettingsStore, WorkspaceKey};
 
@@ -107,6 +116,18 @@ pub trait NativeHandle: Send {
     /// Leaves and stops the media thread; may block for about two seconds,
     /// so the manager calls it off the main thread.
     fn leave(self: Box<Self>);
+    /// The call can send and receive video: the bar offers the camera and
+    /// screen buttons.
+    fn video(&self) -> bool {
+        false
+    }
+    /// The call's frame slots, for the video stage.
+    fn frames(&self) -> Option<Arc<VideoFrames>> {
+        None
+    }
+    /// Starts or stops sending the camera or the screen; returns at once and
+    /// the engine reports `LocalVideo`.
+    fn set_video(&self, _kind: VideoKind, _on: bool) {}
 }
 
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
@@ -146,6 +167,29 @@ impl NativeHandle for NativeCall {
     fn leave(self: Box<Self>) {
         NativeCall::leave(*self);
     }
+    fn video(&self) -> bool {
+        // Every entry point of the capture backend is unsupported elsewhere.
+        cfg!(target_os = "macos") && NativeCall::video(self)
+    }
+    fn frames(&self) -> Option<Arc<VideoFrames>> {
+        Some(NativeCall::frames(self))
+    }
+    fn set_video(&self, kind: VideoKind, on: bool) {
+        NativeCall::set_video(self, kind, on.then(|| video_input(kind)).flatten());
+    }
+}
+
+/// What a camera or screen share sends: the system's default camera, or the
+/// main display (Parla's own windows left out) on macOS. `None` elsewhere,
+/// where nothing can be captured.
+fn video_input(kind: VideoKind) -> Option<calls::video::VideoInput> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    Some(match kind {
+        VideoKind::Camera => calls::video::VideoInput::default_camera(),
+        VideoKind::Screen => calls::video::VideoInput::main_display(),
+    })
 }
 
 impl NativeEngine for CpalEngine {
@@ -159,6 +203,7 @@ impl NativeEngine for CpalEngine {
             Devices {
                 source: CpalSource::factory_for(devices.input.clone()),
                 sink: CpalSink::factory_for(devices.output.clone()),
+                video: calls::video::system_codecs(),
             },
         );
         (Box::new(call), events)
@@ -180,6 +225,26 @@ enum NativePhase {
     Live,
 }
 
+/// Why a camera or screen did not come on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// The source failed, or nothing can be captured.
+    Unavailable,
+    /// The system refused the camera or screen recording permission.
+    Permission,
+}
+
+/// This person's camera or screen in a native call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Video {
+    #[default]
+    Off,
+    /// Started; the engine has not reported the source up yet.
+    Starting,
+    On,
+    Refused(Refusal),
+}
+
 /// The native call being set up or running.
 struct Native {
     key: CallKey,
@@ -193,7 +258,7 @@ struct Native {
     people: Vec<Participant>,
     /// Attendee ids speaking now.
     speaking: Vec<String>,
-    /// Someone shares a screen (Parla cannot show it).
+    /// Someone shares a screen (Parla cannot show it without video).
     sharing: bool,
     /// The devices the call uses now.
     devices: CallDevices,
@@ -205,6 +270,22 @@ struct Native {
     device_names: (Vec<String>, Vec<String>),
     /// Watches the audio devices while the call runs.
     _watch: Option<Box<dyn Send>>,
+    /// The engine sends and receives video: the bar offers the buttons.
+    video_ok: bool,
+    /// What the join allows for cameras and screen shares.
+    video_cap: MediaCapability,
+    content_cap: MediaCapability,
+    camera: Video,
+    screen: Video,
+    /// A start was asked for after the last stop: the engine's `Off` for that
+    /// stop must not cancel it.
+    camera_start_pending: bool,
+    screen_start_pending: bool,
+    /// The camera or screen whose refusal happened last.
+    latest_refusal: Option<VideoSide>,
+    /// Remote cameras and screens on now, in arrival order.
+    streams: Vec<RemoteVideo>,
+    frames: Option<Arc<VideoFrames>>,
     handle: Option<Box<dyn NativeHandle>>,
     /// Distinguishes this call from one started after it.
     id: u64,
@@ -266,6 +347,9 @@ pub struct CallManager {
     incoming: Option<Ctx>,
     /// The answer was "Leave and join": starts when the current call ends.
     then: Option<Ctx>,
+    /// The call window that shows a native call's video.
+    video_window: Option<WindowHandle<crate::call_window::CallWindow>>,
+    video_window_open: bool,
     _sub: Subscription,
     _settings: Option<Subscription>,
 }
@@ -274,6 +358,27 @@ pub struct CallManager {
 pub struct CallManagerHandle(pub Entity<CallManager>);
 
 impl Global for CallManagerHandle {}
+
+/// The workspace member a call's external user id names. Some providers pass
+/// the bare user id, others wrap it with more ids around it
+/// (`<a>-<user>-<b>`): an exact match wins, else the first part that is a
+/// known member.
+fn call_member<'a, V>(
+    members: &'a std::collections::HashMap<UserId, V>,
+    external: &str,
+) -> Option<(UserId, &'a V)> {
+    let exact = UserId(external.into());
+    if let Some(v) = members.get(&exact) {
+        return Some((exact, v));
+    }
+    external
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty() && *part != external)
+        .find_map(|part| {
+            let id = UserId(part.into());
+            members.get(&id).map(|v| (id, v))
+        })
+}
 
 impl CallManager {
     /// Creates the manager over `spawner`, installs it as a global and ends the
@@ -307,6 +412,8 @@ impl CallManager {
                 next_id: 0,
                 incoming: None,
                 then: None,
+                video_window: None,
+                video_window_open: false,
                 _sub: sub,
             }
         });
@@ -337,6 +444,8 @@ impl CallManager {
         self.incoming = None;
         self.then = None;
         self.controller = None;
+        self.video_window = None;
+        self.video_window_open = false;
         // Leaving blocks for up to two seconds: never on the main thread.
         if let Some(h) = self.native.take().and_then(|n| n.handle) {
             std::thread::spawn(move || h.leave());
@@ -473,6 +582,16 @@ impl CallManager {
             menu_open: false,
             device_names: (Vec::new(), Vec::new()),
             _watch: None,
+            video_ok: false,
+            video_cap: MediaCapability::None,
+            content_cap: MediaCapability::None,
+            camera: Video::Off,
+            screen: Video::Off,
+            camera_start_pending: false,
+            screen_start_pending: false,
+            latest_refusal: None,
+            streams: Vec::new(),
+            frames: None,
             handle: None,
             id,
             _task: task,
@@ -496,11 +615,16 @@ impl CallManager {
             return None;
         };
         let devices = self.native.as_ref()?.devices.clone();
+        let (video_cap, content_cap) = (join.video, join.content);
         let (handle, events) = engine.join(join, &devices);
         let watch = self.watch_devices(id, engine.as_ref(), cx);
         let n = self.native.as_mut()?;
         handle.mute(n.calls.mute_on_join);
         n.muted = n.calls.mute_on_join;
+        n.video_ok = handle.video();
+        n.video_cap = video_cap;
+        n.content_cap = content_cap;
+        n.frames = handle.frames();
         n.handle = Some(handle);
         n._watch = watch;
         // The first listing is the baseline for a chosen device's presence.
@@ -530,6 +654,42 @@ impl CallManager {
             }
             CallEvent::Speaking(who) => n.speaking = who,
             CallEvent::ScreenShare(on) => n.sharing = on,
+            CallEvent::VideoStreams(list) => {
+                crate::log::info(&format!(
+                    "call video: {} remote streams offered",
+                    list.len()
+                ));
+                n.streams = list
+            }
+            CallEvent::LocalVideo { kind, state } => {
+                match state {
+                    // What the engine says is live is authoritative.
+                    LocalVideoState::On => {
+                        crate::log::info(&format!("call {kind:?} is on"));
+                        n.set_video_pending(kind, false);
+                        *n.video_mut(kind) = Video::On;
+                    }
+                    LocalVideoState::Off => {
+                        // An Off while a later start is pending answers the
+                        // stop before it, not the start.
+                        if !n.video_pending(kind) {
+                            *n.video_mut(kind) = Video::Off;
+                        }
+                    }
+                    LocalVideoState::Denied => {
+                        crate::log::warn(&format!("call {kind:?} was denied by the system"));
+                        n.set_video_pending(kind, false);
+                        *n.video_mut(kind) = Video::Refused(Refusal::Permission);
+                        n.latest_refusal = Some(video_side(kind));
+                    }
+                    LocalVideoState::Failed(reason) => {
+                        crate::log::warn(&format!("call {kind:?} did not start: {reason}"));
+                        n.set_video_pending(kind, false);
+                        *n.video_mut(kind) = Video::Refused(Refusal::Unavailable);
+                        n.latest_refusal = Some(video_side(kind));
+                    }
+                }
+            }
             CallEvent::CaptureUnavailable(_) => {
                 // Non-blocking: the call goes on, receive-only.
                 notice(&ws, LocalizedText::new("parla", "call-native-no-mic"), cx);
@@ -586,9 +746,13 @@ impl CallManager {
 
     /// Native could not join before media: take the next rung, once.
     fn native_fall_back(&mut self, why: &str, cx: &mut Context<Self>) {
+        self.close_video_window(cx);
         let Some(n) = self.native.take() else {
             return;
         };
+        if let Some(f) = &n.frames {
+            f.clear();
+        }
         crate::log::warn(&format!("native call ({why}); taking the next rung"));
         if let Some(h) = n.handle {
             Self::leave_off_thread(h, cx);
@@ -641,9 +805,13 @@ impl CallManager {
 
     /// Leaves the native call now (the call bar's Leave, or a switch).
     fn end_native(&mut self, cx: &mut Context<Self>) {
+        self.close_video_window(cx);
         let Some(n) = self.native.take() else {
             return;
         };
+        if let Some(f) = &n.frames {
+            f.clear();
+        }
         if let Some(h) = n.handle {
             Self::leave_off_thread(h, cx);
         }
@@ -667,8 +835,14 @@ impl CallManager {
     /// The call is over on its own: drop it, stopping the engine off the
     /// main thread.
     fn drop_native(&mut self, cx: &mut Context<Self>) {
-        if let Some(h) = self.native.take().and_then(|n| n.handle) {
-            Self::leave_off_thread(h, cx);
+        self.close_video_window(cx);
+        if let Some(n) = self.native.take() {
+            if let Some(f) = &n.frames {
+                f.clear();
+            }
+            if let Some(h) = n.handle {
+                Self::leave_off_thread(h, cx);
+            }
         }
     }
 
@@ -749,11 +923,22 @@ impl CallManager {
                 } else {
                     MediaState::Active
                 },
-                camera: MediaState::Unsupported,
+                camera: if !n.video_ok {
+                    MediaState::Unsupported
+                } else if n.camera == Video::On {
+                    MediaState::Active
+                } else {
+                    MediaState::Inactive
+                },
+                video: n.video_ok.then(|| VideoControls {
+                    camera: video_control(n.camera, VideoKind::Camera, n.video_cap, cx),
+                    screen: video_control(n.screen, VideoKind::Screen, n.content_cap, cx),
+                    latest: n.latest_refusal,
+                }),
                 participants: n.people.len() as u32,
                 load_slow: false,
-                screen_share_unavailable: n.sharing,
-                show_window: false,
+                screen_share_unavailable: n.sharing && !n.video_ok,
+                show_window: n.video_ok,
                 people: self.people(n, cx),
                 devices: Some(DeviceMenu {
                     open: n.menu_open,
@@ -802,6 +987,7 @@ impl CallManager {
             show_window: true,
             people: Vec::new(),
             devices: None,
+            video: None,
         })
     }
 
@@ -818,12 +1004,16 @@ impl CallManager {
         let someone = || t!(l, "call-person-unknown").into_owned();
         n.people
             .iter()
-            .filter(|p| me.is_none_or(|me| *me.0 != *p.external_user_id))
+            .filter(|p| {
+                let who = state
+                    .and_then(|s| call_member(&s.members, &p.external_user_id))
+                    .map(|(id, _)| id);
+                me.is_none_or(|me| *me.0 != *p.external_user_id && who.as_ref() != Some(me))
+            })
             .map(|p| {
-                let user = UserId(p.external_user_id.as_str().into());
                 let name = state
-                    .and_then(|s| s.members.get(&user))
-                    .and_then(components::sidebar::best_name)
+                    .and_then(|s| call_member(&s.members, &p.external_user_id))
+                    .and_then(|(_, m)| components::sidebar::best_name(m))
                     .map(|n| n.to_string())
                     .unwrap_or_else(someone);
                 CallPerson {
@@ -1120,6 +1310,269 @@ impl CallManager {
         Self::drive(cx, |c, cx| c.toggle_mute(cx));
     }
 
+    /// Turns the camera of the running call on or off
+    /// (`CallBarEvent::ToggleCamera`).
+    pub fn toggle_camera(cx: &mut App) {
+        Self::native_action(cx, |m, cx| m.toggle_video(VideoKind::Camera, cx));
+    }
+
+    /// Starts or stops sharing the screen (`CallBarEvent::ToggleScreen`).
+    pub fn toggle_screen(cx: &mut App) {
+        Self::native_action(cx, |m, cx| m.toggle_video(VideoKind::Screen, cx));
+    }
+
+    /// Off or refused: start the engine's source. On: stop it. Starting:
+    /// cancel the pending start, so a stalled start never disables the button.
+    fn toggle_video(&mut self, kind: VideoKind, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_mut().filter(|n| n.video_ok) else {
+            return;
+        };
+        let allowed = match kind {
+            VideoKind::Camera => n.video_cap.can_send(),
+            VideoKind::Screen => n.content_cap.can_send(),
+        };
+        if !allowed {
+            return;
+        }
+        let now = *n.video_mut(kind);
+        let on = match now {
+            Video::Starting | Video::On => false,
+            Video::Off | Video::Refused(_) => true,
+        };
+        n.set_video_pending(kind, on);
+        *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
+        if let Some(h) = &n.handle {
+            h.set_video(kind, on);
+        }
+        cx.notify();
+    }
+
+    /// The running call's frame slots (none without video).
+    pub fn frames(&self) -> Option<Arc<VideoFrames>> {
+        self.native
+            .as_ref()
+            .filter(|n| n.video_ok)
+            .and_then(|n| n.frames.clone())
+    }
+
+    /// Whether the video stage has nothing to show (the call window says so
+    /// instead of an empty grid).
+    pub fn video_stage_empty(&self) -> bool {
+        let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
+            return true;
+        };
+        let camera = matches!(n.camera, Video::Starting | Video::On)
+            || n.streams.iter().any(|s| s.key.kind == VideoKind::Camera);
+        let screen = n.streams.iter().any(|s| s.key.kind == VideoKind::Screen);
+        !camera && !screen
+    }
+
+    /// The video stage's tiles: remote cameras (named from the workspace's
+    /// members, with the speaking ring), the self view while the camera is
+    /// on or starting, and the first shared screen.
+    pub fn video_stage(&self, cx: &App) -> VideoStageModel {
+        let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
+            return VideoStageModel::default();
+        };
+        let session = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&n.key.workspace));
+        let state = session.as_ref().map(|s| s.read(cx).state());
+        let l = i18n::gpui::localizer(cx);
+        let name = |user: &str| {
+            state
+                .and_then(|s| call_member(&s.members, user))
+                .and_then(|(_, m)| components::sidebar::best_name(m))
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| t!(l, "call-person-unknown").into_owned())
+        };
+        // The stream list may not say who an attendee is; the roster does.
+        let person = |stream: &RemoteVideo| -> String {
+            if stream.external_user_id.is_empty() {
+                n.people
+                    .iter()
+                    .find(|p| p.attendee_id == stream.key.user)
+                    .map(|p| p.external_user_id.clone())
+                    .unwrap_or_default()
+            } else {
+                stream.external_user_id.clone()
+            }
+        };
+        let tile = |stream: &RemoteVideo| VideoTileModel {
+            id: tile_id(&stream.key),
+            name: name(&person(stream)).into(),
+            speaking: n.speaking.iter().any(|s| s == &stream.key.user),
+            own: false,
+        };
+        let mut cameras: Vec<VideoTileModel> = n
+            .streams
+            .iter()
+            .filter(|s| s.key.kind == VideoKind::Camera)
+            .map(tile)
+            .collect();
+        if matches!(n.camera, Video::Starting | Video::On) {
+            let me = state.and_then(|s| s.self_user.as_ref());
+            // The self view rings when this user speaks: attendee ids are
+            // what the call reports, user ids are what the workspace knows.
+            let own_attendee = me.and_then(|me| {
+                n.people
+                    .iter()
+                    .find(|p| p.external_user_id == *me.0)
+                    .map(|p| p.attendee_id.clone())
+            });
+            cameras.push(VideoTileModel {
+                id: OWN_TILE.into(),
+                name: t!(l, "call-video-you").into_owned().into(),
+                speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
+                own: true,
+            });
+        }
+        let screen = n
+            .streams
+            .iter()
+            .find(|s| s.key.kind == VideoKind::Screen)
+            .map(tile);
+        VideoStageModel {
+            cameras,
+            screen,
+            fill: false,
+        }
+    }
+
+    /// The frame slot a stage tile reads.
+    pub fn tile_key(&self, id: &SharedString) -> Option<TileKey> {
+        if id.as_ref() == OWN_TILE {
+            return Some(TileKey::own());
+        }
+        let (prefix, user) = id.split_once(':')?;
+        let kind = match prefix {
+            "camera" => VideoKind::Camera,
+            "screen" => VideoKind::Screen,
+            _ => return None,
+        };
+        Some(TileKey::new(user, kind))
+    }
+
+    /// Whether the video window of a native call is open.
+    pub fn video_window_open(&self) -> bool {
+        self.video_window_open
+    }
+
+    /// The call window of a native call, for tests and the root view.
+    pub fn video_window(&self) -> Option<WindowHandle<crate::call_window::CallWindow>> {
+        self.video_window
+    }
+
+    /// The bar model the call window shows: the controls, without the button
+    /// that opens this window.
+    pub fn call_window_model(&self, cx: &App) -> Option<CallBarModel> {
+        let mut m = self.bar_model(cx)?;
+        m.show_window = false;
+        Some(m)
+    }
+
+    /// Opens the call window of a native call, or raises the one open; nothing
+    /// without a native call that carries video.
+    fn open_video_window(&mut self, cx: &mut Context<Self>) {
+        if let Some(h) = self.video_window {
+            let raised = h
+                .update(cx, |_view, window, _| window.activate_window())
+                .is_ok();
+            if raised {
+                cx.activate(true);
+                return;
+            }
+            self.video_window = None;
+            self.video_window_open = false;
+        }
+        let Some(n) = self.native.as_ref().filter(|n| n.video_ok) else {
+            return;
+        };
+        let title = window_title(cx, &self.title(&n.key, cx));
+        let bounds = Bounds::centered(
+            None,
+            size(
+                themes::metrics::LAYOUT_CALL_WINDOW_WIDTH,
+                themes::metrics::LAYOUT_CALL_WINDOW_HEIGHT,
+            ),
+            cx,
+        );
+        // Set before the window builds its views: they sync once the manager
+        // notifies them, and a failed open puts it back.
+        self.video_window_open = true;
+        let opened = cx.open_window(crate::window_options::call(bounds), move |window, cx| {
+            window.set_window_title(&title);
+            crate::call_window::CallWindow::new(cx)
+        });
+        let Ok(handle) = opened else {
+            self.video_window_open = false;
+            crate::log::warn("call window could not open");
+            return;
+        };
+        self.video_window = Some(handle);
+        if let Ok(view) = handle.entity(cx) {
+            cx.observe_release(&view, |m: &mut Self, _view, cx| {
+                m.video_window = None;
+                m.video_window_open = false;
+                cx.notify();
+            })
+            .detach();
+        }
+        cx.activate(true);
+        cx.notify();
+    }
+
+    /// Closes the video window (the call ended, or the action toggled it).
+    /// The removal is deferred: the action may run inside the call window's
+    /// own update, where removing it now fails and would leave a blank window
+    /// behind with its handle already cleared.
+    fn close_video_window(&mut self, cx: &mut Context<Self>) {
+        if self.video_window.is_none() {
+            return;
+        }
+        self.video_window_open = false;
+        cx.defer(|cx| {
+            let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+                return;
+            };
+            h.update(cx, |m, cx| m.remove_video_window(cx));
+        });
+        cx.notify();
+    }
+
+    /// Removes the window once the update has finished; the handle is cleared
+    /// only when it is really gone.
+    fn remove_video_window(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = self.video_window.take() else {
+            return;
+        };
+        let removed = h.update(cx, |_, window, _| window.remove_window()).is_ok();
+        if !removed && cx.windows().iter().any(|w| w.window_id() == h.window_id()) {
+            // Still there (the removal did not happen): keep it so a later
+            // close can try again instead of orphaning it.
+            self.video_window = Some(h);
+            self.video_window_open = true;
+            cx.notify();
+            return;
+        }
+        self.video_window_open = false;
+        cx.notify();
+    }
+
+    /// Opens or closes the call window (`call::ToggleVideoWindow`).
+    pub fn toggle_video_window(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        h.update(cx, |m, cx| {
+            if m.video_window_open {
+                m.close_video_window(cx);
+            } else {
+                m.open_video_window(cx);
+            }
+        });
+    }
+
     /// Leaves the running call (`call::Leave`).
     pub fn leave(cx: &mut App) {
         if Self::native_action(cx, |m, cx| m.end_native(cx)) {
@@ -1143,9 +1596,30 @@ impl CallManager {
         })
     }
 
-    /// Raises the call window (`call::ShowWindow`); nothing without a call.
+    /// Raises the call window (`call::ShowWindow`): a native call's video
+    /// window, or the provider's window for a call joined there.
     pub fn show_window(cx: &mut App) {
+        if Self::native_action(cx, |m, cx| m.open_video_window(cx)) {
+            return;
+        }
         Self::drive(cx, |c, cx| c.show(cx));
+    }
+
+    /// Runs an event of a call bar (the main window's or the call window's).
+    pub fn bar_event(e: components::CallBarEvent, cx: &mut App) {
+        use components::CallBarEvent as E;
+        match e {
+            E::ToggleMute => Self::toggle_mute(cx),
+            E::Leave => Self::leave(cx),
+            E::ShowWindow => Self::show_window(cx),
+            E::OpenInBrowser => Self::open_in_browser(cx),
+            E::ToggleDevices => Self::toggle_devices(cx),
+            E::CloseDevices => Self::close_devices(cx),
+            E::PickInput(d) => Self::pick_input(d, cx),
+            E::PickOutput(d) => Self::pick_output(d, cx),
+            E::ToggleCamera => Self::toggle_camera(cx),
+            E::ToggleScreen => Self::toggle_screen(cx),
+        }
     }
 
     fn drive(cx: &mut App, f: impl FnOnce(&mut CallController, &mut Context<CallController>)) {
@@ -1259,6 +1733,74 @@ impl CallManager {
     }
 }
 
+/// The stage's id of the self view.
+const OWN_TILE: &str = "own";
+
+/// A stage tile's id: its kind and the attendee id the call reports.
+fn tile_id(key: &TileKey) -> SharedString {
+    let prefix = match key.kind {
+        VideoKind::Camera => "camera",
+        VideoKind::Screen => "screen",
+    };
+    format!("{prefix}:{}", key.user).into()
+}
+
+impl Native {
+    fn video_mut(&mut self, kind: VideoKind) -> &mut Video {
+        match kind {
+            VideoKind::Camera => &mut self.camera,
+            VideoKind::Screen => &mut self.screen,
+        }
+    }
+
+    /// Whether a start asked for after the last stop is still unanswered.
+    fn video_pending(&self, kind: VideoKind) -> bool {
+        match kind {
+            VideoKind::Camera => self.camera_start_pending,
+            VideoKind::Screen => self.screen_start_pending,
+        }
+    }
+
+    fn set_video_pending(&mut self, kind: VideoKind, pending: bool) {
+        match kind {
+            VideoKind::Camera => self.camera_start_pending = pending,
+            VideoKind::Screen => self.screen_start_pending = pending,
+        }
+    }
+}
+
+fn video_side(kind: VideoKind) -> VideoSide {
+    match kind {
+        VideoKind::Camera => VideoSide::Camera,
+        VideoKind::Screen => VideoSide::Screen,
+    }
+}
+
+/// A camera or screen as the bar shows it: a refusal with its reason; a
+/// control the join's capability forbids is unavailable, so the bar hides its
+/// button and shows no note.
+fn video_control(v: Video, kind: VideoKind, cap: MediaCapability, cx: &App) -> VideoControl {
+    let l = i18n::gpui::localizer(cx);
+    if !cap.can_send() {
+        return VideoControl::Unavailable;
+    }
+    match v {
+        Video::Off => VideoControl::Off,
+        Video::Starting => VideoControl::Starting,
+        Video::On => VideoControl::On,
+        Video::Refused(r) => VideoControl::Refused(
+            match (r, kind) {
+                (Refusal::Unavailable, VideoKind::Camera) => t!(l, "call-video-unavailable"),
+                (Refusal::Unavailable, VideoKind::Screen) => t!(l, "call-screen-unavailable"),
+                (Refusal::Permission, VideoKind::Camera) => t!(l, "call-video-permission"),
+                (Refusal::Permission, VideoKind::Screen) => t!(l, "call-screen-permission"),
+            }
+            .into_owned()
+            .into(),
+        ),
+    }
+}
+
 /// The call window title: the provider's conversation name in the app's
 /// "Huddle in {name}" (or plain "Huddle" when it has no name).
 fn window_title(cx: &App, name: &str) -> String {
@@ -1287,4 +1829,25 @@ fn notice(ws: &WorkspaceKey, text: LocalizedText, cx: &mut App) {
         return;
     };
     cx.defer(move |cx| s.update(cx, |s, cx| s.call_notice(text, cx)));
+}
+
+#[cfg(test)]
+mod member_tests {
+    use super::*;
+
+    #[test]
+    fn a_call_member_is_found_by_its_bare_or_wrapped_id() {
+        let mut members = std::collections::HashMap::new();
+        members.insert(UserId("U2".into()), "Bob");
+        members.insert(UserId("U3".into()), "Cleo");
+        let found = |external: &str| {
+            call_member(&members, external).map(|(id, name)| (id.0.to_string(), *name))
+        };
+        assert_eq!(found("U2"), Some(("U2".into(), "Bob")));
+        // Wrapped with other ids around it, in any position.
+        assert_eq!(found("T1-U3-X9"), Some(("U3".into(), "Cleo")));
+        assert_eq!(found("T1_X9_U2"), Some(("U2".into(), "Bob")));
+        assert_eq!(found("T1-U9-X9"), None);
+        assert_eq!(found(""), None);
+    }
 }

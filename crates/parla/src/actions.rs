@@ -30,7 +30,7 @@ actions!(
     ]
 );
 actions!(theme, [ToggleMode]);
-actions!(call, [ToggleMute, Leave, ShowWindow]);
+actions!(call, [ToggleMute, Leave, ShowWindow, ToggleVideoWindow]);
 actions!(store, [RebuildCache]);
 actions!(mcp, [RebuildAuditLog, OpenAuditLog]);
 actions!(auth, [SignInAgain, SignOut]);
@@ -91,6 +91,7 @@ pub const KNOWN: &[&str] = &[
     "call::ToggleMute",
     "call::Leave",
     "call::ShowWindow",
+    "call::ToggleVideoWindow",
     "auth::SignInAgain",
     "auth::SignOut",
     "sidebar::SelectNext",

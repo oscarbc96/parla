@@ -7,6 +7,8 @@ pub mod about;
 pub mod actions;
 mod app_state;
 pub mod call_manager;
+pub mod call_video;
+pub mod call_window;
 pub mod code_viewer;
 pub mod crash;
 pub mod delete_confirm;

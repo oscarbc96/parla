@@ -1,0 +1,61 @@
+---
+title: Trucades i huddles
+description: Uneix-te a un huddle amb l'àudio propi de Parla, mira les càmeres i una pantalla compartida, i comparteix la teva.
+---
+
+Quan hi ha un huddle actiu en una conversa, la seva fila de la barra lateral
+mostra un punt verd i el nombre de persones, i una barra sobre la línia de temps
+ofereix **Uneix-te**.
+
+Unir-te des de Parla inicia el seu propi àudio: la barra de trucada mostra
+**Connectant...**, després el nombre de persones, amb **Silencia**, **Surt** i
+**Dispositius** per al micròfon i l'altaveu. **Dispositius** segueix el valor
+predeterminat del sistema tret que triïs un dispositiu; el canvi s'aplica a la
+trucada en curs a l'instant. Si el micròfon no està disponible, pots seguir
+escoltant. Si l'àudio natiu no pot connectar, Parla prova la finestra de trucada
+a macOS, després el navegador i després l'app del servei. El to de trucada i la
+resta de la barra són a
+[Ús diari](/parla/ca/docs/messaging/#huddles-i-trucades).
+
+## Vídeo
+
+El vídeo i la compartició de pantalla necessiten macOS. En altres plataformes,
+Parla s'uneix al huddle només amb àudio.
+
+Una trucada amb vídeo mostra les càmeres en una graella sota la barra de
+trucada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
+passen a una tira. La vista pròpia es diu **Tu**; una càmera que parla té un
+anell i una petita marca d'altaveu a la seva etiqueta, i la barra de trucada
+també nomena qui parla.
+
+Els controls de la barra de trucada són **Activa el vídeo**, **Comparteix la
+pantalla** i **Mostra la finestra de la trucada**. **Activa el vídeo** i
+**Comparteix la pantalla** inicien i aturen el que envies; mentre un inici està
+pendent, el mateix botó el cancel·la. **Mostra la finestra de la trucada** obre
+el vídeo de la trucada en una finestra pròpia, o la porta al davant si ja està
+oberta. Tornes tancant aquesta finestra, o triant el control una altra vegada. El
+vídeo no es mostra mai als dos llocs alhora. Aquesta finestra no té drecera
+predeterminada; pots assignar `call::ToggleVideoWindow` a `keymap.json`.
+
+Compartir pantalla comparteix tota la pantalla principal. Parla deixa fora les
+seves pròpies finestres, així que no surten mai en el que es comparteix.
+
+Veure el vídeo d'altres persones i compartir la teva pantalla s'han comprovat
+en una trucada real. Enviar la teva càmera encara no s'ha comprovat en cap.
+
+### Permisos a macOS
+
+El primer cop, macOS demana els permisos de **Càmera** i **Gravació de
+pantalla**. Si els vas rebutjar, permet Parla a Configuració del Sistema >
+Privadesa i seguretat > Càmera o Gravació de pantalla. Un canvi a Gravació de
+pantalla només s'aplica després de reiniciar Parla.
+
+### Límits
+
+- El vídeo i la compartició de pantalla necessiten macOS; en altres
+  plataformes, Parla s'uneix només amb àudio.
+- Parla envia i rep H.264.
+- Es mostren fins a 9 càmeres; al costat d'una pantalla compartida, fins a 4.
+- Sense desenfocament de fons, reaccions ni dibuix.
+- Si una càmera o una pantalla compartida no funciona, **Obre al navegador** a
+  la barra de trucada t'uneix al huddle al navegador.

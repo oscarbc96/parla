@@ -1,0 +1,420 @@
+//! The call window: a native call's video in a window of its own, and the
+//! inline stage handing it the frame slots. Fake engine, no devices.
+
+mod support;
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
+use calls::native::{CallEvent, CallEvents, RemoteVideo};
+use domain::test_support::{FakeProvider, cid, conv, member, uid};
+use domain::{Capabilities, ChatProvider, Huddle, HuddleId, NativeCallJoin};
+use futures::channel::mpsc;
+use gpui::{AppContext as _, Entity, TestAppContext};
+use parla::call_manager::{
+    CallDevices, CallManager, CallManagerHandle, NativeEngine, NativeHandle,
+};
+use parla::call_video::CallVideoView;
+use parla::notifications::{GpuiNotifier, Notifications};
+use parla::ringer::Ringer;
+use parla::session::WorkspaceSession;
+use settings::ConfigPaths;
+use store::{MemoryStore, Store};
+use support::call_fake::{Fake, Silent};
+
+fn native_caps() -> Capabilities {
+    Capabilities {
+        huddles: true,
+        call_surface: true,
+        native_calls: true,
+        ..Default::default()
+    }
+}
+
+#[derive(Default)]
+struct EngineState {
+    tx: Mutex<Option<mpsc::Sender<CallEvent>>>,
+    frames: Mutex<Option<Arc<VideoFrames>>>,
+    joins: AtomicUsize,
+}
+
+#[derive(Clone, Default)]
+struct FakeEngine(Arc<EngineState>);
+
+struct FakeHandle(Arc<EngineState>);
+
+impl NativeHandle for FakeHandle {
+    fn mute(&self, _: bool) {}
+    fn reopen(&self, _: &CallDevices, _: bool, _: bool) {}
+    fn leave(self: Box<Self>) {}
+    fn video(&self) -> bool {
+        true
+    }
+    fn frames(&self) -> Option<Arc<VideoFrames>> {
+        self.0.frames.lock().unwrap().clone()
+    }
+    fn set_video(&self, _: VideoKind, _: bool) {}
+}
+
+impl NativeEngine for FakeEngine {
+    fn join(&self, _: NativeCallJoin, _: &CallDevices) -> (Box<dyn NativeHandle>, CallEvents) {
+        self.0.joins.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel(16);
+        *self.0.tx.lock().unwrap() = Some(tx);
+        *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
+        (Box::new(FakeHandle(self.0.clone())), rx)
+    }
+}
+
+impl FakeEngine {
+    fn say(&self, e: CallEvent) {
+        self.0
+            .tx
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .try_send(e)
+            .unwrap();
+    }
+
+    fn frames(&self) -> Arc<VideoFrames> {
+        self.0.frames.lock().unwrap().clone().expect("frames")
+    }
+}
+
+struct Rig {
+    _dir: tempfile::TempDir,
+    provider: Arc<FakeProvider>,
+    session: Entity<WorkspaceSession>,
+    engine: FakeEngine,
+}
+
+fn setup(cx: &mut TestAppContext) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths::at(dir.path());
+    std::fs::write(
+        &paths.settings,
+        r#"{ "locale": "en", "calls": { "join_with": "native" } }"#,
+    )
+    .unwrap();
+    let fake = Fake::default();
+    let engine = FakeEngine::default();
+    let e = engine.clone();
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, paths);
+        cx.set_app_identity("com.justparla.parla", "Parla");
+        Notifications::new(Rc::new(GpuiNotifier::new())).install(cx);
+        Ringer::new(Rc::new(Silent), cx).install(cx);
+        CallManager::install(Box::new(fake), cx)
+            .update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
+    });
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(native_caps()));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    provider.add_member(member("u2", "Ada"));
+    let p: Arc<dyn ChatProvider> = provider.clone();
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
+    cx.run_until_parked();
+    Rig {
+        _dir: dir,
+        provider,
+        session,
+        engine,
+    }
+}
+
+fn join(r: &Rig, cx: &mut TestAppContext) {
+    r.provider
+        .push(domain::ProviderEvent::HuddleUpdated(Huddle {
+            id: HuddleId(Arc::from("H-C1")),
+            conversation: cid("C1"),
+            participants: vec![uid("u2")].into(),
+            started: 0,
+            created_by: Some(uid("u2")),
+            is_dm: false,
+        }));
+    cx.run_until_parked();
+    r.session.update(cx, |s, cx| {
+        components::HuddleSource::join_huddle(s, cid("C1"), cx)
+    });
+    cx.run_until_parked();
+    r.engine.say(CallEvent::Live);
+    cx.run_until_parked();
+}
+
+fn window_open(cx: &gpui::App) -> bool {
+    cx.global::<CallManagerHandle>()
+        .0
+        .read(cx)
+        .video_window_open()
+}
+
+fn windows(cx: &gpui::App) -> usize {
+    cx.windows().len()
+}
+
+fn streams(users: &[&str]) -> Vec<RemoteVideo> {
+    users
+        .iter()
+        .map(|u| RemoteVideo {
+            key: TileKey::new(*u, VideoKind::Camera),
+            external_user_id: u.trim_start_matches('a').to_string(),
+        })
+        .collect()
+}
+
+fn frame(v: u8) -> VideoFrame {
+    VideoFrame {
+        width: 2,
+        height: 2,
+        bgra: vec![v; 16],
+    }
+}
+
+/// How many times the open call window's shell has rendered.
+fn window_renders(cx: &mut gpui::App) -> usize {
+    let handle = cx
+        .global::<CallManagerHandle>()
+        .0
+        .read(cx)
+        .video_window()
+        .expect("the call window is open");
+    handle
+        .update(cx, |w, _, _| w.renders())
+        .expect("the call window view")
+}
+
+/// The open call window's stage view.
+fn window_video(cx: &mut gpui::App) -> Entity<CallVideoView> {
+    let handle = cx
+        .global::<CallManagerHandle>()
+        .0
+        .read(cx)
+        .video_window()
+        .expect("the call window is open");
+    handle
+        .update(cx, |w, _, _| w.video().clone())
+        .expect("the call window view")
+}
+
+#[gpui::test]
+async fn show_window_opens_it_and_a_second_press_raises_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+    assert!(!cx.update(|cx| window_open(cx)));
+
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "one call window");
+    assert!(cx.update(|cx| window_open(cx)));
+    assert!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+            .is_some()
+    );
+
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "raised, not duplicated");
+    assert!(cx.update(|cx| window_open(cx)));
+
+    // Toggling closes it and returns the stage to the main window.
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 0);
+    assert!(!cx.update(|cx| window_open(cx)));
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1);
+}
+
+#[gpui::test]
+async fn closing_from_the_call_windows_own_dispatch_removes_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1);
+    let handle = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+        .expect("the call window is open");
+
+    // The action runs while the call window itself is being updated (its own
+    // key dispatch). The removal must be deferred, not lost.
+    handle
+        .update(cx, |_, _, cx| CallManager::toggle_video_window(cx))
+        .expect("the call window updates");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 0, "no orphan blank window");
+    assert!(!cx.update(|cx| window_open(cx)));
+
+    // The next toggle opens one window, not a second.
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "one call window");
+    assert!(cx.update(|cx| window_open(cx)));
+}
+
+#[gpui::test]
+async fn leaving_from_the_call_windows_own_dispatch_removes_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let handle = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+        .expect("the call window is open");
+
+    handle
+        .update(cx, |_, _, cx| CallManager::leave(cx))
+        .expect("the call window updates");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 0, "no orphan blank window");
+    assert!(!cx.update(|cx| window_open(cx)));
+}
+
+#[gpui::test]
+async fn a_speaking_update_repaints_the_stage_not_the_call_window_shell(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let before = cx.update(window_renders);
+
+    // The manager notifies on every speaking change; the window shell shows
+    // only whether the stage is empty, so it does not repaint.
+    r.engine.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(window_renders),
+        before,
+        "the stage repaints itself; the call window shell does not"
+    );
+
+    // The stage becoming empty does change what the shell draws.
+    r.engine.say(CallEvent::VideoStreams(Vec::new()));
+    cx.run_until_parked();
+    assert!(
+        cx.update(window_renders) > before,
+        "an empty stage swaps the video for the empty line"
+    );
+}
+
+#[gpui::test]
+async fn the_inline_stage_hands_the_frames_to_the_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine
+        .say(CallEvent::VideoStreams(streams(&["a-ada", "a-x"])));
+    cx.run_until_parked();
+    let frames = r.engine.frames();
+
+    let (inline, vcx) = cx.add_window_view(|_, cx| CallVideoView::new(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        inline.read_with(vcx, |v, _| v.shown().len()),
+        2,
+        "the inline view shows the two cameras"
+    );
+    let ada = TileKey::new("a-ada", VideoKind::Camera);
+    assert!(frames.wants(&ada));
+    assert!(frames.put(&ada, frame(1)));
+    vcx.run_until_parked();
+    assert_eq!(
+        inline.read_with(vcx, |v, _| v.images()),
+        1,
+        "a shown tile's frame becomes an image"
+    );
+
+    // The window takes over: the inline view releases its tiles and slots.
+    vcx.update(|_, cx| CallManager::show_window(cx));
+    vcx.run_until_parked();
+    assert!(inline.read_with(vcx, |v, _| v.shown().is_empty()));
+    assert_eq!(inline.read_with(vcx, |v, _| v.images()), 0);
+    assert_eq!(
+        inline.read_with(vcx, |v, _| v.retired()),
+        0,
+        "the view dropped its atlas textures instead of parking them for a paint it never does"
+    );
+
+    let window = vcx.update(|_, cx| window_video(cx));
+    let shown = vcx.update(|_, cx| window.read(cx).shown().len());
+    assert_eq!(shown, 2, "the window's view shows the cameras");
+
+    assert!(frames.put(&ada, frame(2)));
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.update(|_, cx| window.read(cx).images()),
+        1,
+        "the window's view gets frames"
+    );
+
+    // Closing the window returns the stage to the inline view.
+    vcx.update(|_, cx| CallManager::toggle_video_window(cx));
+    vcx.run_until_parked();
+    assert_eq!(inline.read_with(vcx, |v, _| v.shown().len()), 2);
+    assert!(frames.put(&ada, frame(3)));
+    vcx.run_until_parked();
+    assert_eq!(inline.read_with(vcx, |v, _| v.images()), 1);
+}
+
+#[gpui::test]
+async fn the_window_closes_when_the_call_ends(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1);
+
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| windows(cx)),
+        0,
+        "the call window goes with the call"
+    );
+    assert!(!cx.update(|cx| window_open(cx)));
+}
+
+#[gpui::test]
+async fn tiles_past_the_grid_are_not_shown_and_visible_frames_reach_images(
+    cx: &mut TestAppContext,
+) {
+    let r = setup(cx);
+    join(&r, cx);
+    let users: Vec<String> = (0..12).map(|i| format!("a{i}")).collect();
+    let list: Vec<&str> = users.iter().map(String::as_str).collect();
+    r.engine.say(CallEvent::VideoStreams(streams(&list)));
+    cx.run_until_parked();
+
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let frames = r.engine.frames();
+    assert_eq!(
+        frames.visible().len(),
+        components::MAX_VIDEO_TILES,
+        "only the grid's tiles are marked"
+    );
+    let past = TileKey::new(
+        format!("a{}", components::MAX_VIDEO_TILES),
+        VideoKind::Camera,
+    );
+    assert!(!frames.wants(&past), "a tile past the grid wants no frames");
+
+    let first = TileKey::new("a0", VideoKind::Camera);
+    assert!(frames.put(&first, frame(9)));
+    let window = cx.update(window_video);
+    cx.run_until_parked();
+    assert_eq!(
+        window.read_with(cx, |v, _| v.images()),
+        1,
+        "the visible tile's frame became an image"
+    );
+}

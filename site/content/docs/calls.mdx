@@ -1,0 +1,56 @@
+---
+title: Calls and huddles
+description: Join a huddle with Parla's own audio, see cameras and a shared screen, and share your own.
+---
+
+When a huddle is live in a conversation, its sidebar row shows a green dot and
+the number of people in it, and a bar above the timeline offers **Join**.
+
+Joining from Parla starts its own audio: the call bar shows **Connecting...**,
+then the number of people, with **Mute**, **Leave** and **Devices** for the
+microphone and speaker. **Devices** follows the system default unless you pick a
+device; a change applies to the running call at once. If the microphone is
+unavailable you can still listen. If native audio cannot connect, Parla tries
+the call window on macOS, then the browser, then the service's own app. Ringing
+and the rest of the huddle bar are in
+[Daily use](/parla/docs/messaging/#huddles-and-calls).
+
+## Video
+
+Video and screen sharing need macOS. On other platforms, Parla joins the huddle
+with audio only.
+
+A call with video shows the cameras in a grid under the call bar. A shared
+screen takes the large view above the cameras, which move to a strip. The self
+view is named **You**; a speaking camera has a ring and a small speaker mark in
+its name tag, and the call bar names the speaker too.
+
+The call bar's controls are **Start video**, **Share screen** and **Show call
+window**. **Start video** and **Share screen** start and stop what you send;
+while a start is pending, the same button cancels it. **Show call window** opens
+the call's video in a window of its own, or raises it when it is already open.
+You go back by closing that window, or by choosing the control again. The video
+is never shown in both places at once. There is no default shortcut for the
+window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
+
+A screen share is your whole main display. Parla leaves its own windows out, so
+they never appear in the share.
+
+Seeing other people's video and sharing your screen have been checked on a
+live call. Sending your camera has not been checked on one yet.
+
+### Permissions on macOS
+
+The first time, macOS asks for the **Camera** and **Screen Recording**
+permissions. If you declined, allow Parla in System Settings > Privacy &
+Security > Camera or Screen Recording. A Screen Recording change applies only
+after you restart Parla.
+
+### Limits
+
+- Video and screen sharing need macOS; other platforms join with audio only.
+- Parla sends and receives H.264.
+- Up to 9 cameras are shown; next to a shared screen, up to 4.
+- No background blur, reactions or drawing.
+- If a camera or a shared screen does not work, **Open in browser** in the call
+  bar joins the huddle in your browser.

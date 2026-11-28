@@ -3,26 +3,30 @@
 //! `str0m` peer plays the audio host (ICE-lite). Fake devices feed and
 //! collect a 440 Hz tone.
 
-use super::call::{CallEvent, CallEvents, Devices, NativeCall};
+use super::call::{CallEvent, CallEvents, Devices, NativeCall, RemoteVideo};
 use super::pipeline::{
     AudioSink, AudioSource, CaptureTx, PipelineError, PlayoutTx, SinkFactory, SourceFactory,
 };
 use super::{FRAME_SAMPLES, FrameDecoder, FrameEncoder};
+use crate::frames::{LocalVideoState, TileKey, VideoKind};
+use crate::video::{FakeCodecs, VideoCodecs, VideoError, VideoInput};
 use chime_signal::proto::sdk_signal_frame::Type;
 use chime_signal::proto::{
     SdkAudioStreamIdInfo, SdkAudioStreamIdInfoFrame, SdkIndexFrame, SdkJoinAckFrame,
-    SdkSignalFrame, SdkSubscribeAckFrame,
+    SdkSignalFrame, SdkStreamDescriptor, SdkStreamMediaType, SdkStreamServiceType,
+    SdkSubscribeAckFrame,
 };
 use chime_signal::{decode, encode};
-use domain::{NativeCallJoin, SecretText};
+use domain::{MediaCapability, NativeCallJoin, SecretText};
 use futures::{SinkExt, StreamExt};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use str0m::change::SdpOffer;
-use str0m::media::{Frequency, MediaTime, Mid};
+use str0m::media::{Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid, Pt};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event as RtcEvent, Input as RtcInput, Output as RtcOutput, Rtc};
 use tokio::net::{TcpListener, UdpSocket};
@@ -145,7 +149,14 @@ fn devices() -> (Devices, Arc<Mutex<Vec<f32>>>) {
             thread: None,
         }) as Box<dyn AudioSink>)
     });
-    (Devices { source, sink }, played)
+    (
+        Devices {
+            source,
+            sink,
+            video: None,
+        },
+        played,
+    )
 }
 
 // ---- fake audio host (ICE-lite str0m peer) ----
@@ -155,44 +166,136 @@ struct HostStats {
     received: AtomicU64,
     payloads: Mutex<Vec<Vec<u8>>>,
     sending: AtomicBool,
+    /// Frames the client sent on its camera section, in arrival order.
+    camera: Mutex<Vec<HostVideo>>,
+    connected: AtomicBool,
 }
 
+/// One video frame received on the client's camera section.
+struct HostVideo {
+    keyframe: bool,
+    data: Vec<u8>,
+}
+
+/// A host peer: answers every offer it is given, sends a tone (and video on
+/// the sections the client receives on) and records what it receives.
+#[derive(Clone)]
 struct AudioHost {
     addr: SocketAddr,
-    offers: mpsc::Sender<(String, oneshot::Sender<String>)>,
+    offers: mpsc::Sender<(String, Vec<u32>, oneshot::Sender<String>)>,
     stats: Arc<HostStats>,
+    keyframes: mpsc::UnboundedSender<()>,
 }
 
-/// Starts the host: it answers the offer it is given, then sends a 440 Hz
-/// tone and records what it receives.
+impl AudioHost {
+    /// Asks the client for a keyframe on its camera section.
+    fn request_keyframe(&self) {
+        let _ = self.keyframes.send(());
+    }
+}
+
+/// The picture size the host sends for a receive stream id: even and
+/// distinct per id, so tests can tell streams apart.
+fn host_size(id: u32) -> (u32, u32) {
+    (160 + 32 * id, 90 + 18 * id)
+}
+
+fn host_rtc(addr: SocketAddr) -> Rtc {
+    let mut config = Rtc::builder().clear_codecs().enable_opus(true, false);
+    config.codec_config().add_h264(
+        Pt::new_with_value(96),
+        Some(Pt::new_with_value(97)),
+        true,
+        0x0042_e01f,
+    );
+    let mut rtc = config.set_ice_lite(true).build(Instant::now());
+    rtc.add_local_candidate(Candidate::host(addr, "udp").unwrap());
+    rtc
+}
+
+/// One section the host sends video on.
+struct HostSend {
+    mid: Mid,
+    id: u32,
+    width: u32,
+    height: u32,
+    frames: u64,
+    time: u64,
+    encoder: Box<dyn crate::video::VideoEncoder>,
+}
+
+impl HostSend {
+    fn new(mid: Mid, id: u32) -> Self {
+        let (width, height) = host_size(id);
+        let encoder = FakeCodecs
+            .encoder(crate::video::EncoderSettings {
+                width,
+                height,
+                fps: 15,
+                bitrate_kbps: 600,
+            })
+            .unwrap();
+        Self {
+            mid,
+            id,
+            width,
+            height,
+            frames: 0,
+            time: 0,
+            encoder,
+        }
+    }
+
+    fn write(&mut self, rtc: &mut Rtc, now: Instant) -> bool {
+        let Some(pt) = rtc.writer(self.mid).and_then(|w| {
+            w.payload_params()
+                .find(|p| p.spec().codec.is_video())
+                .map(|p| p.pt())
+        }) else {
+            return false;
+        };
+        let frame = crate::video::test_pattern(self.width, self.height, self.frames);
+        let keyframe = self.frames == 0;
+        let Ok(Some(encoded)) = self
+            .encoder
+            .encode(&frame, self.time * 1_000 / 90, keyframe)
+        else {
+            return false;
+        };
+        if let Some(w) = rtc.writer(self.mid) {
+            let _ = w.write(
+                pt,
+                now,
+                MediaTime::new(self.time, Frequency::NINETY_KHZ),
+                encoded.data,
+            );
+        }
+        self.frames += 1;
+        self.time += 6_000;
+        true
+    }
+}
+
+/// Starts the host: it answers the offers it is given, then sends a 440 Hz
+/// tone and video, and records what it receives.
 async fn audio_host() -> AudioHost {
     let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = sock.local_addr().unwrap();
-    let (offers, mut offers_rx) = mpsc::channel::<(String, oneshot::Sender<String>)>(1);
+    let (offers, mut offers_rx) = mpsc::channel::<(String, Vec<u32>, oneshot::Sender<String>)>(1);
+    let (keyframes, mut keyframes_rx) = mpsc::unbounded_channel::<()>();
     let stats = Arc::new(HostStats::default());
     stats.sending.store(true, Ordering::Relaxed);
     let task_stats = stats.clone();
     tokio::spawn(async move {
-        let mut rtc = Rtc::builder()
-            .clear_codecs()
-            .enable_opus(true, false)
-            .set_ice_lite(true)
-            .build(Instant::now());
-        rtc.add_local_candidate(Candidate::host(addr, "udp").unwrap());
-        let Some((offer, reply)) = offers_rx.recv().await else {
-            return;
-        };
-        let answer = rtc
-            .sdp_api()
-            .accept_offer(SdpOffer::from_sdp_string(&offer).unwrap())
-            .unwrap();
-        let _ = reply.send(answer.to_sdp_string());
-
+        let mut rtc = host_rtc(addr);
         let mut encoder = FrameEncoder::new().unwrap();
-        let mut mid: Option<Mid> = None;
-        let mut connected = false;
+        let mut audio_mid: Option<Mid> = None;
+        let mut video_mids: Vec<Mid> = Vec::new();
+        let mut section_ids: Vec<u32> = Vec::new();
+        let mut sections: HashMap<Mid, HostSend> = HashMap::new();
         let (mut n, mut time) = (0usize, 0u64);
-        let mut next_frame = tokio::time::Instant::now();
+        let mut next_audio = tokio::time::Instant::now();
+        let mut next_video = tokio::time::Instant::now();
         let mut buf = vec![0u8; 2_048];
         loop {
             let deadline = loop {
@@ -201,22 +304,40 @@ async fn audio_host() -> AudioHost {
                     Ok(RtcOutput::Transmit(t)) => {
                         let _ = sock.send_to(&t.contents, t.destination).await;
                     }
-                    Ok(RtcOutput::Event(RtcEvent::Connected)) => connected = true,
-                    Ok(RtcOutput::Event(RtcEvent::MediaAdded(m))) => mid = Some(m.mid),
+                    Ok(RtcOutput::Event(RtcEvent::Connected)) => {
+                        task_stats.connected.store(true, Ordering::Relaxed);
+                    }
+                    Ok(RtcOutput::Event(RtcEvent::MediaAdded(m))) => {
+                        if m.kind == MediaKind::Audio {
+                            audio_mid = Some(m.mid);
+                        } else {
+                            video_mids.push(m.mid);
+                        }
+                    }
                     Ok(RtcOutput::Event(RtcEvent::MediaData(d))) => {
-                        task_stats.received.fetch_add(1, Ordering::Relaxed);
-                        task_stats.payloads.lock().unwrap().push(d.data.to_vec());
+                        if Some(d.mid) == audio_mid {
+                            task_stats.received.fetch_add(1, Ordering::Relaxed);
+                            task_stats.payloads.lock().unwrap().push(d.data.to_vec());
+                        } else if Some(d.mid) == video_mids.first().copied() {
+                            task_stats.camera.lock().unwrap().push(HostVideo {
+                                keyframe: crate::video::h264::is_keyframe(&d.data),
+                                data: d.data.to_vec(),
+                            });
+                        }
                     }
                     Ok(_) => {}
                     Err(_) => return,
                 }
             };
+            let connected = task_stats.connected.load(Ordering::Relaxed);
             let sending = connected && task_stats.sending.load(Ordering::Relaxed);
-            let wake = if sending {
-                next_frame.min(tokio::time::Instant::from_std(deadline))
-            } else {
-                tokio::time::Instant::from_std(deadline)
-            };
+            let mut wake = tokio::time::Instant::from_std(deadline);
+            if sending {
+                wake = wake.min(next_audio);
+            }
+            if connected {
+                wake = wake.min(next_video);
+            }
             tokio::select! {
                 r = sock.recv_from(&mut buf) => {
                     if let Ok((len, source)) = r
@@ -230,11 +351,34 @@ async fn audio_host() -> AudioHost {
                         }));
                     }
                 }
+                Some((offer, ids, reply)) = offers_rx.recv() => {
+                    match rtc.sdp_api().accept_offer(SdpOffer::from_sdp_string(&offer).unwrap()) {
+                        Ok(answer) => {
+                            section_ids = ids;
+                            let _ = reply.send(answer.to_sdp_string());
+                        }
+                        Err(e) => {
+                            eprintln!("host: accept_offer failed: {e}");
+                            let _ = reply.send(String::new());
+                        }
+                    }
+                }
+                Some(()) = keyframes_rx.recv(), if connected => {
+                    if let Some(&mid) = video_mids.first()
+                        && let Some(mut w) = rtc.writer(mid)
+                    {
+                        let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
+                    }
+                }
                 () = tokio::time::sleep_until(wake) => {
                     let now = Instant::now();
-                    if sending && tokio::time::Instant::now() >= next_frame {
-                        if let Some(mid) = mid
-                            && let Some(pt) = rtc.writer(mid).and_then(|w| w.payload_params().next().map(|p| p.pt()))
+                    if sending && tokio::time::Instant::now() >= next_audio {
+                        if let Some(mid) = audio_mid
+                            && let Some(pt) = rtc.writer(mid).and_then(|w| {
+                                w.payload_params()
+                                    .find(|p| p.spec().codec.is_audio())
+                                    .map(|p| p.pt())
+                            })
                             && let Some(w) = rtc.writer(mid)
                         {
                             let payload = encoder.encode(&tone(n, FRAME_SAMPLES)).unwrap();
@@ -242,7 +386,22 @@ async fn audio_host() -> AudioHost {
                         }
                         n += FRAME_SAMPLES;
                         time += FRAME_SAMPLES as u64;
-                        next_frame += Duration::from_millis(20);
+                        next_audio += Duration::from_millis(20);
+                    }
+                    if connected && tokio::time::Instant::now() >= next_video {
+                        for (index, mid) in video_mids.iter().enumerate().skip(1) {
+                            let id = section_ids.get(index).copied().unwrap_or(0);
+                            if id == 0 {
+                                continue;
+                            }
+                            let send = sections.entry(*mid).or_insert_with(|| HostSend::new(*mid, id));
+                            if send.id != id {
+                                // The section now carries another stream.
+                                *send = HostSend::new(*mid, id);
+                            }
+                            send.write(&mut rtc, now);
+                        }
+                        next_video += Duration::from_millis(66);
                     }
                     let _ = rtc.handle_input(RtcInput::Timeout(now));
                 }
@@ -253,6 +412,7 @@ async fn audio_host() -> AudioHost {
         addr,
         offers,
         stats,
+        keyframes,
     }
 }
 
@@ -265,6 +425,20 @@ enum Behaviour {
     CloseOnJoin,
 }
 
+/// One SUBSCRIBE as the server saw it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct SubscribeSeen {
+    /// The connection's join token.
+    token: String,
+    duplex: Option<i32>,
+    receive_stream_ids: Vec<u32>,
+    /// The video send stream: (kbps, framerate, width, height).
+    video: Option<(u32, u32, u32, u32)>,
+    audio_muted: Option<bool>,
+    /// The attendee id the send streams carry.
+    attendee: Option<String>,
+}
+
 #[derive(Default)]
 struct Seen {
     types: Mutex<Vec<Type>>,
@@ -275,6 +449,69 @@ struct Seen {
     close_normal: tokio::sync::Notify,
     /// Makes the server drop the connection without a close frame.
     drop_now: tokio::sync::Notify,
+    /// Every SUBSCRIBE, in order, across connections.
+    subscribes: Mutex<Vec<SubscribeSeen>>,
+    /// JOIN tokens (their subprotocol), in connection order.
+    joins: Mutex<Vec<String>>,
+    /// The next N subscribes are left unanswered.
+    ignore: AtomicUsize,
+    /// The next N subscribes are answered with an SDP that does not parse.
+    garbage: AtomicUsize,
+    /// The next N content LEAVE frames are left unacknowledged (a slow
+    /// server, so the leaving child takes its timeout).
+    hold_leave: AtomicUsize,
+    /// Where INDEX pushes go, one per connection.
+    index: Mutex<Vec<mpsc::UnboundedSender<Vec<SdkStreamDescriptor>>>>,
+    /// LEAVE frames seen.
+    leaves: AtomicUsize,
+    /// JOIN and LEAVE frames in arrival order, as `join:<token>` /
+    /// `leave:<token>`.
+    timeline: Mutex<Vec<String>>,
+}
+
+/// The fake signalling server and its record.
+struct SignalServer {
+    addr: SocketAddr,
+    seen: Arc<Seen>,
+}
+
+impl SignalServer {
+    /// Pushes an INDEX carrying `sources` to every connected client.
+    fn push_index(&self, sources: Vec<SdkStreamDescriptor>) {
+        let mut senders = self.seen.index.lock().unwrap();
+        senders.retain(|tx| tx.send(sources.clone()).is_ok());
+    }
+
+    /// Leaves the next SUBSCRIBE unanswered (the call must survive it).
+    fn ignore_next_subscribe(&self) {
+        self.seen.ignore.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Answers the next SUBSCRIBE with an SDP the client cannot accept.
+    fn reject_next_subscribe(&self) {
+        self.seen.garbage.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Leaves the next content LEAVE unacknowledged.
+    fn hold_next_content_leave(&self) {
+        self.seen.hold_leave.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn subscribes(&self) -> Vec<SubscribeSeen> {
+        self.seen.subscribes.lock().unwrap().clone()
+    }
+
+    fn leaves(&self) -> usize {
+        self.seen.leaves.load(Ordering::Relaxed)
+    }
+
+    fn timeline(&self) -> Vec<String> {
+        self.seen.timeline.lock().unwrap().clone()
+    }
+
+    fn joins(&self) -> Vec<String> {
+        self.seen.joins.lock().unwrap().clone()
+    }
 }
 
 fn frame(ty: Type) -> SdkSignalFrame {
@@ -289,106 +526,198 @@ fn bin(f: &SdkSignalFrame) -> Message {
     Message::Binary(encode(f).into())
 }
 
-/// Serves one connection; returns the signalling address.
-async fn signalling(behaviour: Behaviour, host: Option<AudioHost>) -> (SocketAddr, Arc<Seen>) {
+/// Serves one signalling connection.
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    host: Option<AudioHost>,
+    seen: Arc<Seen>,
+    behaviour: Behaviour,
+) {
+    let token = Arc::new(Mutex::new(String::new()));
+    let header_token = token.clone();
+    #[allow(clippy::result_large_err)] // the callback type is fixed by tungstenite
+    let ws = tokio_tungstenite::accept_hdr_async(stream, move |req: &Request, mut r: Response| {
+        if let Some(protocol) = req
+            .headers()
+            .get("Sec-WebSocket-Protocol")
+            .and_then(|h| h.to_str().ok())
+        {
+            *header_token.lock().unwrap() = protocol.to_string();
+        }
+        r.headers_mut()
+            .insert("Sec-WebSocket-Protocol", "_aws_wt_session".parse().unwrap());
+        Ok(r)
+    })
+    .await;
+    let Ok(ws) = ws else { return };
+    let token = token.lock().unwrap().clone();
+    seen.joins.lock().unwrap().push(token.clone());
+    seen.timeline.lock().unwrap().push(format!("join:{token}"));
+    let (index_tx, mut index_rx) = mpsc::unbounded_channel::<Vec<SdkStreamDescriptor>>();
+    seen.index.lock().unwrap().push(index_tx);
+    let (mut tx, mut rx) = ws.split();
+    loop {
+        let msg = tokio::select! {
+            m = rx.next() => match m {
+                Some(Ok(m)) => m,
+                _ => return,
+            },
+            () = seen.close_normal.notified() => {
+                let _ = tx.send(Message::Close(Some(CloseFrame {
+                    code: CloseCode::Normal,
+                    reason: "".into(),
+                }))).await;
+                return;
+            }
+            () = seen.drop_now.notified() => return,
+            Some(sources) = index_rx.recv() => {
+                let mut index = frame(Type::Index);
+                index.index = Some(SdkIndexFrame {
+                    num_participants: Some(1),
+                    sources,
+                    ..Default::default()
+                });
+                if tx.send(bin(&index)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        };
+        let Message::Binary(bytes) = msg else {
+            continue;
+        };
+        let Ok(f) = decode(&bytes) else { continue };
+        let Ok(ty) = Type::try_from(f.r#type) else {
+            continue;
+        };
+        seen.types.lock().unwrap().push(ty);
+        match ty {
+            Type::Join => {
+                if behaviour == Behaviour::CloseOnJoin {
+                    let _ = tx.close().await;
+                    return;
+                }
+                let mut ack = frame(Type::JoinAck);
+                ack.joinack = Some(SdkJoinAckFrame::default());
+                let _ = tx.send(bin(&ack)).await;
+                let mut index = frame(Type::Index);
+                index.index = Some(SdkIndexFrame {
+                    num_participants: Some(1),
+                    ..Default::default()
+                });
+                let _ = tx.send(bin(&index)).await;
+            }
+            Type::Subscribe => {
+                let sub = f.sub.unwrap_or_default();
+                let video = sub
+                    .send_streams
+                    .iter()
+                    .find(|s| s.media_type == Some(SdkStreamMediaType::Video as i32));
+                seen.subscribes.lock().unwrap().push(SubscribeSeen {
+                    token: token.clone(),
+                    duplex: sub.duplex,
+                    receive_stream_ids: sub.receive_stream_ids.clone(),
+                    video: video.map(|s| {
+                        (
+                            s.max_bitrate_kbps.unwrap_or(0),
+                            s.framerate.unwrap_or(0),
+                            s.width.unwrap_or(0),
+                            s.height.unwrap_or(0),
+                        )
+                    }),
+                    audio_muted: sub.audio_muted,
+                    attendee: sub.send_streams.iter().find_map(|s| s.attendee_id.clone()),
+                });
+                *seen.subscribe_muted.lock().unwrap() = sub.audio_muted;
+                if seen.ignore.load(Ordering::Relaxed) > 0 {
+                    seen.ignore.fetch_sub(1, Ordering::Relaxed);
+                    continue;
+                }
+                if seen.garbage.load(Ordering::Relaxed) > 0 {
+                    seen.garbage.fetch_sub(1, Ordering::Relaxed);
+                    let mut ack = frame(Type::SubscribeAck);
+                    ack.suback = Some(SdkSubscribeAckFrame {
+                        sdp_answer: Some("not an SDP answer".into()),
+                        ..Default::default()
+                    });
+                    let _ = tx.send(bin(&ack)).await;
+                    continue;
+                }
+                let Some(host) = host.as_ref() else { continue };
+                let offer = sub.sdp_offer.clone().unwrap_or_default();
+                let (reply, answer) = oneshot::channel();
+                if host
+                    .offers
+                    .send((offer, sub.receive_stream_ids.clone(), reply))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                let answer = answer.await.unwrap_or_default();
+                if answer.is_empty() {
+                    continue;
+                }
+                let mut ack = frame(Type::SubscribeAck);
+                ack.suback = Some(SdkSubscribeAckFrame {
+                    sdp_answer: Some(answer),
+                    ..Default::default()
+                });
+                let _ = tx.send(bin(&ack)).await;
+                let mut info = frame(Type::AudioStreamIdInfo);
+                info.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame {
+                    streams: vec![SdkAudioStreamIdInfo {
+                        audio_stream_id: Some(7),
+                        attendee_id: Some("att-host".into()),
+                        muted: Some(false),
+                        external_user_id: Some("ext-host".into()),
+                        dropped: Some(false),
+                    }],
+                });
+                let _ = tx.send(bin(&info)).await;
+            }
+            Type::AudioControl => {
+                if let Some(c) = f.audio_control {
+                    seen.mutes.lock().unwrap().push(c.muted.unwrap_or(false));
+                }
+            }
+            Type::Leave => {
+                seen.leaves.fetch_add(1, Ordering::Relaxed);
+                seen.timeline.lock().unwrap().push(format!("leave:{token}"));
+                if seen.hold_leave.load(Ordering::Relaxed) > 0 && token.ends_with("#content") {
+                    seen.hold_leave.fetch_sub(1, Ordering::Relaxed);
+                    // No ack: the child ends on its leave timeout.
+                    continue;
+                }
+                let _ = tx.send(bin(&frame(Type::LeaveAck))).await;
+                let _ = tx.close().await;
+                return;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Serves connections until the test ends; `hosts` are matched to
+/// connections in arrival order.
+async fn signalling(behaviour: Behaviour, hosts: Vec<AudioHost>) -> SignalServer {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let seen = Arc::new(Seen::default());
     let task_seen = seen.clone();
     tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        #[allow(clippy::result_large_err)] // the callback type is fixed by tungstenite
-        let ws = tokio_tungstenite::accept_hdr_async(stream, |_: &Request, mut r: Response| {
-            r.headers_mut()
-                .insert("Sec-WebSocket-Protocol", "_aws_wt_session".parse().unwrap());
-            Ok(r)
-        })
-        .await
-        .unwrap();
-        let (mut tx, mut rx) = ws.split();
+        let mut index = 0;
         loop {
-            let msg = tokio::select! {
-                m = rx.next() => match m {
-                    Some(Ok(m)) => m,
-                    _ => return,
-                },
-                () = task_seen.close_normal.notified() => {
-                    let _ = tx.send(Message::Close(Some(CloseFrame {
-                        code: CloseCode::Normal,
-                        reason: "".into(),
-                    }))).await;
-                    return;
-                }
-                () = task_seen.drop_now.notified() => return,
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
             };
-            let Message::Binary(bytes) = msg else {
-                continue;
-            };
-            let Ok(f) = decode(&bytes) else { continue };
-            let Ok(ty) = Type::try_from(f.r#type) else {
-                continue;
-            };
-            task_seen.types.lock().unwrap().push(ty);
-            match ty {
-                Type::Join => {
-                    if behaviour == Behaviour::CloseOnJoin {
-                        let _ = tx.close().await;
-                        return;
-                    }
-                    let mut ack = frame(Type::JoinAck);
-                    ack.joinack = Some(SdkJoinAckFrame::default());
-                    let _ = tx.send(bin(&ack)).await;
-                    let mut index = frame(Type::Index);
-                    index.index = Some(SdkIndexFrame {
-                        num_participants: Some(1),
-                        ..Default::default()
-                    });
-                    let _ = tx.send(bin(&index)).await;
-                }
-                Type::Subscribe => {
-                    *task_seen.subscribe_muted.lock().unwrap() =
-                        f.sub.as_ref().and_then(|s| s.audio_muted);
-                    let offer = f.sub.and_then(|s| s.sdp_offer).unwrap();
-                    let host = host.as_ref().expect("a host to answer");
-                    let (reply, answer) = oneshot::channel();
-                    host.offers.send((offer, reply)).await.unwrap();
-                    let mut ack = frame(Type::SubscribeAck);
-                    ack.suback = Some(SdkSubscribeAckFrame {
-                        sdp_answer: Some(answer.await.unwrap()),
-                        ..Default::default()
-                    });
-                    let _ = tx.send(bin(&ack)).await;
-                    let mut info = frame(Type::AudioStreamIdInfo);
-                    info.audio_stream_id_info = Some(SdkAudioStreamIdInfoFrame {
-                        streams: vec![SdkAudioStreamIdInfo {
-                            audio_stream_id: Some(7),
-                            attendee_id: Some("att-host".into()),
-                            muted: Some(false),
-                            external_user_id: Some("ext-host".into()),
-                            dropped: Some(false),
-                        }],
-                    });
-                    let _ = tx.send(bin(&info)).await;
-                }
-                Type::AudioControl => {
-                    if let Some(c) = f.audio_control {
-                        task_seen
-                            .mutes
-                            .lock()
-                            .unwrap()
-                            .push(c.muted.unwrap_or(false));
-                    }
-                }
-                Type::Leave => {
-                    let _ = tx.send(bin(&frame(Type::LeaveAck))).await;
-                    let _ = tx.close().await;
-                    return;
-                }
-                _ => {}
-            }
+            let host = hosts.get(index).cloned();
+            index += 1;
+            let seen = task_seen.clone();
+            tokio::spawn(serve_connection(stream, host, seen, behaviour));
         }
     });
-    (addr, seen)
+    SignalServer { addr, seen }
 }
 
 fn join_for(signal: SocketAddr, audio: SocketAddr) -> NativeCallJoin {
@@ -399,6 +728,8 @@ fn join_for(signal: SocketAddr, audio: SocketAddr) -> NativeCallJoin {
         join_token: SecretText::new("test-token"),
         signaling_url: format!("ws://{signal}/control").into(),
         audio_host_url: audio.to_string().into(),
+        video: MediaCapability::SendReceive,
+        content: MediaCapability::SendReceive,
         turn_control_url: None,
     }
 }
@@ -431,7 +762,9 @@ async fn wait_for(mut cond: impl FnMut() -> bool) {
 struct Live {
     call: NativeCall,
     events: CallEvents,
+    host: AudioHost,
     stats: Arc<HostStats>,
+    server: SignalServer,
     seen: Arc<Seen>,
     played: Arc<Mutex<Vec<f32>>>,
     /// Events that arrived before `Live`.
@@ -440,10 +773,28 @@ struct Live {
 
 async fn live_call() -> Live {
     let host = audio_host().await;
-    let (audio, stats) = (host.addr, host.stats.clone());
-    let (signal, seen) = signalling(Behaviour::Normal, Some(host)).await;
+    let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
     let (devices, played) = devices();
-    let (call, mut events) = NativeCall::join(join_for(signal, audio), devices);
+    live_from(host, server, devices, played).await
+}
+
+/// The same call with video codecs (no devices beyond the fake ones).
+async fn live_video_call() -> Live {
+    let host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
+    let (devices, played) = devices();
+    let mut devices = devices;
+    devices.video = Some(Arc::new(FakeCodecs));
+    live_from(host, server, devices, played).await
+}
+
+async fn live_from(
+    host: AudioHost,
+    server: SignalServer,
+    devices: Devices,
+    played: Arc<Mutex<Vec<f32>>>,
+) -> Live {
+    let (call, mut events) = NativeCall::join(join_for(server.addr, host.addr), devices);
     assert_eq!(next(&mut events).await, CallEvent::Connecting);
     let mut early = Vec::new();
     until(&mut events, |e| {
@@ -454,11 +805,65 @@ async fn live_call() -> Live {
     Live {
         call,
         events,
-        stats,
-        seen,
+        stats: host.stats.clone(),
+        host,
+        seen: server.seen.clone(),
+        server,
         played,
         early,
     }
+}
+
+fn video_source(stream: u32, attendee: &str, external: &str, kbps: u32) -> SdkStreamDescriptor {
+    SdkStreamDescriptor {
+        stream_id: Some(stream),
+        group_id: Some(1),
+        attendee_id: Some(attendee.into()),
+        external_user_id: Some(external.into()),
+        max_bitrate_kbps: Some(kbps),
+        framerate: Some(15),
+        media_type: Some(SdkStreamMediaType::Video as i32),
+        ..Default::default()
+    }
+}
+
+fn tile(user: &str, kind: VideoKind) -> TileKey {
+    TileKey::new(user, kind)
+}
+
+/// The first subscribe at or after `from` that `pick` accepts, with its
+/// index.
+async fn wait_subscribe(
+    server: &SignalServer,
+    from: usize,
+    mut pick: impl FnMut(&SubscribeSeen) -> bool,
+) -> (usize, SubscribeSeen) {
+    let end = Instant::now() + MEDIA_WAIT;
+    loop {
+        let subs = server.subscribes();
+        if let Some((index, sub)) = subs
+            .iter()
+            .enumerate()
+            .skip(from)
+            .find(|(_, sub)| pick(sub))
+        {
+            return (index, sub.clone());
+        }
+        assert!(
+            Instant::now() < end,
+            "no matching subscribe: {:?}",
+            subs.iter()
+                .map(|s| (s.duplex, s.receive_stream_ids.clone(), s.video))
+                .collect::<Vec<_>>()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Waits for a subscribe carrying exactly `ids`.
+async fn wait_ids(server: &SignalServer, from: usize, ids: &[u32]) -> (usize, SubscribeSeen) {
+    let expected = ids.to_vec();
+    wait_subscribe(server, from, |s| s.receive_stream_ids == expected).await
 }
 
 #[tokio::test]
@@ -581,7 +986,8 @@ async fn dropping_the_handle_leaves() {
 
 #[tokio::test]
 async fn a_failure_before_media_says_so() {
-    let (signal, _seen) = signalling(Behaviour::CloseOnJoin, None).await;
+    let server = signalling(Behaviour::CloseOnJoin, vec![]).await;
+    let signal = server.addr;
     let audio: SocketAddr = "127.0.0.1:9".parse().unwrap();
     let (devices, _played) = devices();
     let (call, mut events) = NativeCall::join(join_for(signal, audio), devices);
@@ -646,7 +1052,14 @@ fn hung_devices() -> (Devices, std::sync::mpsc::Sender<()>) {
         let _ = hold.recv_timeout(Duration::from_secs(30));
         Err(PipelineError::Device("late".into()))
     });
-    (Devices { source, sink }, release)
+    (
+        Devices {
+            source,
+            sink,
+            video: None,
+        },
+        release,
+    )
 }
 
 #[tokio::test]
@@ -690,10 +1103,19 @@ async fn a_failure_after_live_is_not_before_media() {
 async fn an_audio_start_failure_sends_leave_and_fails_before_media() {
     let host = audio_host().await;
     let audio = host.addr;
-    let (signal, seen) = signalling(Behaviour::Normal, Some(host)).await;
+    let server = signalling(Behaviour::Normal, vec![host]).await;
+    let signal = server.addr;
+    let seen = server.seen.clone();
     let source: SourceFactory = Box::new(|| Err(PipelineError::Device("no mic".into())));
     let sink: SinkFactory = Box::new(|| Err(PipelineError::Device("no speaker".into())));
-    let (call, mut events) = NativeCall::join(join_for(signal, audio), Devices { source, sink });
+    let (call, mut events) = NativeCall::join(
+        join_for(signal, audio),
+        Devices {
+            source,
+            sink,
+            video: None,
+        },
+    );
     let failed = until(&mut events, |e| matches!(e, CallEvent::Failed { .. })).await;
     assert!(matches!(
         failed,
@@ -710,7 +1132,9 @@ async fn an_audio_start_failure_sends_leave_and_fails_before_media() {
 async fn a_hung_device_open_fails_before_media_and_leaves() {
     let host = audio_host().await;
     let audio = host.addr;
-    let (signal, seen) = signalling(Behaviour::Normal, Some(host)).await;
+    let server = signalling(Behaviour::Normal, vec![host]).await;
+    let signal = server.addr;
+    let seen = server.seen.clone();
     let (devices, release) = hung_devices();
     let (call, mut events) = NativeCall::join(join_for(signal, audio), devices);
     let failed = until(&mut events, |e| matches!(e, CallEvent::Failed { .. })).await;
@@ -732,7 +1156,9 @@ async fn a_hung_device_open_fails_before_media_and_leaves() {
 async fn the_engine_answers_leave_while_a_device_hangs() {
     let host = audio_host().await;
     let audio = host.addr;
-    let (signal, seen) = signalling(Behaviour::Normal, Some(host)).await;
+    let server = signalling(Behaviour::Normal, vec![host]).await;
+    let signal = server.addr;
+    let seen = server.seen.clone();
     let (devices, release) = hung_devices();
     let (call, mut events) = NativeCall::join(join_for(signal, audio), devices);
     // The subscribe went out, so the devices are opening.
@@ -750,7 +1176,9 @@ async fn the_engine_answers_leave_while_a_device_hangs() {
 async fn mute_before_the_join_rides_the_subscribe_frame() {
     let host = audio_host().await;
     let audio = host.addr;
-    let (signal, seen) = signalling(Behaviour::Normal, Some(host)).await;
+    let server = signalling(Behaviour::Normal, vec![host]).await;
+    let signal = server.addr;
+    let seen = server.seen.clone();
     let (devices, _played) = devices();
     let (call, mut events) = NativeCall::join(join_for(signal, audio), devices);
     call.mute(true);
@@ -772,4 +1200,739 @@ async fn leave_detached_returns_at_once_and_the_call_still_leaves() {
     assert!(t.elapsed() < Duration::from_millis(100));
     until(&mut events, |e| *e == CallEvent::Left).await;
     assert!(seen.types.lock().unwrap().contains(&Type::Leave));
+}
+
+// ---- video ----
+
+/// Reads events until the local `kind` video state arrives.
+async fn local_video(events: &mut CallEvents, kind: VideoKind) -> LocalVideoState {
+    match until(
+        events,
+        |e| matches!(e, CallEvent::LocalVideo { kind: k, .. } if *k == kind),
+    )
+    .await
+    {
+        CallEvent::LocalVideo { state, .. } => state,
+        _ => unreachable!(),
+    }
+}
+
+fn decode_frame(data: &[u8]) -> crate::video::I420Frame {
+    FakeCodecs
+        .decoder()
+        .unwrap()
+        .decode(data)
+        .unwrap()
+        .expect("a decodable FakeCodecs frame")
+}
+
+#[tokio::test]
+async fn a_visible_remote_camera_is_subscribed_and_its_frames_arrive() {
+    let mut live = live_video_call().await;
+    assert!(live.call.video());
+    let frames = live.call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    live.server
+        .push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    let streams = until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    assert_eq!(
+        streams,
+        CallEvent::VideoStreams(vec![RemoteVideo {
+            key: alice.clone(),
+            external_user_id: "ext-alice".into(),
+        }])
+    );
+    assert_eq!(
+        live.server.subscribes().len(),
+        1,
+        "nothing is subscribed before its tile is visible"
+    );
+
+    frames.set_visible(&alice, true);
+    let (_, sub) = wait_ids(&live.server, 1, &[0, 11]).await;
+    assert_eq!(sub.duplex, Some(SdkStreamServiceType::Rx as i32));
+
+    let (width, height) = host_size(11);
+    wait_for(|| {
+        frames
+            .take(&alice)
+            .is_some_and(|f| (f.width, f.height) == (width, height))
+    })
+    .await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn hiding_a_stream_frees_its_section_for_another() {
+    let mut live = live_video_call().await;
+    let frames = live.call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    let bob = tile("att-bob", VideoKind::Camera);
+    let alice_screen = tile("att-alice", VideoKind::Screen);
+    live.server.push_index(vec![
+        video_source(11, "att-alice", "ext-alice", 600),
+        video_source(12, "att-bob", "ext-bob", 400),
+        video_source(21, "att-alice#content", "ext-alice", 1200),
+    ]);
+    let streams = until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    assert_eq!(
+        streams,
+        CallEvent::VideoStreams(vec![
+            RemoteVideo {
+                key: alice.clone(),
+                external_user_id: "ext-alice".into()
+            },
+            RemoteVideo {
+                key: bob.clone(),
+                external_user_id: "ext-bob".into()
+            },
+            RemoteVideo {
+                key: alice_screen.clone(),
+                external_user_id: "ext-alice".into()
+            },
+        ])
+    );
+    for key in [&alice, &bob, &alice_screen] {
+        frames.set_visible(key, true);
+    }
+    wait_ids(&live.server, 1, &[0, 11, 12, 21]).await;
+    for (key, id) in [(&alice, 11), (&bob, 12), (&alice_screen, 21)] {
+        let (width, height) = host_size(id);
+        wait_for(|| {
+            frames
+                .take(key)
+                .is_some_and(|f| (f.width, f.height) == (width, height))
+        })
+        .await;
+    }
+
+    // Hiding one leaves its section inactive, and its frames stop.
+    frames.set_visible(&bob, false);
+    let (last, _) = wait_ids(&live.server, 1, &[0, 11, 0, 21]).await;
+
+    // A new stream takes the freed section.
+    let carol = tile("att-carol", VideoKind::Camera);
+    live.server.push_index(vec![
+        video_source(11, "att-alice", "ext-alice", 600),
+        video_source(12, "att-bob", "ext-bob", 400),
+        video_source(21, "att-alice#content", "ext-alice", 1200),
+        video_source(13, "att-carol", "ext-carol", 600),
+    ]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    frames.set_visible(&carol, true);
+    wait_ids(&live.server, last, &[0, 11, 13, 21]).await;
+    let (width, height) = host_size(13);
+    wait_for(|| {
+        frames
+            .take(&carol)
+            .is_some_and(|f| (f.width, f.height) == (width, height))
+    })
+    .await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn our_own_sources_are_never_listed() {
+    let mut live = live_video_call().await;
+    live.server.push_index(vec![
+        video_source(5, "att-self", "ext-self", 600),
+        video_source(6, "att-self#content", "ext-self", 1200),
+        video_source(11, "att-alice", "ext-alice", 600),
+    ]);
+    let streams = until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    assert_eq!(
+        streams,
+        CallEvent::VideoStreams(vec![RemoteVideo {
+            key: tile("att-alice", VideoKind::Camera),
+            external_user_id: "ext-alice".into(),
+        }])
+    );
+    assert_eq!(live.server.subscribes().len(), 1);
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn the_camera_is_sent_and_can_be_asked_for_a_keyframe() {
+    let mut live = live_video_call().await;
+    let frames = live.call.frames();
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::On
+    );
+    let (shown, sub) = wait_subscribe(&live.server, 0, |s| {
+        s.duplex == Some(SdkStreamServiceType::Duplex as i32)
+    })
+    .await;
+    assert_eq!(sub.receive_stream_ids, vec![0]);
+    assert_eq!(sub.video, Some((crate::video::CAMERA_KBPS, 15, 320, 180)));
+
+    wait_for(|| live.stats.camera.lock().unwrap().len() >= 3).await;
+    let first = {
+        let received = live.stats.camera.lock().unwrap();
+        assert!(received[0].keyframe, "the first frame is a keyframe");
+        received[0].data.clone()
+    };
+    let decoded = decode_frame(&first);
+    assert_eq!((decoded.width, decoded.height), (320, 180));
+
+    // The self view lands in the frame slots.
+    frames.set_visible(&TileKey::own(), true);
+    wait_for(|| {
+        frames
+            .take(&TileKey::own())
+            .is_some_and(|f| (f.width, f.height) == (320, 180))
+    })
+    .await;
+
+    // A keyframe request from the host yields a keyframe.
+    let before = live.stats.camera.lock().unwrap().len();
+    live.host.request_keyframe();
+    wait_for(|| {
+        let received = live.stats.camera.lock().unwrap();
+        received.len() > before && received[before..].iter().any(|f| f.keyframe)
+    })
+    .await;
+
+    // Off: a receive-only subscribe and the host stops receiving.
+    live.call.set_video(VideoKind::Camera, None);
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::Off
+    );
+    wait_subscribe(&live.server, shown + 1, |s| {
+        s.duplex == Some(SdkStreamServiceType::Rx as i32) && s.receive_stream_ids == [0]
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let stopped = live.stats.camera.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        live.stats.camera.lock().unwrap().len(),
+        stopped,
+        "the host stops receiving"
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_failing_camera_reports_denied_or_failed_and_leaves_audio_alone() {
+    let mut live = live_video_call().await;
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput {
+            open: Box::new(|_| Err(VideoError::PermissionDenied("no camera".into()))),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::Denied
+    );
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput {
+            open: Box::new(|_| Err(VideoError::Source("no camera".into()))),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    match local_video(&mut live.events, VideoKind::Camera).await {
+        LocalVideoState::Failed(text) => assert!(text.contains("no camera"), "{text}"),
+        other => panic!("expected Failed, got {other:?}"),
+    }
+    let before = live.stats.received.load(Ordering::Relaxed);
+    wait_for(|| live.stats.received.load(Ordering::Relaxed) > before + 5).await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_resubscribe_the_server_never_answers_keeps_the_call_alive() {
+    let mut live = live_video_call().await;
+    let frames = live.call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    live.server
+        .push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+
+    live.server.ignore_next_subscribe();
+    frames.set_visible(&alice, true);
+    wait_for(|| live.server.subscribes().len() >= 2).await;
+
+    // The call stays live and audio keeps flowing while the 10 s ack timeout
+    // runs out.
+    let before = live.stats.received.load(Ordering::Relaxed);
+    wait_for(|| live.stats.received.load(Ordering::Relaxed) > before + 50).await;
+
+    // A later change (a second stream) negotiates again and succeeds.
+    let bob = tile("att-bob", VideoKind::Camera);
+    live.server.push_index(vec![
+        video_source(11, "att-alice", "ext-alice", 600),
+        video_source(12, "att-bob", "ext-bob", 600),
+    ]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    frames.set_visible(&alice, false);
+    frames.set_visible(&bob, true);
+    let (_, sub) = wait_subscribe(&live.server, 2, |s| {
+        s.receive_stream_ids == [0, 12] || s.receive_stream_ids == [0, 11, 12]
+    })
+    .await;
+    assert!(sub.receive_stream_ids.contains(&12));
+
+    // The retry produced a real offer, so the new stream's frames arrive.
+    let (width, height) = host_size(12);
+    wait_for(|| {
+        frames
+            .take(&bob)
+            .is_some_and(|f| (f.width, f.height) == (width, height))
+    })
+    .await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_rejected_resubscribe_answer_keeps_audio_and_video_recovers() {
+    let mut live = live_video_call().await;
+    let frames = live.call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    let bob = tile("att-bob", VideoKind::Camera);
+    live.server
+        .push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+
+    // The server answers the subscribe with an SDP the peer rejects.
+    live.server.reject_next_subscribe();
+    frames.set_visible(&alice, true);
+    wait_for(|| live.server.subscribes().len() >= 2).await;
+
+    // The call stays up and audio keeps flowing.
+    let before = live.stats.received.load(Ordering::Relaxed);
+    wait_for(|| live.stats.received.load(Ordering::Relaxed) > before + 50).await;
+
+    // A later change rolls the failed video state back and negotiates again.
+    live.server.push_index(vec![
+        video_source(11, "att-alice", "ext-alice", 600),
+        video_source(12, "att-bob", "ext-bob", 600),
+    ]);
+    until(&mut live.events, |e| {
+        matches!(e, CallEvent::VideoStreams(_))
+    })
+    .await;
+    frames.set_visible(&bob, true);
+    let (_, sub) = wait_subscribe(&live.server, 2, |s| s.receive_stream_ids == [0, 11, 12]).await;
+    assert_eq!(sub.receive_stream_ids, [0, 11, 12]);
+    let (width, height) = host_size(12);
+    wait_for(|| {
+        frames
+            .take(&bob)
+            .is_some_and(|f| (f.width, f.height) == (width, height))
+    })
+    .await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_replaced_camera_ignores_the_old_senders_failure() {
+    let mut live = live_video_call().await;
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let first = VideoInput {
+        open: Box::new(move |_| {
+            let _ = blocked.recv_timeout(Duration::from_secs(30));
+            Err(VideoError::Source("the old camera failed".into()))
+        }),
+        fps: 15,
+        kbps: 600,
+    };
+    live.call.set_video(VideoKind::Camera, Some(first));
+    // Leave the first open blocked, then replace it.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::On
+    );
+
+    // The old sender's failure must not turn the new camera off.
+    release.send(()).unwrap();
+    let end = Instant::now() + Duration::from_millis(700);
+    while Instant::now() < end {
+        match tokio::time::timeout(Duration::from_millis(50), live.events.next()).await {
+            Ok(Some(CallEvent::LocalVideo {
+                kind: VideoKind::Camera,
+                state,
+            })) => panic!("the old sender changed the camera: {state:?}"),
+            Ok(Some(_)) | Err(_) => {}
+            Ok(None) => break,
+        }
+    }
+    let frames = live.call.frames();
+    frames.set_visible(&TileKey::own(), true);
+    wait_for(|| frames.take(&TileKey::own()).is_some()).await;
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn peer_keyframe_requests_are_rate_limited() {
+    let mut live = live_video_call().await;
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::On
+    );
+    wait_for(|| live.stats.camera.lock().unwrap().len() >= 3).await;
+
+    // The first request yields a keyframe.
+    let before = live.stats.camera.lock().unwrap().len();
+    live.host.request_keyframe();
+    wait_for(|| {
+        let received = live.stats.camera.lock().unwrap();
+        received.len() > before && received[before..].iter().any(|f| f.keyframe)
+    })
+    .await;
+    let after = live.stats.camera.lock().unwrap().len();
+
+    // A second request within the second is ignored.
+    live.host.request_keyframe();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let received = live.stats.camera.lock().unwrap();
+    assert!(
+        !received[after..].iter().any(|f| f.keyframe),
+        "a forced keyframe inside the rate limit"
+    );
+    drop(received);
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn replacing_a_screen_share_waits_for_the_old_child_to_leave() {
+    let host = audio_host().await;
+    let first_content = audio_host().await;
+    let second_content = audio_host().await;
+    let server = signalling(
+        Behaviour::Normal,
+        vec![host.clone(), first_content, second_content],
+    )
+    .await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    wait_for(|| live.server.joins().len() >= 2).await;
+
+    // The old child's leave ack is withheld, so its leave takes the timeout.
+    live.server.hold_next_content_leave();
+    let started = Instant::now();
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        live.server.joins().len(),
+        2,
+        "the new share joined before the old child left"
+    );
+
+    wait_for(|| live.server.joins().len() >= 3).await;
+    assert!(
+        started.elapsed() >= Duration::from_millis(800),
+        "the new share joined before the old child's leave finished: {:?}",
+        started.elapsed()
+    );
+    let timeline = live.server.timeline();
+    let leave = timeline
+        .iter()
+        .position(|e| e.starts_with("leave:") && e.ends_with("#content"))
+        .unwrap_or_else(|| panic!("no content leave in {timeline:?}"));
+    let second_join = timeline
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.starts_with("join:") && e.ends_with("#content"))
+        .map(|(index, _)| index)
+        .nth(1)
+        .unwrap_or_else(|| panic!("no second content join in {timeline:?}"));
+    assert!(
+        leave < second_join,
+        "the new share joined before the old left: {timeline:?}"
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn audio_is_undisturbed_while_a_remote_camera_plays() {
+    let Live {
+        call,
+        mut events,
+        stats,
+        played,
+        server,
+        ..
+    } = live_video_call().await;
+    let frames = call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    server.push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    until(&mut events, |e| matches!(e, CallEvent::VideoStreams(_))).await;
+    frames.set_visible(&alice, true);
+    wait_ids(&server, 1, &[0, 11]).await;
+    wait_for(|| frames.take(&alice).is_some()).await;
+
+    // Host to client: the tone still plays.
+    wait_for(|| {
+        let p = played.lock().unwrap();
+        p.len() > 12 * FRAME_SAMPLES && {
+            let tail = &p[p.len() - 8 * FRAME_SAMPLES..];
+            rms(tail) > 0.1 && (dominant_hz(tail) - 440.0).abs() < 20.0
+        }
+    })
+    .await;
+
+    // Client to host: the tone still travels.
+    stats.sending.store(false, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let from = stats.payloads.lock().unwrap().len();
+    wait_for(|| stats.payloads.lock().unwrap().len() > from + 50).await;
+    let payloads = stats.payloads.lock().unwrap()[from..].to_vec();
+    let mut decoder = FrameDecoder::new().unwrap();
+    let mut pcm = Vec::new();
+    let mut out = vec![0.0; super::codec::MAX_DECODE_SAMPLES];
+    for p in &payloads {
+        let n = decoder.decode(p, &mut out).unwrap();
+        pcm.extend_from_slice(&out[..n]);
+    }
+    let window = 8 * FRAME_SAMPLES;
+    let loudest = pcm
+        .chunks_exact(window)
+        .max_by(|a, b| rms(a).total_cmp(&rms(b)))
+        .unwrap();
+    assert!(rms(loudest) > 0.05, "rms {}", rms(loudest));
+    assert!((dominant_hz(loudest) - 440.0).abs() < 20.0);
+    call.leave();
+}
+
+#[tokio::test]
+async fn a_screen_share_runs_on_a_second_connection() {
+    let host = audio_host().await;
+    let content_host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content_host.clone()]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    wait_for(|| live.server.joins().len() >= 2).await;
+    assert!(
+        live.server.joins()[1].ends_with("#content"),
+        "the share's join token carries #content: {:?}",
+        live.server.joins()[1]
+    );
+    wait_for(|| !content_host.stats.camera.lock().unwrap().is_empty()).await;
+    let (_, sub) = wait_subscribe(&live.server, 0, |s| {
+        s.token.ends_with("#content") && s.duplex == Some(SdkStreamServiceType::Duplex as i32)
+    })
+    .await;
+    assert_eq!(sub.attendee.as_deref(), Some("att-self#content"));
+    assert_eq!(
+        sub.video,
+        Some((
+            crate::video::SCREEN_KBPS,
+            crate::video::SCREEN_FPS,
+            crate::video::SCREEN_WIDTH,
+            crate::video::SCREEN_HEIGHT,
+        ))
+    );
+
+    // Stopping the share leaves the child connection.
+    live.call.set_video(VideoKind::Screen, None);
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::Off
+    );
+    wait_for(|| live.server.leaves() >= 1).await;
+
+    // Starting it again and leaving the parent ends the child too.
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    let t = Instant::now();
+    tokio::task::spawn_blocking(move || live.call.leave())
+        .await
+        .unwrap();
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    wait_for(|| live.server.leaves() >= 3).await;
+}
+
+#[tokio::test]
+async fn a_screen_share_without_a_content_join_fails() {
+    let host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut join = join_for(server.addr, host.addr);
+    join.content = MediaCapability::None;
+    let (call, mut events) = NativeCall::join(join, devices);
+    assert_eq!(next(&mut events).await, CallEvent::Connecting);
+    until(&mut events, |e| *e == CallEvent::Live).await;
+    call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    match local_video(&mut events, VideoKind::Screen).await {
+        LocalVideoState::Failed(text) => assert!(!text.is_empty()),
+        other => panic!("expected Failed, got {other:?}"),
+    }
+    let _ = played;
+    call.leave();
+}
+
+#[tokio::test]
+async fn without_codecs_video_is_unavailable() {
+    let mut live = live_call().await;
+    assert!(!live.call.video());
+    live.server
+        .push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    let before = live.server.subscribes().len();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        live.server.subscribes().len(),
+        before,
+        "an index with sources starts no resubscribe"
+    );
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(100), live.events.next()).await
+    {
+        assert!(!matches!(event, CallEvent::VideoStreams(_)), "{event:?}");
+    }
+    live.call
+        .set_video(VideoKind::Camera, Some(VideoInput::test_pattern(64, 36, 5)));
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::Failed("video is not available".into())
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn leaving_with_video_running_joins_the_threads() {
+    let mut live = live_video_call().await;
+    let frames = live.call.frames();
+    let alice = tile("att-alice", VideoKind::Camera);
+    live.server
+        .push_index(vec![video_source(11, "att-alice", "ext-alice", 600)]);
+    frames.set_visible(&alice, true);
+    live.call.set_video(
+        VideoKind::Camera,
+        Some(VideoInput::test_pattern(320, 180, 15)),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Camera).await,
+        LocalVideoState::On
+    );
+    wait_for(|| live.server.subscribes().len() >= 2).await;
+    wait_for(|| live.stats.camera.lock().unwrap().len() >= 2).await;
+    let t = Instant::now();
+    tokio::task::spawn_blocking(move || live.call.leave())
+        .await
+        .unwrap();
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+}
+
+fn plain_join(content: MediaCapability) -> NativeCallJoin {
+    NativeCallJoin {
+        meeting_id: "m".into(),
+        attendee_id: "a".into(),
+        external_user_id: "e".into(),
+        join_token: SecretText::new("t0ken-value"),
+        signaling_url: "wss://s.example.test/control/m".into(),
+        audio_host_url: "a.example.test:443".into(),
+        video: MediaCapability::SendReceive,
+        content,
+        turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
+    }
+}
+
+#[test]
+fn content_join_is_a_second_attendee_of_the_same_meeting() {
+    let j = super::call::content_join(&plain_join(MediaCapability::SendReceive))
+        .expect("content may be sent");
+    assert_eq!(&*j.meeting_id, "m");
+    assert_eq!(&*j.attendee_id, "a#content");
+    assert_eq!(&*j.external_user_id, "e");
+    assert_eq!(j.join_token.expose(), "t0ken-value#content");
+    assert_eq!(&*j.signaling_url, "wss://s.example.test/control/m");
+    assert_eq!(&*j.audio_host_url, "a.example.test:443");
+    assert_eq!(
+        j.turn_control_url.as_deref(),
+        Some("https://turn.example.test/v2/turn_sessions")
+    );
+    assert_eq!(j.video, MediaCapability::Send);
+    assert_eq!(j.content, MediaCapability::Send);
+    let d = format!("{j:?}");
+    assert!(!d.contains("t0ken-value"), "{d}");
+}
+
+#[test]
+fn content_join_needs_content_send() {
+    for cap in [MediaCapability::None, MediaCapability::Receive] {
+        assert!(
+            super::call::content_join(&plain_join(cap)).is_none(),
+            "{cap:?}"
+        );
+    }
+    for cap in [MediaCapability::Send, MediaCapability::SendReceive] {
+        assert!(
+            super::call::content_join(&plain_join(cap)).is_some(),
+            "{cap:?}"
+        );
+    }
 }

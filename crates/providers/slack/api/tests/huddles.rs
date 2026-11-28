@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use slack_api::{ClientConfig, Priority, SessionCookie, WebClient, XoxcToken};
+use slack_api::{Capability, ClientConfig, Priority, SessionCookie, WebClient, XoxcToken};
 use url::Url;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -185,4 +185,119 @@ async fn edge_call_rejects_a_team_that_would_leave_the_edge_base() {
         );
     }
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+fn join_body() -> serde_json::Value {
+    serde_json::from_str(&fixture("rooms-join-native.json")).unwrap()
+}
+
+/// The video and content capabilities a `rooms.join` body gives the attendee.
+async fn join_capabilities(body: serde_json::Value) -> (Capability, Capability) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/rooms.join"))
+        .respond_with(json(body.to_string()))
+        .mount(&server)
+        .await;
+    let j = client(&server).rooms_join("C0000005").await.unwrap();
+    (j.video, j.content)
+}
+
+fn set_capabilities(
+    body: &mut serde_json::Value,
+    video: serde_json::Value,
+    content: serde_json::Value,
+) {
+    let caps = body
+        .pointer_mut("/call/free_willy/attendee/Capabilities")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    caps.insert("Video".into(), video);
+    caps.insert("Content".into(), content);
+}
+
+#[tokio::test]
+async fn rooms_join_reads_video_and_content_capabilities() {
+    assert_eq!(
+        join_capabilities(join_body()).await,
+        (Capability::SendReceive, Capability::SendReceive),
+        "the fixture grants both"
+    );
+}
+
+#[tokio::test]
+async fn rooms_join_capability_variants_and_case() {
+    let mut body = join_body();
+    set_capabilities(&mut body, "Receive".into(), "None".into());
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::Receive, Capability::None)
+    );
+
+    let mut body = join_body();
+    set_capabilities(&mut body, "Send".into(), "sendreceive".into());
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::Send, Capability::SendReceive)
+    );
+
+    let mut body = join_body();
+    set_capabilities(&mut body, "none".into(), "SEND".into());
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::None, Capability::Send)
+    );
+}
+
+#[tokio::test]
+async fn rooms_join_capability_defaults_to_send_receive() {
+    // Missing object, null object, null value, non-string, unknown string and missing keys all
+    // fall back to the media service's default and never fail the join.
+    let mut body = join_body();
+    body.pointer_mut("/call/free_willy/attendee")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .remove("Capabilities");
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::SendReceive, Capability::SendReceive)
+    );
+
+    let mut body = join_body();
+    *body
+        .pointer_mut("/call/free_willy/attendee/Capabilities")
+        .unwrap() = serde_json::Value::Null;
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::SendReceive, Capability::SendReceive)
+    );
+
+    let mut body = join_body();
+    set_capabilities(&mut body, serde_json::Value::Null, 7.into());
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::SendReceive, Capability::SendReceive)
+    );
+
+    let mut body = join_body();
+    set_capabilities(&mut body, "Listen".into(), "Some".into());
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::SendReceive, Capability::SendReceive)
+    );
+
+    let mut body = join_body();
+    let caps = body
+        .pointer_mut("/call/free_willy/attendee/Capabilities")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    caps.remove("Video");
+    caps.remove("Content");
+    assert_eq!(
+        join_capabilities(body).await,
+        (Capability::SendReceive, Capability::SendReceive)
+    );
 }

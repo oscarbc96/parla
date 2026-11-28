@@ -22,7 +22,7 @@ wry.workspace = true
 cookie = "0.18"
 zeroize.workspace = true
 tokio = { workspace = true, features = ["process", "io-util", "rt", "net", "sync", "time", "macros"] }
-tracing = "0.1"
+tracing = { version = "0.1", features = ["log"] }
 cpal.workspace = true
 sonora.workspace = true
 opus.workspace = true
@@ -31,13 +31,22 @@ str0m.workspace = true
 tokio-tungstenite.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
+objc2 = { version = "0.6", features = ["exception"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder"] }
-objc2-foundation = { version = "0.3", features = ["NSObject", "NSString", "NSKeyValueObserving", "NSDictionary"] }
+objc2-foundation = { version = "0.3", features = ["NSObject", "NSString", "NSKeyValueObserving", "NSDictionary", "NSArray", "NSError", "NSNotification", "NSOperation", "NSValue", "block2"] }
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "block2", "objc2-app-kit"] }
 objc2-core-audio = "0.3"
 block2 = "0.6"
 dispatch2 = "0.3"
+# Camera (AVFoundation) and screen (ScreenCaptureKit) capture.
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureVideoDataOutput", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFString", "CFCGTypes", "CFDictionary", "CFArray", "CFNumber"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGDirectDisplay", "CGWindow"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = ["std", "SCShareableContent", "SCStream", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-media", "objc2-core-graphics"] }
+# VideoToolbox H.264 encode and decode.
+objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTSession", "VTCompressionSession", "VTCompressionProperties", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
 
 [dev-dependencies]
 domain = { path = "../domain", features = ["test-support"] }

@@ -156,6 +156,10 @@ pub(crate) fn thread_key(root: &MessageId) -> DraftKey {
 /// The call bar and what it listens to.
 struct CallBarHost {
     bar: Entity<components::CallBar>,
+    /// The running call's video, under the bar while the call window is closed.
+    video: Entity<crate::call_video::CallVideoView>,
+    /// Whether the call window had the stage at the last check.
+    window_open: bool,
     _sub: Subscription,
 }
 
@@ -4421,9 +4425,19 @@ impl RootView {
     /// goes repaints this view.
     fn call_changed(&mut self, cx: &mut Context<Self>) {
         use crate::call_manager::CallManagerHandle;
-        let model = cx
-            .try_global::<CallManagerHandle>()
-            .and_then(|h| h.0.read(cx).bar_model(cx));
+        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
+            Some(h) => {
+                let m = h.0.read(cx);
+                (m.bar_model(cx), m.video_window_open())
+            }
+            None => (None, false),
+        };
+        if let Some(h) = self.call_bar.as_mut()
+            && h.window_open != window_open
+        {
+            h.window_open = window_open;
+            cx.notify();
+        }
         match (model, self.call_bar.as_ref()) {
             (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
             _ => cx.notify(),
@@ -4433,28 +4447,33 @@ impl RootView {
     /// Creates, updates or drops the call bar from the call manager's model.
     fn sync_call_bar(&mut self, cx: &mut Context<Self>) {
         use crate::call_manager::{CallManager, CallManagerHandle};
-        let model = cx
-            .try_global::<CallManagerHandle>()
-            .and_then(|h| h.0.read(cx).bar_model(cx));
+        let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
+            Some(h) => {
+                let m = h.0.read(cx);
+                (m.bar_model(cx), m.video_window_open())
+            }
+            None => (None, false),
+        };
+        if let Some(h) = self.call_bar.as_mut()
+            && h.window_open != window_open
+        {
+            h.window_open = window_open;
+            cx.notify();
+        }
         match (model, self.call_bar.as_ref()) {
             (Some(m), Some(h)) => h.bar.update(cx, |b, cx| b.set_model(m, cx)),
             (Some(m), None) => {
                 let bar = cx.new(|cx| components::CallBar::new(m, cx));
-                let sub = cx.subscribe(&bar, |_, _, e: &components::CallBarEvent, cx| match e {
-                    components::CallBarEvent::ToggleMute => CallManager::toggle_mute(cx),
-                    components::CallBarEvent::Leave => CallManager::leave(cx),
-                    components::CallBarEvent::ShowWindow => CallManager::show_window(cx),
-                    components::CallBarEvent::OpenInBrowser => CallManager::open_in_browser(cx),
-                    components::CallBarEvent::ToggleDevices => CallManager::toggle_devices(cx),
-                    components::CallBarEvent::CloseDevices => CallManager::close_devices(cx),
-                    components::CallBarEvent::PickInput(d) => {
-                        CallManager::pick_input(d.clone(), cx)
-                    }
-                    components::CallBarEvent::PickOutput(d) => {
-                        CallManager::pick_output(d.clone(), cx)
-                    }
+                let video = cx.new(crate::call_video::CallVideoView::new);
+                let sub = cx.subscribe(&bar, |_, _, e: &components::CallBarEvent, cx| {
+                    CallManager::bar_event(e.clone(), cx)
                 });
-                self.call_bar = Some(CallBarHost { bar, _sub: sub });
+                self.call_bar = Some(CallBarHost {
+                    bar,
+                    video,
+                    window_open,
+                    _sub: sub,
+                });
             }
             (None, _) => self.call_bar = None,
         }
@@ -4965,6 +4984,11 @@ impl Render for RootView {
                     }),
             )
             .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
+            .children(
+                self.call_bar
+                    .as_ref()
+                    .and_then(|h| (!h.window_open).then(|| h.video.clone())),
+            )
             .child(
                 div()
                     .flex()
