@@ -16,7 +16,7 @@ use plugin_host::install::{
 };
 use plugin_host::lifecycle::{BlockEntry, Event, FailureReason, PluginState};
 use plugin_host::manifest::{ManifestSource, PluginId, parse};
-use plugin_host::package::{PackageError, pack};
+use plugin_host::package::{Package, PackageError, PackageSource, pack, pack_source};
 use plugin_host::registry::ContributionKind;
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -369,6 +369,38 @@ fn entries(dir: &Path) -> Vec<String> {
         .collect();
     v.sort();
     v
+}
+
+/// Packing an official plugin twice gives the same bytes, and the result is a
+/// registry package the installer accepts (LICENSE and icon included).
+#[test]
+fn official_plugin_packing_is_deterministic_and_opens() {
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for id in ["giphy", "klipy"] {
+        let wasm = repo.join("target/plugins").join(format!("{id}.wasm"));
+        if !wasm.is_file() {
+            eprintln!(
+                "skipped: {} is missing; run `mise run plugins:build`",
+                wasm.display()
+            );
+            continue;
+        }
+        let dir = repo.join("plugins").join(id);
+        let first = pack_source(&dir, &wasm).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let second = pack_source(&dir, &wasm).unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert_eq!(first, second, "{id}: deterministic");
+        let sha: [u8; 32] = Sha256::digest(&first).into();
+        let staging = tempfile::tempdir().unwrap();
+        let staged = Package::open_bytes(
+            &first,
+            PackageSource::Registry { sha256: sha },
+            staging.path(),
+        )
+        .unwrap_or_else(|e| panic!("{id}: {e}"));
+        assert_eq!(staged.manifest.id.as_str(), id);
+        assert!(staged.dir.path().join("LICENSE").is_file());
+        assert!(staged.dir.path().join("icon.svg").is_file());
+    }
 }
 
 #[tokio::test]

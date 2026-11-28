@@ -84,6 +84,21 @@ To add a locale, with `<code>` a language tag such as `fr`:
 Run `mise run i18n:check` before every commit that touches text. The hk
 pre-commit hook and CI run it too.
 
+## Official plugins
+
+The app carries no plugin code. The official GIPHY and KLIPY plugins are built
+and packaged separately: `mise run plugins:build` builds their components and
+`mise run plugins:package` writes `target/plugins/packages/<id>-<version>.parlaplugin`
+plus the `index.json` whose versions and SHA-256 checksums `crates/parla/build.rs`
+embeds at build time. The release build uploads exactly those package files to
+the tag, and the app downloads and verifies the package when the user installs
+it.
+
+A debug build does not need a release. After `mise run plugins:package`, run
+`PARLA_OFFICIAL_PLUGINS_DIR=target/plugins/packages mise run run` to install
+from the local packages instead of downloading them; the checksum is still
+verified.
+
 ## UI tests
 
 Three layers, all on `FakeProvider`, none needing a display:

@@ -4,13 +4,21 @@
 
 mod support;
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 use i18n::LocalePref;
+use parla::plugins::download::{DownloadError, Downloader};
+use parla::plugins::manager::{ManagerConfig, PluginManager};
+use parla::plugins::secrets::MemorySecrets;
 use parla::settings_window::{
     AdvancedChange, CallsChange, McpChange, McpWorkspaceField, Page, PrivacyChange, SettingsView,
     StorageChange, mcp_client_config, step,
 };
 use settings::{ConfigPaths, JoinWith, SettingsStore, WorkspaceKey};
+use sha2::{Digest, Sha256};
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
     let dir = tempfile::tempdir().unwrap();
@@ -157,6 +165,101 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
         .and_then(|c| c.text())
         .unwrap_or_default();
     assert!(copied.contains("\"mcp\""), "{copied}");
+}
+
+struct OnePackage(Vec<u8>);
+
+impl Downloader for OnePackage {
+    fn fetch<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Vec<u8>, DownloadError>> {
+        let bytes = self.0.clone();
+        Box::pin(async move { Ok(bytes) })
+    }
+}
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root")
+}
+
+/// Installs GIPHY from the package built from `target/plugins` so the page
+/// shows an installed provider. False (skip) without a matching package.
+fn install_giphy(cx: &mut TestAppContext, paths: &ConfigPaths) -> bool {
+    let Some(package) = parla::plugins::official::get("giphy").and_then(|o| o.package) else {
+        eprintln!("skipped: GIPHY has no package; run `mise run plugins:package`");
+        return false;
+    };
+    let wasm = repo_root().join("target/plugins/giphy.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: giphy.wasm is missing; run `mise run plugins:build`");
+        return false;
+    }
+    let bytes = match plugin_host::package::pack_source(&repo_root().join("plugins/giphy"), &wasm) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("skipped: cannot pack giphy: {e}");
+            return false;
+        }
+    };
+    let sha: [u8; 32] = Sha256::digest(&bytes).into();
+    if sha != package.sha256 {
+        eprintln!("skipped: giphy's package differs; run `mise run plugins:package` and rebuild");
+        return false;
+    }
+    let secrets = Arc::new(MemorySecrets::new());
+    let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_plugins_dir(paths.plugins_dir.clone())
+        .with_store(Arc::new(store::MemoryAppStore::default()))
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_downloader(Arc::new(OnePackage(bytes)));
+    let manager = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    if let Err(e) = futures::executor::block_on(manager.install("giphy")) {
+        eprintln!("skipped: cannot install giphy: {e:?}");
+        return false;
+    }
+    cx.update(|cx| cx.set_global(manager));
+    true
+}
+
+#[gpui::test]
+fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    if !install_giphy(cx, &paths) {
+        return;
+    }
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-enabled").is_some(),
+        "the GIPHY row is drawn"
+    );
+    assert!(vcx.debug_bounds("settings-gif-giphy-key").is_some());
+    assert!(vcx.debug_bounds("settings-gif-giphy-save").is_some());
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-uninstall").is_some(),
+        "an installed plugin offers Uninstall"
+    );
+    assert!(
+        vcx.debug_bounds("settings-gif-klipy-install").is_some(),
+        "a missing plugin offers Install"
+    );
+    click(vcx, "settings-gif-giphy-enabled");
+    click(vcx, "settings-gif-rating-g");
+    click(vcx, "settings-gif-send-upload");
+    reload(vcx);
+    let s = live(vcx);
+    assert!(
+        !s.plugins.entry("giphy").is_some_and(|e| e.enabled),
+        "the switch turned the installed plugin off"
+    );
+    assert_eq!(s.gifs.rating, "g");
+    assert_eq!(s.gifs.send_as, settings::GifSendAs::Upload);
 }
 
 #[gpui::test]

@@ -1,0 +1,18 @@
+//! The official GIF provider plugins, wired to the app: their catalog, the
+//! package download and the manager that installs and runs them.
+//!
+//! The app ships no plugin code. Only `parla` wires `plugin_host` to the app;
+//! the core crates stay provider-neutral and the picker only sees
+//! [`components::gif_picker`].
+
+pub mod backend;
+pub mod download;
+pub mod manager;
+pub mod official;
+pub mod secrets;
+
+pub use manager::{GifSourceHandle, ManagerConfig, PluginManager, ProviderInfo, ProviderState};
+
+/// Installs the GIF providers at startup. Does no work until the first picker
+/// or Settings call; the catalog is the only thing this build knows.
+pub use manager::install;

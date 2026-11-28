@@ -137,6 +137,11 @@ depends = ["plugins:build"]
 # The engine test guests are wasm-only; plugin_host's tests run them.
 run = "cargo test --manifest-path plugins/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --target-dir plugins/target/test"
 
+[tasks."plugins:package"]
+description = "Pack the official plugins and write target/plugins/packages/index.json"
+depends = ["plugins:build"]
+run = "cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins plugins/giphy plugins/klipy"
+
 [tasks.clippy]
 description = "Clippy with warnings denied for the host and guest workspaces"
 run = [
@@ -305,7 +310,7 @@ run = "bun scripts/gen_chime.ts"
 
 [tasks.bundle]
 description = "Build target/release/Parla.app signed with the dev identity (ad hoc without it)"
-depends = ["release:notice"]
+depends = ["release:notice", "plugins:package"]
 run = [
   "cargo build --release -p parla",
   "cargo packager -p parla --release --formats app --out-dir target/release",

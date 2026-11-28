@@ -8,6 +8,7 @@
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
+# unused-ok: gif-provider-giphy-description gif-provider-klipy-description
 
 ## Accions
 action-sidebar-select-next = Selecciona la conversa següent
@@ -166,6 +167,7 @@ composer-typing =
 composer-edit-placeholder = Edita el missatge
 composer-attach = Adjunta fitxers
 composer-emoji = Afegeix un emoji
+composer-gif = GIF
 composer-send = Envia
 composer-key-hint = { $send } envia · { $newline } nova línia
 composer-key-enter = intro
@@ -220,12 +222,14 @@ slash-usage-status = /status [:emoji:] [text], o /status clear
 slash-usage-away = /away
 slash-usage-active = /active
 slash-usage-shrug = /shrug [text]
+slash-usage-gif = /gif [cerca]
 slash-desc-remind = Crea un recordatori per a tu o per a una altra persona
 slash-desc-dnd = Atura les notificacions una estona
 slash-desc-status = Posa o treu el teu estat
 slash-desc-away = Marca't com a absent
 slash-desc-active = Marca't com a actiu
 slash-desc-shrug = Afegeix un arronsament d'espatlles al teu missatge
+slash-desc-gif = Cerca GIF i n'envia un
 slash-header-matching = Coincideix amb “/{ $query }”
 slash-header-all = Ordres
 slash-source-builtin = Integrada
@@ -243,6 +247,35 @@ picker-tab-emoji = Emojis
 picker-tab-custom = Personalitzats
 picker-search = Cerca un emoji
 picker-recent = Recents
+
+## Selector de GIF
+gif-search = Cerca a { $title }
+gif-empty = No s'ha trobat cap GIF
+gif-empty-hint = Prova una altra cerca.
+gif-error-offline = No tens connexió
+gif-error-rate-limited = Massa sol·licituds
+gif-error-failed = No s'han pogut carregar els GIF
+gif-error-hint = Comprova la connexió i torna-ho a provar.
+gif-retry = Torna-ho a provar
+gif-hint = Retorn per enviar, Maj-Retorn per inserir
+gif-setup-title = Cerca GIF amb { $title }
+gif-setup-body = El que escrius al cercador i el teu ajust de classificació per contingut s'envien a { $title } a { $hosts }.
+gif-setup-no-key = Parla no té cap clau pròpia: fas servir la teva. Es desa al clauer del sistema.
+gif-setup-get-key = Aconsegueix una clau d'API
+gif-setup-key = Clau d'API
+gif-setup-enable = Activa
+gif-setup-enabling = Activant...
+gif-setup-failed = No s'ha pogut activar { $title }. Comprova la clau i torna-ho a provar.
+gif-install-title = Instal·la { $title }
+gif-install = Instal·la
+gif-installing = Instal·lant...
+gif-install-retry = Torna-ho a provar
+gif-install-hosts = Es comunica amb: { $hosts }
+gif-install-verified = Es baixa de la versió de Parla i es verifica abans d'instal·lar-se.
+gif-install-failed = No s'ha pogut instal·lar { $title }. Comprova la connexió i torna-ho a provar.
+gif-unavailable = Aquest proveïdor de GIF no està disponible en aquesta versió.
+gif-provider-giphy-description = Cerca i comparteix GIF de GIPHY.
+gif-provider-klipy-description = Cerca i comparteix GIF de KLIPY.
 
 ## Cerca
 search-title = Cerca

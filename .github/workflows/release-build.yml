@@ -72,6 +72,14 @@ jobs:
           name: release-sbom
           retention-days: 7
           path: target/release-assets/Parla-*.cdx.json
+      # The exact files `crates/parla/build.rs` hashed into this app; the
+      # publish job uploads them unchanged to the tag's release.
+      - name: Upload plugin packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-plugins
+          retention-days: 7
+          path: target/plugins/packages/*.parlaplugin
 
   sign:
     name: sign
@@ -279,6 +287,11 @@ jobs:
         with:
           name: release-signed
           path: target/release-assets
+      - name: Download plugin packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-plugins
+          path: target/plugins/packages
       - name: Generate checksums
         run: |
           dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"
@@ -301,7 +314,7 @@ jobs:
         run: |
           dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"
           sbom="target/release-assets/Parla-${VERSION}.cdx.json"
-          set -- "$dmg" "$sbom" target/release-assets/SHA256SUMS
+          set -- "$dmg" "$sbom" target/release-assets/SHA256SUMS target/plugins/packages/*.parlaplugin
           if [ -f "$dmg.minisig" ]; then
             set -- "$@" "$dmg.minisig"
           fi

@@ -1,0 +1,1224 @@
+//! The official GIF plugins in the app: install them on demand, load the
+//! installed packages and answer the picker.
+//!
+//! The app ships no plugin code. A catalog entry names the release package
+//! (`crate::plugins::official`); the user presses Install in the picker or
+//! Settings, the package is downloaded and checksum-verified, staged and
+//! committed through [`plugin_host::install::Installer`], and only then can
+//! its component run.
+//!
+//! - Created at startup as a GPUI global, doing no work then: no engine, no
+//!   installer, no file access, no thread. The installer, the wasmtime engine
+//!   and the precompile worker come with the first call.
+//! - One instance per plugin behind an async mutex, so calls to one provider
+//!   are serialised. `activate(invoked)` runs once per instance. A trapped
+//!   instance is dropped and the next call makes a new one; three crashes in
+//!   a row within a minute stop the retries until the picker is closed.
+//! - Installed components run from `plugins/<id>/<version>/plugin.wasm` with
+//!   the grant read from `app.db`; `Installer::load` checks the files digest.
+//! - Nothing runs until the plugin is installed, enabled and has an
+//!   `api_key` secret.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+
+use components::gif_picker::{
+    GifError, GifItem, GifPage, GifSource, GifSources, GifTab, GifTabState,
+};
+use gpui::{App, Global, SharedString, Task};
+use plugin_host::backend::{AppInfo, Appearance, Density};
+use plugin_host::cache::{
+    Compiler, CwasmHashes, MemoryCwasmHashes, PRECOMPILE_SUBCOMMAND, PrecompileCache,
+};
+use plugin_host::caps::Grant;
+use plugin_host::context::PluginContext;
+use plugin_host::engine::{PluginEngine, PluginInstance};
+use plugin_host::install::{
+    Blocklist, Installer, InstallerConfig, NoBlocklist, PluginSecrets, PrecompileQueue,
+    SettingsFile,
+};
+use plugin_host::manifest::{Manifest, PluginId};
+use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
+use plugin_host::wasmtime::component::Val;
+use settings::{ConfigPaths, GifSettings, PluginsSettings, Settings, SettingsStore};
+use tokio::sync::Mutex as AsyncMutex;
+
+use super::backend::{AppBackend, HttpTransport, Transport};
+use super::download::{Downloader, HttpDownloader};
+use super::official::{self, Official, PackageMeta};
+use super::secrets::{PluginSecretStore, Secrets};
+
+/// The secret the providers read.
+pub const API_KEY: &str = "api_key";
+/// Items per page (the picker's grid).
+pub const PAGE_SIZE: u32 = 24;
+/// Crashes in a row that stop the retries.
+const CRASH_LIMIT: u32 = 3;
+/// The window the crash counter counts over.
+const CRASH_WINDOW: Duration = Duration::from_secs(60);
+/// `activate`'s deadline (`lifecycle.activate` in the plugin API).
+const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
+/// Debug builds read packages from here when set (`mise run plugins:package`).
+const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_PLUGINS_DIR";
+
+/// Where the manager works and how it names itself to the plugins.
+#[derive(Clone)]
+pub struct ManagerConfig {
+    /// `$CACHE/parla`: the compiled components live below it.
+    pub cache_dir: PathBuf,
+    /// `settings.json`, where `plugins.<id>.enabled` is written.
+    pub settings_file: PathBuf,
+    /// `$CONFIG/parla/plugins`, where installed packages live.
+    pub plugins_dir: PathBuf,
+    pub app_version: String,
+    pub platform: String,
+    pub locale: String,
+    /// The program that runs the hidden precompile subcommand. `None` is the
+    /// running binary; tests point it at `CARGO_BIN_EXE_parla` because the
+    /// test harness is not the app.
+    pub compiler_program: Option<PathBuf>,
+    /// The `app.db` view the installer writes. Opened by the app lazily.
+    pub store: Option<Arc<dyn store::AppStore>>,
+    /// `app.db` itself, opened on the installer's first use.
+    pub sqlite: Option<store_sqlite::SqliteStore>,
+    /// Whether the catalog's package metadata is used (tests turn it off).
+    packages: bool,
+    /// Where a package comes from (tests script it).
+    downloader: Arc<dyn Downloader>,
+}
+
+impl ManagerConfig {
+    pub fn new(cache_dir: impl Into<PathBuf>, settings_file: impl Into<PathBuf>) -> Self {
+        let settings_file = settings_file.into();
+        let plugins_dir = settings_file
+            .parent()
+            .map(|p| p.join("plugins"))
+            .unwrap_or_else(|| PathBuf::from("plugins"));
+        Self {
+            cache_dir: cache_dir.into(),
+            settings_file,
+            plugins_dir,
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            platform: std::env::consts::OS.to_owned(),
+            locale: "en".to_owned(),
+            compiler_program: None,
+            store: None,
+            sqlite: None,
+            packages: true,
+            downloader: Arc::new(HttpDownloader::new()),
+        }
+    }
+
+    pub fn with_compiler_program(mut self, program: impl Into<PathBuf>) -> Self {
+        self.compiler_program = Some(program.into());
+        self
+    }
+
+    pub fn with_plugins_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.plugins_dir = dir.into();
+        self
+    }
+
+    pub fn with_store(mut self, store: Arc<dyn store::AppStore>) -> Self {
+        self.store = Some(store);
+        self
+    }
+
+    pub fn with_sqlite(mut self, sqlite: store_sqlite::SqliteStore) -> Self {
+        self.store = Some(sqlite.app());
+        self.sqlite = Some(sqlite);
+        self
+    }
+
+    pub fn with_downloader(mut self, downloader: Arc<dyn Downloader>) -> Self {
+        self.downloader = downloader;
+        self
+    }
+
+    /// Tests only: pretend this build has no package, so entries show
+    /// `Unavailable`.
+    pub fn without_packages(mut self) -> Self {
+        self.packages = false;
+        self
+    }
+}
+
+/// A provider as the picker and the settings page show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderInfo {
+    pub id: String,
+    /// The service's own spelling (`GIPHY`, `KLIPY`).
+    pub title: String,
+    /// The components catalog key of its one-line description.
+    pub description_key: &'static str,
+    /// The hosts it will talk to, from the catalog.
+    pub hosts: Vec<String>,
+    /// Where the user creates a key (https).
+    pub key_url: Option<String>,
+    pub state: ProviderState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderState {
+    /// Installed, enabled and with a key.
+    Ready,
+    /// Installed but not enabled or without a key.
+    NeedsSetup,
+    /// The catalog names it but the user has not installed it.
+    NotInstalled,
+    /// No package in this build.
+    Unavailable,
+}
+
+impl ProviderState {
+    pub fn installed(self) -> bool {
+        matches!(self, Self::Ready | Self::NeedsSetup)
+    }
+}
+
+/// One loaded instance and the settings entry it was made for.
+struct Loaded {
+    instance: PluginInstance,
+    entry: String,
+}
+
+/// Three crashes in a row within a minute stop the retries.
+#[derive(Default)]
+struct Crashes {
+    first: Option<Instant>,
+    count: u32,
+    blocked: bool,
+}
+
+impl Crashes {
+    /// Counts one crash; returns whether retries are now blocked.
+    fn record(&mut self) -> bool {
+        let now = Instant::now();
+        match self.first {
+            Some(first) if now.duration_since(first) <= CRASH_WINDOW => self.count += 1,
+            _ => {
+                self.first = Some(now);
+                self.count = 1;
+            }
+        }
+        if self.count >= CRASH_LIMIT {
+            self.blocked = true;
+        }
+        self.blocked
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// One plugin's instance slot and crash counter.
+struct Slot {
+    loaded: AsyncMutex<Option<Loaded>>,
+    crashes: Mutex<Crashes>,
+}
+
+impl Slot {
+    fn new() -> Self {
+        Self {
+            loaded: AsyncMutex::new(None),
+            crashes: Mutex::new(Crashes::default()),
+        }
+    }
+
+    fn crash(&self) -> bool {
+        self.crashes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record()
+    }
+
+    fn blocked(&self) -> bool {
+        self.crashes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .blocked
+    }
+
+    fn survived(&self) {
+        self.crashes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
+/// An installed package as the picker runs it.
+#[derive(Clone)]
+struct InstalledPlugin {
+    version: String,
+    manifest: Arc<Manifest>,
+    grant: Arc<Grant>,
+}
+
+/// One precompile job: nothing waits for it.
+enum PrecompileJob {
+    Compile {
+        id: String,
+        version: String,
+        wasm: PathBuf,
+    },
+    Forget {
+        id: String,
+        version: String,
+    },
+}
+
+/// The background `.cwasm` queue over [`PrecompileCache`]. One worker thread,
+/// created with the installer and idle on its channel until a job arrives.
+struct Precompiler {
+    tx: std::sync::mpsc::Sender<PrecompileJob>,
+}
+
+impl Precompiler {
+    fn new(cache: Arc<PrecompileCache>) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<PrecompileJob>();
+        std::thread::Builder::new()
+            .name("parla-plugin-precompile".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    match job {
+                        PrecompileJob::Compile { id, version, wasm } => {
+                            let _ = cache.ensure(&id, &version, &wasm);
+                        }
+                        PrecompileJob::Forget { id, version } => {
+                            let _ = cache.invalidate(&id, &version);
+                        }
+                    }
+                }
+            })
+            .expect("spawn the plugin precompile worker");
+        Self { tx }
+    }
+}
+
+impl PrecompileQueue for Precompiler {
+    fn queue(&self, id: &PluginId, version: &str, wasm: PathBuf) {
+        let _ = self.tx.send(PrecompileJob::Compile {
+            id: id.as_str().to_owned(),
+            version: version.to_owned(),
+            wasm,
+        });
+    }
+
+    fn forget(&self, id: &PluginId, version: &str) {
+        let _ = self.tx.send(PrecompileJob::Forget {
+            id: id.as_str().to_owned(),
+            version: version.to_owned(),
+        });
+    }
+}
+
+struct State {
+    config: ManagerConfig,
+    transport: Arc<dyn Transport>,
+    engine: PluginEngine,
+    cache: OnceLock<Result<Arc<PrecompileCache>, String>>,
+    precompiler: OnceLock<Arc<Precompiler>>,
+    slots: Mutex<HashMap<&'static str, Arc<Slot>>>,
+    /// Whether a provider's `api_key` exists, as last read (`None` unknown).
+    keys: Mutex<HashMap<&'static str, bool>>,
+    /// The install pipeline; made on first use.
+    installer: AsyncMutex<Option<Installer>>,
+    /// The installed packages, from the last load or install.
+    installed: Mutex<HashMap<String, InstalledPlugin>>,
+    loaded: AtomicBool,
+}
+
+impl State {
+    fn installed(&self, id: &str) -> Option<InstalledPlugin> {
+        self.installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    fn is_installed(&self, id: &str) -> bool {
+        self.installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(id)
+    }
+
+    /// Replaces the snapshot from the installer's loaded set.
+    fn capture(&self, installer: &Installer) {
+        let mut map = HashMap::new();
+        for manifest in installer.installed().manifests() {
+            let Some(grant) = installer.grant(&manifest.id) else {
+                continue;
+            };
+            map.insert(
+                manifest.id.as_str().to_owned(),
+                InstalledPlugin {
+                    version: manifest.version.to_string(),
+                    manifest: manifest.clone(),
+                    grant: Arc::new(grant.clone()),
+                },
+            );
+        }
+        *self
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = map;
+    }
+
+    fn remove_installed(&self, id: &str) {
+        self.installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+}
+
+/// The app's GIF providers. Cheap to clone; the work sits in one shared state.
+#[derive(Clone)]
+pub struct PluginManager {
+    state: Arc<State>,
+    secrets: Arc<dyn Secrets>,
+    secret_remover: Arc<dyn PluginSecrets>,
+}
+
+impl Global for PluginManager {}
+
+impl PluginManager {
+    /// Builds the manager without touching the disk, the engine, the installer
+    /// or the network.
+    pub fn with_parts(
+        config: ManagerConfig,
+        secrets: Arc<dyn Secrets>,
+        secret_remover: Arc<dyn PluginSecrets>,
+        transport: Arc<dyn Transport>,
+    ) -> Self {
+        Self {
+            state: Arc::new(State {
+                config,
+                transport,
+                engine: PluginEngine::new(),
+                cache: OnceLock::new(),
+                precompiler: OnceLock::new(),
+                slots: Mutex::new(HashMap::new()),
+                keys: Mutex::new(HashMap::new()),
+                installer: AsyncMutex::new(None),
+                installed: Mutex::new(HashMap::new()),
+                loaded: AtomicBool::new(false),
+            }),
+            secrets,
+            secret_remover,
+        }
+    }
+
+    /// True once the wasmtime engine exists.
+    pub fn engine_created(&self) -> bool {
+        self.state.engine.is_created()
+    }
+
+    /// True once the installer exists (the first install, load or uninstall).
+    pub fn installer_created(&self) -> bool {
+        self.state.installer.try_lock().is_ok_and(|g| g.is_some())
+    }
+
+    /// Instances loaded now (0 or 1 per plugin).
+    pub fn instance_count(&self, id: &str) -> usize {
+        let Some(slot) = self.slot_of(id) else {
+            return 0;
+        };
+        match slot.loaded.try_lock() {
+            Ok(loaded) => usize::from(loaded.is_some()),
+            // A call holds it: there is an instance.
+            Err(_) => 1,
+        }
+    }
+
+    /// Whether `id`'s `api_key` is known to exist (`None` until read).
+    pub fn key_known(&self, id: &str) -> Option<bool> {
+        self.state
+            .keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .copied()
+    }
+
+    /// Loads the installed packages once (the settings page or picker asks
+    /// when it opens). No engine and no component run.
+    pub async fn refresh(&self, plugins: &PluginsSettings) {
+        if self.state.loaded.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Err(e) = self.load_installed(plugins).await {
+            crate::log::warn(&format!("gif plugins: {e:?}"));
+        }
+    }
+
+    async fn load_installed(&self, plugins: &PluginsSettings) -> Result<(), GifError> {
+        self.ensure_installer().await?;
+        if self.state.loaded.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+        };
+        installer
+            .load(plugins, Instant::now())
+            .await
+            .map_err(install_error)?;
+        self.state.capture(installer);
+        self.state.loaded.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Creates the installer on first use. `app.db` is opened here, once.
+    async fn ensure_installer(&self) -> Result<(), GifError> {
+        if self.state.installer.try_lock().is_ok_and(|g| g.is_some()) {
+            return Ok(());
+        }
+        let mut guard = self.state.installer.lock().await;
+        if guard.is_some() {
+            return Ok(());
+        }
+        let config = &self.state.config;
+        if let Some(sqlite) = &config.sqlite {
+            sqlite.open_app().await.map_err(|e| {
+                crate::log::warn(&format!("gif plugins: cannot open app.db: {e}"));
+                GifError::Failed("the plugin store is unavailable".to_owned())
+            })?;
+        }
+        let Some(store) = config.store.clone() else {
+            return Err(GifError::Failed(
+                "the plugin store is unavailable".to_owned(),
+            ));
+        };
+        let cache = self.cache()?;
+        let precompile: Arc<dyn PrecompileQueue> = self.precompiler(cache);
+        let app_version = semver::Version::parse(&config.app_version)
+            .unwrap_or_else(|_| semver::Version::new(0, 0, 0));
+        *guard = Some(Installer::new(InstallerConfig {
+            plugins_dir: config.plugins_dir.clone(),
+            app_version,
+            store,
+            settings: Arc::new(SettingsFile(config.settings_file.clone())),
+            secrets: self.secret_remover.clone(),
+            precompile,
+            blocklist: Arc::new(NoBlocklist) as Arc<dyn Blocklist>,
+            resolve_exec: Box::new(|_| None),
+        }));
+        Ok(())
+    }
+
+    /// Installs official plugin `id`: download, verify, stage, consent (the
+    /// manifest's own capabilities) and commit.
+    pub async fn install(&self, id: &str) -> Result<(), GifError> {
+        let official = official::get(id).ok_or(GifError::NeedsSetup)?;
+        let Some(package) = official.package.filter(|_| self.state.config.packages) else {
+            return Err(GifError::Failed(
+                "the plugin is not available in this build".to_owned(),
+            ));
+        };
+        let bytes = self.download(official.id, package).await?;
+        self.ensure_installer().await?;
+        std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
+            crate::log::warn(&format!(
+                "gif plugins: cannot create the plugins folder: {e}"
+            ));
+            GifError::Failed("the plugins folder could not be created".to_owned())
+        })?;
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+        };
+        let staged = installer
+            .stage_from_bytes(&bytes, package.sha256)
+            .map_err(install_error)?;
+        let consent = installer
+            .consent_request(&staged)
+            .await
+            .map_err(install_error)?;
+        installer
+            .commit(staged, consent.grant)
+            .await
+            .map_err(install_error)?;
+        self.state.capture(installer);
+        self.state.loaded.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Removes `id`: folder, `app.db` rows, grants and its keychain secrets.
+    pub async fn uninstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), GifError> {
+        let plugin = PluginId::parse(id).ok_or(GifError::NeedsSetup)?;
+        self.load_installed(plugins).await?;
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+        };
+        let removed = installer
+            .uninstall(&plugin, false)
+            .await
+            .map_err(install_error)?;
+        self.state.capture(installer);
+        self.state.remove_installed(id);
+        self.state
+            .keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        match removed.secrets_error {
+            Some(e) => Err(GifError::Failed(e)),
+            None => Ok(()),
+        }
+    }
+
+    async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, GifError> {
+        #[cfg(debug_assertions)]
+        if let Some(dir) = std::env::var_os(OFFICIAL_PLUGINS_DIR) {
+            let path = PathBuf::from(dir).join(package.file);
+            return std::fs::read(&path).map_err(|e| {
+                crate::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
+                GifError::Failed("the plugin package could not be read".to_owned())
+            });
+        }
+        let url = format!(
+            "{}v{}/{}",
+            crate::updates::package::DOWNLOAD_PREFIX,
+            self.state.config.app_version,
+            package.file
+        );
+        self.state.config.downloader.fetch(&url).await.map_err(|e| {
+            crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
+            GifError::Failed(format!("the plugin download failed: {e}"))
+        })
+    }
+
+    /// The catalog providers in `gifs.providers` order, reading each one's key
+    /// from the secret store.
+    pub async fn providers(
+        &self,
+        gifs: &GifSettings,
+        plugins: &PluginsSettings,
+    ) -> Vec<ProviderInfo> {
+        self.refresh(plugins).await;
+        let mut out = Vec::new();
+        for id in &gifs.providers {
+            let Some(official) = official::get(id) else {
+                continue;
+            };
+            let has_key = self
+                .secrets
+                .keys(id)
+                .await
+                .is_ok_and(|keys| keys.iter().any(|k| k == API_KEY));
+            self.state
+                .keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(official.id, has_key);
+            out.push(self.info(official, self.state_for(official, plugins)));
+        }
+        out
+    }
+
+    /// [`providers`](Self::providers) for render, without the secret store: an
+    /// enabled provider whose key was not read yet is `Ready`, and a missing
+    /// key comes back as [`GifError::NeedsSetup`] from [`load`](Self::load).
+    pub fn providers_cached(
+        &self,
+        gifs: &GifSettings,
+        plugins: &PluginsSettings,
+    ) -> Vec<ProviderInfo> {
+        let mut out = Vec::new();
+        for id in &gifs.providers {
+            let Some(official) = official::get(id) else {
+                continue;
+            };
+            out.push(self.info(official, self.state_for(official, plugins)));
+        }
+        out
+    }
+
+    fn state_for(&self, official: Official, plugins: &PluginsSettings) -> ProviderState {
+        if official.package.is_none() || !self.state.config.packages {
+            return ProviderState::Unavailable;
+        }
+        if !self.state.is_installed(official.id) {
+            return ProviderState::NotInstalled;
+        }
+        let has_key = self.key_known(official.id);
+        if enabled(plugins, official.id) && has_key != Some(false) {
+            ProviderState::Ready
+        } else {
+            ProviderState::NeedsSetup
+        }
+    }
+
+    /// Reads every catalog provider's key names once (the settings page and
+    /// the picker call it when they first open).
+    pub async fn prime_keys(&self) {
+        for official in official::all() {
+            let has_key = self
+                .secrets
+                .keys(official.id)
+                .await
+                .is_ok_and(|keys| keys.iter().any(|k| k == API_KEY));
+            self.state
+                .keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(official.id, has_key);
+        }
+    }
+
+    /// Stores `key` (an empty one is ignored) and enables the provider. The
+    /// settings file watcher applies `plugins.<id>.enabled` like a hand edit.
+    pub async fn set_up(&self, id: &str, key: &str) -> Result<(), GifError> {
+        let official = official::get(id).ok_or(GifError::NeedsSetup)?;
+        if !self.state.is_installed(id) {
+            return Err(GifError::NeedsSetup);
+        }
+        let key = key.trim();
+        if !key.is_empty() {
+            self.secrets
+                .set(official.id, API_KEY, domain::SecretText::new(key))
+                .await
+                .map_err(GifError::Failed)?;
+            self.state
+                .keys
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(official.id, true);
+        }
+        set_enabled(&self.state.config.settings_file, official.id, true).map_err(GifError::Failed)
+    }
+
+    /// Removes the provider's key (the switch stays as it is; the tab then
+    /// asks for set-up again).
+    pub async fn remove_key(&self, id: &str) -> Result<(), GifError> {
+        let official = official::get(id).ok_or(GifError::NeedsSetup)?;
+        self.secrets
+            .delete(official.id, API_KEY)
+            .await
+            .map_err(GifError::Failed)?;
+        self.state
+            .keys
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(official.id, false);
+        Ok(())
+    }
+
+    /// One page: `media::trending` when `query` is blank, else
+    /// `media::search`.
+    pub async fn load(
+        &self,
+        id: &str,
+        query: Option<&str>,
+        cursor: Option<&str>,
+        gifs: &GifSettings,
+        plugins: &PluginsSettings,
+    ) -> Result<GifPage, GifError> {
+        let Some(_official) = official::get(id).filter(|o| o.package.is_some()) else {
+            return Err(GifError::NeedsSetup);
+        };
+        self.load_installed(plugins).await?;
+        if !enabled(plugins, id) {
+            return Err(GifError::NeedsSetup);
+        }
+        let Some(installed) = self.state.installed(id) else {
+            return Err(GifError::NeedsSetup);
+        };
+        // Nothing runs without a key: no instance is made and no request is
+        // sent until the set-up card has stored one. The answer is cached
+        // until the next set-up or removal.
+        let has_key = match self.key_known(id) {
+            Some(known) => known,
+            None => {
+                let has = self
+                    .secrets
+                    .keys(id)
+                    .await
+                    .is_ok_and(|keys| keys.iter().any(|k| k == API_KEY));
+                self.state
+                    .keys
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(official::get(id).map_or("", |o| o.id), has);
+                has
+            }
+        };
+        if !has_key {
+            return Err(GifError::NeedsSetup);
+        }
+        let slot = self.slot(id);
+        if slot.blocked() {
+            return Err(GifError::Failed(format!(
+                "the {id} provider keeps crashing; close the picker to try again"
+            )));
+        }
+        let entry = entry_fingerprint(plugins, id);
+        let mut guard = slot.loaded.lock().await;
+        if guard
+            .as_ref()
+            .is_none_or(|loaded| loaded.instance.trapped())
+        {
+            *guard = None;
+        }
+        if guard.as_ref().is_some_and(|loaded| loaded.entry != entry) {
+            // The plugin's settings changed: a new instance reads them.
+            *guard = None;
+        }
+        if guard.is_none() {
+            match self.build(id, &installed, plugins).await {
+                Ok(loaded) => *guard = Some(loaded),
+                Err(e) => {
+                    fail(&slot, &e);
+                    return Err(e);
+                }
+            }
+        }
+        let loaded = guard.as_mut().expect("made above");
+        let rating = ContentRating::from_setting(&gifs.rating);
+        let query = query.filter(|q| !q.trim().is_empty());
+        let media_id = media_id(&installed.manifest, id);
+        let page = match query {
+            Some(query) => {
+                media::search(
+                    &self.state.engine,
+                    &mut loaded.instance,
+                    &media_id,
+                    query,
+                    cursor,
+                    PAGE_SIZE,
+                    rating,
+                )
+                .await
+            }
+            None => {
+                media::trending(
+                    &self.state.engine,
+                    &mut loaded.instance,
+                    &media_id,
+                    cursor,
+                    PAGE_SIZE,
+                    rating,
+                )
+                .await
+            }
+        };
+        match page {
+            Ok(page) => {
+                slot.survived();
+                Ok(gif_page(page))
+            }
+            Err(e) => {
+                let trapped = loaded.instance.trapped();
+                drop(guard);
+                if trapped {
+                    *slot.loaded.lock().await = None;
+                }
+                let mapped = map_error(id, e);
+                if trapped {
+                    fail(&slot, &mapped);
+                }
+                Err(mapped)
+            }
+        }
+    }
+
+    /// The picker closed: drop the instances (the engine stays) and clear the
+    /// crash counters, so reopening retries.
+    pub fn closed(&self) {
+        self.state
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    // ------------------------------------------------------------ internals
+
+    fn slot(&self, id: &str) -> Arc<Slot> {
+        let mut slots = self
+            .state
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        slots.get(id).cloned().unwrap_or_else(|| {
+            // The map is keyed by the catalog ids, which are static.
+            let key = official::get(id).map_or("", |o| o.id);
+            let slot = Arc::new(Slot::new());
+            slots.insert(key, slot.clone());
+            slot
+        })
+    }
+
+    fn slot_of(&self, id: &str) -> Option<Arc<Slot>> {
+        self.state
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
+    fn info(&self, official: Official, state: ProviderState) -> ProviderInfo {
+        ProviderInfo {
+            id: official.id.to_owned(),
+            title: official.title.to_owned(),
+            description_key: official.description_key,
+            hosts: official.hosts.iter().map(|h| (*h).to_owned()).collect(),
+            key_url: Some(official.key_url.to_owned()),
+            state,
+        }
+    }
+
+    fn app_info(&self) -> AppInfo {
+        AppInfo {
+            app_version: self.state.config.app_version.clone(),
+            platform: self.state.config.platform.clone(),
+            locale: self.state.config.locale.clone(),
+            // The picker's appearance does not change what a provider asks
+            // for; the host API needs a value.
+            appearance: Appearance::Light,
+            density: Density::Cozy,
+        }
+    }
+
+    /// The compiled-component cache, made on first use. Its hashes live in
+    /// memory for now: a new launch compiles each installed plugin once.
+    fn cache(&self) -> Result<Arc<PrecompileCache>, GifError> {
+        let cache = self.state.cache.get_or_init(|| {
+            let compiler = match &self.state.config.compiler_program {
+                Some(program) => Compiler::new(program).args([PRECOMPILE_SUBCOMMAND]),
+                None => Compiler::current_exe()
+                    .map_err(|e| format!("cannot name the app binary: {e}"))?
+                    .args([PRECOMPILE_SUBCOMMAND]),
+            };
+            // TODO(app.db): keep the `.cwasm` hashes across launches with a
+            // store-backed `CwasmHashes`; in memory, each launch compiles the
+            // installed plugins once (about 0.2 s each in the child process).
+            let hashes: Arc<dyn CwasmHashes> = Arc::new(MemoryCwasmHashes::default());
+            Ok(Arc::new(PrecompileCache::new(
+                self.state.config.cache_dir.join("plugins/compiled"),
+                compiler,
+                hashes,
+            )))
+        });
+        cache.clone().map_err(|e| {
+            crate::log::warn(&format!("gif plugins: {e}"));
+            GifError::Failed(e)
+        })
+    }
+
+    fn precompiler(&self, cache: Arc<PrecompileCache>) -> Arc<Precompiler> {
+        self.state
+            .precompiler
+            .get_or_init(|| Arc::new(Precompiler::new(cache)))
+            .clone()
+    }
+
+    /// Loads the installed component, instantiates it with its grant and
+    /// calls `activate(invoked)`.
+    async fn build(
+        &self,
+        id: &str,
+        installed: &InstalledPlugin,
+        plugins: &PluginsSettings,
+    ) -> Result<Loaded, GifError> {
+        let version = installed.version.clone();
+        let manifest = installed.manifest.clone();
+        let wasm = self
+            .state
+            .config
+            .plugins_dir
+            .join(id)
+            .join(&version)
+            .join("plugin.wasm");
+        let cache = self.cache()?;
+        let component = self
+            .state
+            .engine
+            .load(&cache, id, &version, &wasm)
+            .map_err(|e| {
+                crate::log::warn(&format!("gif plugin {id}: {e}"));
+                GifError::Failed(format!("{e}"))
+            })?;
+        let backend = Arc::new(AppBackend::new(
+            manifest.clone(),
+            self.state.transport.clone(),
+            self.secrets.clone(),
+            plugins.clone(),
+            self.app_info(),
+        ));
+        let context = PluginContext::new(
+            manifest.id.clone(),
+            manifest.clone(),
+            installed.grant.clone(),
+            backend,
+        );
+        let mut instance = self
+            .state
+            .engine
+            .instantiate_with(&component, context)
+            .await
+            .map_err(|e| {
+                crate::log::warn(&format!("gif plugin {id}: {e}"));
+                GifError::Failed(format!("{e}"))
+            })?;
+        activate(&self.state.engine, &mut instance, id).await?;
+        Ok(Loaded {
+            instance,
+            entry: entry_fingerprint(plugins, id),
+        })
+    }
+}
+
+fn install_error(e: plugin_host::install::InstallError) -> GifError {
+    // Paths and package details are diagnostics, never a key or a URL.
+    GifError::Failed(e.to_string())
+}
+
+/// The manifest host list. Kept here so `providers_cached` does not parse.
+fn enabled(plugins: &PluginsSettings, id: &str) -> bool {
+    // A plugin is offered, not enabled: only an explicit `enabled = true`
+    // runs it (the install writes it).
+    plugins.entry(id).is_some_and(|entry| entry.enabled)
+}
+
+/// The `[[media_providers]]` id the guest's calls name.
+fn media_id(manifest: &Manifest, id: &str) -> String {
+    manifest
+        .contributions
+        .media_providers
+        .first()
+        .map_or_else(|| id.to_owned(), |p| p.id.clone())
+}
+
+/// The `plugins.<id>` entry as text: a changed one makes a new instance.
+fn entry_fingerprint(plugins: &PluginsSettings, id: &str) -> String {
+    serde_json::to_string(&plugins.entry(id)).unwrap_or_default()
+}
+
+fn set_enabled(file: &std::path::Path, id: &str, on: bool) -> Result<(), String> {
+    use plugin_host::install::SettingsWriter as _;
+    SettingsFile(file.to_path_buf())
+        .set_enabled(id, on)
+        .map_err(|e| format!("cannot save the plugin setting: {e}"))
+}
+
+/// Counts `e` as a crash when the instance has to be dropped.
+fn fail(slot: &Slot, _e: &GifError) {
+    slot.crash();
+}
+
+async fn activate(
+    engine: &PluginEngine,
+    instance: &mut PluginInstance,
+    id: &str,
+) -> Result<(), GifError> {
+    let Some(func) = instance.export_func("parla:plugin/lifecycle@0.1.0", "activate") else {
+        return Err(GifError::Failed("the provider has no lifecycle".to_owned()));
+    };
+    let mut results = [Val::Result(Err(None))];
+    engine
+        .call(
+            instance,
+            func,
+            &[Val::Enum("invoked".to_owned())],
+            &mut results,
+            ACTIVATE_DEADLINE,
+        )
+        .await
+        .map_err(|e| {
+            crate::log::warn(&format!("gif plugin {id}: activate: {e}"));
+            GifError::Failed(format!("the provider did not start: {e}"))
+        })?;
+    match results {
+        [Val::Result(Ok(_))] => Ok(()),
+        _ => Err(GifError::Failed("the provider did not start".to_owned())),
+    }
+}
+
+/// `MediaError` as the picker's error. Anything else is logged without a URL
+/// or a key and shown as a generic failure.
+fn map_error(id: &str, e: MediaError) -> GifError {
+    match e {
+        MediaError::Invalid(text) if text == "api key" => GifError::NeedsSetup,
+        MediaError::Offline => GifError::Offline,
+        MediaError::Limit(_) => GifError::RateLimited,
+        other => {
+            crate::log::warn(&format!("gif provider {id}: {other}"));
+            GifError::Failed(other.to_string())
+        }
+    }
+}
+
+fn gif_page(page: MediaPage) -> GifPage {
+    GifPage {
+        items: page.items.into_iter().map(gif_item).collect(),
+        next: page.next.map(SharedString::from),
+    }
+}
+
+fn gif_item(item: MediaItem) -> GifItem {
+    GifItem {
+        id: item.id.into(),
+        preview_url: item.preview_url.into(),
+        full_url: item.full_url.into(),
+        width: item.width,
+        height: item.height,
+        bytes: item.bytes,
+        title: item.title.into(),
+        attribution: item.attribution.map(SharedString::from),
+    }
+}
+
+// ------------------------------------------------------------------- app
+
+/// The [`GifSource`] the app installs over [`PluginManager`].
+pub struct GifSourceHandle(pub PluginManager);
+
+impl GifSource for GifSourceHandle {
+    fn tabs(&self, cx: &App) -> Vec<GifTab> {
+        let settings = current_settings(cx);
+        let l = i18n::gpui::localizer(cx);
+        self.0
+            .providers_cached(&settings.gifs, &settings.plugins)
+            .into_iter()
+            .map(|p| GifTab {
+                id: p.id.into(),
+                title: p.title.into(),
+                description: l
+                    .format("components", p.description_key, None)
+                    .into_owned()
+                    .into(),
+                state: match p.state {
+                    ProviderState::Ready => GifTabState::Ready,
+                    ProviderState::NeedsSetup => GifTabState::NeedsSetup,
+                    ProviderState::NotInstalled => GifTabState::NotInstalled,
+                    ProviderState::Unavailable => GifTabState::Unavailable,
+                },
+                hosts: p.hosts.into_iter().map(SharedString::from).collect(),
+                key_url: p.key_url.map(SharedString::from),
+            })
+            .collect()
+    }
+
+    fn refresh(&self, cx: &mut App) -> Task<()> {
+        let manager = self.0.clone();
+        let settings = current_settings(cx);
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |_| {
+            let future = async move { manager.refresh(&settings.plugins).await };
+            on_runtime(handle, future).await
+        })
+    }
+
+    fn load(
+        &self,
+        tab: &str,
+        query: Option<String>,
+        cursor: Option<SharedString>,
+        cx: &mut App,
+    ) -> Task<Result<GifPage, GifError>> {
+        let manager = self.0.clone();
+        let settings = current_settings(cx);
+        let handle = crate::runtime::handle(cx);
+        let (id, cursor) = (tab.to_owned(), cursor.map(String::from));
+        cx.spawn(async move |_| {
+            let future = async move {
+                manager
+                    .load(
+                        &id,
+                        query.as_deref(),
+                        cursor.as_deref(),
+                        &settings.gifs,
+                        &settings.plugins,
+                    )
+                    .await
+            };
+            on_runtime(handle, future).await
+        })
+    }
+
+    fn set_up(&self, tab: &str, api_key: String, cx: &mut App) -> Task<Result<(), GifError>> {
+        let manager = self.0.clone();
+        let handle = crate::runtime::handle(cx);
+        let id = tab.to_owned();
+        cx.spawn(async move |_| {
+            let future = async move { manager.set_up(&id, &api_key).await };
+            on_runtime(handle, future).await
+        })
+    }
+
+    fn install(&self, tab: &str, cx: &mut App) -> Task<Result<(), GifError>> {
+        let manager = self.0.clone();
+        let handle = crate::runtime::handle(cx);
+        let id = tab.to_owned();
+        cx.spawn(async move |_| {
+            let future = async move { manager.install(&id).await };
+            on_runtime(handle, future).await
+        })
+    }
+
+    fn closed(&self, _cx: &mut App) {
+        self.0.closed();
+    }
+}
+
+/// Runs `future` on the app's Tokio runtime when there is one, else on the
+/// caller's executor (tests).
+async fn on_runtime<T: Send + 'static>(
+    handle: Option<tokio::runtime::Handle>,
+    future: impl Future<Output = T> + Send + 'static,
+) -> T {
+    match handle {
+        Some(handle) => handle
+            .spawn(future)
+            .await
+            .unwrap_or_else(|e| panic!("the GIF task panicked: {e}")),
+        None => future.await,
+    }
+}
+
+fn current_settings(cx: &App) -> Settings {
+    match cx.try_global::<SettingsStore>() {
+        Some(store) => store.current().clone(),
+        None => Settings::default(),
+    }
+}
+
+/// Installs the manager and the picker's source. No work happens here: the
+/// installer, the engine and the secrets are created on the first call.
+pub fn install(cx: &mut App, paths: &ConfigPaths) {
+    let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
+        .with_plugins_dir(paths.plugins_dir.clone());
+    config.locale = i18n::gpui::localizer(cx).locale().to_string();
+    if let Some(sqlite) = cx.try_global::<crate::root_view::SqliteHandle>() {
+        config = config.with_sqlite(sqlite.0.clone());
+    }
+    let secrets: Arc<PluginSecretStore> = match crate::dev_credentials::current() {
+        crate::dev_credentials::Backend::DevFile => Arc::new(PluginSecretStore::dev(
+            crate::dev_credentials::DevFile::shared(
+                settings::paths::data_dir().join(crate::dev_credentials::FILE_NAME),
+            ),
+        )),
+        crate::dev_credentials::Backend::Keychain => Arc::new(PluginSecretStore::keychain(cx)),
+    };
+    let manager = PluginManager::with_parts(
+        config,
+        secrets.clone() as Arc<dyn Secrets>,
+        secrets as Arc<dyn PluginSecrets>,
+        Arc::new(HttpTransport::new()),
+    );
+    cx.set_global(manager.clone());
+    cx.set_global(GifSources(Arc::new(GifSourceHandle(manager))));
+}
