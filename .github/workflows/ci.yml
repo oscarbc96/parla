@@ -196,28 +196,40 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/check-translations.ts --base "$BASE_SHA"
 
+  # Pull requests run only `fast` (Apple silicon, no LTO): it checks that the
+  # release profile compiles and that bundling, signing, the dmg and
+  # verification work. Main runs both: `release` is the real universal build
+  # and saves the cache the release build job restores (same key); `fast` saves
+  # the cache pull requests restore.
   package:
-    name: package
+    name: package-${{ matrix.variant }}
     needs: changes
     if: needs.changes.outputs.package == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(github.event_name == 'pull_request' && '["fast"]' || '["release","fast"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The release build job restores this entry (same key).
+      # The release build job restores the release entry (same key).
       # Runs on pull requests only when a packaging input changed
       # (scripts/changes.ts) and on every push to main.
       - name: Set up
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
+          rust-cache-key: ${{ matrix.variant == 'fast' && 'package-fast' || 'release' }}-${{ runner.os }}
+          release-profile: ${{ matrix.variant == 'fast' && 'fast' || '' }}
       - name: Build app
+        env:
+          PARLA_RELEASE_TARGETS: ${{ matrix.variant == 'fast' && 'aarch64-apple-darwin' || 'aarch64-apple-darwin x86_64-apple-darwin' }}
         run: mise run release:app
       - name: Ad-hoc sign
         run: mise run release:sign -- target/release-assets/Parla.app --adhoc

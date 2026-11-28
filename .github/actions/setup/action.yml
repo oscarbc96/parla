@@ -24,6 +24,11 @@ inputs:
       Jobs that build different things need different keys, or on main the
       first to finish saves and the others are never cached.
     default: ""
+  release-profile:
+    description: >-
+      `fast` builds the release profile without LTO and with 16 codegen units,
+      for a quick packaging check; empty keeps the profile in Cargo.toml.
+    default: ""
   bun-install:
     description: Directory to run `bun install --frozen-lockfile` in (with a download cache).
     default: ""
@@ -49,6 +54,8 @@ runs:
     - name: Cargo settings
       if: inputs.rust == 'true'
       shell: bash
+      env:
+        RELEASE_PROFILE: ${{ inputs.release-profile }}
       run: |
         {
           echo "CARGO_INCREMENTAL=0"
@@ -57,6 +64,21 @@ runs:
           echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
           echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only"
         } >> "$GITHUB_ENV"
+        case "$RELEASE_PROFILE" in
+          "") ;;
+          fast)
+            # rust-cache hashes CARGO_* into its key, so the fast variant has
+            # its own cache entry.
+            {
+              echo "CARGO_PROFILE_RELEASE_LTO=off"
+              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
+            } >> "$GITHUB_ENV"
+            ;;
+          *)
+            echo "::error::unknown release-profile '$RELEASE_PROFILE' (expected fast or empty)" >&2
+            exit 1
+            ;;
+        esac
     # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.
     - name: Install Metal toolchain
       if: inputs.rust == 'true' && runner.os == 'macOS'

@@ -1,20 +1,35 @@
 #!/bin/sh
-#MISE description="Build an unsigned universal macOS Parla.app and zip it"
+#MISE description="Build an unsigned macOS Parla.app (universal by default) and zip it"
 #MISE depends=["release:notice"]
 set -eu
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
+# The default is the universal release. CI's fast pull request check sets one
+# target (see .github/workflows/ci.yml), so no fat binary is linked there.
+targets=${PARLA_RELEASE_TARGETS-aarch64-apple-darwin x86_64-apple-darwin}
+case $targets in
+  *[![:space:]]*) ;;
+  *)
+    echo "PARLA_RELEASE_TARGETS is empty; set one or more Rust targets" >&2
+    exit 1
+    ;;
+esac
+
 mkdir -p target/release-assets target/universal-apple-darwin/release
 
-cargo build --release -p parla --target aarch64-apple-darwin
-cargo build --release -p parla --target x86_64-apple-darwin
+for target in $targets; do
+  cargo build --release -p parla --target "$target"
+done
 
-lipo -create \
-  target/aarch64-apple-darwin/release/parla \
-  target/x86_64-apple-darwin/release/parla \
-  -output target/universal-apple-darwin/release/parla
+# lipo accepts a single input too, so one target still produces the universal
+# path the packager reads.
+set --
+for target in $targets; do
+  set -- "$@" "target/$target/release/parla"
+done
+lipo -create "$@" -output target/universal-apple-darwin/release/parla
 
 # NOTICE (the packager resource) comes from the release:notice dependency.
 
