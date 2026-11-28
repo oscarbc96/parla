@@ -5,6 +5,7 @@
     "install",
     "sign-in",
     "messaging",
+    "calls",
     "files",
     "notifications",
     "offline",

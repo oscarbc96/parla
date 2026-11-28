@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use domain::test_support::{Call, FakeProvider, cid, uid};
-use domain::{Capabilities, ChatProvider, NativeCallJoin, ProviderError};
+use domain::{Capabilities, ChatProvider, MediaCapability, NativeCallJoin, ProviderError};
 use futures::executor::block_on;
 
 #[test]
@@ -39,6 +39,8 @@ fn fake_returns_deterministic_join_and_logs_calls() {
         a.turn_control_url.as_deref(),
         Some("https://turn.example.test/v2/turn_sessions")
     );
+    assert_eq!(a.video, MediaCapability::SendReceive);
+    assert_eq!(a.content, MediaCapability::SendReceive);
     assert_eq!(
         f.calls(),
         vec![
@@ -48,18 +50,38 @@ fn fake_returns_deterministic_join_and_logs_calls() {
     );
 }
 
-#[test]
-fn join_debug_hides_the_token() {
-    let j = NativeCallJoin {
+fn join_with(content: MediaCapability) -> NativeCallJoin {
+    NativeCallJoin {
         meeting_id: Arc::from("m"),
         attendee_id: Arc::from("a"),
         external_user_id: Arc::from("e"),
         join_token: domain::SecretText::new("t0ken-value"),
         signaling_url: Arc::from("wss://s.example.test/control/m"),
         audio_host_url: Arc::from("a.example.test:443"),
-        turn_control_url: None,
-    };
+        turn_control_url: Some(Arc::from("https://turn.example.test/v2/turn_sessions")),
+        video: MediaCapability::SendReceive,
+        content,
+    }
+}
+
+#[test]
+fn join_debug_hides_the_token() {
+    let j = join_with(MediaCapability::SendReceive);
     let d = format!("{j:?}");
     assert!(!d.contains("t0ken-value"));
     assert!(d.contains("redacted"));
+}
+
+#[test]
+fn media_capability_says_what_it_allows() {
+    for (cap, send, receive) in [
+        (MediaCapability::None, false, false),
+        (MediaCapability::Receive, false, true),
+        (MediaCapability::Send, true, false),
+        (MediaCapability::SendReceive, true, true),
+    ] {
+        assert_eq!(cap.can_send(), send, "{cap:?} send");
+        assert_eq!(cap.can_receive(), receive, "{cap:?} receive");
+    }
+    assert_eq!(MediaCapability::default(), MediaCapability::SendReceive);
 }

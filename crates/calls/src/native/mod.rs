@@ -21,7 +21,7 @@ mod watch;
 mod call_tests;
 
 pub use apm::EchoProcessor;
-pub use call::{CallEvent, CallEvents, Devices, NativeCall, Participant};
+pub use call::{CallEvent, CallEvents, Devices, NativeCall, Participant, RemoteVideo};
 pub use codec::{FrameDecoder, FrameEncoder};
 pub use device::{CpalSink, CpalSource, input_device_names, output_device_names};
 pub use jitter::{JitterBuffer, Playout};

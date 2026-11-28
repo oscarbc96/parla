@@ -18,7 +18,7 @@ use settings::{ProviderId, WorkspaceKey};
 
 use crate::{
     AccountInfo, Bookmark, BookmarkId, CallSurface, ContentEncoder, Huddle, HuddleId, InboxThread,
-    NativeCallJoin, Pin, PlainEncoder, SavedItem, SecretText,
+    MediaCapability, NativeCallJoin, Pin, PlainEncoder, SavedItem, SecretText,
 };
 use crate::{
     Bootstrap, Capabilities, ChatProvider, ClientMsgId, ContentParser, Conversation,
@@ -372,6 +372,8 @@ struct Inner {
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     huddles: Vec<Huddle>,
     surface: Option<SurfaceFactory>,
+    /// What `native_call_join` allows for cameras and screen shares.
+    native_media: Option<(MediaCapability, MediaCapability)>,
     pins: HashMap<ConversationId, Vec<Pin>>,
     bookmarks: HashMap<ConversationId, Vec<Bookmark>>,
     saved: Vec<SavedItem>,
@@ -586,6 +588,12 @@ impl FakeProvider {
         f: impl Fn() -> Result<CallSurface, ProviderError> + Send + Sync + 'static,
     ) {
         self.lock().surface = Some(Arc::new(f));
+    }
+
+    /// What `native_call_join` lets this attendee do with cameras and screen
+    /// shares (the default is send and receive for both).
+    pub fn set_native_call_media(&self, video: MediaCapability, content: MediaCapability) {
+        self.lock().native_media = Some((video, content));
     }
 
     pub fn set_pins(&self, c: &ConversationId, all: Vec<Pin>) {
@@ -1627,6 +1635,9 @@ impl ChatProvider for FakeProvider {
             g.calls.push(Call::NativeCallJoin(c.clone()));
             let id = c.0.to_string();
             let user = me.map(|u| u.0.to_string()).unwrap_or_default();
+            let (video, content) = g
+                .native_media
+                .unwrap_or((MediaCapability::SendReceive, MediaCapability::SendReceive));
             Ok(NativeCallJoin {
                 meeting_id: format!("meeting-{id}").into(),
                 attendee_id: format!("attendee-{user}").into(),
@@ -1634,6 +1645,8 @@ impl ChatProvider for FakeProvider {
                 join_token: SecretText::new(format!("join-token-{id}")),
                 signaling_url: format!("wss://signal.example.test/control/meeting-{id}").into(),
                 audio_host_url: "audio.example.test:443".into(),
+                video,
+                content,
                 turn_control_url: Some("https://turn.example.test/v2/turn_sessions".into()),
             })
         });

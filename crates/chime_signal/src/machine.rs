@@ -80,6 +80,48 @@ pub struct Participant {
     pub stream_id: u32,
 }
 
+/// The camera (or content) stream this client sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoSend {
+    pub max_bitrate_kbps: u32,
+    pub framerate: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One subscribe: the offer and what it sends and receives.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Subscription {
+    pub sdp: String,
+    /// `Some` while this client sends video.
+    pub video_send: Option<VideoSend>,
+    /// One entry per video media section of the offer, in SDP order: the
+    /// stream id a `recvonly` section receives, 0 for a send or inactive one.
+    pub receive_stream_ids: Vec<u32>,
+}
+
+/// A video stream the meeting offers (an INDEX source of media type VIDEO).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VideoSource {
+    pub stream_id: u32,
+    pub group_id: u32,
+    pub attendee_id: String,
+    pub external_user_id: String,
+    pub max_bitrate_kbps: u32,
+    pub avg_bitrate_bps: u32,
+    pub width: u32,
+    pub height: u32,
+    pub framerate: u32,
+}
+
+/// One SUBSCRIBE_ACK track mapping.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Track {
+    pub stream_id: u32,
+    pub ssrc: u32,
+    pub track_label: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Opened,
@@ -87,6 +129,14 @@ pub enum Input {
     Tick,
     LocalOffer {
         sdp: String,
+    },
+    /// The offer and the streams it sends and receives. While a subscribe ack
+    /// is pending a later one replaces it; joined, it is a resubscribe.
+    Subscribe(Subscription),
+    /// Pause or resume the given remote video streams while joined.
+    SetVideoPaused {
+        stream_ids: Vec<u32>,
+        paused: bool,
     },
     SetMuted(bool),
     Leave,
@@ -102,11 +152,23 @@ pub enum Event {
     TurnCredentials(TurnCredentials),
     RemoteAnswer {
         sdp: String,
+        /// The stream id the server allocated for our send stream, if any.
+        send_stream_id: Option<u32>,
+        /// The tracks the server mapped in the ack.
+        tracks: Vec<Track>,
     },
     Participants(Vec<Participant>),
     Index {
         num_participants: u32,
+        /// The video sources in frame order, one group per attendee.
+        sources: Vec<VideoSource>,
+        /// The video stream ids paused at their source.
+        paused_at_source: Vec<u32>,
+        at_capacity: bool,
     },
+    /// A resubscribe ack carried no answer or did not arrive in time. The
+    /// call stays joined.
+    ResubscribeFailed(String),
     /// The audio stream ids speaking now, ascending. Sent only when the set
     /// changes, never per metadata frame.
     Speaking(Vec<u32>),
@@ -143,14 +205,20 @@ pub struct Machine {
     audio_session_id: u32,
     epoch_ms: u64,
     started: Instant,
-    /// Deadline of the current handshake or leave step.
+    /// Deadline of the current handshake, resubscribe or leave step.
     deadline: Option<Instant>,
     next_ping: Option<Instant>,
     ping_id: u32,
     muted: bool,
     /// The mute value the subscribe frame carried.
     subscribed_muted: bool,
-    offer: Option<String>,
+    /// The first subscribe, held until the first index arrives.
+    offer: Option<Subscription>,
+    /// A subscribe that arrived while one was already awaiting its ack.
+    held_subscribe: Option<Subscription>,
+    /// Resubscribes that timed out: their ack is still owed and must not be
+    /// mistaken for the answer to a later subscribe.
+    stale_subacks: usize,
     /// Level state per stream, from audio metadata; bounded by
     /// [`MAX_TRACKED_STREAMS`].
     levels: std::collections::BTreeMap<u32, Level>,
@@ -194,6 +262,8 @@ impl Machine {
             muted: false,
             subscribed_muted: false,
             offer: None,
+            held_subscribe: None,
+            stale_subacks: 0,
             levels: std::collections::BTreeMap::new(),
             speaking: Vec::new(),
         }
@@ -221,7 +291,18 @@ impl Machine {
             Input::Opened => self.on_opened(now, &mut out),
             Input::Frame(bytes) => self.on_frame(now, &bytes, &mut out),
             Input::Tick => self.on_tick(now, &mut out),
-            Input::LocalOffer { sdp } => self.on_offer(now, sdp, &mut out),
+            Input::LocalOffer { sdp } => self.on_subscribe(
+                now,
+                Subscription {
+                    sdp,
+                    ..Default::default()
+                },
+                &mut out,
+            ),
+            Input::Subscribe(sub) => self.on_subscribe(now, sub, &mut out),
+            Input::SetVideoPaused { stream_ids, paused } => {
+                self.on_video_paused(now, stream_ids, paused, &mut out)
+            }
             Input::SetMuted(muted) => self.on_mute(muted, now, &mut out),
             Input::Leave => self.on_leave(now, &mut out),
             Input::Closed => self.on_closed(&mut out),
@@ -275,6 +356,7 @@ impl Machine {
             |f| {
                 f.join = Some(SdkJoinFrame {
                     protocol_version: Some(2),
+                    max_num_of_videos: Some(25),
                     flags: Some(SdkJoinFlags::HasStreamUpdate as u32),
                     client_details: Some(details),
                     audio_session_id: Some(session),
@@ -297,6 +379,19 @@ impl Machine {
                 State::AwaitJoinAck => self.fail("join ack timed out", out),
                 State::AwaitIndex => self.fail("index timed out", out),
                 State::AwaitSubscribeAck => self.fail("subscribe ack timed out", out),
+                State::Joined => {
+                    // A joined call survives a failed resubscribe.
+                    self.deadline = None;
+                    out.push(Output::Event(Event::ResubscribeFailed(
+                        "resubscribe ack timed out".into(),
+                    )));
+                    if let Some(sub) = self.held_subscribe.take() {
+                        // Its answer may still arrive; ignore that one when
+                        // the one now in flight is answered.
+                        self.stale_subacks = self.stale_subacks.saturating_add(1);
+                        self.resubscribe(now, sub, out);
+                    }
+                }
                 State::Leaving => {
                     self.state = State::Left;
                     self.deadline = None;
@@ -389,31 +484,23 @@ impl Machine {
                         | State::Joined
                 ) =>
             {
-                let n = frame.index.and_then(|i| i.num_participants).unwrap_or(0);
+                let index = frame.index.unwrap_or_default();
+                let n = index.num_participants.unwrap_or(0);
                 out.push(Output::Event(Event::Index {
                     num_participants: n,
+                    sources: video_sources(index.sources),
+                    paused_at_source: index.paused_at_source_ids,
+                    at_capacity: index.at_capacity.unwrap_or(false),
                 }));
                 if self.state == State::AwaitIndex {
                     self.state = State::AwaitOffer;
                     self.deadline = None;
-                    if let Some(sdp) = self.offer.take() {
-                        self.subscribe(now, sdp, out);
+                    if let Some(sub) = self.offer.take() {
+                        self.subscribe(now, sub, out);
                     }
                 }
             }
-            Type::SubscribeAck if self.state == State::AwaitSubscribeAck => {
-                match frame.suback.and_then(|s| s.sdp_answer) {
-                    Some(sdp) => {
-                        out.push(Output::Event(Event::RemoteAnswer { sdp }));
-                        self.state = State::Joined;
-                        self.deadline = None;
-                        if self.muted != self.subscribed_muted {
-                            self.send_mute(now, out);
-                        }
-                    }
-                    None => self.fail("subscribe ack carried no SDP answer", out),
-                }
-            }
+            Type::SubscribeAck => self.on_suback(now, frame.suback, out),
             Type::AudioStreamIdInfo if self.state == State::Joined => {
                 let streams = frame
                     .audio_stream_id_info
@@ -505,44 +592,86 @@ impl Machine {
         }
     }
 
-    fn on_offer(&mut self, now: Instant, sdp: String, out: &mut Vec<Output>) {
+    fn on_subscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
         match self.state {
-            State::AwaitOffer => self.subscribe(now, sdp, out),
-            State::AwaitJoinAck | State::AwaitIndex => self.offer = Some(sdp),
+            State::AwaitOffer => self.subscribe(now, sub, out),
+            State::AwaitJoinAck | State::AwaitIndex => self.offer = Some(sub),
+            State::AwaitSubscribeAck => self.held_subscribe = Some(sub),
+            State::Joined => {
+                if self.deadline.is_some() {
+                    // A resubscribe is in flight: only the latest is sent.
+                    self.held_subscribe = Some(sub);
+                } else {
+                    self.resubscribe(now, sub, out);
+                }
+            }
             _ => {}
         }
     }
 
-    fn subscribe(&mut self, now: Instant, sdp: String, out: &mut Vec<Output>) {
+    /// The first subscribe; the call is joined once its ack arrives.
+    fn subscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
+        self.send_subscribe(now, sub, out);
+        self.state = State::AwaitSubscribeAck;
+        self.deadline = Some(now + HANDSHAKE_TIMEOUT);
+    }
+
+    /// A subscribe while already joined; the call stays joined.
+    fn resubscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
+        self.send_subscribe(now, sub, out);
+        self.deadline = Some(now + HANDSHAKE_TIMEOUT);
+    }
+
+    fn send_subscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
         let muted = self.muted;
         let host = non_empty(&self.config.audio_host);
+        let attendee = self.config.attendee_id.clone();
         // Like the Chime JS SDK: a normal join (`audio_checkin = false`) with an
-        // audio host declares the one audio send stream.
-        let send_streams = if host.is_some() {
-            vec![SdkStreamDescriptor {
+        // audio host declares the one audio send stream, and video joins add
+        // the camera send stream after it.
+        let mut send_streams = Vec::new();
+        if host.is_some() {
+            send_streams.push(SdkStreamDescriptor {
                 stream_id: Some(1),
                 framerate: Some(15),
                 max_bitrate_kbps: Some(600),
                 track_label: Some("AmazonChimeExpressAudio".into()),
                 group_id: Some(1),
                 avg_bitrate_bps: Some(400_000),
-                attendee_id: Some(self.config.attendee_id.clone()),
+                attendee_id: Some(attendee.clone()),
                 media_type: Some(SdkStreamMediaType::Audio as i32),
                 ..Default::default()
-            }]
-        } else {
-            Vec::new()
+            });
+        }
+        let duplex = match &sub.video_send {
+            Some(v) => {
+                send_streams.push(SdkStreamDescriptor {
+                    stream_id: Some(2),
+                    framerate: Some(v.framerate),
+                    max_bitrate_kbps: Some(v.max_bitrate_kbps),
+                    track_label: Some("AmazonChimeExpressVideo".into()),
+                    group_id: Some(2),
+                    attendee_id: Some(attendee),
+                    media_type: Some(SdkStreamMediaType::Video as i32),
+                    width: (v.width != 0).then_some(v.width),
+                    height: (v.height != 0).then_some(v.height),
+                    ..Default::default()
+                });
+                SdkStreamServiceType::Duplex
+            }
+            None => SdkStreamServiceType::Rx,
         };
         self.send(
             now,
             Type::Subscribe,
             |f| {
                 f.sub = Some(SdkSubscribeFrame {
-                    duplex: Some(SdkStreamServiceType::Rx as i32),
-                    sdp_offer: Some(sdp),
+                    duplex: Some(duplex as i32),
+                    sdp_offer: Some(sub.sdp),
                     audio_host: host,
                     audio_checkin: Some(false),
                     send_streams,
+                    receive_stream_ids: sub.receive_stream_ids,
                     audio_muted: Some(muted),
                     ..Default::default()
                 });
@@ -550,8 +679,101 @@ impl Machine {
             out,
         );
         self.subscribed_muted = muted;
-        self.state = State::AwaitSubscribeAck;
-        self.deadline = Some(now + HANDSHAKE_TIMEOUT);
+    }
+
+    fn on_suback(
+        &mut self,
+        now: Instant,
+        suback: Option<SdkSubscribeAckFrame>,
+        out: &mut Vec<Output>,
+    ) {
+        let pending = self.state == State::AwaitSubscribeAck
+            || (self.state == State::Joined && self.deadline.is_some());
+        if self.stale_subacks > 0 {
+            // The answer to a timed-out subscribe finally arrived: it is
+            // not the answer to the one now in flight.
+            self.stale_subacks -= 1;
+            return;
+        }
+        if !pending {
+            return;
+        }
+        let answer = suback.and_then(|s| {
+            let sdp = s.sdp_answer?;
+            let send_stream_id = s
+                .allocations
+                .first()
+                .and_then(|a| a.stream_id)
+                .filter(|id| *id != 0);
+            let tracks = s
+                .tracks
+                .into_iter()
+                .filter_map(|t| {
+                    let stream_id = t.stream_id.unwrap_or(0);
+                    let track_label = t.track_label.unwrap_or_default();
+                    (stream_id != 0 && !track_label.is_empty()).then(|| Track {
+                        stream_id,
+                        ssrc: t.ssrc.unwrap_or(0),
+                        track_label,
+                    })
+                })
+                .collect();
+            Some((sdp, send_stream_id, tracks))
+        });
+        match answer {
+            Some((sdp, send_stream_id, tracks)) => {
+                out.push(Output::Event(Event::RemoteAnswer {
+                    sdp,
+                    send_stream_id,
+                    tracks,
+                }));
+                self.state = State::Joined;
+                self.deadline = None;
+                if self.muted != self.subscribed_muted {
+                    self.send_mute(now, out);
+                }
+                if let Some(sub) = self.held_subscribe.take() {
+                    self.resubscribe(now, sub, out);
+                }
+            }
+            None if self.state == State::AwaitSubscribeAck => {
+                self.fail("subscribe ack carried no SDP answer", out);
+            }
+            None => {
+                // A failed resubscribe keeps the call joined.
+                self.deadline = None;
+                out.push(Output::Event(Event::ResubscribeFailed(
+                    "resubscribe ack carried no SDP answer".into(),
+                )));
+                if let Some(sub) = self.held_subscribe.take() {
+                    self.resubscribe(now, sub, out);
+                }
+            }
+        }
+    }
+
+    fn on_video_paused(
+        &mut self,
+        now: Instant,
+        stream_ids: Vec<u32>,
+        paused: bool,
+        out: &mut Vec<Output>,
+    ) {
+        if self.state != State::Joined || stream_ids.is_empty() {
+            return;
+        }
+        let ty = if paused { Type::Pause } else { Type::Resume };
+        self.send(
+            now,
+            ty,
+            |f| {
+                f.pause = Some(SdkPauseResumeFrame {
+                    stream_ids,
+                    ..Default::default()
+                });
+            },
+            out,
+        );
     }
 
     fn on_mute(&mut self, muted: bool, now: Instant, out: &mut Vec<Output>) {
@@ -618,6 +840,47 @@ impl Machine {
 
 fn non_empty(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
+}
+
+/// The INDEX frame's video sources, one group per attendee: like the SDK's
+/// index integration, an attendee with several groups keeps its highest one.
+fn video_sources(sources: Vec<SdkStreamDescriptor>) -> Vec<VideoSource> {
+    let video: Vec<SdkStreamDescriptor> = sources
+        .into_iter()
+        .filter(|s| s.media_type == Some(SdkStreamMediaType::Video as i32))
+        .collect();
+    let mut highest: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+    for s in &video {
+        let attendee = s.attendee_id.as_deref().unwrap_or_default();
+        let group = s.group_id.unwrap_or(0);
+        highest
+            .entry(attendee)
+            .and_modify(|g| *g = (*g).max(group))
+            .or_insert(group);
+    }
+    let kept: Vec<bool> = video
+        .iter()
+        .map(|s| {
+            let attendee = s.attendee_id.as_deref().unwrap_or_default();
+            highest.get(attendee).copied().unwrap_or(0) == s.group_id.unwrap_or(0)
+        })
+        .collect();
+    video
+        .into_iter()
+        .zip(kept)
+        .filter(|(_, keep)| *keep)
+        .map(|(s, _)| VideoSource {
+            stream_id: s.stream_id.unwrap_or(0),
+            group_id: s.group_id.unwrap_or(0),
+            attendee_id: s.attendee_id.unwrap_or_default(),
+            external_user_id: s.external_user_id.unwrap_or_default(),
+            max_bitrate_kbps: s.max_bitrate_kbps.unwrap_or(0),
+            avg_bitrate_bps: s.avg_bitrate_bps.unwrap_or(0),
+            width: s.width.unwrap_or(0),
+            height: s.height.unwrap_or(0),
+            framerate: s.framerate.unwrap_or(0),
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use calls::native::{
     CallEvent, CpalSink, CpalSource, Devices, NativeCall, PipelineError, SourceFactory,
 };
-use domain::{NativeCallJoin, SecretText};
+use domain::{MediaCapability, NativeCallJoin, SecretText};
 use futures::StreamExt;
 use parla::perf::report::{Report, percentile, sample};
 use settings::WorkspaceKey;
@@ -167,6 +167,8 @@ fn load_join(team: &str, channel: &str) -> Result<NativeCallJoin, String> {
         join_token: SecretText::new(j.join_token.expose()),
         signaling_url: Arc::from(j.signaling_url),
         audio_host_url: Arc::from(j.audio_host_url),
+        video: MediaCapability::SendReceive,
+        content: MediaCapability::SendReceive,
         turn_control_url: j.turn_control_url.map(Arc::from),
     })
 }
@@ -195,6 +197,7 @@ fn run() -> Result<(), String> {
     let devices = Devices {
         source,
         sink: CpalSink::factory(),
+        video: None,
     };
     let (call, mut events) = NativeCall::join(join, devices);
 

@@ -185,9 +185,16 @@ call-switch-leave = Salir y unirme
 call-switch-stay = Quedarme
 call-window-title = Huddle en { $name }
 call-window-title-empty = Huddle
+call-window-empty = Nadie tiene la cámara activada
+call-video-you = Tú
+call-video-unavailable = No se ha podido activar la cámara
+call-screen-unavailable = No se ha podido compartir la pantalla
+call-video-permission = Parla no puede usar la cámara: permítelo en Ajustes del Sistema, Privacidad y seguridad, Cámara
+call-screen-permission = Parla no puede grabar la pantalla: permítelo en Ajustes del Sistema, Privacidad y seguridad, Grabación de pantalla, y reinicia Parla
 action-call-toggle-mute = Silenciar o activar el micrófono
 action-call-leave = Salir del huddle
 action-call-show-window = Mostrar la ventana de la llamada
+action-call-toggle-video-window = Mostrar u ocultar la ventana de la llamada
 
 ## Llamadas
 ring-title = { $caller } te llama a un huddle

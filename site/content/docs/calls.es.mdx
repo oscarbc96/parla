@@ -1,0 +1,61 @@
+---
+title: Llamadas y huddles
+description: Únete a un huddle con el audio propio de Parla, ve las cámaras y una pantalla compartida, y comparte la tuya.
+---
+
+Cuando hay un huddle activo en una conversación, su fila de la barra lateral
+muestra un punto verde y el número de personas, y una barra sobre la cronología
+ofrece **Unirse**.
+
+Unirse desde Parla inicia su propio audio: la barra de llamada muestra
+**Conectando...**, luego el número de personas, con **Silenciar**, **Salir** y
+**Dispositivos** para el micrófono y el altavoz. **Dispositivos** sigue el valor
+predeterminado del sistema salvo que elijas un dispositivo; el cambio se aplica
+a la llamada en curso al instante. Si el micrófono no está disponible, puedes
+seguir escuchando. Si el audio nativo no puede conectar, Parla prueba la
+ventana de llamada en macOS, después el navegador y después la app del servicio.
+El tono de llamada y el resto de la barra están en
+[Uso diario](/parla/es/docs/messaging/#huddles-y-llamadas).
+
+## Vídeo
+
+El vídeo y el uso compartido de pantalla necesitan macOS. En otras plataformas,
+Parla se une al huddle solo con audio.
+
+Una llamada con vídeo muestra las cámaras en una cuadrícula bajo la barra de
+llamada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
+pasan a una tira. La vista propia se llama **Tú**; una cámara que habla tiene un
+anillo y una pequeña marca de altavoz en su etiqueta, y la barra de llamada
+también nombra a quien habla.
+
+Los controles de la barra de llamada son **Activar vídeo**, **Compartir
+pantalla** y **Mostrar ventana de la llamada**. **Activar vídeo** y **Compartir
+pantalla** inician y detienen lo que envías; mientras un inicio está pendiente,
+el mismo botón lo cancela. **Mostrar ventana de la llamada** abre el vídeo de la
+llamada en una ventana propia, o la trae al frente si ya está abierta. Vuelves
+cerrando esa ventana, o eligiendo el control otra vez. El vídeo nunca se muestra
+en los dos sitios a la vez. Esa ventana no tiene atajo predeterminado; puedes
+asignar `call::ToggleVideoWindow` en `keymap.json`.
+
+Compartir pantalla comparte toda la pantalla principal. Parla deja fuera sus
+propias ventanas, así que nunca aparecen en lo compartido.
+
+Ver el vídeo de otras personas y compartir tu pantalla se han comprobado en una
+llamada real. Enviar tu cámara aún no se ha comprobado en una.
+
+### Permisos en macOS
+
+La primera vez, macOS pide los permisos de **Cámara** y **Grabación de
+pantalla**. Si los rechazaste, permite Parla en Ajustes del Sistema > Privacidad
+y seguridad > Cámara o Grabación de pantalla. Un cambio en Grabación de pantalla
+solo se aplica después de reiniciar Parla.
+
+### Límites
+
+- El vídeo y el uso compartido de pantalla necesitan macOS; en otras
+  plataformas, Parla se une solo con audio.
+- Parla envía y recibe H.264.
+- Se muestran hasta 9 cámaras; junto a una pantalla compartida, hasta 4.
+- Sin desenfoque de fondo, reacciones ni dibujo.
+- Si una cámara o una pantalla compartida no funciona, **Abrir en el
+  navegador** en la barra de llamada te une al huddle en el navegador.

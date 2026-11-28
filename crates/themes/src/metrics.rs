@@ -302,6 +302,45 @@ pub const LAYOUT_DIALOG_SM: Pixels = px(420.0);
 /// Token `layout.call-card-max`.
 pub const LAYOUT_CALL_CARD_MAX: Pixels = px(420.0);
 
+/// Token `layout.call-title-min`.
+pub const LAYOUT_CALL_TITLE_MIN: Pixels = px(96.0);
+
+/// Token `layout.video-tile`.
+pub const LAYOUT_VIDEO_TILE: Pixels = px(160.0);
+
+/// Token `layout.video-tile-width`.
+pub const LAYOUT_VIDEO_TILE_WIDTH: Pixels = px(284.0);
+
+/// Token `layout.video-stage`.
+pub const LAYOUT_VIDEO_STAGE: Pixels = px(360.0);
+
+/// Token `layout.video-stage-max`.
+pub const LAYOUT_VIDEO_STAGE_MAX: Pixels = px(448.0);
+
+/// Token `layout.video-strip-width`.
+pub const LAYOUT_VIDEO_STRIP_WIDTH: Pixels = px(112.0);
+
+/// Token `layout.video-strip-height`.
+pub const LAYOUT_VIDEO_STRIP_HEIGHT: Pixels = px(63.0);
+
+/// Token `layout.video-screen-min`.
+pub const LAYOUT_VIDEO_SCREEN_MIN: Pixels = px(120.0);
+
+/// Token `layout.call-window-width`.
+pub const LAYOUT_CALL_WINDOW_WIDTH: Pixels = px(960.0);
+
+/// Token `layout.call-window-height`.
+pub const LAYOUT_CALL_WINDOW_HEIGHT: Pixels = px(600.0);
+
+/// Token `layout.call-window-min-width`.
+pub const LAYOUT_CALL_WINDOW_MIN_WIDTH: Pixels = px(480.0);
+
+/// Token `layout.call-window-min-height`.
+pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
+
+/// Token `layout.call-bar-height`.
+pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(56.0);
+
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);
 

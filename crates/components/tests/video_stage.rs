@@ -1,0 +1,245 @@
+//! The call's video stage: the grid of camera tiles (names, the speaking
+//! ring, the self view), the large view of a shared screen, and which tiles
+//! are shown (only those get frames).
+mod common;
+
+use std::sync::Arc;
+
+use components::{
+    MAX_VIDEO_TILES, VideoStageModel, VideoTileModel, video_grid, video_stage, video_strip,
+};
+use gpui::px;
+use gpui::{Context, IntoElement, Render, RenderImage, SharedString, TestAppContext, Window};
+use themes::metrics;
+
+fn tile(id: &str, speaking: bool) -> VideoTileModel {
+    VideoTileModel {
+        id: id.to_string().into(),
+        name: format!("Person {id}").into(),
+        speaking,
+        own: false,
+    }
+}
+
+fn own() -> VideoTileModel {
+    VideoTileModel {
+        id: "own".into(),
+        name: "You".into(),
+        speaking: false,
+        own: true,
+    }
+}
+
+#[test]
+fn the_video_grid_caps_its_tiles_and_keeps_the_self_view() {
+    let mut cameras: Vec<VideoTileModel> = (0..12).map(|i| tile(&i.to_string(), false)).collect();
+    cameras.push(own());
+    let m = VideoStageModel {
+        cameras,
+        screen: None,
+        fill: false,
+    };
+    let l = m.layout();
+    assert_eq!(l.tiles.len(), MAX_VIDEO_TILES);
+    assert!(l.tiles.last().unwrap().own, "the self view always shows");
+    assert_eq!(l.more, 13 - MAX_VIDEO_TILES);
+    let shown = m.visible_ids();
+    assert_eq!(shown.len(), MAX_VIDEO_TILES, "frames only for shown tiles");
+    assert!(!shown.contains(&SharedString::from("11")));
+}
+
+#[test]
+fn a_shared_screen_takes_the_large_video_view_and_cameras_a_strip() {
+    let m = VideoStageModel {
+        cameras: (0..6).map(|i| tile(&i.to_string(), i == 2)).collect(),
+        screen: Some(tile("screen-a", false)),
+        fill: false,
+    };
+    let l = m.layout();
+    assert_eq!(l.screen.as_ref().map(|s| s.id.as_ref()), Some("screen-a"));
+    assert!(l.tiles.len() < 6, "a strip under the screen");
+    assert!(
+        l.tiles.iter().any(|t| t.speaking),
+        "the speaker stays in view"
+    );
+    assert!(m.visible_ids().contains(&SharedString::from("screen-a")));
+    assert!(VideoStageModel::default().is_empty());
+}
+
+struct Host {
+    model: VideoStageModel,
+    image: Arc<RenderImage>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let image = self.image.clone();
+        let content = self.model.content(cx);
+        video_stage(
+            content,
+            move |id| (id.as_ref() == "a").then(|| image.clone()),
+            gpui::size(gpui::px(600.0), gpui::px(400.0)),
+            cx,
+        )
+    }
+}
+
+#[gpui::test]
+fn the_video_stage_paints_tiles_with_and_without_a_frame(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let frame = image::RgbaImage::from_raw(2, 2, vec![255; 16]).unwrap();
+    let image = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
+    let model = VideoStageModel {
+        cameras: vec![tile("a", true), tile("b", false), own()],
+        screen: Some(tile("s", false)),
+        fill: false,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Host { model, image });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("video-screen").is_some());
+    assert!(vcx.debug_bounds("video-tile-0-image").is_some(), "a frame");
+    assert!(
+        vcx.debug_bounds("video-tile-1-initials").is_some(),
+        "no frame yet: the initials"
+    );
+    assert!(vcx.debug_bounds("video-tile-0-speaking").is_some());
+    assert!(vcx.debug_bounds("video-tile-1-speaking").is_none());
+    assert!(
+        vcx.debug_bounds("video-tile-0-speaking-icon").is_some(),
+        "speaking is not shown by the ring's colour alone"
+    );
+    assert!(vcx.debug_bounds("video-tile-1-speaking-icon").is_none());
+}
+
+struct Filled {
+    model: VideoStageModel,
+}
+
+impl Render for Filled {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.model.content(cx);
+        video_stage(
+            content,
+            |_| None,
+            gpui::size(gpui::px(600.0), gpui::px(500.0)),
+            cx,
+        )
+    }
+}
+
+#[gpui::test]
+fn a_stage_of_its_own_window_fills_it_and_centres_the_grid(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = VideoStageModel {
+        cameras: vec![tile("a", false), tile("b", false), own()],
+        screen: None,
+        fill: true,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    let window = vcx.update(|w, _| w.bounds());
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    assert_eq!(
+        stage.size.height, window.size.height,
+        "the stage of a video window takes it all"
+    );
+    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert!(
+        first.left() > stage.left() + metrics::SPACE_5,
+        "the grid is centred, not flush left"
+    );
+}
+
+#[gpui::test]
+fn a_filled_stage_gives_the_shared_screen_the_height_left(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = VideoStageModel {
+        cameras: vec![tile("a", false), own()],
+        screen: Some(tile("s", false)),
+        fill: true,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    let screen = vcx.debug_bounds("video-screen").expect("the screen");
+    assert!(
+        screen.size.height > metrics::LAYOUT_VIDEO_STAGE,
+        "the screen grows past the fixed stage height"
+    );
+    let tile = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert!(
+        tile.top() > screen.bottom(),
+        "the cameras sit in a strip under the screen"
+    );
+}
+
+#[gpui::test]
+fn an_inline_stage_keeps_the_fixed_screen_height_and_a_left_grid(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let model = VideoStageModel {
+        cameras: vec![tile("a", false), own()],
+        screen: Some(tile("s", false)),
+        fill: false,
+    };
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    let screen = vcx.debug_bounds("video-screen").expect("the screen");
+    assert_eq!(screen.size.height, metrics::LAYOUT_VIDEO_STAGE);
+    let stage = vcx.debug_bounds("video-stage").expect("the stage");
+    let first = vcx.debug_bounds("video-tile-0").expect("a tile");
+    assert_eq!(
+        first.left(),
+        stage.left() + metrics::SPACE_5,
+        "an inline stage keeps its cameras at the start"
+    );
+}
+
+#[test]
+fn a_call_window_grid_fits_every_tile_at_every_count() {
+    // The call window's minimum: 480x320 less the stage padding, the top
+    // inset and the call bar.
+    let (width, height) = (px(440.0), px(234.0));
+    for count in 1..=MAX_VIDEO_TILES {
+        let grid = video_grid(count, width, height);
+        assert!(grid.columns > 0, "{count}: a column");
+        assert!(grid.tile_width > px(0.0), "{count}: a tile");
+        let rows = count.div_ceil(grid.columns);
+        let used_width = grid.columns as f32 * f32::from(grid.tile_width)
+            + f32::from(metrics::SPACE_3) * grid.columns.saturating_sub(1) as f32;
+        let used_height = rows as f32 * f32::from(grid.tile_height)
+            + f32::from(metrics::SPACE_3) * rows.saturating_sub(1) as f32;
+        assert!(
+            used_width <= f32::from(width) + 0.5,
+            "{count}: {used_width} wide in {width:?}"
+        );
+        assert!(
+            used_height <= f32::from(height) + 0.5,
+            "{count}: {used_height} high in {height:?}"
+        );
+        let aspect = f32::from(grid.tile_width) / f32::from(grid.tile_height);
+        assert!(
+            (aspect - 16.0 / 9.0).abs() < 0.01,
+            "{count}: a 16:9 tile, got {aspect}"
+        );
+    }
+}
+
+#[test]
+fn a_strip_scrolls_only_when_its_tiles_do_not_fit() {
+    assert!(
+        video_strip(4, px(440.0)).overflows,
+        "four strip tiles are wider than the call window's minimum"
+    );
+    assert!(!video_strip(2, px(440.0)).overflows, "two fit");
+}

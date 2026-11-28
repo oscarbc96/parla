@@ -153,7 +153,7 @@ pub fn registry<C: CredentialBackend + 'static>(
     creds: Arc<C>,
 ) -> ProviderRegistry {
     // The provider crates' timing lines (INFO) go to the log file.
-    crate::log::add_forwarded_targets(&["slack_"]);
+    crate::log::add_forwarded_targets(&["slack_", "calls"]);
     #[cfg(feature = "fixture")]
     if let Some(all) = fixture_providers() {
         let mut r = ProviderRegistry::new();

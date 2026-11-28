@@ -1,0 +1,68 @@
+//! Systems without a capture backend: every entry point is Unsupported.
+
+use super::{
+    CameraDevice, CameraRequest, CaptureEvents, PendingCamera, PendingScreen, Permission,
+    ScreenRequest, ShareableContent,
+};
+use crate::video::{FrameTx, VideoError};
+
+fn unsupported() -> VideoError {
+    VideoError::Unsupported("video capture is macOS only for now".into())
+}
+
+pub fn camera_permission() -> Permission {
+    Permission::Unsupported
+}
+
+pub async fn request_camera_permission() -> Permission {
+    Permission::Unsupported
+}
+
+pub fn screen_permission() -> Permission {
+    Permission::Unsupported
+}
+
+pub fn request_screen_permission() -> Permission {
+    Permission::Unsupported
+}
+
+pub fn list_cameras() -> Result<Vec<CameraDevice>, VideoError> {
+    Err(unsupported())
+}
+
+pub async fn shareable_content(_include_own: bool) -> Result<ShareableContent, VideoError> {
+    Err(unsupported())
+}
+
+/// Never constructed.
+pub enum Camera {}
+
+impl Camera {
+    pub fn begin(_: CameraRequest, _: CaptureEvents) -> Result<PendingCamera, VideoError> {
+        Err(unsupported())
+    }
+    pub fn size(&self) -> (u32, u32) {
+        match *self {}
+    }
+    pub fn fps(&self) -> u32 {
+        match *self {}
+    }
+    pub fn start(&mut self, _: FrameTx) -> Result<(), VideoError> {
+        match *self {}
+    }
+}
+
+/// Never constructed.
+pub enum Screen {}
+
+impl Screen {
+    pub fn begin(_: ScreenRequest, _: CaptureEvents) -> Result<PendingScreen, VideoError> {
+        Err(unsupported())
+    }
+    pub fn size(&self) -> (u32, u32) {
+        match *self {}
+    }
+    pub fn start(&mut self, _: FrameTx) -> Result<(), VideoError> {
+        match *self {}
+    }
+}

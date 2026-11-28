@@ -52,6 +52,9 @@ pub struct StageOptions {
     /// Show the scenario's thread as the pop-out window does: `banner` is the
     /// window header, the panel's own header is off.
     pub popout: bool,
+    /// Show the scenario as the call window does: the video fills the window
+    /// above the call's controls, with no rail, sidebar or timeline.
+    pub call_window: bool,
 }
 
 /// A sign-in provider with two options and a consent notice, for the sign-in screen.
@@ -388,6 +391,8 @@ enum Body {
         huddle: Option<Entity<components::HuddleBar<ScenarioSession>>>,
         /// The call bar of a running call.
         call_bar: Option<Entity<components::CallBar>>,
+        /// The call's video stage and each tile's test image.
+        video: Option<StageVideo>,
         profile: Option<Entity<components::ProfilePanel<ScenarioSession>>>,
         details: Option<Entity<components::ChannelDetailsPanel<ScenarioSession>>>,
         /// The status dialog over the window.
@@ -494,6 +499,8 @@ pub struct Stage {
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
     rail_scroll: components::rail::RailScroll,
+    /// The body is a call window (video over the call's controls).
+    call_window: bool,
 }
 
 impl Stage {
@@ -503,6 +510,7 @@ impl Stage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let call_window = opts.call_window;
         if let Some(make) = opts.toasts.take() {
             for t in make(cx) {
                 components::Toasts::push(cx, t);
@@ -537,6 +545,7 @@ impl Stage {
             return Self {
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
+                call_window,
                 banner: None,
                 switcher: None,
                 command_palette: None,
@@ -562,6 +571,7 @@ impl Stage {
             return Self {
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
+                call_window,
                 banner: None,
                 switcher: None,
                 command_palette: None,
@@ -752,6 +762,10 @@ impl Stage {
             .call
             .clone()
             .map(|m| cx.new(|cx| components::CallBar::new(m, cx)));
+        let video = s.video.clone().map(|mut m| {
+            m.fill = call_window;
+            StageVideo::new(m, cx)
+        });
         let huddle = (!s.huddles.is_empty() || s.start_huddle).then(|| {
             let ss = session.clone();
             let o = open.clone();
@@ -808,6 +822,7 @@ impl Stage {
             return Self {
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
+                call_window,
                 banner: opts.banner,
                 switcher: None,
                 command_palette: None,
@@ -908,6 +923,7 @@ impl Stage {
         });
         Self {
             rail_scroll: Default::default(),
+            call_window,
             switcher,
             command_palette,
             menu,
@@ -926,6 +942,7 @@ impl Stage {
                 bookmarks,
                 huddle,
                 call_bar,
+                video,
                 profile,
                 details,
                 dialog,
@@ -974,6 +991,7 @@ impl Render for Stage {
                 bookmarks,
                 huddle,
                 call_bar,
+                video,
                 profile,
                 details,
                 dialog,
@@ -984,6 +1002,20 @@ impl Render for Stage {
                 session,
                 open,
             } => {
+                if self.call_window {
+                    let bar = call_bar
+                        .clone()
+                        .expect("a call window scenario has the call's bar");
+                    let stage = video
+                        .as_ref()
+                        .filter(|v| !v.content.tiles.is_empty() || v.content.screen.is_some())
+                        .map(|v| v.render(window, cx));
+                    return root
+                        .flex_col()
+                        .child(div().flex_none().h(themes::metrics::LAYOUT_MAC_TOP_INSET))
+                        .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
+                        .child(bar);
+                }
                 let tokens = parla_tokens(&theme);
                 let banner = self.banner.as_ref().map(|b| b(window, cx));
                 let rail = chrome.as_ref().map(|c| {
@@ -1121,6 +1153,7 @@ impl Render for Stage {
                             .bg(colors.editor_background)
                             .children(banner)
                             .children(call_bar.clone())
+                            .children(video.as_ref().map(|v| v.render(window, cx)))
                             .relative()
                             .children(match (aggregate, collection) {
                                 (Some(v), _) => {
@@ -1497,5 +1530,62 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             });
             (d.into(), LAYOUT_DIALOG_SM)
         }
+    }
+}
+
+/// A scenario's video stage: each tile with a frame gets a colour-bar test
+/// pattern (a tile whose id starts with `pending:` has none yet).
+pub(crate) struct StageVideo {
+    content: components::VideoStageContent,
+    images: std::collections::HashMap<gpui::SharedString, std::sync::Arc<gpui::RenderImage>>,
+}
+
+impl StageVideo {
+    fn new(model: components::VideoStageModel, cx: &App) -> Self {
+        let mut images = std::collections::HashMap::new();
+        let tiles = model.cameras.iter().chain(model.screen.iter());
+        for (i, t) in tiles.enumerate() {
+            if t.id.starts_with("pending:") {
+                continue;
+            }
+            let (w, h) = (64u32, 36u32);
+            let mut bgra = Vec::with_capacity((w * h * 4) as usize);
+            for _y in 0..h {
+                for x in 0..w {
+                    // Eight bars, shifted per tile so tiles differ.
+                    let bar = ((x * 8 / w) as usize + i) % 8;
+                    let on = |bit: usize| if bar & bit != 0 { 200 } else { 40 };
+                    bgra.extend_from_slice(&[on(1), on(2), on(4), 255]);
+                }
+            }
+            if let Some(img) = components::frame_image(w, h, bgra) {
+                images.insert(t.id.clone(), img);
+            }
+        }
+        Self {
+            content: model.content(cx),
+            images,
+        }
+    }
+
+    fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
+        let available = if self.content.fill {
+            let viewport = window.viewport_size();
+            gpui::size(
+                viewport.width,
+                viewport.height
+                    - themes::metrics::LAYOUT_MAC_TOP_INSET
+                    - themes::metrics::LAYOUT_CALL_BAR_HEIGHT,
+            )
+        } else {
+            window.viewport_size()
+        };
+        components::video_stage(
+            self.content.clone(),
+            |id| self.images.get(id).cloned(),
+            available,
+            cx,
+        )
+        .into_any_element()
     }
 }

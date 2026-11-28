@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use components::{
     CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, DeviceMenu, HuddleAction,
-    HuddleBar, HuddleSource, MediaState, MuteControl,
+    HuddleBar, HuddleSource, MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, Huddle, HuddleId, Member, UserId, WorkspaceState};
@@ -25,6 +25,7 @@ fn model() -> CallBarModel {
         show_window: true,
         people: Vec::new(),
         devices: None,
+        video: None,
     }
 }
 
@@ -350,6 +351,183 @@ fn the_picker_closes_on_a_click_outside(cx: &mut TestAppContext) {
     seen.lock().unwrap().clear();
     click_on(vcx, "call-bar-devices");
     assert_eq!(*seen.lock().unwrap(), [CallBarEvent::CloseDevices]);
+}
+
+fn video_model(camera: VideoControl, screen: VideoControl) -> CallBarModel {
+    let mut m = model();
+    m.show_window = false;
+    m.video = Some(VideoControls {
+        camera,
+        screen,
+        latest: None,
+    });
+    m
+}
+
+#[gpui::test]
+fn without_video_there_are_no_camera_or_screen_buttons(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    assert!(vcx.update(|_, cx| b.read(cx).layout(cx)).video.is_none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-mute").is_some());
+    assert!(vcx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(vcx.debug_bounds("call-bar-screen-toggle").is_none());
+}
+
+#[gpui::test]
+fn video_buttons_follow_off_starting_on_and_refused(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, video_model(VideoControl::Off, VideoControl::Off));
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx)).video.unwrap();
+    assert_eq!(v.camera.label, "Start video");
+    assert_eq!(v.screen.label, "Share screen");
+    assert!(!v.camera.on && v.camera.enabled && v.camera.note.is_none());
+    b.update(vcx, |b, cx| {
+        b.set_model(video_model(VideoControl::Starting, VideoControl::On), cx)
+    });
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx)).video.unwrap();
+    assert_eq!(v.camera.label, "Cancel starting video");
+    assert!(v.camera.enabled, "a press during a start cancels it");
+    assert_eq!(v.screen.label, "Stop sharing");
+    assert!(v.screen.on);
+    b.update(vcx, |b, cx| {
+        b.set_model(
+            video_model(
+                VideoControl::On,
+                VideoControl::Refused("Too many screens".into()),
+            ),
+            cx,
+        )
+    });
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx)).video.unwrap();
+    assert_eq!(v.camera.label, "Stop video");
+    assert_eq!(
+        v.screen.label, "Share screen",
+        "a refusal can be tried again"
+    );
+    assert_eq!(v.screen.note.as_deref(), Some("Too many screens"));
+    // The reason takes the status line, so the bar keeps its title.
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-screen-note").is_some());
+    assert!(vcx.debug_bounds("call-bar-status").is_none());
+}
+
+#[gpui::test]
+fn a_refused_camera_says_why_in_its_note(cx: &mut TestAppContext) {
+    let (_b, vcx) = bar(
+        cx,
+        video_model(
+            VideoControl::Refused("No camera found".into()),
+            VideoControl::Off,
+        ),
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-camera-note").is_some());
+    assert!(vcx.debug_bounds("call-bar-screen-note").is_none());
+}
+
+#[gpui::test]
+fn an_unavailable_control_is_hidden_and_has_no_note(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(
+        cx,
+        video_model(VideoControl::Unavailable, VideoControl::Off),
+    );
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx)).video.unwrap();
+    assert!(v.camera.hidden);
+    assert!(v.camera.note.is_none());
+    assert!(!v.screen.hidden);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(vcx.debug_bounds("call-bar-screen-toggle").is_some());
+    assert!(vcx.debug_bounds("call-bar-status").is_some());
+    // A join that forbids sending shows neither button and no note.
+    let (_b, vcx) = bar(
+        cx,
+        video_model(VideoControl::Unavailable, VideoControl::Unavailable),
+    );
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-camera-toggle").is_none());
+    assert!(vcx.debug_bounds("call-bar-screen-toggle").is_none());
+    assert!(vcx.debug_bounds("call-bar-camera-note").is_none());
+    assert!(vcx.debug_bounds("call-bar-screen-note").is_none());
+    assert!(vcx.debug_bounds("call-bar-status").is_some());
+}
+
+#[gpui::test]
+fn the_last_refusal_is_the_note_in_the_status_line(cx: &mut TestAppContext) {
+    let mut m = video_model(
+        VideoControl::Refused("No camera found".into()),
+        VideoControl::Refused("Too many shares".into()),
+    );
+    m.video.as_mut().unwrap().latest = Some(VideoSide::Screen);
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-screen-note").is_some());
+    assert!(vcx.debug_bounds("call-bar-camera-note").is_none());
+
+    let mut m = video_model(
+        VideoControl::Refused("No camera found".into()),
+        VideoControl::Refused("Too many shares".into()),
+    );
+    m.video.as_mut().unwrap().latest = Some(VideoSide::Camera);
+    b.update(vcx, |b, cx| b.set_model(m, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-camera-note").is_some());
+    assert!(vcx.debug_bounds("call-bar-screen-note").is_none());
+}
+
+#[gpui::test]
+fn video_buttons_emit_their_events(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, video_model(VideoControl::Off, VideoControl::Off));
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-camera-toggle");
+    click_on(vcx, "call-bar-screen-toggle");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![CallBarEvent::ToggleCamera, CallBarEvent::ToggleScreen]
+    );
+}
+
+#[gpui::test]
+fn a_call_with_video_and_a_window_offers_both(cx: &mut TestAppContext) {
+    // Show call window opens the native call's video window: the bar keeps
+    // that button next to the camera and screen ones.
+    let mut m = model();
+    m.video = Some(VideoControls {
+        camera: VideoControl::On,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let (_b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-show").is_some());
+    assert!(vcx.debug_bounds("call-bar-camera-toggle").is_some());
+    assert!(vcx.debug_bounds("call-bar-screen-toggle").is_some());
+}
+
+#[gpui::test]
+fn the_title_truncates_and_leave_stays_visible_at_the_narrow_width(cx: &mut TestAppContext) {
+    // The `call_video_live` scenario's content column: the 960 px stage less
+    // the rail and the sidebar.
+    let content = themes::metrics::LAYOUT_CALL_WINDOW_WIDTH
+        - themes::metrics::LAYOUT_RAIL
+        - themes::metrics::LAYOUT_SIDEBAR;
+    let mut m = video_model(VideoControl::On, VideoControl::Off);
+    m.show_window = true;
+    m.people = vec![person("Bob Reyes", true), person("Cleo Diaz", false)];
+    let (_b, vcx) = bar(cx, m);
+    vcx.simulate_resize(gpui::size(content, gpui::px(600.0)));
+    vcx.run_until_parked();
+    let bar = vcx.debug_bounds("call-bar").expect("the bar");
+    let leave = vcx.debug_bounds("call-bar-leave").expect("Leave");
+    let title = vcx.debug_bounds("call-bar-title").expect("the title");
+    assert!(
+        leave.left() >= bar.left() && leave.right() <= bar.right(),
+        "Leave is inside the bar: bar {bar:?}, leave {leave:?}"
+    );
+    assert!(
+        title.size.width >= themes::metrics::LAYOUT_CALL_TITLE_MIN,
+        "the title keeps its minimum: {title:?}"
+    );
 }
 
 // header

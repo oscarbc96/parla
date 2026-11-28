@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use domain::{ChatProvider, ConversationId, ProviderError};
+use domain::{ChatProvider, ConversationId, MediaCapability, ProviderError};
 use settings::{ProviderId, WorkspaceId, WorkspaceKey};
 use slack::{SlackProvider, WsOptions};
 use slack_api::{ClientConfig, SessionCookie, XoxcToken};
@@ -116,6 +116,8 @@ async fn maps_every_field_and_sends_the_web_client_params() {
         j.turn_control_url.as_deref(),
         Some("https://turn.chime.example.com/v2/turn_sessions")
     );
+    assert_eq!(j.video, MediaCapability::SendReceive);
+    assert_eq!(j.content, MediaCapability::SendReceive);
 
     let reqs = server.received_requests().await.unwrap();
     let req = reqs
@@ -135,6 +137,24 @@ async fn maps_every_field_and_sends_the_web_client_params() {
         let part = format!("name=\"{k}\"\r\n\r\n{v}\r\n");
         assert!(body.contains(&part), "missing param {k}");
     }
+}
+
+#[tokio::test]
+async fn maps_video_and_content_capabilities() {
+    let mut v: serde_json::Value = serde_json::from_str(&fixture()).unwrap();
+    let caps = v
+        .pointer_mut("/call/free_willy/attendee/Capabilities")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    caps.insert("Video".into(), "Receive".into());
+    caps.insert("Content".into(), "None".into());
+    let server = MockServer::start().await;
+    let p = provider(&server).await;
+    mount_join(&server, v.to_string()).await;
+    let j = p.native_call_join(&chan()).await.unwrap();
+    assert_eq!(j.video, MediaCapability::Receive);
+    assert_eq!(j.content, MediaCapability::None);
 }
 
 #[tokio::test]

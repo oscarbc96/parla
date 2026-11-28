@@ -6,9 +6,9 @@ use domain::{Bookmark, BookmarkId, InboxThread, Pin, SavedItem};
 use domain::{
     Bootstrap, CallSurface, Capabilities, ChatProvider, ClientMsgId, ContentParser,
     ConversationCounts, ConversationId, ConversationKind, CustomEmoji, EmojiRef, ExtCodec,
-    HistoryPage, Huddle, HuddleId, Message, MessageId, MessageTs, NativeCallJoin, Page,
-    ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl, ScheduleId, ScheduledMessage,
-    SecretText, SurfaceCookie, Upload, UserId,
+    HistoryPage, Huddle, HuddleId, MediaCapability, Message, MessageId, MessageTs, NativeCallJoin,
+    Page, ProviderError, ProviderEvent, Reminder, ReminderId, RemoteUrl, ScheduleId,
+    ScheduledMessage, SecretText, SurfaceCookie, Upload, UserId,
 };
 use domain::{ConversationPrefs, DndStatus, PresenceSetting, Profile, Status};
 use futures::StreamExt;
@@ -646,6 +646,16 @@ fn surface_cookie(name: &str, value: &str) -> SurfaceCookie {
         path: Arc::from("/"),
         secure: true,
         http_only: true,
+    }
+}
+
+/// The provider's media-service capability as the neutral one the call window reads.
+fn media_capability(c: slack_api::Capability) -> MediaCapability {
+    match c {
+        slack_api::Capability::None => MediaCapability::None,
+        slack_api::Capability::Receive => MediaCapability::Receive,
+        slack_api::Capability::Send => MediaCapability::Send,
+        slack_api::Capability::SendReceive => MediaCapability::SendReceive,
     }
 }
 
@@ -2102,6 +2112,8 @@ impl ChatProvider for SlackProvider {
                 join_token: SecretText::new(j.join_token.expose()),
                 signaling_url: Arc::from(j.signaling_url),
                 audio_host_url: Arc::from(j.audio_host_url),
+                video: media_capability(j.video),
+                content: media_capability(j.content),
                 turn_control_url: j.turn_control_url.map(Arc::from),
             })
         })

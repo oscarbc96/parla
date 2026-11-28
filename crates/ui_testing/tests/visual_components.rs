@@ -413,6 +413,9 @@ plain_tests!(
     call_bar_connecting,
     call_bar_people,
     call_bar_devices,
+    call_video_grid,
+    call_video_screen,
+    call_video_live,
     huddle_start,
     status_dialog,
     status_dialog_custom,
@@ -455,6 +458,14 @@ plain_tests!(
     search_offline,
     search_preview,
 );
+
+#[test]
+fn call_window_screen() {
+    run("call_window_screen", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
 
 #[test]
 fn timeline_offline() {

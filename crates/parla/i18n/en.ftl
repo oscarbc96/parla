@@ -5,7 +5,7 @@
 # unused-ok: error-session-expired error-not-allowed error-rate-limited error-network error-detail error-unsupported error-too-large error-removal-running
 # unused-ok: message-edit-failed message-delete-failed shell-unknown-provider shell-bootstrap-timeout file-error-no-download file-error-download-failed file-error-needs-connection file-error-refused huddle-open-in call-fallback-browser call-fallback-app call-native-fallback-browser call-native-fallback-app call-native-no-mic call-native-failed call-helper-crashed call-switch-title call-switch-leave call-switch-stay
 # unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun
-# unused-ok: action-call-toggle-mute action-call-leave action-call-show-window
+# unused-ok: action-call-toggle-mute action-call-leave action-call-show-window action-call-toggle-video-window
 # unused-ok: shortcuts-area-navigation shortcuts-area-messages shortcuts-area-composer shortcuts-area-calls shortcuts-area-app shortcuts-area-text
 # unused-ok: call-window-title call-window-title-empty
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
@@ -197,9 +197,16 @@ call-switch-leave = Leave and join
 call-switch-stay = Stay
 call-window-title = Huddle in { $name }
 call-window-title-empty = Huddle
+call-window-empty = Nobody has their camera on
+call-video-you = You
+call-video-unavailable = The camera could not be turned on
+call-screen-unavailable = The screen could not be shared
+call-video-permission = Parla may not use the camera: allow it in System Settings, Privacy & Security, Camera
+call-screen-permission = Parla may not record the screen: allow it in System Settings, Privacy & Security, Screen Recording, then restart Parla
 action-call-toggle-mute = Toggle microphone mute
 action-call-leave = Leave the huddle
 action-call-show-window = Show the call window
+action-call-toggle-video-window = Show or hide the call window
 
 ## Ringing
 ring-title = { $caller } is huddling with you
