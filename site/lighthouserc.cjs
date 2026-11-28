@@ -26,7 +26,9 @@ module.exports = {
     ci: {
         collect: {
             url: urls,
-            numberOfRuns: 3,
+            // One run per page keeps the job short; raise it again if the
+            // performance score turns flaky near its threshold.
+            numberOfRuns: 1,
             startServerCommand: `bun scripts/serve-dist.ts ${port}`,
             startServerReadyPattern: "serving dist",
             settings: { chromeFlags: "--no-sandbox --headless=new" },

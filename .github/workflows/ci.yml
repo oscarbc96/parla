@@ -181,7 +181,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: site/.turbo/cache
-          key: turbo-${{ runner.os }}-${{ hashFiles('site/bun.lock', 'site/turbo.json') }}-${{ hashFiles('site/src/**', 'site/content/**', 'site/public/**', 'site/tests/**', 'site/astro.config.mjs') }}
+          key: turbo-${{ runner.os }}-${{ hashFiles('site/bun.lock', 'site/turbo.json') }}-${{ hashFiles('site/src/**', 'site/content/**', 'site/public/**', 'site/tests/**', 'site/astro.config.mjs', 'site/lighthouserc.cjs', 'site/scripts/serve-dist.ts') }}
           restore-keys: |
             turbo-${{ runner.os }}-${{ hashFiles('site/bun.lock', 'site/turbo.json') }}-
       - name: Build and test
