@@ -1,10 +1,8 @@
 //! "Delete all data" leaves only the config directory.
 
-mod support;
-
+use crate::support::*;
 use gpui::TestAppContext;
 use store_sqlite::DbId;
-use support::*;
 
 #[gpui::test]
 async fn delete_all_leaves_only_config(cx: &mut TestAppContext) {

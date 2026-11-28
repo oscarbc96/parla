@@ -1,7 +1,8 @@
 //! Shared helpers of the components tests.
 //!
-//! Every test target that declares `mod common` compiles all of it, so a
-//! helper only some targets use is allowed to sit unused in the others.
+//! Both test targets (`it` and `icon_alloc`) could declare `mod common` and
+//! compile all of it, so a helper only one uses may sit unused in the other.
+#![allow(dead_code)]
 
 use i18n::{LocalePref, LocaleSet, Localizer, chain};
 

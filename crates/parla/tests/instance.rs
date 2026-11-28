@@ -2,18 +2,16 @@
 //! to the running app, headless opens no window and runs lean, and a headless
 //! app with no MCP client quits by itself.
 
-mod support;
-
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::support::*;
 use gpui::{AppContext as _, TestAppContext};
 use mcp::ipc::IpcError;
 use parla::instance::{Hooks, Instance, LaunchMode, handoff};
 use parla::workspaces::WorkspacesHandle;
-use support::*;
 
 /// A short temp dir: socket paths must fit `sun_path`.
 fn run_dir() -> tempfile::TempDir {

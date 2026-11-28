@@ -1,7 +1,6 @@
 //! The call's video stage: the grid of camera tiles (names, the speaking
 //! ring, the self view), the large view of a shared screen, and which tiles
 //! are shown (only those get frames).
-mod common;
 
 use std::sync::Arc;
 

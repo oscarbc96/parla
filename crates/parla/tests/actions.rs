@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-mod support;
+use crate::support;
 
 use i18n::{LocaleSet, Localizer};
 use settings::parse_keymap;

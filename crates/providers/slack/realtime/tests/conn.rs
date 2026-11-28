@@ -1,18 +1,14 @@
-mod support {
-    pub mod fake_server;
-}
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::fake_server::{FakeServer, Script, Step};
 use futures::future::BoxFuture;
 use slack_api::{ApiError, SessionCookie, XoxcToken};
 use slack_realtime::conn::{ConnConfig, ConnEvent, UrlSource, spawn};
 use slack_realtime::event::{Outgoing, SlackEvent};
 use slack_realtime::url::{WS_BASE, ws_url_on};
-use support::fake_server::{FakeServer, Script, Step};
 use tokio::sync::mpsc;
 use url::Url;
 

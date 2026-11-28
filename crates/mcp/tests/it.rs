@@ -1,0 +1,21 @@
+//! The crate's one integration test binary: one binary per crate instead of
+//! one per file keeps link time down. Every `tests/*.rs` file must be listed
+//! here as `mod <name>;` or its tests do not run (the exception: a file with
+//! its own `[[test]]` entry in Cargo.toml).
+
+mod common;
+
+mod audit;
+mod confirm_adapter;
+mod docs;
+mod ipc;
+mod ipc_windows;
+mod limits;
+mod more_read_tools;
+mod neutral;
+mod policy;
+mod read_tools;
+mod resources;
+mod shim;
+mod skeleton;
+mod write_tools;

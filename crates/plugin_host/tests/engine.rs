@@ -93,9 +93,10 @@ impl Fixture {
 
     fn compiler(&self) -> Compiler {
         // libtest: `--exact` runs only the named test; the trailing paths
-        // match no test name, and the child reads them from its argv.
+        // match no test name, and the child reads them from its argv. The name
+        // carries this file's module: the tests share one binary (tests/it.rs).
         Compiler::new(std::env::current_exe().unwrap())
-            .args(["precompile_child_entry", "--exact", "--nocapture"])
+            .args(["engine::precompile_child_entry", "--exact", "--nocapture"])
             .env(CHILD_ENV, "1")
             .env(CHILD_LOG_ENV, &self.log)
     }

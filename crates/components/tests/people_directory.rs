@@ -1,8 +1,6 @@
 //! The People directory: every member from the member index, searchable by
 //! name or title, with filters, cards, keyboard moves and the card actions.
 
-mod common;
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,6 @@
 //! `Effect::Call` and `Effect::Load` run on the provider and feed back.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 

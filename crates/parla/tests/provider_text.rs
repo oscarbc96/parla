@@ -1,6 +1,6 @@
 //! Provider text reaches the window through the provider's own catalog.
 
-mod support;
+use crate::support;
 
 use domain::ProviderError;
 use domain::test_support::{FakeFactory, fake_catalog};

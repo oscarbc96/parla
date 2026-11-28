@@ -1,17 +1,13 @@
-mod support {
-    pub mod fake_server;
-}
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::fake_server::{FakeServer, Script, Step};
 use futures::future::BoxFuture;
 use redact::record::Recorder;
 use slack_api::{ApiError, SessionCookie};
 use slack_realtime::conn::{ConnConfig, ConnEvent, UrlSource, spawn};
 use slack_realtime::event::Outgoing;
 use slack_redact::Rules;
-use support::fake_server::{FakeServer, Script, Step};
 use url::Url;
 
 struct Urls(Url);

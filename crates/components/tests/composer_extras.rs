@@ -1,6 +1,6 @@
 //! Composer emoji button (CO-03) and edit mode keeping mention and link spans (CO-09).
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -2,7 +2,7 @@
 //! the plugin's name and source, the extra write actions, and the "Allow
 //! without asking" check box, hidden for MCP and for a delete.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -11,8 +11,7 @@ use domain::{
 use serde_json::{Value, json};
 use store::{AppStore, AuditQuery, Store};
 
-mod common;
-use common::*;
+use crate::common::*;
 
 #[tokio::test]
 async fn tool_list_snapshot() {

@@ -2,12 +2,13 @@
 //! rebuild against `FakeProvider` workspaces, and what closing the window does.
 //! The real status item is never created here: a recording port stands in.
 
-mod support;
+use crate::support;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::support::{Env, env, key, settle, workspaces};
 use domain::ProviderEvent;
 use domain::test_support::msg;
 use gpui::{BorrowAppContext as _, QuitMode, SharedString, TestAppContext, VisualTestContext};
@@ -16,7 +17,6 @@ use parla::tray::{
 };
 use parla::workspaces::WorkspacesHandle;
 use settings::DockIcon;
-use support::{Env, env, key, settle, workspaces};
 
 fn ws(name: &str, mentions: u32, expired: bool) -> (SharedString, u32, bool) {
     (name.to_string().into(), mentions, expired)

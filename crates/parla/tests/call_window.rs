@@ -1,13 +1,12 @@
 //! The call window: a native call's video in a window of its own, and the
 //! inline stage handing it the frame slots. Fake engine, no devices.
 
-mod support;
-
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::support::call_fake::{Fake, Silent};
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
 use calls::native::{CallEvent, CallEvents, RemoteVideo};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
@@ -23,7 +22,6 @@ use parla::ringer::Ringer;
 use parla::session::WorkspaceSession;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
-use support::call_fake::{Fake, Silent};
 
 fn native_caps() -> Capabilities {
     Capabilities {

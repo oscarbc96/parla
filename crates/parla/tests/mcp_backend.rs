@@ -2,19 +2,19 @@
 //! IPC socket see the session state, sends take the composer path, reads go
 //! store first, and nothing waits for a provider on the main thread.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::mcp_env::{settings_json, start};
+use crate::support::{key, settle_until};
 use domain::test_support::{cid, conv, member, msg};
 use domain::{DeliveryState, ProviderEvent};
 use gpui::TestAppContext;
 use mcp::backend::Backend as _;
 use parla::mcp_backend::{AppBackend, Hop};
 use serde_json::json;
-use support::mcp_env::{settings_json, start};
-use support::{key, settle_until};
 
 #[gpui::test]
 async fn get_unreads_over_ipc_matches_session_state(cx: &mut TestAppContext) {

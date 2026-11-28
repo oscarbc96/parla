@@ -3,7 +3,7 @@
 //! that is still on screen is being looked at; a covered or minimised one is
 //! not.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 use std::time::Duration;

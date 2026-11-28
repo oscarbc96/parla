@@ -2,7 +2,7 @@
 //! pages: each control writes its key, the app reads it back, and the
 //! destructive actions ask first.
 
-mod support;
+use crate::support;
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 //! answers update the list, and the dialogs (create, browse, edit, invite,
 //! leave and archive confirms) drive them.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 use std::time::Duration;

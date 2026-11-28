@@ -2,7 +2,7 @@
 //! adapter, and `TestAppContext` force-disables accessibility, so these tests
 //! check the strings exposed to the accessibility tree instead.
 
-mod common;
+use crate::common;
 
 use components::a11y::{disabled_label, set_polite, unavailable};
 use gpui::accesskit::{Live, Node, Role};

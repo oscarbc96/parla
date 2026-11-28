@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 default-run = "parla"
+autotests = false
 
 [lib]
 path = "src/lib.rs"
@@ -32,6 +33,16 @@ required-features = ["fixture"]
 name = "perf_call_native"
 path = "examples/perf_call_native.rs"
 required-features = ["fixture"]
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# A separate binary: its `#[global_allocator]` counts allocations for the whole process.
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
 
 [build-dependencies]
 serde = { workspace = true, features = ["derive"] }

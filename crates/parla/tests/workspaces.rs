@@ -1,14 +1,12 @@
 //! `Workspaces`: every account runs at once; hidden ones go lean after the
 //! configured time and wake on activation. Scratch dirs only.
 
-mod support;
-
 use std::time::Duration;
 
+use crate::support::*;
 use domain::test_support::{cid, msg};
 use domain::{DraftKey, ProviderEvent};
 use gpui::TestAppContext;
-use support::*;
 
 const TEN_MIN: &str = r#"{ "performance": { "lean_after_minutes": 10 } }"#;
 

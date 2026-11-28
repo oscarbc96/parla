@@ -1,7 +1,6 @@
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::*;
 use domain::ChatProvider as _;
 use domain::test_support::cid;
 use gpui::{AppContext as _, Bounds, Focusable as _, TestAppContext, point, px, size};
@@ -10,7 +9,6 @@ use parla::window_state::{self, PopOutTarget, SavedWindow};
 use parla::workspaces::{Workspaces, WorkspacesHandle};
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
-use support::*;
 
 #[test]
 fn window_state_round_trips_and_tolerates_garbage() {

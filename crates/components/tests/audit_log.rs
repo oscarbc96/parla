@@ -1,8 +1,6 @@
 //! The MCP audit log view: newest first, paging on scroll, filters, content
 //! only when recorded, and clearing behind a confirmation.
 
-mod common;
-
 use std::rc::Rc;
 use std::sync::Arc;
 
