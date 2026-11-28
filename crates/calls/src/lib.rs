@@ -3,11 +3,13 @@
 //! provider-specific may appear here; the provider hands in a
 //! `domain::CallSurface` that carries every host and path.
 
+pub mod frames;
 pub mod ladder;
 pub mod native;
 pub mod policy;
 pub mod protocol;
 pub mod session;
+pub mod video;
 
 pub use ladder::{JoinRoute, ladder};
 pub use policy::{NavDecision, decide, host_allowed, is_signed_out, permit_media};

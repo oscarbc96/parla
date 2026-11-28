@@ -1,6 +1,7 @@
 //! The call bar: the running huddle's title, whether it is connecting or
 //! live, who is in it (avatars, the speaker ringed and named), Mute, the
-//! audio device picker (native calls), Show call window, Leave and (when
+//! camera and screen share buttons (calls with video), the audio device
+//! picker (native calls), Show call window, Leave and (when
 //! Parla cannot show what is happening) Open in browser. It is a plain view
 //! over a [`CallBarModel`]; the host maps its call state into the model and
 //! acts on [`CallBarEvent`]. No timers: it repaints only when the model
@@ -79,6 +80,64 @@ pub struct CallBarModel {
     /// The audio device picker; `None` where Parla does not own the devices
     /// (the call window).
     pub devices: Option<DeviceMenu>,
+    /// The camera and screen share buttons; `None` where Parla sends no
+    /// video (no buttons at all).
+    pub video: Option<VideoControls>,
+}
+
+/// A camera or screen share as the host knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VideoControl {
+    /// The join does not let this user send it: no button and no note.
+    Unavailable,
+    Off,
+    /// Asked for; the provider or the device has not answered yet. A press
+    /// cancels it.
+    Starting,
+    On,
+    /// Could not be turned on, with the reason to show (already in the
+    /// user's language). It may be tried again.
+    Refused(SharedString),
+}
+
+/// Which of the two video controls a note belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoSide {
+    Camera,
+    Screen,
+}
+
+/// The bar's video controls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoControls {
+    pub camera: VideoControl,
+    pub screen: VideoControl,
+    /// The refusal that happened last: when both have a note the bar shows
+    /// this one.
+    pub latest: Option<VideoSide>,
+}
+
+/// One video button as painted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoButton {
+    pub label: String,
+    /// Sending now.
+    pub on: bool,
+    /// Pressable (not while unavailable).
+    pub enabled: bool,
+    /// Why the last try was refused.
+    pub note: Option<String>,
+    /// Not offered at all (the join forbids it).
+    pub hidden: bool,
+}
+
+/// The camera and screen buttons as painted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoButtons {
+    pub camera: VideoButton,
+    pub screen: VideoButton,
+    /// The refusal that happened last, when both have a note.
+    pub latest: Option<VideoSide>,
 }
 
 /// One person in the call.
@@ -144,6 +203,10 @@ pub enum CallBarEvent {
     PickOutput(Option<SharedString>),
     /// Closes the device picker (Escape, or a click outside it).
     CloseDevices,
+    /// Turns the camera on or off.
+    ToggleCamera,
+    /// Starts or stops sharing the screen.
+    ToggleScreen,
 }
 
 /// The mute control as it is painted.
@@ -173,6 +236,8 @@ pub struct CallBarLayout {
     /// People beyond [`MAX_CALL_AVATARS`].
     pub more: usize,
     pub devices: Option<DeviceMenuView>,
+    /// The camera and screen buttons; `None`: not offered.
+    pub video: Option<VideoButtons>,
 }
 
 pub struct CallBar {
@@ -249,12 +314,71 @@ impl CallBar {
                 muted: false,
             },
         };
+        let video_button = |c: &VideoControl, start: String, cancel: String, stop: String| {
+            let label = |text: &String| text.clone();
+            match c {
+                VideoControl::Unavailable => VideoButton {
+                    label: String::new(),
+                    on: false,
+                    enabled: false,
+                    note: None,
+                    hidden: true,
+                },
+                VideoControl::Off => VideoButton {
+                    label: label(&start),
+                    on: false,
+                    enabled: true,
+                    note: None,
+                    hidden: false,
+                },
+                // A press cancels the pending start.
+                VideoControl::Starting => VideoButton {
+                    label: label(&cancel),
+                    on: false,
+                    enabled: true,
+                    note: None,
+                    hidden: false,
+                },
+                VideoControl::On => VideoButton {
+                    label: label(&stop),
+                    on: true,
+                    enabled: true,
+                    note: None,
+                    hidden: false,
+                },
+                VideoControl::Refused(why) => VideoButton {
+                    label: label(&start),
+                    on: false,
+                    enabled: true,
+                    note: Some(why.to_string()),
+                    hidden: false,
+                },
+            }
+        };
+        let video = m.video.as_ref().map(|v| VideoButtons {
+            camera: video_button(
+                &v.camera,
+                t!(l, "call-bar-camera-start").into_owned(),
+                t!(l, "call-bar-camera-cancel").into_owned(),
+                t!(l, "call-bar-camera-stop").into_owned(),
+            ),
+            screen: video_button(
+                &v.screen,
+                t!(l, "call-bar-screen-start").into_owned(),
+                t!(l, "call-bar-screen-cancel").into_owned(),
+                t!(l, "call-bar-screen-stop").into_owned(),
+            ),
+            latest: v.latest,
+        });
         CallBarLayout {
+            video,
             status,
             mute,
-            camera_on: match m.camera {
-                MediaState::Unsupported => None,
-                s => Some(s == MediaState::Active),
+            // With the video buttons the camera button shows whether it is
+            // on; the separate status text would only take its width.
+            camera_on: match (m.video.is_some(), m.camera) {
+                (true, _) | (false, MediaState::Unsupported) => None,
+                (false, s) => Some(s == MediaState::Active),
             },
             open_in_browser: m.load_slow || m.screen_share_unavailable,
             controls: m.phase != CallBarPhase::Leaving,
@@ -318,6 +442,14 @@ impl CallBar {
 
     pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         cx.emit(CallBarEvent::ToggleMute);
+    }
+
+    pub fn toggle_camera(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::ToggleCamera);
+    }
+
+    pub fn toggle_screen(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::ToggleScreen);
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
@@ -462,6 +594,31 @@ impl Render for CallBar {
         } else {
             tokens.presence_away
         };
+        // A refused camera or screen says why where the status goes. When both
+        // have a note, the one that was refused last wins.
+        let note = v.video.as_ref().and_then(|video| {
+            let camera = video
+                .camera
+                .note
+                .clone()
+                .map(|n| ("call-bar-camera-note", n));
+            let screen = video
+                .screen
+                .note
+                .clone()
+                .map(|n| ("call-bar-screen-note", n));
+            match (camera, screen) {
+                (Some(c), Some(s)) => {
+                    if video.latest == Some(VideoSide::Screen) {
+                        Some(s)
+                    } else {
+                        Some(c)
+                    }
+                }
+                (c, None) => c,
+                (None, s) => s,
+            }
+        });
         // Neutral controls sit on the sidebar ground; Leave takes the solid
         // error fill with its readable text, a muted Mute the soft error tint.
         let button = |id: &'static str, label: String, look: Look| {
@@ -493,6 +650,43 @@ impl Render for CallBar {
             }
             .child(label)
         };
+        // The camera, screen share and window controls are icon-only, so the
+        // bar keeps room for the title and Leave at narrow widths. The icon
+        // carries the state, the tooltip and the accessible name the words.
+        let icon_control =
+            |id: &'static str, icon: IconName, label: String, toggled: Option<bool>| {
+                let colors = theme_colors;
+                div()
+                    .id(id)
+                    .debug_selector(|| id.to_string())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .rounded(metrics::RADIUS_MD)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(focus_style(&colors))
+                    .tooltip(tooltip_shared(label.clone().into()))
+                    .role(gpui::Role::Button)
+                    .aria_label(label)
+                    .when_some(toggled, |d, on| {
+                        d.aria_toggled(if on {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                    })
+                    .when(toggled == Some(true), |d| d.bg(tokens.sidebar_active))
+                    .hover(move |s| s.bg(tokens.sidebar_hover))
+                    .child(
+                        Icon::new(icon)
+                            .size(metrics::ICON_SIZE_LG)
+                            .color(tokens.sidebar_text_strong),
+                    )
+            };
         let mut bar = div()
             .debug_selector(|| "call-bar".to_string())
             .flex()
@@ -515,14 +709,22 @@ impl Render for CallBar {
             .child(
                 div()
                     .id("call-bar-title")
+                    .debug_selector(|| "call-bar-title".to_string())
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_w_0()
+                    // The title never disappears: it keeps this much and
+                    // truncates, so Leave, which is fixed, stays visible.
+                    .min_w(metrics::LAYOUT_CALL_TITLE_MIN)
                     .overflow_hidden()
                     // The status may be cut short; the tooltip has all of it.
                     .tooltip(tooltip_shared(
-                        format!("{} \u{b7} {}", self.model.title, v.status).into(),
+                        format!(
+                            "{} \u{b7} {}",
+                            self.model.title,
+                            note.as_ref().map_or(&v.status, |n| &n.1)
+                        )
+                        .into(),
                     ))
                     .child(
                         div()
@@ -531,14 +733,25 @@ impl Render for CallBar {
                             .text_color(tokens.sidebar_text_strong)
                             .child(self.model.title.clone()),
                     )
-                    .child(
-                        div()
+                    .child(match &note {
+                        // A refused camera or screen says why where the
+                        // status goes, so the bar keeps its width.
+                        Some((id, text)) => {
+                            let id = *id;
+                            div()
+                                .debug_selector(move || id.to_string())
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(error)
+                                .child(text.clone())
+                        }
+                        None => div()
                             .debug_selector(|| "call-bar-status".to_string())
                             .truncate()
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(tokens.sidebar_muted)
                             .child(v.status.clone()),
-                    ),
+                    }),
             );
         if !v.avatars.is_empty() {
             // Avatars side by side (no overlap, so a speaker's ring is never
@@ -641,6 +854,33 @@ impl Render for CallBar {
                         .child(text),
                 ),
             };
+            if let Some(video) = &v.video {
+                for (id, b, camera) in [
+                    ("call-bar-camera-toggle", &video.camera, true),
+                    ("call-bar-screen-toggle", &video.screen, false),
+                ] {
+                    // The join forbids it: no button (and no note).
+                    if b.hidden {
+                        continue;
+                    }
+                    let icon = match (camera, b.on) {
+                        (true, false) => IconName::VideoOff,
+                        (true, true) => IconName::Video,
+                        (false, false) => IconName::Monitor,
+                        (false, true) => IconName::Screen,
+                    };
+                    let el = icon_control(id, icon, b.label.clone(), Some(b.on))
+                        .when_some(b.note.clone(), |d, n| d.aria_description(n))
+                        .pipe_activate(cx, move |this, _, cx| {
+                            if camera {
+                                this.toggle_camera(cx)
+                            } else {
+                                this.toggle_screen(cx)
+                            }
+                        });
+                    bar = bar.child(el);
+                }
+            }
             if v.devices.is_some() {
                 // A press while the picker is open already closed it (a press
                 // outside the picker): its click must not open it again.
@@ -683,10 +923,11 @@ impl Render for CallBar {
             }
             if v.show_window {
                 bar = bar.child(
-                    button(
+                    icon_control(
                         "call-bar-show",
+                        IconName::Maximize,
                         t!(l, "call-bar-show-window").into_owned(),
-                        Look::Neutral,
+                        None,
                     )
                     .pipe_activate(cx, |this, _, cx| this.show_window(cx)),
                 );

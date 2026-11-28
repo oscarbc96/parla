@@ -5,6 +5,33 @@ use std::sync::Arc;
 
 use crate::SecretText;
 
+/// What an attendee may do with one kind of media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaCapability {
+    /// Neither send nor receive.
+    None,
+    /// Receive only.
+    Receive,
+    /// Send only.
+    Send,
+    /// Send and receive, the media service's default.
+    #[default]
+    SendReceive,
+}
+
+impl MediaCapability {
+    pub fn can_send(self) -> bool {
+        matches!(self, MediaCapability::Send | MediaCapability::SendReceive)
+    }
+
+    pub fn can_receive(self) -> bool {
+        matches!(
+            self,
+            MediaCapability::Receive | MediaCapability::SendReceive
+        )
+    }
+}
+
 /// One cookie set natively before the page loads. The value is secret.
 #[derive(Debug)]
 pub struct SurfaceCookie {
@@ -27,6 +54,10 @@ pub struct NativeCallJoin {
     pub join_token: SecretText,
     pub signaling_url: Arc<str>,
     pub audio_host_url: Arc<str>,
+    /// What this attendee may do with cameras.
+    pub video: MediaCapability,
+    /// What this attendee may do with screen shares.
+    pub content: MediaCapability,
     /// Absent when the provider does not give a TURN control endpoint.
     pub turn_control_url: Option<Arc<str>>,
 }

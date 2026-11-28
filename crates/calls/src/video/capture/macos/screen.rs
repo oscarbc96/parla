@@ -1,0 +1,399 @@
+//! ScreenCaptureKit screen share: an `SCStream` over a display (Parla's own
+//! windows excluded by default) or one window, scaled by the system into the
+//! request's box, delivering BGRA that is converted to BT.601 I420 here (the
+//! matrix the rest of the pipeline assumes).
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use block2::RcBlock;
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::{AnyThread, DefinedClass, available, define_class, msg_send};
+use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
+use objc2_core_media::{CMSampleBuffer, CMTime};
+use objc2_core_video::kCVPixelFormatType_32BGRA;
+use objc2_foundation::{NSArray, NSError, NSObjectProtocol};
+use objc2_screen_capture_kit::{
+    SCContentFilter, SCDisplay, SCRunningApplication, SCShareableContent, SCStream,
+    SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType, SCWindow,
+};
+
+use super::super::convert::fit_within;
+use super::super::{
+    CaptureEvent, CaptureEvents, DisplayInfo, Pending, ScreenRequest, ScreenSource, ScreenTarget,
+    ShareableContent, WindowInfo, spawn_open,
+};
+use super::{FrameSlot, Sendable, describe, screen_permission};
+use crate::video::capture::Permission;
+use crate::video::{FrameTx, VideoError};
+
+/// How long the open thread waits for the shareable content list.
+const CONTENT_WAIT: Duration = Duration::from_secs(10);
+/// Frames ScreenCaptureKit may hold for us; the minimum it allows is 3.
+const QUEUE_DEPTH: isize = 3;
+
+fn supported() -> Result<(), VideoError> {
+    if available!(macos = 12.3) {
+        Ok(())
+    } else {
+        Err(VideoError::Unsupported(
+            "screen sharing needs macOS 12.3 or later".into(),
+        ))
+    }
+}
+
+fn own_pid() -> i32 {
+    std::process::id() as i32
+}
+
+/// Fetches the shareable content; `done` runs on a ScreenCaptureKit queue.
+fn fetch(done: impl FnOnce(Result<Retained<SCShareableContent>, VideoError>) + 'static) {
+    let done = Mutex::new(Some(done));
+    let block = RcBlock::new(
+        move |content: *mut SCShareableContent, error: *mut NSError| {
+            let Some(done) = done.lock().ok().and_then(|mut d| d.take()) else {
+                return;
+            };
+            // SAFETY: the completion's arguments are valid or null for this call.
+            let content = unsafe { Retained::retain(content) };
+            let error = unsafe { Retained::retain(error) };
+            done(match (content, error) {
+                (Some(c), _) => Ok(c),
+                (None, _) if screen_permission() != Permission::Granted => {
+                    Err(VideoError::PermissionDenied(
+                        "screen recording is not allowed for Parla".into(),
+                    ))
+                }
+                (None, Some(e)) => Err(VideoError::Source(describe(&e))),
+                (None, None) => Err(VideoError::Source("no shareable content".into())),
+            });
+        },
+    );
+    // SAFETY: documented use; the block is copied by the callee.
+    unsafe {
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            true, true, &block,
+        );
+    }
+}
+
+fn display_pixels(display: &SCDisplay) -> (u32, u32) {
+    // SAFETY: property reads on a live display.
+    let id = unsafe { display.displayID() };
+    let mode = CGDisplayCopyDisplayMode(id);
+    let (w, h) = (
+        CGDisplayMode::pixel_width(mode.as_deref()),
+        CGDisplayMode::pixel_height(mode.as_deref()),
+    );
+    if w > 0 && h > 0 {
+        (w as u32, h as u32)
+    } else {
+        // Points, when the mode is unavailable.
+        unsafe {
+            (
+                display.width().max(0) as u32,
+                display.height().max(0) as u32,
+            )
+        }
+    }
+}
+
+fn window_info(window: &SCWindow) -> WindowInfo {
+    // SAFETY: property reads on a live window.
+    unsafe {
+        let app = window.owningApplication();
+        let frame = window.frame();
+        WindowInfo {
+            id: window.windowID(),
+            title: window.title().map(|t| t.to_string()).unwrap_or_default(),
+            app_name: app
+                .as_ref()
+                .map(|a| a.applicationName().to_string())
+                .unwrap_or_default(),
+            bundle_id: app
+                .as_ref()
+                .map(|a| a.bundleIdentifier().to_string())
+                .unwrap_or_default(),
+            pid: app.as_ref().map(|a| a.processID()).unwrap_or(-1),
+            width: frame.size.width.max(0.0) as u32,
+            height: frame.size.height.max(0.0) as u32,
+        }
+    }
+}
+
+/// A window a user would pick: normal layer, on screen, with a size.
+fn listable(window: &SCWindow, info: &WindowInfo) -> bool {
+    // SAFETY: property reads.
+    let normal = unsafe { window.windowLayer() == 0 && window.isOnScreen() };
+    normal && info.width > 1 && info.height > 1
+}
+
+fn summarise(content: &SCShareableContent, include_own: bool) -> ShareableContent {
+    // SAFETY: property reads on live content.
+    let displays = unsafe { content.displays() }
+        .iter()
+        .map(|d| {
+            let (width, height) = display_pixels(&d);
+            DisplayInfo {
+                id: unsafe { d.displayID() },
+                width,
+                height,
+            }
+        })
+        .collect();
+    let windows = unsafe { content.windows() }
+        .iter()
+        .filter_map(|w| {
+            let info = window_info(&w);
+            (listable(&w, &info) && (include_own || info.pid != own_pid())).then_some(info)
+        })
+        .collect();
+    ShareableContent { displays, windows }
+}
+
+pub async fn shareable_content(include_own: bool) -> Result<ShareableContent, VideoError> {
+    supported()?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    fetch(move |r| {
+        let _ = tx.send(r.map(|c| summarise(&c, include_own)));
+    });
+    rx.await
+        .unwrap_or_else(|_| Err(VideoError::Source("shareable content never arrived".into())))
+}
+
+struct OutputIvars {
+    slot: Arc<FrameSlot>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "ParlaScreenFrameOutput"]
+    #[ivars = OutputIvars]
+    struct ScreenOutput;
+
+    unsafe impl NSObjectProtocol for ScreenOutput {}
+
+    unsafe impl SCStreamOutput for ScreenOutput {
+        #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
+        fn did_output(
+            &self,
+            _stream: &SCStream,
+            sample: &CMSampleBuffer,
+            kind: SCStreamOutputType,
+        ) {
+            if kind == SCStreamOutputType::Screen {
+                self.ivars().slot.deliver(sample);
+            }
+        }
+    }
+
+    unsafe impl SCStreamDelegate for ScreenOutput {
+        #[unsafe(method(stream:didStopWithError:))]
+        fn did_stop(&self, _stream: &SCStream, error: &NSError) {
+            self.ivars()
+                .slot
+                .event(CaptureEvent::Failed(describe(error)));
+        }
+    }
+);
+
+impl ScreenOutput {
+    fn new(slot: Arc<FrameSlot>) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(OutputIvars { slot });
+        // SAFETY: NSObject's designated initialiser.
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+/// An open screen stream, not yet capturing.
+pub struct Screen {
+    stream: Retained<SCStream>,
+    _output: Retained<ScreenOutput>,
+    _frames: DispatchRetained<DispatchQueue>,
+    slot: Arc<FrameSlot>,
+    size: (u32, u32),
+    started: bool,
+}
+
+// SAFETY: see `Sendable`: after the open thread hands it over, only
+// start/stop (asynchronous, thread-safe) and releases happen.
+unsafe impl Send for Screen {}
+
+impl Screen {
+    pub fn begin(
+        request: ScreenRequest,
+        events: CaptureEvents,
+    ) -> Result<Pending<ScreenSource>, VideoError> {
+        supported()?;
+        spawn_open("parla-screen-open", move || {
+            open(request, events).map(|inner| ScreenSource { inner })
+        })
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    pub fn start(&mut self, out: FrameTx) -> Result<(), VideoError> {
+        self.slot.attach(out);
+        let slot = self.slot.clone();
+        let done = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: valid or null for this call.
+            if let Some(e) = unsafe { Retained::retain(error) } {
+                slot.event(CaptureEvent::Failed(describe(&e)));
+            }
+        });
+        // SAFETY: documented use; asynchronous.
+        unsafe { self.stream.startCaptureWithCompletionHandler(Some(&done)) };
+        self.started = true;
+        Ok(())
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        self.slot.detach();
+        if self.started {
+            // The block keeps the stream alive until it has stopped.
+            let stream = Sendable(self.stream.clone());
+            let done = RcBlock::new(move |_: *mut NSError| {
+                let _ = stream.get();
+            });
+            // SAFETY: documented use; asynchronous.
+            unsafe { self.stream.stopCaptureWithCompletionHandler(Some(&done)) };
+        }
+    }
+}
+
+/// Builds the filter and stream. Runs on the open thread.
+fn open(request: ScreenRequest, events: CaptureEvents) -> Result<Screen, VideoError> {
+    if screen_permission() != Permission::Granted {
+        return Err(VideoError::PermissionDenied(
+            "screen recording is not allowed for Parla in System Settings".into(),
+        ));
+    }
+    let (tx, rx) = mpsc::sync_channel(1);
+    fetch(move |r| {
+        let _ = tx.try_send(r.map(Sendable));
+    });
+    let content = rx
+        .recv_timeout(CONTENT_WAIT)
+        .map_err(|_| VideoError::Source("shareable content did not arrive".into()))??
+        .0;
+
+    let (filter, source_size) = match request.target {
+        ScreenTarget::Display(id) => {
+            // SAFETY: property reads and documented initialisers.
+            let display = unsafe { content.displays() }
+                .iter()
+                .find(|d| unsafe { d.displayID() } == id)
+                .ok_or_else(|| VideoError::Source(format!("display {id} not found")))?;
+            let filter = if request.include_own_windows {
+                unsafe {
+                    SCContentFilter::initWithDisplay_excludingWindows(
+                        SCContentFilter::alloc(),
+                        &display,
+                        &NSArray::new(),
+                    )
+                }
+            } else {
+                let own: Vec<Retained<SCRunningApplication>> = unsafe { content.applications() }
+                    .iter()
+                    .filter(|a| unsafe { a.processID() } == own_pid())
+                    .collect();
+                unsafe {
+                    SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                        SCContentFilter::alloc(),
+                        &display,
+                        &NSArray::from_retained_slice(&own),
+                        &NSArray::new(),
+                    )
+                }
+            };
+            (filter, display_pixels(&display))
+        }
+        ScreenTarget::Window(id) => {
+            // SAFETY: property reads and a documented initialiser.
+            let window = unsafe { content.windows() }
+                .iter()
+                .find(|w| unsafe { w.windowID() } == id)
+                .ok_or_else(|| VideoError::Source(format!("window {id} not found")))?;
+            let info = window_info(&window);
+            if !request.include_own_windows && info.pid == own_pid() {
+                return Err(VideoError::Source(
+                    "Parla does not share its own window".into(),
+                ));
+            }
+            let filter = unsafe {
+                SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
+            };
+            let size = if available!(macos = 14.0) {
+                // SAFETY: macOS 14 API, checked above.
+                let content_info = unsafe { SCShareableContent::infoForFilter(&filter) };
+                let rect = unsafe { content_info.contentRect() };
+                let scale = f64::from(unsafe { content_info.pointPixelScale() });
+                (
+                    (rect.size.width * scale).max(0.0) as u32,
+                    (rect.size.height * scale).max(0.0) as u32,
+                )
+            } else {
+                (info.width, info.height)
+            };
+            (filter, size)
+        }
+    };
+
+    let (width, height) = fit_within(
+        source_size.0,
+        source_size.1,
+        request.max_width,
+        request.max_height,
+    );
+    let fps = request.fps.max(1);
+    // SAFETY: plain configuration of a new object.
+    let config = unsafe { SCStreamConfiguration::new() };
+    unsafe {
+        config.setWidth(width as usize);
+        config.setHeight(height as usize);
+        config.setMinimumFrameInterval(CMTime::new(1, fps as i32));
+        config.setPixelFormat(kCVPixelFormatType_32BGRA);
+        config.setQueueDepth(QUEUE_DEPTH);
+        config.setShowsCursor(request.show_cursor);
+        if available!(macos = 14.0) {
+            config.setScalesToFit(true);
+            config.setPreservesAspectRatio(true);
+        }
+    }
+
+    let slot = Arc::new(FrameSlot::new(width, height, events));
+    let output = ScreenOutput::new(slot.clone());
+    let frames = DispatchQueue::new("parla.screen.frames", None);
+    // SAFETY: documented initialiser and output registration.
+    let stream = unsafe {
+        SCStream::initWithFilter_configuration_delegate(
+            SCStream::alloc(),
+            &filter,
+            &config,
+            Some(ProtocolObject::from_ref(&*output)),
+        )
+    };
+    unsafe {
+        stream.addStreamOutput_type_sampleHandlerQueue_error(
+            ProtocolObject::from_ref(&*output),
+            SCStreamOutputType::Screen,
+            Some(&frames),
+        )
+    }
+    .map_err(|e| VideoError::Source(describe(&e)))?;
+
+    Ok(Screen {
+        stream,
+        _output: output,
+        _frames: frames,
+        slot,
+        size: (width, height),
+        started: false,
+    })
+}

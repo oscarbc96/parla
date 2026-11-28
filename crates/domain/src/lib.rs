@@ -63,7 +63,7 @@ pub use aggregate::{
     AggregateRow, AggregateScheduled, WorkspaceRef, all_mentions, all_scheduled, all_unreads,
     unread_previews,
 };
-pub use call_surface::{CallSurface, NativeCallJoin, SurfaceCookie};
+pub use call_surface::{CallSurface, MediaCapability, NativeCallJoin, SurfaceCookie};
 pub use calls::{CallOutput, Load, Loaded, ProviderCall};
 pub use caps::Capabilities;
 pub use channel_admin::{AdminCall, ChannelName, InviteReport, NameProblem};

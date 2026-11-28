@@ -47,12 +47,95 @@ fn index(n: u32) -> Vec<u8> {
 }
 
 fn suback(sdp: Option<&str>) -> Vec<u8> {
+    suback_with(sdp, &[], &[])
+}
+
+fn suback_with(
+    sdp: Option<&str>,
+    allocations: &[(u32, u32)],
+    tracks: &[(u32, u32, &str)],
+) -> Vec<u8> {
     let mut f = frame(Type::SubscribeAck);
     f.suback = Some(SdkSubscribeAckFrame {
         sdp_answer: sdp.map(Into::into),
+        allocations: allocations
+            .iter()
+            .map(|&(stream_id, group_id)| SdkStreamAllocation {
+                track_label: Some("allocation".into()),
+                stream_id: Some(stream_id),
+                group_id: Some(group_id),
+            })
+            .collect(),
+        tracks: tracks
+            .iter()
+            .map(|&(stream_id, ssrc, label)| SdkTrackMapping {
+                stream_id: Some(stream_id),
+                ssrc: Some(ssrc),
+                track_label: Some(label.into()),
+            })
+            .collect(),
         ..Default::default()
     });
     encode(&f)
+}
+
+fn source(
+    stream_id: u32,
+    group_id: u32,
+    attendee: &str,
+    media_type: Option<SdkStreamMediaType>,
+) -> SdkStreamDescriptor {
+    SdkStreamDescriptor {
+        stream_id: Some(stream_id),
+        group_id: Some(group_id),
+        attendee_id: Some(attendee.into()),
+        external_user_id: Some(format!("ext-{attendee}")),
+        max_bitrate_kbps: Some(700),
+        avg_bitrate_bps: Some(350_000),
+        width: Some(640),
+        height: Some(360),
+        framerate: Some(15),
+        media_type: media_type.map(|t| t as i32),
+        ..Default::default()
+    }
+}
+
+fn index_with(
+    num_participants: u32,
+    sources: Vec<SdkStreamDescriptor>,
+    paused_at_source_ids: Vec<u32>,
+    at_capacity: bool,
+) -> Vec<u8> {
+    let mut f = frame(Type::Index);
+    f.index = Some(SdkIndexFrame {
+        num_participants: Some(num_participants),
+        sources,
+        paused_at_source_ids,
+        at_capacity: Some(at_capacity),
+        ..Default::default()
+    });
+    encode(&f)
+}
+
+fn video_source(stream_id: u32, group_id: u32, attendee: &str) -> VideoSource {
+    VideoSource {
+        stream_id,
+        group_id,
+        attendee_id: attendee.into(),
+        external_user_id: format!("ext-{attendee}"),
+        max_bitrate_kbps: 700,
+        avg_bitrate_bps: 350_000,
+        width: 640,
+        height: 360,
+        framerate: 15,
+    }
+}
+
+fn subscription(sdp: &str) -> Subscription {
+    Subscription {
+        sdp: sdp.into(),
+        ..Default::default()
+    }
 }
 
 fn ping(id: u32, ty: SdkPingPongType) -> Vec<u8> {
@@ -200,7 +283,10 @@ fn full_sequence_offer_after_index() {
     assert_eq!(
         events(&out),
         vec![&Event::Index {
-            num_participants: 2
+            num_participants: 2,
+            sources: vec![],
+            paused_at_source: vec![],
+            at_capacity: false,
         }]
     );
     assert!(sent(&out).is_empty(), "no subscribe before the offer");
@@ -238,7 +324,9 @@ fn full_sequence_offer_after_index() {
     assert_eq!(
         events(&out),
         vec![&Event::RemoteAnswer {
-            sdp: "answer-sdp".into()
+            sdp: "answer-sdp".into(),
+            send_stream_id: None,
+            tracks: vec![],
         }]
     );
     assert_eq!(r.m.state(), State::Joined);
@@ -458,7 +546,10 @@ fn index_frames_after_join_are_reported() {
     assert_eq!(
         events(&out),
         vec![&Event::Index {
-            num_participants: 5
+            num_participants: 5,
+            sources: vec![],
+            paused_at_source: vec![],
+            at_capacity: false,
         }]
     );
     assert!(sent(&out).is_empty());
@@ -717,4 +808,396 @@ fn speaking_holds_through_short_pauses_and_ignores_the_middle_band() {
     for t in [3_200, 4_000, 5_000] {
         assert!(speaking(&r.frame(t, metadata(&[(8, mid, false)]))).is_empty());
     }
+}
+
+#[test]
+fn local_offer_still_sends_the_audio_only_subscribe() {
+    let mut r = Rig::new();
+    // Before the socket opens a subscribe is ignored.
+    assert!(
+        r.feed(0, Input::Subscribe(subscription("too-early")))
+            .is_empty()
+    );
+    assert_eq!(r.m.state(), State::Created);
+
+    r.feed(1, Input::Opened);
+    r.frame(10, joinack());
+    r.frame(20, index(1));
+    let out = r.feed(
+        30,
+        Input::LocalOffer {
+            sdp: "offer".into(),
+        },
+    );
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    let s = frames[0].sub.as_ref().unwrap();
+    assert_eq!(s.duplex, Some(SdkStreamServiceType::Rx as i32));
+    assert_eq!(s.sdp_offer.as_deref(), Some("offer"));
+    assert_eq!(s.send_streams.len(), 1);
+    assert_eq!(
+        s.send_streams[0].media_type,
+        Some(SdkStreamMediaType::Audio as i32)
+    );
+    assert!(s.receive_stream_ids.is_empty());
+    assert_eq!(r.m.state(), State::AwaitSubscribeAck);
+}
+
+#[test]
+fn subscribe_with_video_sends_duplex_video_and_receive_ids() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    r.frame(20, index(1));
+
+    let out = r.feed(
+        30,
+        Input::Subscribe(Subscription {
+            sdp: "video-offer".into(),
+            video_send: Some(VideoSend {
+                max_bitrate_kbps: 1_200,
+                framerate: 30,
+                width: 1_280,
+                height: 720,
+            }),
+            receive_stream_ids: vec![0, 7, 9],
+        }),
+    );
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].r#type, Type::Subscribe as i32);
+    let s = frames[0].sub.as_ref().unwrap();
+    assert_eq!(s.duplex, Some(SdkStreamServiceType::Duplex as i32));
+    assert_eq!(s.sdp_offer.as_deref(), Some("video-offer"));
+    assert_eq!(s.audio_host.as_deref(), Some("audio.example.test:3478"));
+    assert_eq!(s.receive_stream_ids, vec![0, 7, 9]);
+    assert_eq!(s.audio_muted, Some(false));
+    assert_eq!(s.send_streams.len(), 2);
+
+    let a = &s.send_streams[0];
+    assert_eq!(a.media_type, Some(SdkStreamMediaType::Audio as i32));
+    assert_eq!(a.track_label.as_deref(), Some("AmazonChimeExpressAudio"));
+
+    let v = &s.send_streams[1];
+    assert_eq!(v.media_type, Some(SdkStreamMediaType::Video as i32));
+    assert_eq!(v.track_label.as_deref(), Some("AmazonChimeExpressVideo"));
+    assert_eq!(v.stream_id, Some(2));
+    assert_eq!(v.group_id, Some(2));
+    assert_eq!(v.attendee_id.as_deref(), Some("att-self"));
+    assert_eq!(v.max_bitrate_kbps, Some(1_200));
+    assert_eq!(v.framerate, Some(30));
+    assert_eq!(v.width, Some(1_280));
+    assert_eq!(v.height, Some(720));
+    assert_eq!(r.m.state(), State::AwaitSubscribeAck);
+
+    // A zero width or height is left out of the descriptor.
+    r.frame(40, suback(Some("answer")));
+    let out = r.feed(
+        50,
+        Input::Subscribe(Subscription {
+            sdp: "again".into(),
+            video_send: Some(VideoSend {
+                max_bitrate_kbps: 500,
+                framerate: 15,
+                width: 0,
+                height: 0,
+            }),
+            receive_stream_ids: vec![],
+        }),
+    );
+    let s = sent(&out)[0].sub.clone().unwrap();
+    let v = &s.send_streams[1];
+    assert_eq!(v.width, None);
+    assert_eq!(v.height, None);
+    assert!(s.receive_stream_ids.is_empty());
+}
+
+#[test]
+fn resubscribe_while_joined_keeps_the_state_and_maps_the_ack() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.feed(
+        100,
+        Input::Subscribe(Subscription {
+            sdp: "re-offer".into(),
+            video_send: None,
+            receive_stream_ids: vec![3, 4],
+        }),
+    );
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].r#type, Type::Subscribe as i32);
+    let s = frames[0].sub.as_ref().unwrap();
+    assert_eq!(s.sdp_offer.as_deref(), Some("re-offer"));
+    assert_eq!(s.duplex, Some(SdkStreamServiceType::Rx as i32));
+    assert_eq!(s.receive_stream_ids, vec![3, 4]);
+    assert_eq!(r.m.state(), State::Joined);
+    // The ping at 10 s is earlier than the resubscribe deadline at 10.1 s.
+    assert_eq!(r.m.next_deadline(), Some(r.at(10_000)));
+
+    let out = r.frame(
+        200,
+        suback_with(
+            Some("re-answer"),
+            &[(5, 1)],
+            &[(5, 1_234, "video"), (0, 9, "no-stream"), (6, 0, "")],
+        ),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::RemoteAnswer {
+            sdp: "re-answer".into(),
+            send_stream_id: Some(5),
+            tracks: vec![Track {
+                stream_id: 5,
+                ssrc: 1_234,
+                track_label: "video".into(),
+            }],
+        }]
+    );
+    assert_eq!(r.m.state(), State::Joined);
+    // No deadline besides the ping once the ack is in.
+    assert_eq!(r.m.next_deadline(), Some(r.at(10_000)));
+    let out = r.feed(10_000, Input::Tick);
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].r#type, Type::PingPong as i32);
+}
+
+#[test]
+fn only_the_latest_subscribe_is_sent_after_the_ack() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    r.frame(10, joinack());
+    r.frame(20, index(1));
+    r.feed(
+        30,
+        Input::LocalOffer {
+            sdp: "first".into(),
+        },
+    );
+    assert!(
+        r.feed(31, Input::Subscribe(subscription("held-1")))
+            .is_empty()
+    );
+    let held = Subscription {
+        sdp: "held-2".into(),
+        video_send: Some(VideoSend {
+            max_bitrate_kbps: 900,
+            framerate: 24,
+            width: 640,
+            height: 480,
+        }),
+        receive_stream_ids: vec![4],
+    };
+    assert!(r.feed(32, Input::Subscribe(held)).is_empty());
+    assert!(r.feed(33, Input::SetMuted(true)).is_empty());
+
+    let out = r.frame(40, suback(Some("answer")));
+    assert_eq!(out.len(), 3);
+    assert!(matches!(out[0], Output::Event(Event::RemoteAnswer { .. })));
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].r#type, Type::AudioControl as i32);
+    assert_eq!(frames[0].audio_control.as_ref().unwrap().muted, Some(true));
+    assert_eq!(frames[1].r#type, Type::Subscribe as i32);
+    let s = frames[1].sub.as_ref().unwrap();
+    assert_eq!(s.sdp_offer.as_deref(), Some("held-2"));
+    assert_eq!(s.duplex, Some(SdkStreamServiceType::Duplex as i32));
+    assert_eq!(s.receive_stream_ids, vec![4]);
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
+fn a_resubscribe_that_times_out_fails_softly_and_sends_the_held_subscribe() {
+    let mut r = Rig::new();
+    r.join();
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+    r.feed(101, Input::Subscribe(subscription("held")));
+    assert!(r.feed(9_999, Input::Tick).is_empty());
+
+    let out = r.feed(10_100, Input::Tick);
+    let ev = events(&out);
+    assert!(
+        matches!(ev[0], Event::ResubscribeFailed(_)),
+        "unexpected {ev:?}"
+    );
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].r#type, Type::Subscribe as i32);
+    assert_eq!(
+        frames[0].sub.as_ref().unwrap().sdp_offer.as_deref(),
+        Some("held")
+    );
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
+fn a_late_ack_after_a_timeout_is_ignored_not_applied_to_the_next_subscribe() {
+    let mut r = Rig::new();
+    r.join();
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+    r.feed(101, Input::Subscribe(subscription("held")));
+
+    // The first resubscribe times out; the held one is sent in its place.
+    let out = r.feed(10_100, Input::Tick);
+    assert!(
+        matches!(events(&out)[0], Event::ResubscribeFailed(_)),
+        "{:?}",
+        events(&out)
+    );
+    assert_eq!(
+        sent(&out)[0].sub.as_ref().unwrap().sdp_offer.as_deref(),
+        Some("held")
+    );
+
+    // The late ack for the timed-out subscribe must not be taken as the
+    // answer to the one in flight.
+    let out = r.frame(10_150, suback(Some("late-answer")));
+    assert!(
+        events(&out).is_empty(),
+        "the stale answer was applied: {:?}",
+        events(&out)
+    );
+    assert_eq!(r.m.state(), State::Joined);
+    assert_eq!(
+        r.m.next_deadline(),
+        Some(r.at(10_000)),
+        "the in-flight subscribe's ack deadline is still armed (a ping is due first)"
+    );
+
+    // The real ack for the in-flight subscribe is applied.
+    let out = r.frame(10_200, suback(Some("held-answer")));
+    assert_eq!(
+        events(&out),
+        vec![&Event::RemoteAnswer {
+            sdp: "held-answer".into(),
+            send_stream_id: None,
+            tracks: vec![],
+        }]
+    );
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
+fn a_resubscribe_ack_without_an_answer_fails_softly_and_sends_the_held_subscribe() {
+    let mut r = Rig::new();
+    r.join();
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+    r.feed(101, Input::Subscribe(subscription("held")));
+
+    let out = r.frame(150, suback(None));
+    let ev = events(&out);
+    assert!(
+        matches!(ev[0], Event::ResubscribeFailed(_)),
+        "unexpected {ev:?}"
+    );
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].sub.as_ref().unwrap().sdp_offer.as_deref(),
+        Some("held")
+    );
+    assert_eq!(r.m.state(), State::Joined);
+    assert_eq!(r.m.next_deadline(), Some(r.at(10_000)));
+}
+
+#[test]
+fn index_reports_video_sources_and_keeps_the_highest_group() {
+    let mut r = Rig::new();
+    r.join();
+    let out = r.frame(
+        100,
+        index_with(
+            4,
+            vec![
+                source(10, 1, "a", Some(SdkStreamMediaType::Audio)),
+                source(11, 1, "a", Some(SdkStreamMediaType::Video)),
+                source(12, 3, "b", Some(SdkStreamMediaType::Video)),
+                source(13, 4, "c", None),
+                source(14, 2, "a", Some(SdkStreamMediaType::Video)),
+                source(15, 2, "a", Some(SdkStreamMediaType::Video)),
+            ],
+            vec![12, 14],
+            true,
+        ),
+    );
+    assert_eq!(
+        events(&out),
+        vec![&Event::Index {
+            num_participants: 4,
+            sources: vec![
+                video_source(12, 3, "b"),
+                video_source(14, 2, "a"),
+                video_source(15, 2, "a"),
+            ],
+            paused_at_source: vec![12, 14],
+            at_capacity: true,
+        }]
+    );
+}
+
+#[test]
+fn set_video_paused_sends_pause_and_resume_only_when_joined() {
+    let mut r = Rig::new();
+    r.feed(0, Input::Opened);
+    assert!(
+        r.feed(
+            5,
+            Input::SetVideoPaused {
+                stream_ids: vec![7],
+                paused: true,
+            },
+        )
+        .is_empty()
+    );
+    r.frame(10, joinack());
+    r.frame(20, index(1));
+    r.feed(30, Input::LocalOffer { sdp: "o".into() });
+    r.frame(40, suback(Some("a")));
+    assert!(
+        r.feed(
+            50,
+            Input::SetVideoPaused {
+                stream_ids: vec![],
+                paused: true,
+            },
+        )
+        .is_empty()
+    );
+
+    for (paused, ty) in [(true, Type::Pause), (false, Type::Resume)] {
+        let out = r.feed(
+            60,
+            Input::SetVideoPaused {
+                stream_ids: vec![7, 9],
+                paused,
+            },
+        );
+        let frames = sent(&out);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].r#type, ty as i32);
+        assert_eq!(frames[0].pause.as_ref().unwrap().stream_ids, vec![7, 9]);
+    }
+}
+
+#[test]
+fn a_leave_during_a_pending_resubscribe_still_ends_in_left() {
+    let mut r = Rig::new();
+    r.join();
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+    let out = r.feed(101, Input::Leave);
+    let frames = sent(&out);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].r#type, Type::Leave as i32);
+    assert_eq!(r.m.state(), State::Leaving);
+
+    let out = r.feed(2_101, Input::Tick);
+    assert_eq!(events(&out), vec![&Event::Left]);
+    assert!(
+        !events(&out)
+            .iter()
+            .any(|e| matches!(e, Event::ResubscribeFailed(_)))
+    );
+    assert_eq!(r.m.state(), State::Left);
 }

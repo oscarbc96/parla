@@ -505,13 +505,13 @@ async fn run(
                             t.ttl_seconds
                         ),
                     ),
-                    Event::Index { num_participants } => {
-                        step(t0, "index", &format!("participants {num_participants}"))
-                    }
+                    Event::Index {
+                        num_participants, ..
+                    } => step(t0, "index", &format!("participants {num_participants}")),
                     Event::Speaking(streams) => {
                         step(t0, "speaking", &format!("{} streams", streams.len()))
                     }
-                    Event::RemoteAnswer { sdp } => {
+                    Event::RemoteAnswer { sdp, .. } => {
                         step(
                             t0,
                             "suback",
@@ -571,6 +571,7 @@ async fn run(
                             mask(&description)
                         ));
                     }
+                    Event::ResubscribeFailed(why) => step(t0, "resubscribe failed", &why),
                     Event::Left => {
                         step(t0, "leave", "left (ack or close)");
                         left = true;

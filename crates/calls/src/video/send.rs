@@ -1,0 +1,883 @@
+//! Sending one video stream: a capture source, an encoder and the frames
+//! on their way out, on one thread.
+//!
+//! The thread blocks on a single bounded channel (capture wake-ups, capture
+//! failures, stop). Captured frames wait in a three-slot drop-oldest queue,
+//! so a slow encoder costs latency, never memory. The thread never polls and
+//! has no timer: the source paces it.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use super::capture::{
+    self, CameraRequest, CaptureEvent, CaptureEvents, ScreenRequest, ScreenTarget,
+};
+use super::codec::{EncodedVideo, EncoderSettings, VideoCodecs};
+use super::frame::I420Frame;
+use super::source::{SyntheticSource, VideoSource};
+use super::{CAMERA_FPS, CAMERA_KBPS, SCREEN_FPS, SCREEN_KBPS, VideoError};
+use crate::frames::{TileKey, VideoFrame, VideoFrames};
+
+/// Events queued to the sender thread; capture wake-ups coalesce.
+const EVENTS: usize = 8;
+/// Captured frames waiting for the encoder; the newest wins.
+const SOURCE_QUEUE: usize = 3;
+/// Frames encoded per wake, so a flood cannot starve stop.
+const MAX_ENCODES_PER_WAKE: usize = 4;
+/// How long dropping a sender waits for its thread.
+const STOP_WITHIN: Duration = Duration::from_secs(1);
+
+/// Opens the source on the sender's thread (it may block: a permission prompt, a slow camera) and
+/// returns it with the size of the frames it delivers. Capture failures after the open go to the events handed in.
+pub type VideoOpen =
+    Box<dyn FnOnce(CaptureEvents) -> Result<(Box<dyn VideoSource>, u32, u32), VideoError> + Send>;
+
+/// What one sent stream captures and at what rate.
+pub struct VideoInput {
+    pub open: VideoOpen,
+    pub fps: u32,
+    pub kbps: u32,
+}
+
+impl VideoInput {
+    /// A synthetic colour-bar pattern; no device.
+    pub fn test_pattern(width: u32, height: u32, fps: u32) -> Self {
+        Self {
+            open: Box::new(move |_events| {
+                Ok((
+                    Box::new(SyntheticSource::new(width, height, fps)),
+                    width,
+                    height,
+                ))
+            }),
+            fps,
+            kbps: CAMERA_KBPS,
+        }
+    }
+
+    /// The system's default camera at the camera profile.
+    pub fn default_camera() -> Self {
+        Self {
+            open: Box::new(|events| {
+                let mut pending = capture::CameraSource::begin(CameraRequest::default(), events)?;
+                let camera = futures::executor::block_on(pending.wait())?;
+                let (width, height) = camera.size();
+                Ok((Box::new(camera), width, height))
+            }),
+            fps: CAMERA_FPS,
+            kbps: CAMERA_KBPS,
+        }
+    }
+
+    /// The main display at the screen profile.
+    pub fn main_display() -> Self {
+        Self {
+            open: Box::new(|events| {
+                let content = futures::executor::block_on(capture::shareable_content(false))?;
+                let main = main_display_id();
+                let display = content
+                    .displays
+                    .iter()
+                    .find(|d| Some(d.id) == main)
+                    .or_else(|| content.displays.first())
+                    .ok_or_else(|| VideoError::Source("no display to share".into()))?;
+                let mut pending = capture::ScreenSource::begin(
+                    ScreenRequest::new(ScreenTarget::Display(display.id)),
+                    events,
+                )?;
+                let screen = futures::executor::block_on(pending.wait())?;
+                let (width, height) = screen.size();
+                Ok((Box::new(screen), width, height))
+            }),
+            fps: SCREEN_FPS,
+            kbps: SCREEN_KBPS,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn main_display_id() -> Option<u32> {
+    Some(objc2_core_graphics::CGMainDisplayID())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main_display_id() -> Option<u32> {
+    None
+}
+
+/// What happened to a sent stream, delivered on the sender thread.
+#[derive(Debug)]
+pub enum SenderEvent {
+    /// The source and encoder run; frames follow.
+    Started {
+        width: u32,
+        height: u32,
+    },
+    Frame(EncodedVideo),
+    /// The source or encoder failed or the capture stopped; the thread has ended.
+    Failed(VideoError),
+}
+
+/// Receives [`SenderEvent`]s. Runs on the sender thread: must not block
+/// (`try_send` and return).
+pub type SenderOut = Box<dyn FnMut(SenderEvent) + Send>;
+
+enum Event {
+    Capture,
+    Failed(VideoError),
+    Stop,
+}
+
+/// A bounded FIFO that drops its oldest item when full: the right shape for
+/// live video, where the newest frame is the useful one.
+pub(crate) struct DropOldest<T> {
+    items: Mutex<VecDeque<T>>,
+    capacity: usize,
+}
+
+impl<T> DropOldest<T> {
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            items: Mutex::new(VecDeque::with_capacity(capacity)),
+            capacity,
+        }
+    }
+
+    /// Pushes an item, dropping the oldest when full. True when an item was
+    /// dropped.
+    pub(crate) fn push(&self, item: T) -> bool {
+        let mut items = self.items.lock().unwrap_or_else(PoisonError::into_inner);
+        let dropped = items.len() >= self.capacity;
+        if dropped {
+            items.pop_front();
+        }
+        items.push_back(item);
+        dropped
+    }
+
+    pub(crate) fn pop(&self) -> Option<T> {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.items
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+/// A capture source's handle to the sender thread: it queues a frame
+/// (drop-oldest) and wakes the thread once per batch. Exactly one producer
+/// per stream.
+pub struct FrameTx {
+    tx: SyncSender<Event>,
+    queue: Arc<DropOldest<I420Frame>>,
+    pending: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+}
+
+impl FrameTx {
+    /// Queues a frame; false once the sender is gone.
+    pub fn send(&self, frame: I420Frame) -> bool {
+        if self.closed.load(Ordering::Acquire) {
+            return false;
+        }
+        self.queue.push(frame);
+        if !self.pending.swap(true, Ordering::AcqRel) {
+            match self.tx.try_send(Event::Capture) {
+                Ok(()) => {}
+                // A wake-up is already queued; a later frame wakes the thread.
+                Err(TrySendError::Full(_)) => self.pending.store(false, Ordering::Release),
+                Err(TrySendError::Disconnected(_)) => return false,
+            }
+        }
+        true
+    }
+
+    /// Frames waiting for the encoder (never more than three).
+    #[cfg(test)]
+    pub(crate) fn depth(&self) -> usize {
+        self.queue.len()
+    }
+}
+
+/// A running outgoing stream.
+pub struct VideoSender {
+    tx: SyncSender<Event>,
+    stop: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
+    force_keyframe: Arc<AtomicBool>,
+    bitrate: Arc<AtomicU32>,
+    exited: Option<Receiver<()>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl VideoSender {
+    /// Returns at once; `Started` or `Failed` arrives through `out`. `preview`: when given, every captured frame whose tile is wanted
+    /// (`frames.wants(key)`) is converted to BGRA and put there before encoding (the self view).
+    pub fn start(
+        input: VideoInput,
+        codecs: Arc<dyn VideoCodecs>,
+        preview: Option<(Arc<VideoFrames>, TileKey)>,
+        mut out: SenderOut,
+    ) -> Result<Self, VideoError> {
+        let (tx, rx) = mpsc::sync_channel::<Event>(EVENTS);
+        let (exit_tx, exit_rx) = mpsc::sync_channel::<()>(1);
+        let queue = Arc::new(DropOldest::<I420Frame>::new(SOURCE_QUEUE));
+        let pending = Arc::new(AtomicBool::new(false));
+        let closed = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let force_keyframe = Arc::new(AtomicBool::new(false));
+        let bitrate = Arc::new(AtomicU32::new(input.kbps.max(1)));
+
+        let frame_tx = FrameTx {
+            tx: tx.clone(),
+            queue: queue.clone(),
+            pending: pending.clone(),
+            closed: closed.clone(),
+        };
+        let events_tx = Arc::new(Mutex::new(tx.clone()));
+        let events: CaptureEvents = Arc::new(move |event| {
+            let failure = match event {
+                CaptureEvent::Disconnected => VideoError::Source("the capture stopped".into()),
+                CaptureEvent::Failed(message) => {
+                    if looks_like_permission(&message) {
+                        VideoError::PermissionDenied(message)
+                    } else {
+                        VideoError::Source(message)
+                    }
+                }
+            };
+            if let Ok(sender) = events_tx.lock() {
+                let _ = sender.try_send(Event::Failed(failure));
+            }
+        });
+
+        let VideoInput { open, fps, kbps } = input;
+        let thread_closed = closed.clone();
+        let thread_stop = stop.clone();
+        let thread_force = force_keyframe.clone();
+        let thread_bitrate = bitrate.clone();
+        let thread_tx = tx.clone();
+        let thread = std::thread::Builder::new()
+            .name("video-sender".into())
+            .spawn(move || {
+                run_sender(Run {
+                    open,
+                    fps,
+                    kbps,
+                    codecs,
+                    preview,
+                    frame_tx,
+                    queue,
+                    pending,
+                    rx,
+                    tx: thread_tx,
+                    force_keyframe: thread_force,
+                    bitrate: thread_bitrate,
+                    stop: thread_stop,
+                    events,
+                    out: &mut out,
+                });
+                thread_closed.store(true, Ordering::Release);
+                let _ = exit_tx.try_send(());
+            })
+            .map_err(|e| VideoError::Thread(e.to_string()))?;
+
+        Ok(Self {
+            tx,
+            stop,
+            closed,
+            force_keyframe,
+            bitrate,
+            exited: Some(exit_rx),
+            thread: Some(thread),
+        })
+    }
+
+    /// The next encoded frame is an IDR; coalesces.
+    pub fn force_keyframe(&self) {
+        self.force_keyframe.store(true, Ordering::Release);
+    }
+
+    /// Changes the encoder target from the next frame on.
+    pub fn set_bitrate_kbps(&self, kbps: u32) {
+        self.bitrate.store(kbps.max(1), Ordering::Release);
+    }
+
+    /// Stops the thread and waits for it at most `limit`; false when it had
+    /// to be detached. Dropping does the same with 1 s.
+    pub fn stop_within(mut self, limit: Duration) -> bool {
+        self.shutdown(limit)
+    }
+
+    fn shutdown(&mut self, limit: Duration) -> bool {
+        let Some(thread) = self.thread.take() else {
+            return true;
+        };
+        self.stop.store(true, Ordering::Release);
+        self.closed.store(true, Ordering::Release);
+        let _ = self.tx.try_send(Event::Stop);
+        let exited = match self.exited.take() {
+            Some(rx) => !matches!(rx.recv_timeout(limit), Err(mpsc::RecvTimeoutError::Timeout)),
+            None => true,
+        };
+        if exited {
+            let _ = thread.join();
+        } else {
+            tracing::warn!("video sender did not stop within {limit:?}");
+        }
+        exited
+    }
+}
+
+impl Drop for VideoSender {
+    fn drop(&mut self) {
+        self.shutdown(STOP_WITHIN);
+    }
+}
+
+fn looks_like_permission(message: &str) -> bool {
+    let message = message.to_lowercase();
+    message.contains("permission")
+        || message.contains("not allowed")
+        || message.contains("restricted")
+}
+
+struct Run<'a> {
+    open: VideoOpen,
+    fps: u32,
+    kbps: u32,
+    codecs: Arc<dyn VideoCodecs>,
+    preview: Option<(Arc<VideoFrames>, TileKey)>,
+    frame_tx: FrameTx,
+    queue: Arc<DropOldest<I420Frame>>,
+    pending: Arc<AtomicBool>,
+    rx: Receiver<Event>,
+    tx: SyncSender<Event>,
+    force_keyframe: Arc<AtomicBool>,
+    bitrate: Arc<AtomicU32>,
+    stop: Arc<AtomicBool>,
+    events: CaptureEvents,
+    out: &'a mut SenderOut,
+}
+
+/// The sender thread: open, start, then encode until stop or failure.
+fn run_sender(run: Run<'_>) {
+    let Run {
+        open,
+        fps,
+        kbps,
+        codecs,
+        preview,
+        frame_tx,
+        queue,
+        pending,
+        rx,
+        tx,
+        force_keyframe,
+        bitrate,
+        stop,
+        events,
+        out,
+    } = run;
+
+    let (mut source, width, height) = match open(events) {
+        Ok(opened) => opened,
+        Err(e) => {
+            out(SenderEvent::Failed(e));
+            return;
+        }
+    };
+    let settings = EncoderSettings {
+        width,
+        height,
+        fps: fps.max(1),
+        bitrate_kbps: kbps.max(1),
+    };
+    let mut encoder = match codecs.encoder(settings) {
+        Ok(encoder) => encoder,
+        Err(e) => {
+            out(SenderEvent::Failed(e));
+            return;
+        }
+    };
+    if let Err(e) = encoder.set_bitrate_kbps(settings.bitrate_kbps) {
+        out(SenderEvent::Failed(e));
+        return;
+    }
+    if let Err(e) = source.start(frame_tx) {
+        out(SenderEvent::Failed(e));
+        return;
+    }
+    out(SenderEvent::Started { width, height });
+
+    let mut first = true;
+    let mut last_timestamp = 0u64;
+    let mut applied_kbps = settings.bitrate_kbps;
+    'thread: while let Ok(event) = rx.recv() {
+        match event {
+            Event::Stop => break,
+            Event::Failed(e) => {
+                out(SenderEvent::Failed(e));
+                break;
+            }
+            Event::Capture => {
+                // The wake-up is claimed; frames queued from now re-arm it.
+                pending.store(false, Ordering::Release);
+                for _ in 0..MAX_ENCODES_PER_WAKE {
+                    if stop.load(Ordering::Acquire) {
+                        break 'thread;
+                    }
+                    let Some(frame) = queue.pop() else { break };
+                    if let Some((frames, key)) = &preview
+                        && frames.wants(key)
+                    {
+                        let bgra = frame.to_bgra();
+                        frames.put(
+                            key,
+                            VideoFrame {
+                                width: bgra.width,
+                                height: bgra.height,
+                                bgra: bgra.data,
+                            },
+                        );
+                    }
+                    let wanted_kbps = bitrate.load(Ordering::Acquire).max(1);
+                    if wanted_kbps != applied_kbps {
+                        if let Err(e) = encoder.set_bitrate_kbps(wanted_kbps) {
+                            out(SenderEvent::Failed(e));
+                            break 'thread;
+                        }
+                        applied_kbps = wanted_kbps;
+                    }
+                    let timestamp = if frame.timestamp_us > last_timestamp {
+                        frame.timestamp_us
+                    } else {
+                        last_timestamp + 1
+                    };
+                    last_timestamp = timestamp;
+                    let keyframe = first || force_keyframe.swap(false, Ordering::AcqRel);
+                    first = false;
+                    match encoder.encode(&frame, timestamp, keyframe) {
+                        Ok(Some(encoded)) => out(SenderEvent::Frame(encoded)),
+                        Ok(None) => {}
+                        Err(e) => {
+                            out(SenderEvent::Failed(e));
+                            break 'thread;
+                        }
+                    }
+                }
+                // A backlog re-arms the wake-up instead of spinning.
+                if !queue.is_empty() && !pending.swap(true, Ordering::AcqRel) {
+                    let _ = tx.try_send(Event::Capture);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Instant;
+
+    use crate::frames::VideoKind;
+    use crate::video::codec::FakeCodecs;
+
+    fn kind_key() -> TileKey {
+        TileKey::new("u_bob", VideoKind::Camera)
+    }
+
+    /// Receives events until `done` accepts one, with a deadline.
+    fn wait_for(
+        rx: &Receiver<SenderEvent>,
+        mut done: impl FnMut(&SenderEvent) -> bool,
+        limit: Duration,
+    ) -> Option<SenderEvent> {
+        let deadline = Instant::now() + limit;
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(event) => {
+                    if done(&event) {
+                        return Some(event);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_test_pattern_sends_a_keyframe_then_frames() {
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(320, 180, 15),
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        let started = wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Started { .. }),
+            Duration::from_secs(2),
+        )
+        .expect("started");
+        assert!(matches!(
+            started,
+            SenderEvent::Started {
+                width: 320,
+                height: 180
+            }
+        ));
+        let mut frames = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while frames.len() < 4 && Instant::now() < deadline {
+            if let Ok(SenderEvent::Frame(frame)) = rx.recv_timeout(Duration::from_millis(100)) {
+                frames.push(frame);
+            }
+        }
+        assert!(frames.len() >= 4, "got {} frames", frames.len());
+        assert!(frames[0].keyframe, "the first frame is a keyframe");
+        assert!(
+            frames
+                .windows(2)
+                .all(|w| w[1].timestamp_us > w[0].timestamp_us)
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn forcing_a_keyframe_makes_the_next_frame_an_idr() {
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(160, 90, 15),
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Frame(_)),
+            Duration::from_secs(2),
+        )
+        .expect("a first frame");
+        sender.force_keyframe();
+        let mut saw_keyframe = false;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if let Ok(SenderEvent::Frame(frame)) = rx.recv_timeout(Duration::from_millis(100))
+                && frame.keyframe
+            {
+                saw_keyframe = true;
+                break;
+            }
+        }
+        assert!(saw_keyframe, "no keyframe after force_keyframe");
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn preview_frames_only_reach_a_visible_tile() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = TileKey::own();
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(64, 36, 15),
+            Arc::new(FakeCodecs),
+            Some((frames.clone(), key.clone())),
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        frames.set_visible(&key, true);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut preview = None;
+        while Instant::now() < deadline && preview.is_none() {
+            preview = frames.take(&key);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let preview = preview.expect("a preview frame");
+        assert_eq!((preview.width, preview.height), (64, 36));
+        assert_eq!(preview.bgra.len(), 64 * 36 * 4);
+
+        frames.set_visible(&key, false);
+        let _ = frames.take(&key);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            frames.take(&key).is_none(),
+            "a hidden tile receives no preview"
+        );
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        let _ = rx;
+    }
+
+    #[test]
+    fn a_failing_open_reports_failed_and_ends_the_thread() {
+        let (tx, rx) = mpsc::sync_channel(8);
+        let sender = VideoSender::start(
+            VideoInput {
+                open: Box::new(|_| Err(VideoError::Source("no camera".into()))),
+                fps: 15,
+                kbps: 600,
+            },
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("start returns at once");
+        let event = wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Failed(_)),
+            Duration::from_secs(2),
+        )
+        .expect("failed");
+        assert!(matches!(event, SenderEvent::Failed(VideoError::Source(_))));
+        assert!(sender.stop_within(Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn stopping_returns_promptly() {
+        let (tx, _rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(64, 36, 5),
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        let started = Instant::now();
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// A codec backend whose encoder sleeps, so the capture queue fills.
+    struct SlowCodecs;
+
+    struct SlowEncoder(Box<dyn super::super::codec::VideoEncoder>);
+
+    impl super::super::codec::VideoEncoder for SlowEncoder {
+        fn encode(
+            &mut self,
+            frame: &I420Frame,
+            timestamp_us: u64,
+            keyframe: bool,
+        ) -> Result<Option<EncodedVideo>, VideoError> {
+            std::thread::sleep(Duration::from_millis(15));
+            self.0.encode(frame, timestamp_us, keyframe)
+        }
+
+        fn set_bitrate_kbps(&mut self, kbps: u32) -> Result<(), VideoError> {
+            self.0.set_bitrate_kbps(kbps)
+        }
+    }
+
+    impl VideoCodecs for SlowCodecs {
+        fn encoder(
+            &self,
+            settings: EncoderSettings,
+        ) -> Result<Box<dyn super::super::codec::VideoEncoder>, VideoError> {
+            Ok(Box::new(SlowEncoder(FakeCodecs.encoder(settings)?)))
+        }
+
+        fn decoder(&self) -> Result<Box<dyn super::super::codec::VideoDecoder>, VideoError> {
+            FakeCodecs.decoder()
+        }
+    }
+
+    /// A source that pushes frames as fast as it can and remembers the
+    /// deepest the queue ever got.
+    struct FloodSource {
+        maximum: Arc<AtomicUsize>,
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl VideoSource for FloodSource {
+        fn start(&mut self, out: FrameTx) -> Result<(), VideoError> {
+            let maximum = self.maximum.clone();
+            let stop = self.stop.clone();
+            self.thread = Some(
+                std::thread::Builder::new()
+                    .name("flood-source".into())
+                    .spawn(move || {
+                        let mut index = 0u64;
+                        while !stop.load(Ordering::Relaxed) {
+                            if !out.send(crate::video::test_pattern(64, 36, index)) {
+                                break;
+                            }
+                            let depth = out.depth();
+                            maximum.fetch_max(depth, Ordering::Relaxed);
+                            index = index.wrapping_add(1);
+                        }
+                    })
+                    .map_err(|e| VideoError::Thread(e.to_string()))?,
+            );
+            Ok(())
+        }
+    }
+
+    impl Drop for FloodSource {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    #[test]
+    fn a_flooding_source_never_grows_the_queue_past_three() {
+        let maximum = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let opened_maximum = maximum.clone();
+        let opened_stop = stop.clone();
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput {
+                open: Box::new(move |_| {
+                    let source = FloodSource {
+                        maximum: opened_maximum.clone(),
+                        stop: opened_stop.clone(),
+                        thread: None,
+                    };
+                    Ok((Box::new(source), 64, 36))
+                }),
+                fps: 15,
+                kbps: 600,
+            },
+            Arc::new(SlowCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        wait_for(
+            &rx,
+            |e| matches!(e, SenderEvent::Frame(_)),
+            Duration::from_secs(2),
+        )
+        .expect("a frame");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        let maximum = maximum.load(Ordering::Relaxed);
+        assert!(maximum > 0, "the flood did not outrun the encoder");
+        assert!(maximum <= SOURCE_QUEUE, "queue grew to {maximum}");
+    }
+
+    #[test]
+    fn sender_and_receiver_loop_end_to_end() {
+        let frames = Arc::new(VideoFrames::default());
+        let key = kind_key();
+        frames.set_visible(&key, true);
+        let receiver = crate::video::VideoReceiver::start(
+            Arc::new(FakeCodecs),
+            frames.clone(),
+            Box::new(|_| {}),
+        )
+        .expect("receiver starts");
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(320, 180, 15),
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut pushed = 0usize;
+        let mut got = None;
+        while Instant::now() < deadline && got.is_none() {
+            if let Ok(SenderEvent::Frame(frame)) = rx.recv_timeout(Duration::from_millis(100)) {
+                receiver.push(&key, frame.data, true);
+                pushed += 1;
+            }
+            got = frames.take(&key);
+        }
+        let got = got.unwrap_or_else(|| panic!("no decoded frame after {pushed} pushes"));
+        assert_eq!((got.width, got.height), (320, 180));
+        assert_eq!(got.bgra.len(), 320 * 180 * 4);
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        assert!(receiver.stop_within(Duration::from_secs(2)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sender_and_receiver_loop_with_video_toolbox() {
+        let Some(codecs) = crate::video::system_codecs() else {
+            panic!("macOS has a system codec");
+        };
+        let frames = Arc::new(VideoFrames::default());
+        let key = kind_key();
+        frames.set_visible(&key, true);
+        let receiver =
+            crate::video::VideoReceiver::start(codecs.clone(), frames.clone(), Box::new(|_| {}))
+                .expect("receiver starts");
+        let (tx, rx) = mpsc::sync_channel(64);
+        let sender = VideoSender::start(
+            VideoInput::test_pattern(320, 180, 15),
+            codecs,
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        // The first system encoder of a process can take tens of seconds
+        // to come up inside a virtual machine; the loop ends on the first
+        // decoded frame, so the long limit costs nothing elsewhere.
+        let deadline = Instant::now() + Duration::from_secs(120);
+        let mut got = None;
+        while Instant::now() < deadline && got.is_none() {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(SenderEvent::Frame(frame)) => receiver.push(&key, frame.data, true),
+                Ok(SenderEvent::Failed(e)) => panic!("sender failed: {e:?}"),
+                _ => {}
+            }
+            got = frames.take(&key);
+        }
+        let got = got.unwrap_or_else(|| {
+            panic!(
+                "a decoded VideoToolbox frame; stats {:?} visible {:?}",
+                receiver.stats(),
+                frames.visible()
+            )
+        });
+        assert_eq!((got.width, got.height), (320, 180));
+        assert!(sender.stop_within(Duration::from_secs(2)));
+        assert!(receiver.stop_within(Duration::from_secs(2)));
+    }
+}

@@ -324,6 +324,8 @@ pub struct Scenario {
     pub huddles: Vec<domain::Huddle>,
     /// The call bar for the running call (the open conversation's huddle).
     pub call: Option<components::CallBarModel>,
+    /// The call's video stage under the bar (tiles get a test pattern).
+    pub video: Option<components::VideoStageModel>,
     /// The provider can start huddles: the bar offers Start where none runs.
     pub start_huddle: bool,
     /// The realtime connection is down (unsent messages show "Queued").
@@ -484,6 +486,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         typing: Vec::new(),
         huddles: Vec::new(),
         call: None,
+        video: None,
         start_huddle: false,
         offline: false,
         expired: false,
@@ -627,6 +630,7 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
         show_window: true,
         people: Vec::new(),
         devices: None,
+        video: None,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -676,6 +680,204 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
             input: Some("USB Mic".into()),
             output: None,
         }),
+        video: None,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// A call with video: remote cameras in a grid (the speaker ringed, one
+/// without a frame yet shows initials), the self view, and the camera and
+/// screen buttons; `screen` adds a shared screen in the large view and a
+/// refused screen share with its reason.
+fn call_video(name: &'static str, screen: bool) -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general(name, Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted: false,
+    };
+    s.call = Some(CallBarModel {
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Unsupported,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", true),
+            person("Cleo Diaz", false),
+            person("Dev Patel", false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: if screen {
+                VideoControl::Refused("The call has as many screen shares as it takes".into())
+            } else {
+                VideoControl::Off
+            },
+            latest: Some(components::VideoSide::Screen),
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
+        id: id.to_string().into(),
+        name: name.to_string().into(),
+        speaking,
+        own,
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("camera:u2", "Bob Reyes", true, false),
+            tile("camera:u3", "Cleo Diaz", false, false),
+            // No frame yet: the initials.
+            tile("pending:u4", "Dev Patel", false, false),
+            tile("own", "You", false, true),
+        ],
+        screen: screen.then(|| tile("screen:u3", "Cleo Diaz", false, false)),
+        fill: false,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// A live call in the main window: the stage under the call bar with two
+/// remote cameras that have no frame yet (their initials), the self view and a
+/// speaking ring.
+fn call_video_live() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_video_live", Vec::new());
+    for (id, n) in [("u2", "Bob Reyes"), ("u3", "Cleo Diaz")] {
+        s.provider.add_member(member(id, n));
+    }
+    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3"], 3)];
+    let person = |name: &str, speaking: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted: false,
+    };
+    s.call = Some(CallBarModel {
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Active,
+        participants: 3,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: true,
+        people: vec![person("Bob Reyes", true), person("Cleo Diaz", false)],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
+        id: id.to_string().into(),
+        name: name.to_string().into(),
+        speaking,
+        own,
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            // No frame yet: the initials.
+            tile("pending:u2", "Bob Reyes", true, false),
+            tile("pending:u3", "Cleo Diaz", false, false),
+            tile("own", "You", false, true),
+        ],
+        screen: None,
+        fill: false,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window: a shared screen with no frame yet (its name in the large
+/// view) and the cameras as a strip above the call's controls.
+fn call_window_screen() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_screen", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted: false,
+    };
+    s.call = Some(CallBarModel {
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Active,
+        camera: MediaState::Inactive,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", true),
+            person("Cleo Diaz", false),
+            person("Dev Patel", false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::Off,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool| VideoTileModel {
+        id: id.to_string().into(),
+        name: name.to_string().into(),
+        speaking,
+        own,
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("pending:u2", "Bob Reyes", true, false),
+            tile("pending:u3", "Cleo Diaz", false, false),
+            tile("pending:u4", "Dev Patel", false, false),
+        ],
+        screen: Some(tile("pending:screen:u3", "Cleo Diaz", false, false)),
+        fill: false,
     });
     s.chrome = Some(Chrome {
         me: false,
@@ -3078,6 +3280,10 @@ pub fn all() -> Vec<Scenario> {
         call_bar("call_bar_connecting", false),
         call_bar_native("call_bar_people", false),
         call_bar_native("call_bar_devices", true),
+        call_video("call_video_grid", false),
+        call_video("call_video_screen", true),
+        call_video_live(),
+        call_window_screen(),
         huddle_start(),
         channel_admin(
             "channel_create",

@@ -185,9 +185,16 @@ call-switch-leave = Surt i uneix-me
 call-switch-stay = Queda't
 call-window-title = Huddle a { $name }
 call-window-title-empty = Huddle
+call-window-empty = Ningú no té la càmera activada
+call-video-you = Tu
+call-video-unavailable = No s'ha pogut activar la càmera
+call-screen-unavailable = No s'ha pogut compartir la pantalla
+call-video-permission = Parla no pot fer servir la càmera: permet-ho a Configuració del Sistema, Privadesa i seguretat, Càmera
+call-screen-permission = Parla no pot gravar la pantalla: permet-ho a Configuració del Sistema, Privadesa i seguretat, Gravació de pantalla, i reinicia Parla
 action-call-toggle-mute = Silencia o activa el micròfon
 action-call-leave = Surt del huddle
 action-call-show-window = Mostra la finestra de la trucada
+action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
 
 ## Trucades
 ring-title = { $caller } et truca a un huddle

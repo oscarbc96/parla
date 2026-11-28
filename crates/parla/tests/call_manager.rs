@@ -9,14 +9,14 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use components::CallBarPhase;
+use components::{CallBarPhase, VideoControl};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
     CallSurface, Capabilities, ChatProvider, ConversationKind, Huddle, HuddleId, ProviderEvent,
     SecretText,
 };
 use futures::channel::mpsc;
-use gpui::{AppContext as _, Entity, TestAppContext};
+use gpui::{AppContext as _, Entity, SharedString, TestAppContext};
 use parla::call_manager::{CallManager, CallManagerHandle};
 use parla::notifications::{GpuiNotifier, Notifications};
 use parla::ringer::Ringer;
@@ -348,7 +348,8 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
 
 // Native audio rung: a fake engine, so no devices and no network.
 
-use calls::native::{CallEvent, CallEvents, DeviceChange, Participant};
+use calls::frames::{LocalVideoState, TileKey, VideoFrames, VideoKind};
+use calls::native::{CallEvent, CallEvents, DeviceChange, Participant, RemoteVideo};
 use domain::NativeCallJoin;
 use domain::test_support::Op;
 use parla::call_manager::{CallDevices, NativeEngine, NativeHandle};
@@ -365,6 +366,12 @@ struct EngineState {
     inputs: Mutex<Option<Vec<String>>>,
     /// Each reopen: the devices, and whether input and output reopened.
     reopens: Mutex<Vec<(CallDevices, bool, bool)>>,
+    /// The call sends and receives video.
+    video: std::sync::atomic::AtomicBool,
+    /// Each camera or screen start (true) or stop asked of the engine.
+    video_asks: Mutex<Vec<(VideoKind, bool)>>,
+    /// The frame slots of the call being run.
+    frames: Mutex<Option<Arc<VideoFrames>>>,
 }
 
 #[derive(Clone, Default)]
@@ -386,6 +393,15 @@ impl NativeHandle for FakeHandle {
     fn leave(self: Box<Self>) {
         self.0.leaves.fetch_add(1, Ordering::SeqCst);
     }
+    fn video(&self) -> bool {
+        self.0.video.load(Ordering::SeqCst)
+    }
+    fn frames(&self) -> Option<Arc<VideoFrames>> {
+        self.0.frames.lock().unwrap().clone()
+    }
+    fn set_video(&self, kind: VideoKind, on: bool) {
+        self.0.video_asks.lock().unwrap().push((kind, on));
+    }
 }
 
 impl NativeEngine for FakeEngine {
@@ -398,6 +414,7 @@ impl NativeEngine for FakeEngine {
         self.0.joined_with.lock().unwrap().push(devices.clone());
         let (tx, rx) = mpsc::channel(16);
         *self.0.tx.lock().unwrap() = Some(tx);
+        *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
     }
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
@@ -938,4 +955,390 @@ async fn a_settings_reload_applies_a_device_change_live(cx: &mut TestAppContext)
         bar(cx).unwrap().devices.unwrap().output.as_deref(),
         Some("Headphones")
     );
+}
+
+// Video: the camera and screen buttons, the engine's events and the stage.
+
+fn video_setup(cx: &mut TestAppContext) -> (Rig, FakeEngine) {
+    let (r, e) = native_setup(cx, "native", true);
+    e.0.video.store(true, Ordering::SeqCst);
+    (r, e)
+}
+
+/// A native call whose join allows `video` with cameras and `content` with
+/// screen shares.
+fn gated_setup(
+    cx: &mut TestAppContext,
+    video: domain::MediaCapability,
+    content: domain::MediaCapability,
+) -> (Rig, FakeEngine) {
+    let (dir, fake) = init(cx, "native", true);
+    let engine = FakeEngine::default();
+    engine.0.video.store(true, Ordering::SeqCst);
+    let e = engine.clone();
+    manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(e))));
+    let (provider, session) = session(cx, "w1", native_caps());
+    provider.set_native_call_media(video, content);
+    huddle(&provider, "C1", false);
+    cx.run_until_parked();
+    (
+        Rig {
+            _dir: dir,
+            fake,
+            provider,
+            session,
+        },
+        engine,
+    )
+}
+
+fn video_controls(cx: &mut TestAppContext) -> components::VideoControls {
+    bar(cx).unwrap().video.expect("video buttons")
+}
+
+fn stage(cx: &mut TestAppContext) -> components::VideoStageModel {
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_stage(cx))
+}
+
+fn camera(user: &str, external: &str) -> RemoteVideo {
+    RemoteVideo {
+        key: TileKey::new(user, VideoKind::Camera),
+        external_user_id: external.into(),
+    }
+}
+
+fn screen(user: &str, external: &str) -> RemoteVideo {
+    RemoteVideo {
+        key: TileKey::new(user, VideoKind::Screen),
+        external_user_id: external.into(),
+    }
+}
+
+#[gpui::test]
+async fn a_native_call_with_video_offers_the_buttons(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    let m = bar(cx).unwrap();
+    assert!(m.show_window, "the video window can be shown");
+    assert_eq!(m.camera, components::MediaState::Inactive);
+    let v = m.video.expect("the camera and screen buttons");
+    assert_eq!((v.camera, v.screen), (VideoControl::Off, VideoControl::Off));
+    assert!(!m.screen_share_unavailable);
+    assert!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).frames())
+            .is_some()
+    );
+    let _ = e;
+}
+
+#[gpui::test]
+async fn a_native_call_without_video_offers_no_buttons(cx: &mut TestAppContext) {
+    let (r, _e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    let m = bar(cx).unwrap();
+    assert!(!m.show_window);
+    assert!(m.video.is_none());
+    assert_eq!(m.camera, components::MediaState::Unsupported);
+    assert!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).frames())
+            .is_none()
+    );
+    assert!(stage(cx).is_empty());
+}
+
+#[gpui::test]
+async fn the_join_capabilities_gate_the_camera_and_the_screen(cx: &mut TestAppContext) {
+    use domain::MediaCapability;
+    let (r, e) = gated_setup(cx, MediaCapability::Receive, MediaCapability::None);
+    join(&r.session, "C1", cx);
+    let v = video_controls(cx);
+    assert_eq!(v.camera, components::VideoControl::Unavailable);
+    assert_eq!(v.screen, components::VideoControl::Unavailable);
+    cx.update(CallManager::toggle_camera);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    assert_eq!(
+        video_controls(cx).camera,
+        components::VideoControl::Unavailable
+    );
+}
+
+#[gpui::test]
+async fn the_camera_starts_and_stops_on_the_engine(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Off);
+
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Starting);
+    assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Camera, true)]);
+
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+    assert_eq!(bar(cx).unwrap().camera, components::MediaState::Active);
+
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Off);
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Camera, true), (VideoKind::Camera, false)]
+    );
+    // The engine's On is authoritative: it is what is live, even after a stop
+    // whose Off has not arrived.
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+}
+
+#[gpui::test]
+async fn a_stop_then_start_keeps_the_camera_starting(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+
+    // Stop, then start again before the engine's Off for the stop arrives.
+    cx.update(CallManager::toggle_camera);
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Starting);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::Off,
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        video_controls(cx).camera,
+        VideoControl::Starting,
+        "the Off answers the stop, not the start after it"
+    );
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::On);
+}
+
+#[gpui::test]
+async fn a_press_while_starting_cancels_the_camera(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Starting);
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Off);
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Camera, true), (VideoKind::Camera, false)],
+        "the press cancels the pending start"
+    );
+}
+
+#[gpui::test]
+async fn the_screen_starts_and_stops_on_the_engine(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+    assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Screen, true)]);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).screen, VideoControl::On);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Screen, true), (VideoKind::Screen, false)]
+    );
+}
+
+#[gpui::test]
+async fn a_denied_permission_or_a_failed_source_is_a_refusal_with_its_reason(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_camera);
+    cx.update(CallManager::toggle_screen);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::Denied,
+    });
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::Denied,
+    });
+    cx.run_until_parked();
+    let v = video_controls(cx);
+    assert_eq!(
+        v.latest,
+        Some(components::VideoSide::Screen),
+        "the refusal that happened last"
+    );
+    match (v.camera, v.screen) {
+        (components::VideoControl::Refused(camera), components::VideoControl::Refused(screen)) => {
+            assert!(
+                camera.contains("System Settings") && camera.contains("Camera"),
+                "the camera permission text: {camera}"
+            );
+            assert!(
+                screen.contains("Screen Recording") && screen.contains("restart"),
+                "the screen permission text: {screen}"
+            );
+        }
+        other => panic!("expected two refusals, got {other:?}"),
+    }
+    // A refusal may be tried again.
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(video_controls(cx).camera, VideoControl::Starting);
+
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::Failed("no camera".into()),
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        video_controls(cx).camera,
+        components::VideoControl::Refused("The camera could not be turned on".into())
+    );
+}
+
+#[gpui::test]
+async fn remote_streams_become_named_tiles_with_the_self_view_last(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    e.say(CallEvent::Participants(vec![
+        person("a-me", "u1"),
+        person("a-ada", "u2"),
+        person("a-x", "u9"),
+    ]));
+    e.say(CallEvent::Speaking(vec!["a-ada".into()]));
+    e.say(CallEvent::VideoStreams(vec![
+        camera("a-ada", "u2"),
+        camera("a-x", "u9"),
+        screen("a-x", "u9"),
+    ]));
+    cx.update(CallManager::toggle_camera);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+
+    let s = stage(cx);
+    let names: Vec<_> = s.cameras.iter().map(|t| t.name.to_string()).collect();
+    assert_eq!(names, ["Ada", "Someone", "You"]);
+    assert!(s.cameras[0].speaking, "the speaking ring");
+    assert!(!s.cameras[1].speaking);
+    assert!(!s.cameras[2].speaking);
+    assert!(s.cameras[2].own, "the self view is last");
+    assert_eq!(
+        s.screen.as_ref().map(|t| t.name.to_string()),
+        Some("Someone".into())
+    );
+
+    let tile_key = |id: &str| {
+        cx.update(|cx| {
+            cx.global::<CallManagerHandle>()
+                .0
+                .read(cx)
+                .tile_key(&SharedString::from(id.to_string()))
+        })
+    };
+    assert_eq!(
+        tile_key(s.cameras[0].id.as_ref()),
+        Some(TileKey::new("a-ada", VideoKind::Camera))
+    );
+    assert_eq!(tile_key(s.cameras[2].id.as_ref()), Some(TileKey::own()));
+    assert_eq!(
+        tile_key(s.screen.as_ref().unwrap().id.as_ref()),
+        Some(TileKey::new("a-x", VideoKind::Screen))
+    );
+
+    // A stream that ends leaves the stage; the first screen is the one shown.
+    e.say(CallEvent::VideoStreams(vec![camera("a-x", "u9")]));
+    cx.run_until_parked();
+    let s = stage(cx);
+    let names: Vec<_> = s.cameras.iter().map(|t| t.name.to_string()).collect();
+    assert_eq!(names, ["Someone", "You"]);
+    assert!(s.screen.is_none());
+}
+
+#[gpui::test]
+async fn a_stage_without_video_stays_empty(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::VideoStreams(vec![camera("a-ada", "u2")]));
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert!(stage(cx).is_empty());
+    assert!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).frames())
+            .is_none()
+    );
+}
+
+#[gpui::test]
+async fn a_share_is_only_unavailable_without_video(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::ScreenShare(true));
+    cx.run_until_parked();
+    assert!(
+        !bar(cx).unwrap().screen_share_unavailable,
+        "the stage shows the share"
+    );
+}
+
+#[gpui::test]
+async fn ending_the_call_clears_the_stage(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::VideoStreams(vec![camera("a-ada", "u2")]));
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert!(!stage(cx).is_empty());
+    let frames = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).frames())
+        .expect("frames");
+    frames.set_visible(&TileKey::new("a-ada", VideoKind::Camera), true);
+    cx.update(CallManager::leave);
+    cx.run_until_parked();
+    assert!(stage(cx).is_empty());
+    assert!(
+        cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).frames())
+            .is_none()
+    );
+    assert!(!frames.wants(&TileKey::new("a-ada", VideoKind::Camera)));
 }

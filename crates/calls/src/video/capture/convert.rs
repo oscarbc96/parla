@@ -1,0 +1,218 @@
+//! Pure pixel and format helpers for capture: NV12 and BGRA to packed I420,
+//! the closest camera format, and the screen output size. No platform code,
+//! so the tests run anywhere.
+//!
+//! Every converter writes into a caller-owned buffer of exactly
+//! [`i420_len`] bytes, so the capture callback allocates one frame buffer and
+//! nothing else. The output size is even (H.264 4:2:0 and the I420 layout
+//! need that); a source one pixel wider or taller loses its last column or
+//! row.
+
+use crate::video::VideoError;
+
+/// How the luma and chroma of a YCbCr source are scaled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Range {
+    /// Studio swing (Y 16..=235, C 16..=240), what the encoder takes.
+    Video,
+    /// Full swing (0..=255); rescaled to video range on the way.
+    Full,
+}
+
+/// Packed I420 bytes for an even `width` x `height` frame.
+pub fn i420_len(width: u32, height: u32) -> usize {
+    width as usize * height as usize * 3 / 2
+}
+
+/// The largest even size not above `width` x `height`.
+pub fn even_size(width: u32, height: u32) -> (u32, u32) {
+    (width & !1, height & !1)
+}
+
+/// Fits `width` x `height` inside `max_width` x `max_height`, keeping the
+/// aspect ratio and never scaling up; the result is even and at least 2x2.
+pub fn fit_within(width: u32, height: u32, max_width: u32, max_height: u32) -> (u32, u32) {
+    let (w, h) = (u64::from(width), u64::from(height));
+    let (mw, mh) = (u64::from(max_width.max(2)), u64::from(max_height.max(2)));
+    let (out_w, out_h) = if w == 0 || h == 0 {
+        (2, 2)
+    } else if w <= mw && h <= mh {
+        (w, h)
+    } else if w * mh > h * mw {
+        // Wider than the box: the width limits.
+        (mw, h * mw / w)
+    } else {
+        (w * mh / h, mh)
+    };
+    let even = |v: u64| ((v as u32) & !1).max(2);
+    (even(out_w), even(out_h))
+}
+
+/// One capture format a device offers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormatCandidate {
+    pub width: u32,
+    pub height: u32,
+    pub min_fps: f64,
+    pub max_fps: f64,
+}
+
+/// Picks the format closest to the request: one that reaches `fps` first,
+/// then the smallest size distance, then the larger frame (a downscale
+/// keeps detail an upscale cannot). `None` for an empty list.
+pub fn choose_format(
+    candidates: &[FormatCandidate],
+    width: u32,
+    height: u32,
+    fps: u32,
+) -> Option<usize> {
+    // A camera that advertises 29.97 runs a "30 fps" call.
+    let reaches = |c: &FormatCandidate| c.max_fps >= f64::from(fps) - 0.5;
+    let distance = |c: &FormatCandidate| width.abs_diff(c.width) + height.abs_diff(c.height);
+    let area = |c: &FormatCandidate| u64::from(c.width) * u64::from(c.height);
+    candidates
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, c)| (!reaches(c), distance(c), std::cmp::Reverse(area(c))))
+        .map(|(i, _)| i)
+}
+
+/// Converts biplanar 4:2:0 (NV12: a Y plane, then interleaved Cb/Cr) into
+/// packed I420 of the even `width` x `height`.
+#[allow(clippy::too_many_arguments)]
+pub fn nv12_to_i420(
+    y: &[u8],
+    y_stride: usize,
+    uv: &[u8],
+    uv_stride: usize,
+    width: u32,
+    height: u32,
+    range: Range,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (w, h) = check_output(width, height, out.len())?;
+    if y_stride < w || uv_stride < w {
+        return Err(VideoError::Frame(format!(
+            "NV12 strides {y_stride}/{uv_stride} are narrower than {w}"
+        )));
+    }
+    if y.len() < (h - 1) * y_stride + w || uv.len() < (h / 2 - 1) * uv_stride + w {
+        return Err(VideoError::Frame(format!(
+            "NV12 planes of {} and {} bytes are short for {w}x{h}",
+            y.len(),
+            uv.len()
+        )));
+    }
+    let (luma, chroma) = out.split_at_mut(w * h);
+    let (u_out, v_out) = chroma.split_at_mut(w * h / 4);
+    match range {
+        Range::Video => {
+            for row in 0..h {
+                luma[row * w..(row + 1) * w]
+                    .copy_from_slice(&y[row * y_stride..row * y_stride + w]);
+            }
+            deinterleave(uv, uv_stride, w, h, u_out, v_out, |c| c);
+        }
+        Range::Full => {
+            // Two 256-entry tables on the stack: no allocation, one lookup a
+            // sample.
+            let mut y_lut = [0u8; 256];
+            let mut c_lut = [0u8; 256];
+            for i in 0..256 {
+                let v = i as f32;
+                y_lut[i] = (16.0 + v * 219.0 / 255.0).round() as u8;
+                c_lut[i] = (128.0 + (v - 128.0) * 224.0 / 255.0).round() as u8;
+            }
+            for row in 0..h {
+                let src = &y[row * y_stride..row * y_stride + w];
+                for (d, &s) in luma[row * w..(row + 1) * w].iter_mut().zip(src) {
+                    *d = y_lut[usize::from(s)];
+                }
+            }
+            deinterleave(uv, uv_stride, w, h, u_out, v_out, |c| c_lut[usize::from(c)]);
+        }
+    }
+    Ok(())
+}
+
+fn deinterleave(
+    uv: &[u8],
+    uv_stride: usize,
+    w: usize,
+    h: usize,
+    u_out: &mut [u8],
+    v_out: &mut [u8],
+    map: impl Fn(u8) -> u8,
+) {
+    let cw = w / 2;
+    for row in 0..h / 2 {
+        let src = &uv[row * uv_stride..row * uv_stride + w];
+        let u_row = &mut u_out[row * cw..(row + 1) * cw];
+        let v_row = &mut v_out[row * cw..(row + 1) * cw];
+        for ((pair, u), v) in src.as_chunks::<2>().0.iter().zip(u_row).zip(v_row) {
+            *u = map(pair[0]);
+            *v = map(pair[1]);
+        }
+    }
+}
+
+/// Checks an output size; returns it as `usize`.
+fn check_output(width: u32, height: u32, out_len: usize) -> Result<(usize, usize), VideoError> {
+    if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+        return Err(VideoError::Frame(format!(
+            "I420 needs positive even dimensions, got {width}x{height}"
+        )));
+    }
+    if out_len != i420_len(width, height) {
+        return Err(VideoError::Frame(format!(
+            "I420 {width}x{height} needs {} bytes, got {out_len}",
+            i420_len(width, height)
+        )));
+    }
+    Ok((width as usize, height as usize))
+}
+
+/// Converts 32-bit BGRA (byte order B, G, R, A) into packed I420 of the even
+/// `width` x `height`, BT.601 limited range; chroma is the mean of each 2x2
+/// block. Alpha is ignored.
+pub fn bgra_to_i420(
+    src: &[u8],
+    stride: usize,
+    width: u32,
+    height: u32,
+    out: &mut [u8],
+) -> Result<(), VideoError> {
+    let (w, h) = check_output(width, height, out.len())?;
+    if stride < w * 4 || src.len() < (h - 1) * stride + w * 4 {
+        return Err(VideoError::Frame(format!(
+            "BGRA of {} bytes with stride {stride} is short for {w}x{h}",
+            src.len()
+        )));
+    }
+    let (luma, chroma) = out.split_at_mut(w * h);
+    let (u_out, v_out) = chroma.split_at_mut(w * h / 4);
+    let cw = w / 2;
+    for row in (0..h).step_by(2) {
+        let top = &src[row * stride..row * stride + w * 4];
+        let bottom = &src[(row + 1) * stride..(row + 1) * stride + w * 4];
+        for col in 0..cw {
+            let (mut r_sum, mut g_sum, mut b_sum) = (0i32, 0i32, 0i32);
+            for (line, dy) in [(top, 0), (bottom, 1)] {
+                for dx in 0..2 {
+                    let px = &line[(col * 2 + dx) * 4..(col * 2 + dx) * 4 + 4];
+                    let (b, g, r) = (i32::from(px[0]), i32::from(px[1]), i32::from(px[2]));
+                    luma[(row + dy) * w + col * 2 + dx] =
+                        (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16) as u8;
+                    r_sum += r;
+                    g_sum += g;
+                    b_sum += b;
+                }
+            }
+            let (r, g, b) = ((r_sum + 2) >> 2, (g_sum + 2) >> 2, (b_sum + 2) >> 2);
+            let c = (row / 2) * cw + col;
+            u_out[c] = (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128) as u8;
+            v_out[c] = (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128) as u8;
+        }
+    }
+    Ok(())
+}

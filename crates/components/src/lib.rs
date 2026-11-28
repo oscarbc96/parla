@@ -82,6 +82,7 @@ pub mod timeline_dividers;
 pub mod toast_stack;
 pub mod tour;
 pub mod upload;
+pub mod video_stage;
 pub mod vtt;
 pub mod workspace_picker;
 
@@ -95,7 +96,8 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl,
+    DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl, VideoButton, VideoButtons,
+    VideoControl, VideoControls, VideoSide,
 };
 pub use call_card::{CallAction, CallNode};
 pub use channel_admin::{
@@ -201,6 +203,11 @@ pub use timeline::{
 pub use toast_stack::{
     MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, Shown, TOAST_ACTION_MIN, TOAST_ERROR_TIMEOUT,
     TOAST_TIMEOUT, Toast, ToastId, ToastKind, ToastStack, Toasts,
+};
+pub use video_stage::{
+    MAX_STRIP_TILES, MAX_VIDEO_TILES, VideoGrid, VideoStageContent, VideoStageLayout,
+    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
+    video_stage, video_strip,
 };
 
 /// The clock UI code reads. Defaults to [`domain::SystemNow`]; visual tests

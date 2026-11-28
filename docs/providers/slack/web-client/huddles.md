@@ -19,7 +19,7 @@ Key paths and types (2026-11-21), under `call`:
 `free_willy.meeting.MediaPlacement`: `SignalingUrl`, `AudioHostUrl`, `AudioFallbackUrl`, `TurnControlUrl`, `EventIngestionUrl`, `ScreenDataUrl`, `ScreenSharingUrl`, `ScreenViewingUrl` (all `string`).
 Other top-level keys: `canvas{canvas_file_id,root_thread_ts,thread_channel_id: string}`, `ok: bool`, and `huddle{id,created_by,name,locale,background_id,external_unique_id,huddle_link,thread_root_ts: string; date_start,date_end: number; has_ended: bool; channels: array(string); participants,participant_history,attached_file_ids: array; prototypes{is_prewarmed,is_scheduled: bool}; recording{can_record_summary: string}}`.
 
-Leaving: no leave call is known. A `rooms.join` without a media connection leaves the huddle running with no participants for at least several seconds; the web client leaves by closing its media connection (client `leave` frame, see "Media"). Parla maps `call.free_willy` to `domain::NativeCallJoin` (`slack_api::WebClient::rooms_join`); the mapping fails with an error, never a panic, when a required field (join token, attendee id, external user id, meeting id, signalling URL, audio host URL) is missing or empty, and `TurnControlUrl` is optional. Also seen: `huddles.get` (`huddle_id`),
+Leaving: no leave call is known. A `rooms.join` without a media connection leaves the huddle running with no participants for at least several seconds; the web client leaves by closing its media connection (client `leave` frame, see "Media"). Parla maps `call.free_willy` to `domain::NativeCallJoin` (`slack_api::WebClient::rooms_join`); the mapping fails with an error, never a panic, when a required field (join token, attendee id, external user id, meeting id, signalling URL, audio host URL) is missing or empty, and `TurnControlUrl` is optional. Parla reads `call.free_willy.attendee.Capabilities.Video` (cameras) and `.Content` (screen shares). Each is one of `SendReceive`, `Send`, `Receive` or `None`, matched case-insensitively. A missing key, a `null`, a non-string or an unknown string is `SendReceive`, the media service's default. Parla maps them onto `domain::NativeCallJoin`'s `video` and `content` as `domain::MediaCapability`. Also seen: `huddles.get` (`huddle_id`),
 `huddles.history` (`limit`), `screenhero.rooms.info` (`room`); the
 `screenhero.rooms.proxyLogs` and `proxyMeetingEvents` calls are media-client
 telemetry and are not fixtured.
@@ -149,6 +149,24 @@ frame is fixtured (they carry meeting credentials, ICE credentials and SDP).
   second attendee whose id ends in `#content`. `ExternalUserId` is taken as
   the Slack user id (the synthetic fixture uses `U...`).
 
+**Video** (from the published SDK source and `SignalingProtocol.proto`; see
+"Checked on a live huddle" below for what a live run confirmed): Cameras and screen shares are video streams of
+the same peer connection as the audio. The `index` frame lists the meeting's
+video sources: stream id, group id and attendee id. The client asks for
+streams in `sub.receive_stream_ids`, one entry per video media section of its
+SDP offer in order, using 0 for the section it sends on or for an inactive
+one. It sends a new `sub` with a new offer whenever that changes. A client
+that sends its camera sets `duplex = DUPLEX` and declares a second send
+stream: media type video, track label `AmazonChimeExpressVideo`, stream id 2,
+group id 2. `suback.allocations` and `suback.tracks` map streams. A screen
+share joins as a second attendee whose attendee id and join token are the
+person's with `#content` appended, over its own signalling connection. Parla
+offers H.264 (constrained baseline, packetization-mode 1) only, and the
+service picks a codec every attendee can decode. Whether the workspace host
+must be told when a camera or share starts is unknown: `participants_camera_on`
+and `participants_screenshare_on` in `sh_room_update` are seen, their trigger
+is not.
+
 ### Parla's huddle client
 `capabilities().huddles` and `capabilities().call_surface` are on.
 - **Active state at load:** one `huddles/list` call (`WebClient::huddles_list` in
@@ -170,6 +188,33 @@ state live. `huddles.get` takes `huddle_id` (seen).
   a leave, and only while the huddle capability is on. A huddle the user declined or that
   timed out does not ring again. `user_huddle_changed` (`huddle_state`, seen) is advisory: it
   only updates the displayed in-huddle flag and never starts, ends or rings a huddle.
+
+- **Video:** a native call offers H.264 video from the same signaling meeting,
+  negotiated by a resubscribe after the audio-only first offer (`m=video`,
+  direction sendrecv or recvonly as needed). Parla sends the system camera and
+  the main display (Parla's own windows excluded) as separate streams, and
+  paints the remote cameras and screen it receives; the camera and screen
+  buttons in the call bar start and stop the senders.
+- **Screen shares:** a share joins the meeting as a second attendee, `#content`
+  appended to the attendee id and join token, whose content stream Parla
+  receives as a `Screen` tile.
+- **Checked on a live huddle (2026-11-28, one run with the official client on
+  the other side):** receiving a remote camera, and sending a screen share that
+  the other side saw. Not checked live: sending a camera, receiving a remote
+  screen share, more than two participants. What the live service does that
+  the SDK source did not show:
+  - The `suback` answer repeats the RTX payload type on each video `m=` line
+    (`96 97 97`) with its `a=rtpmap` and `a=fmtp` lines twice. Parla keeps each
+    once per section before parsing.
+  - The answer's sending sections carry no `a=ssrc` lines and no mid header
+    extension, so `suback.tracks` (stream id to SSRC) is the only way to tell
+    which section a packet belongs to. Parla registers each track's SSRC on the
+    section subscribed to that stream id.
+  - A video source's `external_user_id` in `index` is three ids joined by `-`
+    (the first starts with `T`), not the bare user id, and the roster entry may
+    have no external user id. Parla names a tile by the part that is a known
+    workspace member.
+  A call that fails still has **Open in browser**.
 
 ## Timeline cards (`slack_markup`)
 
