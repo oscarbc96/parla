@@ -87,10 +87,32 @@
       ],
       "outputs": []
     },
-    // Lighthouse timings vary per run: never cache. Needs the built dist/.
+    // Cached like the other tasks, so an unchanged site skips the audits; a
+    // cache hit replays the last passing run's log. The inputs are the build's
+    // (keep the two lists in step) plus the Lighthouse config and its server.
     "lighthouse": {
       "dependsOn": ["build"],
-      "cache": false,
+      "inputs": [
+        "src/**",
+        "content/**",
+        "public/**",
+        "astro.config.mjs",
+        "../assets/brand/logo.svg",
+        "../crates/settings/tests/snapshots/settings.schema.json",
+        "../crates/parla/tests/snapshots/actions.json",
+        "tsconfig.json",
+        "package.json",
+        "bun.lock",
+        "lighthouserc.cjs",
+        "scripts/serve-dist.ts"
+      ],
+      "outputs": [],
+      "env": [
+        "PARLA_CHANGELOG_FIXTURE",
+        "PARLA_DOCS_VERSIONS_FIXTURE",
+        "PARLA_STARS_FIXTURE",
+        "PARLA_UNRELEASED_FIXTURE"
+      ],
       "passThroughEnv": ["CHROME_PATH", "CI"]
     },
     // Reads git history and the PR body, which are not task inputs: never cache.

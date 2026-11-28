@@ -134,3 +134,35 @@ describe("workflow tool installs", () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe("site turbo tasks", () => {
+  // turbo.json is JSONC: drop the comment lines before parsing.
+  const turbo = JSON.parse(
+    read("site/turbo.json")
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("//"))
+      .join("\n"),
+  ) as { tasks: Record<string, { cache?: boolean; inputs?: string[]; env?: string[]; outputs?: string[]; dependsOn?: string[] }> };
+  const { build, lighthouse } = turbo.tasks;
+
+  test("lighthouse is cached, so an unchanged site skips the audits", () => {
+    expect(lighthouse.cache).not.toBe(false);
+    expect(lighthouse.dependsOn).toEqual(["build"]);
+    expect(lighthouse.outputs).toEqual([]);
+  });
+
+  test("lighthouse hashes everything the build does, plus its own config and server", () => {
+    // A cached pass must not survive a change to the built site or the budgets.
+    const inputs = lighthouse.inputs ?? [];
+    expect(build.inputs!.filter((i) => !inputs.includes(i))).toEqual([]);
+    expect(inputs).toContain("lighthouserc.cjs");
+    expect(inputs).toContain("scripts/serve-dist.ts");
+    expect(lighthouse.env).toEqual(build.env);
+  });
+
+  test("the CI turbo cache key covers the lighthouse config and server", () => {
+    const key = read(".github/workflows/ci.yml").match(/key: turbo-.*/)![0];
+    expect(key).toContain("'site/lighthouserc.cjs'");
+    expect(key).toContain("'site/scripts/serve-dist.ts'");
+  });
+});
