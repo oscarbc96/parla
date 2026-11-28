@@ -62,8 +62,10 @@ description = "Create the local \"Parla Dev (local)\" signing identity once (mac
 run = "scripts/dev-cert.sh"
 
 [tasks.test]
-description = "Run all tests with nextest (builds the plugin guests first)"
-depends = ["test:repo", "plugins:build", "plugins:test"]
+description = "Run all tests with nextest (builds and packs the plugin guests first)"
+# plugins:package before the build: the app embeds the packages' checksums, and the
+# install tests skip without them.
+depends = ["test:repo", "plugins:package", "plugins:test"]
 run = "cargo nextest run --workspace --no-tests=pass"
 
 [tasks."test:affected"]

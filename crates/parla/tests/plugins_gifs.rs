@@ -315,6 +315,7 @@ fn start_creates_nothing() {
 #[test]
 fn not_installed_before_install() {
     let h = Harness::new();
+    needs_packages!(h);
     runtime().block_on(async {
         let providers = h.manager.providers(&h.gifs(), &h.plugins()).await;
         assert_eq!(providers.len(), 2, "{providers:?}");
