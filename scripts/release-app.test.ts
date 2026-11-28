@@ -1,0 +1,163 @@
+// Covers the release:app task: which Rust targets it builds, in what order, and
+// what it hands to lipo. The tasks run for real; cargo, lipo, ditto and git are
+// shims first on PATH that log their argv and write the files the task expects
+// next, so no Rust build happens here.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// These spawn many shell processes; a busy machine can exceed the 5 s default.
+setDefaultTimeout(60_000);
+
+const root = join(import.meta.dir, "..");
+
+function run(args: string[], opts: { env?: Record<string, string | undefined> } = {}) {
+  const p = Bun.spawnSync(args, {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, ...opts.env },
+  });
+  return {
+    code: p.exitCode,
+    stdout: new TextDecoder().decode(p.stdout),
+    stderr: new TextDecoder().decode(p.stderr),
+  };
+}
+
+function makeTemp(prefix: string) {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function writeExec(path: string, content: string) {
+  writeFileSync(path, content);
+  chmodSync(path, 0o755);
+}
+
+/** Quote a value for embedding in a generated /bin/sh shim. */
+function sh(value: string) {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+interface Shims {
+  env: { PATH: string };
+  log: string;
+  /** Logged calls, one line per tool invocation, oldest first. */
+  calls: () => string[];
+}
+
+/** Write executable shims for `defs`; each logs "<tool> <argv...>" then runs body. */
+function fakeTools(dir: string, defs: Record<string, string>): Shims {
+  const bin = join(dir, "bin");
+  const log = join(dir, "tools.log");
+  mkdirSync(bin, { recursive: true });
+  for (const [name, body] of Object.entries(defs)) {
+    writeExec(
+      join(bin, name),
+      `#!/bin/sh
+LOG=${sh(log)}
+printf '%s' ${sh(name)} >> "$LOG"
+for a in "$@"; do printf ' %s' "$a" >> "$LOG"; done
+printf '\\n' >> "$LOG"
+${body}
+`,
+    );
+  }
+  return {
+    env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+    log,
+    calls: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []),
+  };
+}
+
+/**
+ * A throwaway "repo root" the task discovers through the git shim, plus the
+ * tool shims. Cargo writes the per-target binary, cargo packager writes the
+ * bundle the task checks for, and lipo writes its output.
+ */
+function releaseTools(repo: string) {
+  return fakeTools(repo, {
+    git: `printf '%s\\n' ${sh(repo)}\n`,
+    cargo: `if [ "$1" = "build" ]; then
+  target=
+  prev=
+  for a in "$@"; do
+    [ "$prev" = "--target" ] && target=$a
+    prev=$a
+  done
+  mkdir -p "target/$target/release"
+  printf 'built %s\\n' "$target" > "target/$target/release/parla"
+elif [ "$1" = "packager" ]; then
+  mkdir -p target/release-assets/Parla.app/Contents/MacOS
+  printf 'packaged\\n' > target/release-assets/Parla.app/Contents/MacOS/Parla
+fi
+exit 0
+`,
+    lipo: `out=
+prev=
+for a in "$@"; do
+  [ "$prev" = "-output" ] && out=$a
+  prev=$a
+done
+mkdir -p "\${out%/*}"
+: > "$out"
+exit 0
+`,
+    ditto: "exit 0\n",
+  });
+}
+
+describe("release app task", () => {
+  test("defaults to the universal release: both targets, both binaries to lipo", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(repo, { recursive: true });
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-apple-darwin",
+      "cargo build --release -p parla --target x86_64-apple-darwin",
+    ]);
+    expect(calls.find((l) => l.startsWith("lipo -create "))).toBe(
+      "lipo -create target/aarch64-apple-darwin/release/parla " +
+        "target/x86_64-apple-darwin/release/parla " +
+        "-output target/universal-apple-darwin/release/parla",
+    );
+    expect(existsSync(join(repo, "target/universal-apple-darwin/release/parla"))).toBe(true);
+  });
+
+  test("PARLA_RELEASE_TARGETS=aarch64-apple-darwin builds one target for the fast check", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(repo, { recursive: true });
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], {
+      env: { ...tools.env, PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-apple-darwin",
+    ]);
+    expect(calls.find((l) => l.startsWith("lipo -create "))).toBe(
+      "lipo -create target/aarch64-apple-darwin/release/parla " +
+        "-output target/universal-apple-darwin/release/parla",
+    );
+  });
+
+  test("rejects an empty target list before building anything", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(repo, { recursive: true });
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], {
+      env: { ...tools.env, PARLA_RELEASE_TARGETS: "" },
+    });
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain("PARLA_RELEASE_TARGETS");
+    expect(tools.calls().some((l) => l.startsWith("cargo "))).toBe(false);
+  });
+});
