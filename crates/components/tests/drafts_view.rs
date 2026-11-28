@@ -1,7 +1,5 @@
 //! The Drafts view: every saved draft, newest first, opens or deletes one.
 
-mod common;
-
 use std::sync::Arc;
 
 use components::{DraftItem, DraftKind, DraftsEvent, DraftsSource, DraftsView};

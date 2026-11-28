@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-mod support;
+use crate::support;
 
 use components::NotifyControls;
 use domain::notify::{Notification, SessionExpiredNotice};

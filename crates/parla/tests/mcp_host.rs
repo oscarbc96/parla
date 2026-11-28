@@ -1,18 +1,18 @@
 //! The MCP lifecycle inside the app: settings turn the server on
 //! and off without a restart, over the real IPC socket and the real store.
 
-mod support;
+use crate::support;
 
 use std::time::Duration;
 
+use crate::support::mcp_env::{settings_json, start, start_with};
+use crate::support::{env, settle};
 use gpui::TestAppContext;
 use mcp::ipc::IpcError;
 use parla::instance::{Instance, handoff};
 use parla::toast::ConfigBanner;
 use serde_json::json;
 use store::{AuditEntry, AuditOutcome, AuditQuery};
-use support::mcp_env::{settings_json, start, start_with};
-use support::{env, settle};
 
 fn secs(cx: &mut TestAppContext, s: u64) {
     cx.executor().advance_clock(Duration::from_secs(s));

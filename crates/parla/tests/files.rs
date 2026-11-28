@@ -1,6 +1,6 @@
 //! File download and upload through `WorkspaceSession` against `FakeProvider`.
 
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 

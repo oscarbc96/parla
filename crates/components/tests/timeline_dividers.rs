@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 
 use components::timeline_dividers::{DayLabel, Lead, compute, day_text};
 use domain::test_support::{msg, ts, uid};

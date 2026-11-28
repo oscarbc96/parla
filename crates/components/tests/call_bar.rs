@@ -1,6 +1,6 @@
 //! The call bar (Connecting, Live, Mute, Leave, Show call window, Open in
 //! browser) and the header's Start or Join huddle button.
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

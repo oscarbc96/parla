@@ -1,7 +1,7 @@
 //! The sidebar settings popover, organise mode, the section menu and dragging
 //! rows and sections into place.
 
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::sync::Arc;

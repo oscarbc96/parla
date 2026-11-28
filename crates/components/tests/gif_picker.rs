@@ -1,8 +1,6 @@
 //! The composer's GIF picker: a scripted source drives trending, search,
 //! paging, the set-up card and the keyboard (GF-*).
 
-mod common;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;

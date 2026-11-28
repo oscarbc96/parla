@@ -1,6 +1,6 @@
 //! The channel details panel: tabs, the members list and its filter, Esc and
 //! the close button, and the header buttons that open it.
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

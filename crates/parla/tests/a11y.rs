@@ -1,7 +1,5 @@
 //! Accessibility and keyboard: focus cycling, action coverage and labels.
 
-mod support;
-
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -11,8 +9,8 @@ use parla::root_view::RootView;
 use settings::parse_keymap;
 use store::{MemoryStore, Store};
 
+use crate::support::*;
 use components::AggregateKind;
-use support::*;
 
 /// Actions bound in every default keymap (union across platforms).
 fn default_bound_actions() -> BTreeSet<String> {

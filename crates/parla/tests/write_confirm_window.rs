@@ -2,8 +2,6 @@
 //! queued one at a time, closed by the user, the app or the server's timeout,
 //! also without a main window.
 
-mod support;
-
 use std::sync::Arc;
 use std::time::Duration;
 

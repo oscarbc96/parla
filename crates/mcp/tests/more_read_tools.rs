@@ -10,8 +10,7 @@ use domain::{
 use serde_json::json;
 use store::{AppStore, AuditQuery, Store};
 
-mod common;
-use common::*;
+use crate::common::*;
 
 fn search_provider(id: &str) -> Arc<FakeProvider> {
     let p = FakeProvider::new(id, uid("u1")).with_capabilities(Capabilities {

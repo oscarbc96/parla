@@ -1,5 +1,5 @@
 //! Huddle awareness: sidebar marks, the bar above the timeline and call cards.
-mod common;
+use crate::common;
 
 use std::collections::HashSet;
 use std::sync::Arc;

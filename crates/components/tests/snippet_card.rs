@@ -1,8 +1,6 @@
 //! The snippet card: language label, line numbers, first lines with Expand and
 //! Collapse, Copy, and the bounds on what one card holds.
 
-mod common;
-
 use std::sync::Arc;
 
 use components::files::{Card, card, card_with};

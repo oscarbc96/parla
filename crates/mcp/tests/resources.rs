@@ -7,8 +7,7 @@ use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use serde_json::{Value, json};
 use store::{AppStore, AuditQuery};
 
-mod common;
-use common::*;
+use crate::common::*;
 
 fn seeded() -> Arc<FakeProvider> {
     let p = FakeProvider::new("W1", uid("u1"));

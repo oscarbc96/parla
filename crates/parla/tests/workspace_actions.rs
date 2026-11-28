@@ -1,15 +1,13 @@
 //! The window follows the manager, and removal asks first. Scratch dirs only.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::*;
 use gpui::TestAppContext;
 use parla::removal::AppDirs;
 use parla::root_view::{Phase, RootView};
 use parla::workspaces::WorkspacesHandle;
 use store::{MemoryStore, Store};
-use support::*;
 
 fn view<'a>(
     cx: &'a mut TestAppContext,

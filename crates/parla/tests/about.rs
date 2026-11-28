@@ -1,6 +1,6 @@
 //! About box shows required links and notices.
 
-mod support;
+use crate::support;
 
 use domain::test_support::fake_catalog;
 use i18n::{LocalePref, Localizer};

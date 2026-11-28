@@ -1,9 +1,8 @@
 //! History back and forward, and the quick switcher wired to the window.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::*;
 use domain::test_support::{cid, conv, mid};
 use gpui::TestAppContext;
 use parla::nav_history::{CAPACITY, NavEntry, NavHistory};
@@ -11,7 +10,6 @@ use parla::removal::AppDirs;
 use parla::root_view::RootView;
 use parla::workspaces::WorkspacesHandle;
 use store::{MemoryStore, Store};
-use support::*;
 
 fn entry(w: &str, c: &str) -> NavEntry {
     NavEntry {

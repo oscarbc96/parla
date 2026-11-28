@@ -1,7 +1,7 @@
 //! The toast stack in the main window (FakeProvider): `Toasts::push` shows a
 //! toast at the bottom left, its action runs and dismisses, it goes by itself.
 
-mod support;
+use crate::support;
 
 use std::cell::Cell;
 use std::rc::Rc;

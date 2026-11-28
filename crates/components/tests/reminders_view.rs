@@ -1,5 +1,3 @@
-mod common;
-
 use std::sync::Arc;
 
 use components::{RemindersSource, RemindersView, SendLaterConfig};

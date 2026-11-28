@@ -3,20 +3,18 @@
 //! keys are forgotten, and Unlock reopens the active one with the key read
 //! again. One timer while the setting is on, none while it is off.
 
-mod support;
-
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::support::*;
 use futures::future::BoxFuture;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::idle_lock::IdleLock;
 use parla::workspaces::Workspaces;
 use store::StoreError;
 use store_sqlite::{DbId, Key, KeySource, MemoryKeySource};
-use support::*;
 
 const FIFTEEN: &str = r#"{ "storage": { "lock_after_minutes": 15 } }"#;
 

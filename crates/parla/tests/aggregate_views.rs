@@ -2,11 +2,10 @@
 //! unreads, mentions and scheduled items of all of them, a row opens in its
 //! own workspace, and "Mark all read" marks each conversation at its newest.
 
-mod support;
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::support::*;
 use components::{AggregateEvent, AggregateKind, AggregateSource, AggregateTarget, AllUnreads};
 use domain::ScheduleId;
 use domain::test_support::{Call, cid, conv, ts};
@@ -15,7 +14,6 @@ use parla::removal::AppDirs;
 use parla::root_view::RootView;
 use parla::workspaces::WorkspacesHandle;
 use store::{MemoryStore, Store};
-use support::*;
 
 const TEN_MIN: &str = r#"{ "locale": "en", "performance": { "lean_after_minutes": 10 } }"#;
 

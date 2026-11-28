@@ -27,7 +27,12 @@ fn log_survives_a_closed_stderr() {
     // Nobody reads the other end: every write to stderr fails with EPIPE.
     drop(reader);
     let out = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "child_logs_with_closed_stderr", "--nocapture"])
+        // The name carries this file's module: the tests share one binary (tests/it.rs).
+        .args([
+            "--exact",
+            "log::child_logs_with_closed_stderr",
+            "--nocapture",
+        ])
         .env(CHILD, dir.path())
         .stderr(writer)
         .output()

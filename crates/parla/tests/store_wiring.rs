@@ -3,10 +3,9 @@
 //! rebuild, and sync on reconnect. `MemoryKeySource`, temp dirs, `FakeProvider`;
 //! no keychain, no network.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::{settle, settle_until};
 use domain::test_support::{Call, Op};
 use domain::test_support::{FakeProvider, cid, conv, member, msg, ts, uid};
 use domain::{ChatProvider, ConversationCounts, DraftKey, ProviderError, ProviderEvent};
@@ -15,7 +14,6 @@ use parla::session::{StoreHealth, WorkspaceSession};
 use settings::WorkspaceKey;
 use store::Store as _;
 use store_sqlite::{KeySource, MemoryKeySource, SqliteConfig, SqliteStore};
-use support::{settle, settle_until};
 
 struct Env {
     /// Every store started for this test, shut down when the test ends.

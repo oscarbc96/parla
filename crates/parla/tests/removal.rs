@@ -1,9 +1,7 @@
 //! Removing one workspace and "Delete all data", against scratch dirs only.
 
-mod support;
-
+use crate::support::*;
 use gpui::{AppContext as _, TestAppContext};
-use support::*;
 
 fn media(e: &Env, id: &str) -> std::path::PathBuf {
     e.cache.join("media/fake").join(id)

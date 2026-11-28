@@ -1,6 +1,6 @@
 //! the owner-only IPC listener (spec 8a Transports, section 12).
 
-mod common;
+use crate::common;
 
 use std::{
     sync::{

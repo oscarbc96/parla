@@ -1,5 +1,5 @@
 //! the pause menu, the conversation level menu and their marks.
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

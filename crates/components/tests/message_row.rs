@@ -1,6 +1,6 @@
 //! The message row: the avatar belongs to the first message of a group only.
 
-mod common;
+use crate::common;
 
 use components::message_row::MessageRow;
 use domain::DeliveryState;

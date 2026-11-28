@@ -1,7 +1,6 @@
 //! The channel admin dialogs: the provider's name rules, the edit dialog's
 //! changed fields, the confirm's safe default, Enter in the invite picker and
 //! the browser's row text.
-mod common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

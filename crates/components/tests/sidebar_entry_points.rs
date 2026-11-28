@@ -1,7 +1,7 @@
 //! Sidebar entry points: collapsible sections, the Drafts entry, New message,
 //! the Channels and Direct messages "+" buttons and the workspace menu.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;

@@ -1,14 +1,13 @@
 //! `CallManager`: Join through the ladder, against `FakeProvider` and a fake
 //! helper spawner (in-memory pipes). No real process, no real window.
 
-mod support;
-
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use crate::support::call_fake::{Fake, Silent};
 use components::{CallBarPhase, VideoControl};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{
@@ -23,7 +22,6 @@ use parla::ringer::Ringer;
 use parla::session::WorkspaceSession;
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
-use support::call_fake::{Fake, Silent};
 
 fn caps() -> Capabilities {
     Capabilities {

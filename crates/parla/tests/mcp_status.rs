@@ -1,15 +1,13 @@
 //! MCP status and the audit log window.
 
-mod support;
-
 use std::time::Duration;
 
+use crate::support::mcp_env::{settings_json, start};
+use crate::support::settle;
 use components::AuditLogView;
 use gpui::TestAppContext;
 use parla::mcp_status::McpStatus;
 use rmcp::ServiceExt as _;
-use support::mcp_env::{settings_json, start};
-use support::settle;
 
 fn text(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| McpStatus::text(cx))

@@ -2,7 +2,7 @@
 //! Details disclosure, the three answers (Deny, Always for this session,
 //! Allow once), default focus, the arming delay, Escape and Enter.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

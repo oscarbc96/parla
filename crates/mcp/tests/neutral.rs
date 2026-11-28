@@ -9,8 +9,7 @@ use domain::{
 use serde_json::{Value, json};
 use store::Store;
 
-mod common;
-use common::*;
+use crate::common::*;
 
 /// Names of the directories under `crates/providers/`.
 fn provider_dirs() -> Vec<String> {

@@ -2,16 +2,14 @@
 //! through the session (opening marks it read, the divider uses the marker
 //! the conversation had before).
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::*;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use gpui::TestAppContext;
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
 use store::{MemoryStore, Store};
-use support::*;
 
 fn open_with(cx: &mut TestAppContext, read: Option<&str>) -> bool {
     let e = env(cx, "{}");

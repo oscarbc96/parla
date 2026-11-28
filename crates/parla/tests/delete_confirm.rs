@@ -2,10 +2,9 @@
 //! pop-outs: Delete runs the delete, Escape, Cancel and a click outside keep
 //! the message and give focus back to the timeline.
 
-mod support;
-
 use std::sync::Arc;
 
+use crate::support::*;
 use components::{DeleteMessage, Timeline};
 use domain::ChatProvider as _;
 use domain::test_support::{Call, FakeProvider, cid, conv, member, mid, uid};
@@ -18,7 +17,6 @@ use parla::root_view::{Phase, RootView};
 use parla::session::WorkspaceSession;
 use parla::window_state::PopOutTarget;
 use parla::workspaces::WorkspacesHandle;
-use support::*;
 
 /// Markup where `<@u2>` is a mention: the plain text reads `@Other`.
 struct Markup;

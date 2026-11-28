@@ -1,7 +1,7 @@
 //! Host API surface: a plugin built with the SDK now links against every
 //! `parla:plugin` import it declares, so it instantiates and runs.
 
-mod common;
+use crate::common;
 
 use plugin_host::engine::PluginEngine;
 

@@ -4,9 +4,20 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lib]
 path = "src/lib.rs"
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# A separate binary: its `#[global_allocator]` counts allocations for the whole process.
+[[test]]
+name = "icon_alloc"
+path = "tests/icon_alloc.rs"
 
 [features]
 default = []

@@ -2,8 +2,6 @@
 //! the loading, error and empty states, keyboard moves, and rows that open in
 //! the media viewer or download.
 
-mod common;
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 

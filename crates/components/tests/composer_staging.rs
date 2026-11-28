@@ -1,7 +1,7 @@
 //! Files staged on the composer draft: chips, remove, cancel, retry, and Send with
 //! the files and the text together.
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::path::PathBuf;

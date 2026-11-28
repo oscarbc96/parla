@@ -1,5 +1,5 @@
 //! the profile panel, the status dialog, own presence.
-mod common;
+use crate::common;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

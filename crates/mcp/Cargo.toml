@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lib]
 path = "src/lib.rs"
@@ -17,6 +18,11 @@ path = "src/bin/parla_shim.rs"
 
 [features]
 test-support = ["domain/test-support", "store/test-support", "write_confirm/test-support"]
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [dependencies]
 domain = { path = "../domain" }

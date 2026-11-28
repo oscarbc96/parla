@@ -17,8 +17,7 @@ use serde_json::{Value, json};
 use store::{AppStore, AuditQuery, WriteDecision};
 use tokio::sync::{mpsc, oneshot};
 
-mod common;
-use common::*;
+use crate::common::*;
 
 type Reply = oneshot::Sender<Confirmation>;
 type Prompts = mpsc::UnboundedReceiver<(WriteRequest, Reply)>;

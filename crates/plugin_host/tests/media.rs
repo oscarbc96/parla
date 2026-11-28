@@ -2,7 +2,7 @@
 //! guest calls `http.fetch` and `secrets.secret-get`, and the host validates
 //! what comes back before the picker sees it.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

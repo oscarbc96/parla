@@ -1,16 +1,14 @@
 //! Free disk space is read when the stores open and not again within the
 //! throttle, never on a timer.
 
-mod support;
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::support::{env, settle, workspaces};
 use gpui::TestAppContext;
 use parla::store_usage::StoreUsage;
 use store_sqlite::FreeSpace;
-use support::{env, settle, workspaces};
 
 /// A free-space source with a settable value that counts its reads.
 struct Source {

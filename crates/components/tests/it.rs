@@ -1,0 +1,76 @@
+//! The crate's one integration test binary: one binary per crate instead of
+//! one per file keeps link time down. Every `tests/*.rs` file must be listed
+//! here as `mod <name>;` or its tests do not run (the exception: a file with
+//! its own `[[test]]` entry in Cargo.toml).
+
+mod common;
+
+mod a11y;
+mod aggregate_views;
+mod audit_log;
+mod avatar;
+mod badge;
+mod call_bar;
+mod channel_admin;
+mod channel_details;
+mod clip;
+mod clip_controls;
+mod clock;
+mod code_sign_in;
+mod code_viewer;
+mod collections_ui;
+mod command_palette;
+mod completion;
+mod composer;
+mod composer_extras;
+mod composer_snippet;
+mod composer_staging;
+mod composer_typing;
+mod confirm_write;
+mod confirm_write_plugin;
+mod drafts_view;
+mod files;
+mod files_tab;
+mod format_toolbar;
+mod fuzzy_score;
+mod gif_picker;
+mod glyph_guard;
+mod group_mentions;
+mod huddles_ui;
+mod icon;
+mod keycap;
+mod logo;
+mod media;
+mod media_viewer;
+mod message_row;
+mod notification_controls;
+mod onboarding;
+mod people_directory;
+mod popover_dialog;
+mod profile_panel;
+mod quick_switcher;
+mod rail;
+mod reactions;
+mod reminders_view;
+mod rich_text;
+mod search_panel;
+mod search_view;
+mod send_later;
+mod settings_controls;
+mod shortcuts_sheet;
+mod sidebar;
+mod sidebar_entry_points;
+mod sidebar_organise;
+mod sidebar_sections;
+mod sign_in;
+mod slash_menu;
+mod snippet_card;
+mod text_input;
+mod text_input_editing;
+mod thread_panel;
+mod timeline;
+mod timeline_dividers;
+mod toast_stack;
+mod video_stage;
+mod vtt;
+mod workspace_picker;
