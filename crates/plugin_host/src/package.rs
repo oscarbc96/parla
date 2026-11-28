@@ -552,6 +552,64 @@ pub fn pack(dir: &Path) -> Result<Vec<u8>, PackageError> {
     Ok(bytes)
 }
 
+/// Packs a plugin source folder (`plugins/<id>`: `plugin.toml`, `README.md`,
+/// `LICENSE` or `LICENSE-MIT` + `LICENSE-APACHE`, `icon.svg`) and its built
+/// component into `.parlaplugin` bytes. The result is deterministic and
+/// accepted by [`Package::open_bytes`] with a registry source.
+pub fn pack_source(dir: &Path, wasm: &Path) -> Result<Vec<u8>, PackageError> {
+    let staging = tempfile::tempdir()?;
+    let out = staging.path();
+    let manifest = dir.join("plugin.toml");
+    if !manifest.is_file() {
+        return Err(PackageError::Missing("plugin.toml"));
+    }
+    if !wasm.is_file() {
+        return Err(PackageError::Missing("plugin.wasm"));
+    }
+    copy_file(&manifest, &out.join("plugin.toml"))?;
+    copy_file(wasm, &out.join("plugin.wasm"))?;
+    for name in ["README.md", "CHANGELOG.md", "icon.svg"] {
+        let source = dir.join(name);
+        if source.is_file() {
+            copy_file(&source, &out.join(name))?;
+        }
+    }
+    if !out.join("icon.svg").is_file() {
+        return Err(PackageError::Missing("icon.svg"));
+    }
+    let license = dir.join("LICENSE");
+    if license.is_file() {
+        copy_file(&license, &out.join("LICENSE"))?;
+    } else {
+        let mit = dir.join("LICENSE-MIT");
+        let apache = dir.join("LICENSE-APACHE");
+        if !mit.is_file() && !apache.is_file() {
+            return Err(PackageError::Missing("LICENSE"));
+        }
+        let mut text = String::new();
+        if mit.is_file() {
+            text.push_str("MIT License\n\n");
+            text.push_str(&fs::read_to_string(&mit)?);
+            text.push('\n');
+        }
+        if apache.is_file() {
+            if !text.is_empty() {
+                text.push_str("\n---\n\n");
+            }
+            text.push_str("Apache License, Version 2.0\n\n");
+            text.push_str(&fs::read_to_string(&apache)?);
+            text.push('\n');
+        }
+        fs::write(out.join("LICENSE"), text)?;
+    }
+    pack(out)
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<(), PackageError> {
+    fs::copy(from, to)?;
+    Ok(())
+}
+
 /// Reads a regular file without following a symlink that replaced it
 /// after the walk.
 fn read_no_follow(path: &Path) -> Result<Vec<u8>, PackageError> {

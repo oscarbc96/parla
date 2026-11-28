@@ -33,6 +33,10 @@ name = "perf_call_native"
 path = "examples/perf_call_native.rs"
 required-features = ["fixture"]
 
+[build-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
 [dependencies]
 anyhow.workspace = true
 log.workspace = true
@@ -41,6 +45,7 @@ gpui.workspace = true
 gpui_platform.workspace = true
 settings.path = "../settings"
 mcp = { path = "../mcp" }
+plugin_host = { path = "../plugin_host" }
 uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../write_confirm" }
 calls = { path = "../calls" }
@@ -68,6 +73,7 @@ serde.workspace = true
 serde_json.workspace = true
 serde_json_lenient.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 toml = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -84,8 +90,12 @@ redact = { path = "../redact" }
 slack_api = { path = "../providers/slack/api" }
 libc = "0.2"
 regex.workspace = true
+sha2 = "0.11"
 png = "0.18"
 url.workspace = true
+# Reads the official component's exports (tests/official_plugins.rs); the host
+# already depends on this exact version.
+wasmparser = "0.254"
 # gpui-fast uses resvg 0.46.0, so this 0.48.1 builds a second copy; renders the app icons (mise run assets:icons).
 resvg = { version = "0.48.1", default-features = false }
 tray-icon = "0.26"

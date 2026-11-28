@@ -9,6 +9,7 @@
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
+# unused-ok: gif-provider-giphy-description gif-provider-klipy-description
 
 ## Actions (titles in the command palette and the keymap docs)
 action-sidebar-select-next = Select next conversation
@@ -169,6 +170,7 @@ composer-typing =
 composer-edit-placeholder = Edit message
 composer-attach = Attach files
 composer-emoji = Add emoji
+composer-gif = GIFs
 composer-send = Send
 composer-key-hint = { $send } send · { $newline } new line
 composer-key-enter = enter
@@ -223,12 +225,14 @@ slash-usage-status = /status [:emoji:] [text], or /status clear
 slash-usage-away = /away
 slash-usage-active = /active
 slash-usage-shrug = /shrug [text]
+slash-usage-gif = /gif [search]
 slash-desc-remind = Set a reminder for you or someone else
 slash-desc-dnd = Pause notifications for a while
 slash-desc-status = Set or clear your status
 slash-desc-away = Mark yourself as away
 slash-desc-active = Mark yourself as active
 slash-desc-shrug = Append a shrug to your message
+slash-desc-gif = Search GIFs and send one
 slash-header-matching = Matching “/{ $query }”
 slash-header-all = Commands
 slash-source-builtin = Built in
@@ -246,6 +250,35 @@ picker-tab-emoji = Emoji
 picker-tab-custom = Custom
 picker-search = Search emoji
 picker-recent = Recent
+
+## GIF picker
+gif-search = Search { $title }
+gif-empty = No GIFs found
+gif-empty-hint = Try a different search.
+gif-error-offline = You're offline
+gif-error-rate-limited = Too many requests
+gif-error-failed = Could not load GIFs
+gif-error-hint = Check your connection and try again.
+gif-retry = Retry
+gif-hint = Enter to send, Shift-Enter to insert
+gif-setup-title = Search GIFs with { $title }
+gif-setup-body = What you type in the search box and your content rating setting are sent to { $title } at { $hosts }.
+gif-setup-no-key = Parla has no key of its own: you use yours. It is stored in the system keychain.
+gif-setup-get-key = Get an API key
+gif-setup-key = API key
+gif-setup-enable = Enable
+gif-setup-enabling = Enabling...
+gif-setup-failed = Could not enable { $title }. Check the key and try again.
+gif-install-title = Install { $title }
+gif-install = Install
+gif-installing = Installing...
+gif-install-retry = Retry
+gif-install-hosts = Talks to: { $hosts }
+gif-install-verified = Downloaded from the Parla release and verified before it is installed.
+gif-install-failed = Could not install { $title }. Check your connection and try again.
+gif-unavailable = This GIF provider is not available in this build.
+gif-provider-giphy-description = Search and share GIFs from GIPHY.
+gif-provider-klipy-description = Search and share GIFs from KLIPY.
 
 ## Search
 search-title = Search
