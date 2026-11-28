@@ -1,4 +1,5 @@
 name: Visual baselines
+run-name: Visual baselines for ${{ github.event.inputs.ref || github.head_ref }}
 
 # Renders the visual baselines (and the site shots that come from them) for a
 # branch on the macOS runner and uploads the changed PNGs as an artifact.
