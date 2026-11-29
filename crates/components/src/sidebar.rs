@@ -2827,10 +2827,10 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             div()
                 .px(themes::metrics::SPACE_4)
                 .py(themes::metrics::SPACE_2)
-                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_size(themes::metrics::FONT_SIZE_2XS)
                 .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(parla_tokens(&theme).text_subtle)
-                .child(t!(cx, "sidebar-section-menu-title", name = name.clone()).into_owned())
+                .child(t!(cx, "sidebar-section-menu-title", name = name.clone()).to_uppercase())
                 .into_any_element(),
         ];
         let entry = |sel: &'static str,

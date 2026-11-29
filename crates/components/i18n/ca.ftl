@@ -258,7 +258,8 @@ slash-unknown-name = No hi ha cap persona ni conversa anomenada { $name }
 picker-tab-emoji = Emojis
 picker-tab-custom = Personalitzats
 picker-search = Cerca un emoji
-picker-recent = Recents
+picker-results = Resultats
+picker-frequent = Usats sovint
 
 ## Selector de GIF
 gif-search = Cerca a { $title }
@@ -619,6 +620,7 @@ status-preset-meeting = En una reunió
 status-preset-commuting = De camí
 status-preset-sick = De baixa
 status-preset-holiday = De vacances
+status-presets-for = Per a { $workspace }
 
 ## Accions de missatge, fixats, marcadors, Més tard i Fils
 message-action-reply = Respon al fil
@@ -641,6 +643,7 @@ collections-more = Mostra'n més
 header-pins = Fixats
 header-pins-count = Fixats ({ $count })
 pins-title = Missatges fixats
+pins-title-in = Fixats a { $name }
 pins-empty = Encara no hi ha res fixat aquí.
 pins-unpin = Deixa de fixar
 bookmarks-add = + Afegeix un marcador
@@ -1041,7 +1044,8 @@ onboarding-provider-title = Tria on xateges
 onboarding-provider-body = Parla funciona amb més d'un servei de xat. Tria'n un per iniciar la sessió primer.
 onboarding-provider-available = Disponible
 onboarding-provider-later = Pots afegir més comptes de qualsevol proveïdor més endavant.
-onboarding-provider-keys = Les fletxes mouen, Retorn continua
+onboarding-provider-move = moure
+onboarding-provider-continue = continuar
 onboarding-continue = Continua amb { $provider }
 onboarding-provider-footer = Parla no està afiliat a aquests serveis. Els noms són marques dels seus propietaris.
 onboarding-back = Enrere

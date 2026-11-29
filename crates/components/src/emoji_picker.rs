@@ -457,6 +457,7 @@ impl Render for EmojiPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let rows = self.cache.len().div_ceil(COLUMNS);
         let grid_h = themes::metrics::SPACE_9 * rows.min(GRID_ROWS) as f32;
         let recent_sel = self.recent_selected();
@@ -522,6 +523,15 @@ impl Render for EmojiPicker {
                     .w_full()
                     .h(grid_h),
             );
+        let caps = |label: String, sel: &'static str| {
+            div()
+                .debug_selector(move || sel.into())
+                .flex_none()
+                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(tokens.text_subtle)
+                .child(label.to_uppercase())
+        };
         let mut root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -546,6 +556,7 @@ impl Render for EmojiPicker {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
+            .shadow_lg()
             .child(
                 div()
                     .h(themes::metrics::LAYOUT_INPUT_MIN)
@@ -565,7 +576,12 @@ impl Render for EmojiPicker {
                         div().child(self.query.clone())
                     }),
             )
-            .child(tabs);
+            .child(tabs)
+            .child(caps(
+                t!(cx, "picker-results").into_owned(),
+                "picker-results",
+            ))
+            .child(grid);
         if !recent.is_empty() {
             let mut row = div().flex().flex_none().gap_1();
             for (i, e) in recent.into_iter().enumerate() {
@@ -582,15 +598,12 @@ impl Render for EmojiPicker {
                 );
             }
             root = root
-                .child(
-                    div()
-                        .flex_none()
-                        .text_xs()
-                        .text_color(colors.text_muted)
-                        .child(t!(cx, "picker-recent").into_owned()),
-                )
+                .child(caps(
+                    t!(cx, "picker-frequent").into_owned(),
+                    "picker-frequent",
+                ))
                 .child(row);
         }
-        root.child(grid).child(tones)
+        root.child(tones)
     }
 }

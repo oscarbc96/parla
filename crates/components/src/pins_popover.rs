@@ -151,6 +151,18 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                 }
             }
         }
+        let title = {
+            let label = self
+                .session
+                .read(cx)
+                .conversation_label(&self.conversation, cx);
+            if label.is_empty() {
+                t!(cx, "pins-title").into_owned()
+            } else {
+                t!(cx, "pins-title-in", name = label).into_owned()
+            }
+        };
+        let this = cx.entity();
         div()
             .key_context(crate::saved_view::KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -165,18 +177,43 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
-            .shadow_md()
+            .shadow_lg()
             .child(
                 div()
-                    .px(themes::metrics::SPACE_6)
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .px(themes::metrics::SPACE_5)
+                    .pl(themes::metrics::SPACE_6)
                     .pt(themes::metrics::SPACE_5)
                     .pb(themes::metrics::SPACE_4)
                     .rounded_t(themes::metrics::RADIUS_LG)
                     .border_b_1()
                     .border_color(tokens.border_subtle)
-                    .text_size(themes::metrics::FONT_SIZE_LG)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                    .child(t!(cx, "pins-title").into_owned()),
+                    .child(
+                        crate::icon::Icon::new(crate::icon::IconName::Pin)
+                            .size(themes::metrics::ICON_SIZE_LG)
+                            .color(tokens.signal),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(themes::metrics::FONT_SIZE_LG)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        crate::controls::icon_button(
+                            "pins-close",
+                            crate::icon::IconName::X,
+                            t!(cx, "close-label").into_owned(),
+                            colors,
+                            move |_, cx| {
+                                this.update(cx, |_, cx| cx.emit(CollectionEvent::Close));
+                            },
+                        )
+                        .debug_selector(|| "pins-close".into()),
+                    ),
             )
             .child(body)
     }

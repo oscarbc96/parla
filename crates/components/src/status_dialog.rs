@@ -157,6 +157,8 @@ pub struct StatusDialog {
     picker: Option<Entity<EmojiPicker>>,
     _picker_subs: Vec<gpui::Subscription>,
     focus: FocusHandle,
+    /// The workspace whose presets the dialog lists, for the caps heading.
+    workspace: Option<gpui::SharedString>,
 }
 
 impl EventEmitter<StatusDialogEvent> for StatusDialog {}
@@ -199,7 +201,14 @@ impl StatusDialog {
             picker: None,
             _picker_subs: Vec::new(),
             focus: cx.focus_handle(),
+            workspace: None,
         }
+    }
+
+    /// Names the workspace above the presets ("For Northwind Studio").
+    pub fn with_workspace(mut self, name: impl Into<gpui::SharedString>) -> Self {
+        self.workspace = Some(name.into());
+        self
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -490,6 +499,17 @@ impl Render for StatusDialog {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .children(self.workspace.as_ref().map(|w| {
+                        div()
+                            .debug_selector(|| "status-presets-heading".into())
+                            .text_size(themes::metrics::FONT_SIZE_2XS)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_color(tokens.text_subtle)
+                            .child(
+                                t!(l, "status-presets-for", workspace = w.to_string())
+                                    .to_uppercase(),
+                            )
+                    }))
                     .child(presets)
                     .child(
                         div()

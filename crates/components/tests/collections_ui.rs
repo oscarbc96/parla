@@ -103,6 +103,9 @@ impl CollectionsSource for Src {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
+    fn conversation_label(&self, _: &ConversationId, _: &App) -> String {
+        "#design-system".into()
+    }
     fn content(&self) -> Arc<dyn ContentParser> {
         Arc::new(CountingParser(self.parses.clone()))
     }
@@ -216,6 +219,20 @@ fn previews_parse_each_message_once(cx: &mut TestAppContext) {
         vcx.update(|_, cx| v.read(cx).rows(cx)).expect("loaded");
     }
     assert_eq!(parses.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[gpui::test]
+fn pins_header_has_the_channel_and_a_close_button(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.pins = Some(vec![]);
+    });
+    let (v, vcx) = cx.add_window_view(move |_w, cx| PinsPopover::new(s, cid("C1"), cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let log = events(&v, vcx);
+    let b = vcx.debug_bounds("pins-close").expect("close button");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(*log.lock().unwrap(), [CollectionEvent::Close]);
 }
 
 #[gpui::test]

@@ -258,7 +258,8 @@ slash-unknown-name = No hay ninguna persona ni conversación llamada { $name }
 picker-tab-emoji = Emojis
 picker-tab-custom = Personalizados
 picker-search = Buscar emoji
-picker-recent = Recientes
+picker-results = Resultados
+picker-frequent = Usados con frecuencia
 
 ## Selector de GIF
 gif-search = Buscar en { $title }
@@ -619,6 +620,7 @@ status-preset-meeting = En una reunión
 status-preset-commuting = De camino
 status-preset-sick = De baja
 status-preset-holiday = De vacaciones
+status-presets-for = Para { $workspace }
 
 ## Acciones de mensaje, fijados, marcadores, Más tarde y Hilos
 message-action-reply = Responder en el hilo
@@ -641,6 +643,7 @@ collections-more = Mostrar más
 header-pins = Fijados
 header-pins-count = Fijados ({ $count })
 pins-title = Mensajes fijados
+pins-title-in = Fijados en { $name }
 pins-empty = Aún no hay nada fijado aquí.
 pins-unpin = Desfijar
 bookmarks-add = + Añadir marcador
@@ -1041,7 +1044,8 @@ onboarding-provider-title = Elige dónde chateas
 onboarding-provider-body = Parla funciona con más de un servicio de chat. Elige uno para iniciar sesión primero.
 onboarding-provider-available = Disponible
 onboarding-provider-later = Puedes añadir más cuentas de cualquier proveedor más adelante.
-onboarding-provider-keys = Las flechas mueven, Intro continúa
+onboarding-provider-move = mover
+onboarding-provider-continue = continuar
 onboarding-continue = Continuar con { $provider }
 onboarding-provider-footer = Parla no está afiliado a estos servicios. Los nombres son marcas de sus propietarios.
 onboarding-back = Atrás

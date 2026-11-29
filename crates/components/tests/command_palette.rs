@@ -117,3 +117,10 @@ fn escape_closes(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert_eq!(*events.borrow(), [PickerEvent::Dismissed]);
 }
+
+#[gpui::test]
+fn the_input_row_shows_an_escape_cap(cx: &mut TestAppContext) {
+    let (_view, vcx, _) = setup(cx);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("picker-esc").is_some());
+}

@@ -402,15 +402,17 @@ impl Tour {
                 div()
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text_muted)
-                    .child(
-                        crate::keycap::glyph_row(
-                            &body.into(),
-                            metrics::ICON_SIZE_SM,
-                            colors.text_muted,
-                            cx,
-                        )
-                        .flex_wrap(),
-                    ),
+                    .child(body_with_caps(
+                        &body,
+                        &[
+                            &self.keys.workspace_first,
+                            &self.keys.workspace_last,
+                            &self.keys.switcher,
+                            &self.keys.shortcuts,
+                        ],
+                        &colors,
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -425,6 +427,38 @@ impl Tour {
                     .child(next),
             )
     }
+}
+
+/// A tip body: the words as text, and every shortcut in it as a key cap.
+fn body_with_caps(body: &str, keys: &[&String], colors: &themes::ThemeColors, cx: &App) -> Div {
+    let mut row = div().flex().flex_wrap().items_center();
+    let mut caps = 0usize;
+    for (i, word) in body.split_whitespace().enumerate() {
+        if i > 0 {
+            row = row.child(div().child("\u{a0}"));
+        }
+        let key = keys
+            .iter()
+            .map(|k| k.as_str())
+            .find(|k| !k.is_empty() && word.starts_with(*k));
+        let rest = match key {
+            Some(k) => {
+                let ix = caps;
+                caps += 1;
+                row = row.child(
+                    crate::keycap::kbd(k.into(), colors.border, colors.text_muted, cx)
+                        .debug_selector(move || format!("tour-key-{ix}"))
+                        .bg(colors.surface_background),
+                );
+                &word[k.len()..]
+            }
+            None => word,
+        };
+        if !rest.is_empty() {
+            row = row.child(div().child(rest.to_string()));
+        }
+    }
+    row
 }
 
 /// Keeps a card of `size` starting at `at` inside `0..limit`, with a margin.

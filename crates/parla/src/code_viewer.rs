@@ -1156,6 +1156,7 @@ impl Render for CodeViewer {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.elevated_surface_background)
+                .shadow_lg()
                 .font_family(ui_family.clone())
                 .text_size(m::FONT_SIZE_SM)
                 .child(
