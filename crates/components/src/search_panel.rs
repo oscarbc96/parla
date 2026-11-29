@@ -14,13 +14,13 @@ use gpui::{
 };
 use i18n::{Localizer, Translate as _};
 use themes::metrics::{
-    FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
-    FONT_WEIGHT_SEMIBOLD, RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
-    SPACE_10,
+    FONT_SIZE_2XS, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD,
+    FONT_WEIGHT_MEDIUM, FONT_WEIGHT_SEMIBOLD, RADIUS_MD, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+    SPACE_5, SPACE_6, SPACE_7, SPACE_10,
 };
 use themes::{ActiveTheme, parla_tokens};
 
-use crate::controls::field_frame;
+use crate::icon::{Icon, IconName};
 use crate::message_row::PreviewLine;
 use crate::text_input::{TextInput, TextInputEvent};
 
@@ -143,6 +143,11 @@ pub trait SearchSource {
     /// context unless known, dropping any read for the hit before. The
     /// answer notifies.
     fn load_context(&mut self, _id: Option<MessageId>, _cx: &mut App) {}
+    /// The provider's web link to message `id` ("Copy link" in the context
+    /// pane); `None` hides the button.
+    fn message_link(&self, _id: &MessageId) -> Option<String> {
+        None
+    }
 }
 
 /// Width of the "In context" pane when `avail` is free right of the sidebar
@@ -270,6 +275,44 @@ pub fn highlight_spans(snippet: &str, query: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// The filter row under the field (board Search): each button adds or
+/// removes one query filter of the local index's syntax.
+pub const FILTERS: [(&str, IconName); 4] = [
+    ("in:", IconName::Hash),
+    ("from:", IconName::User),
+    ("before:", IconName::Calendar),
+    ("has:", IconName::Paperclip),
+];
+
+/// The value of the first `prefix` filter of `query` (`in:#general` gives
+/// `#general`; a bare `in:` gives ""), the prefix matched ignoring ASCII case.
+pub fn query_filter<'a>(query: &'a str, prefix: &str) -> Option<&'a str> {
+    query.split_whitespace().find_map(|t| {
+        let head = t.get(..prefix.len())?;
+        head.eq_ignore_ascii_case(prefix)
+            .then(|| &t[prefix.len()..])
+    })
+}
+
+/// `query` without its `prefix` filters, words single spaced.
+pub fn without_filter(query: &str, prefix: &str) -> String {
+    query
+        .split_whitespace()
+        .filter(|t| query_filter(t, prefix).is_none())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `query` with a bare `prefix` at the end for the user to complete.
+pub fn with_filter(query: &str, prefix: &str) -> String {
+    let q = query.trim_end();
+    if q.is_empty() {
+        prefix.to_string()
+    } else {
+        format!("{q} {prefix}")
+    }
+}
+
 pub struct SearchPanel<S: SearchSource + 'static> {
     /// Keeps the selected hit in view when Up and Down move it.
     scroll: ScrollHandle,
@@ -292,6 +335,10 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     asked: Option<Option<MessageId>>,
     /// Width of the context pane, `None` when the window has no room for it.
     context_width: Option<gpui::Pixels>,
+    /// The provider's link to the hit in context (Copy link), read with it.
+    preview_link: Option<String>,
+    /// The user closed the context pane; it comes back for another hit.
+    context_closed: bool,
 }
 
 impl<S: SearchSource + 'static> EventEmitter<SearchPanelEvent> for SearchPanel<S> {}
@@ -334,6 +381,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             preview_where: SharedString::default(),
             asked: None,
             context_width: Some(themes::metrics::LAYOUT_DETAIL_PANEL),
+            preview_link: None,
+            context_closed: false,
         }
     }
 
@@ -493,9 +542,15 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         let (Some(row), Some(id)) = (row, message) else {
             self.preview_for = None;
+            self.preview_link = None;
             self.preview.clear();
             return;
         };
+        if self.preview_for.as_ref() != Some(&id) {
+            // A closed pane comes back for another hit.
+            self.context_closed = false;
+        }
+        self.preview_link = self.session.read(cx).message_link(&id);
         let mut lines = self.session.read(cx).context(&id, cx);
         if lines.is_empty() {
             lines = vec![PreviewLine {
@@ -504,6 +559,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 avatar: None,
                 time: row.time.clone(),
                 text: row.snippet.clone(),
+                mention: false,
             }];
         }
         self.preview_where = format!("{} \u{b7} {}", row.conversation, row.time).into();
@@ -515,6 +571,46 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// `None` hides it.
     pub fn set_context_width(&mut self, width: Option<gpui::Pixels>) {
         self.context_width = width;
+    }
+
+    /// Whether the context pane is drawn: there is room, a query, and the
+    /// user has not closed it for this hit.
+    pub fn context_shown(&self) -> bool {
+        self.context_width.is_some() && !self.query.trim().is_empty() && !self.context_closed
+    }
+
+    /// The context pane's close button: hides it until another hit is chosen.
+    pub fn close_context(&mut self, cx: &mut Context<Self>) {
+        self.context_closed = true;
+        cx.notify();
+    }
+
+    /// "Copy link": puts the provider's link to the hit in context on the
+    /// clipboard; false when it has none.
+    pub fn copy_link(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.preview_link.clone() {
+            Some(url) => {
+                crate::toast_stack::Toasts::copy_link(url, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A filter button: removes the `prefix` filter from the query when it
+    /// has one, else adds a bare `prefix` to complete.
+    pub fn toggle_filter(&mut self, prefix: &str, cx: &mut Context<Self>) {
+        let q = if query_filter(&self.query, prefix).is_some() {
+            without_filter(&self.query, prefix)
+        } else {
+            with_filter(&self.query, prefix)
+        };
+        self.set_query(q, cx);
+    }
+
+    /// The field's clear button.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.set_query(String::new(), cx);
     }
 
     /// "Jump to message": opens the selected hit's conversation at it.
@@ -565,11 +661,13 @@ impl<S: SearchSource + 'static> Focusable for SearchPanel<S> {
 
 impl<S: SearchSource + 'static> Render for SearchPanel<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use themes::metrics as m;
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let placeholder = t!(cx, "search-placeholder").into_owned();
         self.input.update(cx, |i, _| i.set_placeholder(placeholder));
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = parla_tokens(&theme);
         let results = self.session.read(cx).search_results();
         let blank = self.query.trim().is_empty();
         let provider = self.session.read(cx).provider_name().to_string();
@@ -577,10 +675,10 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         let notes = self.notes(cx);
         let highlight = HighlightStyle {
             font_weight: Some(FONT_WEIGHT_BOLD),
-            background_color: Some(parla_tokens(&theme).message_mention_background),
+            background_color: Some(tokens.message_mention_background),
             underline: Some(gpui::UnderlineStyle {
                 thickness: SPACE_1,
-                color: Some(parla_tokens(&theme).logo.accent_1),
+                color: Some(tokens.logo.accent_1),
                 wavy: false,
             }),
             ..Default::default()
@@ -588,6 +686,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         let mut body = div()
             .id("search-results")
             .gap(SPACE_4)
+            .pt(SPACE_4)
             .pb(SPACE_4)
             .flex()
             .flex_col()
@@ -604,10 +703,13 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         } else if total == 0 {
             body = body.child(note(&t!(cx, "search-no-results"), colors.text_muted));
         } else {
-            body = body.child(note(
-                &results_label(total, cx.localizer()),
-                colors.text_muted,
-            ));
+            body = body.child(
+                note(
+                    &results_count_label(results, cx.localizer()),
+                    tokens.text_subtle,
+                )
+                .debug_selector(|| "search-count".into()),
+            );
         }
         if !blank {
             let local_len = results.rows.len();
@@ -621,29 +723,36 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 let spans = highlight_spans(&row.snippet, &results.query);
                 let target = row.target.clone();
                 let selected = ix == self.selected;
+                let message = matches!(row.target, SearchTarget::Message(_));
+                // Where the hit is: a channel ("#name") gets the hash icon
+                // and its bare name, a direct message the person icon.
+                let (where_icon, where_name) = match row.conversation.strip_prefix('#') {
+                    Some(name) => (IconName::Hash, SharedString::from(name.to_string())),
+                    None => (IconName::User, row.conversation.clone()),
+                };
                 let el = div()
                     .id(("search-hit", ix))
+                    .debug_selector(move || format!("search-hit-{ix}"))
                     .mx(SPACE_6)
                     .px(SPACE_6)
                     .py(SPACE_5)
                     .flex()
-                    .flex_col()
-                    .gap(SPACE_2)
-                    .rounded(RADIUS_MD)
+                    .gap(SPACE_5)
+                    .rounded(m::RADIUS_CONTROL_LG)
                     .border_1()
                     .border_color(if selected {
-                        colors.element_background
+                        colors.text_accent
                     } else {
                         colors.border
                     })
                     .bg(colors.surface_background)
                     .when(selected, |d| {
-                        // The selected hit's soft accent halo.
+                        // The selected hit's soft accent ring.
                         d.shadow(vec![gpui::BoxShadow {
                             color: colors.accent_soft,
                             offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
                             blur_radius: gpui::px(0.0),
-                            spread_radius: SPACE_1,
+                            spread_radius: m::LAYOUT_SELECTION_RING,
                             inset: false,
                         }])
                     })
@@ -653,24 +762,55 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         this.selected = ix;
                         cx.emit(open_event(&target));
                     }))
+                    .when(message, |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || format!("search-hit-avatar-{ix}"))
+                                .child(crate::message_row::avatar_sized(
+                                    &row.author,
+                                    &theme,
+                                    m::LAYOUT_MSG_AVATAR,
+                                    None,
+                                )),
+                        )
+                    })
                     .child(
                         div()
                             .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
                             .gap(SPACE_2)
-                            .text_size(FONT_SIZE_XS)
-                            .text_color(colors.text_muted)
-                            .child(row.conversation.clone())
-                            .child("\u{b7}")
-                            .child(row.time.clone()),
-                    )
-                    .child(
-                        div()
-                            .font_weight(FONT_WEIGHT_SEMIBOLD)
-                            .child(row.author.clone()),
-                    )
-                    .child(
-                        StyledText::new(row.snippet.clone())
-                            .with_highlights(spans.into_iter().map(|r| (r, highlight))),
+                            .when(!row.conversation.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(SPACE_2)
+                                        .text_size(FONT_SIZE_XS)
+                                        .text_color(tokens.text_subtle)
+                                        .child(
+                                            Icon::new(where_icon)
+                                                .size(m::ICON_SIZE_SM)
+                                                .color(tokens.text_subtle),
+                                        )
+                                        .child(where_name)
+                                        .child("\u{b7}")
+                                        .child(row.time.clone()),
+                                )
+                            })
+                            .when(!row.author.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                        .child(row.author.clone()),
+                                )
+                            })
+                            .child(
+                                StyledText::new(row.snippet.clone())
+                                    .with_highlights(spans.into_iter().map(|r| (r, highlight))),
+                            ),
                     );
                 body = body.child(el);
             }
@@ -696,21 +836,36 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
             .gap(SPACE_7)
             .px(SPACE_6)
             .border_b_1()
-            .border_color(colors.border)
+            .border_color(tokens.border_subtle)
             .text_size(FONT_SIZE_SM);
         if remote_search {
             for sc in SearchScope::ALL {
                 let active = sc == self.scope;
+                // The tab's count: the hits of the scope searched (one
+                // scope is searched at a time).
+                let count = (active && !blank && total > 0).then(|| {
+                    div()
+                        .debug_selector(|| "search-scope-count".into())
+                        .px(SPACE_3)
+                        .rounded_full()
+                        .bg(tokens.signal_soft)
+                        .text_color(tokens.signal_text)
+                        .text_size(FONT_SIZE_2XS)
+                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                        .child(total.to_string())
+                });
                 tabs = tabs.child(
                     div()
                         .id(("search-scope", sc as usize))
+                        .debug_selector(move || format!("search-scope-{}", sc as usize))
                         .cursor_pointer()
                         .h(SPACE_10)
                         .flex()
                         .items_center()
+                        .gap(SPACE_3)
                         .border_b_2()
                         .border_color(if active {
-                            colors.text_accent
+                            tokens.signal
                         } else {
                             gpui::transparent_black()
                         })
@@ -725,14 +880,134 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                             FONT_WEIGHT_MEDIUM
                         })
                         .child(sc.label(cx.localizer()))
+                        .children(count)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_scope(sc, cx))),
                 );
             }
         }
+        // The field (board Search): search icon, the input, and a clear
+        // button while it holds text; the 2px focus ring while focused.
+        let clear = (!self.query.is_empty()).then(|| {
+            let this = cx.entity();
+            // A click leaves the caret in the field.
+            crate::controls::no_focus_on_click(crate::controls::icon_button(
+                "search-clear",
+                IconName::X,
+                t!(cx, "search-clear").into_owned(),
+                colors,
+                move |window, cx| {
+                    this.update(cx, |p, cx| {
+                        p.clear(cx);
+                        let f = p.input.read(cx).focus_handle(cx);
+                        window.focus(&f, cx);
+                    })
+                },
+            ))
+            .debug_selector(|| "search-clear".into())
+        });
+        let field = div()
+            .id("search-field")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(SPACE_4)
+            .h(m::LAYOUT_SEARCH_FIELD)
+            .mx(SPACE_6)
+            .mt(SPACE_4)
+            .pl(SPACE_5)
+            .pr(SPACE_3)
+            .rounded(m::RADIUS_CONTROL_LG)
+            .border_1()
+            .border_color(tokens.border_control)
+            .bg(colors.surface_background)
+            .text_size(FONT_SIZE_LG)
+            .when(focused, |d| {
+                d.border_color(gpui::transparent_black())
+                    .shadow(crate::controls::ring(colors))
+            })
+            .child(
+                Icon::new(IconName::Search)
+                    .size(m::ICON_SIZE_LG)
+                    .color(colors.text_muted),
+            )
+            .child(div().flex_1().min_w_0().child(self.input.clone()))
+            .children(clear);
+        // The filter row: one button per filter; a filter the query holds
+        // shows its value on the accent ground and removes it on a click.
+        let mut filters = div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap(SPACE_4)
+            .mx(SPACE_6)
+            .mt(SPACE_5)
+            .mb(SPACE_2);
+        for (i, (prefix, icon)) in FILTERS.into_iter().enumerate() {
+            let value = query_filter(&self.query, prefix).filter(|v| !v.is_empty());
+            let on = value.is_some();
+            let label: SharedString = match value {
+                Some(v) => format!("{prefix} {}", v.trim_start_matches(['#', '@'])).into(),
+                None => SharedString::new_static(prefix),
+            };
+            let (fg, bg, border) = if on {
+                (
+                    tokens.accent_soft_text,
+                    colors.accent_soft,
+                    gpui::transparent_black(),
+                )
+            } else {
+                (
+                    colors.text_muted,
+                    colors.surface_background,
+                    colors.border_strong,
+                )
+            };
+            let hover = colors.element_hover;
+            let button = div()
+                .id(("search-filter", i))
+                .debug_selector(move || format!("search-filter-{i}"))
+                .role(gpui::Role::Button)
+                .aria_label(filter_label(prefix, on, cx.localizer()))
+                .flex()
+                .items_center()
+                .gap(SPACE_3)
+                .h(m::LAYOUT_FILTER_BUTTON)
+                .px(SPACE_5)
+                .rounded(RADIUS_MD)
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .text_color(fg)
+                .text_size(FONT_SIZE_SM)
+                .font_weight(FONT_WEIGHT_MEDIUM)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .when(!on, move |d| d.hover(move |d| d.bg(hover)))
+                .child(Icon::new(icon).size(m::ICON_SIZE_SM).color(fg))
+                .child(label)
+                .child(
+                    Icon::new(if on { IconName::X } else { IconName::ChevDown })
+                        .size(m::ICON_SIZE_SM)
+                        .color(fg),
+                );
+            let button = crate::controls::no_focus_on_click(button);
+            filters = filters.child(crate::controls::on_activate(
+                button,
+                cx,
+                move |this, window, cx| {
+                    this.toggle_filter(prefix, cx);
+                    let f = this.input.read(cx).focus_handle(cx);
+                    window.focus(&f, cx);
+                },
+            ));
+        }
         // Kept while a non-message hit is selected, so the width never jumps.
         let preview = self
             .context_width
-            .filter(|_| !blank)
+            .filter(|_| self.context_shown())
             .map(|w| self.render_preview(w, cx));
         let list = div()
             .flex()
@@ -756,7 +1031,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     .child(t!(cx, "search-title").into_owned())
                     .child(crate::controls::icon_button(
                         "search-close",
-                        crate::icon::IconName::X,
+                        IconName::X,
                         t!(cx, "close-label").into_owned(),
                         colors,
                         {
@@ -765,13 +1040,8 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                         },
                     )),
             )
-            .child(
-                field_frame(focused, colors, parla_tokens(&theme).border_control)
-                    .id("search-field")
-                    .mx(SPACE_6)
-                    .my(SPACE_4)
-                    .child(self.input.clone()),
-            )
+            .child(field)
+            .child(filters)
             .when(remote_search, |d| d.child(tabs))
             .child(body)
             .when(!remote_search, |d| {
@@ -791,7 +1061,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
 
 impl<S: SearchSource + 'static> SearchPanel<S> {
     /// The "In context" pane beside the hits (board Search): the selected
-    /// hit among its neighbours and "Jump to message".
+    /// hit among its neighbours (dimmed), "Jump to message" and "Copy link".
     fn render_preview(
         &self,
         width: gpui::Pixels,
@@ -810,52 +1080,59 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .min_h_0()
             .overflow_y_scroll()
             .py(SPACE_4);
-        for p in &self.preview {
+        for (n, p) in self.preview.iter().enumerate() {
             let is_hit = hit.as_ref() == Some(&p.id);
             lines = lines.child(
                 div()
+                    .debug_selector(move || format!("search-preview-line-{n}"))
                     .flex()
-                    .flex_col()
-                    .gap(SPACE_1)
+                    .gap(SPACE_5)
                     .px(SPACE_6)
                     .py(SPACE_3)
+                    // The neighbours recede (board `opacity: .65`).
+                    .when(!is_hit, |d| d.opacity(0.65))
                     .when(is_hit, |d| {
                         d.bg(tokens.message_mention_background)
-                            .border_l_2()
+                            .border_l_3()
                             .border_color(tokens.signal)
                     })
+                    .child(div().flex_none().child(crate::message_row::avatar_sized(
+                        &p.author,
+                        &theme,
+                        m::LAYOUT_AVATAR_MD,
+                        p.avatar.as_ref(),
+                    )))
                     .child(
                         div()
                             .flex()
-                            .items_baseline()
-                            .gap(SPACE_4)
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(SPACE_1)
                             .child(
                                 div()
-                                    .text_size(FONT_SIZE_SM)
-                                    .font_weight(FONT_WEIGHT_SEMIBOLD)
-                                    .text_color(if is_hit {
-                                        colors.text
-                                    } else {
-                                        colors.text_muted
-                                    })
-                                    .child(p.author.clone()),
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(SPACE_4)
+                                    .child(
+                                        div()
+                                            .text_size(FONT_SIZE_MD)
+                                            .font_weight(FONT_WEIGHT_BOLD)
+                                            .child(p.author.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(FONT_SIZE_XS)
+                                            .text_color(tokens.text_subtle)
+                                            .child(p.time.clone()),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_size(FONT_SIZE_XS)
-                                    .text_color(tokens.text_subtle)
-                                    .child(p.time.clone()),
+                                    .text_size(FONT_SIZE_MD)
+                                    .text_color(colors.text)
+                                    .child(p.text.clone()),
                             ),
-                    )
-                    .child(
-                        div()
-                            .text_size(FONT_SIZE_SM)
-                            .text_color(if is_hit {
-                                colors.text
-                            } else {
-                                colors.text_muted
-                            })
-                            .child(p.text.clone()),
                     ),
             );
         }
@@ -874,11 +1151,35 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .debug_selector(|| "search-jump".into()),
         )
         .child(
-            crate::icon::Icon::new(crate::icon::IconName::ArrowRight)
+            Icon::new(IconName::ArrowRight)
                 .size(m::ICON_SIZE_MD)
                 .color(colors.text_on_accent),
         );
         let jump = crate::controls::on_activate(jump, cx, |this, _, cx| this.jump(cx));
+        let copy = self.preview_link.is_some().then(|| {
+            let label: SharedString = t!(cx, "search-copy-link").into_owned().into();
+            let button = crate::controls::no_focus_on_click(
+                crate::controls::button_frame(
+                    "search-copy-link",
+                    crate::controls::ButtonKind::Secondary,
+                    true,
+                    colors,
+                )
+                .flex_none()
+                .px(SPACE_5)
+                .aria_label(label.clone())
+                .tooltip(crate::reactions::tooltip_shared(label))
+                .debug_selector(|| "search-copy-link".into()),
+            )
+            .child(
+                Icon::new(IconName::Link)
+                    .size(m::ICON_SIZE_MD)
+                    .color(colors.text),
+            );
+            crate::controls::on_activate(button, cx, |this, _, cx| {
+                this.copy_link(cx);
+            })
+        });
         let held = hit.is_some();
         if !held {
             lines = lines.child(
@@ -891,6 +1192,17 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     .child(t!(cx, "search-context-empty").into_owned()),
             );
         }
+        let close = {
+            let this = cx.entity();
+            crate::controls::no_focus_on_click(crate::controls::icon_button(
+                "search-context-close",
+                IconName::X,
+                t!(cx, "close-label").into_owned(),
+                colors,
+                move |_, cx| this.update(cx, |p, cx| p.close_context(cx)),
+            ))
+            .debug_selector(|| "search-context-close".into())
+        };
         div()
             .id("search-preview")
             .debug_selector(|| "search-preview".into())
@@ -905,27 +1217,36 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .justify_center()
+                    .items_center()
+                    .gap(SPACE_3)
                     .flex_none()
                     .min_h(SPACE_10)
-                    .px(SPACE_6)
+                    .pl(SPACE_6)
+                    .pr(SPACE_5)
                     .py(SPACE_3)
                     .border_b_1()
-                    .border_color(colors.border)
+                    .border_color(tokens.border_subtle)
                     .child(
                         div()
-                            .text_size(FONT_SIZE_LG)
-                            .font_weight(FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "search-in-context").into_owned()),
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(FONT_SIZE_LG)
+                                    .font_weight(FONT_WEIGHT_BOLD)
+                                    .child(t!(cx, "search-in-context").into_owned()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(FONT_SIZE_XS)
+                                    .text_color(tokens.text_subtle)
+                                    .when(held, |d| d.child(self.preview_where.clone())),
+                            ),
                     )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(FONT_SIZE_XS)
-                            .text_color(tokens.text_subtle)
-                            .when(held, |d| d.child(self.preview_where.clone())),
-                    ),
+                    .child(close),
             )
             .child(lines)
             .when(held, |d| {
@@ -933,14 +1254,51 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                     div()
                         .flex()
                         .flex_none()
+                        .gap(SPACE_4)
                         .px(SPACE_6)
                         .pt(SPACE_5)
                         .pb(SPACE_6)
                         .border_t_1()
                         .border_color(tokens.border_subtle)
-                        .child(jump),
+                        .child(jump)
+                        .children(copy),
                 )
             })
+    }
+}
+
+/// The aria label of a filter button: what it filters by, or that a click
+/// removes the filter.
+fn filter_label(prefix: &str, on: bool, l: &Localizer) -> String {
+    let what = match prefix {
+        "in:" => t!(l, "search-filter-in"),
+        "from:" => t!(l, "search-filter-from"),
+        "before:" => t!(l, "search-filter-before"),
+        _ => t!(l, "search-filter-has"),
+    };
+    if on {
+        t!(l, "search-filter-remove", filter = what.as_ref()).into_owned()
+    } else {
+        what.into_owned()
+    }
+}
+
+/// The count line over the hits: "N results", and where they came from when
+/// the server answered too ("24 results · 18 from the server, 6 from your
+/// local cache").
+pub fn results_count_label(r: &SearchResults, l: &Localizer) -> String {
+    let total = r.rows.len() + r.remote.len();
+    if r.remote.is_empty() {
+        results_label(total, l)
+    } else {
+        t!(
+            l,
+            "search-results-sources",
+            count = total,
+            server = r.remote.len(),
+            local = r.rows.len()
+        )
+        .into_owned()
     }
 }
 

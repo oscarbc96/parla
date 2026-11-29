@@ -511,17 +511,49 @@ timeline-jump-to-latest = Veient missatges antics. Vés a l'últim
 search-scope-messages = Missatges
 search-scope-files = Fitxers
 search-scope-people = Persones
-search-scope-conversations = Converses
+search-scope-conversations = Canals
 search-from-provider = De { $provider }
 search-offline-note = Sense connexió: només es mostren els missatges desats al dispositiu.
 search-warning-unknown = Cap coincidència per a { $names }, així que s'ha ignorat.
 search-remote-error = La cerca al servidor ha fallat; es mostren els resultats desats al dispositiu.
 search-more = Mostra més resultats
+search-clear = Esborra la cerca
+search-copy-link = Copia l'enllaç
+search-filter-in = Filtra per conversa
+search-filter-from = Filtra per autor
+search-filter-before = Filtra per data
+search-filter-has = Filtra per contingut
+search-filter-remove = Treu el filtre: { $filter }
+search-results-sources =
+    { $count ->
+        [one] 1 resultat
+       *[other] { $count } resultats
+    } · { $server } del servidor, { $local } de la memòria cau local
 rail-all-unreads = Tots els no llegits
 rail-all-mentions = Totes les mencions
 rail-all-scheduled = Tots els programats
-aggregate-unreads-title = Tots els no llegits
-aggregate-mentions-title = Totes les mencions
+aggregate-activity-title = Activitat
+aggregate-tab-unreads = No llegits
+aggregate-tab-threads = Fils
+aggregate-tab-mentions = Mencions
+aggregate-tab-later = Més tard
+aggregate-all-workspaces = Tots els espais de treball
+aggregate-mentions-only = Només mencions
+aggregate-open-channel = Obre el canal
+aggregate-fold = Redueix
+aggregate-unfold = Desplega
+aggregate-collapsed-plain = Plegat
+aggregate-collapsed =
+    { $others ->
+        [0] Plegat · { $names }
+        [one] Plegat · { $names } i 1 més
+       *[other] Plegat · { $names } i { $others } més
+    }
+aggregate-show-more-messages =
+    { $count ->
+        [one] Mostra 1 missatge més
+       *[other] Mostra { $count } missatges més
+    }
 aggregate-scheduled-title = Tots els programats
 aggregate-unreads-empty = No hi ha res per llegir en cap espai de treball.
 aggregate-mentions-empty = No hi ha mencions en cap espai de treball.

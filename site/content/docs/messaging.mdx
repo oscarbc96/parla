@@ -85,9 +85,19 @@ Three views at the top of the workspace rail cover every workspace:
 - **All mentions** (no default key; bind `workspace::AllMentions`).
 - **All scheduled** (no default key; bind `workspace::AllScheduled`).
 
-All unreads lists unread conversations, mentions first. You can mark one
-conversation or all of them read from there. Looking at the view itself marks
-nothing read.
+All unreads and All mentions open **Activity**, with the tabs Unreads,
+Threads, Mentions and Later. Unreads and Mentions show a count and cover every
+workspace; Threads and Later open the current workspace's views.
+
+Unreads lists unread conversations, mentions first, each with its newest
+messages; a message that mentions you is highlighted. A conversation shows its
+first three messages and **Show N more messages** for the rest. Click the arrow
+before its name to fold it to a line naming who wrote. **Open channel** opens a
+channel, and you can mark one conversation or all of them read from there.
+**All workspaces** narrows the list to one workspace and **Mentions only** to
+conversations that mention you; with a filter on, Mark all read marks only the
+conversations shown. A muted conversation's count is grey. Looking at the view
+itself marks nothing read.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
 
@@ -208,9 +218,19 @@ Filters work as words in the field:
 - `before:` and `after:` with a date such as `2026-11-01`.
 - `has:file`, `has:link`, `has:reaction` or `has:pin`.
 
+The buttons under the field add `in:`, `from:`, `before:` or `has:` for you to
+complete. A filter the field already holds shows its value on its button; click
+it to remove the filter. The **x** in the field clears it. The count above the
+results says how many came from the server and how many from this device.
+
 Use the arrow keys to move through results and Enter to open one. A message
 opens its conversation scrolled to it. A person opens their profile. Escape
 closes the panel.
+
+When the window has room, **In context** beside the results shows the selected
+message among the ones around it. **Jump to message** opens it, the link button
+copies the message's link when the service has one, and the **x** hides the pane
+until you choose another result.
 
 ## Send later, scheduled messages and reminders
 

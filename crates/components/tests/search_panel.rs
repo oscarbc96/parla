@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use components::{
     PreviewLine, SearchPanel, SearchPanelEvent, SearchResults, SearchRow, SearchScope,
-    SearchSource, format_date_time, highlight_spans, resolve_user_ids, results_label,
+    SearchSource, format_date_time, highlight_spans, query_filter, resolve_user_ids,
+    results_count_label, results_label, with_filter, without_filter,
 };
 use domain::test_support::mid;
 use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
@@ -17,6 +18,10 @@ struct Src {
     /// Messages around `1.000001`, the only hit whose context is known.
     context: Vec<PreviewLine>,
     loads: Vec<Option<domain::MessageId>>,
+    /// The provider has a web link for every message.
+    link: bool,
+    /// The provider searches on its server (scope tabs).
+    remote: bool,
 }
 
 impl SearchSource for Src {
@@ -37,6 +42,13 @@ impl SearchSource for Src {
     fn load_context(&mut self, id: Option<domain::MessageId>, _: &mut App) {
         self.loads.push(id);
     }
+    fn remote_search(&self) -> bool {
+        self.remote
+    }
+    fn message_link(&self, id: &domain::MessageId) -> Option<String> {
+        self.link
+            .then(|| format!("https://example.invalid/{}", id.ts.0))
+    }
 }
 
 fn line(ts: &str, text: &str) -> PreviewLine {
@@ -46,6 +58,7 @@ fn line(ts: &str, text: &str) -> PreviewLine {
         avatar: None,
         time: "10:00".into(),
         text: text.to_string().into(),
+        mention: false,
     }
 }
 
@@ -75,6 +88,8 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
             line("1.500001", "after"),
         ],
         loads: vec![],
+        link: false,
+        remote: false,
     });
     let s = src.clone();
     let (view, vcx) = cx.add_window_view(|_, cx| SearchPanel::new(s, cx));
@@ -330,5 +345,184 @@ fn the_context_pane_yields_before_the_timeline() {
     assert!(
         right_of_sidebar(1440.0) - LAYOUT_DETAIL_PANEL - mid
             >= themes::metrics::LAYOUT_TIMELINE_MIN
+    );
+}
+
+#[test]
+fn query_filters_are_found_added_and_removed() {
+    assert_eq!(query_filter("deploy in:#general", "in:"), Some("#general"));
+    assert_eq!(query_filter("deploy IN:#general", "in:"), Some("#general"));
+    assert_eq!(query_filter("deploy in:", "in:"), Some(""));
+    assert_eq!(query_filter("deploy inbox", "in:"), None);
+    assert_eq!(query_filter("from:@ana x", "in:"), None);
+    assert_eq!(with_filter("deploy ", "from:"), "deploy from:");
+    assert_eq!(with_filter("", "has:"), "has:");
+    assert_eq!(
+        without_filter("in:#general deploy  from:@ana", "in:"),
+        "deploy from:@ana"
+    );
+}
+
+#[test]
+fn the_count_line_says_where_results_came_from() {
+    let local = SearchResults {
+        rows: vec![row("1.000001", "a"), row("2.000001", "b")],
+        ..Default::default()
+    };
+    assert_eq!(results_count_label(&local, &common::en()), "2 results");
+    let both = SearchResults {
+        remote: vec![row("3.000001", "c")],
+        ..local
+    };
+    assert_eq!(
+        results_count_label(&both, &common::en()),
+        "3 results \u{b7} 1 from the server, 2 from your local cache"
+    );
+}
+
+#[gpui::test]
+fn filter_buttons_add_and_remove_filters(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    let from = vcx.debug_bounds("search-filter-1").expect("from: button");
+    vcx.simulate_click(from.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.query().to_string()),
+        "deploy from:"
+    );
+    view.update(vcx, |v, cx| v.set_query("deploy in:#general", cx));
+    vcx.run_until_parked();
+    let inside = vcx.debug_bounds("search-filter-0").expect("in: button");
+    vcx.simulate_click(inside.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "deploy");
+}
+
+#[gpui::test]
+fn the_clear_button_empties_the_field(cx: &mut TestAppContext) {
+    let (_src, view, vcx, _) = setup(cx);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-clear").is_none(),
+        "nothing to clear"
+    );
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    let clear = vcx.debug_bounds("search-clear").expect("clear button");
+    vcx.simulate_click(clear.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.query().to_string()), "");
+}
+
+#[gpui::test]
+fn message_hits_show_the_author_avatar(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("gen", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "gen".into(),
+            rows: vec![
+                row("1.000001", "deploy one"),
+                SearchRow {
+                    target: components::SearchTarget::Conversation(domain::test_support::cid("C2")),
+                    conversation: "".into(),
+                    author: "".into(),
+                    time: "".into(),
+                    snippet: "#general".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-hit-avatar-0").is_some());
+    assert!(vcx.debug_bounds("search-hit-avatar-1").is_none());
+}
+
+#[gpui::test]
+fn the_active_tab_counts_its_hits(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    src.update(vcx, |s, _| s.remote = true);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-scope-count").is_none(),
+        "no hits yet"
+    );
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            remote: vec![row("2.000001", "deploy two")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-scope-count").is_some());
+}
+
+#[gpui::test]
+fn the_context_pane_closes_until_another_hit(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one"), row("2.000001", "deploy two")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let close = vcx
+        .debug_bounds("search-context-close")
+        .expect("the pane has a close button");
+    vcx.simulate_click(close.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-preview").is_none(), "closed");
+    // A data change for the same hit keeps it closed.
+    src.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-preview").is_none());
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-preview").is_some(),
+        "another hit opens it again"
+    );
+}
+
+#[gpui::test]
+fn copy_link_puts_the_hit_link_on_the_clipboard(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("1.000001", "deploy one")],
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-copy-link").is_none(),
+        "no link from the provider: no button"
+    );
+    src.update(vcx, |s, cx| {
+        s.link = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let copy = vcx.debug_bounds("search-copy-link").expect("Copy link");
+    vcx.simulate_click(copy.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
+        Some("https://example.invalid/1.000001")
     );
 }

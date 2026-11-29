@@ -1,12 +1,13 @@
-//! The cross-workspace views: "All unreads", "All mentions" and "All
-//! scheduled". Each row names its workspace; opening one is the host's job.
+//! The cross-workspace views: Activity (its Unreads and Mentions tabs) and
+//! "All scheduled". Each row names its workspace; opening one is the host's job.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
-use domain::{ConversationId, LocalScheduleState, MessageId, ScheduleId};
+use domain::{ConversationId, ConversationKind, LocalScheduleState, MessageId, ScheduleId};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement, KeyDownEvent,
-    Render, SharedString, Subscription, Window, div, prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, Hsla, IntoElement,
+    KeyDownEvent, Render, SharedString, StyledText, Subscription, Window, div, prelude::*,
 };
 use i18n::Translate as _;
 use settings::WorkspaceKey;
@@ -49,6 +50,10 @@ pub struct UnreadItem {
     pub workspace: WorkspaceTag,
     pub conversation: ConversationId,
     pub label: SharedString,
+    /// Channel or direct message: picks the group header's icon.
+    pub kind: ConversationKind,
+    /// The user muted the conversation: its badge is drawn grey.
+    pub muted: bool,
     pub unread: bool,
     pub mentions: u32,
     /// Newest message, to mark the conversation read up to it.
@@ -120,6 +125,10 @@ pub struct AggregateEntry {
     pub workspace: WorkspaceTag,
     pub target: AggregateTarget,
     pub title: String,
+    /// The conversation's kind (`None` for a scheduled item).
+    pub kind: Option<ConversationKind>,
+    /// A muted conversation: its badge is grey.
+    pub muted: bool,
     pub unread: bool,
     pub mentions: u32,
     /// Held mention texts, or the time of a scheduled item.
@@ -140,7 +149,84 @@ pub enum AggregateEvent {
         workspace: WorkspaceKey,
         target: AggregateTarget,
     },
+    /// An Activity tab of another kind was chosen: show that view instead.
+    Switch(AggregateKind),
+    /// The Threads (`threads`) or Later tab was chosen: show the active
+    /// workspace's view of it.
+    OpenCollection {
+        threads: bool,
+    },
     Close,
+}
+
+/// The tabs of the Activity view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityTab {
+    Unreads,
+    Threads,
+    Mentions,
+    Later,
+}
+
+impl ActivityTab {
+    const ALL: [ActivityTab; 4] = [
+        ActivityTab::Unreads,
+        ActivityTab::Threads,
+        ActivityTab::Mentions,
+        ActivityTab::Later,
+    ];
+
+    fn label(self, l: &i18n::Localizer) -> String {
+        match self {
+            ActivityTab::Unreads => t!(l, "aggregate-tab-unreads").into_owned(),
+            ActivityTab::Threads => t!(l, "aggregate-tab-threads").into_owned(),
+            ActivityTab::Mentions => t!(l, "aggregate-tab-mentions").into_owned(),
+            ActivityTab::Later => t!(l, "aggregate-tab-later").into_owned(),
+        }
+    }
+}
+
+/// Previews drawn per group before its "Show N more messages".
+pub const PREVIEW_FOLD: usize = 3;
+
+/// Byte ranges of the `@name` tokens of `text` (an `@` at the start of a
+/// word, up to the next space, without trailing punctuation), drawn as
+/// mention chips.
+pub fn mention_spans(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut prev: Option<char> = None;
+    let mut iter = text.char_indices().peekable();
+    while let Some((i, c)) = iter.next() {
+        if c == '@' && prev.is_none_or(char::is_whitespace) {
+            let mut end = i + 1;
+            while let Some(&(j, d)) = iter.peek() {
+                if d.is_whitespace() {
+                    break;
+                }
+                end = j + d.len_utf8();
+                iter.next();
+            }
+            let token = text[i + 1..end].trim_end_matches(|d: char| d.is_ascii_punctuation());
+            if !token.is_empty() {
+                out.push(i..i + 1 + token.len());
+            }
+            prev = text[..end].chars().next_back();
+        } else {
+            prev = Some(c);
+        }
+    }
+    out
+}
+
+/// A group's fold and expand key: its workspace and conversation.
+type GroupKey = (WorkspaceKey, ConversationId);
+
+fn group_key(e: &AggregateEntry) -> Option<GroupKey> {
+    match &e.target {
+        AggregateTarget::Conversation(c) => Some((e.workspace.key.clone(), c.clone())),
+        AggregateTarget::Message(id) => Some((e.workspace.key.clone(), id.conversation.clone())),
+        AggregateTarget::Schedule(_) => None,
+    }
 }
 
 /// Rows drawn at first and added by each "Show more": a large account has
@@ -164,6 +250,20 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     /// read marker they were read at; only shown rows are kept.
     previews: HashMap<PreviewKey, Vec<PreviewLine>>,
     confirming: bool,
+    /// Unread and mention counts shown on the Activity tabs (unfiltered).
+    counts: (usize, usize),
+    /// The workspaces the rows come from, before filtering, for the menu.
+    workspaces: Vec<WorkspaceTag>,
+    /// "Mentions only" (Unreads tab).
+    mentions_only: bool,
+    /// Only this workspace's rows; `None`: all workspaces.
+    workspace_filter: Option<WorkspaceKey>,
+    ws_menu_open: bool,
+    /// The menu closed on this press, so the chip's click must not reopen it.
+    ws_menu_just_closed: bool,
+    /// Folded groups, and groups showing all their previews.
+    collapsed: HashSet<GroupKey>,
+    expanded: HashSet<GroupKey>,
     focus: FocusHandle,
     _observe: Subscription,
 }
@@ -181,13 +281,151 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             rows,
             previews: HashMap::new(),
             confirming: false,
+            counts: (0, 0),
+            workspaces: Vec::new(),
+            mentions_only: false,
+            workspace_filter: None,
+            ws_menu_open: false,
+            ws_menu_just_closed: false,
+            collapsed: HashSet::new(),
+            expanded: HashSet::new(),
             focus: cx.focus_handle(),
             _observe: observe,
         };
-        let mut rows = this.entries(cx);
+        let (mut rows, tags, counts) = this.read(cx);
         this.fill_previews(&mut rows, cx);
         this.rows = rows;
+        this.workspaces = tags;
+        this.counts = counts;
         this
+    }
+
+    /// The rows as filtered, the workspaces before filtering and the tab counts.
+    fn read(&self, cx: &App) -> (Vec<AggregateEntry>, Vec<WorkspaceTag>, (usize, usize)) {
+        let all = self.all_entries(cx);
+        let mut tags: Vec<WorkspaceTag> = Vec::new();
+        for e in &all {
+            if !tags.iter().any(|t| t.key == e.workspace.key) {
+                tags.push(e.workspace.clone());
+            }
+        }
+        let counts = match self.kind {
+            AggregateKind::Unreads => (all.len(), all.iter().filter(|e| e.mentions > 0).count()),
+            // The one extra read: the Unreads tab's count.
+            AggregateKind::Mentions => (self.session.read(cx).unreads(cx).len(), all.len()),
+            AggregateKind::Scheduled => (0, 0),
+        };
+        let rows = all.into_iter().filter(|e| self.keeps(e)).collect();
+        (rows, tags, counts)
+    }
+
+    /// Whether the filters keep row `e`.
+    fn keeps(&self, e: &AggregateEntry) -> bool {
+        self.workspace_filter
+            .as_ref()
+            .is_none_or(|k| *k == e.workspace.key)
+            && (!self.mentions_only || self.kind != AggregateKind::Unreads || e.mentions > 0)
+    }
+
+    /// A filter is narrowing the rows.
+    fn filtered(&self) -> bool {
+        self.workspace_filter.is_some()
+            || (self.mentions_only && self.kind == AggregateKind::Unreads)
+    }
+
+    /// Reads the rows again after a filter changed, and redraws.
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        let (mut rows, tags, counts) = self.read(cx);
+        self.fill_previews(&mut rows, cx);
+        self.rows = rows;
+        self.workspaces = tags;
+        self.counts = counts;
+        self.prune_groups();
+        cx.notify();
+    }
+
+    /// Forgets fold state of groups no longer listed (bounded by the rows).
+    fn prune_groups(&mut self) {
+        let keys: HashSet<GroupKey> = self.rows.iter().filter_map(group_key).collect();
+        self.collapsed.retain(|k| keys.contains(k));
+        self.expanded.retain(|k| keys.contains(k));
+    }
+
+    /// "Mentions only" on the Unreads tab.
+    pub fn set_mentions_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.mentions_only != on {
+            self.mentions_only = on;
+            self.reload(cx);
+        }
+    }
+
+    pub fn mentions_only(&self) -> bool {
+        self.mentions_only
+    }
+
+    /// Shows only `workspace`'s rows (`None`: all workspaces) and closes the menu.
+    pub fn set_workspace_filter(
+        &mut self,
+        workspace: Option<WorkspaceKey>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ws_menu_open = false;
+        if self.workspace_filter != workspace {
+            self.workspace_filter = workspace;
+            self.reload(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub fn workspace_filter(&self) -> Option<&WorkspaceKey> {
+        self.workspace_filter.as_ref()
+    }
+
+    /// The Unreads and Mentions counts of the tabs.
+    pub fn tab_counts(&self) -> (usize, usize) {
+        self.counts
+    }
+
+    /// Chooses an Activity tab: another kind asks the host to switch.
+    pub fn select_tab(&mut self, tab: ActivityTab, cx: &mut Context<Self>) {
+        let ev = match tab {
+            ActivityTab::Unreads if self.kind != AggregateKind::Unreads => {
+                AggregateEvent::Switch(AggregateKind::Unreads)
+            }
+            ActivityTab::Mentions if self.kind != AggregateKind::Mentions => {
+                AggregateEvent::Switch(AggregateKind::Mentions)
+            }
+            ActivityTab::Threads => AggregateEvent::OpenCollection { threads: true },
+            ActivityTab::Later => AggregateEvent::OpenCollection { threads: false },
+            _ => return,
+        };
+        cx.emit(ev);
+    }
+
+    /// Folds or unfolds row `index`'s group.
+    pub fn toggle_fold(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(k) = self.rows.get(index).and_then(group_key) {
+            if !self.collapsed.remove(&k) {
+                self.collapsed.insert(k);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn is_collapsed(&self, index: usize) -> bool {
+        self.rows
+            .get(index)
+            .and_then(group_key)
+            .is_some_and(|k| self.collapsed.contains(&k))
+    }
+
+    /// "Show N more messages": draws every held preview of row `index`.
+    pub fn expand_group(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(k) = self.rows.get(index).and_then(group_key) {
+            self.expanded.insert(k);
+            cx.notify();
+        }
     }
 
     /// The rows as drawn, previews included.
@@ -225,10 +463,13 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
 
     /// Reads the rows again; redraws only when they differ.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let mut rows = self.entries(cx);
+        let (mut rows, tags, counts) = self.read(cx);
         self.fill_previews(&mut rows, cx);
-        if rows != self.rows {
+        if rows != self.rows || tags != self.workspaces || counts != self.counts {
             self.rows = rows;
+            self.workspaces = tags;
+            self.counts = counts;
+            self.prune_groups();
             cx.notify();
         }
     }
@@ -251,8 +492,16 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
         cx.notify();
     }
 
-    /// The rows, in the order the source gives them (the aggregates sort them).
+    /// The rows the filters keep, in the order the source gives them (the
+    /// aggregates sort them).
     pub fn entries(&self, cx: &App) -> Vec<AggregateEntry> {
+        let mut rows = self.all_entries(cx);
+        rows.retain(|e| self.keeps(e));
+        rows
+    }
+
+    /// Every row, before the filters.
+    fn all_entries(&self, cx: &App) -> Vec<AggregateEntry> {
         let s = self.session.read(cx);
         let l = cx.localizer();
         match self.kind {
@@ -263,6 +512,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                     target: AggregateTarget::Conversation(r.conversation),
                     workspace: r.workspace,
                     title: r.label.to_string(),
+                    kind: Some(r.kind),
+                    muted: r.muted,
                     unread: r.unread,
                     mentions: r.mentions,
                     lines: Vec::new(),
@@ -291,6 +542,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                         },
                         workspace: m.row.workspace,
                         title: m.row.label.to_string(),
+                        kind: Some(m.row.kind),
+                        muted: m.row.muted,
                         unread: m.row.unread,
                         mentions: m.row.mentions,
                         lines,
@@ -333,6 +586,8 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                             target: AggregateTarget::Schedule(i.id),
                             title: t!(l, "scheduled-to", conversation = i.conversation.as_str())
                                 .into_owned(),
+                            kind: None,
+                            muted: false,
                             unread: false,
                             mentions: 0,
                             lines: vec![i.text.to_string(), when],
@@ -397,7 +652,26 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             return;
         }
         self.confirming = false;
-        self.session.update(cx, |s, cx| s.mark_all_read(cx));
+        if self.filtered() {
+            // Only the rows the filters keep, each at the newest message it showed.
+            let rows: Vec<(WorkspaceKey, ConversationId, domain::MessageTs)> = self
+                .rows
+                .iter()
+                .filter_map(|e| match (&e.target, &e.latest) {
+                    (AggregateTarget::Conversation(c), Some(t)) => {
+                        Some((e.workspace.key.clone(), c.clone(), t.clone()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            self.session.update(cx, |s, cx| {
+                for (ws, c, t) in rows {
+                    s.mark_read(&ws, &c, t, cx);
+                }
+            });
+        } else {
+            self.session.update(cx, |s, cx| s.mark_all_read(cx));
+        }
         cx.notify();
     }
 
@@ -408,7 +682,10 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if ev.keystroke.key == "escape" {
-            if self.confirming {
+            if self.ws_menu_open {
+                self.ws_menu_open = false;
+                cx.notify();
+            } else if self.confirming {
                 self.cancel_mark_all_read(cx);
             } else {
                 cx.emit(AggregateEvent::Close);
@@ -439,6 +716,244 @@ pub(crate) fn button(
         .on_click(move |_, w, cx| on(w, cx))
 }
 
+/// A header chip (board `.chip`, `.chip.on`): a pill with a leading icon.
+fn chip(
+    id: &'static str,
+    on: bool,
+    icon: crate::icon::IconName,
+    label: SharedString,
+    trailing: Option<crate::icon::IconName>,
+    theme: &themes::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    use themes::metrics as m;
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let fg = if on {
+        tokens.accent_soft_text
+    } else {
+        colors.text_muted
+    };
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(m::SPACE_3)
+        .py(m::SPACE_2)
+        .px(m::SPACE_5)
+        .rounded(m::RADIUS_FULL)
+        .border_1()
+        .border_color(if on {
+            gpui::transparent_black()
+        } else {
+            colors.border
+        })
+        .bg(if on {
+            colors.accent_soft
+        } else {
+            tokens.bg_sunken
+        })
+        .text_color(fg)
+        .text_size(m::FONT_SIZE_XS)
+        .font_weight(m::FONT_WEIGHT_MEDIUM)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(crate::controls::focus_style(colors))
+        .role(gpui::Role::Button)
+        .child(crate::icon::Icon::new(icon).size(m::ICON_SIZE_SM).color(fg))
+        .child(label)
+        .children(trailing.map(|t| crate::icon::Icon::new(t).size(m::ICON_SIZE_SM).color(fg)))
+}
+
+impl<S: AggregateSource + 'static> AggregateView<S> {
+    /// The Activity tab strip (board Activity): a signal underline on the
+    /// open tab, a count pill on Unreads and Mentions.
+    fn tabs(&self, theme: &themes::Theme, cx: &mut Context<Self>) -> gpui::Div {
+        use themes::metrics as m;
+        let colors = theme.colors();
+        let tokens = parla_tokens(theme);
+        let mut strip = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(m::SPACE_7)
+            .px(m::SPACE_7)
+            .bg(colors.surface_background)
+            .border_b_1()
+            .border_color(tokens.border_subtle)
+            .text_size(m::FONT_SIZE_SM);
+        for tab in ActivityTab::ALL {
+            let (active, count) = match tab {
+                ActivityTab::Unreads => (self.kind == AggregateKind::Unreads, self.counts.0),
+                ActivityTab::Mentions => (self.kind == AggregateKind::Mentions, self.counts.1),
+                ActivityTab::Threads | ActivityTab::Later => (false, 0),
+            };
+            let el = div()
+                .id(("aggregate-tab", tab as usize))
+                .debug_selector(move || format!("aggregate-tab-{}", tab as usize))
+                .flex()
+                .items_center()
+                .gap(m::SPACE_3)
+                .h(m::SPACE_10)
+                .px(m::SPACE_1)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .role(gpui::Role::Tab)
+                .aria_selected(active)
+                .border_b_2()
+                .border_color(if active {
+                    tokens.signal
+                } else {
+                    gpui::transparent_black()
+                })
+                .text_color(if active {
+                    colors.text
+                } else {
+                    colors.text_muted
+                })
+                .font_weight(if active {
+                    m::FONT_WEIGHT_SEMIBOLD
+                } else {
+                    m::FONT_WEIGHT_MEDIUM
+                })
+                .child(tab.label(cx.localizer()))
+                .when(count > 0, |d| {
+                    d.child(
+                        div()
+                            .px(m::SPACE_3)
+                            .rounded(m::RADIUS_FULL)
+                            .text_size(m::FONT_SIZE_2XS)
+                            .font_weight(m::FONT_WEIGHT_BOLD)
+                            .bg(if active {
+                                tokens.signal_soft
+                            } else {
+                                tokens.bg_sunken
+                            })
+                            .text_color(if active {
+                                tokens.signal_text
+                            } else {
+                                colors.text_muted
+                            })
+                            .child(count.to_string()),
+                    )
+                });
+            strip = strip.child(crate::controls::on_activate(el, cx, move |this, _, cx| {
+                this.select_tab(tab, cx)
+            }));
+        }
+        strip
+    }
+
+    /// The scope chip and its menu: "All workspaces" and each workspace listed.
+    fn workspace_chip(&self, theme: &themes::Theme, cx: &mut Context<Self>) -> gpui::Div {
+        use themes::metrics as m;
+        let colors = theme.colors();
+        let label: SharedString = match &self.workspace_filter {
+            Some(k) => self
+                .workspaces
+                .iter()
+                .find(|t| t.key == *k)
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| t!(cx, "aggregate-all-workspaces").into_owned().into()),
+            None => t!(cx, "aggregate-all-workspaces").into_owned().into(),
+        };
+        let open = self.ws_menu_open;
+        let c = chip(
+            "aggregate-chip-workspaces",
+            true,
+            crate::icon::IconName::Layers,
+            label,
+            Some(crate::icon::IconName::ChevDown),
+            theme,
+        )
+        .aria_expanded(open);
+        let c = crate::controls::on_activate(c, cx, |this, _, cx| {
+            if !std::mem::take(&mut this.ws_menu_just_closed) {
+                this.ws_menu_open = !this.ws_menu_open;
+                cx.notify();
+            }
+        });
+        let menu = open.then(|| {
+            let hover = colors.element_hover;
+            let mut menu = div()
+                .id("aggregate-ws-menu")
+                .debug_selector(|| "aggregate-ws-menu".into())
+                .role(gpui::Role::Menu)
+                .mt(m::SPACE_2)
+                .p(m::SPACE_2)
+                .min_w(m::LAYOUT_FIELD_MD)
+                .flex()
+                .flex_col()
+                .rounded(m::RADIUS_MD)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.elevated_surface_background)
+                .shadow_md()
+                .text_size(m::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                    if this.ws_menu_open {
+                        this.ws_menu_open = false;
+                        this.ws_menu_just_closed = true;
+                        let me = cx.entity();
+                        // The press reaches the chip's handler before this runs.
+                        window.defer(cx, move |_, cx| {
+                            me.update(cx, |v, _| v.ws_menu_just_closed = false)
+                        });
+                        cx.notify();
+                    }
+                }));
+            let mut items: Vec<(Option<WorkspaceKey>, SharedString)> =
+                vec![(None, t!(cx, "aggregate-all-workspaces").into_owned().into())];
+            items.extend(
+                self.workspaces
+                    .iter()
+                    .map(|t| (Some(t.key.clone()), t.name.clone())),
+            );
+            for (n, (key, name)) in items.into_iter().enumerate() {
+                let chosen = key == self.workspace_filter;
+                let item = div()
+                    .id(("aggregate-ws-item", n))
+                    .debug_selector(move || format!("aggregate-ws-item-{n}"))
+                    .role(gpui::Role::MenuItem)
+                    .h(m::LAYOUT_MENU_ROW)
+                    .px(m::SPACE_5)
+                    .flex()
+                    .items_center()
+                    .rounded(m::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .hover(move |d| d.bg(hover))
+                    .when(chosen, |d| d.font_weight(m::FONT_WEIGHT_SEMIBOLD))
+                    .child(name);
+                menu = menu.child(crate::controls::on_activate(
+                    item,
+                    cx,
+                    move |this, _, cx| this.set_workspace_filter(key.clone(), cx),
+                ));
+            }
+            gpui::deferred(
+                gpui::anchored()
+                    .snap_to_window_with_margin(m::SPACE_2)
+                    .child(menu),
+            )
+        });
+        div()
+            .relative()
+            .flex_none()
+            .child(c)
+            .when_some(menu, |d, p| {
+                d.child(div().absolute().left_0().top(m::SPACE_8).child(p))
+            })
+    }
+}
+
 impl<S: AggregateSource + 'static> Render for AggregateView<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use themes::metrics as m;
@@ -448,21 +963,28 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         let tokens = parla_tokens(&theme);
         let error = theme.status().error;
         let count = self.rows.len();
-        let entries: Vec<AggregateEntry> = self.rows.iter().take(self.shown).cloned().collect();
+        let entries: Vec<(AggregateEntry, bool, bool)> = self
+            .rows
+            .iter()
+            .take(self.shown)
+            .map(|e| {
+                let key = group_key(e);
+                let folded = key.as_ref().is_some_and(|k| self.collapsed.contains(k));
+                let all = key.as_ref().is_some_and(|k| self.expanded.contains(k));
+                (e.clone(), folded, all)
+            })
+            .collect();
         let this = cx.entity();
-        let (title, empty) = match self.kind {
-            AggregateKind::Unreads => (
-                t!(cx, "aggregate-unreads-title").into_owned(),
-                t!(cx, "aggregate-unreads-empty").into_owned(),
-            ),
-            AggregateKind::Mentions => (
-                t!(cx, "aggregate-mentions-title").into_owned(),
-                t!(cx, "aggregate-mentions-empty").into_owned(),
-            ),
-            AggregateKind::Scheduled => (
-                t!(cx, "aggregate-scheduled-title").into_owned(),
-                t!(cx, "scheduled-empty").into_owned(),
-            ),
+        let activity = self.kind != AggregateKind::Scheduled;
+        let empty = match self.kind {
+            AggregateKind::Unreads => t!(cx, "aggregate-unreads-empty").into_owned(),
+            AggregateKind::Mentions => t!(cx, "aggregate-mentions-empty").into_owned(),
+            AggregateKind::Scheduled => t!(cx, "scheduled-empty").into_owned(),
+        };
+        let title = if activity {
+            t!(cx, "aggregate-activity-title").into_owned()
+        } else {
+            t!(cx, "aggregate-scheduled-title").into_owned()
         };
         let mut body = div()
             .id("aggregate-list")
@@ -480,7 +1002,19 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         let hover = colors.element_hover;
         let unreads = self.kind == AggregateKind::Unreads;
         let mark_label: SharedString = t!(cx, "aggregate-mark-read").into_owned().into();
-        for (i, e) in entries.into_iter().enumerate() {
+        let open_label: SharedString = t!(cx, "aggregate-open-channel").into_owned().into();
+        let (fold_label, unfold_label): (SharedString, SharedString) = (
+            t!(cx, "aggregate-fold").into_owned().into(),
+            t!(cx, "aggregate-unfold").into_owned().into(),
+        );
+        let chip_style = HighlightStyle {
+            color: Some(tokens.mention_text),
+            font_weight: Some(m::FONT_WEIGHT_SEMIBOLD),
+            ..Default::default()
+        };
+        // The previews' text column starts past the card padding, avatar and gap.
+        let text_column = m::SPACE_6 + m::LAYOUT_AVATAR_MD + m::SPACE_5;
+        for (i, (e, folded, all)) in entries.into_iter().enumerate() {
             let v = this.clone();
             let (open_ws, open_target) = (e.workspace.key.clone(), e.target.clone());
             let accent = e.workspace.accent.unwrap_or(colors.text_accent);
@@ -517,6 +1051,124 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     v.mark_read(ws.clone(), c.clone(), latest.clone(), cx);
                 })
             });
+            let channel = matches!(
+                e.kind,
+                Some(ConversationKind::Channel | ConversationKind::PrivateChannel)
+            );
+            // "Open channel" (ghost) before Mark read on a channel group.
+            let open_channel = match &e.target {
+                AggregateTarget::Conversation(c) if unreads && channel => {
+                    let (ws, c) = (e.workspace.key.clone(), c.clone());
+                    let button = crate::controls::no_focus_on_click(
+                        crate::controls::button_small(
+                            ("aggregate-open-channel", i),
+                            open_label.clone(),
+                            crate::controls::ButtonKind::Secondary,
+                            colors,
+                        )
+                        .flex_none()
+                        .bg(gpui::transparent_black())
+                        .border_color(gpui::transparent_black())
+                        .text_color(colors.text_muted)
+                        .hover(move |d| d.bg(hover))
+                        .debug_selector(move || format!("aggregate-open-channel-{i}")),
+                    );
+                    Some(crate::controls::on_activate(button, cx, move |v, _, cx| {
+                        cx.stop_propagation();
+                        v.open_target(ws.clone(), AggregateTarget::Conversation(c.clone()), cx);
+                    }))
+                }
+                _ => None,
+            };
+            // The fold chevron of a group with a body.
+            let fold = has_body.then(|| {
+                let label = if folded {
+                    unfold_label.clone()
+                } else {
+                    fold_label.clone()
+                };
+                let v = this.clone();
+                crate::controls::icon_button_styled(
+                    ("aggregate-fold", i),
+                    if folded {
+                        crate::icon::IconName::ChevRight
+                    } else {
+                        crate::icon::IconName::ChevDown
+                    },
+                    label.clone(),
+                    crate::controls::IconButtonSize::Small,
+                    Some(tokens.text_subtle),
+                    false,
+                    colors,
+                    move |_, cx| {
+                        cx.stop_propagation();
+                        v.update(cx, |v, cx| v.toggle_fold(i, cx));
+                    },
+                )
+                .debug_selector(move || format!("aggregate-fold-{i}"))
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .aria_expanded(!folded)
+            });
+            // Channel: hash; direct message: the person's avatar; group: people.
+            let lead = match e.kind {
+                Some(ConversationKind::Direct) => {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .child(crate::message_row::avatar_sized(
+                            &e.title,
+                            &theme,
+                            m::LAYOUT_AVATAR_2XS,
+                            None,
+                        ))
+                }
+                Some(ConversationKind::Group) => div().flex().flex_none().child(
+                    crate::icon::Icon::new(crate::icon::IconName::Users)
+                        .size(m::ICON_SIZE_MD)
+                        .color(colors.text_muted),
+                ),
+                Some(_) => div().flex().flex_none().child(
+                    crate::icon::Icon::new(crate::icon::IconName::Hash)
+                        .size(m::ICON_SIZE_MD)
+                        .color(colors.text_muted),
+                ),
+                // A scheduled item keeps its workspace's accent dot.
+                None => div().flex_none().size(m::SPACE_4).rounded_full().bg(accent),
+            };
+            let name = if e.kind.is_some() {
+                e.title.trim_start_matches('#').to_string()
+            } else {
+                e.title.clone()
+            };
+            // A muted conversation's badge is grey (board `--bg-sunken`).
+            let (badge_bg, badge_fg) = if e.muted {
+                (tokens.bg_sunken, colors.text_muted)
+            } else {
+                (error, tokens.danger_text)
+            };
+            // "Collapsed · Lena, Tomás and 1 other": who wrote the folded previews.
+            let summary = (folded && has_body).then(|| {
+                let mut names: Vec<&str> = Vec::new();
+                for p in &e.previews {
+                    if !names.contains(&&*p.author) {
+                        names.push(&*p.author);
+                    }
+                }
+                if names.is_empty() {
+                    t!(cx, "aggregate-collapsed-plain").into_owned()
+                } else {
+                    let others = names.len().saturating_sub(2);
+                    let shown = names[..names.len().min(2)].join(", ");
+                    t!(
+                        cx,
+                        "aggregate-collapsed",
+                        names = shown.as_str(),
+                        others = others
+                    )
+                    .into_owned()
+                }
+            });
             let mut row = div()
                 .id(("aggregate-row", i))
                 .debug_selector(move || format!("aggregate-row-{i}"))
@@ -528,6 +1180,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                 .border_1()
                 .border_color(colors.border)
                 .bg(colors.surface_background)
+                .overflow_hidden()
                 .cursor_pointer()
                 .hover(move |d| d.bg(hover))
                 .on_click(move |_, _, cx| {
@@ -539,13 +1192,15 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         .flex()
                         .items_center()
                         .gap(m::SPACE_4)
-                        .min_h(m::LAYOUT_ROW_COZY)
-                        .px(m::SPACE_5)
+                        .min_h(m::LAYOUT_GROUP_HEADER)
+                        .pl(m::SPACE_5)
+                        .pr(m::SPACE_4)
                         .py(m::SPACE_2)
-                        .when(has_body, |d| {
+                        .when(has_body && !folded, |d| {
                             d.border_b_1().border_color(tokens.border_subtle)
                         })
-                        .child(div().flex_none().size(m::SPACE_4).rounded_full().bg(accent))
+                        .children(fold)
+                        .child(lead)
                         .child(
                             div()
                                 .min_w_0()
@@ -556,7 +1211,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                 } else {
                                     m::FONT_WEIGHT_MEDIUM
                                 })
-                                .child(e.title.clone()),
+                                .child(name),
                         )
                         .child(
                             div()
@@ -565,47 +1220,60 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                 .text_color(tokens.text_subtle)
                                 .child(e.workspace.name.clone()),
                         )
-                        .child(div().flex_1())
                         .when(e.mentions > 0, |d| {
                             d.child(
                                 div()
+                                    .debug_selector(move || format!("aggregate-badge-{i}"))
                                     .flex_none()
                                     .min_w(m::SPACE_8)
                                     .px(m::SPACE_3)
                                     .flex()
                                     .justify_center()
                                     .rounded_full()
-                                    .bg(error)
-                                    .text_color(tokens.danger_text)
+                                    .bg(badge_bg)
+                                    .text_color(badge_fg)
                                     .text_size(m::FONT_SIZE_2XS)
                                     .font_weight(m::FONT_WEIGHT_BOLD)
                                     .child(e.mentions.to_string()),
                             )
                         })
+                        .when_some(summary, |d, s| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || format!("aggregate-collapsed-{i}"))
+                                    .min_w_0()
+                                    .truncate()
+                                    .ml(m::SPACE_3)
+                                    .text_size(m::FONT_SIZE_XS)
+                                    .text_color(tokens.text_subtle)
+                                    .child(s),
+                            )
+                        })
+                        .child(div().flex_1())
+                        .children(open_channel)
                         .children(mark),
                 );
-            if has_body {
-                let mut block = div()
-                    .flex()
-                    .flex_col()
-                    .gap(m::SPACE_1)
-                    .px(m::SPACE_5)
-                    .py(m::SPACE_4);
-                for (n, p) in e.previews.into_iter().enumerate() {
+            if has_body && !folded {
+                let mut block = div().flex().flex_col().py(m::SPACE_2);
+                let held = e.previews.len();
+                let drawn = if all { held } else { held.min(PREVIEW_FOLD) };
+                for (n, p) in e.previews.into_iter().take(drawn).enumerate() {
+                    let spans = mention_spans(&p.text);
                     block = block.child(
                         div()
                             .debug_selector(move || format!("aggregate-preview-{i}-{n}"))
                             .flex()
-                            .gap(m::SPACE_4)
+                            .gap(m::SPACE_5)
                             .min_w_0()
-                            .child(div().flex_none().mt(m::SPACE_1).child(
-                                crate::message_row::avatar_sized(
-                                    &p.author,
-                                    &theme,
-                                    m::LAYOUT_AVATAR_XS,
-                                    p.avatar.as_ref(),
-                                ),
-                            ))
+                            .px(m::SPACE_6)
+                            .py(m::SPACE_4)
+                            .when(p.mention, |d| d.bg(tokens.message_mention_background))
+                            .child(div().flex_none().child(crate::message_row::avatar_sized(
+                                &p.author,
+                                &theme,
+                                m::LAYOUT_AVATAR_MD,
+                                p.avatar.as_ref(),
+                            )))
                             .child(
                                 div()
                                     .flex()
@@ -619,8 +1287,8 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                             .gap(m::SPACE_4)
                                             .child(
                                                 div()
-                                                    .text_size(m::FONT_SIZE_SM)
-                                                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                                    .text_size(m::FONT_SIZE_MD)
+                                                    .font_weight(m::FONT_WEIGHT_BOLD)
                                                     .child(p.author),
                                             )
                                             .child(
@@ -632,35 +1300,68 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                                     )
                                     .child(
                                         div()
-                                            .text_size(m::FONT_SIZE_SM)
+                                            .text_size(m::FONT_SIZE_MD)
                                             .text_color(colors.text)
                                             .truncate()
-                                            .child(p.text),
+                                            .child(StyledText::new(p.text).with_highlights(
+                                                spans.into_iter().map(|r| (r, chip_style)),
+                                            )),
                                     ),
                             ),
                     );
                 }
-                for (n, line) in e.lines.into_iter().enumerate() {
-                    block = block.child(if n == 0 {
-                        div()
-                            .text_size(m::FONT_SIZE_SM)
-                            .text_color(colors.text)
-                            .child(line)
-                    } else {
-                        div()
-                            .text_size(m::FONT_SIZE_XS)
-                            .text_color(colors.text_muted)
-                            .child(line)
-                    });
+                if drawn < held {
+                    let left = held - drawn;
+                    let link = div()
+                        .id(("aggregate-group-more", i))
+                        .debug_selector(move || format!("aggregate-group-more-{i}"))
+                        .pl(text_column)
+                        .pt(m::SPACE_2)
+                        .pb(m::SPACE_4)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(colors))
+                        .role(gpui::Role::Button)
+                        .text_size(m::FONT_SIZE_SM)
+                        .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                        .text_color(colors.text_accent)
+                        .child(t!(cx, "aggregate-show-more-messages", count = left).into_owned());
+                    block = block.child(crate::controls::on_activate(link, cx, move |v, _, cx| {
+                        cx.stop_propagation();
+                        v.expand_group(i, cx);
+                    }));
                 }
-                if let Some(tag) = e.tag {
-                    let color = if e.failed { error } else { colors.text_muted };
-                    block = block.child(
-                        div()
-                            .text_size(m::FONT_SIZE_XS)
-                            .text_color(color)
-                            .child(tag),
-                    );
+                if !e.lines.is_empty() || e.tag.is_some() {
+                    let mut lines = div()
+                        .flex()
+                        .flex_col()
+                        .gap(m::SPACE_1)
+                        .px(m::SPACE_5)
+                        .py(m::SPACE_2);
+                    for (n, line) in e.lines.into_iter().enumerate() {
+                        lines = lines.child(if n == 0 {
+                            div()
+                                .text_size(m::FONT_SIZE_SM)
+                                .text_color(colors.text)
+                                .child(line)
+                        } else {
+                            div()
+                                .text_size(m::FONT_SIZE_XS)
+                                .text_color(colors.text_muted)
+                                .child(line)
+                        });
+                    }
+                    if let Some(tag) = e.tag {
+                        let color = if e.failed { error } else { colors.text_muted };
+                        lines = lines.child(
+                            div()
+                                .text_size(m::FONT_SIZE_XS)
+                                .text_color(color)
+                                .child(tag),
+                        );
+                    }
+                    block = block.child(lines);
                 }
                 row = row.child(block);
             }
@@ -718,6 +1419,21 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     move |_, cx| t_no.update(cx, |v, cx| v.cancel_mark_all_read(cx)),
                 ))
         });
+        let ws_chip = activity.then(|| self.workspace_chip(&theme, cx));
+        let mentions_chip = unreads.then(|| {
+            let on = self.mentions_only;
+            let c = chip(
+                "aggregate-chip-mentions",
+                on,
+                crate::icon::IconName::Filter,
+                t!(cx, "aggregate-mentions-only").into_owned().into(),
+                None,
+                &theme,
+            )
+            .aria_selected(on);
+            crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
+        });
+        let tabs = activity.then(|| self.tabs(&theme, cx));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -737,15 +1453,30 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                     .h(m::LAYOUT_HEADER)
                     .px(m::SPACE_7)
                     .bg(colors.surface_background)
-                    .border_b_1()
-                    .border_color(tokens.border_subtle)
+                    // Activity's tab strip draws the rule under the header.
+                    .when(!activity, |d| {
+                        d.border_b_1().border_color(tokens.border_subtle)
+                    })
+                    .when(activity, |d| {
+                        d.child(
+                            div().flex().flex_none().child(
+                                crate::icon::Icon::new(crate::icon::IconName::Inbox)
+                                    .size(m::ICON_SIZE_LG)
+                                    .color(colors.text_muted),
+                            ),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .text_size(m::FONT_SIZE_XL)
                             .font_weight(m::FONT_WEIGHT_BOLD)
                             .child(title),
                     )
+                    .children(ws_chip)
+                    .children(mentions_chip)
                     .children(mark)
                     .child(crate::controls::icon_button(
                         "aggregate-close",
@@ -758,6 +1489,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
                         },
                     )),
             )
+            .children(tabs)
             .children(confirm)
             .child(body)
     }

@@ -2028,13 +2028,13 @@ fn popout_thread() -> Scenario {
 /// them, a note for an ignored filter, and the jump to the first hit shown in
 /// the timeline behind it.
 fn search_results() -> Scenario {
-    let mut msgs: Vec<Message> = (0..12)
+    let mut msgs: Vec<Message> = (0..7)
         .map(|i| {
             from(
                 "C1",
                 &at(T0 + i * 60, 1),
                 if i % 2 == 0 { "u2" } else { "u3" },
-                &format!("Update {i}: still looking at the cache layout."),
+                &format!("Cache update {i}."),
             )
         })
         .collect();
@@ -3609,6 +3609,12 @@ fn unread_item(
         workspace: ws,
         conversation: cid(label),
         label: label.to_string().into(),
+        kind: if label.starts_with('#') {
+            domain::ConversationKind::Channel
+        } else {
+            domain::ConversationKind::Direct
+        },
+        muted: false,
         unread,
         mentions,
         latest: Some(ts("1700000100.000001")),
@@ -3625,6 +3631,8 @@ fn all_unreads_previews() -> Scenario {
         avatar: None,
         time: time.to_string().into(),
         text: text.to_string().into(),
+        // The board's highlighted row: the one that mentions the user.
+        mention: text.starts_with("@Me"),
     };
     if let Some(a) = s.aggregate.as_mut() {
         let (first, second) = (
@@ -3651,6 +3659,13 @@ fn all_unreads_previews() -> Scenario {
                     "Cy Lindqvist",
                     "10:20",
                     "@Me can you own the scroll pass before Friday?",
+                ),
+                // Past the fold: the group offers "Show 1 more message".
+                line(
+                    "1700000100.000002",
+                    "Ana Reyes",
+                    "10:24",
+                    "Numbers are in the pull request.",
                 ),
             ],
         ));

@@ -2101,6 +2101,12 @@ impl RootView {
                 AggregateEvent::Open { workspace, target } => {
                     this.open_aggregate_row(workspace.clone(), target.clone(), window, cx)
                 }
+                // Another Activity tab: that view replaces this one.
+                AggregateEvent::Switch(kind) => this.open_aggregate(*kind, window, cx),
+                AggregateEvent::OpenCollection { threads } => {
+                    this.close_aggregate(window, cx);
+                    this.open_collection(*threads, window, cx);
+                }
             },
         );
         let focus = view.read(cx).focus_handle(cx);

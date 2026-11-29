@@ -99,6 +99,8 @@ pub struct PreviewLine {
     pub avatar: Option<ImageRef>,
     pub time: SharedString,
     pub text: SharedString,
+    /// The message mentions the user (drawn on the mention ground).
+    pub mention: bool,
 }
 
 /// The plain text of `m` on one line, at most [`PREVIEW_CHARS`] characters.
@@ -137,6 +139,7 @@ pub fn preview_line(
         }),
         time: format_time(&m.id.ts, clock, tz, l).into(),
         text: preview_text(parser, m, groups).into(),
+        mention: false,
     }
 }
 

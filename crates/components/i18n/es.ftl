@@ -511,17 +511,49 @@ timeline-jump-to-latest = Viendo mensajes antiguos. Ir al último
 search-scope-messages = Mensajes
 search-scope-files = Archivos
 search-scope-people = Personas
-search-scope-conversations = Conversaciones
+search-scope-conversations = Canales
 search-from-provider = De { $provider }
 search-offline-note = Sin conexión: solo se muestran los mensajes guardados en el dispositivo.
 search-warning-unknown = Sin coincidencias para { $names }, así que se ignoró.
 search-remote-error = La búsqueda en el servidor falló; se muestran los resultados guardados en el dispositivo.
 search-more = Mostrar más resultados
+search-clear = Borrar la búsqueda
+search-copy-link = Copiar enlace
+search-filter-in = Filtrar por conversación
+search-filter-from = Filtrar por autor
+search-filter-before = Filtrar por fecha
+search-filter-has = Filtrar por contenido
+search-filter-remove = Quitar el filtro: { $filter }
+search-results-sources =
+    { $count ->
+        [one] 1 resultado
+       *[other] { $count } resultados
+    } · { $server } del servidor, { $local } de la caché local
 rail-all-unreads = Todos los no leídos
 rail-all-mentions = Todas las menciones
 rail-all-scheduled = Todos los programados
-aggregate-unreads-title = Todos los no leídos
-aggregate-mentions-title = Todas las menciones
+aggregate-activity-title = Actividad
+aggregate-tab-unreads = No leídos
+aggregate-tab-threads = Hilos
+aggregate-tab-mentions = Menciones
+aggregate-tab-later = Más tarde
+aggregate-all-workspaces = Todos los espacios de trabajo
+aggregate-mentions-only = Solo menciones
+aggregate-open-channel = Abrir canal
+aggregate-fold = Contraer
+aggregate-unfold = Expandir
+aggregate-collapsed-plain = Contraído
+aggregate-collapsed =
+    { $others ->
+        [0] Contraído · { $names }
+        [one] Contraído · { $names } y 1 más
+       *[other] Contraído · { $names } y { $others } más
+    }
+aggregate-show-more-messages =
+    { $count ->
+        [one] Mostrar 1 mensaje más
+       *[other] Mostrar { $count } mensajes más
+    }
 aggregate-scheduled-title = Todos los programados
 aggregate-unreads-empty = No hay nada sin leer en ningún espacio de trabajo.
 aggregate-mentions-empty = No hay menciones en ningún espacio de trabajo.

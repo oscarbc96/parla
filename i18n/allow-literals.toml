@@ -714,3 +714,8 @@ reason = "sample author name on the Appearance live preview, not translated"
 path = "crates/parla/src/settings_window.rs"
 literal = "Jonas"
 reason = "sample author name on the Appearance live preview, not translated"
+
+[[allow]]
+path = "crates/components/src/search_panel.rs"
+literal = "{q} {prefix}"
+reason = "search query syntax: appends a filter prefix (in:, from:) to the query text, not a sentence"
