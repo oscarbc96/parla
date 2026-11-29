@@ -31,7 +31,8 @@ icons="$root/assets/icons/app"
 if [ ! -f "$icns" ] || [ -n "$(find "$icons" -name '*.png' -newer "$icns" -print -quit)" ]; then
   set_dir="$(mktemp -d)/AppIcon.iconset"
   mkdir -p "$set_dir"
-  # iconset name -> source png and pixel size; sips fills in missing sizes.
+  # iconset name -> source png and pixel size (mise run assets:icons renders
+  # every size from the SVG); sips scales the 512 one for any still missing.
   while read -r name px; do
     src="$icons/icon-$px.png"
     if [ -f "$src" ]; then
@@ -49,9 +50,8 @@ icon_128x128@2x 256
 icon_256x256 256
 icon_256x256@2x 512
 icon_512x512 512
+icon_512x512@2x 1024
 SIZES
-  # 1024 px for icon_512x512@2x is upscaled from the 512 source.
-  sips -z 1024 1024 "$icons/icon-512.png" --out "$set_dir/icon_512x512@2x.png" >/dev/null
   iconutil -c icns "$set_dir" -o "$icns"
   rm -rf "$(dirname "$set_dir")"
 fi

@@ -121,8 +121,8 @@ png = "0.18"
 # setxattr for the quarantine mark on downloads (already in the tree).
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSDockTile", "NSResponder", "NSScreen", "NSSound", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", features = ["NSBundle", "NSData", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSBezierPath", "NSColor", "NSDockTile", "NSGraphics", "NSImage", "NSResponder", "NSScreen", "NSSound", "NSWorkspace", "block2", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", features = ["NSBundle", "NSData", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
 # Notification permission: asked at launch and re-read on activation.
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotificationSettings", "UNUserNotificationCenter"] }
 # The block for the accessibility display change observer and the idle
@@ -133,7 +133,17 @@ block2 = "0.6"
 product-name = "Parla"
 identifier = "com.justparla.parla"
 formats = ["app"]
-icons = ["../../assets/icons/app/icon-32.png", "../../assets/icons/app/icon-128.png", "../../assets/icons/app/icon-256.png", "../../assets/icons/app/icon-512.png"]
+# Every .icns slot from 16 to 1024 px (512@2x), rendered from the SVG by
+# mise run assets:icons; release:app renders any that are missing.
+icons = [
+  "../../assets/icons/app/icon-16.png",
+  "../../assets/icons/app/icon-32.png",
+  "../../assets/icons/app/icon-64.png",
+  "../../assets/icons/app/icon-128.png",
+  "../../assets/icons/app/icon-256.png",
+  "../../assets/icons/app/icon-512.png",
+  "../../assets/icons/app/icon-1024.png",
+]
 binaries = [{ path = "parla", main = true }]
 # One <locale>.lproj per locale in i18n/locales.toml (checked by tests/bundle.rs).
 resources = [

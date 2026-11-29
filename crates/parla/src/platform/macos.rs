@@ -123,6 +123,73 @@ pub fn set_badge(count: Option<u32>) {
         .setBadgeLabel(label.as_deref());
 }
 
+/// Whether the paused badge is drawn now, so a repeat call does nothing.
+static PAUSED_BADGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The paused badge's diameter as a share of the icon's width.
+const PAUSED_BADGE_SHARE: f64 = 0.36;
+
+/// Draws the paused badge over the dock icon: a grey disc (the system grey,
+/// like the system's own badge colours) with a white crescent moon, top
+/// right where the count badge sits. `NSDockTile`'s badge is a red label
+/// only, so the badge is drawn into the application icon image; `false`
+/// restores the bundle's icon.
+pub fn set_paused_badge(paused: bool) {
+    use objc2::runtime::Bool;
+    use objc2_app_kit::{NSBezierPath, NSColor, NSImage};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use std::sync::atomic::Ordering;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    if PAUSED_BADGE.swap(paused, Ordering::Relaxed) == paused {
+        return;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: AppKit documents `nil` as "restore the bundle's icon".
+    unsafe { app.setApplicationIconImage(None) };
+    if !paused {
+        return;
+    }
+    // The bundle's icon, read after the reset so it is never a badged copy.
+    let Some(icon) = app.applicationIconImage() else {
+        return;
+    };
+    let size = icon.size();
+    let draw = block2::RcBlock::new(move |rect: NSRect| -> Bool {
+        icon.drawInRect(rect);
+        let w = rect.size.width;
+        let d = w * PAUSED_BADGE_SHARE;
+        let x = rect.origin.x + w - d;
+        let y = rect.origin.y + rect.size.height - d;
+        NSColor::systemGrayColor().setFill();
+        NSBezierPath::bezierPathWithOvalInRect(NSRect::new(NSPoint::new(x, y), NSSize::new(d, d)))
+            .fill();
+        // The moon: a white disc with a grey disc over its upper right.
+        let m = d * 0.5;
+        let mx = x + (d - m) / 2.0;
+        let my = y + (d - m) / 2.0;
+        NSColor::whiteColor().setFill();
+        NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+            NSPoint::new(mx, my),
+            NSSize::new(m, m),
+        ))
+        .fill();
+        let cut = m * 0.8;
+        NSColor::systemGrayColor().setFill();
+        NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+            NSPoint::new(mx + m - cut * 0.8, my + m - cut * 0.85),
+            NSSize::new(cut, cut),
+        ))
+        .fill();
+        Bool::YES
+    });
+    let badged = NSImage::imageWithSize_flipped_drawingHandler(size, false, &draw);
+    // SAFETY: a valid image, set on the main thread.
+    unsafe { app.setApplicationIconImage(Some(&badged)) };
+}
+
 /// The "Reduce motion" accessibility switch.
 pub fn reduce_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()

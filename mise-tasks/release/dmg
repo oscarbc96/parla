@@ -52,7 +52,8 @@ if [ ! -d "$app" ]; then
   exit 1
 fi
 
-out=${PARLA_RELEASE_ASSETS:-$(git rev-parse --show-toplevel)/target/release-assets}
+root=$(git rev-parse --show-toplevel)
+out=${PARLA_RELEASE_ASSETS:-$root/target/release-assets}
 dmg="$out/Parla-${version}-macos-universal.dmg"
 sign_identity=""
 if [ "$adhoc" -eq 0 ]; then
@@ -69,12 +70,64 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-cp -R "$app" "$stage/"
-ln -s /Applications "$stage/Applications"
+src="$stage/src"
+mkdir -p "$src"
+cp -R "$app" "$src/"
+ln -s /Applications "$src/Applications"
+
+# The window (AppIconPackaging board): a background with the signature
+# stripe, the arrow, "Drag Parla to Applications to install" and the version
+# line, drawn by crates/parla/macos/dmg-background.js, then laid out by Finder
+# (dmg-layout.applescript). The layout is best effort: without it (no Finder,
+# PARLA_DMG_LAYOUT=0) the image is the plain folder, still installable.
+layout=${PARLA_DMG_LAYOUT:-1}
+arch=""
+if command -v lipo >/dev/null 2>&1; then
+  for exe in "$app"/Contents/MacOS/*; do
+    archs=" $(lipo -archs "$exe" 2>/dev/null || true) "
+    case $archs in *" arm64 "*) arm=1 ;; *) arm=0 ;; esac
+    case $archs in *" x86_64 "*) intel=1 ;; *) intel=0 ;; esac
+    case $arm$intel in
+      11) arch="Universal (Apple silicon and Intel)" ;;
+      10) arch="Apple silicon" ;;
+      01) arch="Intel" ;;
+    esac
+    break
+  done
+fi
+if [ "$layout" = 1 ]; then
+  mkdir -p "$src/.background"
+  if osascript -l JavaScript "$root/crates/parla/macos/dmg-background.js" \
+    "$src/.background" "$version" "$arch" "$root/docs/design/parla.tokens.json" &&
+    tiffutil -cathidpicheck "$src/.background/background.png" "$src/.background/background@2x.png" \
+      -out "$src/.background/background.tiff" >/dev/null 2>&1; then
+    rm -f "$src/.background/background.png" "$src/.background/background@2x.png"
+  else
+    echo "warning: could not draw the dmg background; using the plain window" >&2
+    rm -rf "$src/.background"
+    layout=0
+  fi
+fi
 
 mkdir -p "$out"
 rm -f "$dmg"
-hdiutil create -volname Parla -srcfolder "$stage" -fs HFS+ -format UDZO "$dmg" >/dev/null
+rw="$stage/Parla-rw.dmg"
+hdiutil create -volname Parla -srcfolder "$src" -fs HFS+ -format UDRW "$rw" >/dev/null
+
+if [ "$layout" = 1 ]; then
+  mnt=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen | awk -F '\t' '/\/Volumes\//{print $NF; exit}')
+  if [ -n "$mnt" ]; then
+    if ! osascript "$root/crates/parla/macos/dmg-layout.applescript" "${mnt##*/}"; then
+      echo "warning: Finder could not lay out the dmg window; using the plain window" >&2
+    fi
+    sync
+    hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
+  else
+    echo "warning: could not mount the dmg to lay it out; using the plain window" >&2
+  fi
+fi
+
+hdiutil convert "$rw" -format UDZO -o "$dmg" >/dev/null
 
 if [ "$adhoc" -eq 1 ]; then
   codesign --force --sign - "$dmg"

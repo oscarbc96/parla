@@ -2309,6 +2309,16 @@ impl WorkspaceSession {
         hub.set_mentions(ws, self.state.totals().mentions, cx);
     }
 
+    /// After the user's pause started or ended: tell the badge, which shows
+    /// the paused badge while every workspace is paused.
+    pub(crate) fn sync_badge_pause(&self, cx: &mut App) {
+        let Some(hub) = cx.try_global::<Notifications>().cloned() else {
+            return;
+        };
+        let paused = self.notifications_paused(components::now_secs(cx));
+        hub.set_paused(&self.state.workspace, paused, cx);
+    }
+
     /// Runs one effect as the reducer's output would be. For tests of the
     /// effects the feature tasks have not wired into a reducer rule yet.
     #[doc(hidden)]
@@ -2734,6 +2744,7 @@ impl WorkspaceSession {
                 }
                 if c == Changed::Dnd {
                     self.arm_pause_wake(cx);
+                    self.sync_badge_pause(cx);
                     if !self.state.caps.reminders {
                         self.arm_reminder_wake(cx);
                     }

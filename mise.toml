@@ -308,7 +308,7 @@ description = "Draft a provider web-client docs section: recon:extract -- <dir> 
 run = "cargo run -q -p slack_recon -- extract"
 
 [tasks."assets:icons"]
-description = "Regenerate the app icons from assets/brand/logo-dark.svg"
+description = "Regenerate the app icons (16 to 1024 px, dark and light plates) from assets/brand/logo-{dark,light}.svg"
 run = "cargo run -q -p parla --example app_icons"
 
 [tasks."assets:tray"]
