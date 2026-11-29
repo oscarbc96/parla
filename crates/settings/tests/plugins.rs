@@ -59,6 +59,52 @@ fn design_example_round_trips() {
 }
 
 #[test]
+fn exec_paths_are_per_program_and_only_known_programs_load() {
+    // A user-given path wins over auto-detection: it is stored as an absolute
+    // path under `plugins.<id>.exec.<program>`.
+    let text = r#"{
+      "plugins": {
+        "github-previewer": {
+          "enabled": true,
+          "exec": {
+            "gh": "/opt/homebrew/bin/gh",
+            "other": "/usr/bin/other"
+          }
+        }
+      }
+    }"#;
+    let s = parse_layers(&[default_layer(), user(text)])
+        .unwrap()
+        .plugins;
+    let entry = s.entry("github-previewer").unwrap();
+    assert_eq!(
+        entry.exec.get("gh").map(String::as_str),
+        Some("/opt/homebrew/bin/gh")
+    );
+    // Unknown programs are harmless: the resolver only asks for what a
+    // plugin's manifest declares.
+    assert_eq!(
+        entry.exec.get("other").map(String::as_str),
+        Some("/usr/bin/other")
+    );
+    assert!(PluginEntry::default().exec.is_empty());
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(
+        json["github-previewer"]["exec"]["gh"],
+        "/opt/homebrew/bin/gh"
+    );
+    let back: PluginsSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back, s);
+    assert!(unknown_keys(text).is_empty());
+
+    let bad = r#"{"plugins":{"github-previewer":{"exec":{"gh":3}}}}"#;
+    assert!(matches!(
+        parse_layers(&[default_layer(), user(bad)]),
+        Err(settings::SettingsError::Type { .. })
+    ));
+}
+
+#[test]
 fn defaults_are_empty_and_off() {
     let s = parse_layers(&[default_layer()]).unwrap().plugins;
     assert_eq!(s, PluginsSettings::default());

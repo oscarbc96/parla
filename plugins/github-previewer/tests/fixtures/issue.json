@@ -1,0 +1,72 @@
+{
+  "assignees": [
+    {
+      "id": "U_synthetic03",
+      "login": "mvidal",
+      "name": "Marta Vidal"
+    }
+  ],
+  "author": {
+    "id": "U_synthetic04",
+    "is_bot": false,
+    "login": "praman",
+    "name": "Priya Raman"
+  },
+  "comments": [
+    {
+      "id": "IC_0",
+      "author": {
+        "login": "mvidal"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Synthetic comment 0",
+      "createdAt": "2026-11-28T07:30:00Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/northwind/parla/issues/391#issuecomment-0"
+    },
+    {
+      "id": "IC_1",
+      "author": {
+        "login": "mvidal"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Synthetic comment 1",
+      "createdAt": "2026-11-28T07:31:00Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/northwind/parla/issues/391#issuecomment-1"
+    },
+    {
+      "id": "IC_2",
+      "author": {
+        "login": "mvidal"
+      },
+      "authorAssociation": "MEMBER",
+      "body": "Synthetic comment 2",
+      "createdAt": "2026-11-28T07:32:00Z",
+      "includesCreatedEdit": false,
+      "isMinimized": false,
+      "minimizedReason": "",
+      "reactionGroups": [],
+      "url": "https://github.com/northwind/parla/issues/391#issuecomment-2"
+    }
+  ],
+  "createdAt": "2026-11-28T07:14:00Z",
+  "labels": [
+    {
+      "id": "LA_4",
+      "name": "accessibility",
+      "description": "",
+      "color": "d73a4a"
+    }
+  ],
+  "number": 391,
+  "state": "OPEN",
+  "title": "Focus ring fails 3:1 on the orange accent in dark mode",
+  "url": "https://github.com/northwind/parla/issues/391"
+}

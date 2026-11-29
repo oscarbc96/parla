@@ -1,0 +1,27 @@
+{
+  "total_count": 2,
+  "jobs": [
+    {
+      "id": 8800001,
+      "run_id": 7700002048,
+      "name": "build",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:10:50Z",
+      "completed_at": "2026-11-28T09:11:54Z",
+      "html_url": "https://github.com/northwind/parla/actions/runs/7700002048/job/8800001",
+      "steps": []
+    },
+    {
+      "id": 8800002,
+      "run_id": 7700002048,
+      "name": "test",
+      "status": "in_progress",
+      "conclusion": null,
+      "started_at": "2026-11-28T09:11:56Z",
+      "completed_at": null,
+      "html_url": "https://github.com/northwind/parla/actions/runs/7700002048/job/8800002",
+      "steps": []
+    }
+  ]
+}

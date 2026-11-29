@@ -145,7 +145,13 @@ run = "cargo test --manifest-path plugins/Cargo.toml --workspace --locked --excl
 [tasks."plugins:package"]
 description = "Pack the official plugins and write target/plugins/packages/index.json"
 depends = ["plugins:build"]
-run = "cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins plugins/giphy plugins/klipy"
+# Cargo names a crate's wasm with underscores; the packer looks up the
+# manifest id (`github-previewer`), so provide that name too.
+run = """
+set -euo pipefail
+cp target/plugins/github_previewer.wasm target/plugins/github-previewer.wasm
+cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins plugins/giphy plugins/klipy plugins/github-previewer
+"""
 
 [tasks.clippy]
 description = "Clippy with warnings denied for the host and guest workspaces"

@@ -9,14 +9,20 @@ pub mod caps;
 pub mod context;
 pub mod engine;
 pub mod epoch;
+pub mod exec;
+pub mod guest;
 pub mod install;
 pub mod lifecycle;
 pub mod limits;
 pub mod linker;
 pub mod manifest;
 pub mod media;
+pub mod message_actions;
 pub mod package;
 pub mod registry;
+pub mod renderer;
+pub mod view;
+pub mod views;
 
 pub use context::PluginContext;
 

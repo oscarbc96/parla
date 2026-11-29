@@ -1,0 +1,68 @@
+{
+  "sha": "c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "node_id": "C_synthetic",
+  "html_url": "https://github.com/northwind/parla/commit/c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "commit": {
+    "author": {
+      "name": "Marta Vidal",
+      "email": "mvidal@northwind.example",
+      "date": "2026-11-28T09:09:30Z"
+    },
+    "committer": {
+      "name": "Marta Vidal",
+      "email": "mvidal@northwind.example",
+      "date": "2026-11-28T09:10:00Z"
+    },
+    "message": "fix(themes): darken light focus ring to #E44A14\n\nThe old value failed 3:1 against the surface.",
+    "comment_count": 0
+  },
+  "author": {
+    "login": "mvidal",
+    "id": 1003,
+    "type": "User"
+  },
+  "committer": {
+    "login": "mvidal",
+    "id": 1003,
+    "type": "User"
+  },
+  "parents": [
+    {
+      "sha": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "stats": {
+    "total": 12,
+    "additions": 6,
+    "deletions": 6
+  },
+  "files": [
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "filename": "assets/themes/parla.json",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "@@ -1,2 +1,2 @@\n-old\n+new"
+    },
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "filename": "crates/themes/src/theme.rs",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "@@ -1,2 +1,2 @@\n-old\n+new"
+    },
+    {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "filename": "docs/design/themes.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "@@ -1,2 +1,2 @@\n-old\n+new"
+    }
+  ]
+}

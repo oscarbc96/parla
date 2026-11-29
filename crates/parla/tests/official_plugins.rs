@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use parla::plugins::official;
+use parla::settings_window::{github_exec_lines, github_pattern_lines};
 use plugin_host::cache::PRECOMPILE_SUBCOMMAND;
 use plugin_host::manifest::{ManifestSource, parse};
 use wasmparser::{ComponentExternalKind, Parser, Payload};
@@ -46,7 +47,7 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
             .map(|h| h.as_str().to_owned())
             .collect();
         assert_eq!(o.hosts, hosts.as_slice(), "{id}: catalog hosts");
-        assert!(o.key_url.starts_with("https://"), "{id}");
+        assert!(o.key_url.is_some_and(|u| u.starts_with("https://")), "{id}");
         assert!(o.title == "GIPHY" || o.title == "KLIPY", "{id}");
         assert!(
             o.description_key.starts_with("gif-provider-"),
@@ -55,6 +56,58 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
         );
     }
     assert!(official::get("nope").is_none());
+}
+
+/// The renderer's catalog card describes the packaged manifest: its exec
+/// shapes and URL patterns, but no API key or network host.
+#[test]
+fn the_github_previewer_card_matches_its_manifest() {
+    let o = official::get("github-previewer").expect("renderer plugin");
+    assert_eq!(o.kind, official::OfficialKind::Renderer);
+    assert!(o.key_url.is_none());
+    assert!(o.hosts.is_empty());
+    let manifest = plugin_manifest("github-previewer");
+    assert!(manifest.capabilities.network.is_empty());
+    assert_eq!(manifest.contributions.media_providers.len(), 0);
+    assert_eq!(manifest.contributions.renderers.len(), 1);
+
+    let shapes: Vec<String> = manifest
+        .capabilities
+        .exec
+        .iter()
+        .flat_map(|rule| {
+            assert_eq!(rule.program, "gh");
+            rule.allow.iter().map(|shape| {
+                let shape = shape
+                    .0
+                    .iter()
+                    .map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("{} {}", rule.program, shape)
+            })
+        })
+        .collect();
+    let catalog_manifest = official::manifest("github-previewer").expect("catalog manifest");
+    assert_eq!(shapes, github_exec_lines(&catalog_manifest));
+
+    let patterns: Vec<&str> = manifest.contributions.renderers[0]
+        .patterns
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let card_patterns = github_pattern_lines(&catalog_manifest);
+    for pattern in patterns {
+        assert!(
+            card_patterns.iter().any(|line| {
+                line == pattern
+                    || (pattern.starts_with("github.com/*/*/blob/")
+                        && line == "github.com/*/*/blob/*")
+                    || (pattern.starts_with("gist.github.com/") && line == "gist.github.com/*")
+            }),
+            "{pattern} is shown on the card"
+        );
+    }
 }
 
 /// The build embeds only the metadata of `target/plugins/packages/index.json`.

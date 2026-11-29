@@ -1,0 +1,1912 @@
+//! Draws a plugin's view tree (`plugin_view::ViewTree`) with the app's own
+//! components, so plugin UI follows the theme, the density and the code font.
+//!
+//! The tree is plain data: a flat node list in document order where every
+//! node but the first names its parent. [`render_tree`] turns it into
+//! elements and reports what the user does as `ViewEvent`s. What the host
+//! keeps between frames for one view (the selected tab of each `tabs` node,
+//! a toggle or choice the plugin has not answered yet, the text inputs)
+//! lives in a [`ViewUi`].
+//!
+//! The host validates trees before they get here; this module is defensive
+//! all the same: an empty tree, or one whose parents are inconsistent, draws
+//! nothing and never panics.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::{Rc, Weak};
+
+use gpui::{
+    AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
+    InteractiveText, IntoElement, Role, SharedString, Stateful, StyledText, Subscription,
+    UnderlineStyle, Window, div, prelude::*, px, relative,
+};
+use plugin_view::{
+    BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffLineKind,
+    EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind, Picker,
+    ProgressBlock, SelectInput, Span, StatBlock, TableBlock, TextInput as TextField, ToggleInput,
+    Tone, TreeEntry, ViewEvent, ViewTree,
+};
+use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
+
+use crate::controls::{self, ButtonKind, on_activate_app};
+use crate::icon::{Icon, IconName};
+use crate::rich_text::OpenUrl;
+use crate::settings_controls;
+use crate::text_input::{TextInput, TextInputEvent};
+
+/// Receives what the user did in a drawn tree.
+pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
+
+/// Called when host-kept state of a view changed, so its owner draws again.
+pub type OnUiChange = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A colour taken from the active theme (never a literal).
+type ThemeColor = Hsla;
+
+/// Nodes nested deeper than this are not drawn (a valid tree never is).
+const MAX_DEPTH: usize = 48;
+
+/// A text field of the view: the input and the tree value it was last given.
+struct InputSlot {
+    input: Entity<TextInput>,
+    /// The value the tree carried when the text was last set from it.
+    seen: String,
+    _sub: Subscription,
+}
+
+#[derive(Default)]
+struct UiState {
+    /// Selected tab of each `tabs` node, by node id.
+    tabs: HashMap<NodeId, usize>,
+    /// A toggle or choice the user changed: the tree's value at that moment
+    /// and the new one. It holds until the plugin sends another value.
+    values: HashMap<NodeId, (FieldValue, FieldValue)>,
+    /// The `select` whose list is open.
+    open_select: Option<NodeId>,
+    inputs: HashMap<NodeId, InputSlot>,
+    on_change: Option<OnUiChange>,
+    on_event: Option<OnViewEvent>,
+    open_url: Option<OpenUrl>,
+}
+
+/// The host-kept state of one drawn view. Cloning shares the state.
+#[derive(Clone, Default)]
+pub struct ViewUi(Rc<RefCell<UiState>>);
+
+impl ViewUi {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `f` runs after the state changed (a tab was picked, a list opened):
+    /// the owner notifies itself there, and re-measures when it must.
+    pub fn set_on_change(&self, f: impl Fn(&mut Window, &mut App) + 'static) {
+        self.0.borrow_mut().on_change = Some(Rc::new(f));
+    }
+
+    /// Where a clicked link goes once [`crate::links::open_link`] allowed
+    /// it; the system browser when unset.
+    pub fn set_open_url(&self, f: Option<OpenUrl>) {
+        self.0.borrow_mut().open_url = f;
+    }
+
+    /// The selected tab of the `tabs` node `node` (the first by default).
+    pub fn selected_tab(&self, node: &str) -> usize {
+        self.0.borrow().tabs.get(node).copied().unwrap_or(0)
+    }
+
+    /// Selects a tab without telling the plugin (a host restoring a view).
+    pub fn select_tab(&self, node: impl Into<NodeId>, index: usize) {
+        self.0.borrow_mut().tabs.insert(node.into(), index);
+    }
+
+    /// Entries kept (for tests: the state stays bounded by the tree).
+    pub fn len(&self) -> usize {
+        let s = self.0.borrow();
+        s.tabs.len() + s.values.len() + s.inputs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Drops the state of nodes `tree` no longer has.
+    pub fn retain(&self, tree: &ViewTree) {
+        if self.is_empty() && self.0.borrow().open_select.is_none() {
+            return;
+        }
+        let ids: HashSet<&str> = tree.nodes.iter().filter_map(|n| n.id.as_deref()).collect();
+        let mut s = self.0.borrow_mut();
+        s.tabs.retain(|k, _| ids.contains(k.as_str()));
+        s.values.retain(|k, _| ids.contains(k.as_str()));
+        s.inputs.retain(|k, _| ids.contains(k.as_str()));
+        if s.open_select
+            .as_ref()
+            .is_some_and(|k| !ids.contains(k.as_str()))
+        {
+            s.open_select = None;
+        }
+    }
+
+    fn changed(&self, window: &mut Window, cx: &mut App) {
+        let f = self.0.borrow().on_change.clone();
+        if let Some(f) = f {
+            f(window, cx);
+        }
+    }
+
+    /// The value of a toggle or choice: the user's while the plugin still
+    /// sends the value it had then, else the tree's.
+    fn value(&self, node: &str, tree: &FieldValue) -> FieldValue {
+        match self.0.borrow().values.get(node) {
+            Some((seen, now)) if seen == tree => now.clone(),
+            _ => tree.clone(),
+        }
+    }
+
+    fn set_value(&self, node: &str, tree: FieldValue, now: FieldValue) {
+        self.0
+            .borrow_mut()
+            .values
+            .insert(node.to_string(), (tree, now));
+    }
+
+    fn open_select(&self) -> Option<NodeId> {
+        self.0.borrow().open_select.clone()
+    }
+
+    fn set_open_select(&self, node: Option<NodeId>) {
+        self.0.borrow_mut().open_select = node;
+    }
+
+    /// The input of the text field `node`, made on first use and given the
+    /// tree's value whenever the plugin sends another one.
+    fn input(
+        &self,
+        node: &str,
+        field: &TextField,
+        single_line: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Entity<TextInput> {
+        if let Some(slot) = self.0.borrow_mut().inputs.get_mut(node) {
+            let input = slot.input.clone();
+            if slot.seen != field.value {
+                slot.seen.clone_from(&field.value);
+                let value = field.value.clone();
+                input.update(cx, |i, cx| i.set_text(&value, cx));
+            }
+            return input;
+        }
+        let input = cx.new(|cx| {
+            let mut i = TextInput::new(cx);
+            i.set_single_line(single_line);
+            if let Some(p) = &field.placeholder {
+                i.set_placeholder_str(p);
+            }
+            i.set_text(&field.value, cx);
+            i
+        });
+        let (ui, id, handle) = (
+            Rc::downgrade(&self.0),
+            node.to_string(),
+            window.window_handle(),
+        );
+        let sub = cx.subscribe(&input, move |input, _: &TextInputEvent, cx| {
+            // A value set from the tree is not the user's change.
+            if !input.read(cx).user_edit() {
+                return;
+            }
+            let Some(on_event) = latest_on_event(&ui) else {
+                return;
+            };
+            let event = ViewEvent::Change {
+                node: id.clone(),
+                value: FieldValue::Text(input.read(cx).text().to_string()),
+            };
+            handle
+                .update(cx, |_, window, cx| on_event(event, window, cx))
+                .ok();
+        });
+        self.0.borrow_mut().inputs.insert(
+            node.to_string(),
+            InputSlot {
+                input: input.clone(),
+                seen: field.value.clone(),
+                _sub: sub,
+            },
+        );
+        input
+    }
+
+    fn input_text(&self, node: &str, cx: &App) -> Option<String> {
+        let input = self.0.borrow().inputs.get(node)?.input.clone();
+        Some(input.read(cx).text().to_string())
+    }
+}
+
+fn latest_on_event(ui: &Weak<RefCell<UiState>>) -> Option<OnViewEvent> {
+    ui.upgrade()?.borrow().on_event.clone()
+}
+
+/// The children of every node, or `None` when the tree is empty or a parent
+/// index breaks the rules (node 0 alone has no parent; every other parent
+/// comes before its child).
+fn children(tree: &ViewTree) -> Option<Vec<Vec<usize>>> {
+    let first = tree.nodes.first()?;
+    if first.parent.is_some() {
+        return None;
+    }
+    let mut kids = vec![Vec::new(); tree.nodes.len()];
+    for (ix, node) in tree.nodes.iter().enumerate().skip(1) {
+        let parent = node.parent? as usize;
+        if parent >= ix {
+            return None;
+        }
+        kids[parent].push(ix);
+    }
+    Some(kids)
+}
+
+/// Whether `tree` can be drawn at all (see [`render_tree`]).
+pub fn is_drawable(tree: &ViewTree) -> bool {
+    children(tree).is_some()
+}
+
+/// The icon a plugin names, or the generic plugin icon for a name the app
+/// does not have.
+pub fn icon_named(name: &str) -> IconName {
+    match name {
+        "pull-request" | "git-pull-request" | "git-merge" | "merge" | "branch" | "layers" => {
+            IconName::Layers
+        }
+        "file" | "file-text" => IconName::File,
+        "folder" => IconName::Folder,
+        "code" => IconName::Code,
+        "check" => IconName::Check,
+        "check-circle" | "success" => IconName::CheckCircle,
+        "alert" | "warning" | "error" | "x-circle" => IconName::Alert,
+        "eye" | "review" => IconName::Eye,
+        "refresh" | "running" | "sync" => IconName::Refresh,
+        "copy" => IconName::Copy,
+        "external" | "open" => IconName::External,
+        "key" => IconName::Key,
+        "panel-right" => IconName::PanelRight,
+        "zap" | "actions" | "workflow" => IconName::Zap,
+        "info" | "issue" => IconName::Info,
+        "clock" => IconName::Clock,
+        "message" | "comment" => IconName::Message,
+        "link" => IconName::Link,
+        "lock" => IconName::Lock,
+        "globe" => IconName::Globe,
+        "download" => IconName::Download,
+        "search" => IconName::Search,
+        "star" => IconName::Star,
+        "arrow-right" => IconName::ArrowRight,
+        _ => IconName::Plug,
+    }
+}
+
+/// Draws `tree`. `ui` holds the view's host-kept state; `on_event` gets
+/// every `ViewEvent` the user causes. A tree that is empty or malformed
+/// draws nothing.
+pub fn render_tree(
+    tree: &ViewTree,
+    ui: &ViewUi,
+    on_event: OnViewEvent,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let Some(kids) = children(tree) else {
+        return div().into_any_element();
+    };
+    ui.retain(tree);
+    ui.0.borrow_mut().on_event = Some(on_event.clone());
+    let theme = cx.theme().clone();
+    let r = Renderer {
+        tree,
+        kids,
+        ui,
+        on_event,
+        colors: *theme.colors(),
+        tokens: parla_tokens(&theme),
+        code_font: crate::live_settings::code_font(cx),
+        l: i18n::gpui::localizer(cx),
+        theme,
+    };
+    let root = r
+        .node(0, 0, Place::Column, None, window, cx)
+        .unwrap_or_else(|| div().into_any_element());
+    div()
+        .debug_selector(|| "plugin-view".into())
+        .w_full()
+        .min_w_0()
+        .text_size(metrics::FONT_SIZE_SM)
+        .text_color(r.colors.text)
+        .child(root)
+        .into_any_element()
+}
+
+/// Where a node sits, which decides how it shares its parent's space.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Column,
+    Row,
+}
+
+struct Renderer<'a> {
+    tree: &'a ViewTree,
+    kids: Vec<Vec<usize>>,
+    ui: &'a ViewUi,
+    on_event: OnViewEvent,
+    theme: std::sync::Arc<Theme>,
+    colors: ThemeColors,
+    tokens: ParlaTokens,
+    code_font: SharedString,
+    l: std::sync::Arc<i18n::Localizer>,
+}
+
+/// The debug selector of the node `id`: `pv-<id>`.
+fn selector(id: &str) -> impl Fn() -> String + 'static {
+    let s = format!("pv-{id}");
+    move || s.clone()
+}
+
+impl Renderer<'_> {
+    fn send(&self, event: ViewEvent) -> impl Fn(&mut Window, &mut App) + 'static {
+        let on_event = self.on_event.clone();
+        move |window, cx| on_event(event.clone(), window, cx)
+    }
+
+    /// The soft ground and the text that reads on it, for a tone.
+    fn tone_soft(&self, tone: Tone) -> (Hsla, Hsla) {
+        let status = self.theme.status();
+        match tone {
+            Tone::Accent | Tone::Info => (self.colors.accent_soft, self.tokens.accent_soft_text),
+            Tone::Success => (self.tokens.success_soft, status.success),
+            Tone::Warning => (self.tokens.warning_soft, status.warning),
+            Tone::Danger => (self.tokens.danger_soft, status.error),
+            Tone::Muted => (self.tokens.bg_sunken, self.colors.text_muted),
+        }
+    }
+
+    /// A tone as a glyph colour on the surface.
+    fn tone_text(&self, tone: Tone) -> ThemeColor {
+        let status = self.theme.status();
+        match tone {
+            Tone::Accent | Tone::Info => self.colors.text_accent,
+            Tone::Success => status.success,
+            Tone::Warning => status.warning,
+            Tone::Danger => status.error,
+            Tone::Muted => self.colors.text_muted,
+        }
+    }
+
+    fn children_of(
+        &self,
+        ix: usize,
+        depth: usize,
+        place: Place,
+        form: Option<&NodeId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
+        self.kids[ix]
+            .iter()
+            .filter_map(|&k| self.node(k, depth + 1, place, form, window, cx))
+            .collect()
+    }
+
+    fn node(
+        &self,
+        ix: usize,
+        depth: usize,
+        place: Place,
+        form: Option<&NodeId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        let node: &Node = self.tree.nodes.get(ix)?;
+        let id = node.id.as_ref();
+        // A block shares a row's line; anything else keeps its own width.
+        // Under a wrapper (a node with an id) the wrapper takes that place.
+        let block = |d: Div| match place {
+            Place::Row if id.is_none() => d.flex_1().min_w(metrics::LAYOUT_FIELD_XS),
+            _ => d.w_full().min_w_0(),
+        };
+        let el = match &node.kind {
+            NodeKind::Column => block(div())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .children(self.children_of(ix, depth, Place::Column, form, window, cx))
+                .into_any_element(),
+            NodeKind::Row => block(div())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .children(self.children_of(ix, depth, Place::Row, form, window, cx))
+                .into_any_element(),
+            NodeKind::Grid(n) => block(div())
+                .grid()
+                .grid_cols(u16::from((*n).clamp(1, 12)))
+                .gap(metrics::SPACE_4)
+                .children(self.children_of(ix, depth, Place::Column, form, window, cx))
+                .into_any_element(),
+            NodeKind::Card => block(div())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_MD)
+                .border_1()
+                .border_color(self.colors.border)
+                .bg(self.colors.elevated_surface_background)
+                .children(self.children_of(ix, depth, Place::Column, form, window, cx))
+                .into_any_element(),
+            NodeKind::Divider => block(div())
+                .h(px(1.0))
+                .flex_none()
+                .bg(self.tokens.border_subtle)
+                .into_any_element(),
+            NodeKind::Spacer => match place {
+                Place::Row => div().flex_1().into_any_element(),
+                Place::Column => div().h(metrics::SPACE_4).into_any_element(),
+            },
+            NodeKind::Tabs(labels) => {
+                block(self.tabs(depth, id?, labels, form, window, cx)).into_any_element()
+            }
+            NodeKind::Split => {
+                let mut kids = self
+                    .children_of(ix, depth, Place::Column, form, window, cx)
+                    .into_iter();
+                block(div())
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(metrics::SPACE_5)
+                    .children(kids.next().map(|main| {
+                        div()
+                            .flex_1()
+                            .min_w(metrics::LAYOUT_CONTEXT_PANE_MIN)
+                            .child(main)
+                    }))
+                    .children(
+                        kids.next()
+                            .map(|side| div().flex_none().w(metrics::LAYOUT_FIELD_MD).child(side)),
+                    )
+                    .into_any_element()
+            }
+            NodeKind::Heading(text) => self
+                .inline(place)
+                .text_size(metrics::FONT_SIZE_LG)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
+            NodeKind::Text(spans) => self
+                .inline(place)
+                .child(self.text(ix, spans))
+                .into_any_element(),
+            NodeKind::Label(text) => self
+                .inline(place)
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
+            NodeKind::Caption(text) => self
+                .inline(place)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(self.colors.text_muted)
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
+            NodeKind::Code(code) => block(self.code(code)).into_any_element(),
+            NodeKind::Diff(diff) => block(self.diff(diff)).into_any_element(),
+            NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
+            NodeKind::List(list) => {
+                let rows = self.children_of(ix, depth, Place::Column, form, window, cx);
+                block(self.list(ix, id, list, rows)).into_any_element()
+            }
+            NodeKind::Tree(entries) => block(self.file_tree(ix, id, entries)).into_any_element(),
+            NodeKind::Stat(stat) => self.stat(stat).into_any_element(),
+            NodeKind::Progress(p) => block(self.progress(ix, p)).into_any_element(),
+            NodeKind::Badge(b) => self.badge(b).into_any_element(),
+            NodeKind::Chip(text) => div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(metrics::SPACE_7)
+                .px(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_FULL)
+                .border_1()
+                .border_color(self.colors.border)
+                .text_size(metrics::FONT_SIZE_2XS)
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_color(self.colors.text_muted)
+                .child(SharedString::from(text.clone()))
+                .into_any_element(),
+            NodeKind::Avatar(a) => div()
+                .id(("pv-avatar", ix))
+                .flex_none()
+                .role(Role::Image)
+                .aria_label(SharedString::from(a.name.clone()))
+                .child(crate::message_row::avatar_sized(
+                    &a.name,
+                    &self.theme,
+                    metrics::LAYOUT_AVATAR_2XS,
+                    None,
+                ))
+                .into_any_element(),
+            NodeKind::Image(image) => self.image(ix, image).into_any_element(),
+            NodeKind::Icon(icon) => self.icon(ix, icon).into_any_element(),
+            NodeKind::Input(field) => {
+                block(self.field(ix, id?, field, true, window, cx)).into_any_element()
+            }
+            NodeKind::Textarea(field) => {
+                block(self.field(ix, id?, field, false, window, cx)).into_any_element()
+            }
+            NodeKind::Select(select) => self.select(ix, id?, select, window, cx).into_any_element(),
+            NodeKind::Checkbox(toggle) => self.toggle(ix, id?, toggle, false).into_any_element(),
+            NodeKind::Switch(toggle) => self.toggle(ix, id?, toggle, true).into_any_element(),
+            NodeKind::Segmented(select) => self.segmented(ix, id?, select).into_any_element(),
+            NodeKind::Button(button) => self.button(ix, id, button, form).into_any_element(),
+            NodeKind::Form => block(div())
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .children(self.children_of(ix, depth, Place::Column, id.or(form), window, cx))
+                .into_any_element(),
+            NodeKind::ConversationPicker(p) | NodeKind::UserPicker(p) => {
+                block(self.picker(ix, p)).into_any_element()
+            }
+            NodeKind::Callout(c) => block(self.callout(c)).into_any_element(),
+            NodeKind::Empty(e) => block(self.empty(e)).into_any_element(),
+            NodeKind::Spinner => div()
+                .id(("pv-spinner", ix))
+                .flex_none()
+                .role(Role::ProgressIndicator)
+                .aria_label(t!(self.l, "plugin-view-loading").into_owned())
+                .child(
+                    Icon::new(IconName::Refresh)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(self.colors.text_muted),
+                )
+                .into_any_element(),
+            NodeKind::Skeleton => block(skeleton(&self.colors)).into_any_element(),
+        };
+        // A control or a pill keeps to its content; blocks and text take the line.
+        let hug = !is_block(&node.kind) && !is_text(&node.kind);
+        let el = match id {
+            Some(id) => div()
+                .debug_selector(selector(id))
+                .map(|d| match place {
+                    Place::Column if hug => d.flex_none().max_w_full(),
+                    Place::Column => d.w_full().min_w_0(),
+                    Place::Row if is_block(&node.kind) => {
+                        d.flex_1().min_w(metrics::LAYOUT_FIELD_XS)
+                    }
+                    Place::Row if matches!(node.kind, NodeKind::Spacer) => d.flex_1(),
+                    Place::Row => d.flex_none().max_w_full(),
+                })
+                .child(el)
+                .into_any_element(),
+            None => el,
+        };
+        Some(if place == Place::Column && hug {
+            div().flex().child(el).into_any_element()
+        } else {
+            el
+        })
+    }
+
+    /// The frame of a text node: it wraps inside a column and keeps to its
+    /// content, at most the line, inside a row.
+    fn inline(&self, place: Place) -> Div {
+        match place {
+            Place::Column => div().w_full().min_w_0(),
+            Place::Row => div().flex_none().max_w_full().min_w_0(),
+        }
+    }
+
+    fn tabs(
+        &self,
+        depth: usize,
+        id: &NodeId,
+        labels: &[String],
+        form: Option<&NodeId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        // The id is unique in a valid tree; it gives the tab strip stable
+        // element keys without carrying the node index through every caller.
+        let ix = self
+            .tree
+            .nodes
+            .iter()
+            .position(|n| n.id.as_ref() == Some(id))
+            .unwrap_or(0);
+        let selected = self.ui.selected_tab(id).min(labels.len().saturating_sub(1));
+        let mut strip = div()
+            .id(("pv-tabs", ix))
+            .role(Role::TabList)
+            .flex()
+            .flex_wrap()
+            .gap(metrics::SPACE_6)
+            .border_b_1()
+            .border_color(self.tokens.border_subtle);
+        for (i, label) in labels.iter().enumerate() {
+            let on = i == selected;
+            let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
+            let sel = format!("pv-{id}-tab-{i}");
+            let tab = div()
+                .id(("pv-tab", ix * 64 + i))
+                .debug_selector(move || sel.clone())
+                .flex()
+                .items_center()
+                .h(metrics::LAYOUT_TAB_HEIGHT)
+                .px(metrics::SPACE_1)
+                .border_b_2()
+                .border_color(if on {
+                    self.tokens.signal
+                } else {
+                    gpui::transparent_black()
+                })
+                .text_size(metrics::FONT_SIZE_SM)
+                .font_weight(if on {
+                    metrics::FONT_WEIGHT_SEMIBOLD
+                } else {
+                    metrics::FONT_WEIGHT_MEDIUM
+                })
+                .text_color(if on {
+                    self.colors.text
+                } else {
+                    self.colors.text_muted
+                })
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(controls::focus_style(&self.colors))
+                .role(Role::Tab)
+                .aria_selected(on)
+                .child(SharedString::from(label.clone()));
+            strip = strip.child(on_activate_app(tab, move |window, cx| {
+                ui.select_tab(node.clone(), i);
+                ui.changed(window, cx);
+                on_event(
+                    ViewEvent::Tab {
+                        node: node.clone(),
+                        index: i as u32,
+                    },
+                    window,
+                    cx,
+                );
+            }));
+        }
+        // Only the selected body is built: child i is the body of tab i.
+        let body = self.kids[ix]
+            .get(selected)
+            .and_then(|&k| self.node(k, depth + 1, Place::Column, form, window, cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .child(strip)
+            .children(body)
+    }
+
+    fn text(&self, ix: usize, spans: &[Span]) -> AnyElement {
+        let mut text = String::new();
+        let mut highlights = Vec::new();
+        let mut code = Vec::new();
+        let mut ranges = Vec::new();
+        let mut urls = Vec::new();
+        for span in spans.iter().filter(|s| !s.text.is_empty()) {
+            let start = text.len();
+            text.push_str(&span.text);
+            let range = start..text.len();
+            let mut h = HighlightStyle::default();
+            if span.bold {
+                h.font_weight = Some(FontWeight::BOLD);
+            }
+            if span.italic {
+                h.font_style = Some(FontStyle::Italic);
+            }
+            if span.code {
+                h.background_color = Some(self.colors.editor_background);
+                code.push((range.clone(), self.code_font.clone()));
+            }
+            if let Some(url) = &span.link {
+                h.color = Some(self.colors.text_accent);
+                h.underline = Some(UnderlineStyle {
+                    thickness: px(1.0),
+                    color: Some(self.colors.text_accent),
+                    wavy: false,
+                });
+                ranges.push(range.clone());
+                urls.push(url.clone());
+            }
+            highlights.push((range, h));
+        }
+        if text.is_empty() {
+            return div().into_any_element();
+        }
+        let styled = StyledText::new(text)
+            .with_highlights(highlights)
+            .with_font_family_overrides(code);
+        if ranges.is_empty() {
+            return styled.into_any_element();
+        }
+        let ui = self.ui.clone();
+        InteractiveText::new(("pv-text", ix), styled)
+            .on_click(ranges, move |i, window, cx| {
+                let handler = ui.0.borrow().open_url.clone();
+                crate::rich_text::open_link_external(&urls[i], &handler, window, cx);
+            })
+            .into_any_element()
+    }
+
+    fn code(&self, code: &CodeBlock) -> Div {
+        let language = code.language.as_deref().and_then(|name| {
+            crate::snippet::language_by_id(name)
+                .or_else(|| crate::snippet::language_for_name(&format!("x.{name}")))
+        });
+        let lit = |n: u32| code.highlight.is_some_and(|(a, b)| a <= n && n <= b);
+        let rows = code.text.lines().enumerate().map(|(i, line)| {
+            let n = i as u32 + 1;
+            let on = lit(n);
+            let spans = language
+                .map(|l| crate::snippet_highlight::highlight(l, line))
+                .unwrap_or_default();
+            div()
+                .flex()
+                .when(on, |d| d.bg(self.tokens.message_mention_background))
+                .when(code.line_numbers, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .min_w(metrics::LAYOUT_CODE_GUTTER)
+                            .pr(metrics::SPACE_5)
+                            .text_right()
+                            .border_l_2()
+                            .border_color(if on {
+                                self.tokens.signal
+                            } else {
+                                gpui::transparent_black()
+                            })
+                            .text_color(if on {
+                                self.tokens.signal_text
+                            } else {
+                                self.tokens.text_subtle
+                            })
+                            .child(n.to_string()),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .when(!code.line_numbers, |d| d.pl(metrics::SPACE_5))
+                        .pr(metrics::SPACE_5)
+                        .child(crate::snippet::code_line(line, &spans, &self.tokens)),
+                )
+        });
+        // Long lines are clipped at the frame, never wrapped.
+        div()
+            .debug_selector(|| "pv-code".into())
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .py(metrics::SPACE_3)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(self.tokens.code_border)
+            .bg(self.colors.editor_background)
+            .font_family(self.code_font.clone())
+            .text_size(metrics::FONT_SIZE_XS)
+            .text_color(self.colors.text)
+            .children(rows)
+    }
+
+    /// A unified diff; a `split` one is drawn the same way in this version.
+    fn diff(&self, diff: &DiffBlock) -> Div {
+        let status = self.theme.status();
+        let mut frame = div()
+            .debug_selector(|| "pv-diff".into())
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(self.tokens.code_border)
+            .bg(self.colors.surface_background)
+            .font_family(self.code_font.clone())
+            .text_size(metrics::FONT_SIZE_2XS)
+            .text_color(self.colors.text);
+        let number = |n: Option<u32>| {
+            div()
+                .flex_none()
+                .w(metrics::SPACE_9)
+                .pr(metrics::SPACE_3)
+                .text_right()
+                .text_color(self.tokens.text_subtle)
+                .children(n.map(|n| n.to_string()))
+        };
+        for hunk in &diff.hunks {
+            let (soft, text) = self.tone_soft(Tone::Info);
+            frame = frame.child(
+                div()
+                    .flex()
+                    .bg(soft)
+                    .text_color(text)
+                    .py(metrics::SPACE_1)
+                    .child(number(None))
+                    .child(div().flex_none().w(metrics::SPACE_6))
+                    .child(
+                        div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(SharedString::from(hunk.header.clone())),
+                    ),
+            );
+            let (mut old, mut new) = match hunk_start(&hunk.header) {
+                Some((o, n)) => (Some(o), Some(n)),
+                None => (None, None),
+            };
+            for line in &hunk.lines {
+                let (shown, mark, ground, mark_color) = match line.kind {
+                    DiffLineKind::Context => {
+                        let shown = new;
+                        old = old.map(|n| n + 1);
+                        new = new.map(|n| n + 1);
+                        (shown, " ", None, self.tokens.text_subtle)
+                    }
+                    DiffLineKind::Added => {
+                        let shown = new;
+                        new = new.map(|n| n + 1);
+                        (shown, "+", Some(self.tokens.success_soft), status.success)
+                    }
+                    DiffLineKind::Removed => {
+                        let shown = old;
+                        old = old.map(|n| n + 1);
+                        (
+                            shown,
+                            "\u{2212}",
+                            Some(self.tokens.danger_soft),
+                            status.error,
+                        )
+                    }
+                };
+                let text = if line.text.is_empty() {
+                    " "
+                } else {
+                    &line.text
+                };
+                frame = frame.child(
+                    div()
+                        .flex()
+                        .when_some(ground, |d, g| d.bg(g))
+                        .child(number(shown))
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(metrics::SPACE_6)
+                                .text_center()
+                                .text_color(mark_color)
+                                .child(mark),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .whitespace_nowrap()
+                                .pr(metrics::SPACE_4)
+                                .child(SharedString::from(text.to_string())),
+                        ),
+                );
+            }
+        }
+        frame
+    }
+
+    /// A "load more" row for a table or list that asked for one.
+    fn load_more(&self, ix: usize, id: Option<&NodeId>) -> Option<Stateful<Div>> {
+        let id = id?;
+        let button = small(controls::button(
+            ("pv-more", ix),
+            t!(self.l, "plugin-view-load-more").into_owned(),
+            ButtonKind::Secondary,
+            true,
+            &self.colors,
+        ))
+        .debug_selector({
+            let s = format!("pv-{id}-more");
+            move || s.clone()
+        });
+        Some(on_activate_app(
+            button,
+            self.send(ViewEvent::LoadMore(id.clone())),
+        ))
+    }
+
+    /// A row of a selectable table or list: a tab stop that sends `Select`.
+    fn selectable(&self, key: usize, id: &NodeId, index: usize, row: Div) -> Stateful<Div> {
+        let hover = self.colors.element_hover;
+        let sel = format!("pv-{id}-row-{index}");
+        on_activate_app(
+            row.id(("pv-row", key))
+                .debug_selector(move || sel.clone())
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(controls::focus_style(&self.colors))
+                .hover(move |d| d.bg(hover)),
+            self.send(ViewEvent::Select {
+                node: id.clone(),
+                index: index as u32,
+            }),
+        )
+    }
+
+    fn table(&self, ix: usize, id: Option<&NodeId>, table: &TableBlock) -> Div {
+        let cell = |text: &str| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(text.to_string()))
+        };
+        let line = || {
+            div()
+                .flex()
+                .gap(metrics::SPACE_4)
+                .px(metrics::SPACE_4)
+                .py(metrics::SPACE_3)
+        };
+        let mut frame = div()
+            .flex()
+            .flex_col()
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(self.colors.border)
+            .overflow_hidden()
+            .text_size(metrics::FONT_SIZE_XS);
+        if !table.columns.is_empty() {
+            frame = frame.child(
+                line()
+                    .bg(self.tokens.bg_sunken)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(self.colors.text_muted)
+                    .children(table.columns.iter().map(|c| cell(c))),
+            );
+        }
+        for (i, cells) in table.rows.iter().enumerate() {
+            let row = line()
+                .border_t_1()
+                .border_color(self.tokens.border_subtle)
+                .children(cells.iter().map(|c| cell(c)));
+            frame = match id.filter(|_| table.selectable) {
+                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, row)),
+                None => frame.child(row),
+            };
+        }
+        if table.load_more {
+            frame = frame.children(self.load_more(ix, id).map(|b| {
+                div()
+                    .flex()
+                    .justify_center()
+                    .py(metrics::SPACE_3)
+                    .border_t_1()
+                    .border_color(self.tokens.border_subtle)
+                    .child(b)
+            }));
+        }
+        frame
+    }
+
+    fn list(&self, ix: usize, id: Option<&NodeId>, list: &ListBlock, rows: Vec<AnyElement>) -> Div {
+        let mut frame = div().flex().flex_col();
+        for (i, row) in rows.into_iter().enumerate() {
+            let line = div()
+                .py(metrics::SPACE_3)
+                .when(i > 0, |d| {
+                    d.border_t_1().border_color(self.tokens.border_subtle)
+                })
+                .child(row);
+            frame = match id.filter(|_| list.selectable) {
+                Some(id) => frame.child(self.selectable(ix * 4096 + i, id, i, line)),
+                None => frame.child(line),
+            };
+        }
+        if list.load_more {
+            frame = frame.children(
+                self.load_more(ix, id)
+                    .map(|b| div().flex().justify_center().py(metrics::SPACE_3).child(b)),
+            );
+        }
+        frame
+    }
+
+    /// A file list: one row per entry, indented by its depth. An expandable
+    /// entry that is closed sends `Expand` when activated.
+    fn file_tree(&self, ix: usize, id: Option<&NodeId>, entries: &[TreeEntry]) -> Div {
+        let mut frame = div()
+            .flex()
+            .flex_col()
+            .p(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(self.colors.border)
+            .font_family(self.code_font.clone())
+            .text_size(metrics::FONT_SIZE_XS);
+        for (i, entry) in entries.iter().enumerate() {
+            let indent = metrics::SPACE_6 * f32::from(entry.depth.min(16));
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .h(metrics::LAYOUT_ROW_COMPACT)
+                .pl(metrics::SPACE_4 + indent)
+                .pr(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_SM)
+                .child(
+                    Icon::new(if entry.expandable {
+                        IconName::Folder
+                    } else {
+                        IconName::File
+                    })
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(self.colors.text_muted),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(entry.label.clone())),
+                );
+            frame = match id.filter(|_| entry.expandable && !entry.expanded) {
+                Some(id) => {
+                    let hover = self.colors.element_hover;
+                    let sel = format!("pv-{id}-entry-{i}");
+                    frame.child(on_activate_app(
+                        row.id(("pv-entry", ix * 4096 + i))
+                            .debug_selector(move || sel.clone())
+                            .cursor_pointer()
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(controls::focus_style(&self.colors))
+                            .hover(move |d| d.bg(hover))
+                            .role(Role::TreeItem)
+                            .aria_expanded(false),
+                        self.send(ViewEvent::Expand {
+                            node: id.clone(),
+                            index: i as u32,
+                        }),
+                    ))
+                }
+                None => frame.child(row),
+            };
+        }
+        frame
+    }
+
+    fn stat(&self, stat: &StatBlock) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(metrics::SPACE_1)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(self.colors.text_muted)
+                    .child(SharedString::from(stat.label.clone())),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XL)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(SharedString::from(stat.value.clone())),
+            )
+            .children(stat.note.as_ref().map(|note| {
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(self.tokens.text_subtle)
+                    .child(SharedString::from(note.clone()))
+            }))
+    }
+
+    fn progress(&self, ix: usize, p: &ProgressBlock) -> Div {
+        let value = p.value.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
+        let label: SharedString = match &p.label {
+            Some(l) => l.clone().into(),
+            None => t!(self.l, "plugin-view-progress").into_owned().into(),
+        };
+        let track = div()
+            .id(("pv-progress", ix))
+            .role(Role::ProgressIndicator)
+            .aria_label(label)
+            .when_some(value, |d, v| {
+                d.aria_numeric_value(f64::from(v) * 100.0)
+                    .aria_min_numeric_value(0.0)
+                    .aria_max_numeric_value(100.0)
+            })
+            .h(metrics::SPACE_2)
+            .w_full()
+            .rounded(metrics::RADIUS_FULL)
+            .bg(self.colors.element_selected)
+            .overflow_hidden()
+            .child(match value {
+                Some(v) => div()
+                    .h_full()
+                    .w(relative(v))
+                    .rounded(metrics::RADIUS_FULL)
+                    .bg(self.colors.element_background),
+                // Indeterminate: the whole track in the soft accent.
+                None => div().size_full().bg(self.colors.accent_soft),
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .children(p.label.as_ref().map(|l| {
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(self.colors.text_muted)
+                    .child(SharedString::from(l.clone()))
+            }))
+            .child(track)
+    }
+
+    fn badge(&self, badge: &BadgeBlock) -> Div {
+        let (soft, text) = self.tone_soft(badge.tone);
+        settings_controls::tag(SharedString::from(badge.text.clone()), soft, text)
+            .debug_selector(|| "pv-badge".into())
+    }
+
+    /// The alt text in a placeholder box (pictures are not loaded yet).
+    fn image(&self, ix: usize, image: &ImageBlock) -> Stateful<Div> {
+        let side = |v: Option<u32>, max: gpui::Pixels| {
+            v.map(|v| (v as f32).clamp(metrics::SPACE_8.as_f32(), max.as_f32()))
+        };
+        div()
+            .id(("pv-image", ix))
+            .role(Role::Image)
+            .aria_label(SharedString::from(image.alt.clone()))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .gap(metrics::SPACE_3)
+            .max_w_full()
+            .min_h(metrics::SPACE_10)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            // design: allow the picture's own size in pixels, kept inside the media box
+            .when_some(side(image.width, metrics::LAYOUT_MEDIA_WIDTH), |d, w| {
+                d.w(px(w))
+            })
+            // design: allow the picture's own size in pixels, kept inside the media box
+            .when_some(side(image.height, metrics::LAYOUT_MEDIA_HEIGHT), |d, h| {
+                d.h(px(h))
+            })
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(self.colors.border)
+            .bg(self.tokens.bg_sunken)
+            .text_size(metrics::FONT_SIZE_XS)
+            .text_color(self.colors.text_muted)
+            .overflow_hidden()
+            .child(
+                Icon::new(IconName::Image)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(self.colors.text_muted),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(SharedString::from(image.alt.clone())),
+            )
+    }
+
+    fn icon(&self, ix: usize, icon: &IconBlock) -> Stateful<Div> {
+        div()
+            .id(("pv-icon", ix))
+            .flex()
+            .flex_none()
+            .role(Role::Image)
+            .aria_label(SharedString::from(icon.label.clone()))
+            .child(
+                Icon::new(icon_named(&icon.name))
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(
+                        icon.tone
+                            .map_or(self.colors.text_muted, |t| self.tone_text(t)),
+                    ),
+            )
+    }
+
+    fn field_label(&self, label: &str) -> Div {
+        div()
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .text_color(self.colors.text_muted)
+            .child(SharedString::from(label.to_string()))
+    }
+
+    fn field(
+        &self,
+        ix: usize,
+        id: &NodeId,
+        field: &TextField,
+        single_line: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let input = self.ui.input(id, field, single_line, window, cx);
+        let focus = gpui::Focusable::focus_handle(input.read(cx), cx);
+        let focused = focus.is_focused(window);
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .child(self.field_label(&field.label))
+            .child(
+                // The same focus as the input, as a tab stop: Tab reaches the
+                // field and the input takes the keys.
+                div()
+                    .id(("pv-field", ix))
+                    .track_focus(&focus.clone().tab_stop(true))
+                    .role(Role::TextInput)
+                    .aria_label(SharedString::from(field.label.clone()))
+                    .child(
+                        controls::field_frame(focused, &self.colors, self.tokens.border_control)
+                            .when(!single_line, |d| {
+                                d.items_start().min_h(metrics::LAYOUT_TEXT_AREA_MIN)
+                            })
+                            .child(input),
+                    ),
+            )
+    }
+
+    fn choice(&self, id: &NodeId, select: &SelectInput) -> Option<String> {
+        let tree = FieldValue::Choice(select.value.clone().unwrap_or_default());
+        match self.ui.value(id, &tree) {
+            FieldValue::Choice(v) if select.options.iter().any(|o| o.value == v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// What picking `value` does: the host shows it at once and the plugin
+    /// is told.
+    fn pick(
+        &self,
+        id: &NodeId,
+        select: &SelectInput,
+        value: &str,
+    ) -> impl Fn(&mut Window, &mut App) + 'static {
+        let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
+        let tree = FieldValue::Choice(select.value.clone().unwrap_or_default());
+        let value = value.to_string();
+        move |window, cx| {
+            ui.set_value(&node, tree.clone(), FieldValue::Choice(value.clone()));
+            ui.set_open_select(None);
+            ui.changed(window, cx);
+            on_event(
+                ViewEvent::Change {
+                    node: node.clone(),
+                    value: FieldValue::Choice(value.clone()),
+                },
+                window,
+                cx,
+            );
+        }
+    }
+
+    fn select(
+        &self,
+        ix: usize,
+        id: &NodeId,
+        select: &SelectInput,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Stateful<Div> {
+        let current = self.choice(id, select);
+        let shown: SharedString = select
+            .options
+            .iter()
+            .find(|o| Some(&o.value) == current.as_ref())
+            .map(|o| o.label.clone().into())
+            .unwrap_or_default();
+        let open = self.ui.open_select().as_ref() == Some(id);
+        let key = SharedString::from(format!("pv-{id}-trigger"));
+        let toggle = {
+            let (ui, node) = (self.ui.clone(), id.clone());
+            move |window: &mut Window, cx: &mut App| {
+                let open = ui.open_select().as_ref() == Some(&node);
+                ui.set_open_select((!open).then(|| node.clone()));
+                ui.changed(window, cx);
+            }
+        };
+        let trigger = on_activate_app(
+            settings_controls::select_trigger(key.clone(), shown, open, &self.colors)
+                .role(Role::ComboBox)
+                .aria_label(SharedString::from(select.label.clone()))
+                .aria_expanded(open),
+            toggle,
+        );
+        let options = open.then(|| {
+            select
+                .options
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    on_activate_app(
+                        settings_controls::select_option(
+                            SharedString::from(format!("pv-{id}-option-{i}")),
+                            SharedString::from(o.label.clone()),
+                            Some(&o.value) == current.as_ref(),
+                            &self.colors,
+                        ),
+                        self.pick(id, select, &o.value),
+                    )
+                })
+                .collect::<Vec<_>>()
+        });
+        let dismiss = {
+            let ui = self.ui.clone();
+            move |window: &mut Window, cx: &mut App| {
+                ui.set_open_select(None);
+                ui.changed(window, cx);
+            }
+        };
+        div()
+            .id(("pv-select", ix))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(metrics::SPACE_2)
+            .child(self.field_label(&select.label))
+            .child(settings_controls::select(
+                key,
+                trigger,
+                options,
+                &self.colors,
+                dismiss,
+                window,
+                cx,
+            ))
+    }
+
+    fn segmented(&self, ix: usize, id: &NodeId, select: &SelectInput) -> Stateful<Div> {
+        let current = self.choice(id, select);
+        let segments = select.options.iter().enumerate().map(|(i, o)| {
+            on_activate_app(
+                settings_controls::segment(
+                    SharedString::from(format!("pv-{id}-segment-{i}")),
+                    SharedString::from(o.label.clone()),
+                    Some(&o.value) == current.as_ref(),
+                    &self.colors,
+                ),
+                self.pick(id, select, &o.value),
+            )
+        });
+        settings_controls::segmented_group(
+            SharedString::from(format!("pv-segmented-{ix}")),
+            SharedString::from(select.label.clone()),
+            segments.collect::<Vec<_>>(),
+            &self.colors,
+        )
+    }
+
+    fn toggle(&self, ix: usize, id: &NodeId, toggle: &ToggleInput, switch: bool) -> Stateful<Div> {
+        let tree = FieldValue::Toggle(toggle.checked);
+        let on = matches!(self.ui.value(id, &tree), FieldValue::Toggle(true));
+        let (ui, on_event, node) = (self.ui.clone(), self.on_event.clone(), id.clone());
+        let flip = move |window: &mut Window, cx: &mut App| {
+            ui.set_value(&node, tree.clone(), FieldValue::Toggle(!on));
+            ui.changed(window, cx);
+            on_event(
+                ViewEvent::Change {
+                    node: node.clone(),
+                    value: FieldValue::Toggle(!on),
+                },
+                window,
+                cx,
+            );
+        };
+        let toggled = if on {
+            gpui::accesskit::Toggled::True
+        } else {
+            gpui::accesskit::Toggled::False
+        };
+        let label = SharedString::from(toggle.label.clone());
+        let control = if switch {
+            settings_controls::switch(format!("pv-{id}-control"), on, &self.colors)
+                .role(Role::Switch)
+                .aria_label(label.clone())
+                .aria_toggled(toggled)
+        } else {
+            controls::check_box(on, &self.colors, self.tokens.border_control)
+                .id(("pv-check", ix))
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(controls::focus_style(&self.colors))
+                .role(Role::CheckBox)
+                .aria_label(label.clone())
+                .aria_toggled(toggled)
+        };
+        div()
+            .id(("pv-toggle", ix))
+            .flex()
+            .flex_none()
+            .max_w_full()
+            .items_center()
+            .gap(metrics::SPACE_4)
+            .child(on_activate_app(control, flip))
+            .child(div().min_w_0().child(label))
+    }
+
+    fn button(
+        &self,
+        ix: usize,
+        id: Option<&NodeId>,
+        button: &ButtonBlock,
+        form: Option<&NodeId>,
+    ) -> Stateful<Div> {
+        // A button without an id cannot say what was clicked.
+        let enabled = !button.disabled && id.is_some();
+        let label = SharedString::from(button.label.clone());
+        let key = ("pv-button", ix);
+        let frame = match button.look {
+            ButtonLook::Primary => {
+                controls::button(key, label, ButtonKind::Primary, enabled, &self.colors)
+            }
+            ButtonLook::Default => {
+                controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
+            }
+            ButtonLook::Danger => controls::danger_button(key, label, enabled, &self.theme),
+            ButtonLook::Ghost => {
+                let hover = self.colors.element_hover;
+                controls::button(key, label, ButtonKind::Secondary, enabled, &self.colors)
+                    .bg(gpui::transparent_black())
+                    .border_color(gpui::transparent_black())
+                    .text_color(if enabled {
+                        self.colors.text_muted
+                    } else {
+                        controls::dimmed(self.colors.text_muted)
+                    })
+                    .when(enabled, |d| d.hover(move |d| d.bg(hover)))
+            }
+        };
+        let frame =
+            small(frame)
+                .flex_none()
+                .role(Role::Button)
+                .aria_label(crate::a11y::disabled_label(
+                    button.label.clone(),
+                    !enabled,
+                    &self.l,
+                ));
+        let Some(id) = id.filter(|_| enabled) else {
+            return frame;
+        };
+        match form {
+            Some(form) => {
+                let (ui, on_event, form) = (self.ui.clone(), self.on_event.clone(), form.clone());
+                let fields = self.form_fields(&form);
+                on_activate_app(frame, move |window, cx| {
+                    let values = fields
+                        .iter()
+                        .filter_map(|(node, tree)| {
+                            let value = match tree {
+                                FieldValue::Text(_) => {
+                                    FieldValue::Text(ui.input_text(node, cx).unwrap_or_default())
+                                }
+                                other => ui.value(node, other),
+                            };
+                            // An unpicked choice has no value to send.
+                            (!matches!(&value, FieldValue::Choice(v) if v.is_empty()))
+                                .then(|| (node.clone(), value))
+                        })
+                        .collect();
+                    on_event(
+                        ViewEvent::Submit {
+                            form: form.clone(),
+                            values,
+                        },
+                        window,
+                        cx,
+                    );
+                })
+            }
+            None => on_activate_app(frame, self.send(ViewEvent::Click(id.clone()))),
+        }
+    }
+
+    /// The fields under the form `form`, each with the value the tree gives it.
+    fn form_fields(&self, form: &NodeId) -> Vec<(NodeId, FieldValue)> {
+        let Some(root) = self
+            .tree
+            .nodes
+            .iter()
+            .position(|n| n.id.as_ref() == Some(form) && matches!(n.kind, NodeKind::Form))
+        else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut stack = vec![root];
+        while let Some(ix) = stack.pop() {
+            stack.extend(self.kids[ix].iter().rev());
+            let node = &self.tree.nodes[ix];
+            let Some(id) = &node.id else { continue };
+            let value = match &node.kind {
+                NodeKind::Input(f) | NodeKind::Textarea(f) => FieldValue::Text(f.value.clone()),
+                NodeKind::Checkbox(t) | NodeKind::Switch(t) => FieldValue::Toggle(t.checked),
+                NodeKind::Select(s) | NodeKind::Segmented(s) => {
+                    FieldValue::Choice(s.value.clone().unwrap_or_default())
+                }
+                _ => continue,
+            };
+            out.push((id.clone(), value));
+        }
+        out
+    }
+
+    /// A conversation or person picker: not supported yet, so a disabled
+    /// field that says what it would ask for.
+    fn picker(&self, ix: usize, picker: &Picker) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .child(self.field_label(&picker.label))
+            .child(
+                controls::field_frame(
+                    false,
+                    &self.colors,
+                    controls::dimmed(self.tokens.border_control),
+                )
+                .id(("pv-picker", ix))
+                .role(Role::ComboBox)
+                .aria_label(crate::a11y::disabled_label(
+                    picker.label.clone(),
+                    true,
+                    &self.l,
+                ))
+                .bg(self.tokens.bg_sunken)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(self.tokens.text_subtle)
+                .child(t!(self.l, "plugin-view-picker-unsupported").into_owned()),
+            )
+    }
+
+    fn callout(&self, callout: &CalloutBlock) -> Div {
+        let (soft, text) = self.tone_soft(callout.tone);
+        let icon = match callout.tone {
+            Tone::Success => IconName::CheckCircle,
+            Tone::Warning | Tone::Danger => IconName::Alert,
+            Tone::Accent | Tone::Info | Tone::Muted => IconName::Info,
+        };
+        div()
+            .debug_selector(|| "pv-callout".into())
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_MD)
+            .bg(soft)
+            .child(
+                div()
+                    .flex_none()
+                    .pt(metrics::SPACE_1)
+                    .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(text)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .children(callout.title.as_ref().map(|title| {
+                        div()
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(SharedString::from(title.clone()))
+                    }))
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .child(SharedString::from(callout.text.clone())),
+                    ),
+            )
+    }
+
+    fn empty(&self, empty: &EmptyBlock) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(metrics::SPACE_2)
+            .py(metrics::SPACE_8)
+            .child(
+                div()
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(SharedString::from(empty.title.clone())),
+            )
+            .children(empty.text.as_ref().map(|text| {
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(self.colors.text_muted)
+                    .child(SharedString::from(text.clone()))
+            }))
+    }
+}
+
+/// Text nodes: a line of their own in a column, their content's width in a row.
+fn is_text(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Heading(_) | NodeKind::Text(_) | NodeKind::Label(_) | NodeKind::Caption(_)
+    )
+}
+
+/// The small tag that names the plugin behind a card or a panel.
+pub(crate) fn plugin_tag(name: &SharedString, theme: &Theme, l: &i18n::Localizer) -> Stateful<Div> {
+    let label: SharedString = t!(l, "plugin-tag-label", name = name.to_string())
+        .into_owned()
+        .into();
+    div()
+        .id("plugin-tag")
+        .debug_selector(|| "plugin-tag".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .max_w_full()
+        .px(metrics::SPACE_3)
+        .py(px(1.0))
+        .rounded(metrics::RADIUS_2XS)
+        .bg(theme.colors().accent_soft)
+        .text_color(parla_tokens(theme).accent_soft_text)
+        .text_size(metrics::FONT_SIZE_3XS)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .role(Role::Label)
+        .aria_label(label.clone())
+        .tooltip(crate::reactions::tooltip_shared(label))
+        .child(div().min_w_0().truncate().child(name.clone()))
+}
+
+/// A link as a card header shows it: host and path, without the scheme,
+/// a leading `www.` or a trailing slash.
+pub fn display_url(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.strip_prefix("www.").unwrap_or(rest);
+    rest.trim_end_matches('/').to_string()
+}
+
+/// Widest a link preview card gets (the board draws 620).
+const PREVIEW_MAX_W: gpui::Pixels = metrics::LAYOUT_SWITCHER_WIDTH;
+
+/// A link preview under a message: the frame with the link and the
+/// plugin's tag, then the plugin's tree, a skeleton of fixed height while
+/// it loads, or one muted line when it failed.
+pub(crate) fn link_preview_card(
+    preview: &crate::timeline::LinkPreview,
+    ui: &ViewUi,
+    on_event: OnViewEvent,
+    theme: &Theme,
+    l: &i18n::Localizer,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    use crate::timeline::LinkPreviewState;
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let head = div()
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_4)
+        .px(metrics::SPACE_5)
+        .pt(metrics::SPACE_4)
+        .text_size(metrics::FONT_SIZE_XS)
+        .text_color(tokens.text_subtle)
+        .child(
+            Icon::new(IconName::Link)
+                .size(metrics::ICON_SIZE_SM)
+                .color(tokens.text_subtle),
+        )
+        .child(
+            div()
+                .debug_selector(|| "link-preview-url".into())
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(crate::live_settings::code_font(cx))
+                .child(display_url(&preview.url)),
+        )
+        .child(plugin_tag(&preview.plugin, theme, l));
+    let body = div()
+        .px(metrics::SPACE_5)
+        .pt(metrics::SPACE_3)
+        .pb(metrics::SPACE_5);
+    let body = match &preview.state {
+        LinkPreviewState::Ready(tree) => body.child(render_tree(tree, ui, on_event, window, cx)),
+        LinkPreviewState::Loading => body.child(
+            div()
+                .id("link-preview-loading")
+                .debug_selector(|| "link-preview-loading".into())
+                .role(Role::ProgressIndicator)
+                .aria_label(t!(l, "plugin-preview-loading").into_owned())
+                .h(metrics::SPACE_12)
+                .overflow_hidden()
+                .child(skeleton(colors)),
+        ),
+        LinkPreviewState::Failed(why) => body.child(
+            div()
+                .debug_selector(|| "link-preview-failed".into())
+                .truncate()
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(colors.text_muted)
+                .child(if why.is_empty() {
+                    SharedString::from(t!(l, "plugin-preview-failed").into_owned())
+                } else {
+                    why.clone()
+                }),
+        ),
+    };
+    let sel = format!("link-preview-{}", preview.view);
+    div()
+        .id(SharedString::from(sel.clone()))
+        .debug_selector(move || sel.clone())
+        .flex()
+        .flex_col()
+        .mt(metrics::SPACE_2)
+        .w_full()
+        .max_w(PREVIEW_MAX_W)
+        .overflow_hidden()
+        .rounded(metrics::RADIUS_LG)
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.surface_background)
+        .child(head)
+        .child(body)
+}
+
+/// Node kinds that take a share of a row's line instead of their own width.
+fn is_block(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Column
+            | NodeKind::Row
+            | NodeKind::Grid(_)
+            | NodeKind::Card
+            | NodeKind::Divider
+            | NodeKind::Tabs(_)
+            | NodeKind::Split
+            | NodeKind::Code(_)
+            | NodeKind::Diff(_)
+            | NodeKind::Table(_)
+            | NodeKind::List(_)
+            | NodeKind::Tree(_)
+            | NodeKind::Progress(_)
+            | NodeKind::Input(_)
+            | NodeKind::Textarea(_)
+            | NodeKind::Form
+            | NodeKind::ConversationPicker(_)
+            | NodeKind::UserPicker(_)
+            | NodeKind::Callout(_)
+            | NodeKind::Empty(_)
+            | NodeKind::Skeleton
+    )
+}
+
+/// The small button size (the board's `btn-sm`).
+fn small(el: Stateful<Div>) -> Stateful<Div> {
+    el.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py(metrics::SPACE_0)
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+}
+
+/// Placeholder bars for content that is on its way.
+pub(crate) fn skeleton(colors: &ThemeColors) -> Div {
+    let bar = |width: f32| {
+        div()
+            .h(metrics::SPACE_5)
+            .w(relative(width))
+            .rounded(metrics::RADIUS_SM)
+            .bg(colors.element_selected)
+    };
+    div()
+        .debug_selector(|| "pv-skeleton".into())
+        .flex()
+        .flex_col()
+        .gap(metrics::SPACE_4)
+        .child(bar(0.6))
+        .child(bar(0.85))
+        .child(bar(0.4))
+}
+
+/// The first old and new line numbers of a hunk header
+/// (`@@ -3,8 +3,8 @@ ...`), when it has the usual shape.
+fn hunk_start(header: &str) -> Option<(u32, u32)> {
+    let rest = header.strip_prefix("@@")?.trim_start();
+    let mut parts = rest.split_whitespace();
+    let first = |part: &str, sign: char| -> Option<u32> {
+        part.strip_prefix(sign)?.split(',').next()?.parse().ok()
+    };
+    let old = first(parts.next()?, '-')?;
+    let new = first(parts.next()?, '+')?;
+    Some((old, new))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(parent: Option<u32>, kind: NodeKind) -> Node {
+        Node {
+            id: None,
+            parent,
+            kind,
+        }
+    }
+
+    #[test]
+    fn children_follow_the_parent_indexes() {
+        let tree = ViewTree {
+            nodes: vec![
+                node(None, NodeKind::Column),
+                node(Some(0), NodeKind::Row),
+                node(Some(1), NodeKind::Spinner),
+                node(Some(0), NodeKind::Divider),
+            ],
+        };
+        assert_eq!(
+            children(&tree),
+            Some(vec![vec![1, 3], vec![2], vec![], vec![]])
+        );
+    }
+
+    #[test]
+    fn a_tree_with_bad_parents_is_not_drawable() {
+        assert!(!is_drawable(&ViewTree::default()));
+        // The root names a parent.
+        assert!(!is_drawable(&ViewTree {
+            nodes: vec![node(Some(0), NodeKind::Column)],
+        }));
+        // A second node without a parent.
+        assert!(!is_drawable(&ViewTree {
+            nodes: vec![node(None, NodeKind::Column), node(None, NodeKind::Row)],
+        }));
+        // A parent that comes after its child, or is the node itself.
+        assert!(!is_drawable(&ViewTree {
+            nodes: vec![node(None, NodeKind::Column), node(Some(1), NodeKind::Row)],
+        }));
+        assert!(!is_drawable(&ViewTree {
+            nodes: vec![node(None, NodeKind::Column), node(Some(7), NodeKind::Row)],
+        }));
+    }
+
+    #[test]
+    fn hunk_headers_give_the_first_line_numbers() {
+        assert_eq!(hunk_start("@@ -3,8 +3,8 @@ \"themes\": ["), Some((3, 3)));
+        assert_eq!(hunk_start("@@ -76 +80,2 @@"), Some((76, 80)));
+        assert_eq!(hunk_start("not a header"), None);
+        assert_eq!(hunk_start("@@ +3 -3 @@"), None);
+    }
+
+    #[test]
+    fn unknown_icon_names_draw_the_plugin_icon() {
+        assert_eq!(icon_named("pull-request"), IconName::Layers);
+        assert_eq!(icon_named("panel-right"), IconName::PanelRight);
+        assert_eq!(icon_named("no-such-icon"), IconName::Plug);
+    }
+}

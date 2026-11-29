@@ -25,7 +25,7 @@ pub use check::{
     CallContext, ConversationRef, Denied, HostCall, HostCallKind, MessageTarget, Need, Origin,
     SearchKind, UserList, ViewId, check, check_result,
 };
-pub use grant::{Adds, ExecGrant, Grant, GrantDiff, Implied};
+pub use grant::{Adds, ExecGrant, ExecMatch, Grant, GrantDiff, Implied};
 pub use map::{Area, area_capability, search_capability};
 pub use risk::{CardRow, Risk, card_rows};
 pub use url_pattern::UrlPattern;

@@ -1,0 +1,86 @@
+{
+  "additions": 142,
+  "deletions": 37,
+  "changedFiles": 14,
+  "author": {
+    "id": "U_synthetic01",
+    "is_bot": false,
+    "login": "jweber",
+    "name": "Jonas Weber"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/brand-themes",
+  "commits": [
+    {
+      "authoredDate": "2026-11-28T08:50:00Z",
+      "authors": [
+        {
+          "email": "jweber@northwind.example",
+          "id": "U_synthetic01",
+          "login": "jweber",
+          "name": "Jonas Weber"
+        }
+      ],
+      "committedDate": "2026-11-28T08:50:00Z",
+      "messageBody": "",
+      "messageHeadline": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+      "oid": "c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    },
+    {
+      "authoredDate": "2026-11-28T08:50:00Z",
+      "authors": [
+        {
+          "email": "jweber@northwind.example",
+          "id": "U_synthetic01",
+          "login": "jweber",
+          "name": "Jonas Weber"
+        }
+      ],
+      "committedDate": "2026-11-28T08:50:00Z",
+      "messageBody": "",
+      "messageHeadline": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+      "oid": "c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    },
+    {
+      "authoredDate": "2026-11-28T08:50:00Z",
+      "authors": [
+        {
+          "email": "jweber@northwind.example",
+          "id": "U_synthetic01",
+          "login": "jweber",
+          "name": "Jonas Weber"
+        }
+      ],
+      "committedDate": "2026-11-28T08:50:00Z",
+      "messageBody": "",
+      "messageHeadline": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+      "oid": "c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    }
+  ],
+  "isDraft": false,
+  "labels": [],
+  "number": 385,
+  "reviewDecision": "APPROVED",
+  "state": "MERGED",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "build",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9000",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "StatusContext",
+      "context": "deploy/preview",
+      "state": "PENDING",
+      "targetUrl": "https://deploy.northwind.example/385",
+      "startedAt": "2026-11-28T09:00:00Z"
+    }
+  ],
+  "title": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+  "url": "https://github.com/northwind/parla/pull/385"
+}

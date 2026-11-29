@@ -991,3 +991,178 @@ workspace_read = ["people:read"]
     assert!(ids(d.rows()).contains(&"plugin-cap-people-read"));
     assert!(!ids(d.rows()).contains(&"plugin-cap-network"));
 }
+
+const WRITES: &str = r#"
+[[capabilities.exec]]
+program = "gh"
+allow = [["pr", "view", "*"]]
+write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]]
+"#;
+
+#[test]
+fn free_text_matches_what_a_star_refuses() {
+    let body = ArgShape(vec![
+        ArgPattern::Literal("post".into()),
+        ArgPattern::from_text("--body=**".into()),
+    ]);
+    assert_eq!(body.0[1], ArgPattern::Text("--body=".into()));
+    assert!(body.has_text());
+    for text in [
+        "x",
+        "why?",
+        "#12",
+        "https://code.example.test/a",
+        "100%",
+        "../..",
+        "-rf",
+        "--body=again",
+        "two\nlines",
+        "caf\u{e9} \u{1f600}",
+    ] {
+        assert!(
+            body.matches(&args(&["post", &format!("--body={text}")])),
+            "{text:?}"
+        );
+    }
+    // At least one byte, no NUL, at most the limit, and the literal prefix.
+    let most = "x".repeat(plugin_host::manifest::MAX_TEXT_ARG_BYTES);
+    assert!(body.matches(&args(&["post", &format!("--body={most}")])));
+    assert!(!body.matches(&args(&["post", &format!("--body={most}x")])));
+    for bad in [
+        "--body=",
+        "--body=a\0b",
+        "--body",
+        "--bodyx=a",
+        "-b=a",
+        "x--body=a",
+    ] {
+        assert!(!body.matches(&args(&["post", bad])), "{bad:?}");
+    }
+    assert!(!body.matches(&args(&["post", "--body=a", "--web"])));
+}
+
+#[test]
+fn a_shape_keeps_its_manifest_spelling_as_json() {
+    let shape = ArgShape(
+        ["pr", "comment", "*", "repos/*", "--body=**"]
+            .into_iter()
+            .map(|p| ArgPattern::from_text(p.into()))
+            .collect(),
+    );
+    let json = serde_json::to_string(&shape).unwrap();
+    assert_eq!(json, r#"["pr","comment","*","repos/*","--body=**"]"#);
+    let back: ArgShape = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, shape);
+    assert_eq!(back.0[4].as_str(), "--body=**");
+    assert_eq!(back.0[3], ArgPattern::Glob("repos/*".into()));
+}
+
+#[test]
+fn a_write_shape_needs_a_user_action() {
+    let provider = all_caps();
+    let mut cx = ctx(&provider);
+    let mut g = grant(WRITES);
+    g.set_exec_path("gh", PathBuf::from("/usr/bin/gh"));
+    let call = |a: &[&str]| HostCall::Exec {
+        program: "gh".into(),
+        resolved: Some(PathBuf::from("/usr/bin/gh")),
+        args: args(a),
+    };
+    let comment = call(&["pr", "comment", "1", "--body=Looks good?"]);
+    let approve = call(&["pr", "review", "1", "--approve"]);
+    let view = call(&["pr", "view", "1"]);
+    for origin in [Origin::Other, Origin::View, Origin::Hook, Origin::Mcp] {
+        cx.origin = origin;
+        assert_eq!(check(&g, &comment, &cx), Err(Denied::NeedsUserAction));
+        assert_eq!(check(&g, &approve, &cx), Err(Denied::NeedsUserAction));
+        assert_eq!(check(&g, &view, &cx), Ok(()));
+    }
+    cx.origin = Origin::UserAction { composer: false };
+    assert_eq!(check(&g, &comment, &cx), Ok(()));
+    assert_eq!(check(&g, &approve, &cx), Ok(()));
+    assert_eq!(
+        check(&g, &call(&["pr", "merge", "1"]), &cx),
+        Err(Denied::Missing(Need::Exec("gh".into())))
+    );
+    // A moved program is refused before anything else.
+    let moved = HostCall::Exec {
+        program: "gh".into(),
+        resolved: Some(PathBuf::from("/tmp/gh")),
+        args: args(&["pr", "review", "1", "--approve"]),
+    };
+    assert_eq!(check(&g, &moved, &cx), Err(Denied::ProgramMoved));
+}
+
+#[test]
+fn a_grant_holds_write_shapes_and_an_old_one_loads_without_them() {
+    let g = grant(WRITES);
+    assert_eq!(g.exec[0].allow.len(), 1);
+    assert_eq!(g.exec[0].write.len(), 2);
+    let json = serde_json::to_string(&g).unwrap();
+    assert!(
+        json.contains(r#""write":[["pr","comment","*","--body=**"]"#),
+        "{json}"
+    );
+    assert_eq!(serde_json::from_str::<Grant>(&json).unwrap(), g);
+
+    // Stored before write shapes existed.
+    let old = r#"{"exec":[{"program":"gh","path":"/usr/bin/gh","allow":[["pr","view","*"]]}]}"#;
+    let old: Grant = serde_json::from_str(old).unwrap();
+    assert_eq!(old.exec[0].allow.len(), 1);
+    assert!(old.exec[0].write.is_empty());
+
+    // Free text in a stored `allow` list still needs a user action.
+    let odd = r#"{"exec":[{"program":"gh","path":"/usr/bin/gh","allow":[["say","--body=**"]]}]}"#;
+    let odd: Grant = serde_json::from_str(odd).unwrap();
+    assert_eq!(odd.exec[0].matching(&args(&["say", "--body=x"])), None);
+}
+
+#[test]
+fn two_rules_for_one_program_merge_their_write_shapes() {
+    let g = grant(
+        r#"
+[[capabilities.exec]]
+program = "gh"
+allow = [["pr", "view", "*"]]
+write = [["pr", "review", "*", "--approve"]]
+
+[[capabilities.exec]]
+program = "gh"
+allow = [["pr", "view", "*"]]
+write = [["pr", "review", "*", "--approve"], ["pr", "comment", "*", "--body=**"]]
+"#,
+    );
+    assert_eq!(g.exec.len(), 1);
+    assert_eq!(g.exec[0].allow.len(), 1);
+    assert_eq!(g.exec[0].write.len(), 2);
+}
+
+#[test]
+fn diff_lists_new_write_shapes() {
+    let old = grant(
+        r#"
+[[capabilities.exec]]
+program = "gh"
+allow = [["pr", "view", "*"]]
+"#,
+    );
+    let d = old.diff(&manifest(WRITES));
+    assert!(!d.is_empty());
+    assert!(d.added.exec[0].allow.is_empty());
+    assert_eq!(d.added.exec[0].write.len(), 2);
+    let exec: Vec<&CardRow> = d
+        .rows()
+        .iter()
+        .filter(|r| r.id == "plugin-cap-exec")
+        .collect();
+    assert_eq!(
+        exec[0].args,
+        vec![
+            "gh".to_owned(),
+            "pr comment * --body=**".to_owned(),
+            "pr review * --approve".to_owned()
+        ]
+    );
+    // Nothing new: no card.
+    assert!(grant(WRITES).diff(&manifest(WRITES)).is_empty());
+}

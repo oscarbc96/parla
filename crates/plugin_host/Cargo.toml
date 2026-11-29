@@ -36,9 +36,11 @@ strum = { version = "0.28", features = ["derive"] }
 sha2 = "0.11"
 tar = { version = "0.4.46", default-features = false }
 parla_plugin_api = { path = "../parla_plugin_api" }
+plugin_view = { path = "../plugin_view" }
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+# `process` and `io-util`: `exec::run_process` runs a granted program.
+tokio = { workspace = true, features = ["time", "process", "io-util"] }
 toml.workspace = true
 url.workspace = true
 wait-timeout = "0.2"
@@ -51,8 +53,10 @@ wasmtime-wasi-io = { version = "=48.0.10", default-features = false, features = 
 futures.workspace = true
 # The host API and media tests use the scripted in-memory backend.
 plugin_host = { path = ".", features = ["test-support"] }
+plugin_view = { path = "../plugin_view" }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
+url.workspace = true
 wasm-encoder = "0.254"
 
 [target.'cfg(unix)'.dependencies]

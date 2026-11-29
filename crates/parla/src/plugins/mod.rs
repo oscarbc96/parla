@@ -7,9 +7,12 @@
 
 pub mod backend;
 pub mod download;
+pub mod exec;
 pub mod manager;
 pub mod official;
+pub mod previews;
 pub mod secrets;
+pub mod ui;
 
 pub use manager::{GifSourceHandle, ManagerConfig, PluginManager, ProviderInfo, ProviderState};
 

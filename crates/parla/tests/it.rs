@@ -49,6 +49,7 @@ mod open_huddle;
 mod people_wiring;
 mod perf_tooling;
 mod plugins_gifs;
+mod plugins_github;
 mod popout;
 mod presence_dm;
 mod print_actions;

@@ -57,6 +57,7 @@ gpui_platform.workspace = true
 settings.path = "../settings"
 mcp = { path = "../mcp" }
 plugin_host = { path = "../plugin_host" }
+plugin_view = { path = "../plugin_view" }
 uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../write_confirm" }
 calls = { path = "../calls" }

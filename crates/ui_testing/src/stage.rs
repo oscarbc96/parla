@@ -13,7 +13,9 @@ use components::sign_in::{
 use components::workspace_picker::{
     RefreshStep, WorkspaceAdder, WorkspacePicker, WorkspacePickerModel,
 };
-use components::{Composer, HeaderActions, SearchPanel, Sidebar, ThreadPanel, Timeline};
+use components::{
+    Composer, HeaderActions, PluginPanel, SearchPanel, Sidebar, ThreadPanel, Timeline,
+};
 use domain::{ConversationId, ImageRef, MessageId};
 use futures::future::BoxFuture;
 use gpui::{
@@ -423,6 +425,8 @@ enum Body {
         video: Option<StageVideo>,
         profile: Option<Entity<components::ProfilePanel<ScenarioSession>>>,
         details: Option<Entity<components::ChannelDetailsPanel<ScenarioSession>>>,
+        /// A plugin view beside the timeline.
+        plugin_panel: Option<Entity<PluginPanel>>,
         /// The status dialog over the window.
         dialog: Option<Entity<components::StatusDialog>>,
         /// A channel admin dialog over the window, and its width.
@@ -874,6 +878,16 @@ impl Stage {
                 p
             })
         });
+        let plugin_panel = s.plugin_panel.as_ref().map(|p| {
+            let panel =
+                cx.new(|cx| PluginPanel::new(p.view.into(), p.plugin.into(), p.title.into(), cx));
+            panel.update(cx, |panel, cx| {
+                panel.set_tree(p.tree.clone(), cx);
+                panel.set_subtitle(p.subtitle.into(), cx);
+                panel.ui().select_tab("tabs", p.tab);
+            });
+            panel
+        });
         let dialog = s.profile.as_ref().filter(|p| p.dialog).map(|p| {
             let custom = p.dialog_custom;
             let preset = p.dialog_preset;
@@ -1041,6 +1055,7 @@ impl Stage {
                 video,
                 profile,
                 details,
+                plugin_panel,
                 dialog,
                 admin,
                 search,
@@ -1090,6 +1105,7 @@ impl Render for Stage {
                 video,
                 profile,
                 details,
+                plugin_panel,
                 dialog,
                 admin,
                 search,
@@ -1378,6 +1394,17 @@ impl Render for Stage {
                             .child(div().size_full().child(v.clone())),
                     );
                 }
+                if let Some(v) = plugin_panel {
+                    root = root.child(
+                        div()
+                            .w(themes::metrics::LAYOUT_PEOPLE_PANEL)
+                            .h_full()
+                            .bg(colors.panel_background)
+                            .border_l_1()
+                            .border_color(colors.border)
+                            .child(div().size_full().child(v.clone())),
+                    );
+                }
                 if let Some(d) = dialog {
                     root = root.relative().child(
                         div()
@@ -1499,7 +1526,7 @@ pub fn capture_frames(
     // use a wider stage than the 960 px default.
     let width = if s.details.is_some() {
         DETAILS_STAGE_WIDTH
-    } else if s.search.is_some() {
+    } else if s.search.is_some() || s.plugin_panel.is_some() {
         SEARCH_STAGE_WIDTH
     } else {
         crate::harness::LOGICAL_W

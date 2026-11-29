@@ -11,6 +11,11 @@ use domain::{
     FileKind, FileRef, ImageRef, Inline, Message, MessageTs, ProviderExt, Reaction, RemoteUrl,
     RichText, Style,
 };
+use plugin_view::{
+    BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
+    DiffLineKind, IconBlock, Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, Tone,
+    TreeEntry, ViewTree,
+};
 
 /// A banner shown above the workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +255,35 @@ pub enum AdminStage {
     },
 }
 
+/// A link preview card the source hands the timeline, keyed by message ts.
+#[derive(Clone, Debug)]
+pub struct PluginPreview {
+    pub ts: String,
+    pub view: &'static str,
+    pub url: &'static str,
+    pub plugin: &'static str,
+    pub state: PluginPreviewState,
+}
+
+#[derive(Clone, Debug)]
+pub enum PluginPreviewState {
+    Ready(Arc<ViewTree>),
+    Loading,
+    Failed(&'static str),
+}
+
+/// A plugin view open in the right-hand panel.
+#[derive(Clone, Debug)]
+pub struct PluginPanel {
+    pub view: &'static str,
+    pub plugin: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub tree: Arc<ViewTree>,
+    /// The selected tab of the tree's `tabs` node (its id is `tabs`).
+    pub tab: usize,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -346,6 +380,10 @@ pub struct Scenario {
     pub people: Option<PeopleStage>,
     /// The open conversation shows its Files tab instead of the messages.
     pub files_tab: bool,
+    /// Cards the plugin renders under messages in the open conversation.
+    pub plugin_previews: Vec<PluginPreview>,
+    /// A plugin view open beside the timeline.
+    pub plugin_panel: Option<PluginPanel>,
 }
 
 /// What the People directory shows in a scenario.
@@ -502,6 +540,8 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         expired: false,
         people: None,
         files_tab: false,
+        plugin_previews: Vec::new(),
+        plugin_panel: None,
     }
 }
 
@@ -1108,6 +1148,593 @@ fn timeline_rich() -> Scenario {
             ),
         ],
     )
+}
+
+// The plugin scenarios feed `ViewTree`s straight into the renderer. A small
+// builder keeps the flat, parent-indexed shape readable in the fixture data.
+struct TreeBuilder {
+    nodes: Vec<ViewNode>,
+}
+
+impl TreeBuilder {
+    fn new(root: ViewNodeKind) -> Self {
+        Self {
+            nodes: vec![ViewNode {
+                id: None,
+                parent: None,
+                kind: root,
+            }],
+        }
+    }
+
+    fn add(&mut self, parent: u32, kind: ViewNodeKind) -> u32 {
+        let ix = self.nodes.len() as u32;
+        self.nodes.push(ViewNode {
+            id: None,
+            parent: Some(parent),
+            kind,
+        });
+        ix
+    }
+
+    fn id(&mut self, parent: u32, id: &str, kind: ViewNodeKind) -> u32 {
+        let ix = self.nodes.len() as u32;
+        self.nodes.push(ViewNode {
+            id: Some(id.into()),
+            parent: Some(parent),
+            kind,
+        });
+        ix
+    }
+
+    fn arc(self) -> Arc<ViewTree> {
+        Arc::new(ViewTree { nodes: self.nodes })
+    }
+}
+
+fn vspan(s: &str) -> ViewSpan {
+    ViewSpan {
+        text: s.into(),
+        bold: false,
+        italic: false,
+        code: false,
+        link: None,
+    }
+}
+
+fn vcode_span(s: &str) -> ViewSpan {
+    ViewSpan {
+        code: true,
+        ..vspan(s)
+    }
+}
+
+fn vtext(s: &str) -> ViewNodeKind {
+    ViewNodeKind::Text(vec![vspan(s)])
+}
+
+fn vheading(s: &str) -> ViewNodeKind {
+    ViewNodeKind::Heading(s.into())
+}
+
+fn vlabel(s: &str) -> ViewNodeKind {
+    ViewNodeKind::Label(s.into())
+}
+
+fn vcaption(s: &str) -> ViewNodeKind {
+    ViewNodeKind::Caption(s.into())
+}
+
+fn vbutton(label: &str, look: ButtonLook) -> ViewNodeKind {
+    ViewNodeKind::Button(ButtonBlock {
+        label: label.into(),
+        look,
+        disabled: false,
+    })
+}
+
+fn vicon(name: &str, tone: Tone) -> ViewNodeKind {
+    ViewNodeKind::Icon(IconBlock {
+        name: name.into(),
+        label: name.into(),
+        tone: Some(tone),
+    })
+}
+
+fn vbadge(text: &str, tone: Tone) -> ViewNodeKind {
+    ViewNodeKind::Badge(BadgeBlock {
+        text: text.into(),
+        tone,
+    })
+}
+
+fn vchip(text: &str) -> ViewNodeKind {
+    ViewNodeKind::Chip(text.into())
+}
+
+fn vdiff_line(kind: DiffLineKind, text: &str) -> DiffLine {
+    DiffLine {
+        kind,
+        text: text.into(),
+    }
+}
+
+/// The pull-request card of the preview board: title, state, checks, labels
+/// and the actions a read-only preview offers.
+fn preview_pull_request() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        vheading("feat(themes): Parla Light and Parla Dark brand themes as defaults"),
+    );
+    let state = t.add(0, ViewNodeKind::Row);
+    t.id(state, "state", vbadge("Open", Tone::Success));
+    t.add(
+        state,
+        ViewNodeKind::Text(vec![
+            ViewSpan {
+                bold: true,
+                ..vspan("jweber")
+            },
+            vspan(" wants to merge 1 commit into "),
+            vcode_span("main"),
+        ]),
+    );
+    t.add(0, ViewNodeKind::Divider);
+    let checks = t.add(0, ViewNodeKind::Row);
+    t.add(checks, vicon("check-circle", Tone::Success));
+    t.add(checks, vtext("12 passed"));
+    t.add(checks, vicon("alert", Tone::Danger));
+    t.add(checks, vtext("1 failed"));
+    t.add(checks, ViewNodeKind::Text(vec![vcode_span("clippy")]));
+    t.add(checks, vicon("eye", Tone::Warning));
+    t.add(checks, vtext("Review required"));
+    t.add(checks, vcaption("+142 −37 · 14 files"));
+    let labels = t.add(0, ViewNodeKind::Row);
+    t.add(labels, vchip("themes"));
+    t.add(labels, vchip("design"));
+    t.add(labels, vchip("needs-docs"));
+    t.add(0, ViewNodeKind::Divider);
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "open-panel",
+        vbutton("Open PR panel", ButtonLook::Primary),
+    );
+    t.id(
+        actions,
+        "checkout",
+        vbutton("gh pr checkout 385", ButtonLook::Default),
+    );
+    t.add(actions, ViewNodeKind::Spacer);
+    t.id(actions, "browser", vicon("external", Tone::Muted));
+    t.arc()
+}
+
+/// A blob link preview: a highlighted, numbered snippet with its own actions.
+fn preview_code() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let rows = "pub(crate) fn resolve(\n    appearance: Appearance,\n    colors: &ThemeColors,\n    o: &ParlaOverrides,\n) -> ParlaTokens {\n    let d = LogoTokens::defaults(appearance);\n    ParlaTokens {";
+    t.add(
+        0,
+        ViewNodeKind::Code(CodeBlock {
+            text: rows.into(),
+            language: Some("rust".into()),
+            line_numbers: true,
+            highlight: Some((1, 7)),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.id(
+        actions,
+        "code-viewer",
+        vbutton("Open in code viewer", ButtonLook::Default),
+    );
+    t.id(
+        actions,
+        "more-lines",
+        vbutton("Show 10 more lines", ButtonLook::Ghost),
+    );
+    t.add(actions, ViewNodeKind::Spacer);
+    t.add(actions, vcaption("Rust · 58 / 212 lines"));
+    t.arc()
+}
+
+/// A commit preview, as small as the board draws it.
+fn preview_commit() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        vheading("fix(themes): darken light focus ring to #E44A14"),
+    );
+    t.add(
+        0,
+        vcaption("mvidal committed 4 minutes ago · +6 −6 in 3 files"),
+    );
+    t.arc()
+}
+
+/// The Actions run preview: current state and the two visible jobs.
+fn preview_actions() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    let status = t.add(0, ViewNodeKind::Row);
+    t.add(status, vbadge("In progress · 3m 12s", Tone::Warning));
+    t.add(status, vcaption("on fix/focus-ring"));
+    t.add(0, ViewNodeKind::Divider);
+    let build = t.add(0, ViewNodeKind::Row);
+    t.id(build, "job-build", vicon("check-circle", Tone::Success));
+    t.add(build, vlabel("build"));
+    t.add(build, ViewNodeKind::Spacer);
+    t.add(build, vcaption("1m 04s"));
+    let test = t.add(0, ViewNodeKind::Row);
+    t.id(test, "job-test", vicon("refresh", Tone::Warning));
+    t.add(test, vlabel("test"));
+    t.add(test, ViewNodeKind::Spacer);
+    t.add(test, vcaption("running"));
+    t.arc()
+}
+
+/// The sign-in callout the previewer shows before it can use `gh`.
+fn preview_sign_in() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.add(
+        0,
+        ViewNodeKind::Callout(CalloutBlock {
+            tone: Tone::Warning,
+            title: Some("gh is not signed in".into()),
+            text: "Previews use your local gh CLI. Parla never stores a GitHub token.".into(),
+        }),
+    );
+    let actions = t.add(0, ViewNodeKind::Row);
+    t.add(
+        actions,
+        ViewNodeKind::Text(vec![vcode_span("gh auth login")]),
+    );
+    t.id(actions, "copy", vbutton("Copy", ButtonLook::Default));
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Ghost));
+    t.arc()
+}
+
+/// The PR panel of the second board: the Files tab selected, with the file
+/// list, two diffs and the inline review comment.
+fn plugin_panel_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
+        "Overview".into(),
+        "Files".into(),
+        "Checks".into(),
+        "Conversation".into(),
+    ]));
+    t.nodes[0].id = Some("tabs".into());
+    t.id(0, "overview", ViewNodeKind::Column);
+    let files = t.id(0, "files", ViewNodeKind::Column);
+    t.id(0, "checks", ViewNodeKind::Column);
+    t.id(0, "conversation", ViewNodeKind::Column);
+    let summary = t.add(files, ViewNodeKind::Row);
+    t.add(summary, vcaption("+142 −37 · 14 files · 1 commit"));
+    t.add(summary, ViewNodeKind::Spacer);
+    t.id(
+        summary,
+        "view-mode",
+        ViewNodeKind::Segmented(plugin_view::SelectInput {
+            label: "Diff view".into(),
+            options: vec![
+                plugin_view::Choice {
+                    value: "unified".into(),
+                    label: "Unified".into(),
+                },
+                plugin_view::Choice {
+                    value: "split".into(),
+                    label: "Split".into(),
+                },
+            ],
+            value: Some("unified".into()),
+        }),
+    );
+    t.id(
+        files,
+        "tree",
+        ViewNodeKind::Tree(vec![
+            TreeEntry {
+                label: "assets/themes".into(),
+                depth: 0,
+                expandable: true,
+                expanded: true,
+            },
+            TreeEntry {
+                label: "parla.json".into(),
+                depth: 1,
+                expandable: false,
+                expanded: false,
+            },
+            TreeEntry {
+                label: "crates/settings/src".into(),
+                depth: 0,
+                expandable: true,
+                expanded: false,
+            },
+            TreeEntry {
+                label: "docs/design".into(),
+                depth: 0,
+                expandable: true,
+                expanded: false,
+            },
+        ]),
+    );
+    t.add(
+        files,
+        ViewNodeKind::Diff(DiffBlock {
+            split: false,
+            hunks: vec![DiffHunk {
+                header: "@@ -3,8 +3,8 @@ \"themes\": [".into(),
+                lines: vec![
+                    vdiff_line(DiffLineKind::Context, "    {"),
+                    vdiff_line(DiffLineKind::Removed, "      \"name\": \"Paper\","),
+                    vdiff_line(DiffLineKind::Added, "      \"name\": \"Parla Light\","),
+                    vdiff_line(DiffLineKind::Context, "      \"appearance\": \"light\","),
+                    vdiff_line(
+                        DiffLineKind::Removed,
+                        "        \"background\": \"#f7f4ecff\",",
+                    ),
+                    vdiff_line(
+                        DiffLineKind::Added,
+                        "        \"background\": \"#f8f7f5ff\",",
+                    ),
+                    vdiff_line(
+                        DiffLineKind::Added,
+                        "        \"border.focused\": \"#e44a14ff\",",
+                    ),
+                ],
+            }],
+        }),
+    );
+    let comment = t.add(files, ViewNodeKind::Card);
+    let who = t.add(comment, ViewNodeKind::Row);
+    t.add(
+        who,
+        ViewNodeKind::Avatar(plugin_view::AvatarBlock {
+            name: "Aiko Tanaka".into(),
+            url: None,
+        }),
+    );
+    t.add(who, vlabel("atanaka"));
+    t.add(who, vcaption("on line 9 · 1h"));
+    t.add(
+        comment,
+        vtext("Darker than the brand orange, but it passes 3:1. Fine by me."),
+    );
+    let reply = t.add(comment, ViewNodeKind::Row);
+    t.id(
+        reply,
+        "reply",
+        vbutton("Reply on GitHub", ButtonLook::Default),
+    );
+    t.add(reply, vcaption("Opens in your browser"));
+    t.add(
+        files,
+        ViewNodeKind::Diff(DiffBlock {
+            split: false,
+            hunks: vec![DiffHunk {
+                header: "@@ -76,1 +76,1 @@ crates/settings/src/model.rs".into(),
+                lines: vec![
+                    vdiff_line(
+                        DiffLineKind::Removed,
+                        "pub const DEFAULT_LIGHT_THEME: &str = \"Paper\";",
+                    ),
+                    vdiff_line(
+                        DiffLineKind::Added,
+                        "pub const DEFAULT_LIGHT_THEME: &str = \"Parla Light\";",
+                    ),
+                ],
+            }],
+        }),
+    );
+    t.arc()
+}
+
+/// Four messages with preview cards: the last two are the PR and the code
+/// view of the board, the earlier ones a commit/run pair and a sign-in card.
+fn plugin_link_previews() -> Scenario {
+    let day = T0 + DAY;
+    let mut s = general(
+        "plugin_link_previews",
+        vec![
+            from("C1", &at(day, 1), "u2", "gh can preview the links below"),
+            from(
+                "C1",
+                &at(day + 60, 1),
+                "u4",
+                "Fixed in c41e9b2, CI is running",
+            ),
+            from(
+                "C1",
+                &at(day + 120, 1),
+                "u3",
+                "This is the loader we need to touch: src/theme.rs#L40-L58",
+            ),
+            from(
+                "C1",
+                &at(day + 180, 1),
+                "u2",
+                "Review please github.com/northwind/parla/pull/385",
+            ),
+        ],
+    );
+    let plugin = "GitHub previewer";
+    let preview = |ts: &str, view, url, state| PluginPreview {
+        ts: ts.into(),
+        view,
+        url,
+        plugin,
+        state,
+    };
+    s.plugin_previews = vec![
+        preview(
+            &at(day, 1),
+            "sign-in",
+            "https://github.com/northwind/infra/pull/77",
+            PluginPreviewState::Ready(preview_sign_in()),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "commit",
+            "https://github.com/northwind/parla/commit/c41e9b2",
+            PluginPreviewState::Ready(preview_commit()),
+        ),
+        preview(
+            &at(day + 60, 1),
+            "actions",
+            "https://github.com/northwind/parla/actions/runs/2048",
+            PluginPreviewState::Ready(preview_actions()),
+        ),
+        preview(
+            &at(day + 120, 1),
+            "code",
+            "https://github.com/northwind/parla/blob/main/crates/themes/src/theme.rs#L40-L58",
+            PluginPreviewState::Ready(preview_code()),
+        ),
+        preview(
+            &at(day + 180, 1),
+            "pull-request",
+            "https://github.com/northwind/parla/pull/385",
+            PluginPreviewState::Ready(preview_pull_request()),
+        ),
+    ];
+    s
+}
+
+/// The same PR open in a plugin panel beside the timeline.
+fn plugin_panel() -> Scenario {
+    let mut s = general(
+        "plugin_panel",
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Review please northwind/parla#385",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "Left a note on the tokens file, looks good otherwise.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "pull-request",
+        plugin: "GitHub previewer",
+        title: "#385 Parla Light and Parla Dark as defaults",
+        subtitle: "northwind/parla",
+        tree: plugin_panel_tree(),
+        tab: 1,
+    });
+    s
+}
+
+/// The Conversation tab of the PR panel as the plugin draws it: two
+/// comments, then the reply form and the review buttons.
+fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
+        "Overview".into(),
+        "Files 14".into(),
+        "Checks 1".into(),
+        "Conversation 2".into(),
+    ]));
+    t.nodes[0].id = Some("tabs".into());
+    t.id(0, "overview", ViewNodeKind::Column);
+    t.id(0, "files", ViewNodeKind::Column);
+    t.id(0, "checks", ViewNodeKind::Column);
+    let conversation = t.id(0, "conversation", ViewNodeKind::Column);
+    for (name, login, when, body) in [
+        (
+            "Aiko Tanaka",
+            "atanaka",
+            "commented 1 hour ago",
+            "Darker than the brand orange, but it passes 3:1. Fine by me.",
+        ),
+        (
+            "Marc Vidal",
+            "mvidal",
+            "requested changes 19 minutes ago",
+            "Please update the docs first.",
+        ),
+    ] {
+        let who = t.add(conversation, ViewNodeKind::Row);
+        t.add(
+            who,
+            ViewNodeKind::Avatar(plugin_view::AvatarBlock {
+                name: name.into(),
+                url: None,
+            }),
+        );
+        t.add(who, vlabel(login));
+        t.add(who, vcaption(when));
+        t.add(conversation, vtext(body));
+    }
+    t.add(conversation, ViewNodeKind::Divider);
+    let compose = t.id(conversation, "compose", ViewNodeKind::Column);
+    let form = t.id(compose, "post-reply", ViewNodeKind::Form);
+    t.id(
+        form,
+        "body",
+        ViewNodeKind::Input(plugin_view::TextInput {
+            label: "Reply".into(),
+            value: String::new(),
+            placeholder: Some("Write a reply".into()),
+        }),
+    );
+    let send = t.add(form, ViewNodeKind::Row);
+    t.id(send, "submit", vbutton("Reply", ButtonLook::Primary));
+    let review = t.add(compose, ViewNodeKind::Row);
+    t.id(
+        review,
+        "ask-approve",
+        vbutton("Approve", ButtonLook::Default),
+    );
+    t.id(
+        review,
+        "ask-request-changes",
+        vbutton("Request changes", ButtonLook::Default),
+    );
+    t.id(
+        review,
+        "browse",
+        vbutton("Open on GitHub", ButtonLook::Ghost),
+    );
+    t.add(compose, vcaption("Posted as you through gh."));
+    t.arc()
+}
+
+/// The PR panel on its Conversation tab: where a reply or a review is
+/// written.
+fn plugin_panel_conversation() -> Scenario {
+    let mut s = general(
+        "plugin_panel_conversation",
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Review please northwind/parla#385",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "Left a note on the tokens file, looks good otherwise.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "pull-request",
+        plugin: "GitHub previewer",
+        title: "#385 Parla Light and Parla Dark as defaults",
+        subtitle: "northwind/parla",
+        tree: plugin_panel_conversation_tree(),
+        tab: 3,
+    });
+    s
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider
@@ -3272,6 +3899,9 @@ pub fn all() -> Vec<Scenario> {
         timeline_offline(),
         composer_session_expired(),
         timeline_selected(),
+        plugin_link_previews(),
+        plugin_panel(),
+        plugin_panel_conversation(),
         reactions(),
         thread_open(),
         popout_thread(),

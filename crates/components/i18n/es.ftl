@@ -1236,3 +1236,15 @@ keycap-check = Seleccionado
 # control's name, or used alone as its description.
 a11y-unavailable-suffix = , no disponible
 a11y-unavailable = No disponible
+
+# Plugin views: the host's own strings around and inside a view a plugin
+# describes (link preview cards under messages, the plugin panel).
+plugin-tag-label = Plugin: { $name }
+plugin-preview-loading = Cargando la vista previa
+plugin-preview-failed = Esta vista previa no está disponible
+plugin-panel-refresh = Actualizar
+plugin-panel-footer = Dibujado por Parla a partir del árbol de vista del plugin
+plugin-view-loading = Cargando
+plugin-view-load-more = Cargar más
+plugin-view-progress = Progreso
+plugin-view-picker-unsupported = Aún no disponible

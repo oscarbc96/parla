@@ -1,0 +1,695 @@
+//! The preview cards: one view tree per kind of link, built from what
+//! `gh` printed. The host draws the frame, the plugin name and the URL.
+
+use parla_plugin_sdk::view::{
+    Builder, ButtonLook, CodeBlock, NodeKind, Span, Tone, avatar, badge, button, callout, caption,
+    chip, code, column, heading, node, rich, row, span, text,
+};
+use serde_json::Value;
+
+use crate::gh::Failure;
+use crate::target::{Repo, Target};
+use crate::{ids, strings, time};
+
+/// Cache time for things that still change: open pull requests and
+/// issues, running workflows, files at a branch.
+pub const CACHE_LIVE: u32 = 60;
+/// Cache time for things that are settled: merged, closed, commits, files
+/// at a full sha.
+pub const CACHE_SETTLED: u32 = 600;
+/// Cache time for a failure, the host's minimum, so it is asked again soon.
+pub const CACHE_FAILURE: u32 = 30;
+
+/// Most lines one code block shows, whatever the settings and clicks say.
+pub const MAX_CODE_LINES: usize = 400;
+const MAX_CODE_BYTES: usize = 48 * 1024;
+const MAX_LINE_CHARS: usize = 400;
+const MAX_LABELS: usize = 12;
+const MAX_JOBS: usize = 20;
+const MAX_GIST_FILES: usize = 10;
+
+/// A card and how the host should treat it.
+pub struct Card {
+    pub tree: Builder,
+    pub cache: u32,
+    /// Still running: worth a `refresh-after`.
+    pub live: bool,
+}
+
+impl Card {
+    fn new(tree: Builder, cache: u32) -> Self {
+        Self {
+            tree,
+            cache,
+            live: false,
+        }
+    }
+}
+
+// JSON access. `gh` output is read leniently: a missing field is empty.
+
+pub fn s<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+pub fn n(value: &Value, key: &str) -> u64 {
+    value.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+pub fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The login of a `{ "login": ... }` object, or GitHub's name for a
+/// deleted account.
+pub fn login<'a>(value: &'a Value, key: &str) -> &'a str {
+    match value.get(key).map(|a| s(a, "login")) {
+        Some(login) if !login.is_empty() => login,
+        _ => strings::GHOST,
+    }
+}
+
+fn or<'a>(text: &'a str, fallback: &'a str) -> &'a str {
+    if text.trim().is_empty() {
+        fallback
+    } else {
+        text
+    }
+}
+
+fn code_span(text: &str) -> Span {
+    Span {
+        code: true,
+        ..span(text)
+    }
+}
+
+pub fn cannot_preview() -> Card {
+    Card::new(
+        column().child(caption(strings::CANNOT_PREVIEW)),
+        CACHE_SETTLED,
+    )
+}
+
+/// The one-line card shown while previews do not expand by themselves.
+pub fn collapsed(target: &Target) -> Card {
+    let (kind, reference) = match target {
+        Target::Pull { repo, number } => (strings::KIND_PULL, format!("{}#{number}", repo.slug())),
+        Target::Issue { repo, number } => {
+            (strings::KIND_ISSUE, format!("{}#{number}", repo.slug()))
+        }
+        Target::Commit { repo, sha } => (
+            strings::KIND_COMMIT,
+            format!("{}@{}", repo.slug(), short_sha(sha)),
+        ),
+        Target::Run { repo, id } => (strings::KIND_RUN, format!("{}#{id}", repo.slug())),
+        Target::Blob { repo, path, .. } => (strings::KIND_FILE, format!("{}: {path}", repo.slug())),
+        Target::Gist { id, .. } => (strings::KIND_GIST, short_sha(id).to_string()),
+    };
+    Card::new(
+        row()
+            .child(text(strings::collapsed(kind, &reference)))
+            .child(button(ids::preview(&target.url()), strings::PREVIEW)),
+        CACHE_SETTLED,
+    )
+}
+
+/// What to show when `gh` gave nothing; `retry` is the id of the button
+/// that runs it again.
+pub fn failure(failure: &Failure, retry: String) -> Card {
+    let retry = button(retry, strings::RETRY);
+    let tree = match failure {
+        Failure::NotSignedIn => column()
+            .child(
+                callout(Tone::Warning, strings::NOT_SIGNED_IN_TEXT)
+                    .title(strings::NOT_SIGNED_IN_TITLE),
+            )
+            .child(code(strings::LOGIN_COMMAND, Some("shell")))
+            .child(
+                row()
+                    .child(button(ids::COPY_LOGIN, strings::COPY))
+                    .child(retry),
+            ),
+        Failure::Missing => column()
+            .child(
+                callout(Tone::Warning, strings::GH_MISSING_TEXT).title(strings::GH_MISSING_TITLE),
+            )
+            .child(row().child(retry)),
+        Failure::TooMany => column()
+            .child(callout(Tone::Warning, strings::TOO_MANY))
+            .child(row().child(retry)),
+        Failure::TooLarge => column().child(callout(Tone::Info, strings::TOO_LARGE)),
+        Failure::NotFound => column()
+            .child(callout(Tone::Info, strings::NOT_FOUND))
+            .child(row().child(retry)),
+        Failure::Refused(reason) => column()
+            .child(callout(Tone::Danger, reason.clone()).title(strings::FAILED))
+            .child(row().child(retry)),
+        Failure::Other(code) => {
+            let detail = code.map_or(strings::FAILED.to_string(), strings::exit_code);
+            column()
+                .child(callout(Tone::Danger, detail).title(strings::FAILED))
+                .child(row().child(retry))
+        }
+    };
+    Card::new(tree, CACHE_FAILURE)
+}
+
+// Pull requests.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckState {
+    Passed,
+    Failed,
+    Running,
+}
+
+pub struct Check {
+    pub name: String,
+    pub workflow: String,
+    pub state: CheckState,
+    /// Run time of a finished check run.
+    pub seconds: Option<u64>,
+}
+
+/// The checks of `statusCheckRollup`: check runs and commit statuses.
+pub fn checks(pr: &Value) -> Vec<Check> {
+    list(pr, "statusCheckRollup")
+        .iter()
+        .map(|item| {
+            let is_status =
+                s(item, "__typename") == "StatusContext" || item.get("context").is_some();
+            if is_status {
+                let state = match s(item, "state") {
+                    "SUCCESS" => CheckState::Passed,
+                    "PENDING" | "EXPECTED" => CheckState::Running,
+                    _ => CheckState::Failed,
+                };
+                return Check {
+                    name: s(item, "context").into(),
+                    workflow: String::new(),
+                    state,
+                    seconds: None,
+                };
+            }
+            let state = if s(item, "status") != "COMPLETED" {
+                CheckState::Running
+            } else {
+                match s(item, "conclusion") {
+                    "SUCCESS" | "NEUTRAL" | "SKIPPED" => CheckState::Passed,
+                    _ => CheckState::Failed,
+                }
+            };
+            Check {
+                name: s(item, "name").into(),
+                workflow: s(item, "workflowName").into(),
+                state,
+                seconds: (state != CheckState::Running)
+                    .then(|| time::seconds_between(s(item, "startedAt"), s(item, "completedAt")))
+                    .flatten(),
+            }
+        })
+        .collect()
+}
+
+pub fn count_checks(checks: &[Check], state: CheckState) -> u64 {
+    checks.iter().filter(|c| c.state == state).count() as u64
+}
+
+fn pr_state(pr: &Value) -> (&'static str, Tone) {
+    match s(pr, "state") {
+        "MERGED" => (strings::STATE_MERGED, Tone::Info),
+        "CLOSED" => (strings::STATE_CLOSED, Tone::Danger),
+        _ if pr.get("isDraft").and_then(Value::as_bool) == Some(true) => {
+            (strings::STATE_DRAFT, Tone::Muted)
+        }
+        _ => (strings::STATE_OPEN, Tone::Success),
+    }
+}
+
+fn pr_settled(pr: &Value) -> bool {
+    matches!(s(pr, "state"), "MERGED" | "CLOSED")
+}
+
+/// The rows every pull request view shares: state and merge line, checks
+/// and review, the change counts, the labels.
+pub fn pr_summary(pr: &Value) -> Vec<Builder> {
+    let author = login(pr, "author");
+    let commits = list(pr, "commits").len() as u64;
+    let (state, tone) = pr_state(pr);
+    let line = if s(pr, "state") == "MERGED" {
+        strings::merged(author, commits)
+    } else {
+        strings::wants_to_merge(author, commits)
+    };
+    let mut rows = vec![
+        row()
+            .child(badge(state, tone))
+            .child(avatar(author, None))
+            .child(rich([span(line), code_span(s(pr, "baseRefName"))])),
+    ];
+
+    let checks = checks(pr);
+    let mut status = row();
+    let mut any = false;
+    let passed = count_checks(&checks, CheckState::Passed);
+    if passed > 0 {
+        status = status.child(badge(strings::passed(passed), Tone::Success));
+        any = true;
+    }
+    let failed: Vec<&str> = checks
+        .iter()
+        .filter(|c| c.state == CheckState::Failed)
+        .map(|c| c.name.as_str())
+        .collect();
+    if !failed.is_empty() {
+        status = status.child(badge(
+            strings::failed(failed.len() as u64, &failed),
+            Tone::Danger,
+        ));
+        any = true;
+    }
+    let running = count_checks(&checks, CheckState::Running);
+    if running > 0 {
+        status = status.child(badge(strings::running(running), Tone::Warning));
+        any = true;
+    }
+    let review = match s(pr, "reviewDecision") {
+        "REVIEW_REQUIRED" => Some((strings::REVIEW_REQUIRED, Tone::Warning)),
+        "APPROVED" => Some((strings::REVIEW_APPROVED, Tone::Success)),
+        "CHANGES_REQUESTED" => Some((strings::REVIEW_CHANGES, Tone::Danger)),
+        _ => None,
+    };
+    if let Some((label, tone)) = review {
+        status = status.child(badge(label, tone));
+        any = true;
+    }
+    if any {
+        rows.push(status);
+    }
+
+    rows.push(text(strings::change_stats(
+        n(pr, "additions"),
+        n(pr, "deletions"),
+        n(pr, "changedFiles"),
+    )));
+    rows.extend(labels(pr));
+    rows
+}
+
+fn labels(value: &Value) -> Option<Builder> {
+    let names: Vec<&str> = list(value, "labels")
+        .iter()
+        .map(|l| s(l, "name"))
+        .filter(|name| !name.is_empty())
+        .take(MAX_LABELS)
+        .collect();
+    (!names.is_empty()).then(|| row().children(names.into_iter().map(chip)))
+}
+
+pub fn pull(pr: &Value, repo: &Repo, number: &str, url: &str) -> Card {
+    let tree = column()
+        .child(caption(strings::repo_number(&repo.slug(), number)))
+        .child(heading(or(s(pr, "title"), strings::NO_TITLE)))
+        .children(pr_summary(pr))
+        .child(
+            row()
+                .child(
+                    button(ids::open_panel(repo, number), strings::OPEN_PANEL)
+                        .look(ButtonLook::Primary),
+                )
+                .child(button(
+                    ids::copy_checkout(number),
+                    strings::checkout_command(number),
+                ))
+                .child(button(ids::open(url), strings::OPEN_IN_BROWSER).look(ButtonLook::Ghost)),
+        );
+    let cache = if pr_settled(pr) {
+        CACHE_SETTLED
+    } else {
+        CACHE_LIVE
+    };
+    Card::new(tree, cache)
+}
+
+// Issues.
+
+pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
+    let closed = s(issue, "state") == "CLOSED";
+    let (state, tone) = if closed {
+        (strings::STATE_CLOSED, Tone::Info)
+    } else {
+        (strings::STATE_OPEN, Tone::Success)
+    };
+    let when = time::relative(time::now(), s(issue, "createdAt"));
+    let mut line = strings::opened_by(&when, login(issue, "author"));
+    line.push_str(" · ");
+    line.push_str(&strings::comments(list(issue, "comments").len() as u64));
+    let assignees: Vec<&str> = list(issue, "assignees")
+        .iter()
+        .map(|a| s(a, "login"))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut meta = row().child(badge(state, tone));
+    if assignees.is_empty() {
+        meta = meta.child(text(line));
+    } else {
+        line.push_str(&format!(
+            " · {} {}",
+            strings::ASSIGNED_TO,
+            assignees.join(", ")
+        ));
+        meta = meta
+            .child(text(line))
+            .children(assignees.iter().take(3).map(|a| avatar(*a, None)));
+    }
+    let tree = column()
+        .child(caption(strings::repo_issue(&repo.slug(), number)))
+        .child(heading(or(s(issue, "title"), strings::NO_TITLE)))
+        .child(meta)
+        .children(labels(issue));
+    Card::new(tree, if closed { CACHE_SETTLED } else { CACHE_LIVE })
+}
+
+// Commits.
+
+pub fn short_sha(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
+}
+
+pub fn commit(commit: &Value, repo: &Repo, sha: &str) -> Card {
+    let inner = commit.get("commit").unwrap_or(&Value::Null);
+    let message = s(inner, "message");
+    let title = message.lines().next().unwrap_or_default();
+    let git_author = inner.get("author").unwrap_or(&Value::Null);
+    let author = match commit.get("author").map(|a| s(a, "login")) {
+        Some(login) if !login.is_empty() => login,
+        _ => or(s(git_author, "name"), strings::GHOST),
+    };
+    let date = match inner.get("committer").map(|c| s(c, "date")) {
+        Some(date) if !date.is_empty() => date,
+        _ => s(git_author, "date"),
+    };
+    let stats = commit.get("stats").unwrap_or(&Value::Null);
+    let line = format!(
+        "{} · {}",
+        strings::committed(author, &time::relative(time::now(), date)),
+        strings::change_stats_in(
+            n(stats, "additions"),
+            n(stats, "deletions"),
+            list(commit, "files").len() as u64
+        )
+    );
+    let full = or(s(commit, "sha"), sha);
+    let tree = column()
+        .child(caption(strings::repo_commit(&repo.slug(), short_sha(full))))
+        .child(heading(or(title, strings::NO_TITLE)))
+        .child(text(line));
+    Card::new(tree, CACHE_SETTLED)
+}
+
+// Workflow runs.
+
+fn run_state(status: &str, conclusion: &str) -> (&'static str, Tone) {
+    match status {
+        "completed" => match conclusion {
+            "success" => (strings::RUN_SUCCESS, Tone::Success),
+            "failure" | "startup_failure" => (strings::RUN_FAILED, Tone::Danger),
+            "cancelled" => (strings::RUN_CANCELLED, Tone::Muted),
+            "skipped" => (strings::RUN_SKIPPED, Tone::Muted),
+            "timed_out" => (strings::RUN_TIMED_OUT, Tone::Danger),
+            "neutral" => (strings::RUN_NEUTRAL, Tone::Muted),
+            "action_required" => (strings::RUN_ACTION_REQUIRED, Tone::Warning),
+            _ => (strings::RUN_COMPLETED, Tone::Muted),
+        },
+        "in_progress" => (strings::RUN_IN_PROGRESS, Tone::Warning),
+        _ => (strings::RUN_QUEUED, Tone::Muted),
+    }
+}
+
+/// `jobs` is the `.../jobs` answer, when it could be read.
+pub fn run(run: &Value, jobs: Option<&Value>, id: &str) -> Card {
+    let now = time::now();
+    let status = s(run, "status");
+    let live = status != "completed";
+    let (state, tone) = run_state(status, s(run, "conclusion"));
+    let workflow = match s(run, "path").rsplit('/').next() {
+        Some(file) if !file.is_empty() => file,
+        _ => or(s(run, "name"), strings::KIND_RUN),
+    };
+    let number = match n(run, "run_number") {
+        0 => id.to_string(),
+        number => number.to_string(),
+    };
+    let started = s(run, "run_started_at");
+    let elapsed = if live {
+        now.and_then(|now| time::seconds_since(now, started))
+    } else {
+        time::seconds_between(started, s(run, "updated_at"))
+    };
+    let mut state_line = match elapsed {
+        Some(seconds) => vec![span(format!("· {}", strings::duration(seconds)))],
+        None => Vec::new(),
+    };
+    let branch = s(run, "head_branch");
+    if !branch.is_empty() {
+        state_line.push(span(format!(" {}", strings::on_branch(""))));
+        state_line.push(code_span(branch));
+    }
+    let mut head = row().child(badge(state, tone));
+    if !state_line.is_empty() {
+        head = head.child(rich(state_line));
+    }
+    let mut tree = column()
+        .child(caption(strings::run_title(workflow, &number)))
+        .child(heading(or(
+            s(run, "display_title"),
+            or(s(run, "name"), strings::KIND_RUN),
+        )))
+        .child(head);
+    let all = jobs.map_or(&[][..], |j| list(j, "jobs"));
+    for job in all.iter().take(MAX_JOBS) {
+        let job_status = s(job, "status");
+        let (label, tone) = run_state(job_status, s(job, "conclusion"));
+        let detail = match job_status {
+            "completed" => time::seconds_between(s(job, "started_at"), s(job, "completed_at"))
+                .map(strings::duration)
+                .unwrap_or_default(),
+            "in_progress" => strings::JOB_RUNNING.into(),
+            _ => strings::JOB_QUEUED.into(),
+        };
+        let mut line = row()
+            .child(text(or(s(job, "name"), strings::KIND_RUN)))
+            .child(badge(label, tone));
+        if !detail.is_empty() {
+            line = line.child(caption(detail));
+        }
+        tree = tree.child(line);
+    }
+    if all.len() > MAX_JOBS {
+        tree = tree.child(caption(strings::more_jobs((all.len() - MAX_JOBS) as u64)));
+    }
+    Card {
+        tree,
+        cache: if live { CACHE_LIVE } else { CACHE_SETTLED },
+        live,
+    }
+}
+
+// Code.
+
+/// The display name and the `code` node language of a file name.
+pub fn language(file: &str) -> (&'static str, Option<&'static str>) {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let lower = name.to_ascii_lowercase();
+    match lower.as_str() {
+        "dockerfile" => return ("Dockerfile", Some("dockerfile")),
+        "makefile" => return ("Makefile", Some("makefile")),
+        _ => {}
+    }
+    let extension = match lower.rsplit_once('.') {
+        Some((_, extension)) => extension,
+        None => return (strings::PLAIN_TEXT, None),
+    };
+    let (display, id) = match extension {
+        "rs" => ("Rust", "rust"),
+        "py" => ("Python", "python"),
+        "js" | "mjs" | "cjs" => ("JavaScript", "javascript"),
+        "jsx" => ("JavaScript", "jsx"),
+        "ts" | "mts" | "cts" => ("TypeScript", "typescript"),
+        "tsx" => ("TypeScript", "tsx"),
+        "go" => ("Go", "go"),
+        "rb" => ("Ruby", "ruby"),
+        "java" => ("Java", "java"),
+        "kt" | "kts" => ("Kotlin", "kotlin"),
+        "swift" => ("Swift", "swift"),
+        "c" | "h" => ("C", "c"),
+        "cc" | "cpp" | "cxx" | "hpp" | "hh" => ("C++", "cpp"),
+        "cs" => ("C#", "csharp"),
+        "php" => ("PHP", "php"),
+        "sh" | "bash" | "zsh" => ("Shell", "shell"),
+        "json" => ("JSON", "json"),
+        "toml" => ("TOML", "toml"),
+        "yml" | "yaml" => ("YAML", "yaml"),
+        "md" | "markdown" => ("Markdown", "markdown"),
+        "html" | "htm" => ("HTML", "html"),
+        "css" => ("CSS", "css"),
+        "scss" => ("SCSS", "scss"),
+        "sql" => ("SQL", "sql"),
+        "xml" | "svg" => ("XML", "xml"),
+        "lua" => ("Lua", "lua"),
+        "zig" => ("Zig", "zig"),
+        "ex" | "exs" => ("Elixir", "elixir"),
+        "hs" => ("Haskell", "haskell"),
+        "scala" => ("Scala", "scala"),
+        "dart" => ("Dart", "dart"),
+        "wit" => ("WIT", "wit"),
+        "ftl" => ("Fluent", "fluent"),
+        _ => return (strings::PLAIN_TEXT, None),
+    };
+    (display, Some(id))
+}
+
+/// A code block of `content` with its footer.
+///
+/// Shows the selected `lines` (or the file from its first line), at most
+/// `limit` of them. A selection that starts past line 1 carries its real
+/// line numbers in the text, because a `code` node numbers from 1.
+/// `more` makes the id of the "Show N more lines" button from the next
+/// limit; `step` is how many lines one click adds.
+fn code_nodes(
+    content: &str,
+    file: &str,
+    lines: Option<(u32, u32)>,
+    limit: usize,
+    step: usize,
+    more: impl Fn(usize) -> String,
+) -> Vec<Builder> {
+    let all: Vec<&str> = content.lines().collect();
+    let total = all.len();
+    if total == 0 {
+        return vec![caption(strings::EMPTY_FILE)];
+    }
+    let mut out = Vec::new();
+    let selection = match lines {
+        Some((first, _)) if first as usize > total => {
+            out.push(caption(strings::LINES_OUT_OF_RANGE));
+            None
+        }
+        other => other,
+    };
+    let (first, last) = match selection {
+        Some((first, last)) => (first as usize, (last as usize).min(total)),
+        None => (1, total),
+    };
+    let selected = last - first + 1;
+    let wanted = selected.min(limit).min(MAX_CODE_LINES);
+    let width = (first + wanted - 1).to_string().len();
+    let mut body = String::new();
+    let mut shown = 0;
+    for (offset, line) in all[first - 1..first - 1 + wanted].iter().enumerate() {
+        let line: String = line.chars().take(MAX_LINE_CHARS).collect();
+        if shown > 0 && body.len() + line.len() + width + 3 > MAX_CODE_BYTES {
+            break;
+        }
+        if shown > 0 {
+            body.push('\n');
+        }
+        if first > 1 {
+            body.push_str(&format!("{:>width$}  ", first + offset));
+        }
+        body.push_str(&line);
+        shown += 1;
+    }
+    let cut_by_size = shown < wanted;
+    let (display, id) = language(file);
+    out.push(node(NodeKind::Code(CodeBlock {
+        text: body,
+        language: id.map(Into::into),
+        line_numbers: first == 1,
+        highlight: selection.map(|_| (1, shown as u32)),
+    })));
+    let mut footer = row();
+    let remaining = selected - shown;
+    if remaining > 0 && !cut_by_size && shown < MAX_CODE_LINES {
+        footer = footer.child(button(
+            more(shown + step),
+            strings::show_more_lines(remaining.min(step) as u64),
+        ));
+    }
+    out.push(footer.child(caption(strings::code_caption(
+        display,
+        shown as u64,
+        total as u64,
+    ))));
+    out
+}
+
+/// A file at a ref. `content` is `None` while code previews are off.
+pub fn blob(target: &Target, content: Option<&[u8]>, limit: usize, step: usize) -> Card {
+    let Target::Blob {
+        git_ref,
+        path,
+        lines,
+        ..
+    } = target
+    else {
+        return cannot_preview();
+    };
+    let mut tree = column().child(caption(strings::file_lines(path, *lines)));
+    let url = target.url();
+    tree = match content {
+        None => tree.child(caption(strings::CODE_OFF)),
+        Some(bytes) => match std::str::from_utf8(bytes) {
+            Ok(content) if !content.contains('\0') => {
+                tree.children(code_nodes(content, path, *lines, limit, step, |next| {
+                    ids::more(next, &url)
+                }))
+            }
+            _ => tree.child(caption(strings::BINARY_FILE)),
+        },
+    };
+    let at_sha = git_ref.len() == 40 && git_ref.bytes().all(|b| b.is_ascii_hexdigit());
+    Card::new(tree, if at_sha { CACHE_SETTLED } else { CACHE_LIVE })
+}
+
+pub fn gist(gist: &Value, target: &Target, show_code: bool, limit: usize, step: usize) -> Card {
+    let owner = login(gist, "owner");
+    let mut tree = column()
+        .child(caption(strings::gist_by(owner)))
+        .child(heading(or(s(gist, "description"), strings::NO_DESCRIPTION)));
+    let files: Vec<&Value> = gist
+        .get("files")
+        .and_then(Value::as_object)
+        .map(|files| files.values().collect())
+        .unwrap_or_default();
+    let names: Vec<&str> = files
+        .iter()
+        .map(|f| s(f, "filename"))
+        .filter(|name| !name.is_empty())
+        .collect();
+    if !names.is_empty() {
+        tree =
+            tree.child(row().children(names.iter().take(MAX_GIST_FILES).map(|name| chip(*name))));
+    }
+    if names.len() > MAX_GIST_FILES {
+        tree = tree.child(caption(strings::more_files_on_github(
+            (names.len() - MAX_GIST_FILES) as u64,
+        )));
+    }
+    if show_code && let Some(first) = files.first() {
+        let url = target.url();
+        tree = tree.children(code_nodes(
+            s(first, "content"),
+            s(first, "filename"),
+            None,
+            limit,
+            step,
+            |next| ids::more(next, &url),
+        ));
+    }
+    Card::new(tree, CACHE_LIVE)
+}

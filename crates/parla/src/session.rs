@@ -3212,7 +3212,75 @@ impl SearchSource for WorkspaceSession {
     }
 }
 
+impl WorkspaceSession {
+    /// Delivers a view event (a click in a panel or a due refresh) to its
+    /// plugin, then repaints the panel when the answer arrives.
+    pub(crate) fn plugin_view_event(
+        &mut self,
+        view: &plugin_view::ViewId,
+        event: plugin_view::ViewEvent,
+        cx: &mut App,
+    ) {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let this = self.this.clone();
+        let service = cx
+            .global::<crate::plugins::previews::LinkPreviews>()
+            .clone();
+        service.event(&manager, &plugins, view, event, this, cx);
+    }
+}
+
 impl TimelineSource for WorkspaceSession {
+    fn link_previews(
+        &mut self,
+        m: &Message,
+        cx: &mut App,
+    ) -> Vec<components::timeline::LinkPreview> {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return Vec::new();
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let parser = self.content.clone();
+        let Some(conversation) = self.selected().cloned() else {
+            return Vec::new();
+        };
+        let plugin = TimelineSource::provider_name(self).into();
+        let this = self.this.clone();
+        let service = cx
+            .global::<crate::plugins::previews::LinkPreviews>()
+            .clone();
+        service.collect(
+            &manager,
+            &plugins,
+            m,
+            parser.as_ref(),
+            plugin,
+            conversation,
+            this,
+            cx,
+        )
+    }
+
+    fn link_preview_event(
+        &mut self,
+        view: &plugin_view::ViewId,
+        event: plugin_view::ViewEvent,
+        cx: &mut App,
+    ) {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let this = self.this.clone();
+        let service = cx
+            .global::<crate::plugins::previews::LinkPreviews>()
+            .clone();
+        service.event(&manager, &plugins, view, event, this, cx);
+    }
+
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
     }

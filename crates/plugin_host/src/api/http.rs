@@ -14,7 +14,7 @@ use super::parla::plugin::http::{Host, Method, Request, Response};
 use super::parla::plugin::types;
 use crate::backend::{ApiError, HostBackend, HttpMethod, HttpRequest};
 use crate::caps::{self, CallContext, Denied, Grant, HostCall, Origin};
-use crate::context::HttpLimiter;
+use crate::context::Limiter;
 use crate::linker::PluginState;
 use crate::manifest::PluginId;
 
@@ -57,7 +57,7 @@ impl Host for PluginState {
 
 pub(crate) async fn fetch(
     ctx: FetchContext,
-    limiter: Arc<HttpLimiter>,
+    limiter: Arc<Limiter>,
     request: Request,
 ) -> Result<Response, ApiError> {
     // One in-flight slot for the whole chain.
@@ -245,7 +245,7 @@ mod tests {
     }
 
     fn run(ctx: &FetchContext, request: Request) -> Result<Response, ApiError> {
-        let limiter = Arc::new(HttpLimiter::new());
+        let limiter = Arc::new(Limiter::http());
         rt().block_on(fetch(ctx.clone_for_test(), limiter, request))
     }
 
@@ -435,7 +435,7 @@ mod tests {
     fn a_hundred_and_twenty_requests_a_minute() {
         let backend = Arc::new(MemoryBackend::new());
         let c = ctx(backend);
-        let limiter = Arc::new(HttpLimiter::new());
+        let limiter = Arc::new(Limiter::http());
         rt().block_on(async {
             for _ in 0..crate::context::HTTP_PER_MINUTE {
                 fetch(

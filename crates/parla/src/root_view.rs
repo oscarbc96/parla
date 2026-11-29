@@ -217,6 +217,14 @@ enum RightPanel {
     Profile(ProfilePane),
     Details(DetailsPane),
     Thread(ThreadPane),
+    /// A view opened by a plugin (`ui.open-panel`).
+    Plugin(PluginPane),
+}
+
+/// One plugin panel shown in the right column.
+struct PluginPane {
+    panel: Entity<components::plugin_panel::PluginPanel>,
+    _sub: Subscription,
 }
 
 impl RightPanel {
@@ -230,6 +238,7 @@ impl RightPanel {
             RightPanel::Profile(p) => p.panel.focus_handle(cx),
             RightPanel::Details(p) => p.panel.focus_handle(cx),
             RightPanel::Thread(p) => p.panel.focus_handle(cx),
+            RightPanel::Plugin(p) => p.panel.focus_handle(cx),
         }
     }
 }
@@ -502,6 +511,7 @@ pub struct RootView {
     call_bar: Option<CallBarHost>,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
+    _plugin_ui_sub: Option<Subscription>,
 }
 
 impl RootView {
@@ -585,7 +595,19 @@ impl RootView {
             call_bar: None,
             rail_accents: None,
             lock_focus: None,
+            _plugin_ui_sub: None,
         };
+        // A plugin's `ui.open-panel` arrives on the UI thread through the
+        // plugin UI entity; the root shows that panel in the right column.
+        if let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() {
+            let ui = handle.0.clone();
+            this._plugin_ui_sub = Some(cx.subscribe(
+                &ui,
+                |this, ui, event: &crate::plugins::ui::PluginUiEvent, cx| {
+                    this.on_plugin_ui(&ui, event, cx);
+                },
+            ));
+        }
         // The idle lock covers the window while it is on.
         if let Some(h) = cx.try_global::<crate::idle_lock::IdleLockHandle>() {
             cx.observe(&h.0.clone(), |_, _, cx| cx.notify()).detach();
@@ -651,6 +673,85 @@ impl RootView {
             this.sync_active(window, cx);
         }
         this
+    }
+
+    /// Shows, updates or removes a panel a plugin opened.
+    fn on_plugin_ui(
+        &mut self,
+        ui: &Entity<crate::plugins::ui::PluginUi>,
+        event: &crate::plugins::ui::PluginUiEvent,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::plugins::ui::PluginUiEvent;
+        match event {
+            PluginUiEvent::Open(view) => {
+                let Some(panel) = ui.read(cx).panel(view).cloned() else {
+                    return;
+                };
+                let this = cx.entity().downgrade();
+                let id = view.clone();
+                let sub = cx.subscribe(&panel, move |_, _, ev, cx| {
+                    use components::plugin_panel::PluginPanelEvent;
+                    match ev {
+                        PluginPanelEvent::Close => {
+                            this.update(cx, |this, cx| {
+                                let session = this.ready.as_ref().map(|r| r.session.clone());
+                                if let Some(session) = session {
+                                    session.update(cx, |s, cx| {
+                                        s.plugin_view_event(&id, plugin_view::ViewEvent::Closed, cx)
+                                    });
+                                }
+                                if let Some(handle) = cx
+                                    .try_global::<crate::plugins::ui::PluginUiHandle>()
+                                    .cloned()
+                                {
+                                    handle.0.update(cx, |u, cx| u.close(&id, cx));
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                        }
+                        PluginPanelEvent::View(ev) => {
+                            let event = ev.clone();
+                            let id = id.clone();
+                            this.update(cx, |this, cx| {
+                                if let Some(session) =
+                                    this.ready.as_ref().map(|r| r.session.clone())
+                                {
+                                    session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
+                                }
+                            })
+                            .ok();
+                        }
+                    }
+                });
+                if let Some(ready) = self.ready.as_mut() {
+                    ready.close_right(cx);
+                    ready.right = Some(RightPanel::Plugin(PluginPane { panel, _sub: sub }));
+                }
+                cx.notify();
+            }
+            PluginUiEvent::Changed(_) => cx.notify(),
+            PluginUiEvent::Refresh(view) => {
+                let event = plugin_view::ViewEvent::Refresh;
+                let id = view.clone();
+                if let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) {
+                    session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
+                }
+            }
+            PluginUiEvent::Closed(view) => {
+                let close = self.ready.as_ref().and_then(|r| match &r.right {
+                    Some(RightPanel::Plugin(p)) => Some(p.panel.read(cx).view_id() == view),
+                    _ => None,
+                });
+                if close == Some(true)
+                    && let Some(ready) = self.ready.as_mut()
+                {
+                    ready.right = None;
+                }
+                cx.notify();
+            }
+        }
     }
 
     /// Reacts to the manager: shows the active session, reports a failed start
@@ -4812,6 +4913,7 @@ impl Render for RootView {
                     RightPanel::Profile(p) => p.panel.clone().into_any_element(),
                     RightPanel::Details(p) => p.panel.clone().into_any_element(),
                     RightPanel::Thread(p) => p.panel.clone().into_any_element(),
+                    RightPanel::Plugin(p) => p.panel.clone().into_any_element(),
                 })
         };
         // Empty until a thread, search or profile opens: the timeline takes the width.

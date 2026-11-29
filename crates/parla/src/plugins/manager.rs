@@ -39,7 +39,7 @@ use plugin_host::context::PluginContext;
 use plugin_host::engine::{PluginEngine, PluginInstance};
 use plugin_host::install::{
     Blocklist, Installer, InstallerConfig, NoBlocklist, PluginSecrets, PrecompileQueue,
-    SettingsFile,
+    SettingsFile, grant_from_rows, grant_rows,
 };
 use plugin_host::manifest::{Manifest, PluginId};
 use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
@@ -49,8 +49,10 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use super::backend::{AppBackend, HttpTransport, Transport};
 use super::download::{Downloader, HttpDownloader};
+use super::exec::ExecResolver;
 use super::official::{self, Official, PackageMeta};
 use super::secrets::{PluginSecretStore, Secrets};
+use super::ui::{NoUi, UiSink};
 
 /// The secret the providers read.
 pub const API_KEY: &str = "api_key";
@@ -89,6 +91,9 @@ pub struct ManagerConfig {
     packages: bool,
     /// Where a package comes from (tests script it).
     downloader: Arc<dyn Downloader>,
+    /// Where the plugin's `ui` calls go. The app hops them to the UI thread;
+    /// tests that never run a view keep the refusing default.
+    ui: Arc<dyn UiSink>,
 }
 
 impl ManagerConfig {
@@ -110,6 +115,7 @@ impl ManagerConfig {
             sqlite: None,
             packages: true,
             downloader: Arc::new(HttpDownloader::new()),
+            ui: Arc::new(NoUi),
         }
     }
 
@@ -136,6 +142,12 @@ impl ManagerConfig {
 
     pub fn with_downloader(mut self, downloader: Arc<dyn Downloader>) -> Self {
         self.downloader = downloader;
+        self
+    }
+
+    /// Where a plugin's UI requests are carried.
+    pub fn with_ui(mut self, ui: Arc<dyn UiSink>) -> Self {
+        self.ui = ui;
         self
     }
 
@@ -372,6 +384,18 @@ impl State {
             .unwrap_or_else(PoisonError::into_inner) = map;
     }
 
+    /// Keeps the in-memory grant in step with a re-grant written to app.db.
+    fn capture_installed_grant(&self, id: &str, grant: Grant) {
+        if let Some(p) = self
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(id)
+        {
+            p.grant = Arc::new(grant);
+        }
+    }
+
     fn remove_installed(&self, id: &str) {
         self.installed
             .lock()
@@ -511,7 +535,9 @@ impl PluginManager {
             secrets: self.secret_remover.clone(),
             precompile,
             blocklist: Arc::new(NoBlocklist) as Arc<dyn Blocklist>,
-            resolve_exec: Box::new(|_| None),
+            resolve_exec: super::exec::installer_resolver(super::exec::ExecResolver::new(
+                &config.settings_file,
+            )),
         }));
         Ok(())
     }
@@ -525,6 +551,21 @@ impl PluginManager {
                 "the plugin is not available in this build".to_owned(),
             ));
         };
+        // The UI disables Install until every declared program resolves. Do
+        // the same check here: a missing gh must not download or stage a
+        // package that cannot be granted.
+        if official.kind == official::OfficialKind::Renderer {
+            let resolver = super::exec::ExecResolver::new(&self.state.config.settings_file);
+            for rule in &official::manifest(id)
+                .ok_or(GifError::NeedsSetup)?
+                .capabilities
+                .exec
+            {
+                if resolver.resolve(id, &rule.program).is_none() {
+                    return Err(GifError::Failed(format!("{} was not found", rule.program)));
+                }
+            }
+        }
         let bytes = self.download(official.id, package).await?;
         self.ensure_installer().await?;
         std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
@@ -663,7 +704,7 @@ impl PluginManager {
     /// Reads every catalog provider's key names once (the settings page and
     /// the picker call it when they first open).
     pub async fn prime_keys(&self) {
-        for official in official::all() {
+        for official in official::media() {
             let has_key = self
                 .secrets
                 .keys(official.id)
@@ -875,7 +916,7 @@ impl PluginManager {
             title: official.title.to_owned(),
             description_key: official.description_key,
             hosts: official.hosts.iter().map(|h| (*h).to_owned()).collect(),
-            key_url: Some(official.key_url.to_owned()),
+            key_url: official.key_url.map(str::to_owned),
             state,
         }
     }
@@ -957,6 +998,8 @@ impl PluginManager {
             self.secrets.clone(),
             plugins.clone(),
             self.app_info(),
+            Arc::new(ExecResolver::new(&self.state.config.settings_file)),
+            self.state.config.ui.clone(),
         ));
         let context = PluginContext::new(
             manifest.id.clone(),
@@ -1081,6 +1124,206 @@ fn gif_item(item: MediaItem) -> GifItem {
     }
 }
 
+// --------------------------------------------------------------- renderers
+
+impl PluginManager {
+    /// Renderer plugins that are installed and enabled, with their manifests.
+    /// The link-preview service matches URLs against these patterns.
+    pub fn renderers(&self, plugins: &PluginsSettings) -> Vec<(String, Arc<Manifest>)> {
+        self.state
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(id, _)| {
+                official::get(id).is_some_and(|o| o.kind == official::OfficialKind::Renderer)
+                    && enabled(plugins, id)
+            })
+            .map(|(id, p)| (id.clone(), p.manifest.clone()))
+            .collect()
+    }
+
+    /// The installed manifest of `id`, when the package is loaded. The
+    /// Settings card reads its capabilities and declared settings from here.
+    pub fn installed_manifest(&self, id: &str) -> Option<Arc<Manifest>> {
+        self.state.installed(id).map(|p| p.manifest)
+    }
+
+    /// `renderer.render` for `url` in the first matching renderer plugin.
+    /// The view id is assigned by the caller (host-owned). A crashed plugin
+    /// is dropped and retried on the next call, like a media provider.
+    pub async fn render(
+        &self,
+        plugins: &PluginsSettings,
+        url: &str,
+        view: &str,
+        context: plugin_host::view::InvokeContext,
+    ) -> Result<plugin_host::renderer::Rendered, String> {
+        let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
+        self.load_installed(plugins)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let candidates = self.renderers(plugins);
+        let Some((id, _manifest, renderer)) = candidates.iter().find_map(|(id, manifest)| {
+            plugin_host::renderer::renderer_for(manifest, &parsed)
+                .map(|r| (id.clone(), manifest.clone(), r.id.clone()))
+        }) else {
+            return Err("no renderer for this link".to_owned());
+        };
+        let slot = self.slot(&id);
+        if slot.blocked() {
+            return Err(format!("the {id} plugin keeps crashing"));
+        }
+        let installed = self
+            .state
+            .installed(&id)
+            .ok_or_else(|| "the plugin is not installed".to_owned())?;
+        let mut guard = slot.loaded.lock().await;
+        self.prepare(Some(&installed), &id, plugins, &mut guard)
+            .await?;
+        let loaded = guard.as_mut().expect("prepared above");
+        let result = plugin_host::renderer::render(
+            &self.state.engine,
+            &mut loaded.instance,
+            view,
+            &renderer,
+            url,
+            &context,
+        )
+        .await;
+        match result {
+            Ok(rendered) => {
+                slot.survived();
+                Ok(rendered)
+            }
+            Err(e) => {
+                let trapped = loaded.instance.trapped();
+                drop(guard);
+                if trapped {
+                    *slot.loaded.lock().await = None;
+                    slot.crash();
+                }
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// A view event from a link preview or a plugin panel.
+    pub async fn view_event(
+        &self,
+        plugins: &PluginsSettings,
+        view: &str,
+        event: plugin_view::ViewEvent,
+    ) -> Result<(), String> {
+        let Some(id) = view
+            .split_once(':')
+            .map(|(id, _)| id.to_owned())
+            .filter(|id| self.state.is_installed(id))
+        else {
+            return Ok(());
+        };
+        let slot = self.slot(&id);
+        let Some(installed) = self.state.installed(&id) else {
+            return Ok(());
+        };
+        let mut guard = slot.loaded.lock().await;
+        self.prepare(Some(&installed), &id, plugins, &mut guard)
+            .await?;
+        let loaded = guard.as_mut().expect("prepared above");
+        let result =
+            plugin_host::views::view_event(&self.state.engine, &mut loaded.instance, view, &event)
+                .await;
+        match result {
+            Ok(()) => {
+                slot.survived();
+                Ok(())
+            }
+            Err(e) => {
+                let trapped = loaded.instance.trapped();
+                drop(guard);
+                if trapped {
+                    *slot.loaded.lock().await = None;
+                    slot.crash();
+                }
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Makes one instance if the slot has none, or after a settings change.
+    async fn prepare(
+        &self,
+        installed: Option<&InstalledPlugin>,
+        id: &str,
+        plugins: &PluginsSettings,
+        guard: &mut Option<Loaded>,
+    ) -> Result<(), String> {
+        let installed = installed.ok_or_else(|| "the plugin is not installed".to_owned())?;
+        if guard.as_ref().is_none_or(|l| l.instance.trapped()) {
+            *guard = None;
+        }
+        if guard
+            .as_ref()
+            .is_some_and(|l| l.entry != entry_fingerprint(plugins, id))
+        {
+            *guard = None;
+        }
+        if guard.is_none() {
+            *guard = Some(
+                self.build(id, installed, plugins)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?,
+            );
+        }
+        Ok(())
+    }
+
+    /// Stores a freshly resolved `exec` path in the grant (§7.4). `now_ms`
+    /// comes from the app clock at the caller: there is no wall-clock read in
+    /// UI code. Returns `true` when the grant changed: the loaded instance
+    /// then goes away so the next call reads the new grant from `app.db`.
+    pub async fn regrant_exec(
+        &self,
+        id: &str,
+        program: &str,
+        plugins: &PluginsSettings,
+        now_ms: i64,
+    ) -> Result<bool, String> {
+        let resolver = ExecResolver::new(&self.state.config.settings_file);
+        let Some(path) = resolver.resolve(id, program) else {
+            return Err(format!("{program} was not found"));
+        };
+        self.load_installed(plugins)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let store = self
+            .state
+            .config
+            .store
+            .clone()
+            .ok_or_else(|| "the plugin store is unavailable".to_owned())?;
+        let mut grant: Grant = grant_from_rows(&store.grants(id).await.map_err(|e| e.to_string())?);
+        let Some(entry) = grant.exec.iter_mut().find(|e| e.program == program) else {
+            return Err("the plugin does not use this program".to_owned());
+        };
+        if entry.path.as_ref() == Some(&path) {
+            return Ok(false);
+        }
+        entry.path = Some(path);
+        store
+            .set_grants(id, grant_rows(&grant, now_ms))
+            .await
+            .map_err(|e| e.to_string())?;
+        // The installer reloads grants from app.db on the next `load`.
+        self.state.loaded.store(false, Ordering::Relaxed);
+        if let Some(slot) = self.slot_of(id) {
+            *slot.loaded.lock().await = None;
+        }
+        self.state.capture_installed_grant(id, grant);
+        Ok(true)
+    }
+}
+
 // ------------------------------------------------------------------- app
 
 /// The [`GifSource`] the app installs over [`PluginManager`].
@@ -1199,8 +1442,15 @@ fn current_settings(cx: &App) -> Settings {
 /// Installs the manager and the picker's source. No work happens here: the
 /// installer, the engine and the secrets are created on the first call.
 pub fn install(cx: &mut App, paths: &ConfigPaths) {
+    super::ui::install(cx);
+    super::previews::LinkPreviews::install(cx);
+    let ui: Arc<dyn UiSink> = cx
+        .try_global::<super::ui::UiBridge>()
+        .map(|b| Arc::new(b.clone()) as Arc<dyn UiSink>)
+        .unwrap_or_else(|| Arc::new(NoUi));
     let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
-        .with_plugins_dir(paths.plugins_dir.clone());
+        .with_plugins_dir(paths.plugins_dir.clone())
+        .with_ui(ui);
     config.locale = i18n::gpui::localizer(cx).locale().to_string();
     if let Some(sqlite) = cx.try_global::<crate::root_view::SqliteHandle>() {
         config = config.with_sqlite(sqlite.0.clone());

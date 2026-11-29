@@ -896,3 +896,154 @@ fn theme_files_and_icon_packs_stay_in_their_folders() {
         assert_has(&errs, ErrorKind::InvalidPath, "icon_packs[0].dir");
     }
 }
+
+fn exec_with(lists: &str) -> String {
+    minimal(
+        "exec-writes",
+        &format!("[[capabilities.exec]]\nprogram = \"gh\"\n{lists}\n"),
+    )
+}
+
+#[test]
+fn write_shapes_parse_with_free_text() {
+    let m = ok(&exec_with(
+        r#"allow = [["pr", "view", "*"]]
+write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]]"#,
+    ));
+    let rule = &m.capabilities.exec[0];
+    assert_eq!(rule.allow.len(), 1);
+    assert_eq!(rule.write.len(), 2);
+    assert_eq!(
+        rule.write[0].0,
+        vec![
+            ArgPattern::Literal("pr".into()),
+            ArgPattern::Literal("comment".into()),
+            ArgPattern::Glob("*".into()),
+            ArgPattern::Text("--body=".into()),
+        ]
+    );
+    assert_eq!(rule.write[0].0[3].as_str(), "--body=**");
+    // `write` is optional.
+    let m = ok(&exec_with(r#"allow = [["pr", "view", "*"]]"#));
+    assert!(m.capabilities.exec[0].write.is_empty());
+}
+
+#[test]
+fn free_text_is_refused_in_allow() {
+    let errs = errors(&exec_with(
+        r#"allow = [["pr", "view", "*"], ["pr", "comment", "*", "--body=**"]]"#,
+    ));
+    assert_has(
+        &errs,
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].allow[1]",
+    );
+    assert!(!has(
+        &errs,
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].allow[0]"
+    ));
+}
+
+fn write_errors(element: &str) -> Vec<ManifestError> {
+    errors(&exec_with(&format!(
+        "allow = [[\"pr\", \"view\", \"*\"]]\nwrite = [[\"pr\", \"comment\", {element:?}]]"
+    )))
+}
+
+fn assert_bad_text(element: &str) {
+    assert_has(
+        &write_errors(element),
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].write[0]",
+    );
+}
+
+#[test]
+fn free_text_alone_is_refused() {
+    assert_bad_text("**");
+}
+
+#[test]
+fn free_text_in_the_middle_is_refused() {
+    assert_bad_text("--body=**x");
+    assert_bad_text("--body**=x");
+}
+
+#[test]
+fn two_free_texts_in_one_element_are_refused() {
+    assert_bad_text("--body=**=**");
+    assert_bad_text("--body=****");
+    assert_bad_text("--body=***");
+}
+
+#[test]
+fn free_text_needs_a_prefix_that_ends_with_equals() {
+    assert_bad_text("--body**");
+    assert_bad_text("body**");
+    assert_bad_text("--body=x**");
+}
+
+#[test]
+fn free_text_with_another_star_is_refused() {
+    assert_bad_text("--b*=**");
+    assert_bad_text("*=**");
+}
+
+#[test]
+fn a_well_formed_free_text_passes() {
+    for element in ["--body=**", "-b=**"] {
+        let m = ok(&exec_with(&format!(
+            "allow = [[\"pr\", \"view\", \"*\"]]\nwrite = [[\"pr\", \"comment\", {element:?}]]"
+        )));
+        assert_eq!(m.capabilities.exec[0].write[0].0[2].as_str(), element);
+    }
+}
+
+#[test]
+fn write_shapes_keep_the_shape_rules() {
+    // A flag with a plain `*`, an empty shape, a shell and the counts.
+    let errs = errors(&exec_with(
+        r#"allow = [["pr", "view", "*"]]
+write = [["pr", "--body=*"], [], ["ok", "--body=**"]]"#,
+    ));
+    assert_has(
+        &errs,
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].write[0]",
+    );
+    assert_has(
+        &errs,
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].write[1]",
+    );
+    assert!(!has(
+        &errs,
+        ErrorKind::InvalidArgShape,
+        "capabilities.exec[0].write[2]"
+    ));
+
+    let shell = minimal(
+        "shell-text",
+        "[[capabilities.exec]]\nprogram = \"sh\"\nallow = [[\"run.sh\"]]\nwrite = [[\"run.sh\", \"--body=**\"]]\n",
+    );
+    assert_has(
+        &errors(&shell),
+        ErrorKind::ExecShell,
+        "capabilities.exec[0].write[0]",
+    );
+
+    let shapes: Vec<String> = (0..=limits::MAX_EXEC_SHAPES)
+        .map(|i| format!("[\"x{i}\"]"))
+        .collect();
+    assert_has(
+        &errors(&exec_with(&format!(
+            "allow = [[\"pr\"]]\nwrite = [{}]",
+            shapes.join(",")
+        ))),
+        ErrorKind::TooMany,
+        "capabilities.exec[0].write",
+    );
+    // An unknown key next to them is still refused.
+    assert!(!errors(&exec_with("allow = [[\"pr\"]]\nwrites = [[\"x\"]]")).is_empty());
+}

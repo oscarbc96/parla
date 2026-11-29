@@ -36,6 +36,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "github-previewer"
+version = "0.0.0"
+dependencies = [
+ "parla_plugin_sdk",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -268,6 +277,13 @@ name = "test-guest-socket-import"
 version = "0.0.0"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "test-guest-views"
+version = "0.0.0"
+dependencies = [
+ "parla_plugin_sdk",
 ]
 
 [[package]]

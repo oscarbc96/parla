@@ -352,6 +352,57 @@ fn exec_follows_its_grant_and_limits() {
     limit(exec::run("gh", &args(&["pr", "view", "1"])));
 }
 
+#[test]
+fn exec_writes_need_a_user_action_and_take_free_text() {
+    let fake = FakeHost::with_grants(
+        Grants::none()
+            .exec("gh", &[&["pr", "view", "*"]])
+            .exec_write("gh", &[&["pr", "comment", "*", "--body=**"]]),
+    );
+    fake.on_exec(|_, args| {
+        Ok(exec::ExecOutput {
+            exit_code: 0,
+            stdout: args.join(" ").into_bytes(),
+            stderr: vec![],
+        })
+    });
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let body = "--body=-why? #1 https://code.example.test/a/.. 100%\nmore";
+
+    fake.set_invocation(Invocation::Background);
+    denied(exec::run("gh", &args(&["pr", "comment", "12", body])));
+    exec::run("gh", &args(&["pr", "view", "12"])).unwrap();
+
+    fake.set_invocation(Invocation::UserAction);
+    assert_eq!(
+        exec::run("gh", &args(&["pr", "comment", "12", body]))
+            .unwrap()
+            .stdout,
+        format!("pr comment 12 {body}").into_bytes()
+    );
+    let most = format!("--body={}", "x".repeat(65_536));
+    exec::run("gh", &args(&["pr", "comment", "12", &most])).unwrap();
+    limit(exec::run(
+        "gh",
+        &args(&["pr", "comment", "12", &format!("{most}x")]),
+    ));
+    denied(exec::run("gh", &args(&["pr", "comment", "12", "--body="])));
+    denied(exec::run(
+        "gh",
+        &args(&["pr", "comment", "12", "--body=a\0b"]),
+    ));
+    limit(exec::run(
+        "gh",
+        &args(&["pr", "comment", &"1".repeat(1025), "--body=x"]),
+    ));
+    // Six writes a minute; reads go on.
+    for _ in 2..6 {
+        exec::run("gh", &args(&["pr", "comment", "12", "--body=x"])).unwrap();
+    }
+    limit(exec::run("gh", &args(&["pr", "comment", "12", "--body=x"])));
+    exec::run("gh", &args(&["pr", "view", "12"])).unwrap();
+}
+
 fn get(url: &str, headers: &[(&str, &str)]) -> http::Request {
     http::Request {
         method: http::Method::Get,

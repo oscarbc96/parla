@@ -1,0 +1,351 @@
+//! GitHub previewer: previews github.com links with the user's local
+//! GitHub CLI, through the host's `exec` API. The plugin has no network
+//! grant and never sees a token; every `gh` command it runs matches a shape
+//! in `plugin.toml`. All of them are reads but three, which only a submit of
+//! the panel's reply form runs: a comment on a pull request, an approval and
+//! a request for changes (the two reviews after a confirmation).
+//!
+//! Clicks are handled without state: a node id carries what the click
+//! needs ([`ids`]) and is checked again when it comes back. The only thing
+//! kept in memory is which view shows which link, for the host's `refresh`
+//! event, which names no node; losing it only stops a running workflow's
+//! card from refreshing itself.
+
+use parla_plugin_sdk::host::settings::{self, SettingValue};
+use parla_plugin_sdk::host::ui;
+use parla_plugin_sdk::renderer::Rendered;
+use parla_plugin_sdk::types::{Context, ViewId};
+use parla_plugin_sdk::view::{self, Event, FieldValue, ViewTree};
+use parla_plugin_sdk::{Error, Plugin, export, plugin_state};
+
+mod cards;
+mod gh;
+mod ids;
+mod panel;
+mod strings;
+mod target;
+mod time;
+
+use cards::Card;
+use gh::Review;
+use ids::{Action, Post};
+use panel::Notice;
+use target::{Repo, Target};
+
+const RENDERER: &str = "github";
+const PANEL: &str = "pr";
+/// Seconds between refreshes of a running workflow's card.
+const REFRESH_SECONDS: u32 = 15;
+const DEFAULT_MAX_LINES: usize = 40;
+/// Most link views remembered for `refresh`.
+const MAX_REMEMBERED: usize = 64;
+
+/// Which view shows what, for the `refresh` event only.
+#[derive(Default)]
+struct Views {
+    links: Vec<(ViewId, String)>,
+    panel: Option<(ViewId, Repo, String)>,
+}
+
+plugin_state!(static VIEWS: Views = Views {
+    links: Vec::new(),
+    panel: None,
+});
+
+pub struct GithubPreviewer;
+
+impl Plugin for GithubPreviewer {
+    fn render(view: ViewId, id: String, url: String, _context: Context) -> Result<Rendered, Error> {
+        if id != RENDERER {
+            return Err(Error::NotFound);
+        }
+        let card = match target::parse(&url) {
+            None => cards::cannot_preview(),
+            Some(target) if !toggle("auto_expand") => cards::collapsed(&target),
+            Some(target) => {
+                let card = load(&target, max_lines());
+                keep_fresh(&view, &target, &card);
+                card
+            }
+        };
+        let (tree, cache_seconds) = finish(card);
+        Ok(Rendered {
+            tree,
+            cache_seconds,
+        })
+    }
+
+    fn view_event(view: ViewId, event: Event) -> Result<(), Error> {
+        match event {
+            Event::Click(node) => match ids::parse(&node) {
+                // Only a submit of the reply form posts.
+                Some(Action::Post(..)) | None => Ok(()),
+                Some(action) => act(&view, action),
+            },
+            Event::Submit(submit) => match ids::parse(&submit.form) {
+                Some(Action::Post(what, repo, number)) => {
+                    let text = submit.values.iter().find_map(|(node, value)| match value {
+                        FieldValue::Text(text) if node == ids::BODY => Some(text.as_str()),
+                        _ => None,
+                    });
+                    post(&view, what, &repo, &number, text.unwrap_or_default())
+                }
+                _ => Ok(()),
+            },
+            Event::Tab(tab) => match ids::parse(&tab.node) {
+                Some(Action::RefreshPanel(repo, number)) => refresh_panel(&view, &repo, &number),
+                _ => Ok(()),
+            },
+            Event::Refresh => refresh(&view),
+            Event::Closed => {
+                VIEWS.with(|views| {
+                    views.links.retain(|(v, _)| *v != view);
+                    if views.panel.as_ref().is_some_and(|(v, ..)| *v == view) {
+                        views.panel = None;
+                    }
+                });
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+export!(GithubPreviewer with [renderer, views]);
+
+fn act(view: &str, action: Action) -> Result<(), Error> {
+    match action {
+        Action::OpenPanel(repo, number) => open_panel(&repo, &number),
+        Action::RefreshPanel(repo, number) => refresh_panel(view, &repo, &number),
+        Action::CopyCheckout(number) => ui::copy(&strings::checkout_command(&number)),
+        Action::CopyLogin => ui::copy(strings::LOGIN_COMMAND),
+        Action::Open(target) => ui::open_url(&target.url()),
+        Action::Load(target) => show(view, &target, max_lines()),
+        Action::More(limit, target) => show(view, &target, limit),
+        Action::AskReview(review, repo, number) => {
+            redraw_compose(view, &repo, &number, Some(review), None)
+        }
+        Action::CancelReview(repo, number) => redraw_compose(view, &repo, &number, None, None),
+        // Reached only through a submit, see `view_event`.
+        Action::Post(..) => Ok(()),
+    }
+}
+
+/// Draws the reply form again in place. A view that is gone, or one that
+/// shows no form any more, needs no redraw.
+fn redraw_compose(
+    view: &str,
+    repo: &Repo,
+    number: &str,
+    confirm: Option<Review>,
+    notice: Option<&Notice>,
+) -> Result<(), Error> {
+    let tree = panel::compose(repo, number, confirm, notice).build();
+    match ui::patch(view, ids::COMPOSE, &tree) {
+        Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
+        other => other,
+    }
+}
+
+/// A submit of the reply form: posts the comment or the review with the
+/// text of the form. An empty reply runs nothing; a request for changes
+/// needs a text first.
+fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
+    let text = text.trim();
+    let (result, done) = match what {
+        Post::Reply if text.is_empty() => return Ok(()),
+        Post::Reply => (gh::pr_comment(repo, number, text), strings::REPLY_POSTED),
+        Post::Review(Review::RequestChanges) if text.is_empty() => {
+            let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
+            return redraw_compose(
+                view,
+                repo,
+                number,
+                Some(Review::RequestChanges),
+                Some(&notice),
+            );
+        }
+        Post::Review(review) => (
+            gh::pr_review(repo, number, review, Some(text)),
+            match review {
+                Review::Approve => strings::PR_APPROVED,
+                Review::RequestChanges => strings::CHANGES_REQUESTED,
+            },
+        ),
+    };
+    match result {
+        Ok(()) => {
+            // The toast is extra: the panel below shows the result too.
+            let _ = ui::toast(done, ui::ToastKind::Success);
+            let tree = panel_tree(repo, number);
+            // The field leaves the view for a moment, so the host drops
+            // the text that was just posted.
+            let _ = ui::patch(view, ids::COMPOSE, &panel::compose_cleared().build());
+            VIEWS.with(|views| {
+                views.panel = Some((view.to_string(), repo.clone(), number.to_string()));
+            });
+            update(view, &tree)
+        }
+        // The form is drawn again with the reason above it; the host keeps
+        // the typed text, because the field is the same.
+        Err(failure) => redraw_compose(
+            view,
+            repo,
+            number,
+            None,
+            Some(&panel::write_failure(&failure)),
+        ),
+    }
+}
+
+/// A boolean setting; on when it is unset or unreadable.
+fn toggle(key: &str) -> bool {
+    !matches!(
+        settings::setting(key),
+        Ok(Some(SettingValue::Toggle(false)))
+    )
+}
+
+fn max_lines() -> usize {
+    match settings::setting("max_lines") {
+        Ok(Some(SettingValue::Number(lines))) if lines.is_finite() => {
+            (lines as usize).clamp(5, 200)
+        }
+        _ => DEFAULT_MAX_LINES,
+    }
+}
+
+/// Runs `gh` for the link and builds its card; a failure is a card too.
+/// `limit` is how many lines of code to show.
+fn load(target: &Target, limit: usize) -> Card {
+    let url = target.url();
+    let step = max_lines();
+    let result = match target {
+        Target::Pull { repo, number } => gh::pr_view(repo, number, gh::PR_CARD_FIELDS)
+            .map(|pr| cards::pull(&pr, repo, number, &url)),
+        Target::Issue { repo, number } => {
+            gh::issue_view(repo, number).map(|issue| cards::issue(&issue, repo, number))
+        }
+        Target::Commit { repo, sha } => gh::api_repo(repo, &format!("commits/{sha}"))
+            .map(|commit| cards::commit(&commit, repo, sha)),
+        Target::Run { repo, id } => gh::api_repo(repo, &format!("actions/runs/{id}")).map(|run| {
+            let jobs = gh::api_repo(repo, &format!("actions/runs/{id}/jobs")).ok();
+            cards::run(&run, jobs.as_ref(), id)
+        }),
+        Target::Blob {
+            repo,
+            git_ref,
+            path,
+            ..
+        } => {
+            if toggle("show_code") {
+                gh::file_at_ref(repo, git_ref, path)
+                    .map(|bytes| cards::blob(target, Some(&bytes), limit, step))
+            } else {
+                Ok(cards::blob(target, None, limit, step))
+            }
+        }
+        Target::Gist { id, .. } => gh::api_gist(id)
+            .map(|gist| cards::gist(&gist, target, toggle("show_code"), limit, step)),
+    };
+    result.unwrap_or_else(|failure| cards::failure(&failure, ids::retry(&url)))
+}
+
+/// The card's tree, or a small note when it breaks the view rules (a
+/// tree over the size limit would not be drawn at all).
+fn finish(card: Card) -> (ViewTree, u32) {
+    let tree = card.tree.build();
+    if view::validate(&tree).is_ok() {
+        (tree, card.cache)
+    } else {
+        let card = cards::failure(&gh::Failure::TooLarge, String::new());
+        (card.tree.build(), card.cache)
+    }
+}
+
+/// Asks for a refresh while the card shows something still running, and
+/// remembers the link for it.
+fn keep_fresh(view: &str, target: &Target, card: &Card) {
+    if !card.live {
+        return;
+    }
+    VIEWS.with(|views| {
+        views.links.retain(|(v, _)| v != view);
+        if views.links.len() >= MAX_REMEMBERED {
+            views.links.remove(0);
+        }
+        views.links.push((view.to_string(), target.url()));
+    });
+    // Refused when one is already pending for this view: nothing to do.
+    let _ = ui::refresh_after(view, REFRESH_SECONDS);
+}
+
+/// A view that is gone needs no update.
+fn update(view: &str, tree: &ViewTree) -> Result<(), Error> {
+    match ui::update(view, tree) {
+        Err(Error::NotFound) => Ok(()),
+        other => other,
+    }
+}
+
+/// Loads the link's card into `view`.
+fn show(view: &str, target: &Target, limit: usize) -> Result<(), Error> {
+    let card = load(target, limit);
+    keep_fresh(view, target, &card);
+    update(view, &finish(card).0)
+}
+
+fn panel_tree(repo: &Repo, number: &str) -> ViewTree {
+    match gh::pr_view(repo, number, gh::PR_PANEL_FIELDS) {
+        Ok(pr) => {
+            let diff = gh::pr_diff(repo, number).ok();
+            panel::panel(&pr, diff.as_deref(), repo, number)
+        }
+        Err(failure) => panel::failed(&failure, repo, number),
+    }
+}
+
+/// Opens the panel, or shows the pull request in the one already open.
+fn open_panel(repo: &Repo, number: &str) -> Result<(), Error> {
+    let tree = panel_tree(repo, number);
+    let open = VIEWS.with(|views| views.panel.as_ref().map(|(view, ..)| view.clone()));
+    let view = match open {
+        Some(view) if ui::update(&view, &tree).is_ok() => view,
+        _ => ui::open_panel(PANEL, &tree)?,
+    };
+    VIEWS.with(|views| views.panel = Some((view, repo.clone(), number.to_string())));
+    Ok(())
+}
+
+fn refresh_panel(view: &str, repo: &Repo, number: &str) -> Result<(), Error> {
+    let tree = panel_tree(repo, number);
+    VIEWS.with(|views| views.panel = Some((view.to_string(), repo.clone(), number.to_string())));
+    update(view, &tree)
+}
+
+/// The host's `refresh`: it names only the view, so this works from what
+/// the instance remembers and does nothing when that is gone.
+fn refresh(view: &str) -> Result<(), Error> {
+    let (link, panel) = VIEWS.with(|views| {
+        let link = views
+            .links
+            .iter()
+            .find(|(v, _)| v == view)
+            .map(|(_, url)| url.clone());
+        let panel = views.panel.clone().filter(|(v, ..)| v == view);
+        (link, panel)
+    });
+    if let Some((_, repo, number)) = panel {
+        return refresh_panel(view, &repo, &number);
+    }
+    match link.as_deref().and_then(target::parse) {
+        Some(target) => {
+            VIEWS.with(|views| views.links.retain(|(v, _)| v != view));
+            show(view, &target, max_lines())
+        }
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

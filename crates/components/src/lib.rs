@@ -51,6 +51,8 @@ pub mod people_directory;
 pub mod picker;
 pub mod pins_popover;
 pub mod platform;
+pub mod plugin_panel;
+pub mod plugin_view;
 pub mod popover;
 pub mod profile_panel;
 pub(crate) mod pump;
@@ -155,6 +157,8 @@ pub use people_directory::{
 };
 pub use picker::{MAX_ROWS, PasteOutcome, Picker, PickerDelegate, PickerEvent};
 pub use pins_popover::PinsPopover;
+pub use plugin_panel::{PluginPanel, PluginPanelEvent};
+pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
 pub use profile_panel::{
     ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line, next_presence,
     profile_model,
@@ -199,7 +203,8 @@ pub use thread_summary::{ThreadSummary, relative_time};
 pub use threads_view::{ThreadRow, ThreadsView};
 pub use timeline::{
     AddReaction, ChannelIntroAction, ChannelIntroActions, CopyLink, DeleteMessage, EditMessage,
-    MarkUnread, OpenThread, Timeline, TimelineEvent, TimelineSource, TogglePin, ToggleSaved,
+    LinkPreview, LinkPreviewState, MarkUnread, OpenThread, Timeline, TimelineEvent, TimelineSource,
+    TogglePin, ToggleSaved,
 };
 pub use toast_stack::{
     MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, Shown, TOAST_ACTION_MIN, TOAST_ERROR_TIMEOUT,

@@ -17,19 +17,23 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domain::SecretText;
 use futures::future::BoxFuture;
 use plugin_host::backend::{
-    ApiError, AppInfo, HostBackend, HttpMethod, HttpRequest, HttpResponse, SettingValue,
+    ApiError, AppInfo, ExecOutput, ExecRequest, HostBackend, HttpMethod, HttpRequest, HttpResponse,
+    SettingValue, UiReply, UiRequest,
 };
+use plugin_host::exec::{EXEC_TIMEOUT, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, run_process_with_path};
 use plugin_host::manifest::{Manifest, PluginId};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use settings::PluginsSettings;
 use url::{Host, Url};
 
+use super::exec::ExecResolver;
 use super::secrets::Secrets;
+use super::ui::{OpenUrlHosts, ScopedUi, UiSink};
 
 /// `User-Agent` of every plugin request; the plugin id is appended.
 const USER_AGENT: &str = "Parla-Plugin";
@@ -239,6 +243,8 @@ pub struct AppBackend {
     transport: Arc<dyn Transport>,
     secrets: Arc<dyn Secrets>,
     plugins: PluginsSettings,
+    exec: Arc<ExecResolver>,
+    ui: Arc<dyn UiSink>,
 }
 
 impl AppBackend {
@@ -248,13 +254,21 @@ impl AppBackend {
         secrets: Arc<dyn Secrets>,
         plugins: PluginsSettings,
         info: AppInfo,
+        exec: Arc<ExecResolver>,
+        ui: Arc<dyn UiSink>,
     ) -> Self {
+        // The manifest is installed with the instance: scope its UI calls
+        // here so no button can open a page the plugin did not declare.
+        let ui: Arc<dyn UiSink> =
+            Arc::new(ScopedUi::new(ui, OpenUrlHosts::from_manifest(&manifest)));
         Self {
             manifest,
             info,
             transport,
             secrets,
             plugins,
+            exec,
+            ui,
         }
     }
 
@@ -362,6 +376,104 @@ impl HostBackend for AppBackend {
             .and_then(setting_value);
         Box::pin(async move { Ok(value) })
     }
+
+    fn exec_resolve(&self, plugin: &PluginId, program: &str) -> Option<std::path::PathBuf> {
+        self.exec.resolve(plugin.as_str(), program)
+    }
+
+    fn exec_run(
+        &self,
+        plugin: &PluginId,
+        request: ExecRequest,
+    ) -> BoxFuture<'_, Result<ExecOutput, ApiError>> {
+        let path = self.exec.path();
+        let plugin = plugin.as_str().to_owned();
+        let summary = exec_summary(&request.program, &request.args);
+        let write = is_write(&self.manifest, &request.program, &request.args);
+        let started = Instant::now();
+        Box::pin(async move {
+            let result = run_process_with_path(
+                request,
+                plugin_host::exec::ExecLimits {
+                    timeout: EXEC_TIMEOUT,
+                    max_stdout: MAX_STDOUT_BYTES,
+                    max_stderr: MAX_STDERR_BYTES,
+                },
+                Some(&path),
+            )
+            .await;
+            let outcome = match &result {
+                Ok(output) => format!("exit {}", output.exit_code),
+                Err(e) => exec_error_kind(e).to_owned(),
+            };
+            crate::log::warn(&exec_log_line(
+                &plugin,
+                &summary,
+                &outcome,
+                started.elapsed().as_millis(),
+            ));
+            // Something changed where the plugin reads from: what the app
+            // cached from it is stale.
+            if write && result.as_ref().is_ok_and(|output| output.exit_code == 0) {
+                self.ui.wrote(&plugin);
+            }
+            result
+        })
+    }
+
+    fn ui(
+        &self,
+        plugin: &PluginId,
+        request: UiRequest,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        self.ui.call(plugin.as_str(), request)
+    }
+}
+
+/// Whether `args` is one of the manifest's `write` shapes for `program` and
+/// none of its read shapes: a run that changes something outside Parla.
+fn is_write(manifest: &Manifest, program: &str, args: &[String]) -> bool {
+    let mut rules = manifest
+        .capabilities
+        .exec
+        .iter()
+        .filter(|rule| rule.program == program);
+    let matches =
+        |shapes: &[plugin_host::manifest::ArgShape]| shapes.iter().any(|s| s.matches(args));
+    rules.clone().any(|rule| matches(&rule.write)) && !rules.any(|rule| matches(&rule.allow))
+}
+
+/// One log line per run: who ran what safe prefix, how it ended and how
+/// long it took. No output, no full argv and no path reach the log.
+fn exec_log_line(plugin: &str, summary: &str, outcome: &str, ms: u128) -> String {
+    format!("plugin exec: {plugin} {summary} {outcome} {ms}ms")
+}
+
+/// The program and at most two subcommand words safe to put in a log:
+/// arguments carrying a repo, URL, number or flag are the user's data.
+fn exec_summary(program: &str, args: &[String]) -> String {
+    let mut words = vec![program.to_owned()];
+    for arg in args.iter().take(2) {
+        if arg.is_empty() || !arg.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+            break;
+        }
+        words.push(arg.clone());
+    }
+    words.join(" ")
+}
+
+/// A failure's kind only: its detail may name a path or an argument.
+fn exec_error_kind(e: &ApiError) -> &'static str {
+    match e {
+        ApiError::Denied(_) => "denied",
+        ApiError::Unsupported => "unsupported",
+        ApiError::NotFound => "not found",
+        ApiError::Limit(_) => "limit",
+        ApiError::Invalid(_) => "invalid",
+        ApiError::Offline => "offline",
+        ApiError::Cancelled => "cancelled",
+        ApiError::Failed(_) => "failed",
+    }
 }
 
 /// One `plugins.<id>.config` JSON value as the host's variant.
@@ -377,6 +489,7 @@ fn setting_value(value: &serde_json::Value) -> Option<SettingValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::str::FromStr as _;
 
     fn ip(s: &str) -> IpAddr {
@@ -411,6 +524,143 @@ mod tests {
         ] {
             assert!(!public_address(ip(text)), "{text}");
         }
+    }
+
+    #[test]
+    fn exec_log_line_keeps_only_subcommand_words() {
+        let request = |args: &[&str]| ExecRequest {
+            program: "gh".to_owned(),
+            path: PathBuf::from("/usr/local/bin/gh"),
+            args: args.iter().map(|s| (*s).to_owned()).collect(),
+        };
+        let pr = request(&[
+            "pr",
+            "view",
+            "385",
+            "-R",
+            "northwind/parla",
+            "--json",
+            "title",
+        ]);
+        let line = exec_log_line(
+            "github-previewer",
+            &exec_summary(&pr.program, &pr.args),
+            "exit 0",
+            12,
+        );
+        assert_eq!(line, "plugin exec: github-previewer gh pr view exit 0 12ms");
+        for data in [
+            "385",
+            "-R",
+            "northwind/parla",
+            "--json",
+            "/usr/local/bin/gh",
+        ] {
+            assert!(!line.contains(data), "log line: {line}");
+        }
+        let api = request(&["api", "repos/northwind/parla/commits/abc"]);
+        assert_eq!(
+            exec_log_line(
+                "github-previewer",
+                &exec_summary(&api.program, &api.args),
+                "exit 1",
+                7,
+            ),
+            "plugin exec: github-previewer gh api exit 1 7ms"
+        );
+        assert_eq!(
+            exec_error_kind(&ApiError::Limit("exec time".into())),
+            "limit"
+        );
+        assert_eq!(exec_error_kind(&ApiError::Offline), "offline");
+    }
+
+    #[test]
+    fn exec_log_line_never_holds_what_a_write_posts() {
+        let body = "--body=LGTM, see https://code.example.test/a?b#c";
+        for (args, wanted) in [
+            (
+                vec!["pr", "comment", "385", "-R", "northwind/parla", body],
+                "plugin exec: github-previewer gh pr comment exit 0 9ms",
+            ),
+            (
+                vec!["pr", "review", "385", "-R", "northwind/parla", "--approve"],
+                "plugin exec: github-previewer gh pr review exit 0 9ms",
+            ),
+            (
+                vec![
+                    "pr",
+                    "review",
+                    "385",
+                    "-R",
+                    "northwind/parla",
+                    "--approve",
+                    body,
+                ],
+                "plugin exec: github-previewer gh pr review exit 0 9ms",
+            ),
+            (
+                vec![
+                    "pr",
+                    "review",
+                    "385",
+                    "-R",
+                    "northwind/parla",
+                    "--request-changes",
+                    body,
+                ],
+                "plugin exec: github-previewer gh pr review exit 0 9ms",
+            ),
+        ] {
+            let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+            let line = exec_log_line("github-previewer", &exec_summary("gh", &args), "exit 0", 9);
+            assert_eq!(line, wanted);
+            for data in [
+                "LGTM",
+                "body",
+                "code.example.test",
+                "385",
+                "northwind",
+                "approve",
+                "request-changes",
+            ] {
+                assert!(!line.contains(data), "log line: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_write_shape_is_a_write() {
+        let manifest = plugin_host::manifest::parse(
+            r#"id = "writer"
+name = "Writer"
+version = "0.1.0"
+api = "0.1"
+
+[[capabilities.exec]]
+program = "gh"
+allow = [["pr", "view", "*"], ["pr", "review", "*", "--approve"]]
+write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]]
+"#,
+            plugin_host::manifest::ManifestSource::Package,
+        )
+        .expect("a valid manifest");
+        let is = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            is_write(&manifest, "gh", &args)
+        };
+        assert!(is(&["pr", "comment", "1", "--body=hi?"]));
+        assert!(!is(&["pr", "view", "1"]));
+        assert!(!is(&["pr", "merge", "1"]));
+        // A shape that is also a read is no write.
+        assert!(!is(&["pr", "review", "1", "--approve"]));
+        let args = vec![
+            "pr".to_owned(),
+            "comment".to_owned(),
+            "1".to_owned(),
+            "--body=x".to_owned(),
+        ];
+        assert!(!is_write(&manifest, "git", &args));
     }
 
     #[test]

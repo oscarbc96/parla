@@ -1,5 +1,6 @@
 //! What one instantiated plugin may do: its id, the manifest it shipped, the
-//! grant the user accepted, the app backend and the per-instance HTTP limits.
+//! grant the user accepted, the app backend and the per-instance HTTP and
+//! `exec` limits.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -13,11 +14,18 @@ use crate::manifest::{Manifest, ManifestSource, PluginId, parse};
 pub const HTTP_CONCURRENT: usize = 4;
 /// Requests one instance may make per minute.
 pub const HTTP_PER_MINUTE: u32 = 120;
-/// The window [`HTTP_PER_MINUTE`] counts over.
-const HTTP_WINDOW: Duration = Duration::from_secs(60);
+/// Programs one instance may have running.
+pub const EXEC_CONCURRENT: usize = 2;
+/// Programs one instance may run per minute.
+pub const EXEC_PER_MINUTE: u32 = 30;
+/// Most `exec` runs of a `write` shape a minute, per instance; they count
+/// against [`EXEC_PER_MINUTE`] too.
+pub const EXEC_WRITES_PER_MINUTE: u32 = 6;
+/// The window the per-minute limits count over.
+const WINDOW: Duration = Duration::from_secs(60);
 
 /// Everything a host call of one instance needs besides the call itself.
-/// One context goes to one instance; a clone shares its HTTP limiter.
+/// One context goes to one instance; a clone shares its limiters.
 #[derive(Clone)]
 pub struct PluginContext {
     /// The plugin's id: namespaces secrets and names the `User-Agent`.
@@ -30,7 +38,9 @@ pub struct PluginContext {
     pub backend: Arc<dyn HostBackend>,
     /// `[limits] memory_mb`; `None` is the default 16 MiB.
     pub memory_mb: Option<u32>,
-    pub(crate) http: Arc<HttpLimiter>,
+    pub(crate) http: Arc<Limiter>,
+    pub(crate) exec: Arc<Limiter>,
+    pub(crate) exec_writes: Arc<Limiter>,
 }
 
 impl PluginContext {
@@ -47,7 +57,9 @@ impl PluginContext {
             manifest,
             grant,
             backend,
-            http: Arc::new(HttpLimiter::new()),
+            http: Arc::new(Limiter::http()),
+            exec: Arc::new(Limiter::exec()),
+            exec_writes: Arc::new(Limiter::exec_writes()),
         }
     }
 
@@ -70,7 +82,9 @@ impl Default for PluginContext {
             manifest: default_manifest(),
             backend: Arc::new(RefusingBackend),
             memory_mb: None,
-            http: Arc::new(HttpLimiter::new()),
+            http: Arc::new(Limiter::http()),
+            exec: Arc::new(Limiter::exec()),
+            exec_writes: Arc::new(Limiter::exec_writes()),
         }
     }
 }
@@ -95,11 +109,16 @@ fn default_manifest() -> Arc<Manifest> {
     Arc::new(manifest.clone())
 }
 
-/// One instance's HTTP concurrency and rate counters. Bounded: a counter and
-/// one window, reset in place.
-pub(crate) struct HttpLimiter {
+/// One instance's concurrency and rate counters for one kind of call (HTTP
+/// requests, or programs run through `exec`). Bounded: a counter and one
+/// window, reset in place.
+pub(crate) struct Limiter {
     concurrent: AtomicUsize,
     window: Mutex<Window>,
+    max_concurrent: usize,
+    per_minute: u32,
+    /// What `error.limit` names.
+    what: &'static str,
 }
 
 struct Window {
@@ -107,38 +126,61 @@ struct Window {
     used: u32,
 }
 
-impl HttpLimiter {
-    pub(crate) fn new() -> Self {
+impl Limiter {
+    fn new(max_concurrent: usize, per_minute: u32, what: &'static str) -> Self {
         Self {
             concurrent: AtomicUsize::new(0),
             window: Mutex::new(Window {
                 start: Instant::now(),
                 used: 0,
             }),
+            max_concurrent,
+            per_minute,
+            what,
         }
     }
 
-    /// Reserves one of the [`HTTP_CONCURRENT`] slots until the permit drops.
-    pub(crate) fn permit(self: &Arc<Self>) -> Result<HttpPermit, ApiError> {
+    /// [`HTTP_CONCURRENT`] in flight, [`HTTP_PER_MINUTE`] a minute.
+    pub(crate) fn http() -> Self {
+        Self::new(HTTP_CONCURRENT, HTTP_PER_MINUTE, "http rate")
+    }
+
+    /// [`EXEC_CONCURRENT`] running, [`EXEC_PER_MINUTE`] a minute.
+    pub(crate) fn exec() -> Self {
+        Self::new(EXEC_CONCURRENT, EXEC_PER_MINUTE, "exec rate")
+    }
+
+    /// [`EXEC_WRITES_PER_MINUTE`] a minute; the concurrent slots are the
+    /// ones of [`Limiter::exec`].
+    pub(crate) fn exec_writes() -> Self {
+        Self::new(EXEC_CONCURRENT, EXEC_WRITES_PER_MINUTE, "exec rate")
+    }
+
+    fn over(&self) -> ApiError {
+        ApiError::Limit(self.what.to_owned())
+    }
+
+    /// Reserves one of the concurrent slots until the permit drops.
+    pub(crate) fn permit(self: &Arc<Self>) -> Result<Permit, ApiError> {
         let now = self.concurrent.fetch_add(1, Ordering::SeqCst) + 1;
-        if now > HTTP_CONCURRENT {
+        if now > self.max_concurrent {
             self.concurrent.fetch_sub(1, Ordering::SeqCst);
-            return Err(ApiError::Limit("http rate".to_owned()));
+            return Err(self.over());
         }
-        Ok(HttpPermit {
+        Ok(Permit {
             limiter: self.clone(),
         })
     }
 
-    /// Counts one request against [`HTTP_PER_MINUTE`].
+    /// Counts one call against the per-minute limit.
     pub(crate) fn count(&self) -> Result<(), ApiError> {
         let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
-        if window.start.elapsed() >= HTTP_WINDOW {
+        if window.start.elapsed() >= WINDOW {
             window.start = Instant::now();
             window.used = 0;
         }
-        if window.used >= HTTP_PER_MINUTE {
-            return Err(ApiError::Limit("http rate".to_owned()));
+        if window.used >= self.per_minute {
+            return Err(self.over());
         }
         window.used += 1;
         Ok(())
@@ -146,11 +188,11 @@ impl HttpLimiter {
 }
 
 /// One in-flight slot; dropping it frees it.
-pub(crate) struct HttpPermit {
-    limiter: Arc<HttpLimiter>,
+pub(crate) struct Permit {
+    limiter: Arc<Limiter>,
 }
 
-impl Drop for HttpPermit {
+impl Drop for Permit {
     fn drop(&mut self) {
         self.limiter.concurrent.fetch_sub(1, Ordering::SeqCst);
     }
@@ -162,8 +204,8 @@ mod tests {
 
     #[test]
     fn four_requests_at_a_time() {
-        let limiter = Arc::new(HttpLimiter::new());
-        let permits: Vec<HttpPermit> = (0..HTTP_CONCURRENT)
+        let limiter = Arc::new(Limiter::http());
+        let permits: Vec<Permit> = (0..HTTP_CONCURRENT)
             .map(|_| limiter.permit().unwrap())
             .collect();
         let err = match limiter.permit() {
@@ -177,13 +219,40 @@ mod tests {
 
     #[test]
     fn a_hundred_and_twenty_a_minute() {
-        let limiter = HttpLimiter::new();
+        let limiter = Limiter::http();
         for _ in 0..HTTP_PER_MINUTE {
             limiter.count().unwrap();
         }
         assert_eq!(
             limiter.count().unwrap_err(),
             ApiError::Limit("http rate".into())
+        );
+    }
+
+    #[test]
+    fn two_programs_at_a_time() {
+        let limiter = Arc::new(Limiter::exec());
+        let permits: Vec<Permit> = (0..EXEC_CONCURRENT)
+            .map(|_| limiter.permit().unwrap())
+            .collect();
+        let err = match limiter.permit() {
+            Ok(_) => panic!("a third slot"),
+            Err(e) => e,
+        };
+        assert_eq!(err, ApiError::Limit("exec rate".into()));
+        drop(permits);
+        assert!(limiter.permit().is_ok());
+    }
+
+    #[test]
+    fn thirty_programs_a_minute() {
+        let limiter = Limiter::exec();
+        for _ in 0..EXEC_PER_MINUTE {
+            limiter.count().unwrap();
+        }
+        assert_eq!(
+            limiter.count().unwrap_err(),
+            ApiError::Limit("exec rate".into())
         );
     }
 }

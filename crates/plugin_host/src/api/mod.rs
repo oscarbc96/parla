@@ -8,10 +8,12 @@ wasmtime::component::bindgen!({
     imports: { default: async },
 });
 
+mod exec;
 mod host;
 mod http;
 mod secrets;
 mod settings;
+mod ui;
 mod unsupported;
 
 use wasmtime::component::{HasSelf, Linker};

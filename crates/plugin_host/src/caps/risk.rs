@@ -76,6 +76,7 @@ pub(super) fn rows(g: &Grant, warn: bool) -> Vec<CardRow> {
         args.extend(
             e.allow
                 .iter()
+                .chain(&e.write)
                 .map(|s| s.0.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(" ")),
         );
         out.push(CardRow {

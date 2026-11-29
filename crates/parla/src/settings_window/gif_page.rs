@@ -1,24 +1,53 @@
 //! The Plugins page of the Settings window: the official GIF search providers
 //! (GIPHY, KLIPY) with their switch, their API key and the hosts they talk to,
-//! plus the rating limit and how a picked GIF is sent.
+//! plus the rating limit and how a picked GIF is sent. The same page also
+//! lists renderer plugins such as the GitHub previewer, with their own
+//! install controls and local executable paths.
 //!
 //! A provider runs only when it is on and has an `api_key`: the key lives in
 //! the system keychain (the development credentials file in a debug build),
 //! never in `settings.json` and never on screen. `plugins.<id>.enabled`,
-//! `gifs.rating` and `gifs.send_as` are ordinary settings keys, written
-//! through [`SettingChange`] like the other pages'.
+//! `plugins.<id>.exec.<program>`, `gifs.rating` and `gifs.send_as` are
+//! ordinary settings keys, written through [`SettingChange`] like the other
+//! pages'.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use components::controls::{ButtonKind, button, compact};
-use components::settings_controls::{segment, segmented, settings_row, switch, tag};
-use components::text_input::TextInput;
-use gpui::{Context, Entity, Focusable as _, Window, div, prelude::*};
+use components::settings_controls::{
+    segment, segmented, settings_row, stepper, stepper_button, switch, tag,
+};
+use components::text_input::{TextInput, TextInputEvent};
+use gpui::{AnyElement, Context, Entity, Focusable as _, Subscription, Window, div, prelude::*};
+use plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
 use settings::{GifSendAs, Settings};
 use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text};
-use crate::plugins::{PluginManager, ProviderInfo, ProviderState};
+use crate::plugins::exec::{ExecResolver, UserPath};
+use crate::plugins::{PluginManager, ProviderInfo, ProviderState, official};
+
+const GH_PLUGIN: &str = "github-previewer";
+const GH_PROGRAM: &str = "gh";
+
+/// The `gh` facts the Plugins card shows. In the app these come from the exec
+/// resolver and the plugin manager; a scenario or test sets this global to pin
+/// them instead, so nothing on screen depends on the machine's `PATH`, a real
+/// executable file or a temporary settings file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GithubExecState {
+    /// The path printed after "gh found at"; `None` is the missing state.
+    pub detected: Option<PathBuf>,
+    /// The `exec.gh` value shown in the field; empty means "use the login PATH".
+    pub user_path: String,
+    /// Whether to show Uninstall and the plugin's own settings.
+    pub installed: bool,
+    /// The on/off state of the plugin's switch.
+    pub enabled: bool,
+}
+
+impl gpui::Global for GithubExecState {}
 
 /// One edit the page's settings controls make.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,11 +87,111 @@ impl SettingChange for GifChange {
     }
 }
 
+/// An edit to a plugin's own settings, rather than to the GIF providers' keys
+/// or the sending options.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginChange {
+    /// `plugins.<id>.exec.<program>`. An empty `value` clears the override.
+    Exec {
+        plugin: String,
+        program: String,
+        value: String,
+    },
+    /// `plugins.<id>.config.<key>`: one of the plugin's declared `[[settings]]`.
+    Config {
+        plugin: String,
+        key: String,
+        value: serde_json::Value,
+    },
+}
+
+impl PluginChange {
+    /// Writes `plugins.<id>.exec.<program>`: the GitHub card uses
+    /// `github-previewer` and `gh`.
+    pub fn exec(
+        plugin: impl Into<String>,
+        program: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        Self::Exec {
+            plugin: plugin.into(),
+            program: program.into(),
+            value: value.into(),
+        }
+    }
+
+    /// Writes a boolean plugin setting.
+    pub fn config_bool(plugin: &str, key: &str, on: bool) -> Self {
+        Self::Config {
+            plugin: plugin.to_owned(),
+            key: key.to_owned(),
+            value: serde_json::Value::Bool(on),
+        }
+    }
+
+    /// Writes an integer plugin setting, but only inside the manifest's range.
+    /// An out-of-range value is rejected before anything reaches the file.
+    pub fn config_int(plugin: &str, key: &str, value: i64, min: i64, max: i64) -> Option<Self> {
+        (value >= min && value <= max).then(|| Self::Config {
+            plugin: plugin.to_owned(),
+            key: key.to_owned(),
+            value: serde_json::Value::Number(value.into()),
+        })
+    }
+
+    pub fn key_path(&self) -> Vec<String> {
+        match self {
+            Self::Exec {
+                plugin, program, ..
+            } => vec![
+                "plugins".into(),
+                plugin.clone(),
+                "exec".into(),
+                program.clone(),
+            ],
+            Self::Config { plugin, key, .. } => vec![
+                "plugins".into(),
+                plugin.clone(),
+                "config".into(),
+                key.clone(),
+            ],
+        }
+    }
+
+    pub fn raw_json(&self) -> String {
+        match self {
+            Self::Exec { value, .. } => json_text(value),
+            Self::Config { value, .. } => value.to_string(),
+        }
+    }
+}
+
+impl SettingChange for PluginChange {
+    fn path(&self) -> Vec<String> {
+        self.key_path()
+    }
+    fn raw_json(&self) -> String {
+        PluginChange::raw_json(self)
+    }
+}
+
 /// The key fields of the page, made on first use, and the last key failure.
 pub(super) struct GifUi {
     inputs: BTreeMap<String, Entity<TextInput>>,
     /// Why the last Save or Remove failed, in the active language.
     error: Option<String>,
+    /// The GitHub previewer's `gh` path field, made once.
+    gh: Option<Entity<TextInput>>,
+    /// Why the last renderer Install or Uninstall failed, in the active language.
+    plugin_error: Option<String>,
+    /// Why the last gh path was rejected, shown under the field.
+    path_error: Option<String>,
+    /// The field holds an uncommitted edit. Clicking Save blurs the field;
+    /// without this the render would replace the draft with the saved setting
+    /// before `save_gh_path` could read it.
+    gh_dirty: bool,
+    /// Keeps the draft watcher alive for as long as the field does.
+    _gh_sub: Option<Subscription>,
 }
 
 impl GifUi {
@@ -70,6 +199,11 @@ impl GifUi {
         Self {
             inputs: BTreeMap::new(),
             error: None,
+            gh: None,
+            plugin_error: None,
+            path_error: None,
+            gh_dirty: false,
+            _gh_sub: None,
         }
     }
 }
@@ -104,7 +238,7 @@ fn rows(s: &Settings, cx: &gpui::App) -> Vec<Row> {
                 id: o.id.to_owned(),
                 title: o.title.to_owned(),
                 hosts: o.hosts.iter().map(|h| (*h).to_owned()).collect(),
-                key_url: Some(o.key_url.to_owned()),
+                key_url: o.key_url.map(str::to_owned),
                 enabled: s.plugins.entry(o.id).is_some_and(|e| e.enabled),
                 key_saved: None,
                 installed: false,
@@ -127,6 +261,142 @@ fn row_from_info(p: ProviderInfo, s: &Settings, m: &PluginManager) -> Row {
         hosts: p.hosts,
         key_url: p.key_url,
     }
+}
+
+/// The GitHub previewer's state. The manager's cached provider list is the
+/// source of truth for what is installed; it only lists `gifs.providers`, so
+/// ask it about this one plugin without changing that list. Without a manager
+/// (a bare settings window) the plugin's settings entry is the best guess.
+fn github_state(s: &Settings, cx: &gpui::App) -> (bool, bool) {
+    let manager_state = cx.try_global::<PluginManager>().map(|m| {
+        let mut probe = s.gifs.clone();
+        probe.providers = vec![GH_PLUGIN.into()];
+        m.providers_cached(&probe, &s.plugins)
+            .into_iter()
+            .next()
+            .map(|p| p.state)
+    });
+    let state = manager_state.flatten().unwrap_or_else(|| {
+        if crate::plugins::official::get(GH_PLUGIN).is_none_or(|o| o.package.is_none()) {
+            ProviderState::Unavailable
+        } else if s.plugins.entry(GH_PLUGIN).is_some() {
+            ProviderState::NeedsSetup
+        } else {
+            ProviderState::NotInstalled
+        }
+    });
+    (state.installed(), state == ProviderState::Unavailable)
+}
+
+/// A boolean setting's live value, or the manifest's default.
+fn config_bool(s: &Settings, key: &str, default: bool) -> bool {
+    s.plugins
+        .entry(GH_PLUGIN)
+        .and_then(|e| e.config.get(key))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(default)
+}
+
+/// An integer setting's live value. A hand-edited out-of-range value is
+/// clamped for display; only in-range values are written by the controls.
+fn config_int(s: &Settings, key: &str, default: i64, min: i64, max: i64) -> i64 {
+    s.plugins
+        .entry(GH_PLUGIN)
+        .and_then(|e| e.config.get(key))
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
+fn manifest_default_bool(spec: &SettingSpec) -> bool {
+    matches!(spec.default, Some(SettingValue::Boolean(true)))
+}
+
+fn manifest_default_int(spec: &SettingSpec) -> i64 {
+    match spec.default {
+        Some(SettingValue::Integer(n)) => n,
+        _ => 0,
+    }
+}
+
+fn manifest_bounds(spec: &SettingSpec) -> Option<(i64, i64)> {
+    match spec.kind {
+        SettingKind::Integer { min, max } => {
+            Some((min.unwrap_or(i64::MIN), max.unwrap_or(i64::MAX)))
+        }
+        _ => None,
+    }
+}
+
+/// The read shapes (`allow`) of a manifest, in manifest order, as command
+/// lines. The permission card and its test read the same lines from the
+/// same source.
+pub fn github_exec_lines(manifest: &Manifest) -> Vec<String> {
+    manifest
+        .capabilities
+        .exec
+        .iter()
+        .flat_map(|rule| {
+            let program = rule.program.clone();
+            rule.allow.iter().map(move |shape| {
+                let args = shape
+                    .0
+                    .iter()
+                    .map(|part| part.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("{program} {args}")
+            })
+        })
+        .collect()
+}
+
+/// The write shapes (`write`) of a manifest, in manifest order, as command
+/// lines: what the plugin can post as the user. `text` stands for the free
+/// text of a `--flag=**` element (`--body=<your text>`), because `**` says
+/// nothing to someone reading the card.
+pub fn github_exec_write_lines(manifest: &Manifest, text: &str) -> Vec<String> {
+    manifest
+        .capabilities
+        .exec
+        .iter()
+        .flat_map(|rule| {
+            let program = rule.program.clone();
+            rule.write.iter().map(move |shape| {
+                let args = shape
+                    .0
+                    .iter()
+                    .map(|part| match part {
+                        ArgPattern::Text(prefix) => format!("{prefix}<{text}>"),
+                        other => other.as_str().into_owned(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("{program} {args}")
+            })
+        })
+        .collect()
+}
+
+/// The renderer URL patterns of a manifest. The ten blob depths and the two
+/// gist shapes collapse to one line each, so a permission card fits on screen.
+pub fn github_pattern_lines(manifest: &Manifest) -> Vec<String> {
+    let mut out = Vec::new();
+    for renderer in &manifest.contributions.renderers {
+        for pattern in &renderer.patterns {
+            let line = if pattern.starts_with("github.com/*/*/blob/") {
+                "github.com/*/*/blob/*"
+            } else if pattern.starts_with("gist.github.com/") {
+                "gist.github.com/*"
+            } else {
+                pattern.as_str()
+            };
+            if !out.iter().any(|seen| seen == line) {
+                out.push(line.to_owned());
+            }
+        }
+    }
+    out
 }
 
 impl SettingsView {
@@ -459,17 +729,36 @@ impl SettingsView {
             .child(div().h(metrics::SPACE_4))
             .child(Self::section(
                 l,
-                "settings-gif-providers-title",
-                "settings-gif-providers-desc",
-                providers,
+                "settings-plugin-renderer-heading",
+                "settings-plugin-renderer-desc",
+                self.github_card(window, l, &s, cx),
                 true,
                 cx,
             ))
             .child(Self::section(
                 l,
-                "settings-gif-send-title",
-                "settings-gif-send-desc",
-                sending,
+                "settings-gif-providers-title",
+                "settings-gif-providers-desc",
+                providers.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_3)
+                        .pt(metrics::SPACE_5)
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_SM)
+                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .child(t!(l, "settings-gif-send-title").into_owned()),
+                        )
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(subtle)
+                                .child(t!(l, "settings-gif-send-desc").into_owned()),
+                        )
+                        .child(sending),
+                ),
                 false,
                 cx,
             ))
@@ -496,6 +785,623 @@ impl SettingsView {
         });
         ui.inputs.insert(id.to_owned(), input.clone());
         input
+    }
+
+    /// The GitHub previewer's card: install controls, the `gh` path and status,
+    /// the plugin's own settings once installed, and the permission block that
+    /// is shown both before and after install. The manifest is the source of
+    /// every shape, pattern, default and range on the card.
+    fn github_card(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        s: &Settings,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let subtle = tokens.text_subtle;
+        let code_font = components::live_settings::code_font(cx);
+        // A pinned state is the card's source of truth, ahead of the manager;
+        // the app without one keeps asking the manager what is installed.
+        let pinned = cx.try_global::<GithubExecState>().cloned();
+        let (installed, unavailable) = match &pinned {
+            Some(state) => (state.installed, false),
+            None => github_state(s, cx),
+        };
+        let enabled = match &pinned {
+            Some(state) => state.enabled,
+            None => s.plugins.entry(GH_PLUGIN).is_some_and(|e| e.enabled),
+        };
+        let manifest = cx
+            .try_global::<PluginManager>()
+            .and_then(|m| m.installed_manifest(GH_PLUGIN))
+            .or_else(|| official::manifest(GH_PLUGIN));
+
+        let toggle_id = GH_PLUGIN.to_owned();
+        let toggle = switch("settings-plugin-github-enabled", enabled, &colors);
+        let enabled_control = if installed {
+            self.wire(toggle, cx, move |v, _, cx| {
+                let now = v
+                    .settings(cx)
+                    .plugins
+                    .entry(&toggle_id)
+                    .is_some_and(|e| e.enabled);
+                v.apply(GifChange::Enabled(toggle_id.clone(), !now), cx)
+            })
+        } else {
+            toggle.tab_stop(false).opacity(0.5)
+        };
+
+        // Without a pinned state the resolver reads the same settings file the
+        // controls write. Its answer is the path that will be granted and run,
+        // never a guess.
+        let resolved = match &pinned {
+            Some(state) => state.detected.clone(),
+            None => {
+                let resolver = ExecResolver::new(&self.path);
+                match resolver.user_path(GH_PLUGIN, GH_PROGRAM) {
+                    UserPath::Found(path) => Some(path),
+                    UserPath::Invalid => None,
+                    UserPath::None => resolver.resolve(GH_PLUGIN, GH_PROGRAM),
+                }
+            }
+        };
+        let manage: gpui::AnyElement = if unavailable {
+            tag(
+                t!(l, "settings-plugin-no-package").into_owned(),
+                tokens.warning_soft,
+                colors.text,
+            )
+            .into_any_element()
+        } else if installed {
+            self.wire(
+                compact(button(
+                    "settings-plugin-github-uninstall",
+                    t!(l, "settings-plugin-uninstall").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .debug_selector(|| "settings-plugin-github-uninstall".into()),
+                cx,
+                |v, _, cx| v.uninstall_github(cx),
+            )
+            .into_any_element()
+        } else {
+            // The selector names the state as well as the control: a test can
+            // check that Install is disabled before gh exists and enabled
+            // after it does, without inspecting a rendered colour.
+            let state = if resolved.is_some() {
+                "enabled"
+            } else {
+                "disabled"
+            };
+            self.wire(
+                compact(button(
+                    "settings-plugin-github-install",
+                    t!(l, "settings-plugin-install").into_owned(),
+                    ButtonKind::Primary,
+                    resolved.is_some(),
+                    &colors,
+                ))
+                .debug_selector(move || format!("settings-plugin-github-install-{state}")),
+                cx,
+                |v, _, cx| v.install_github(cx),
+            )
+            .into_any_element()
+        };
+
+        // The exec path is an ordinary setting. Show what is in the file (or
+        // the pending edit), except while the user is typing in the field.
+        let current = match &pinned {
+            Some(state) => state.user_path.clone(),
+            None => s
+                .plugins
+                .entry(GH_PLUGIN)
+                .and_then(|e| e.exec.get(GH_PROGRAM))
+                .cloned()
+                .unwrap_or_default(),
+        };
+        let input = self.gh_input(l, &current, cx);
+        let focused = input.focus_handle(cx).is_focused(window);
+        let dirty = self.gifs.as_ref().is_some_and(|u| u.gh_dirty);
+        // A committed setting is the field's value again; an uncommitted edit
+        // stays put even when clicking Save takes focus away from the field.
+        if !focused && !dirty && input.read(cx).text() != current {
+            let value = current.clone();
+            input.update(cx, |t, cx| t.set_text(&value, cx));
+        }
+        let path_field = div()
+            .debug_selector(|| "settings-plugin-gh-path".into())
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .h(metrics::LAYOUT_INPUT_MIN)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_1)
+            .overflow_hidden()
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(if focused {
+                gpui::transparent_black()
+            } else {
+                tokens.border_control
+            })
+            .bg(colors.surface_background)
+            .text_size(metrics::FONT_SIZE_MD)
+            .when(focused, |d| d.shadow(components::controls::ring(&colors)))
+            .child(div().flex_1().min_w_0().overflow_hidden().child(input));
+        let save = self.wire(
+            compact(button(
+                "settings-plugin-gh-save",
+                t!(l, "settings-plugin-exec-save").into_owned(),
+                ButtonKind::Primary,
+                true,
+                &colors,
+            ))
+            .debug_selector(|| "settings-plugin-gh-save".into()),
+            cx,
+            |v, _, cx| v.save_gh_path(cx),
+        );
+        let clear = self.wire(
+            compact(button(
+                "settings-plugin-gh-clear",
+                t!(l, "settings-plugin-exec-clear").into_owned(),
+                ButtonKind::Secondary,
+                !current.is_empty(),
+                &colors,
+            ))
+            .debug_selector(|| "settings-plugin-gh-clear".into()),
+            cx,
+            |v, _, cx| v.clear_gh_path(cx),
+        );
+        let path_controls = div()
+            .debug_selector(|| "settings-plugin-gh-path-row".into())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_3)
+            .w_full()
+            .child(path_field)
+            .child(save)
+            .child(clear);
+        let path_error = self
+            .gifs
+            .as_ref()
+            .and_then(|u| u.path_error.clone())
+            .unwrap_or_default();
+        let path_block = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-plugin-gh-path-label".into())
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "settings-plugin-exec-label").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "settings-plugin-gh-path-help".into())
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(subtle)
+                            .child(t!(l, "settings-plugin-exec-help").into_owned()),
+                    ),
+            )
+            .child(path_controls)
+            .when(!path_error.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "settings-plugin-gh-path-error".into())
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(cx.theme().status().warning)
+                        .child(path_error),
+                )
+            });
+
+        // Show the actual absolute path the plugin will be allowed to run.
+        let status = resolved.as_ref().map_or_else(
+            || t!(l, "settings-plugin-gh-status-missing").into_owned(),
+            |_| t!(l, "settings-plugin-gh-status-found").into_owned(),
+        );
+        let status_row = div()
+            .debug_selector(|| "settings-plugin-gh-status".into())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_2)
+            .child(tag(
+                status,
+                if resolved.is_some() {
+                    tokens.success_soft
+                } else {
+                    tokens.warning_soft
+                },
+                colors.text,
+            ))
+            .children(resolved.as_ref().map(|path| {
+                div()
+                    .font_family(code_font.clone())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .child(path.display().to_string())
+            }));
+
+        // The three declared settings, read from the installed manifest. The
+        // ids in the catalog choose the translated labels; values and bounds
+        // come only from the manifest.
+        let mut setting_rows: Vec<AnyElement> = Vec::new();
+        if installed && let Some(manifest) = manifest.as_ref() {
+            for spec in &manifest.settings {
+                match spec.key.as_str() {
+                    "auto_expand" | "show_code" => {
+                        let label = if spec.key == "auto_expand" {
+                            t!(l, "settings-plugin-auto-expand").into_owned()
+                        } else {
+                            t!(l, "settings-plugin-show-code").into_owned()
+                        };
+                        let key = spec.key.clone();
+                        let default = manifest_default_bool(spec);
+                        let on = config_bool(s, &key, default);
+                        let el = self.wire(
+                            switch(format!("settings-plugin-gh-{key}"), on, &colors),
+                            cx,
+                            move |v, _, cx| {
+                                let now = config_bool(&v.settings(cx), &key, default);
+                                v.apply(PluginChange::config_bool(GH_PLUGIN, &key, !now), cx);
+                            },
+                        );
+                        setting_rows.push(
+                            settings_row(label, None, el, &colors, subtle).into_any_element(),
+                        );
+                    }
+                    "max_lines" => {
+                        let (min, max) = manifest_bounds(spec).unwrap_or((5, 200));
+                        let default = manifest_default_int(spec);
+                        let value = config_int(s, &spec.key, default, min, max);
+                        let key = spec.key.clone();
+                        let dec = self.wire(
+                            stepper_button(
+                                "settings-plugin-gh-max-lines-dec",
+                                "\u{2212}".to_string(),
+                                t!(l, "settings-plugin-max-lines-dec").into_owned(),
+                                value > min,
+                                &colors,
+                            ),
+                            cx,
+                            {
+                                let key = key.clone();
+                                move |v, _, cx| {
+                                    let current =
+                                        config_int(&v.settings(cx), &key, default, min, max);
+                                    if let Some(change) = PluginChange::config_int(
+                                        GH_PLUGIN,
+                                        &key,
+                                        current - 1,
+                                        min,
+                                        max,
+                                    ) {
+                                        v.apply(change, cx);
+                                    }
+                                }
+                            },
+                        );
+                        let inc = self.wire(
+                            stepper_button(
+                                "settings-plugin-gh-max-lines-inc",
+                                "+".to_string(),
+                                t!(l, "settings-plugin-max-lines-inc").into_owned(),
+                                value < max,
+                                &colors,
+                            ),
+                            cx,
+                            move |v, _, cx| {
+                                let current = config_int(&v.settings(cx), &key, default, min, max);
+                                if let Some(change) =
+                                    PluginChange::config_int(GH_PLUGIN, &key, current + 1, min, max)
+                                {
+                                    v.apply(change, cx);
+                                }
+                            },
+                        );
+                        setting_rows.push(
+                            settings_row(
+                                t!(l, "settings-plugin-max-lines").into_owned(),
+                                None,
+                                stepper(
+                                    dec,
+                                    value.to_string(),
+                                    String::new(),
+                                    inc,
+                                    &colors,
+                                    subtle,
+                                ),
+                                &colors,
+                                subtle,
+                            )
+                            .into_any_element(),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let exec_lines = manifest
+            .as_ref()
+            .map(|m| github_exec_lines(m))
+            .unwrap_or_default();
+        let write_lines = manifest
+            .as_ref()
+            .map(|m| github_exec_write_lines(m, &t!(l, "settings-plugin-gh-your-text")))
+            .unwrap_or_default();
+        let writes_tone = cx.theme().status().warning;
+        let pattern_lines = manifest
+            .as_ref()
+            .map(|m| github_pattern_lines(m))
+            .unwrap_or_default();
+        let panel = manifest.as_ref().is_some_and(|m| m.capabilities.panel);
+        let clipboard = manifest
+            .as_ref()
+            .is_some_and(|m| m.capabilities.clipboard_write);
+        let permission_block = div()
+            .debug_selector(|| "settings-plugin-gh-permissions".into())
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(t!(l, "settings-plugin-gh-permissions-heading").into_owned()),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(t!(l, "settings-plugin-gh-gh-line").into_owned()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .font_family(code_font.clone())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .children(
+                        exec_lines
+                            .iter()
+                            .map(|line| div().child(line.clone()))
+                            .collect::<Vec<_>>(),
+                    ),
+            )
+            // What it can post: its own group after the reads, marked with
+            // the tone the card uses for what needs the user's attention.
+            .when(!write_lines.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "settings-plugin-gh-writes".into())
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_2)
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                                .text_color(writes_tone)
+                                .child(t!(l, "settings-plugin-gh-writes-line").into_owned()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .font_family(code_font.clone())
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .children(
+                                    write_lines
+                                        .iter()
+                                        .map(|line| div().child(line.clone()))
+                                        .collect::<Vec<_>>(),
+                                ),
+                        ),
+                )
+            })
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .child(t!(l, "settings-plugin-gh-patterns-heading").into_owned()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .font_family(code_font.clone())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .children(
+                        pattern_lines
+                            .iter()
+                            .map(|line| div().child(line.clone()))
+                            .collect::<Vec<_>>(),
+                    ),
+            )
+            .when(panel, |d| {
+                d.child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(l, "settings-plugin-gh-panel").into_owned()),
+                )
+            })
+            .when(clipboard, |d| {
+                d.child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(l, "settings-plugin-gh-clipboard").into_owned()),
+                )
+            });
+
+        let mut card = div()
+            .debug_selector(|| "settings-plugin-github-card".into())
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_3)
+            .p(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(metrics::FONT_SIZE_MD)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "settings-plugin-github-title").into_owned()),
+                    )
+                    .child(manage),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(t!(l, "settings-plugin-github-desc").into_owned()),
+            )
+            .child(settings_row(
+                t!(l, "settings-plugin-enabled").into_owned(),
+                None,
+                enabled_control,
+                &colors,
+                subtle,
+            ))
+            .child(path_block)
+            .child(status_row)
+            .children(setting_rows)
+            .child(permission_block);
+        if let Some(error) = self.gifs.as_ref().and_then(|u| u.plugin_error.clone()) {
+            card = card.child(
+                div()
+                    .debug_selector(|| "settings-plugin-github-error".into())
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text)
+                    .child(error),
+            );
+        }
+        card
+    }
+
+    /// The GitHub renderer's `gh` field, made once like the API key fields.
+    fn gh_input(
+        &mut self,
+        l: &i18n::Localizer,
+        value: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextInput> {
+        let ui = self.gifs.get_or_insert_with(GifUi::new);
+        if let Some(input) = &ui.gh {
+            return input.clone();
+        }
+        let input = cx.new(TextInput::new);
+        let placeholder = t!(l, "settings-plugin-exec-placeholder").into_owned();
+        input.update(cx, |t, cx| {
+            t.set_single_line(true);
+            t.set_placeholder(placeholder);
+            t.set_text(value, cx);
+        });
+        // Only the user's own typing makes the field dirty. Our own
+        // `set_text` calls carry `user_edit == false` and must not.
+        let sub = cx.subscribe(&input, |v, input, _: &TextInputEvent, cx| {
+            if input.read(cx).user_edit() {
+                if let Some(ui) = v.gifs.as_mut() {
+                    ui.gh_dirty = true;
+                    ui.path_error = None;
+                }
+                cx.notify();
+            }
+        });
+        ui._gh_sub = Some(sub);
+        ui.gh = Some(input.clone());
+        input
+    }
+
+    fn save_gh_path(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.gifs.as_ref().and_then(|u| u.gh.clone()) else {
+            return;
+        };
+        let value = input.read(cx).text().trim().to_owned();
+        // Validate with the same rules the resolver uses. A bad path changes
+        // nothing at all, including the previous valid override.
+        if matches!(UserPath::check(&value), UserPath::Invalid) {
+            let l = i18n::gpui::localizer(cx);
+            let ui = self.gifs.get_or_insert_with(GifUi::new);
+            ui.path_error = Some(t!(l, "settings-plugin-exec-invalid").into_owned());
+            cx.notify();
+            return;
+        }
+        self.apply(PluginChange::exec(GH_PLUGIN, GH_PROGRAM, value.clone()), cx);
+        if let Some(ui) = self.gifs.as_mut() {
+            ui.path_error = None;
+            ui.gh_dirty = false;
+        }
+        input.update(cx, |t, cx| t.set_text(&value, cx));
+        self.regrant_gh(cx);
+    }
+
+    fn clear_gh_path(&mut self, cx: &mut Context<Self>) {
+        self.apply(PluginChange::exec(GH_PLUGIN, GH_PROGRAM, ""), cx);
+        if let Some(ui) = self.gifs.as_mut() {
+            ui.path_error = None;
+            ui.gh_dirty = false;
+        }
+        if let Some(input) = self.gifs.as_ref().and_then(|u| u.gh.clone()) {
+            input.update(cx, |t, cx| t.set_text("", cx));
+        }
+        self.regrant_gh(cx);
+    }
+
+    /// After the path is written, update the installed plugin's grant so the
+    /// next run uses exactly the path shown on screen. Not installed: there is
+    /// nothing to re-grant. `now` comes from the app clock, never `SystemTime`.
+    fn regrant_gh(&mut self, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
+        };
+        if !github_state(&self.settings(cx), cx).0 {
+            return;
+        }
+        let plugins = self.settings(cx).plugins;
+        let now = components::now(cx).as_millisecond();
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            let future = async move {
+                manager
+                    .regrant_exec(GH_PLUGIN, GH_PROGRAM, &plugins, now)
+                    .await
+            };
+            let result = match handle {
+                Some(h) => h.spawn(future).await.unwrap_or_else(|e| Err(e.to_string())),
+                None => future.await,
+            };
+            this.update(cx, |v, cx| {
+                if result.is_err() {
+                    let l = i18n::gpui::localizer(cx);
+                    let ui = v.gifs.get_or_insert_with(GifUi::new);
+                    ui.path_error = Some(t!(l, "settings-plugin-path-regrant-failed").into_owned());
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn save_gif_key(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -649,6 +1555,71 @@ impl SettingsView {
                     if let Some(input) = v.gifs.as_ref().and_then(|u| u.inputs.get(&id).cloned()) {
                         input.update(cx, |t, cx| t.set_text("", cx));
                     }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn install_github(&mut self, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            let l = i18n::gpui::localizer(cx);
+            let ui = self.gifs.get_or_insert_with(GifUi::new);
+            ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned());
+            cx.notify();
+            return;
+        };
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            let future = async move { manager.install(GH_PLUGIN).await };
+            let result = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
+                    Err(components::gif_picker::GifError::Failed(e.to_string()))
+                }),
+                None => future.await,
+            };
+            this.update(cx, |v, cx| {
+                let ui = v.gifs.get_or_insert_with(GifUi::new);
+                if result.is_err() {
+                    let l = i18n::gpui::localizer(cx);
+                    ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned());
+                } else {
+                    ui.plugin_error = None;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn uninstall_github(&mut self, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            let l = i18n::gpui::localizer(cx);
+            let ui = self.gifs.get_or_insert_with(GifUi::new);
+            ui.plugin_error = Some(t!(l, "settings-plugin-uninstall-failed").into_owned());
+            cx.notify();
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            let future = async move { manager.uninstall(GH_PLUGIN, &plugins).await };
+            let result = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
+                    Err(components::gif_picker::GifError::Failed(e.to_string()))
+                }),
+                None => future.await,
+            };
+            this.update(cx, |v, cx| {
+                let ui = v.gifs.get_or_insert_with(GifUi::new);
+                if result.is_err() {
+                    let l = i18n::gpui::localizer(cx);
+                    ui.plugin_error = Some(t!(l, "settings-plugin-uninstall-failed").into_owned());
+                } else {
+                    ui.plugin_error = None;
                 }
                 cx.notify();
             })

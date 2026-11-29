@@ -1,0 +1,188 @@
+{
+  "additions": 142,
+  "deletions": 37,
+  "changedFiles": 14,
+  "author": {
+    "id": "U_synthetic01",
+    "is_bot": false,
+    "login": "jweber",
+    "name": "Jonas Weber"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/brand-themes",
+  "commits": [
+    {
+      "authoredDate": "2026-11-28T08:50:00Z",
+      "authors": [
+        {
+          "email": "jweber@northwind.example",
+          "id": "U_synthetic01",
+          "login": "jweber",
+          "name": "Jonas Weber"
+        }
+      ],
+      "committedDate": "2026-11-28T08:50:00Z",
+      "messageBody": "",
+      "messageHeadline": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+      "oid": "c41e9b2f0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+    }
+  ],
+  "isDraft": false,
+  "labels": [
+    {
+      "id": "LA_1",
+      "name": "themes",
+      "description": "",
+      "color": "0e8a16"
+    },
+    {
+      "id": "LA_2",
+      "name": "design",
+      "description": "",
+      "color": "5319e7"
+    },
+    {
+      "id": "LA_3",
+      "name": "needs-docs",
+      "description": "",
+      "color": "fbca04"
+    }
+  ],
+  "number": 385,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "state": "OPEN",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "build (macos)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9000",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "build (linux)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9001",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "build (windows)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9002",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (macos)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9003",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (linux)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9004",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (windows)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9005",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "fmt",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9006",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "lint",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9007",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "docs",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9008",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "i18n",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9009",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "site",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9010",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "deny",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9011",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "clippy",
+      "status": "COMPLETED",
+      "conclusion": "FAILURE",
+      "workflowName": "ci",
+      "detailsUrl": "https://github.com/northwind/parla/actions/runs/2047/job/9020",
+      "startedAt": "2026-11-28T09:00:00Z",
+      "completedAt": "2026-11-28T09:01:04Z"
+    }
+  ],
+  "title": "feat(themes): Parla Light and Parla Dark brand themes as defaults",
+  "url": "https://github.com/northwind/parla/pull/385"
+}

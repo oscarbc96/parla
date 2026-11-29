@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use components::{
     ComposerSource, MemberIndex, SidebarRow, SidebarSource, ThreadSource, TimelineSource,
     build_rows_sections,
+    timeline::{LinkPreview, LinkPreviewState},
 };
 use std::sync::Arc;
 
@@ -139,6 +140,10 @@ pub struct ScenarioSession {
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
+    /// Link preview cards, with the timestamp of the message they hang under.
+    previews: Vec<(domain::MessageTs, LinkPreview)>,
+    /// Preview card events the source has seen (used by end-to-end scripts).
+    preview_events: Vec<(plugin_view::ViewId, plugin_view::ViewEvent)>,
 }
 
 impl ScenarioSession {
@@ -238,6 +243,30 @@ impl ScenarioSession {
         if s.people.is_some() {
             state.caps.presence_watch = true;
         }
+        let previews = s
+            .plugin_previews
+            .iter()
+            .map(|p| {
+                let state = match &p.state {
+                    crate::scenario::PluginPreviewState::Ready(tree) => {
+                        LinkPreviewState::Ready(tree.clone())
+                    }
+                    crate::scenario::PluginPreviewState::Loading => LinkPreviewState::Loading,
+                    crate::scenario::PluginPreviewState::Failed(why) => {
+                        LinkPreviewState::Failed((*why).into())
+                    }
+                };
+                (
+                    domain::MessageTs(Arc::from(p.ts.as_str())),
+                    LinkPreview {
+                        view: p.view.into(),
+                        url: p.url.into(),
+                        plugin: p.plugin.into(),
+                        state,
+                    },
+                )
+            })
+            .collect();
         for pf in &s.profiles {
             state.profiles.insert(pf.user.clone(), pf.clone());
         }
@@ -336,6 +365,8 @@ impl ScenarioSession {
             replies_failed: s.replies == LoadStage::Failed,
             followed: s.followed,
             people: s.people.is_some(),
+            previews,
+            preview_events: Vec::new(),
         }
     }
 
@@ -591,6 +622,21 @@ impl components::HuddleSource for ScenarioSession {
 }
 
 impl TimelineSource for ScenarioSession {
+    fn link_previews(&mut self, m: &Message, _cx: &mut App) -> Vec<LinkPreview> {
+        self.previews
+            .iter()
+            .filter(|(ts, _)| ts == &m.id.ts)
+            .map(|(_, p)| p.clone())
+            .collect()
+    }
+    fn link_preview_event(
+        &mut self,
+        view: &plugin_view::ViewId,
+        event: plugin_view::ViewEvent,
+        _cx: &mut App,
+    ) {
+        self.preview_events.push((view.clone(), event));
+    }
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
     }

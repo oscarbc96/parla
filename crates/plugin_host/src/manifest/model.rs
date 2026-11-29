@@ -266,12 +266,19 @@ impl<'de> Deserialize<'de> for NetworkHost {
 pub struct ExecRule {
     /// A bare program name, resolved on the login `PATH` at consent.
     pub program: String,
+    /// Shapes that run at any time.
     pub allow: Vec<ArgShape>,
+    /// Shapes that change something outside Parla: they run only while the
+    /// plugin handles a user action. The only place `**` may appear.
+    pub write: Vec<ArgShape>,
 }
 
 /// An allowed argv shape; matched by the host at run time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArgShape(pub Vec<ArgPattern>);
+
+/// Longest free text a `**` matches, in bytes.
+pub const MAX_TEXT_ARG_BYTES: usize = 65_536;
 
 /// One element of an [`ArgShape`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,19 +287,33 @@ pub enum ArgPattern {
     Literal(String),
     /// Contains `*`, which matches within this one argument.
     Glob(String),
+    /// `--flag=**`, held as its literal prefix (`--flag=`): the argument is
+    /// the prefix followed by free text.
+    Text(String),
 }
 
 impl ArgPattern {
     /// The manifest spelling.
-    pub fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> std::borrow::Cow<'_, str> {
         match self {
-            Self::Literal(s) | Self::Glob(s) => s,
+            Self::Literal(s) | Self::Glob(s) => s.into(),
+            Self::Text(prefix) => format!("{prefix}**").into(),
         }
     }
 
-    /// A glob when `s` contains `*`, else a literal.
+    /// The literal prefix of a well-formed free-text element (`--flag=**`):
+    /// non-empty, ending with `=`, with no `*` in it.
+    pub fn text_prefix(s: &str) -> Option<&str> {
+        let prefix = s.strip_suffix("**")?;
+        (prefix.ends_with('=') && !prefix.contains('*')).then_some(prefix)
+    }
+
+    /// Free text for `--flag=**`, a glob when `s` contains any other `*`,
+    /// else a literal.
     pub fn from_text(s: String) -> Self {
-        if s.contains('*') {
+        if let Some(prefix) = Self::text_prefix(&s) {
+            Self::Text(prefix.to_owned())
+        } else if s.contains('*') {
             Self::Glob(s)
         } else {
             Self::Literal(s)

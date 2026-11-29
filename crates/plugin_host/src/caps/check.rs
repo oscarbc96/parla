@@ -10,7 +10,7 @@ use domain::{Capabilities, ConversationId, ConversationKind, MessageTs};
 use settings::WorkspaceKey;
 use url::Url;
 
-use super::grant::Grant;
+use super::grant::{ExecMatch, Grant};
 use super::map::{area_capability, search_capability};
 use super::net::{BadUrl, https_host};
 use crate::manifest::{ReadArea, WriteArea};
@@ -150,7 +150,8 @@ pub enum HostCall {
     OpenConversation,
     /// `composer.*`: while handling an invocation from a composer.
     Composer,
-    /// `exec.run`, with where `program` resolves now.
+    /// `exec.run`, with where `program` resolves now. Arguments of a
+    /// `write` shape only while handling a user action.
     Exec {
         program: String,
         resolved: Option<PathBuf>,
@@ -442,10 +443,12 @@ pub fn check(grant: &Grant, call: &HostCall, cx: &CallContext<'_>) -> Result<(),
             if rule.path.is_none() || rule.path != *resolved {
                 return Err(Denied::ProgramMoved);
             }
-            need(
-                rule.allow.iter().any(|s| s.matches(args)),
-                Need::Exec(program.clone()),
-            )
+            match rule.matching(args) {
+                Some(ExecMatch::Read) => Ok(()),
+                // A write runs only for something the user just did.
+                Some(ExecMatch::Write(_)) => user_action(cx),
+                None => Err(Denied::Missing(Need::Exec(program.clone()))),
+            }
         }
     }
 }

@@ -28,7 +28,11 @@ scenarios = ["gif_picker_*"]
 
 [[map]]
 glob = "crates/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
-scenarios = ["timeline_*", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "dm_header", "dm_intro", "people_directory*"]
+scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "dm_header", "dm_intro", "people_directory*"]
+
+[[map]]
+glob = "crates/components/src/{plugin_view,plugin_panel}.rs"
+scenarios = ["plugin_link_previews", "plugin_panel", "plugin_panel_conversation"]
 
 [[map]]
 glob = "crates/components/src/{thread_panel,thread_summary,threads_view}.rs"
@@ -148,11 +152,15 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
 
 [[map]]
 glob = "crates/parla/src/settings_window.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
+
+[[map]]
+glob = "crates/parla/src/settings_window/gif_page.rs"
+scenarios = ["settings_github_previewer*"]
 
 [[map]]
 glob = "crates/parla/src/{settings_window/keymap_page,shortcuts}.rs"

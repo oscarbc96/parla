@@ -491,6 +491,16 @@ literal = "network: {host}"
 reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
 
 [[allow]]
+path = "crates/parla/src/plugins/backend.rs"
+literal = "plugin exec: {plugin} {summary} {outcome} {ms}ms"
+reason = "one-line plugin exec audit log format, written to parla.log and never shown in the UI"
+
+[[allow]]
+path = "crates/parla/src/plugins/backend.rs"
+literal = "not found"
+reason = "error-kind label in a plugin exec audit log line, never shown in the UI"
+
+[[allow]]
 path = "crates/parla/src/plugins/manager.rs"
 literal = "the {id} provider keeps crashing; close the picker to try again"
 reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
@@ -609,3 +619,43 @@ reason = "diagnostic detail of a plugin host error; logged, never shown: the pic
 path = "crates/parla/src/plugins/secrets.rs"
 literal = "keychain: {e}"
 reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "no renderer for this link"
+reason = "diagnostic detail of a preview render error; the timeline shows its localized Failed state instead"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "the {id} plugin keeps crashing"
+reason = "diagnostic detail of a preview render error; the timeline shows its localized Failed state instead"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "the plugin is not installed"
+reason = "diagnostic detail of a preview or view event error; the timeline shows its localized Failed state instead"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "{program} was not found"
+reason = "diagnostic detail of a re-grant error; the settings page shows its own localized failure message"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "{} was not found"
+reason = "install error detail for a missing declared program; the settings card shows its own localized install-failed message"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "the plugin does not use this program"
+reason = "diagnostic detail of a re-grant error; the settings page shows its own localized failure message"
+
+[[allow]]
+path = "crates/parla/src/settings_window/gif_page.rs"
+literal = "{program} {args}"
+reason = "command line built from a manifest exec shape and shown as monospace data on the permission card, not prose"
+
+[[allow]]
+path = "crates/parla/src/plugins/official.rs"
+literal = "GitHub previewer"
+reason = "official plugin's name, an identifier; the settings card uses the localized title key"

@@ -1240,3 +1240,15 @@ keycap-check = Selected
 # control's name, or used alone as its description.
 a11y-unavailable-suffix = , unavailable
 a11y-unavailable = Unavailable
+
+# Plugin views: the host's own strings around and inside a view a plugin
+# describes (link preview cards under messages, the plugin panel).
+plugin-tag-label = Plugin: { $name }
+plugin-preview-loading = Loading preview
+plugin-preview-failed = This preview is not available
+plugin-panel-refresh = Refresh
+plugin-panel-footer = Rendered by Parla from the plugin's view tree
+plugin-view-loading = Loading
+plugin-view-load-more = Load more
+plugin-view-progress = Progress
+plugin-view-picker-unsupported = Not supported yet

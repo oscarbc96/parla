@@ -689,6 +689,12 @@ pub struct PluginEntry {
     /// live in the keychain, never here.
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     pub config: serde_json::Map<String, serde_json::Value>,
+    /// Absolute path the user gave for a program a plugin declares in
+    /// `[[capabilities.exec]]`, keyed by the bare program name. Programs a
+    /// plugin does not declare are ignored by the resolver; paths that are
+    /// not absolute and executable files are treated as "not found".
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub exec: BTreeMap<String, String>,
 }
 
 impl Default for PluginEntry {
@@ -697,6 +703,7 @@ impl Default for PluginEntry {
             enabled: true,
             workspaces: None,
             config: serde_json::Map::new(),
+            exec: BTreeMap::new(),
         }
     }
 }

@@ -1,0 +1,209 @@
+---
+title: Previsualitzacions de GitHub
+description: Previsualitza pull requests, issues, commits, fitxers i gists de GitHub amb la teva GitHub CLI local, i respon o revisa un pull request des del seu panell.
+---
+
+**GitHub previewer** converteix els enllaços de GitHub dels missatges en
+previsualitzacions. És un connector oficial, però no forma part de Parla:
+l'aplicació només inclou la seva fitxa de catàleg. Parla amb GitHub a través del
+teu `gh` local, amb la teva sessió, i mai ve ni desa un testimoni de GitHub.
+
+## Instal·la'l
+
+Obre **Paràmetres > Connectors**, troba **GitHub previewer** a la secció
+**Previsualitzacions d'enllaços** i tria **Instal·la**. Com amb GIPHY i KLIPY,
+Parla baixa el paquet del connector de la versió de Parla a GitHub que estàs
+fent servir, en comprova la suma de verificació SHA-256 i només llavors
+l'instal·la; una baixada que no coincideix no instal·la res. Si no es troba cap
+`gh`, **Instal·la** resta desactivat fins que instal·lis la CLI de GitHub o
+indiquis el seu camí a la targeta.
+
+La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
+
+- **Aquest connector pot executar aquestes comandes com tu** — cada comanda
+  `gh` amb què llegeix apareix en monoespai, en l'ordre que declara el
+  connector.
+- **També pot publicar en nom teu, només quan prems un botó del seu panell:** —
+  les quatre comandes que escriuen, en un grup propi després de les lectures.
+  `--body=<el teu text>` és el text que has escrit al panell.
+- **Es comunica amb GitHub mitjançant gh, com tu. Parla mai no veu ni desa un
+  testimoni de GitHub.** — les previsualitzacions usen la teva CLI de GitHub
+  local i la seva sessió, no un compte de Parla.
+- **Mostra previsualitzacions de** — pull requests, issues, commits, enllaços a
+  fitxers, execucions de fluxos de treball i gists, un patró per línia. Els
+  enllaços `blob` de qualsevol profunditat es mostren com a
+  `github.com/*/*/blob/*`.
+- **Obre un panell lateral** — per als pull requests, amb quatre pestanyes.
+- **Copia al porta-retalls quan premes un botó de copiar** — les ordres
+  d'inici de sessió i de checkout.
+
+La targeta també mostra el camí absolut de `gh` que Parla demanarà executar.
+Aquest camí exacte és el que s'autoritza: si després canvies el paràmetre per
+apuntar a un altre executable, Parla autoritza el nou camí abans d'executar-lo.
+**Fa servir la ruta detectada** elimina el teu camí i torna al detectat.
+
+## Inicia la sessió amb gh
+
+Instal·la la [CLI de GitHub](https://cli.github.com/) i executa `gh auth login`
+en un terminal abans de fer servir les previsualitzacions. Parla mai demana un
+testimoni de GitHub i mai el desa. Un testimoni que només hagis definit a
+`GH_TOKEN` no funcionarà: Parla neteja l'entorn del procés del connector i
+deixa només `HOME`, `PATH`, `LANG`, `USER` i `XDG_*` abans d'iniciar `gh`.
+
+Parla busca `gh` a `PATH` i, a macOS i Linux, a `/opt/homebrew/bin`,
+`/usr/local/bin`, `~/.local/bin` i `/home/linuxbrew/.linuxbrew/bin`. El camí
+absolut resolt es mostra amb l'etiqueta **gh trobat a**. Un camí que defineixis
+als Paràmetres preval sobre tots: `plugins.github-previewer.exec.gh` ha de ser
+un camí absolut a un fitxer executable; un camí relatiu, una carpeta o un fitxer
+que no sigui executable es rebutja amb un error sota el camp i no es desa res.
+Després d'actualitzar o moure la CLI de GitHub, Parla comprova el camí de
+l'executable en cada execució i et demana confirmar la nova ubicació als
+Paràmetres abans de tornar-lo a executar; una actualització de Homebrew canvia el
+fitxer real que hi ha darrere de `/opt/homebrew/bin/gh`.
+
+## Enllaços que previsualitza
+
+- `github.com/<owner>/<repo>/pull/<n>` — títol, estat, autor, branca base,
+  comprovacions, decisió de revisió, canvis i etiquetes.
+- `github.com/<owner>/<repo>/issues/<n>` — títol, estat, qui l'ha obert i quan,
+  nombre de comentaris i persones assignades.
+- `github.com/<owner>/<repo>/commit/<sha>` — primera línia del missatge, autor,
+  quan i canvis.
+- `github.com/<owner>/<repo>/blob/<ref>/<path>` — les línies enllaçades, amb
+  números de línia. Un fragment com `#L40` o `#L40-L58` tria les línies que es
+  mostren; s'admeten fins a deu segments de camí després de la ref.
+- `github.com/<owner>/<repo>/actions/runs/<id>` — flux de treball, número
+  d'execució, estat, branca, feines i les seves durades.
+- `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripció,
+  propietari, noms de fitxers i el primer com a codi.
+
+Els enllaços que obren els botons del connector només van a github.com i
+gist.github.com.
+
+Un enllaç que no coincideix amb cap format mostra «Cannot preview this link»
+sense executar `gh`. Si `gh` no està instal·lat o no té sessió, una targeta
+explica el motiu i ofereix **Torna-ho a provar**.
+
+## Ordres que executa
+
+Tot passa pel teu `gh`; el connector no té cap testimoni ni accés a la xarxa
+propis. Parla refusa qualsevol ordre que no sigui a les dues llistes següents.
+La primera només llegeix, i es pot executar sempre que es dibuixa una
+previsualització o el panell:
+
+```text
+gh pr view <n> -R <owner>/<repo> --json <fields>
+gh pr diff <n> -R <owner>/<repo>
+gh issue view <n> -R <owner>/<repo> --json <fields>
+gh api repos/<owner>/<repo>/<rest>
+gh api gists/<id>
+gh api -X GET -H 'Accept: application/vnd.github.raw+json' repos/<owner>/<repo>/contents/<path> -f ref=<ref>
+gh auth status
+```
+
+`gh api` sense `-X` és una petició GET. L'única ordre amb `-f ref` també fixa el
+mètode a `GET`, així que la ref s'envia com a camp de consulta. Propietaris,
+repositoris, números, refs, camins, fragments i ids de gists es comproven abans
+d'arribar a un argument; es refusen les opcions injectades i els intents de
+sortir del camí. Cap d'aquestes ordres escriu a GitHub.
+
+La segona llista escriu. Consulta [Respondre i revisar](#respondre-i-revisar)
+per saber quan s'executen aquestes quatre ordres:
+
+```text
+gh pr comment <n> -R <owner>/<repo> --body=<your text>
+gh pr review <n> -R <owner>/<repo> --approve
+gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
+gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+```
+
+## El panell del pull request
+
+**Obre el panell del PR** obre un panell lateral amb quatre pestanyes: **Visió
+general** (resum i cos), **Fitxers** (arbre de fitxers i diff),
+**Comprovacions** (una fila per comprovació) i **Conversa** (comentaris i
+revisions, i a sota el formulari de resposta). Res del panell fusiona ni tanca
+un pull request. Els diffs grans es retallen per cabre a la vista, amb una nota
+quan s'ometen fitxers o línies.
+
+**Copia al porta-retalls** posa l'ordre `gh pr checkout <n>` del pull request al
+porta-retalls. Quan `gh` no té sessió, la seva targeta també pot copiar
+`gh auth login`.
+
+## Respondre i revisar
+
+La pestanya **Conversa** acaba amb un camp **Reply** (resposta) i tres botons.
+Actuen en nom teu, a través del teu `gh` i la seva sessió: el que publiquen
+apareix a GitHub amb el teu compte, igual que si haguessis executat l'ordre en
+un terminal.
+
+- **Reply** publica el text com a comentari al pull request. Amb el camp buit
+  no fa res.
+- **Approve** aprova el pull request. El text del camp, si n'hi ha, s'envia com
+  a comentari de la revisió.
+- **Request changes** demana canvis. Necessita un text: sense text, el panell
+  mostra «Write what should change first.» i no executa res.
+
+Una revisió és més difícil de desfer que un comentari, de manera que **Approve**
+i **Request changes** pregunten abans: la fila passa a ser «Approve #385 as
+you?» (o «Request changes on #385 as you?») amb **Confirm** i **Cancel**. No
+s'executa res fins que prems **Confirm**; **Cancel** torna enrere i conserva el
+teu text.
+
+Quan GitHub ho accepta, un avís diu «Reply posted», «Pull request approved» o
+«Changes requested», el panell torna a carregar el pull request i el camp es
+buida. La previsualització d'aquest pull request sota el missatge també es torna
+a obtenir. Quan no ho accepta, el panell mostra el motiu damunt del camp (que
+`gh` no té sessió, que hi ha hagut massa peticions, que no s'ha trobat el pull
+request, o la primera línia del que ha dit `gh`, per exemple que no pots aprovar
+el teu propi pull request) i conserva el teu text.
+
+Aquestes són les úniques quatre ordres que escriuen, i el text és sempre el
+valor de `--body=`, passat com un sol argument:
+
+```text
+gh pr comment <n> -R <owner>/<repo> --body=<your text>
+gh pr review <n> -R <owner>/<repo> --approve
+gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
+gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+```
+
+Les escriptures només s'executen quan prems un botó. Parla executa una d'aquestes
+ordres únicament mentre el connector atén alguna cosa que acabes de fer al seu
+panell (un clic o un enviament), mai mentre es dibuixa una previsualització,
+quan una targeta s'actualitza sola o en segon pla, i com a màxim sis vegades per
+minut. **Open on GitHub** obre el pull request al navegador.
+
+## Paràmetres
+
+A **Paràmetres > Connectors > Previsualitzacions d'enllaços**, la targeta
+instal·la té interruptors per a **Expandir les previsualitzacions
+automàticament** i **Mostrar el codi dels fitxers enllaçats**, i un control de
+passos per a **Línies màximes**. Els valors per defecte i el rang de 5 a 200
+provenen del manifest del connector:
+
+| Clau                                          | Què fa                                                       |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `plugins.github-previewer.config.auto_expand` | Actiu per defecte; si es desactiva, mostra **Previsualitza** |
+| `plugins.github-previewer.config.show_code`   | Actiu per defecte; si es desactiva, només mostra metadades   |
+| `plugins.github-previewer.config.max_lines`   | Línies mostrades alhora, de 5 a 200; 40 per defecte          |
+
+## Desinstal·la'l
+
+Tria **Desinstal·la** al connector a **Paràmetres > Connectors**. Això esborra
+els seus fitxers, els seus paràmetres i l'autorització. Si el tornes a instal·lar,
+Parla baixa el connector de nou.
+
+## Límits
+
+- El primer segment del camí d'un enllaç `blob` és la ref: a
+  `blob/feature/foo/README.md` la ref és `feature`. No s'admeten refs que
+  continguin `/`.
+- Els camins de fitxer amb més de deu segments després de la ref no es
+  previsualitzen.
+- Una configuració que només defineix `GH_TOKEN` no funciona. El procés del
+  connector rep només `HOME`, `PATH`, `LANG`, `USER` i `XDG_*`; inicia la sessió
+  amb `gh auth login` en un terminal.
+
+Consulta [Paràmetres](/parla/ca/docs/settings/) per veure totes les claus dels
+connectors.

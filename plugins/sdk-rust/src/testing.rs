@@ -79,12 +79,15 @@ pub struct Grants {
 }
 
 /// One `[[capabilities.exec]]` entry: a program and its allowed argv shapes
-/// (`*` matches within one argument).
+/// (`*` matches within one argument). `write` shapes run only while handling
+/// a user action; only they may end a `--flag=` element with `**`, free text
+/// of 1 to 65,536 bytes without NUL.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExecGrant {
     pub program: String,
     pub allow: Vec<Vec<String>>,
+    pub write: Vec<Vec<String>>,
 }
 
 impl Default for Grants {
@@ -151,7 +154,26 @@ impl Grants {
                 .iter()
                 .map(|s| s.iter().map(|a| a.to_string()).collect())
                 .collect(),
+            write: Vec::new(),
         });
+        self
+    }
+    /// Write shapes for `program`, for example
+    /// `&[&["pr", "comment", "*", "--body=**"]]`: they run only while
+    /// handling a user action.
+    pub fn exec_write(mut self, program: &str, write: &[&[&str]]) -> Self {
+        let write = write
+            .iter()
+            .map(|s| s.iter().map(|a| a.to_string()).collect())
+            .collect();
+        match self.exec.iter_mut().find(|g| g.program == program) {
+            Some(g) => g.write.extend(write),
+            None => self.exec.push(ExecGrant {
+                program: program.into(),
+                allow: Vec::new(),
+                write,
+            }),
+        }
         self
     }
     pub fn memory_mb(mut self, mb: u32) -> Self {
@@ -205,16 +227,18 @@ fn parse_manifest(src: &str) -> Result<Declared, String> {
                 .get("program")
                 .and_then(toml::Value::as_str)
                 .ok_or("exec rule without program")?;
-            let allow = rule
-                .get("allow")
-                .and_then(toml::Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|shape| strs(Some(shape)))
-                .collect();
+            let shapes = |list: &str| {
+                rule.get(list)
+                    .and_then(toml::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .map(|shape| strs(Some(shape)))
+                    .collect()
+            };
             g.exec.push(ExecGrant {
                 program: program.into(),
-                allow,
+                allow: shapes("allow"),
+                write: shapes("write"),
             });
         }
     }
@@ -782,6 +806,25 @@ fn scope_key(scope: &Scope) -> Option<WorkspaceId> {
     match scope {
         Scope::Global => None,
         Scope::Workspace(ws) => Some(ws.clone()),
+    }
+}
+
+/// Longest free text a `**` takes.
+const MAX_EXEC_TEXT: usize = 65_536;
+
+/// The literal prefix of a free-text element (`--flag=**`).
+fn text_prefix(pattern: &str) -> Option<&str> {
+    let prefix = pattern.strip_suffix("**")?;
+    (prefix.ends_with('=') && !prefix.contains('*')).then_some(prefix)
+}
+
+/// One argument against one element of a write shape.
+fn write_arg(pattern: &str, arg: &str) -> bool {
+    match text_prefix(pattern) {
+        Some(prefix) => arg.strip_prefix(prefix).is_some_and(|text| {
+            !text.is_empty() && text.len() <= MAX_EXEC_TEXT && !text.contains('\0')
+        }),
+        None => arg.len() <= 1024 && glob(pattern, arg),
     }
 }
 
@@ -1787,7 +1830,9 @@ pub mod imp {
     pub mod exec {
         use super::*;
         /// The program and argv must match a granted shape; at most 32
-        /// arguments of 1 KB and 30 runs per minute.
+        /// arguments of 1 KB and 30 runs per minute. A `write` shape runs
+        /// only while handling a user action, at most 6 times a minute, and
+        /// its `--flag=**` element takes free text of up to 64 KB.
         pub fn run(program: &str, args: &[String]) -> Result<ExecOutput, Error> {
             gate("exec.run")?;
             if args.len() > 32 {
@@ -1796,25 +1841,34 @@ pub mod imp {
                     args.len()
                 )));
             }
-            for a in args {
-                too_big("exec argument", a.len(), 1024)?;
-            }
-            let allowed = with(|s| {
-                s.grants
-                    .exec
-                    .iter()
-                    .filter(|g| g.program == program)
-                    .any(|g| {
-                        g.allow.iter().any(|shape| {
-                            shape.len() == args.len()
-                                && shape.iter().zip(args).all(|(p, a)| glob(p, a))
-                        })
+            let (allowed, write) = with(|s| {
+                let rules = || s.grants.exec.iter().filter(|g| g.program == program);
+                let allowed = rules().any(|g| {
+                    g.allow.iter().any(|shape| {
+                        shape.len() == args.len() && shape.iter().zip(args).all(|(p, a)| glob(p, a))
                     })
+                });
+                let write = rules().any(|g| {
+                    g.write.iter().any(|shape| {
+                        shape.len() == args.len()
+                            && shape.iter().zip(args).all(|(p, a)| write_arg(p, a))
+                    })
+                });
+                (allowed, write)
             });
-            if !allowed {
+            if !write {
+                for a in args {
+                    too_big("exec argument", a.len(), 1024)?;
+                }
+            }
+            if !allowed && !write {
                 return Err(Error::Denied(format!(
                     "exec: {program} with these arguments"
                 )));
+            }
+            if !allowed {
+                user_action("exec write")?;
+                rate("exec.run write", 6)?;
             }
             rate("exec.run", 30)?;
             let st = state();

@@ -637,9 +637,9 @@ code-viewer-lines =
     }
 
 # Búsqueda de GIF (la página Plugins)
-settings-gif-title = Búsqueda de GIF
-settings-gif-subtitle = Busca y envía GIF desde los proveedores oficiales.
-settings-gif-providers-title = Proveedores
+settings-gif-title = Complementos
+settings-gif-subtitle = Gestiona los complementos que añaden búsqueda de GIF y vistas previas de enlaces.
+settings-gif-providers-title = Búsqueda de GIF
 settings-gif-providers-desc = Nada sale de tu ordenador hasta que añadas una clave y actives un proveedor. Las claves se guardan en el llavero del sistema, nunca en settings.json.
 settings-gif-no-providers = Esta compilación no incluye ningún proveedor de GIF.
 settings-gif-enabled = Usar este proveedor
@@ -666,3 +666,38 @@ settings-gif-uninstall = Desinstalar
 settings-gif-install-first = Instala { $title } para añadir una clave.
 settings-gif-install-failed = No se ha podido instalar el complemento. Comprueba la conexión e inténtalo de nuevo.
 settings-gif-uninstall-failed = No se ha podido desinstalar el complemento. Inténtalo de nuevo.
+
+# Vistas previas de enlaces (la página Complementos)
+settings-plugin-renderer-heading = Vistas previas de enlaces
+settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Lean los enlaces localmente mediante los programas que autorizas.
+settings-plugin-github-title = Vista previa de GitHub
+settings-plugin-github-desc = Muestra pull requests, incidencias, confirmaciones y archivos de GitHub como vistas previas debajo de los mensajes. Usa tu comando local gh y puede publicar una respuesta o una revisión cuando lo pides.
+settings-plugin-enabled = Activar este complemento
+settings-plugin-install = Instalar
+settings-plugin-uninstall = Desinstalar
+settings-plugin-install-failed = No se ha podido instalar el complemento. Comprueba la conexión e inténtalo de nuevo.
+settings-plugin-uninstall-failed = No se ha podido desinstalar el complemento. Inténtalo de nuevo.
+settings-plugin-no-package = No disponible en esta compilación
+settings-plugin-exec-label = Ruta de gh
+settings-plugin-exec-help = La CLI de GitHub que Parla puede ejecutar. Déjala vacía para usar la que se encuentre en tu PATH de inicio de sesión.
+settings-plugin-exec-placeholder = /usr/local/bin/gh
+settings-plugin-exec-save = Guardar ruta
+settings-plugin-exec-clear = Usar la ruta detectada
+settings-plugin-exec-saved = Ruta guardada
+settings-plugin-exec-invalid = Indica una ruta absoluta a un archivo ejecutable.
+settings-plugin-gh-status-found = gh encontrado en
+settings-plugin-gh-status-missing = No se ha encontrado gh. Instala la CLI de GitHub o indica su ruta abajo.
+settings-plugin-path-regrant-failed = Guardado, pero el complemento no ha podido usar esa ruta.
+settings-plugin-gh-permissions-heading = Este complemento puede ejecutar estos comandos como tú
+settings-plugin-gh-gh-line = Se comunica con GitHub mediante gh, como tú. Parla nunca ve ni guarda un token de GitHub.
+settings-plugin-gh-writes-line = También puede publicar en tu nombre, solo cuando pulsas un botón de su panel:
+settings-plugin-gh-your-text = tu texto
+settings-plugin-gh-patterns-heading = Muestra vistas previas de
+settings-plugin-gh-panel = Abre un panel lateral
+settings-plugin-gh-clipboard = Copia al portapapeles cuando pulsas un botón de copiar
+settings-plugin-auto-expand = Expandir vistas previas automáticamente
+settings-plugin-show-code = Mostrar código de los archivos enlazados
+settings-plugin-max-lines = Líneas máximas
+settings-plugin-max-lines-dec = Reducir el número de líneas
+settings-plugin-max-lines-inc = Aumentar el número de líneas
+plugin-toast = { $name }: { $text }
