@@ -1071,3 +1071,67 @@ async fn restore_is_off_with_windows_restore_false(cx: &mut TestAppContext) {
     settle(cxv);
     assert_eq!(restored, 0);
 }
+
+struct HeaderHost {
+    actions: parla::popout::ThreadHeaderActions,
+}
+
+impl gpui::Render for HeaderHost {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div().size_full().child(parla::popout::thread_header(
+            "#general \u{b7} Example Workspace",
+            &self.actions,
+            cx,
+        ))
+    }
+}
+
+/// The popped-out thread's header has the board's back button, bell and More
+/// (board PopoutThread); More opens its menu.
+#[gpui::test]
+fn the_thread_window_header_has_back_bell_and_more(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let clicks: Rc<Cell<(u32, u32, u32)>> = Rc::default();
+    let action = |which: usize| -> parla::popout::HeaderAction {
+        let c = clicks.clone();
+        Rc::new(move |_: &mut gpui::Window, _: &mut gpui::App| {
+            let (mut b, mut f, mut m) = c.get();
+            match which {
+                0 => b += 1,
+                1 => f += 1,
+                _ => m += 1,
+            }
+            c.set((b, f, m));
+        })
+    };
+    let actions = parla::popout::ThreadHeaderActions {
+        back: Some(action(0)),
+        follow: Some(false),
+        toggle_follow: Some(action(1)),
+        more_open: false,
+        toggle_more: Some(action(2)),
+        more: Vec::new(),
+    };
+    let (view, vcx) = cx.add_window_view(|_, _| HeaderHost { actions });
+    vcx.run_until_parked();
+    for id in ["thread-back", "thread-notify", "thread-more"] {
+        let b = vcx.debug_bounds(id).unwrap_or_else(|| panic!("{id} drawn"));
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    }
+    assert_eq!(clicks.get(), (1, 1, 1));
+    assert!(vcx.debug_bounds("thread-more-menu").is_none());
+    view.update(vcx, |h, cx| {
+        h.actions.more_open = true;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("thread-more-menu").is_some());
+}

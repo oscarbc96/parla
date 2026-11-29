@@ -193,6 +193,8 @@ pub struct PopoutView {
     _session_obs: Subscription,
     /// The title last handed to the window, so renders only set it on change.
     last_title: std::cell::RefCell<String>,
+    /// The thread window's More menu is open.
+    thread_more: bool,
     /// Focus for the lock screen's Unlock while the idle lock is on.
     lock_focus: Option<gpui::FocusHandle>,
 }
@@ -273,7 +275,12 @@ impl PopoutView {
             .state()
             .conversations
             .get(&conv_id)
-            .map(|c| c.name.to_string())
+            .map(|c| match c.kind {
+                domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                    format!("#{}", c.name)
+                }
+                _ => c.name.to_string(),
+            })
             .unwrap_or_else(|| conv_id.0.to_string());
         let ws_name = cx
             .try_global::<WorkspacesHandle>()
@@ -296,11 +303,36 @@ impl PopoutView {
     }
 }
 
-/// The thread window's header: drag area with the traffic lights, the
-/// "Thread" title and the conversation and workspace names below it.
-pub fn thread_header(subtitle: &str, cx: &App) -> gpui::Div {
+/// One of the thread window header's buttons.
+pub type HeaderAction = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// What the pop-out thread window's header buttons do.
+#[derive(Clone, Default)]
+pub struct ThreadHeaderActions {
+    /// Back to the main window (closes this one).
+    pub back: Option<HeaderAction>,
+    /// Whether the thread is followed; `None` when the provider cannot follow
+    /// threads (no bell, like the panel).
+    pub follow: Option<bool>,
+    pub toggle_follow: Option<HeaderAction>,
+    /// More menu, open and its rows (label and what they run).
+    pub more_open: bool,
+    pub toggle_more: Option<HeaderAction>,
+    pub more: Vec<(gpui::SharedString, HeaderAction)>,
+}
+
+/// The thread window's header: drag area with the traffic lights, the thread
+/// mark, the "Thread" title with the conversation below it, and the back,
+/// notification and more buttons (board PopoutThread).
+pub fn thread_header(subtitle: &str, actions: &ThreadHeaderActions, cx: &App) -> gpui::Div {
+    use components::controls::{
+        ButtonKind, IconButtonSize, button_frame, icon_button, icon_button_styled, on_activate_app,
+    };
+    use components::icon::{Icon, IconName};
     use themes::metrics::{
-        FONT_SIZE_LG, FONT_SIZE_XS, FONT_WEIGHT_BOLD, LAYOUT_TITLEBAR_LIGHTS, SPACE_1, SPACE_6,
+        FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, LAYOUT_MENU_ROW,
+        LAYOUT_POPOVER_SM, LAYOUT_TITLEBAR_BUTTON, LAYOUT_TITLEBAR_LIGHTS, RADIUS_MD, RADIUS_SM,
+        SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6,
     };
     let colors = *cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
@@ -309,38 +341,186 @@ pub fn thread_header(subtitle: &str, cx: &App) -> gpui::Div {
     } else {
         SPACE_6
     };
+    let mut right = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(SPACE_2)
+        // The header drags the window; its buttons must not.
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    if let Some(back) = actions.back.clone() {
+        right = right.child(
+            on_activate_app(
+                button_frame("thread-back", ButtonKind::Secondary, true, &colors)
+                    .debug_selector(|| "thread-back".into())
+                    .flex_none()
+                    .items_center()
+                    .gap(SPACE_3)
+                    .h(LAYOUT_TITLEBAR_BUTTON)
+                    .min_h(LAYOUT_TITLEBAR_BUTTON)
+                    .px(SPACE_4)
+                    .py(SPACE_0)
+                    .rounded(RADIUS_SM)
+                    .text_size(FONT_SIZE_XS),
+                move |window, cx| back(window, cx),
+            )
+            .child(
+                Icon::new(IconName::ArrowLeft)
+                    .size(themes::metrics::ICON_SIZE_SM)
+                    .color(colors.text),
+            )
+            .child(t!(cx, "thread-back").into_owned()),
+        );
+    }
+    if actions.follow.is_some() || actions.toggle_follow.is_some() {
+        let followed = actions.follow.unwrap_or(false);
+        let label = |key: &str| {
+            i18n::gpui::localizer(cx)
+                .format("components", key, None)
+                .into_owned()
+        };
+        let (icon, label) = if followed {
+            (IconName::Bell, label("thread-unfollow"))
+        } else {
+            (IconName::BellOff, label("thread-follow"))
+        };
+        let bell = match actions.toggle_follow.clone() {
+            Some(toggle) => icon_button_styled(
+                "thread-notify",
+                icon,
+                label,
+                IconButtonSize::Large,
+                followed.then_some(colors.text_accent),
+                followed,
+                &colors,
+                move |window, cx| toggle(window, cx),
+            )
+            .into_any_element(),
+            // A provider that cannot follow threads: the mark shows, the
+            // control does not pretend to work.
+            None => div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(LAYOUT_TITLEBAR_BUTTON)
+                .child(
+                    Icon::new(icon)
+                        .size(themes::metrics::ICON_SIZE_LG)
+                        .color(tokens.text_subtle),
+                )
+                .into_any_element(),
+        };
+        right = right.child(div().debug_selector(|| "thread-notify".into()).child(bell));
+    }
+    if let Some(toggle) = actions.toggle_more.clone() {
+        right = right.child(
+            icon_button(
+                "thread-more",
+                IconName::MoreV,
+                t!(cx, "thread-more").into_owned(),
+                &colors,
+                move |window, cx| toggle(window, cx),
+            )
+            .debug_selector(|| "thread-more".into()),
+        );
+    }
+    let menu = actions.more_open.then(|| {
+        let mut menu = div()
+            .id("thread-more-menu")
+            .debug_selector(|| "thread-more-menu".into())
+            .absolute()
+            .top(POPOUT_THREAD_HEADER)
+            .right(SPACE_5)
+            .w(LAYOUT_POPOVER_SM)
+            .p(SPACE_3)
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_md()
+            .text_color(colors.text)
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .occlude();
+        for (i, (label, run)) in actions.more.iter().cloned().enumerate() {
+            menu = menu.child(
+                on_activate_app(
+                    div()
+                        .id(("thread-more-item", i))
+                        .flex()
+                        .items_center()
+                        .h(LAYOUT_MENU_ROW)
+                        .px(SPACE_4)
+                        .rounded(RADIUS_SM)
+                        .text_size(FONT_SIZE_SM)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
+                        .hover(move |d| d.bg(colors.element_hover)),
+                    move |window, cx| run(window, cx),
+                )
+                .child(label),
+            );
+        }
+        menu
+    });
     crate::titlebar::draggable(
         div()
+            .relative()
             .flex()
             .flex_none()
-            .flex_col()
-            .justify_center()
+            .items_center()
             .h(POPOUT_THREAD_HEADER)
             .pl(left)
             .pr(SPACE_6)
-            .gap(SPACE_1)
+            .gap(SPACE_3)
             .bg(colors.surface_background)
             .border_b_1()
             .border_color(colors.border),
     )
     .child(
         div()
-            .text_size(FONT_SIZE_LG)
-            .font_weight(FONT_WEIGHT_BOLD)
-            .text_color(colors.text)
+            .flex()
+            .flex_none()
+            .text_color(colors.text_muted)
             .child(
-                i18n::gpui::localizer(cx)
-                    .format("components", "thread-title", None)
-                    .into_owned(),
+                Icon::new(IconName::Threads)
+                    .size(themes::metrics::ICON_SIZE_LG)
+                    .color(colors.text_muted),
             ),
     )
     .child(
         div()
-            .text_size(FONT_SIZE_XS)
-            .text_color(tokens.text_subtle)
-            .truncate()
-            .child(subtitle.to_string()),
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .text_size(FONT_SIZE_LG)
+                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_color(colors.text)
+                    .child(
+                        i18n::gpui::localizer(cx)
+                            .format("components", "thread-title", None)
+                            .into_owned(),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .truncate()
+                    .child(subtitle.to_string()),
+            ),
     )
+    .child(right)
+    // Deferred: the menu hangs under the header, over the thread.
+    .children(menu.map(|m| gpui::deferred(m).with_priority(1)))
 }
 
 impl Render for PopoutView {
@@ -399,13 +579,57 @@ impl Render for PopoutView {
             PopoutKind::Conversation { .. } => {
                 crate::titlebar::column(div().size_full().child(body)).into_any_element()
             }
-            PopoutKind::Thread { .. } => div()
-                .flex()
-                .flex_col()
-                .size_full()
-                .child(thread_header(&title, cx))
-                .child(body)
-                .into_any_element(),
+            PopoutKind::Thread { panel, .. } => {
+                let toggle_view = cx.entity().downgrade();
+                let follow = panel.read(cx).followed(cx);
+                let toggle_panel = panel.clone();
+                let close_label = t!(cx, "thread-close-window").into_owned();
+                let back: HeaderAction = std::rc::Rc::new(|window: &mut Window, cx: &mut App| {
+                    if let Some(main) = cx
+                        .windows()
+                        .into_iter()
+                        .find_map(|h| h.downcast::<crate::root_view::RootView>())
+                    {
+                        let _ = main.update(cx, |_, w, _| w.activate_window());
+                        cx.activate(true);
+                    }
+                    window.remove_window();
+                });
+                let toggle_follow: Option<HeaderAction> = if follow.is_some() {
+                    Some(std::rc::Rc::new(move |_: &mut Window, cx: &mut App| {
+                        toggle_panel.update(cx, |p, cx| p.toggle_follow(cx))
+                    }))
+                } else {
+                    None
+                };
+                let toggle_more: HeaderAction =
+                    std::rc::Rc::new(move |_: &mut Window, cx: &mut App| {
+                        toggle_view
+                            .update(cx, |this, cx| {
+                                this.thread_more = !this.thread_more;
+                                cx.notify();
+                            })
+                            .ok();
+                    });
+                let close: HeaderAction = std::rc::Rc::new(|window: &mut Window, _: &mut App| {
+                    window.remove_window();
+                });
+                let actions = ThreadHeaderActions {
+                    back: Some(back),
+                    follow,
+                    toggle_follow,
+                    more_open: self.thread_more,
+                    toggle_more: Some(toggle_more),
+                    more: vec![(close_label.into(), close)],
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .child(thread_header(&title, &actions, cx))
+                    .child(body)
+                    .into_any_element()
+            }
         };
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let mut root = crate::idle_lock::IdleInput::idle_input(div())
@@ -441,13 +665,28 @@ impl Render for PopoutView {
                 }
             }));
         if matches!(self.kind, PopoutKind::Thread { .. }) {
-            root = root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if ev.keystroke.key == "escape" {
-                    this.release_thread(cx);
-                    window.remove_window();
-                    cx.stop_propagation();
-                }
-            }));
+            root = root
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        if this.thread_more {
+                            this.thread_more = false;
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape" {
+                        if this.thread_more {
+                            this.thread_more = false;
+                            cx.notify();
+                        } else {
+                            this.release_thread(cx);
+                            window.remove_window();
+                        }
+                        cx.stop_propagation();
+                    }
+                }));
         }
         root
     }
@@ -642,8 +881,9 @@ fn build_view(
                     .clock;
                 let panel = cx.new(|cx| {
                     let mut p = ThreadPanel::new(session.clone(), root_id.clone(), clock, cx);
-                    // The window header replaces the panel's own.
-                    p.set_show_header(false);
+                    // The window header replaces the panel's own; the composer
+                    // takes the window's wording and padding.
+                    p.set_popout_chrome(cx);
                     p
                 });
                 let thread_composer = panel.read(cx).composer().clone();
@@ -687,6 +927,7 @@ fn build_view(
             delete_confirm: None,
             _session_obs: session_obs,
             last_title: Default::default(),
+            thread_more: false,
             lock_focus: None,
         }
     })

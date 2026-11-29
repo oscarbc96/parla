@@ -924,7 +924,7 @@ impl Stage {
         if opts.popout
             && let Some(panel) = thread.clone()
         {
-            panel.update(cx, |p, _| p.set_show_header(false));
+            panel.update(cx, |p, cx| p.set_popout_chrome(cx));
             return Self {
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),

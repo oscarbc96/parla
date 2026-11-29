@@ -104,6 +104,21 @@ fn lead_new(done: &mut bool, read: Option<&MessageTs>, m: &Message, me: Option<&
     lead
 }
 
+/// Which day `secs` falls on relative to `now_secs`: today, yesterday or its
+/// date. `None` when the timestamp or the clock cannot be read.
+pub fn day_label(secs: i64, tz: &TimeZone, now_secs: i64) -> Option<DayLabel> {
+    let d = local_date(secs, tz)?;
+    let today = local_date(now_secs, tz);
+    let yesterday = today.and_then(|d| d.yesterday().ok());
+    Some(if Some(d) == today {
+        DayLabel::Today
+    } else if Some(d) == yesterday {
+        DayLabel::Yesterday
+    } else {
+        DayLabel::On(secs)
+    })
+}
+
 /// The text of a day divider.
 pub fn day_text(day: DayLabel, tz: &TimeZone, l: &Localizer) -> String {
     match day {

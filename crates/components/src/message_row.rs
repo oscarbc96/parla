@@ -63,6 +63,29 @@ pub fn format_date_time(ts: &MessageTs, clock: Clock, tz: &TimeZone, l: &Localiz
     l.date_time(t, tz, hour_cycle(clock))
 }
 
+/// The time of a thread's root: the time alone for today, and the day before it
+/// ("Yesterday 17:05") for older roots (board Thread and PopoutThread).
+pub fn format_day_time(
+    ts: &MessageTs,
+    clock: Clock,
+    tz: &TimeZone,
+    now: Timestamp,
+    l: &Localizer,
+) -> String {
+    let Some(s) = secs(ts) else {
+        return String::new();
+    };
+    let time = format_time(ts, clock, tz, l);
+    match crate::timeline_dividers::day_label(s, tz, now.as_second()) {
+        Some(crate::timeline_dividers::DayLabel::Today) | None => time,
+        Some(day) => format!(
+            "{} {}",
+            crate::timeline_dividers::day_text(day, tz, l),
+            time
+        ),
+    }
+}
+
 /// Longest preview text, in characters, before it is cut with an ellipsis.
 pub const PREVIEW_CHARS: usize = 160;
 
@@ -211,6 +234,13 @@ pub struct MessageRow {
     pub show_avatar: bool,
     /// The author's picture; initials until it loads and when it has none.
     pub avatar: Option<ImageRef>,
+    /// The author is a bot or app: its avatar is a mark on the soft accent, not
+    /// initials (board AppMessagesDrafts).
+    pub bot: bool,
+    /// The row's horizontal inset (the timeline's 20 px or a thread's 16 px).
+    pub inset: Pixels,
+    /// Vertical padding override for this row (a popped-out thread's root).
+    pub pad_y: Option<Pixels>,
 }
 
 /// Left inset of everything under the author line: row padding, avatar, gap.
@@ -223,6 +253,30 @@ pub fn body_indent() -> Pixels {
 pub fn avatar(name: &str, theme: &Theme, image: Option<&ImageRef>) -> AnyElement {
     avatar_box(name, theme, themes::metrics::LAYOUT_MSG_AVATAR, image)
         .debug_selector(|| "message-avatar".into())
+        .into_any_element()
+}
+
+/// The avatar of a bot or app author: a server mark on the soft accent ground,
+/// not initials (board AppMessagesDrafts). Sized like a message avatar.
+pub fn app_avatar(name: &str, theme: &Theme) -> AnyElement {
+    let tokens = parla_tokens(theme);
+    div()
+        .id("app-avatar")
+        .debug_selector(|| "message-avatar".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(themes::metrics::LAYOUT_MSG_AVATAR)
+        .rounded(themes::metrics::RADIUS_AVATAR)
+        .bg(theme.colors().accent_soft)
+        .role(gpui::Role::Image)
+        .aria_label(name.to_string())
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::Server)
+                .size(themes::metrics::ICON_SIZE_LG)
+                .color(tokens.accent_soft_text),
+        )
         .into_any_element()
 }
 
@@ -497,10 +551,11 @@ pub fn rich_colors(
     }
 }
 
-/// Colour of the "Queued" label and its clock: the theme's warning, which
-/// meets 4.5:1 on the app, surface and editor grounds in both built-in themes.
+/// Colour of the "Queued" label and its clock: the subtle text (board
+/// MessageStates `.st t-subtle`), which meets 4.5:1 on the app, surface and
+/// editor grounds in both built-in themes.
 pub fn queued_color(theme: &Theme) -> gpui::Hsla {
-    theme.status().warning
+    parla_tokens(theme).text_subtle
 }
 
 fn queued_label(theme: &Theme, l: &Localizer) -> impl IntoElement {
@@ -509,7 +564,7 @@ fn queued_label(theme: &Theme, l: &Localizer) -> impl IntoElement {
         .debug_selector(|| "message-queued".into())
         .flex()
         .items_center()
-        .gap(themes::metrics::SPACE_2)
+        .gap(themes::metrics::SPACE_3)
         .text_size(themes::metrics::FONT_SIZE_XS)
         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
         .text_color(color)
@@ -625,18 +680,19 @@ impl MessageRow {
                 l,
             ));
         }
-        let pad = if self.grouped {
+        let pad = self.pad_y.unwrap_or(if self.grouped {
             crate::density::message_gap(self.density)
         } else {
             crate::density::message_pad(self.density)
-        };
+        });
+        let inset = self.inset;
         // Block layout, avatar placed absolutely: a flex row costs more layout
         // work per row (allocation budget).
         div()
             .w_full()
             .relative()
-            .pl(body_indent())
-            .pr(themes::metrics::SPACE_7)
+            .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
+            .pr(inset)
             .py(pad)
             .text_size(themes::metrics::FONT_SIZE_MD)
             .line_height(relative(1.55))
@@ -647,23 +703,19 @@ impl MessageRow {
                 d.bg(colors.element_selected.opacity(alpha))
             })
             .when(!self.grouped && self.show_avatar, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left(themes::metrics::SPACE_7)
-                        .top(pad)
-                        .child(if alpha < 1.0 {
-                            avatar_dimmed(
-                                &self.author,
-                                theme,
-                                self.avatar.as_ref(),
-                                alpha,
-                                self.ground,
-                            )
-                        } else {
-                            avatar(&self.author, theme, self.avatar.as_ref())
-                        }),
-                )
+                d.child(div().absolute().left(inset).top(pad).child(if self.bot {
+                    app_avatar(&self.author, theme)
+                } else if alpha < 1.0 {
+                    avatar_dimmed(
+                        &self.author,
+                        theme,
+                        self.avatar.as_ref(),
+                        alpha,
+                        self.ground,
+                    )
+                } else {
+                    avatar(&self.author, theme, self.avatar.as_ref())
+                }))
             })
             .child(body)
             .into_any_element()
@@ -717,7 +769,7 @@ fn failed_strip(
         .flex_wrap()
         .items_center()
         .self_start()
-        .gap(themes::metrics::SPACE_4)
+        .gap(themes::metrics::LAYOUT_MSG_PAD_COZY)
         .mt(themes::metrics::SPACE_3)
         .px(themes::metrics::SPACE_5)
         .py(themes::metrics::SPACE_3)
@@ -725,9 +777,18 @@ fn failed_strip(
         .bg(tokens.danger_soft)
         .child(
             div()
+                .debug_selector(|| "message-not-sent-mark".to_string())
+                .flex()
+                .items_center()
+                .gap(themes::metrics::LAYOUT_MSG_PAD_COZY)
                 .text_size(themes::metrics::FONT_SIZE_XS)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(theme.status().error)
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::Alert)
+                        .size(themes::metrics::ICON_SIZE_BASE)
+                        .color(theme.status().error),
+                )
                 .child(t!(l, "message-not-sent").into_owned()),
         );
     // A send cut short by quitting may have gone through: warn before a retry.
@@ -779,6 +840,31 @@ fn failed_strip(
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    fn en() -> i18n::Localizer {
+        let pref = i18n::LocalePref::Code("en".parse().unwrap());
+        i18n::Localizer::new(
+            i18n::chain(&pref, &[], i18n::LocaleSet::embedded()),
+            &[crate::catalog()],
+        )
+        .unwrap()
+    }
+
+    /// The thread's root carries the day with its time once it is not today
+    /// (board Thread: "Yesterday 17:05").
+    #[test]
+    fn an_older_thread_root_carries_its_day() {
+        // 2026-11-15 10:00 UTC, shown the next day.
+        let ts = MessageTs(std::sync::Arc::from("1794736800.000001"));
+        let tz = TimeZone::UTC;
+        let now = Timestamp::from_second(1_794_826_800).unwrap();
+        let out = format_day_time(&ts, Clock::H24, &tz, now, &en());
+        assert!(out.starts_with("Yesterday "), "{out}");
+        assert!(out.ends_with("10:00"), "{out}");
+        // Today keeps the time alone.
+        let today = Timestamp::from_second(1_794_741_600).unwrap();
+        assert_eq!(format_day_time(&ts, Clock::H24, &tz, today, &en()), "10:00");
+    }
 
     /// The sidebar's 18 px conversation avatar: its letters need a smaller
     /// face and a 5 px corner, not a message avatar's 13 px and 8 px.

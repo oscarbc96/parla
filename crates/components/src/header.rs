@@ -20,6 +20,21 @@ pub const HEIGHT: gpui::Pixels = themes::metrics::LAYOUT_HEADER;
 /// header (the pins popover) start here.
 pub const TOTAL_HEIGHT: gpui::Pixels = themes::metrics::LAYOUT_HEADER_TOTAL;
 
+/// Whether `c` gets the Messages/Files tab row. A direct or group message has
+/// none (board DirectMessages): its header is the 60 px strip alone.
+pub fn has_tabs(c: &Conversation) -> bool {
+    !matches!(c.kind, ConversationKind::Direct | ConversationKind::Group)
+}
+
+/// Height of `c`'s whole header, tab row included when it has one.
+pub fn total_height(c: &Conversation) -> gpui::Pixels {
+    if has_tabs(c) {
+        TOTAL_HEIGHT
+    } else {
+        themes::metrics::LAYOUT_HEADER_DM
+    }
+}
+
 /// The header text parts for a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeaderInfo {
@@ -476,7 +491,11 @@ pub fn conversation_header(
         .items_center()
         .gap(themes::metrics::SPACE_5)
         .w_full()
-        .h(HEIGHT)
+        .h(if has_tabs(c) {
+            HEIGHT
+        } else {
+            themes::metrics::LAYOUT_HEADER_DM
+        })
         .px(themes::metrics::SPACE_7)
         .bg(colors.surface_background)
         .border_b_1()
@@ -488,12 +507,12 @@ pub fn conversation_header(
                         name,
                         crate::badge::initials(name).into(),
                         theme,
-                        themes::metrics::LAYOUT_AVATAR_SM,
+                        themes::metrics::LAYOUT_AVATAR_MD,
                         info.presence,
                         ("header-presence", colors.surface_background),
                         peer.as_ref()
                             .and_then(|u| state.members.get(u))
-                            .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_SM.as_f32())),
+                            .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_MD.as_f32())),
                     ),
                 ),
             )
@@ -555,16 +574,49 @@ pub fn conversation_header(
     }
     if let Some(join) = actions.huddle.clone() {
         let id = c.id.clone();
-        row = row.child(outlined_button(
-            "header-huddle",
-            t!(&l, "header-huddle").into_owned(),
-            Icon::new(IconName::Headphones)
-                .size(themes::metrics::ICON_SIZE_MD)
-                .color(colors.text_muted)
-                .into_any_element(),
-            colors,
-            move |window, cx| join(&id, window, cx),
-        ));
+        let label = t!(&l, "header-huddle").into_owned();
+        let lead = Icon::new(IconName::Headphones)
+            .size(themes::metrics::ICON_SIZE_BASE)
+            .color(colors.text)
+            .into_any_element();
+        // A direct message draws the board's small bordered button; a channel
+        // keeps the header's outlined action button.
+        row = row.child(if peer.is_some() {
+            let hover = colors.element_hover;
+            crate::controls::on_activate_app(
+                crate::controls::button_frame(
+                    "header-huddle",
+                    crate::controls::ButtonKind::Secondary,
+                    true,
+                    colors,
+                )
+                .debug_selector(|| "header-huddle".into())
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_3)
+                .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                .px(themes::metrics::SPACE_4)
+                .py(themes::metrics::SPACE_0)
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .hover(move |d| d.bg(hover)),
+                move |window, cx| join(&id, window, cx),
+            )
+            .child(lead)
+            .child(label)
+        } else {
+            outlined_button(
+                "header-huddle",
+                label,
+                Icon::new(IconName::Headphones)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(colors.text_muted)
+                    .into_any_element(),
+                colors,
+                move |window, cx| join(&id, window, cx),
+            )
+        });
     }
     if let (Some(user), Some(open)) = (peer.clone(), actions.user.clone()) {
         row = row.child(button(
@@ -752,7 +804,7 @@ pub fn conversation_header(
         .flex_none()
         .w_full()
         .child(row)
-        .child(tabs)
+        .when(has_tabs(c), |d| d.child(tabs))
         .into_any_element()
 }
 
@@ -910,6 +962,21 @@ mod tests {
         assert_eq!(i.title, "# general");
         assert_eq!(i.topic, "Company news");
         assert_eq!(i.member_count, Some(42));
+    }
+
+    #[test]
+    fn a_direct_message_header_has_no_tab_row() {
+        let short = themes::metrics::LAYOUT_HEADER_DM;
+        assert_eq!(short.as_f32(), 60.0);
+        let d = conv(ConversationKind::Direct, "ana");
+        let g = conv(ConversationKind::Group, "team");
+        let c = conv(ConversationKind::Channel, "general");
+        assert!(!has_tabs(&d));
+        assert!(!has_tabs(&g));
+        assert!(has_tabs(&c));
+        assert_eq!(total_height(&d), short);
+        assert_eq!(total_height(&g), short);
+        assert_eq!(total_height(&c), TOTAL_HEIGHT);
     }
 
     #[test]

@@ -177,6 +177,8 @@ composer-typing =
        *[other] Several people are typing
     }
 composer-edit-placeholder = Edit message
+composer-reply-placeholder = Reply…
+composer-reply-in-thread-placeholder = Reply in thread
 composer-attach = Attach files
 composer-emoji = Add emoji
 composer-gif = GIFs
@@ -363,6 +365,7 @@ clip-volume = Volume
 
 ## Rich text
 rich-open-in = Open in { $provider }
+rich-actions-disabled = Interactive app controls open in the browser
 rich-image = [image]
 rich-image-alt = [image: { $alt }]
 

@@ -995,6 +995,18 @@ pub enum ConfirmEvent {
     Cancel,
 }
 
+/// The message a delete confirmation shows: its author, time, picture and
+/// text, and the channel it is in (board MessageStates).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeletePreview {
+    pub author: SharedString,
+    pub time: SharedString,
+    pub avatar: Option<domain::ImageRef>,
+    pub text: SharedString,
+    /// "#design-system" for a channel; `None` for a direct message.
+    pub channel: Option<SharedString>,
+}
+
 /// "Leave #x?" and "Archive #x?", and the app's other destructive confirms
 /// (remove a workspace, delete all data): a title, one line and two buttons.
 pub struct ConfirmDialog {
@@ -1005,6 +1017,8 @@ pub struct ConfirmDialog {
     danger: bool,
     /// A quoted preview of the message, used by the message-delete prompt.
     preview: Option<SharedString>,
+    /// The message card of the delete prompt: author, time and text.
+    message: Option<DeletePreview>,
     /// The Delete key (and Cmd-Backspace on macOS) confirms as well; the
     /// message-delete prompt.
     delete_confirms: bool,
@@ -1029,6 +1043,7 @@ impl ConfirmDialog {
             ok: ok.into(),
             danger: false,
             preview: None,
+            message: None,
             delete_confirms: false,
             cancel_focus: cx.focus_handle().tab_stop(true),
             ok_focus: cx.focus_handle().tab_stop(true),
@@ -1045,6 +1060,18 @@ impl ConfirmDialog {
     pub fn preview(mut self, text: String) -> Self {
         self.preview = (!text.is_empty()).then(|| text.into());
         self
+    }
+
+    /// Shows the message being deleted as a card: avatar, author and time over
+    /// its text (board MessageStates).
+    pub fn message_preview(mut self, preview: DeletePreview) -> Self {
+        self.message = Some(preview);
+        self
+    }
+
+    /// The message card's data, when the dialog has one.
+    pub fn message_preview_data(&self) -> Option<&DeletePreview> {
+        self.message.as_ref()
     }
 
     /// Lets the Delete key (Cmd-Backspace on macOS) confirm. The host focuses
@@ -1098,20 +1125,89 @@ impl Render for ConfirmDialog {
         };
         // Enter reaches only the focused button (Cancel first); held and
         // modified Enter are ignored there.
-        let preview = self.preview.as_ref().map(|text| {
-            div()
-                .debug_selector(|| "confirm-preview".into())
-                .flex_none()
-                .rounded(metrics::RADIUS_MD)
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.surface_background)
-                .p(metrics::SPACE_4)
-                .text_size(metrics::FONT_SIZE_MD)
-                .text_color(colors.text)
-                .line_clamp(3)
-                .child(text.clone())
-        });
+        let preview = if let Some(m) = &self.message {
+            let tokens = themes::parla_tokens(&theme);
+            Some(
+                div()
+                    .debug_selector(|| "confirm-preview".into())
+                    .flex_none()
+                    .flex()
+                    .gap(metrics::LAYOUT_MSG_PAD_COZY)
+                    .rounded(metrics::RADIUS_MD)
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(tokens.bg_sunken)
+                    .px(metrics::SPACE_5)
+                    .py(metrics::LAYOUT_MSG_PAD_COZY)
+                    .text_color(colors.text)
+                    .child(crate::message_row::avatar_sized(
+                        &m.author,
+                        &theme,
+                        metrics::LAYOUT_AVATAR_MD,
+                        m.avatar.as_ref(),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(metrics::SPACE_1)
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(metrics::SPACE_3)
+                                    .child(
+                                        div()
+                                            .text_size(metrics::FONT_SIZE_SM)
+                                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                            .child(m.author.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(metrics::FONT_SIZE_XS)
+                                            .text_color(tokens.text_subtle)
+                                            .child(m.time.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .text_color(colors.text)
+                                    .line_clamp(3)
+                                    .child(m.text.clone()),
+                            ),
+                    ),
+            )
+        } else {
+            self.preview.as_ref().map(|text| {
+                div()
+                    .debug_selector(|| "confirm-preview".into())
+                    .flex_none()
+                    .rounded(metrics::RADIUS_MD)
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface_background)
+                    .p(metrics::SPACE_4)
+                    .text_size(metrics::FONT_SIZE_MD)
+                    .text_color(colors.text)
+                    .line_clamp(3)
+                    .child(text.clone())
+            })
+        };
+        let card = self.message.is_some();
+        let body = || {
+            (!self.body.is_empty()).then(|| {
+                div()
+                    .text_size(if card {
+                        metrics::FONT_SIZE_SM
+                    } else {
+                        metrics::FONT_SIZE_MD
+                    })
+                    .text_color(colors.text_muted)
+                    .child(self.body.clone())
+            })
+        };
         frame("confirm-dialog", self.title.clone(), &colors)
             .debug_selector(|| "confirm-dialog".into())
             .role(gpui::Role::AlertDialog)
@@ -1124,14 +1220,14 @@ impl Render for ConfirmDialog {
                     cx.stop_propagation();
                 }
             }))
-            .child(title(self.title.to_string()))
+            // The message delete prompt's title is 17 px (board MessageStates);
+            // the other confirmations keep the dialogs' 20 px.
+            .child(title(self.title.to_string()).when(card, |d| d.text_size(metrics::FONT_SIZE_XL)))
+            // The delete prompt reads its body before the message card, in
+            // 13 px (board MessageStates); the others put the body last.
+            .when(card, |d| d.children(body()))
             .children(preview)
-            .children((!self.body.is_empty()).then(|| {
-                div()
-                    .text_size(metrics::FONT_SIZE_MD)
-                    .text_color(colors.text_muted)
-                    .child(self.body.clone())
-            }))
+            .when(!card, |d| d.children(body()))
             .child(
                 footer()
                     .child(crate::controls::on_activate(

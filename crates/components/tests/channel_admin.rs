@@ -218,6 +218,44 @@ fn browser_rows_carry_their_text_and_action_labels(cx: &mut TestAppContext) {
     assert_eq!(&*texts[1].meta, "12 members \u{b7} Joined");
 }
 
+/// The delete prompt names where the message goes from and shows it as a card
+/// (avatar, author and time over the text) under that line (board MessageStates).
+#[gpui::test]
+fn the_delete_prompt_reads_its_body_before_the_message_card(cx: &mut TestAppContext) {
+    init(cx);
+    let card = components::DeletePreview {
+        author: "Marta Vidal".into(),
+        time: "09:41".into(),
+        avatar: None,
+        text: "Old token names are gone.".into(),
+        channel: Some("#design-system".into()),
+    };
+    let (d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new(
+            "Delete message?".into(),
+            "This removes it for everyone in #design-system. It can't be undone.".into(),
+            "Delete".into(),
+            cx,
+        )
+        .danger(true)
+        .preview("Old token names are gone.".into())
+        .message_preview(card.clone())
+        .delete_confirms()
+    });
+    vcx.run_until_parked();
+    let preview = vcx
+        .debug_bounds("confirm-preview")
+        .expect("the message card");
+    assert!(
+        preview.size.height >= themes::metrics::LAYOUT_AVATAR_MD,
+        "the card holds the 28 px avatar"
+    );
+    assert_eq!(
+        d.read_with(vcx, |d, _| d.message_preview_data().cloned()),
+        Some(card)
+    );
+}
+
 #[gpui::test]
 fn an_empty_preview_draws_no_box(cx: &mut TestAppContext) {
     init(cx);

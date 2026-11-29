@@ -19,6 +19,7 @@ use settings::{Clock, WorkspaceKey};
 struct Src {
     state: WorkspaceState,
     caps: Capabilities,
+    conversation: Option<domain::Conversation>,
     opened: Vec<MessageId>,
     closed: Vec<MessageId>,
     replies: Vec<(MessageId, String, bool)>,
@@ -58,6 +59,9 @@ impl TimelineSource for Src {
     }
     fn discard_send(&mut self, id: domain::ClientMsgId, _: &mut App) {
         self.discards.push(id);
+    }
+    fn conversation(&self, _: &ConversationId) -> Option<&domain::Conversation> {
+        self.conversation.as_ref()
     }
 }
 
@@ -161,6 +165,7 @@ fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
     Src {
         state,
         caps,
+        conversation: Some(domain::test_support::conv("C1", "design-system")),
         opened: vec![],
         closed: vec![],
         replies: vec![],
@@ -580,7 +585,8 @@ fn the_header_title_bell_and_pop_out_line_up(cx: &mut TestAppContext) {
     let bell = vcx.debug_bounds("thread-follow").expect("bell");
     let pop = vcx.debug_bounds("thread-pop-out").expect("pop-out");
     let close = vcx.debug_bounds("thread-close").expect("close");
-    let title = vcx.debug_bounds("thread-title").expect("title");
+    // The title and the conversation under it, as one block.
+    let title = vcx.debug_bounds("thread-heading").expect("title");
     // The pop-out is an icon button the size of the bell and the close.
     assert_eq!(pop.size, bell.size);
     assert_eq!(pop.size, close.size);
@@ -588,6 +594,39 @@ fn the_header_title_bell_and_pop_out_line_up(cx: &mut TestAppContext) {
         let off = (b.center().y - bell.center().y).abs();
         assert!(off < gpui::px(0.5), "{b:?} off the bell's line");
     }
+}
+
+#[gpui::test]
+fn the_header_names_the_conversation_and_the_replies_rule_separates_the_root(
+    cx: &mut TestAppContext,
+) {
+    let (_src, _view, vcx) = panel(cx);
+    let title = vcx.debug_bounds("thread-title").expect("the title");
+    let subtitle = vcx
+        .debug_bounds("thread-subtitle")
+        .expect("the conversation subtitle");
+    assert!(subtitle.size.width > gpui::px(0.0));
+    assert!(
+        subtitle.top() >= title.bottom(),
+        "the conversation sits under the title"
+    );
+    // Every row's avatar shares the selector and the lookup returns the last
+    // one drawn: a reply's, which sits under the rule; the rule itself sits
+    // under the heading, with the root between them.
+    let reply = vcx
+        .debug_bounds("message-avatar")
+        .expect("a reply's avatar");
+    let rule = vcx
+        .debug_bounds("thread-replies-divider")
+        .expect("the replies divider");
+    assert!(
+        rule.top() > subtitle.bottom() + gpui::px(40.0),
+        "the root sits between the heading and the rule"
+    );
+    assert!(
+        rule.bottom() <= reply.top(),
+        "the replies sit under the rule"
+    );
 }
 
 #[gpui::test]

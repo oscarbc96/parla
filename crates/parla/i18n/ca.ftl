@@ -47,6 +47,8 @@ shell-delete-all-title = Vols esborrar totes les dades de Parla?
 shell-delete-all-detail = Es tancarà la sessió de tots els espais de treball i s'esborrarà tot el que Parla desa en aquest dispositiu: memòries cau, esborranys, missatges en cua, sessions desades i la base de dades local. Es conserven els teus paràmetres, el mapa de tecles i els temes.
 shell-delete-all-confirm = Esborra totes les dades
 shell-delete-message-title = Vols eliminar el missatge?
+shell-delete-message-body = Això l'elimina per a tothom a { $channel }. No es pot desfer.
+shell-delete-message-body-conversation = Això l'elimina per a tothom en aquesta conversa. No es pot desfer.
 shell-delete-message-confirm = Elimina
 shell-removal-failed = No s'ha pogut acabar d'esborrar les dades: { $reason }
 menu-view-details = Mostra els detalls
@@ -68,6 +70,9 @@ shell-notify-settings = Tots els ajustos de notificacions…
 shell-show-details = Mostra els detalls del canal
 shell-hide-details = Amaga els detalls del canal
 shell-pop-out-title = { $conversation } · { $workspace }
+thread-back = Torna a la finestra principal
+thread-more = Més
+thread-close-window = Tanca el fil
 
 ## Avisos
 expiry-message = La sessió ({ $workspace }) ha caducat.

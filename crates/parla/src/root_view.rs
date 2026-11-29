@@ -3907,7 +3907,7 @@ impl RootView {
         .into_owned()
         .into();
         let c_for_open = c.clone();
-        let extra = vec![
+        let mut extra = vec![
             components::MenuExtra {
                 danger: false,
                 divider_before: false,
@@ -3932,6 +3932,45 @@ impl RootView {
                 }),
             },
         ];
+        // A direct message has no tab row (board DirectMessages): its Files
+        // view is reached from this menu instead.
+        let no_tabs = session
+            .read(cx)
+            .state()
+            .conversations
+            .get(&c)
+            .is_some_and(|conv| !components::header::has_tabs(conv));
+        if no_tabs {
+            let (label, tab) = if self.conversation_tab() == components::ConversationTab::Files {
+                (
+                    i18n::gpui::localizer(cx)
+                        .format("components", "header-tab-messages", None)
+                        .into_owned(),
+                    components::ConversationTab::Messages,
+                )
+            } else {
+                (
+                    i18n::gpui::localizer(cx)
+                        .format("components", "header-tab-files", None)
+                        .into_owned(),
+                    components::ConversationTab::Files,
+                )
+            };
+            let files_root = cx.entity().downgrade();
+            extra.push(components::MenuExtra {
+                danger: false,
+                divider_before: false,
+                icon: Some(components::IconName::Layers),
+                after: false,
+                shortcut: None,
+                label: label.into(),
+                action: std::rc::Rc::new(move |window, cx| {
+                    files_root
+                        .update(cx, |this, cx| this.show_tab(tab, window, cx))
+                        .ok();
+                }),
+            });
+        }
         self.open_menu(
             session,
             components::MenuKind::Actions(c),
@@ -4631,9 +4670,17 @@ impl RootView {
                                 .child(chat.composer.clone()),
                         })
                         .children(r.pins.as_ref().map(|p| {
+                            let top = r
+                                .session
+                                .read(cx)
+                                .state()
+                                .conversations
+                                .get(&chat.conversation)
+                                .map(components::header::total_height)
+                                .unwrap_or(components::header::TOTAL_HEIGHT);
                             div()
                                 .absolute()
-                                .top(components::header::TOTAL_HEIGHT + themes::metrics::SPACE_2)
+                                .top(top + themes::metrics::SPACE_2)
                                 .right(px(12.0))
                                 .child(p.popover.clone())
                         }))

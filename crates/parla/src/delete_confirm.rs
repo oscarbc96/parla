@@ -45,11 +45,20 @@ pub fn open<V: DeleteConfirmHost>(
     let l = i18n::gpui::localizer(cx);
     let title = t!(l, "shell-delete-message-title").into_owned();
     let ok = t!(l, "shell-delete-message-confirm").into_owned();
+    let card = timeline.read(cx).message_preview(&id, &l, cx);
+    let body = match card.as_ref().and_then(|c| c.channel.clone()) {
+        Some(channel) => t!(l, "shell-delete-message-body", channel = &*channel).into_owned(),
+        None => t!(l, "shell-delete-message-body-conversation").into_owned(),
+    };
     let dialog = cx.new(|cx| {
-        ConfirmDialog::new(title, String::new(), ok, cx)
+        let d = ConfirmDialog::new(title, body, ok, cx)
             .danger(true)
             .preview(text)
-            .delete_confirms()
+            .delete_confirms();
+        match card {
+            Some(card) => d.message_preview(card),
+            None => d,
+        }
     });
     let focus = dialog.read(cx).confirm_focus();
     let sub = cx.subscribe_in(&dialog, window, |this, _, ev: &ConfirmEvent, window, cx| {
@@ -110,7 +119,7 @@ pub fn render_scrim<V: DeleteConfirmHost>(
         .child(
             div()
                 .w_full()
-                .max_w(themes::metrics::LAYOUT_DIALOG_SM)
+                .max_w(themes::metrics::LAYOUT_DIALOG_MESSAGE)
                 .on_mouse_down_out(
                     cx.listener(|this, _, window, cx| close(this, false, window, cx)),
                 )

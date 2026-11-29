@@ -1,7 +1,7 @@
 //! Rich text rendering: [`build_nodes`] resolves a [`RichText`] against the
 //! session (member names, dates, provider links) into a plain, testable
 //! [`Node`] tree; [`render_rich_text`] turns that tree into GPUI elements.
-//! Code is monospace without highlighting; links go through [`open_link`].
+//! Code is monospace with the snippet syntax colours; links go through [`open_link`].
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -50,26 +50,43 @@ pub struct RichColors {
     pub on_success: Hsla,
     /// Quiet text such as an ended call's status (`text_subtle`).
     pub subtle: Hsla,
+    /// Syntax colours of code blocks (`code.keyword` ... `code.type`).
+    pub code_keyword: Hsla,
+    pub code_string: Hsla,
+    pub code_function: Hsla,
+    pub code_comment: Hsla,
+    pub code_number: Hsla,
+    pub code_type: Hsla,
+    /// The accent fill of a primary button (`element.background`).
+    pub accent: Hsla,
 }
 
 impl RichColors {
     pub fn from_theme(theme: &Theme) -> Self {
         let c = theme.colors();
+        let t = parla_tokens(theme);
         Self {
             text: c.text,
             muted: c.text_muted,
             link: c.text_accent,
-            code_bg: parla_tokens(theme).bg_sunken,
-            code_text: parla_tokens(theme).code_text,
-            code_border: parla_tokens(theme).code_border,
+            code_bg: t.bg_sunken,
+            code_text: t.code_text,
+            code_border: t.code_border,
             border: c.border,
-            mention_bg: parla_tokens(theme).mention_background,
-            mention_text: parla_tokens(theme).mention_text,
+            mention_bg: t.mention_background,
+            mention_text: t.mention_text,
             raised: c.surface_background,
             success: theme.status().success,
             // Borrows `text_on_accent`: it is white on the accent fill, and both built-in themes keep the success green dark enough for it to read.
             on_success: c.text_on_accent,
-            subtle: parla_tokens(theme).text_subtle,
+            subtle: t.text_subtle,
+            code_keyword: t.code_keyword,
+            code_string: t.code_string,
+            code_function: t.code_function,
+            code_comment: t.code_comment,
+            code_number: t.code_number,
+            code_type: t.code_type,
+            accent: c.element_background,
         }
     }
 
@@ -93,6 +110,13 @@ impl RichColors {
             success: fade(self.success),
             on_success: fade(self.on_success),
             subtle: fade(self.subtle),
+            code_keyword: fade(self.code_keyword),
+            code_string: fade(self.code_string),
+            code_function: fade(self.code_function),
+            code_comment: fade(self.code_comment),
+            code_number: fade(self.code_number),
+            code_type: fade(self.code_type),
+            accent: fade(self.accent),
         }
     }
 }
@@ -227,13 +251,25 @@ impl TextNode {
     }
 }
 
+/// The syntax spans of one code line: byte ranges and their class.
+pub type SyntaxSpans = Vec<(std::ops::Range<usize>, crate::snippet_highlight::Class)>;
+
+/// A fenced or inline code block: its lines and the syntax spans of each,
+/// highlighted once when the message is parsed (never per frame).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CodeBlock {
+    /// Each line (an empty one as a space, so it keeps its height) and its
+    /// syntax spans.
+    pub lines: Vec<(SharedString, SyntaxSpans)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(TextNode),
     /// The title line of a link unfurl or attachment card.
     CardTitle(TextNode),
     Heading(TextNode),
-    Code(String),
+    Code(CodeBlock),
     Quote(Vec<Node>),
     List {
         indent: u8,
@@ -254,9 +290,13 @@ pub enum Node {
     /// Disabled controls plus a link to the same message in the provider.
     Actions {
         labels: Vec<String>,
+        /// One per label: a button or a select (drawn with a chevron).
+        kinds: Vec<domain::ControlKind>,
         open_label: String,
         open_url: Option<String>,
     },
+    /// A card's fields, a label over its value in a two-column grid.
+    Fields(Vec<(TextNode, TextNode)>),
     Table {
         header: bool,
         rows: Vec<Vec<TextNode>>,
@@ -381,6 +421,27 @@ fn text_node(items: &[Inline], cx: &RichTextCx) -> TextNode {
     out
 }
 
+/// A code block's lines with their syntax spans. The language comes from the
+/// fence when known, else from the text's first lines (the board's inline `pre`
+/// is highlighted too).
+fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
+    let language = match lang {
+        Some(id) => crate::snippet::language_by_id(id),
+        None => Some(crate::snippet::detect_language(text)),
+    };
+    CodeBlock {
+        lines: text
+            .lines()
+            .map(|line| {
+                let spans = language
+                    .map_or_else(Vec::new, |l| crate::snippet_highlight::highlight(l, line));
+                let shown = if line.is_empty() { " " } else { line };
+                (SharedString::from(shown.to_string()), spans)
+            })
+            .collect(),
+    }
+}
+
 fn card_node(c: &domain::Card, cx: &RichTextCx) -> Node {
     let mut children = Vec::new();
     if let Some(t) = &c.thumb {
@@ -393,30 +454,18 @@ fn card_node(c: &domain::Card, cx: &RichTextCx) -> Node {
         children.push(Node::CardTitle(text_node(std::slice::from_ref(t), cx)));
     }
     children.extend(c.body.iter().map(|b| block_node(b, cx)));
-    // Fields form one tight block, a "key: value" line each.
-    let mut fields = TextNode::default();
-    for (n, (k, v)) in c.fields.iter().enumerate() {
-        if n > 0 {
-            fields.push("\n", Style::default(), None);
-        }
-        fields.push(
-            &format!("{k}: "),
-            Style {
-                bold: true,
-                ..Style::default()
-            },
-            None,
-        );
-        let v = text_node(v, cx);
-        let off = fields.text.len();
-        fields.text.push_str(&v.text);
-        fields.spans.extend(v.spans.into_iter().map(|mut s| {
-            s.range = s.range.start + off..s.range.end + off;
-            s
-        }));
-    }
+    // The card's fields: a label over each value, in two columns.
     if !c.fields.is_empty() {
-        children.push(Node::Text(fields));
+        children.push(Node::Fields(
+            c.fields
+                .iter()
+                .map(|(k, v)| {
+                    let mut key = TextNode::default();
+                    key.push(k, Style::default(), None);
+                    (key, text_node(v, cx))
+                })
+                .collect(),
+        ));
     }
     if let Some(i) = &c.image {
         children.push(image_node(i, ""));
@@ -442,7 +491,7 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
         Block::Paragraph(i) => Node::Text(text_node(i, cx)),
         Block::Heading(i) => Node::Heading(text_node(i, cx)),
         Block::Quote(bs) => Node::Quote(bs.iter().map(|b| block_node(b, cx)).collect()),
-        Block::Code { text, .. } => Node::Code(text.to_string()),
+        Block::Code { lang, text } => Node::Code(code_block(lang.as_deref(), text)),
         Block::List {
             style,
             indent,
@@ -483,6 +532,7 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
         },
         Block::Actions(controls) => Node::Actions {
             labels: controls.iter().map(|c| c.label.to_string()).collect(),
+            kinds: controls.iter().map(|c| c.kind).collect(),
             open_label: t!(
                 cx.localizer,
                 "rich-open-in",
@@ -804,6 +854,33 @@ fn text_element(t: &TextNode, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement 
     div().relative().child(text).into_any_element()
 }
 
+/// One line of a code block: its text with the syntax spans coloured.
+fn syntax_line(
+    text: &SharedString,
+    spans: &[(std::ops::Range<usize>, crate::snippet_highlight::Class)],
+    c: &RichColors,
+) -> StyledText {
+    use crate::snippet_highlight::Class;
+    StyledText::new(text.clone()).with_highlights(spans.iter().map(|(r, k)| {
+        let color = match k {
+            Class::Keyword => c.code_keyword,
+            Class::String => c.code_string,
+            Class::Function => c.code_function,
+            Class::Comment => c.code_comment,
+            Class::Number => c.code_number,
+            Class::Type => c.code_type,
+        };
+        (
+            r.clone(),
+            gpui::HighlightStyle {
+                color: Some(color),
+                font_style: (*k == Class::Comment).then_some(gpui::FontStyle::Italic),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
 fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     let c = cx.colors;
     match n {
@@ -832,7 +909,11 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .font_family(cx.code_font.clone())
             .text_sm()
             .line_height(relative(1.6))
-            .child(StyledText::new(t.clone()))
+            .children(
+                t.lines
+                    .iter()
+                    .map(|(line, spans)| div().child(syntax_line(line, spans, &c))),
+            )
             .into_any_element(),
         Node::Quote(children) => div()
             .flex()
@@ -910,57 +991,142 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             }
             row.into_any_element()
         }
+        // The board's `.fields`: two equal columns, gap 8 by 24.
+        Node::Fields(fields) => div()
+            .grid()
+            .grid_cols(2)
+            .w_full()
+            .gap_x(themes::metrics::SPACE_8)
+            .gap_y(themes::metrics::SPACE_4)
+            .children(fields.iter().map(|(k, v)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .gap(themes::metrics::SPACE_1)
+                    .child(
+                        div()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .text_color(c.muted)
+                            .child(text_element(k, cx, ids)),
+                    )
+                    .child(
+                        div()
+                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_color(c.text)
+                            .child(text_element(v, cx, ids)),
+                    )
+            }))
+            .into_any_element(),
         Node::Actions {
             labels,
+            kinds,
             open_label,
             open_url,
         } => {
+            let hint: SharedString = t!(cx.localizer, "rich-actions-disabled")
+                .into_owned()
+                .into();
             let mut row = div().flex().flex_wrap().gap_2().items_center();
-            for l in labels {
-                row = row.child(
-                    div()
-                        .px_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(c.border)
-                        .text_xs()
-                        .opacity(0.5)
-                        .child(l.clone()),
-                );
+            for (i, l) in labels.iter().enumerate() {
+                let kind = kinds.get(i).copied().unwrap_or(domain::ControlKind::Button);
+                let primary = i == 0 && kind == domain::ControlKind::Button;
+                let (fill, border, text) = if primary {
+                    (c.accent, c.accent, c.on_success)
+                } else {
+                    (c.raised, c.border, c.text)
+                };
+                let button = div()
+                    .id(next_id(cx, ids))
+                    .debug_selector(move || format!("app-control-{i}"))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .gap(themes::metrics::SPACE_3)
+                    .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                    .px(themes::metrics::SPACE_5)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .border_1()
+                    .border_color(border)
+                    .bg(fill)
+                    .text_color(text)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                    // The board draws app controls at .55: they open in the
+                    // provider, not here.
+                    .opacity(0.55)
+                    .tooltip(crate::reactions::tooltip_shared(hint.clone()))
+                    .child(l.clone());
+                row = row.child(match kind {
+                    domain::ControlKind::Select => button
+                        .child(
+                            crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(c.muted),
+                        )
+                        .into_any_element(),
+                    _ => button.into_any_element(),
+                });
             }
-            let link = div().text_xs().text_color(c.link).child(open_label.clone());
+            // The board's "Open in browser": 13 px, semibold, with the
+            // external mark, and never underlined.
+            let link = div()
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_1)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(c.link);
             row.child(match open_url {
                 Some(u) => {
                     let u = u.clone();
                     let handler = cx.on_open_url.clone();
                     link.id(next_id(cx, ids))
-                        .underline()
+                        .child(open_label.clone())
+                        .child(
+                            crate::icon::Icon::new(crate::icon::IconName::External)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(c.link),
+                        )
                         .on_click(move |_, window, app| {
                             open_link_external(&u, &handler, window, app);
                         })
                         .into_any_element()
                 }
-                None => link.opacity(0.5).into_any_element(),
+                None => link
+                    .opacity(0.5)
+                    .child(open_label.clone())
+                    .into_any_element(),
             })
             .into_any_element()
         }
         Node::Table { header, rows } => div()
             .flex()
             .flex_col()
+            .w_full()
+            .rounded(themes::metrics::RADIUS_MD)
+            .overflow_hidden()
             .border_1()
             .border_color(c.border)
             .children(rows.iter().enumerate().map(|(ri, r)| {
+                let head = *header && ri == 0;
                 div()
                     .flex()
-                    .when(*header && ri == 0, |d| d.font_weight(FontWeight::BOLD))
+                    .when(ri > 0, |d| d.border_t_1().border_color(c.border))
+                    .when(head, |d| {
+                        d.bg(c.code_bg)
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(c.muted)
+                    })
                     .children(r.iter().map(|cell| {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .px_2()
-                            .py_0p5()
-                            .border_1()
-                            .border_color(c.border)
+                            .px(themes::metrics::LAYOUT_MSG_PAD_COZY)
+                            .py(themes::metrics::SPACE_3)
                             .child(text_element(cell, cx, ids))
                     }))
             }))
@@ -1046,7 +1212,7 @@ mod tests {
 
     #[test]
     fn a_suffix_after_a_block_gets_its_own_line() {
-        let mut nodes = vec![Node::Code("let x = 1;".into())];
+        let mut nodes = vec![Node::Code(code_block(None, "let x = 1;"))];
         append_inline_suffix(&mut nodes, "(edited)");
         assert_eq!(nodes.len(), 2);
         let Node::Text(t) = &nodes[1] else {

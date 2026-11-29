@@ -83,7 +83,7 @@
     "tile": { "$value": "14px", "$description": "The tile at the top of an empty channel's intro." },
     "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." },
     "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." },
-    "control-lg": { "$value": "10px", "$description": "Corner of a large control: the Welcome primary button and a value row's icon tile (board .btn-lg, .vp-ic)." }
+    "control-lg": { "$value": "10px", "$description": "Corner of a large control: the Welcome primary button and a value row's icon tile (board .btn-lg, .vp-ic), and a code snippet card (board CodeSnippets)." }
   },
   "motion": {
     "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" } },
@@ -117,6 +117,10 @@
     "logo-about": { "$value": "104px", "$description": "The logo mark on the About window." },
     "header": { "$value": "56px", "$description": "Height of the conversation header." },
     "header-action": { "$value": "30px", "$description": "Height of the channel header's outlined action button (Huddle)." },
+    "header-dm": { "$value": "60px", "$description": "Height of a direct message header; it has no tab row." },
+    "avatar-md": { "$value": "28px", "$description": "Side of the avatar in a direct message header and of a message preview." },
+    "dialog-message": { "$value": "440px", "$description": "Width of the message delete confirmation (board MessageStates)." },
+    "msg-pad-thread-root": { "$value": "14px", "$description": "Vertical padding of the root message in a popped-out thread (board PopoutThread)." },
     "mac-top-inset": { "$value": "32px", "$description": "Height of the reserved top strip on macOS, aligned with the traffic lights." },
     "menu-row": { "$value": "26px", "$description": "Height of a row in a popover menu." },
     "avatar-sm": { "$value": "26px", "$description": "Diameter of a small avatar in the huddle bar." },

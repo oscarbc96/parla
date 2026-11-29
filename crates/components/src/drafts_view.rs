@@ -9,9 +9,9 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_SM, FONT_SIZE_XL, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD,
-    ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_HEADER, RADIUS_FULL, SPACE_1, SPACE_3, SPACE_4, SPACE_5,
-    SPACE_6,
+    FONT_SIZE_LG, FONT_SIZE_SM, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
+    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, LAYOUT_AVATAR_SM, LAYOUT_HEADER,
+    RADIUS_FULL, SPACE_1, SPACE_4, SPACE_5, SPACE_6,
 };
 
 use crate::icon::{Icon, IconName};
@@ -303,37 +303,37 @@ impl<S: DraftsSource + 'static> Render for DraftsView<S> {
                     .px(SPACE_6)
                     .border_b_1()
                     .border_color(tokens.border_subtle)
-                    .child(Icon::new(IconName::Pencil).size(ICON_SIZE_LG))
+                    .child(
+                        Icon::new(IconName::Pencil)
+                            .size(ICON_SIZE_LG)
+                            .color(colors.text_muted),
+                    )
                     .child(
                         div()
                             .flex_1()
-                            .text_size(FONT_SIZE_XL)
-                            .font_weight(FONT_WEIGHT_BOLD)
+                            .text_size(FONT_SIZE_LG)
+                            .font_weight(FONT_WEIGHT_SEMIBOLD)
                             .child(t!(cx, "drafts-title").into_owned()),
                     )
                     .when(count > 0, |d| {
                         d.child(
                             div()
                                 .debug_selector(|| "drafts-count".to_string())
-                                .px(SPACE_3)
+                                .flex()
+                                .items_center()
+                                // The board's `.chip`: 26 px, 500 12 px.
+                                .h(LAYOUT_AVATAR_SM)
+                                .px(SPACE_5)
                                 .rounded(RADIUS_FULL)
-                                .bg(colors.element_selected)
+                                .border_1()
+                                .border_color(colors.border)
+                                .bg(tokens.bg_sunken)
                                 .text_size(FONT_SIZE_XS)
-                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                .font_weight(FONT_WEIGHT_MEDIUM)
                                 .text_color(colors.text_muted)
                                 .child(count.to_string()),
                         )
-                    })
-                    .child(crate::controls::icon_button(
-                        "drafts-close",
-                        IconName::X,
-                        t!(cx, "close-label").into_owned(),
-                        colors,
-                        {
-                            let this = cx.entity();
-                            move |_, cx| this.update(cx, |_, cx| cx.emit(DraftsEvent::Close))
-                        },
-                    )),
+                    }),
             )
             .child(list)
     }
