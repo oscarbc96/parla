@@ -3,7 +3,8 @@
 //! [`Notifications`] is a GPUI global shared by every workspace session. It
 //! owns the [`Notifier`] (real or fake), remembers the notification delivered
 //! per conversation (for replacement, dismissal and click-to-open) and sums
-//! mentions over workspaces for the badge.
+//! mentions over workspaces for the badge, which turns into the paused badge
+//! (a grey disc with a moon) while every workspace has notifications paused.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -20,12 +21,45 @@ use crate::platform::NotificationPermission;
 use crate::session::WorkspaceSession;
 use crate::toast::ConfigBanner;
 
+/// What the dock badge shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockBadge {
+    /// No badge.
+    Hidden,
+    /// The unread mention count.
+    Count(u32),
+    /// Notifications are paused: a grey badge with a moon, no count.
+    Paused,
+}
+
+/// The badge for `mentions` summed over workspaces. While every workspace
+/// has notifications paused the paused badge replaces the count; the count
+/// comes back when the pause ends.
+pub fn dock_badge(mentions: u32, all_paused: bool) -> DockBadge {
+    if all_paused {
+        DockBadge::Paused
+    } else if mentions > 0 {
+        DockBadge::Count(mentions)
+    } else {
+        DockBadge::Hidden
+    }
+}
+
 /// Where notifications and the badge go. `cx` is the GPUI app so the real
 /// implementation can call the platform.
 pub trait Notifier {
     fn show(&self, n: &Notification, cx: &mut App);
     fn dismiss_conversation(&self, ws: &WorkspaceKey, c: &ConversationId, cx: &mut App);
     fn set_badge(&self, count: Option<u32>, cx: &mut App);
+    /// Shows `badge` on the dock. The default maps it onto [`Self::set_badge`]:
+    /// a count, or no badge (a notifier without the paused badge hides it).
+    fn show_badge(&self, badge: DockBadge, cx: &mut App) {
+        let count = match badge {
+            DockBadge::Count(n) => Some(n),
+            DockBadge::Hidden | DockBadge::Paused => None,
+        };
+        self.set_badge(count, cx);
+    }
     /// Shows the incoming-huddle notification with Join and Decline. The
     /// default shows nothing (the in-app banner still does).
     fn ring(&self, _ws: &WorkspaceKey, _r: &Ring, _caller: &str, _cx: &mut App) {}
@@ -221,6 +255,15 @@ impl Notifier for GpuiNotifier {
         crate::platform::set_badge(count);
     }
 
+    fn show_badge(&self, badge: DockBadge, _cx: &mut App) {
+        let count = match badge {
+            DockBadge::Count(n) => Some(n),
+            DockBadge::Hidden | DockBadge::Paused => None,
+        };
+        crate::platform::set_badge(count);
+        crate::platform::set_paused_badge(badge == DockBadge::Paused);
+    }
+
     fn ring(&self, ws: &WorkspaceKey, r: &Ring, caller: &str, cx: &mut App) {
         let l = i18n::gpui::localizer(cx);
         cx.show_system_notification(SystemNotification {
@@ -372,7 +415,9 @@ struct Inner {
     permissions: RefCell<Rc<dyn PermissionChecker>>,
     delivered: RefCell<HashMap<ConvKey, Notification>>,
     mentions: RefCell<HashMap<WorkspaceKey, u32>>,
-    badge: RefCell<Option<Option<u32>>>,
+    /// Workspaces whose notifications are paused now.
+    paused: RefCell<HashSet<WorkspaceKey>>,
+    badge: RefCell<Option<DockBadge>>,
     sessions: RefCell<HashMap<WorkspaceKey, WeakEntity<WorkspaceSession>>>,
     /// Workspaces already reported as expired. A workspace is removed here on
     /// a signed-in event, so a later expiry can notify again.
@@ -394,6 +439,7 @@ impl Notifications {
             permissions: RefCell::new(Rc::new(SystemPermissionChecker)),
             delivered: RefCell::default(),
             mentions: RefCell::default(),
+            paused: RefCell::default(),
             badge: RefCell::default(),
             sessions: RefCell::default(),
             expired: RefCell::default(),
@@ -541,12 +587,26 @@ impl Notifications {
         self.refresh_badge(cx);
     }
 
-    /// Drops everything of a removed or signed-out workspace: its mentions
-    /// and session, its delivered notifications; recomputes the badge.
+    /// Records whether a workspace has notifications paused now and updates
+    /// the badge: the paused badge shows while every workspace is paused.
+    pub fn set_paused(&self, ws: &WorkspaceKey, paused: bool, cx: &mut App) {
+        let changed = if paused {
+            self.0.paused.borrow_mut().insert(ws.clone())
+        } else {
+            self.0.paused.borrow_mut().remove(ws)
+        };
+        if changed {
+            self.refresh_badge(cx);
+        }
+    }
+
+    /// Drops everything of a removed or signed-out workspace: its mentions,
+    /// pause and session, its delivered notifications; recomputes the badge.
     pub fn forget(&self, ws: &WorkspaceKey, cx: &mut App) {
         self.forget_expired(ws, cx);
         self.0.sessions.borrow_mut().remove(ws);
         self.0.mentions.borrow_mut().remove(ws);
+        self.0.paused.borrow_mut().remove(ws);
         let gone: Vec<ConvKey> = self
             .0
             .delivered
@@ -563,11 +623,18 @@ impl Notifications {
     }
 
     fn refresh_badge(&self, cx: &mut App) {
-        let sum: u32 = self.0.mentions.borrow().values().sum();
-        let badge = (sum > 0).then_some(sum);
+        let badge = {
+            let mentions = self.0.mentions.borrow();
+            let paused = self.0.paused.borrow();
+            let sum: u32 = mentions.values().sum();
+            // Every known workspace is paused (one without a pause, or not
+            // paused, keeps notifying, so the count stays).
+            let all_paused = !paused.is_empty() && mentions.keys().all(|w| paused.contains(w));
+            dock_badge(sum, all_paused)
+        };
         if *self.0.badge.borrow() != Some(badge) {
             *self.0.badge.borrow_mut() = Some(badge);
-            self.0.notifier.set_badge(badge, cx);
+            self.0.notifier.show_badge(badge, cx);
         }
     }
 
@@ -875,5 +942,13 @@ mod tests {
             g.replace_tag((n2.workspace.clone(), n2.conversation.clone()), tag(&n2)),
             Some(tag(&n1))
         );
+    }
+
+    #[test]
+    fn the_paused_badge_replaces_the_count_while_paused() {
+        assert_eq!(dock_badge(0, false), DockBadge::Hidden);
+        assert_eq!(dock_badge(3, false), DockBadge::Count(3));
+        assert_eq!(dock_badge(0, true), DockBadge::Paused);
+        assert_eq!(dock_badge(3, true), DockBadge::Paused);
     }
 }

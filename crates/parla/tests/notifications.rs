@@ -17,8 +17,8 @@ use domain::{
 };
 use gpui::{App, AppContext as _, Entity, TestAppContext};
 use parla::notifications::{
-    GpuiNotifier, NoopNotifier, Notifications, Notifier, session_expired_body, session_expired_tag,
-    session_expired_title, tag,
+    DockBadge, GpuiNotifier, NoopNotifier, Notifications, Notifier, session_expired_body,
+    session_expired_tag, session_expired_title, tag,
 };
 use parla::session::WorkspaceSession;
 use settings::WorkspaceKey;
@@ -31,6 +31,7 @@ enum Call {
     Dismiss(ConversationId),
     DismissTag(String),
     Badge(Option<u32>),
+    Dock(DockBadge),
 }
 
 #[derive(Clone, Default)]
@@ -54,6 +55,14 @@ impl Notifier for FakeNotifier {
     fn set_badge(&self, count: Option<u32>, _: &mut App) {
         self.0.borrow_mut().push(Call::Badge(count));
     }
+    fn show_badge(&self, badge: DockBadge, cx: &mut App) {
+        self.0.borrow_mut().push(Call::Dock(badge));
+        let count = match badge {
+            DockBadge::Count(n) => Some(n),
+            DockBadge::Hidden | DockBadge::Paused => None,
+        };
+        self.set_badge(count, cx);
+    }
 }
 
 impl FakeNotifier {
@@ -70,6 +79,12 @@ impl FakeNotifier {
             .iter()
             .filter(|c| matches!(c, Call::ShowExpired(_)))
             .count()
+    }
+    fn last_dock(&self) -> Option<DockBadge> {
+        self.0.borrow().iter().rev().find_map(|c| match c {
+            Call::Dock(b) => Some(*b),
+            _ => None,
+        })
     }
     fn last_badge(&self) -> Option<Option<u32>> {
         self.0.borrow().iter().rev().find_map(|c| match c {
@@ -613,6 +628,61 @@ async fn paused_label_and_the_wake_when_the_pause_ends(cx: &mut TestAppContext) 
         "the session notified when the pause ended"
     );
     assert_eq!(f.session.read_with(cx, |s, cx| s.paused_label(cx)), None);
+}
+
+#[gpui::test]
+async fn the_badge_shows_paused_while_notifications_are_paused(cx: &mut TestAppContext) {
+    cx.update(components::init);
+    clock(cx, 1_000);
+    let f = setup_with(cx, caps(true, false), None);
+    post(&f, cx, msg("D1", "2.000000", "a"));
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Count(1)));
+    f.session.update(cx, |s, cx| s.pause(30, cx));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Paused));
+    // The pause ends: the count comes back.
+    clock(cx, 1_801);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(31 * 60));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Count(1)));
+}
+
+#[gpui::test]
+async fn resuming_restores_the_count_badge(cx: &mut TestAppContext) {
+    cx.update(components::init);
+    clock(cx, 1_000);
+    let f = setup_with(cx, caps(true, false), None);
+    post(&f, cx, msg("D1", "2.000000", "a"));
+    f.session.update(cx, |s, cx| s.pause(30, cx));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Paused));
+    f.session.update(cx, |s, cx| s.resume(cx));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Count(1)));
+}
+
+#[gpui::test]
+async fn one_unpaused_workspace_keeps_the_count(cx: &mut TestAppContext) {
+    let fake = FakeNotifier::default();
+    cx.update(|cx| Notifications::new(Rc::new(fake.clone())).install(cx));
+    let w1 = WorkspaceKey::new("fake", "w1");
+    let w2 = WorkspaceKey::new("fake", "w2");
+    let hub = cx.update(|cx| cx.global::<Notifications>().clone());
+    cx.update(|cx| {
+        hub.set_mentions(&w1, 1, cx);
+        hub.set_mentions(&w2, 2, cx);
+        hub.set_paused(&w1, true, cx);
+    });
+    // w2 still notifies, so the count stays.
+    assert_eq!(fake.last_dock(), Some(DockBadge::Count(3)));
+    cx.update(|cx| hub.set_paused(&w2, true, cx));
+    assert_eq!(fake.last_dock(), Some(DockBadge::Paused));
+    cx.update(|cx| hub.set_paused(&w1, false, cx));
+    assert_eq!(fake.last_dock(), Some(DockBadge::Count(3)));
+    // Forgetting the unpaused workspace leaves only paused ones.
+    cx.update(|cx| hub.forget(&w1, cx));
+    assert_eq!(fake.last_dock(), Some(DockBadge::Paused));
 }
 
 #[gpui::test]

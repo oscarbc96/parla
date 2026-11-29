@@ -62,6 +62,15 @@ pub fn set_badge(count: Option<u32>) {
     let _ = count;
 }
 
+/// Draws the paused badge (a grey disc with a moon) over the dock icon, or
+/// restores the plain icon (macOS only; a no-op elsewhere).
+pub fn set_paused_badge(paused: bool) {
+    #[cfg(target_os = "macos")]
+    macos::set_paused_badge(paused);
+    #[cfg(not(target_os = "macos"))]
+    let _ = paused;
+}
+
 /// Shows or hides the Dock icon (macOS only; headless mode hides it until a
 /// window is shown).
 pub fn set_dock_visible(visible: bool) {

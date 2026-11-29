@@ -173,6 +173,8 @@ impl WorkspaceSession {
                 s.notify_runner.timer = None;
                 s.notify_runner.armed = None;
                 s.arm_pause_wake(cx);
+                // The paused badge goes when the pause ends.
+                s.sync_badge_pause(cx);
                 // Reminder alerts held by the pause come now.
                 s.arm_reminder_wake(cx);
                 cx.notify();

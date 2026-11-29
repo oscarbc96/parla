@@ -160,4 +160,44 @@ describe("release app task", () => {
     expect(out.stderr).toContain("PARLA_RELEASE_TARGETS");
     expect(tools.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
+
+  test("renders the app icons before packaging when one is missing", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
+    for (const px of [16, 32, 128, 256, 512]) {
+      writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
+    }
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    const render = calls.indexOf("cargo run -q -p parla --example app_icons");
+    const packager = calls.findIndex((l) => l.startsWith("cargo packager "));
+    expect(render).toBeGreaterThanOrEqual(0);
+    expect(render).toBeLessThan(packager);
+    expect(calls.filter((l) => l.startsWith("cargo run "))).toHaveLength(1);
+  });
+
+  test("does not render the app icons when every size is committed", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
+    for (const px of [16, 32, 64, 128, 256, 512, 1024]) {
+      writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
+    }
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code, out.stderr).toBe(0);
+    expect(tools.calls().some((l) => l.startsWith("cargo run "))).toBe(false);
+  });
+
+  test("the packager lists every icon size the task checks", () => {
+    const cargo = readFileSync(join(root, "crates/parla/Cargo.toml"), "utf8");
+    const task = readFileSync(join(root, "mise-tasks/release/app"), "utf8");
+    const listed = [...cargo.matchAll(/assets\/icons\/app\/icon-(\d+)\.png/g)].map((m) => m[1]);
+    const checked = task.match(/for px in ([\d ]+); do/)?.[1].trim().split(" ");
+    expect(listed).toEqual(["16", "32", "64", "128", "256", "512", "1024"]);
+    expect(checked).toEqual(listed);
+  });
 });

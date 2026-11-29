@@ -141,8 +141,23 @@ exit 0
 `;
 }
 
-/** Records the staging tree the dmg task hands to hdiutil, then writes the image. */
-const hdiutilShim = `if [ "$1" = "create" ]; then
+/**
+ * Records the staging tree the dmg task hands to hdiutil, then writes the
+ * image; attach reports a mount under /Volumes, convert writes its output.
+ */
+const hdiutilShim = `if [ "$1" = "attach" ]; then
+  printf '/dev/disk9\\tGUID_partition_scheme\\t\\n/dev/disk9s1\\tApple_HFS\\t/Volumes/Parla\\n'
+  exit 0
+fi
+if [ "$1" = "convert" ]; then
+  prev=
+  for a in "$@"; do
+    [ "$prev" = "-o" ] && : > "$a"
+    prev=$a
+  done
+  exit 0
+fi
+if [ "$1" = "create" ]; then
   stage=
   out=
   prev=
@@ -165,6 +180,35 @@ const hdiutilShim = `if [ "$1" = "create" ]; then
 fi
 exit 0
 `;
+
+/** Draws the dmg background (JXA) into its out dir; Finder layout logs only. */
+const osascriptShim = `if [ "$1" = "-l" ]; then
+  printf 'background: %s|%s|%s\\n' "$4" "$5" "$6" >> "$LOG"
+  : > "$4/background.png"
+  : > "$4/background@2x.png"
+fi
+exit 0
+`;
+
+/** Joins the 1x and 2x backgrounds into the -out TIFF. */
+const tiffutilShim = `prev=
+for a in "$@"; do
+  [ "$prev" = "-out" ] && : > "$a"
+  prev=$a
+done
+exit 0
+`;
+
+/** The dmg tools: hdiutil, Finder's osascript, tiffutil and a universal lipo. */
+function dmgTools(extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    hdiutil: hdiutilShim,
+    osascript: osascriptShim,
+    tiffutil: tiffutilShim,
+    lipo: `printf 'x86_64 arm64\\n'\nexit 0\n`,
+    ...extra,
+  };
+}
 
 function otoolShim(deps: string[]): string {
   return `if [ "$1" = "-L" ]; then
@@ -369,10 +413,7 @@ describe("release dmg task", () => {
     const identity = join(dir, "identity");
     const sha1 = "0123456789ABCDEF0123456789ABCDEF01234567";
     writeFileSync(identity, `${sha1}\n`);
-    const tools = fakeTools(dir, {
-      codesign: codesignShim({ entitlements }),
-      hdiutil: hdiutilShim,
-    });
+    const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
     const out = run(["mise-tasks/release/dmg", "--", app, "0.0.0", "--identity-file", identity], {
       env: dmgEnv(dir, tools),
     });
@@ -383,9 +424,11 @@ describe("release dmg task", () => {
     expect(hdiutil).toContain("-volname Parla");
     expect(hdiutil).toContain(`-srcfolder `);
     expect(hdiutil).toContain("-fs HFS+");
-    expect(hdiutil).toContain("-format UDZO");
-    expect(hdiutil).toEndWith(` ${dmg}`);
-    expect(calls).toContain("stage: Applications Parla.app");
+    expect(hdiutil).toContain("-format UDRW");
+    const convert = calls.find((l) => l.startsWith("hdiutil convert "));
+    expect(convert).toContain("-format UDZO");
+    expect(convert).toEndWith(` -o ${dmg}`);
+    expect(calls).toContain("stage: Applications Parla.app .background");
     expect(calls).toContain("applications-link: /Applications");
     expect(existsSync(dmg)).toBe(true);
     const codesign = calls.filter((l) => l.startsWith("codesign "));
@@ -400,10 +443,7 @@ describe("release dmg task", () => {
   test("dmg_adhoc_does_not_timestamp", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
-    const tools = fakeTools(dir, {
-      codesign: codesignShim({ entitlements }),
-      hdiutil: hdiutilShim,
-    });
+    const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
     const out = run(["mise-tasks/release/dmg", "--", app, "0.0.0", "--adhoc"], {
       env: dmgEnv(dir, tools),
     });
@@ -413,8 +453,70 @@ describe("release dmg task", () => {
     expect(codesign).toHaveLength(1);
     expect(codesign[0]).toContain("--force --sign - ");
     expect(codesign[0]).not.toContain("timestamp");
-    expect(calls).toContain("stage: Applications Parla.app");
+    expect(calls).toContain("stage: Applications Parla.app .background");
     expect(calls).toContain("applications-link: /Applications");
+  });
+
+  test("dmg_window_has_the_background_and_the_finder_layout", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
+    const out = run(["mise-tasks/release/dmg", "--", app, "1.2.3", "--adhoc"], {
+      env: dmgEnv(dir, tools),
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    // The background carries the version and the architecture, coloured from the tokens.
+    const bg = calls.find((l) => l.startsWith("background: "));
+    expect(bg).toMatch(/\/\.background\|1\.2\.3\|Universal \(Apple silicon and Intel\)$/);
+    expect(calls.some((l) => l.includes("dmg-background.js") && l.endsWith("parla.tokens.json"))).toBe(true);
+    const tiff = calls.find((l) => l.startsWith("tiffutil "));
+    expect(tiff).toContain("-cathidpicheck");
+    expect(tiff).toEndWith("/.background/background.tiff");
+    // Finder lays the window out on the mounted read-write image, before it is compressed.
+    const order = [
+      calls.findIndex((l) => l.startsWith("hdiutil create ")),
+      calls.findIndex((l) => l.startsWith("hdiutil attach ")),
+      calls.findIndex((l) => l.startsWith("osascript ") && l.includes("dmg-layout.applescript")),
+      calls.findIndex((l) => l.startsWith("hdiutil detach /Volumes/Parla")),
+      calls.findIndex((l) => l.startsWith("hdiutil convert ")),
+      calls.findIndex((l) => l.startsWith("codesign ")),
+    ];
+    for (const i of order) expect(i, calls.join("\n")).toBeGreaterThanOrEqual(0);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(calls.find((l) => l.includes("dmg-layout.applescript"))).toEndWith(" Parla");
+  });
+
+  test("dmg_falls_back_to_the_plain_window_when_the_background_fails", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const tools = fakeTools(
+      dir,
+      dmgTools({ codesign: codesignShim({ entitlements }), osascript: "exit 1\n" }),
+    );
+    const out = run(["mise-tasks/release/dmg", "--", app, "0.0.0", "--adhoc"], {
+      env: dmgEnv(dir, tools),
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stderr).toContain("could not draw the dmg background");
+    const calls = tools.calls();
+    expect(calls).toContain("stage: Applications Parla.app");
+    expect(calls.some((l) => l.startsWith("hdiutil attach "))).toBe(false);
+    expect(calls.some((l) => l.startsWith("hdiutil convert "))).toBe(true);
+    expect(existsSync(join(dir, "assets", "Parla-0.0.0-macos-universal.dmg"))).toBe(true);
+  });
+
+  test("dmg_layout_can_be_turned_off", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
+    const out = run(["mise-tasks/release/dmg", "--", app, "0.0.0", "--adhoc"], {
+      env: { ...dmgEnv(dir, tools), PARLA_DMG_LAYOUT: "0" },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.some((l) => l.startsWith("osascript "))).toBe(false);
+    expect(calls).toContain("stage: Applications Parla.app");
   });
 
   test("dmg rejects a missing app bundle", () => {
@@ -467,7 +569,7 @@ describe("release tasks never print signing secrets", () => {
         requirement: `designated => certificate leaf = H"${sha1}"`,
       }),
       security: securityShim(),
-      hdiutil: hdiutilShim,
+      ...dmgTools(),
       otool: otoolShim(["/usr/lib/libSystem.B.dylib"]),
       xcrun: noopShim,
       spctl: noopShim,
