@@ -415,6 +415,11 @@ rail-self = El teu perfil: { $name }
 switcher-not-joined = No t'hi has unit
 switcher-placeholder = Vés a una conversa
 switcher-empty = Cap conversa coincideix.
+switcher-group-channels = Canals
+switcher-group-people = Persones
+switcher-group-recent = Recents
+switcher-unread = Sense llegir
+switcher-unread-count = { $count } sense llegir
 
 ## Command palette
 command-palette-placeholder = Cerca una acció
@@ -877,7 +882,7 @@ remove-label = Treu
 # Shown in place of an image that is not available.
 media-image-placeholder = [imatge: { $alt }]
 picker-hint-navigate = navegar
-picker-hint-select = triar
+picker-hint-select = obre
 picker-hint-close = tancar
 sidebar-jump = Vés a o cerca
 message-queued = En cua

@@ -222,6 +222,31 @@ fn at_opens_people_and_inserts_span(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn mention_popup_has_a_header_and_key_hints(cx: &mut TestAppContext) {
+    let (v, _, _, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("@an");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("completion-header").is_some());
+    assert!(vcx.debug_bounds("completion-footer").is_some());
+    assert!(vcx.debug_bounds("completion-avatar-0").is_some());
+    assert!(vcx.debug_bounds("completion-return-0").is_some());
+    vcx.simulate_keystrokes("down");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("completion-return-1").is_some());
+    assert!(vcx.debug_bounds("completion-return-0").is_none());
+    assert_eq!(labels(&v, vcx).map(|l| l.len()), Some(2));
+}
+
+#[gpui::test]
+fn mention_groups_get_a_group_avatar(cx: &mut TestAppContext) {
+    let (v, _, _, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("@engin");
+    vcx.run_until_parked();
+    assert_eq!(labels(&v, vcx), Some(vec!["@eng".into()]));
+    assert!(vcx.debug_bounds("completion-group-avatar-0").is_some());
+}
+
+#[gpui::test]
 fn at_offers_groups_and_inserts_a_group_span(cx: &mut TestAppContext) {
     let (v, ev, _, vcx) = setup(cx, vec![]);
     vcx.simulate_input("ping @engin");

@@ -160,8 +160,8 @@ pub use profile_panel::{
     profile_model,
 };
 pub use quick_switcher::{
-    GoBack, GoForward, QuickSwitch, QuickSwitcher, SwitchDelegate, SwitchItem, SwitchScope,
-    SwitchTarget, rank,
+    GoBack, GoForward, QuickSwitch, QuickSwitcher, SwitchDelegate, SwitchGroup, SwitchItem,
+    SwitchKind, SwitchScope, SwitchTarget, person_context, rank,
 };
 pub use reactions::{
     MAX_TOOLTIP_NAMES, Pill, glyph, pill_image, pill_label, tooltip_text, tooltip_view,

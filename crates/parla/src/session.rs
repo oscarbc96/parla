@@ -3682,6 +3682,14 @@ impl ComposerSource for WorkspaceSession {
         }
     }
 
+    fn completion_member(&self, id: &UserId) -> Option<&domain::Member> {
+        self.state.members.get(id)
+    }
+
+    fn completion_presence(&self, id: &UserId) -> Option<bool> {
+        self.state.presence.get(id).copied()
+    }
+
     fn recent_emoji(&self) -> Vec<EmojiRef> {
         WorkspaceSession::recent_emoji(self)
     }

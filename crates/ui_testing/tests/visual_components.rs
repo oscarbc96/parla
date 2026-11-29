@@ -547,12 +547,26 @@ fn quick_switcher_open() {
         unread,
         mentions,
         joined: true,
+        kind: components::SwitchKind::Channel,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: components::SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
     };
     let items = || {
         vec![
             item("w1", "C1", "general", false, 0),
             item("w1", "C2", "design-reviews", true, 0),
-            item("w1", "D1", "Ana Lopez", true, 2),
+            SwitchItem {
+                kind: components::SwitchKind::Direct,
+                initials: "AL".into(),
+                presence: Some(true),
+                context: Some("Product designer \u{b7} 14:10".into()),
+                ..item("w1", "D1", "Ana Lopez", true, 2)
+            },
             item("w2", "C1", "general", false, 0),
             item("w2", "C3", "generators", false, 0),
             // A public channel the user is not in, marked "Not joined".
@@ -569,7 +583,7 @@ fn quick_switcher_open() {
             &mut h,
             s,
             StageOptions {
-                switcher: Some((items(), "gen".into())),
+                switcher: Some((items(), "e".into())),
                 ..Default::default()
             },
         )
