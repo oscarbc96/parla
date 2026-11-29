@@ -22,15 +22,17 @@ Un indicador en la parte superior muestra en qué paso estás.
    iniciar sesión. Cada tarjeta indica el servicio, para qué sirve y qué admite.
    Elige uno y pulsa **Continuar**.
 3. **Iniciar sesión** muestra las opciones de inicio de sesión del propio
-   servicio.
+   servicio. El indicador sigue arriba mientras la página del servicio está
+   abierta, y muestra "Paso 3b" en el formulario donde pegas una sesión a mano.
 4. **Primera sincronización** muestra cómo se prepara el nuevo espacio de
-   trabajo: se abre el almacén local cifrado, llegan los canales y las personas y
-   después los mensajes recientes. **Abrir Parla** se activa cuando el espacio
+   trabajo: canales y secciones, personas y emoji personalizado, mensajes
+   recientes y, al final, el almacén local cifrado. **Abrir Parla** se activa cuando el espacio
    está listo, o cuando falló y la ventana principal ofrece **Reintentar**.
 5. **Recorrido** señala la barra lateral y la barra de espacios de trabajo y
    nombra los atajos del selector rápido y de la hoja de atajos. Elige
    **Omitir recorrido**, el botón de cerrar o Escape para terminarlo. Solo se
-   muestra una vez.
+   muestra una vez, con el indicador de pasos en la parte superior de la
+   ventana.
 
 Un selector de **Idioma** en la bienvenida y en la pantalla del proveedor
 muestra el idioma en uso ("English") y cambia el idioma de la aplicación al
@@ -51,7 +53,10 @@ sesión no hace nada.
 Es el flujo predeterminado.
 
 1. Elige **Iniciar sesión con ventana del navegador**. Parla abre una ventana de
-   inicio de sesión nativa en la página del servicio.
+   inicio de sesión nativa en la página del servicio. En la primera ejecución,
+   un panel a su izquierda muestra los pasos y lo que guarda Parla; **Atrás**
+   vuelve a la lista de proveedores y **Entrar manualmente** abre el formulario
+   para pegar.
 2. Inicia sesión con normalidad, también con SSO si lo usas. Puedes iniciar
    sesión en varios espacios de trabajo en la misma ventana.
 3. Parla muestra los espacios de trabajo que la sesión puede abrir, cada uno con
@@ -97,8 +102,11 @@ Slack:
    ha verificado y usa el mismo almacenamiento del llavero.
 
 Los campos son campos de texto normales. Los campos de cookie y token muestran
-puntos y rechazan copiar y cortar. Tab se mueve entre campos e Intro inicia
-sesión.
+puntos y rechazan copiar y cortar; el botón del ojo junto a cada uno muestra u
+oculta su texto, y el botón de pegar lo rellena desde el portapapeles. Una línea
+verde bajo un campo indica que el valor parece lo que espera el servicio. En la
+primera ejecución, un panel **Dónde encontrarlos** junto al formulario repite
+estos pasos. Tab se mueve entre campos y sus botones, e Intro inicia sesión.
 
 ## Añadir, actualizar y quitar espacios de trabajo
 

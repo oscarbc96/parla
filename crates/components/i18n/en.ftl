@@ -378,6 +378,26 @@ sign-in-no-workspace = No workspace could be verified.
 sign-in-wordmark = Parla
 sign-in-independent = Parla is independent and not affiliated with any chat service.
 sign-in-consent = I understand and accept
+sign-in-private = Private window
+sign-in-browser-note = This is your workspace's own sign-in page, shown in an isolated webview that is destroyed afterwards.
+sign-in-keychain = Saved to your keychain only
+sign-in-manual-title = Paste your session
+sign-in-show-secret = Show
+sign-in-hide-secret = Hide
+sign-in-paste-secret = Paste
+sign-in-where = Where to find them
+sign-in-aside-title = Sign in as you normally do
+sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
+sign-in-aside-step-address = Workspace address
+sign-in-aside-step-signin = Sign in on the page
+sign-in-aside-step-signin-detail = Email, SSO or magic link all work
+sign-in-aside-step-pick = Choose workspaces
+sign-in-aside-keeps = What Parla keeps
+sign-in-aside-keeps-session = Session token and cookie
+sign-in-aside-keeps-list = Your workspace list
+sign-in-aside-keeps-password = Your password, ever
+sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
+sign-in-aside-manual = Enter manually instead
 sign-in-code-with-email = Continue with email
 sign-in-code-email-title = Sign in with your email
 sign-in-code-email-help = We will email you a code to sign in. No password needed.
@@ -1042,6 +1062,8 @@ people-partial = Lists the people Parla has loaded. A very large workspace can h
 ## First run (Welcome, provider picker, first sync) and the tour
 
 onboarding-step = Step { $step } of { $total }
+onboarding-step-manual = Step { $step }b of { $total }
+onboarding-manual-label = Manual entry
 onboarding-step-welcome = Welcome
 onboarding-step-provider = Choose provider
 onboarding-step-sign-in = Sign in
@@ -1083,25 +1105,28 @@ onboarding-back = Back
 onboarding-sync-title = Setting up { $workspace }
 onboarding-sync-body = Fetching only what you need to start. History loads as you scroll.
 onboarding-sync-percent = { $percent }%
-onboarding-sync-store = Encrypted local store
-onboarding-sync-store-ready = Ready
+onboarding-sync-store = Encrypt local store
 onboarding-sync-store-opening = Opening
-onboarding-sync-directory = Channels and people
-onboarding-sync-directory-count =
-    { $conversations ->
-        [one] 1 conversation
-       *[other] { $conversations } conversations
-    } · { $people ->
-        [one] 1 person
-       *[other] { $people } people
+onboarding-sync-channels = Channels and sections
+onboarding-sync-channels-count =
+    { $count ->
+        [one] 1 channel
+       *[other] { $count } channels
     }
+onboarding-sync-people = People and custom emoji
+onboarding-sync-people-count =
+    { $count ->
+        [one] 1 person
+       *[other] { $count } people
+    }
+onboarding-sync-encrypt-detail = SQLCipher, key in keychain
 onboarding-sync-messages = Recent messages
 onboarding-sync-messages-count = { $done } of { $total } conversations
 onboarding-sync-waiting = Waiting
 onboarding-sync-next = NEXT IN LINE
 onboarding-sync-done = Done
 onboarding-sync-failed = { $workspace } did not finish setting up. Open Parla to retry from the main window.
-onboarding-sync-note = Older history loads as you scroll. The cache size is in Settings, Privacy and storage.
+onboarding-sync-note = Cache is capped per workspace. Change its size in Settings, Privacy and storage.
 onboarding-open = Open Parla
 # The word the tour passes when a shortcut is not bound; the [none] variants below match it.
 tour-keys-unbound = none

@@ -31,6 +31,13 @@ signin-error-config = No s'ha pogut llegir la configuració local.
 signin-error-expired = La sessió ha caducat.
 signin-error-failed = No s'ha pogut iniciar la sessió: { $detail }
 signin-provider-description = Espais de treball i Enterprise Grid
+signin-step-open = Obre el teu espai de treball en un navegador d'escriptori i inicia la sessió.
+signin-step-cookies = Obre les eines de desenvolupament i ves a Application › Cookies. Copia el valor de d.
+signin-step-console = A la consola, el token de sessió comença per xoxc-. Copia'l sencer.
+signin-step-paste = Enganxa'ls tots dos aquí. La Parla els comprova amb una única crida de només lectura.
+signin-warning = Aquests valors actuen com la teva contrasenya. No els enganxis en xats, incidències ni captures. Tanca la sessió al navegador per revocar-los.
+signin-field-ok-token = Sembla un token de sessió web
+signin-field-ok-cookie = Sembla una galeta de sessió web
 
 # Channel admin answers (2026-11-24)
 # unused-ok: error-name-taken error-name-invalid error-general-channel error-archived error-admin-not-allowed error-already-in-channel error-not-in-channel error-cant-invite-self error-user-restricted error-topic-too-long error-purpose-too-long

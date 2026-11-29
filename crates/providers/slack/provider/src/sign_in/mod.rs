@@ -71,6 +71,8 @@ pub struct SlackSignIn {
     accounts_path: PathBuf,
     backend: Arc<dyn CredentialBackend>,
     top_inset: std::cell::Cell<f32>,
+    /// Space the host page leaves around the provider window (header, panel, note).
+    insets: std::cell::Cell<components::sign_in::SignInInsets>,
     /// Re-lays out the open provider window for the current viewport.
     relayout: Relayout,
 }
@@ -86,6 +88,7 @@ impl SlackSignIn {
             accounts_path,
             backend,
             top_inset: std::cell::Cell::new(0.0),
+            insets: std::cell::Cell::new(components::sign_in::SignInInsets::default()),
             relayout: Default::default(),
         }
     }
@@ -172,6 +175,40 @@ impl SignIn for SlackSignIn {
         out
     }
 
+    fn manual_option(&self) -> Option<String> {
+        Some(OPTION_PASTE.to_string())
+    }
+
+    fn option_steps(&self, option: &str) -> Vec<SignInText> {
+        if option != OPTION_PASTE {
+            return Vec::new();
+        }
+        vec![
+            text("signin-step-open"),
+            text("signin-step-cookies"),
+            text("signin-step-console"),
+            text("signin-step-paste"),
+        ]
+    }
+
+    fn option_warning(&self, option: &str) -> Option<SignInText> {
+        (option == OPTION_PASTE).then(|| text("signin-warning"))
+    }
+
+    fn field_status(&self, option: &str, field: &str, value: &str) -> Option<SignInText> {
+        if option != OPTION_PASTE {
+            return None;
+        }
+        let value = value.trim();
+        match field {
+            "cookie" if value.starts_with("xoxd-") || value.starts_with("d=") => {
+                Some(text("signin-field-ok-cookie"))
+            }
+            "config" if value.contains("xoxc-") => Some(text("signin-field-ok-token")),
+            _ => None,
+        }
+    }
+
     fn run(
         &self,
         option: &str,
@@ -215,6 +252,10 @@ impl SignIn for SlackSignIn {
         self.top_inset.set(inset);
     }
 
+    fn set_window_insets(&self, insets: components::sign_in::SignInInsets) {
+        self.insets.set(insets);
+    }
+
     fn layout_window(&self, window: &Window) {
         if let Some(f) = self.relayout.borrow().as_ref() {
             f(window);
@@ -251,13 +292,21 @@ impl SlackSignIn {
         let Some(urls) = wv.take_urls() else {
             return failed("signin-error-window-open");
         };
-        // Below the host's top strip and our header; re-laid out on every resize.
+        // Below the host's top strip and our browser bar, right of the side
+        // panel and above the note; re-laid out on every resize.
         let top = gpui::px(components::sign_in::overlay_top(self.top_inset.get()));
+        let insets = self.insets.get();
         let layout = move |wv: &LoginWebview, window: &Window| {
             let size = window.viewport_size();
+            let x = gpui::px(insets.left.max(0.0));
+            let y = top + gpui::px(insets.top.max(0.0));
+            let bottom = gpui::px(insets.bottom.max(0.0));
             wv.set_bounds(gpui::Bounds::new(
-                gpui::point(gpui::px(0.0), top),
-                gpui::size(size.width, (size.height - top).max(gpui::px(0.0))),
+                gpui::point(x, y),
+                gpui::size(
+                    (size.width - x).max(gpui::px(0.0)),
+                    (size.height - y - bottom).max(gpui::px(0.0)),
+                ),
             ));
         };
         layout(&wv, window);

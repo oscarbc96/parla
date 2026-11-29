@@ -374,6 +374,26 @@ sign-in-no-workspace = No s'ha pogut verificar cap espai de treball.
 sign-in-wordmark = Parla
 sign-in-independent = Parla és independent i no està afiliat a cap servei de xat.
 sign-in-consent = Ho entenc i ho accepto
+sign-in-private = Finestra privada
+sign-in-browser-note = Aquesta és la pàgina d'inici de sessió del teu espai de treball, mostrada en una vista web aïllada que es destrueix després.
+sign-in-keychain = Només es desa al teu clauer
+sign-in-manual-title = Enganxa la teva sessió
+sign-in-show-secret = Mostra
+sign-in-hide-secret = Amaga
+sign-in-paste-secret = Enganxa
+sign-in-where = On trobar-los
+sign-in-aside-title = Inicia la sessió com sempre
+sign-in-aside-body = Fes servir la pàgina de la dreta igual que el navegador. Quan arribis al teu espai de treball, la Parla recollirà la sessió i tancarà aquesta finestra.
+sign-in-aside-step-address = Adreça de l'espai de treball
+sign-in-aside-step-signin = Inicia la sessió a la pàgina
+sign-in-aside-step-signin-detail = El correu, l'SSO o l'enllaç màgic funcionen
+sign-in-aside-step-pick = Tria espais de treball
+sign-in-aside-keeps = Què desa la Parla
+sign-in-aside-keeps-session = Token de sessió i galeta
+sign-in-aside-keeps-list = La teva llista d'espais de treball
+sign-in-aside-keeps-password = La teva contrasenya, mai
+sign-in-aside-info = La contrasenya es queda dins d'aquesta pàgina. Les credencials van directament al clauer del sistema, mai a un servidor nostre.
+sign-in-aside-manual = Entra manualment
 sign-in-code-with-email = Continua amb el correu
 sign-in-code-email-title = Inicia la sessió amb el teu correu
 sign-in-code-email-help = T'enviarem un codi per correu per iniciar la sessió. Sense contrasenya.
@@ -1038,6 +1058,8 @@ people-partial = Mostra les persones que Parla ha carregat. Un espai de treball 
 ## Primer inici (benvinguda, selector de proveïdor, primera sincronització) i la visita guiada
 
 onboarding-step = Pas { $step } de { $total }
+onboarding-step-manual = Pas { $step }b de { $total }
+onboarding-manual-label = Entrada manual
 onboarding-step-welcome = Benvinguda
 onboarding-step-provider = Tria el proveïdor
 onboarding-step-sign-in = Inicia la sessió
@@ -1079,25 +1101,28 @@ onboarding-back = Enrere
 onboarding-sync-title = Preparant { $workspace }
 onboarding-sync-body = Només es baixa el que cal per començar. L'historial es carrega en desplaçar-te.
 onboarding-sync-percent = { $percent } %
-onboarding-sync-store = Magatzem local xifrat
-onboarding-sync-store-ready = Llest
+onboarding-sync-store = Xifra el magatzem local
 onboarding-sync-store-opening = Obrint
-onboarding-sync-directory = Canals i persones
-onboarding-sync-directory-count =
-    { $conversations ->
-        [one] 1 conversa
-       *[other] { $conversations } converses
-    } · { $people ->
-        [one] 1 persona
-       *[other] { $people } persones
+onboarding-sync-channels = Canals i seccions
+onboarding-sync-channels-count =
+    { $count ->
+        [one] 1 canal
+       *[other] { $count } canals
     }
+onboarding-sync-people = Persones i emoji personalitzat
+onboarding-sync-people-count =
+    { $count ->
+        [one] 1 persona
+       *[other] { $count } persones
+    }
+onboarding-sync-encrypt-detail = SQLCipher, clau al clauer
 onboarding-sync-messages = Missatges recents
 onboarding-sync-messages-count = { $done } de { $total } converses
 onboarding-sync-waiting = En espera
 onboarding-sync-next = A CONTINUACIÓ
 onboarding-sync-done = Fet
 onboarding-sync-failed = { $workspace } no ha acabat de preparar-se. Obre Parla per tornar-ho a provar des de la finestra principal.
-onboarding-sync-note = L'historial anterior es carrega en desplaçar-te. La mida de la memòria cau és a Paràmetres, Privadesa i emmagatzematge.
+onboarding-sync-note = La memòria cau té un límit per espai de treball. Canvia'n la mida a Paràmetres, Privadesa i emmagatzematge.
 onboarding-open = Obre Parla
 # The word the tour passes when a shortcut is not bound; the [cap] variants below match it.
 tour-keys-unbound = cap

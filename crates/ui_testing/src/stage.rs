@@ -203,6 +203,34 @@ impl SignIn for ExampleSignIn {
             .into(),
         ]
     }
+    fn manual_option(&self) -> Option<String> {
+        Some("paste".into())
+    }
+    fn option_steps(&self, option: &str) -> Vec<SignInText> {
+        if option != "paste" {
+            return Vec::new();
+        }
+        vec![
+            "Open your workspace in a browser and sign in.".into(),
+            "Open the developer tools and copy the session cookie.".into(),
+            "Copy the session token from the console.".into(),
+            "Paste both here; Parla checks them with one read-only call.".into(),
+        ]
+    }
+    fn option_warning(&self, option: &str) -> Option<SignInText> {
+        (option == "paste").then(|| {
+            SignInText::from(
+                "These values act like your password. Never paste them into chats, issues or screenshots.",
+            )
+        })
+    }
+    fn field_status(&self, option: &str, field: &str, value: &str) -> Option<SignInText> {
+        if option == "paste" && field == "token" && value.trim().starts_with("tok-") {
+            Some(SignInText::from("Looks like a session token"))
+        } else {
+            None
+        }
+    }
     fn options(&self) -> Vec<SignInOption> {
         vec![
             SignInOption {
@@ -577,8 +605,12 @@ impl Stage {
             if s.sign_in_form || s.sign_in_error {
                 let option = if s.sign_in_form { "paste" } else { "window" };
                 screen.update(cx, |screen, cx| {
+                    screen.set_page_insets(0.0, themes::metrics::LAYOUT_SIGN_IN_ASIDE.as_f32());
                     screen.set_consent(true, cx);
                     screen.choose(option, window, cx);
+                    if s.sign_in_form {
+                        screen.set_field("token", "tok-example-token", cx);
+                    }
                 });
             }
             return Self {

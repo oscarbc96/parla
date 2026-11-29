@@ -268,7 +268,7 @@ impl Render for ShortcutsSheet {
                         .debug_selector(move || selector.clone())
                         .flex()
                         .flex_col()
-                        .w(relative(1.0 / 3.0))
+                        .w(relative(1.0 / 5.0))
                         .px(metrics::SPACE_5)
                         .pb(metrics::SPACE_7)
                         .child(

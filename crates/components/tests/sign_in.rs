@@ -75,6 +75,19 @@ impl SignIn for Fake {
             },
         ]
     }
+    fn manual_option(&self) -> Option<String> {
+        Some("paste".into())
+    }
+    fn option_steps(&self, option: &str) -> Vec<SignInText> {
+        if option == "paste" {
+            vec!["Open the workspace in a browser.".into()]
+        } else {
+            Vec::new()
+        }
+    }
+    fn field_status(&self, _: &str, _: &str, value: &str) -> Option<SignInText> {
+        (!value.is_empty()).then(|| SignInText::from("looks right"))
+    }
     fn run(
         &self,
         option: &str,
@@ -507,9 +520,10 @@ async fn typing_goes_to_the_active_field_and_tab_moves_on(cx: &mut TestAppContex
     });
     cx.run_until_parked();
     cx.simulate_input("abc");
-    cx.simulate_keystrokes("left backspace tab");
+    // Tab passes the cookie's reveal and paste buttons on its way to tokens.
+    cx.simulate_keystrokes("left backspace tab tab tab");
     cx.simulate_input("t\u{301}x");
-    cx.simulate_keystrokes("shift-tab");
+    cx.simulate_keystrokes("shift-tab shift-tab shift-tab");
     cx.simulate_input("!");
     assert_eq!(
         view.read_with(cx, |v, cx| v.field_value("cookie", cx)),
@@ -563,13 +577,14 @@ async fn open_paste(
 
 #[gpui::test]
 async fn form_tab_order_ends_on_back_then_submit(cx: &mut TestAppContext) {
-    // cookie, tokens, Back: Enter on Back leaves the form.
+    // cookie (reveal, paste), token (reveal, paste), Back: Enter on Back
+    // leaves the form.
     let (view, _, cx) = open_paste(cx).await;
-    cx.simulate_keystrokes("tab tab enter");
+    cx.simulate_keystrokes("tab tab tab tab tab tab enter");
     assert_eq!(view.read_with(cx, |v, _| v.step().clone()), Step::Options);
-    // cookie, tokens, Back, Submit: Enter on Submit runs the sign-in.
+    // ... then Submit: Enter on Submit runs the sign-in.
     let (_, calls, cx) = open_paste(cx).await;
-    cx.simulate_keystrokes("tab tab tab enter");
+    cx.simulate_keystrokes("tab tab tab tab tab tab tab enter");
     cx.run_until_parked();
     assert_eq!(calls.borrow().len(), 1);
     // Shift-Tab from the first field wraps to Submit; Tab wraps back to the first field.
@@ -613,6 +628,43 @@ async fn copy_is_reachable_by_tab(cx: &mut TestAppContext) {
         cx.read_from_clipboard().and_then(|c| c.text()),
         Some("copy(thing)".to_string())
     );
+}
+
+#[gpui::test]
+async fn manual_entry_shows_the_side_panel_field_actions_and_paste(cx: &mut TestAppContext) {
+    let (fake, _) = Fake::new(Ok(vec![cand("w1", true)]));
+    let (view, _, cx) = setup(cx, fake);
+    view.update_in(cx, |v, window, cx| {
+        v.set_page_insets(0.0, 330.0);
+        v.set_consent(true, cx);
+        v.choose("paste", window, cx);
+        v.set_field("cookie", "abc", cx);
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("sign-in-form-aside").is_some());
+    assert!(cx.debug_bounds("sign-in-reveal-cookie").is_some());
+    assert!(cx.debug_bounds("sign-in-paste-cookie").is_some());
+    assert!(cx.debug_bounds("sign-in-status-cookie").is_some());
+    // The paste button replaces the field with the clipboard's text.
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("from-clipboard".into()));
+    let at = cx
+        .debug_bounds("sign-in-paste-cookie")
+        .expect("paste button drawn")
+        .center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.field_value("cookie", cx)),
+        "from-clipboard"
+    );
+    // With no side panel (the screen alone) the form keeps its single column.
+    view.update(cx, |v, cx| {
+        v.set_page_insets(0.0, 0.0);
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("sign-in-form-aside").is_none());
 }
 
 #[gpui::test]
