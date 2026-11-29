@@ -290,7 +290,19 @@ fn text_button(
     colors: &themes::ThemeColors,
     on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    let hover = colors.element_hover;
+    text_button_hover(id, label, lead, colors, colors.element_hover, on_activate)
+}
+
+/// [`text_button`] with its own hover ground (a filled button keeps its
+/// colour family on hover). GPUI allows one hover style per element.
+fn text_button_hover(
+    id: &'static str,
+    label: String,
+    lead: AnyElement,
+    colors: &themes::ThemeColors,
+    hover: gpui::Hsla,
+    on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     crate::controls::on_activate_app(
         div()
             .id(id)
@@ -572,6 +584,19 @@ pub fn conversation_header(
             ),
         };
     }
+    // A live huddle here: the "HUDDLE LIVE" pill, and Join is the success
+    // filled "Join huddle" (the board's HuddleInChannel header).
+    let huddle_live = state.huddles.contains_key(&c.id);
+    if huddle_live {
+        row = row.child(
+            crate::call_card::live_pill(
+                t!(&l, "huddle-live-pill").to_uppercase(),
+                theme.status().success,
+                tokens.success_soft,
+            )
+            .debug_selector(|| "header-huddle-live".into()),
+        );
+    }
     if let Some(join) = actions.huddle.clone() {
         let id = c.id.clone();
         let label = t!(&l, "header-huddle").into_owned();
@@ -579,9 +604,30 @@ pub fn conversation_header(
             .size(themes::metrics::ICON_SIZE_BASE)
             .color(colors.text)
             .into_any_element();
-        // A direct message draws the board's small bordered button; a channel
-        // keeps the header's outlined action button.
-        row = row.child(if peer.is_some() {
+        // A live huddle draws the success-filled "Join huddle" (board
+        // HuddleInChannel); otherwise a direct message draws the board's small
+        // bordered button and a channel the header's outlined action button.
+        row = row.child(if huddle_live {
+            let success = theme.status().success;
+            let on = colors.text_on_accent;
+            // A colour change, not element opacity: GPUI Fast multiplies
+            // opacity into each paint.
+            let hover = themes::color::faded(success, colors.surface_background, 0.9);
+            text_button_hover(
+                "header-huddle",
+                t!(&l, "header-join-huddle").into_owned(),
+                Icon::new(IconName::Headphones)
+                    .size(themes::metrics::ICON_SIZE_SM)
+                    .color(on)
+                    .into_any_element(),
+                colors,
+                hover,
+                move |window, cx| join(&id, window, cx),
+            )
+            .bg(success)
+            .text_color(on)
+            .text_size(themes::metrics::FONT_SIZE_XS)
+        } else if peer.is_some() {
             let hover = colors.element_hover;
             crate::controls::on_activate_app(
                 crate::controls::button_frame(

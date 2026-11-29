@@ -139,6 +139,14 @@ about-version-label = Versión
 about-licence-label = Licencia
 about-copy-version = Copiar información de versión
 about-copied = Copiado
+about-build-label = Compilación
+about-updates-label = Actualizaciones
+about-update-unknown = Aún sin comprobar
+about-update-checking = Comprobando...
+about-up-to-date = Estás al día
+about-update-available = La versión { $version } está disponible
+about-update-failed = No se pudo comprobar
+about-check-updates = Buscar actualizaciones
 about-made-by = Hecho por los colaboradores de Parla. Documentación CC-BY-4.0.
 
 ## Notificaciones

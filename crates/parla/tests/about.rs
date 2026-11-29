@@ -85,3 +85,54 @@ fn enter_on_the_focused_copy_button_copies_and_says_copied(cx: &mut gpui::TestAp
     assert_eq!(vcx.read_from_clipboard().and_then(|c| c.text()), Some(want));
     assert!(view.read_with(vcx, |v, _| v.copied()), "label says Copied");
 }
+
+#[gpui::test]
+fn the_about_card_has_build_updates_and_a_licence_link(cx: &mut gpui::TestAppContext) {
+    let (_view, vcx) = open_about(cx);
+    for sel in [
+        "about-build",
+        "about-updates",
+        "about-licence-link",
+        "about-check",
+        "about-copy",
+        "about-signature",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+    // No update manager here: nothing has been checked.
+    assert_eq!(
+        vcx.update(|_, cx| parla::about::updates_row(cx)),
+        parla::about::UpdatesRow::Unknown
+    );
+}
+
+#[test]
+fn build_info_names_the_target() {
+    let build = parla::about::build_info();
+    assert!(
+        build.contains(std::env::consts::ARCH) || build.contains("aarch64"),
+        "{build}"
+    );
+}
+
+#[test]
+fn a_check_result_becomes_the_updates_row_outcome() {
+    use parla::updates::{CheckOutcome, UpdateStatus};
+    assert_eq!(
+        CheckOutcome::from(&UpdateStatus::UpToDate),
+        CheckOutcome::UpToDate
+    );
+    assert_eq!(
+        CheckOutcome::from(&UpdateStatus::Failed),
+        CheckOutcome::Failed
+    );
+    let available = UpdateStatus::Available {
+        version: semver::Version::new(0, 9, 0),
+        url: url::Url::parse("https://example.com/r").unwrap(),
+        package: None,
+    };
+    assert_eq!(
+        CheckOutcome::from(&available),
+        CheckOutcome::Available("0.9.0".into())
+    );
+}

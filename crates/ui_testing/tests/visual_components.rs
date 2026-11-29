@@ -1144,8 +1144,8 @@ fn icons_gallery() {
     }
 }
 
-/// The About window at its own size, with a fixed version so a release does not
-/// move the golden.
+/// The About window at its own size, with a fixed version and build so a
+/// release or a commit does not move the golden.
 #[test]
 fn about_window() {
     for v in Variant::defaults() {
@@ -1153,7 +1153,15 @@ fn about_window() {
         let w = h.open_sized(
             themes::metrics::LAYOUT_WINDOW_ABOUT_WIDTH.into(),
             themes::metrics::LAYOUT_WINDOW_ABOUT_HEIGHT.into(),
-            |_, app| app.new(|_| parla::about::view(Vec::new(), "1.2.3")),
+            |_, app| {
+                app.new(|_| {
+                    parla::about::view_with_build(
+                        Vec::new(),
+                        "1.2.3",
+                        "a69825f \u{b7} 2026-11-20 \u{b7} aarch64-apple-darwin",
+                    )
+                })
+            },
         );
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, "about_window", &v, &img, Tolerance::default());

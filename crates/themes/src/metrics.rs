@@ -266,6 +266,9 @@ pub const LAYOUT_EMPTY_TILE: Pixels = px(52.0);
 /// Token `layout.suggestion-tile`.
 pub const LAYOUT_SUGGESTION_TILE: Pixels = px(34.0);
 
+/// Token `layout.avatar-ring`.
+pub const LAYOUT_AVATAR_RING: Pixels = px(44.0);
+
 /// Token `layout.people-panel`.
 pub const LAYOUT_PEOPLE_PANEL: Pixels = px(480.0);
 

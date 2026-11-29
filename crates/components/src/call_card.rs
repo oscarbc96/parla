@@ -2,13 +2,17 @@
 //! through the session; a third-party call opens its own link outside the app
 //! (only safe schemes, see [`open_link`]); Parla never carries call media.
 
-use domain::{CallCard, CallKind, ConversationId};
-use gpui::{AnyElement, Hsla, InteractiveElement as _, IntoElement as _, div, prelude::*};
+use domain::{CallCard, CallKind, ConversationId, ConversationKind};
+use gpui::{AnyElement, Div, Hsla, InteractiveElement as _, IntoElement as _, div, prelude::*};
 use themes::metrics;
 
+use crate::icon::{Icon, IconName};
 use crate::links::{LinkAction, open_link};
 use crate::rich_text::{RichColors, RichTextCx, mention_name};
 use crate::sidebar::best_name;
+
+/// Most avatars a card shows before "+N".
+pub const MAX_CARD_AVATARS: usize = 3;
 
 /// What a card's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,25 +27,44 @@ pub enum CallAction {
 /// A call card resolved against the session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CallNode {
+    /// "Huddle in #general", "Huddle ended", or a third-party call's title.
     pub heading: String,
-    /// "Live", "Ended after 15 min", or the provider's name for a third-party call.
-    pub status: String,
-    /// "Started by ..." when the room's creator is known.
-    pub starter: Option<String>,
+    /// The uppercase "LIVE" pill beside a live huddle's heading.
+    pub pill: Option<String>,
+    /// The line under the heading: "Started by Ada · 3 here", "Lasted 15 min
+    /// · 2 people joined", or a third-party call's provider. Empty: no line.
+    pub detail: String,
+    /// Everyone in the call; the first [`MAX_CARD_AVATARS`] are drawn.
     pub people: Vec<String>,
+    /// "+N" for the people past [`MAX_CARD_AVATARS`].
+    pub more: Option<String>,
+    /// A huddle (it gets the headphones tile), not a third-party call.
+    pub huddle: bool,
     pub live: bool,
     /// Button label and action; `None` when there is nothing to join.
     pub join: Option<(String, CallAction)>,
 }
 
+/// Joins the parts of a card's detail line with " · ".
+fn detail(parts: impl IntoIterator<Item = Option<String>>) -> String {
+    parts
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
 /// Resolves `card` (shown in the message `cx.message`).
 pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
     let l = &cx.localizer;
-    let people = card
+    let people: Vec<String> = card
         .participants
         .iter()
         .map(|u| mention_name(cx, u, None))
         .collect();
+    let count = people.len();
+    let more = (count > MAX_CARD_AVATARS)
+        .then(|| t!(l, "huddle-card-more", count = count - MAX_CARD_AVATARS).into_owned());
     let join_label = t!(l, "call-card-join").into_owned();
     match &card.kind {
         CallKind::Huddle => {
@@ -50,24 +73,53 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 && conversation
                     .as_ref()
                     .is_some_and(|c| cx.source.huddle_live(c));
-            let status = match (live, card.started, card.ended) {
-                (true, ..) => t!(l, "huddle-card-live").into_owned(),
-                (false, Some(s), Some(e)) if e - s >= 60 => {
-                    t!(l, "huddle-card-ended-after", minutes = (e - s) / 60).into_owned()
-                }
-                _ => t!(l, "huddle-card-ended").into_owned(),
+            let (heading, line) = if live {
+                // "Huddle in #name" for a channel; a direct message's huddle
+                // is just "Huddle" (the conversation says who).
+                let channel = conversation
+                    .as_ref()
+                    .and_then(|c| cx.source.conversation(c))
+                    .filter(|c| {
+                        matches!(
+                            c.kind,
+                            ConversationKind::Channel | ConversationKind::PrivateChannel
+                        ) && !c.name.is_empty()
+                    })
+                    .map(|c| c.name.to_string());
+                let heading = match channel {
+                    Some(name) => t!(l, "huddle-card-heading-in", name = name).into_owned(),
+                    None => t!(l, "huddle-card-heading").into_owned(),
+                };
+                // The room's creator, never the message's sender (often a bot).
+                let starter = card
+                    .created_by
+                    .as_ref()
+                    .and_then(|u| cx.source.member(u).and_then(best_name))
+                    .map(|n| t!(l, "huddle-card-started-by", name = n.as_ref()).into_owned());
+                let here =
+                    (count > 0).then(|| t!(l, "huddle-card-here", count = count).into_owned());
+                (heading, detail([starter, here]))
+            } else {
+                let lasted = match (card.started, card.ended) {
+                    (Some(s), Some(e)) if e - s >= 60 => {
+                        Some(t!(l, "huddle-card-lasted", minutes = (e - s) / 60).into_owned())
+                    }
+                    _ => None,
+                };
+                let joined =
+                    (count > 0).then(|| t!(l, "huddle-card-joined", count = count).into_owned());
+                (
+                    t!(l, "huddle-card-heading-ended").into_owned(),
+                    detail([lasted, joined]),
+                )
             };
-            // The room's creator, never the message's sender (often a bot).
-            let starter = card
-                .created_by
-                .as_ref()
-                .and_then(|u| cx.source.member(u).and_then(best_name))
-                .map(|n| t!(l, "huddle-card-started-by", name = n.as_ref()).into_owned());
             CallNode {
-                heading: t!(l, "huddle-card-heading").into_owned(),
-                status,
-                starter,
+                heading,
+                pill: live.then(|| t!(l, "huddle-card-live").to_uppercase()),
+                detail: line,
                 people,
+                more,
+                huddle: true,
                 live,
                 join: conversation
                     .filter(|_| live)
@@ -91,9 +143,11 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
                 .map(|u| (join_label, CallAction::OpenUrl(u)));
             CallNode {
                 heading,
-                status: provider.to_string(),
-                starter: None,
+                pill: None,
+                detail: provider.to_string(),
                 people,
+                more,
+                huddle: false,
                 live: card.ended.is_none(),
                 join,
             }
@@ -101,68 +155,79 @@ pub fn call_node(card: &CallCard, cx: &RichTextCx) -> CallNode {
     }
 }
 
-/// The framed card: raised ground, 1 px border, `RADIUS_LG`; a live card
-/// takes the success border, a dot before "Live" and a success Join button.
-/// `next_id` gives the button its element id.
+/// The uppercase live pill (a dot and the text on the soft success ground):
+/// a live huddle card's "LIVE" and the header's "HUDDLE LIVE".
+pub(crate) fn live_pill(text: String, success: Hsla, soft: Hsla) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(metrics::SPACE_3)
+        .h(metrics::SPACE_7)
+        .px(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_FULL)
+        .bg(soft)
+        .text_color(success)
+        .text_size(metrics::FONT_SIZE_2XS)
+        .font_weight(metrics::FONT_WEIGHT_BOLD)
+        .child(
+            div()
+                .flex_none()
+                .size(metrics::SPACE_3)
+                .rounded_full()
+                .bg(success),
+        )
+        .child(text)
+}
+
+/// The framed card on the surface ground: a headphones tile for a huddle
+/// (success tint while live, sunken once ended), the heading with the LIVE
+/// pill, the detail line, an overlapping avatar stack and Join. A live huddle
+/// takes the success border with a soft success glow and a success Join
+/// button. `id` gives the button its element id.
 pub(crate) fn render_call(
     n: &CallNode,
     c: RichColors,
     id: (&'static str, usize),
     on_join: impl Fn(CallAction, &mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    // Only a live huddle (joined through the session) gets the success look; a
-    // third-party call keeps the link colour of its outlined button.
-    let huddle_live = n.live && matches!(n.join, Some((_, CallAction::JoinHuddle(_))));
-    let status = div()
+    let live_huddle = n.huddle && n.live;
+    // Only a live huddle (joined through the session) gets the success Join;
+    // a third-party call keeps the link colour of its outlined button.
+    let huddle_join = n.live && matches!(n.join, Some((_, CallAction::JoinHuddle(_))));
+    let mut heading = div()
         .flex()
         .items_center()
-        .gap(metrics::SPACE_3)
-        .text_size(metrics::FONT_SIZE_XS)
-        .text_color(if huddle_live {
-            c.success
-        } else if n.live {
-            c.link
-        } else {
-            c.subtle
-        });
-    let status = if huddle_live {
-        status.child(
+        .gap(metrics::SPACE_4)
+        .min_w_0()
+        .child(
             div()
-                .debug_selector(|| "call-card-live-dot".to_string())
-                .flex_none()
-                .size(metrics::SPACE_4)
-                .rounded_full()
-                .bg(c.success),
-        )
-    } else {
-        status
+                .min_w_0()
+                .truncate()
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(n.heading.clone()),
+        );
+    if let Some(p) = &n.pill {
+        heading = heading.child(
+            live_pill(p.clone(), c.success, c.success_soft)
+                .debug_selector(|| "call-card-live".to_string()),
+        );
     }
-    .child(
-        div()
-            .when(huddle_live, |d| d.font_weight(metrics::FONT_WEIGHT_BOLD))
-            .child(n.status.clone()),
-    );
     let mut text = div()
         .flex()
         .flex_col()
         .gap_0p5()
         .flex_1()
         .min_w_0()
-        .child(
-            div()
-                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                .child(n.heading.clone()),
-        )
-        .child(status);
-    if let Some(s) = &n.starter {
-        text = text.child(div().text_xs().text_color(c.muted).child(s.clone()));
-    }
-    if !n.people.is_empty() {
+        .child(heading);
+    if !n.detail.is_empty() {
         text = text.child(
             div()
+                .debug_selector(|| "call-card-detail".to_string())
+                .truncate()
                 .text_xs()
-                .text_color(c.muted)
-                .child(n.people.join(", ")),
+                .text_color(c.subtle)
+                .child(n.detail.clone()),
         );
     }
     let mut row = div()
@@ -174,9 +239,88 @@ pub(crate) fn render_call(
         .p(metrics::SPACE_5)
         .rounded(metrics::RADIUS_LG)
         .border_1()
-        .border_color(if huddle_live { c.success } else { c.border })
+        .border_color(if live_huddle { c.success } else { c.border })
         .bg(c.raised)
-        .child(text);
+        .when(live_huddle, |d| {
+            d.shadow(vec![gpui::BoxShadow {
+                color: c.success_soft,
+                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                blur_radius: gpui::px(0.0),
+                spread_radius: metrics::SPACE_1,
+                inset: false,
+            }])
+        });
+    if n.huddle {
+        row = row.child(
+            div()
+                .debug_selector(|| "call-card-icon".to_string())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::SPACE_10)
+                .rounded(metrics::RADIUS_MD)
+                .bg(if live_huddle {
+                    c.success_soft
+                } else {
+                    c.code_bg
+                })
+                .child(
+                    Icon::new(IconName::Headphones)
+                        .size(metrics::ICON_SIZE_XL)
+                        .color(if live_huddle { c.success } else { c.muted }),
+                ),
+        );
+    }
+    row = row.child(text);
+    if !n.people.is_empty() {
+        // Overlapping avatars, each ringed in the card's ground; the names
+        // are in the message's text and the count in the detail line.
+        let ringed = |i: usize, face: AnyElement| {
+            div()
+                .flex_none()
+                .when(i > 0, |d| d.ml(-metrics::SPACE_3))
+                .rounded(metrics::RADIUS_SM)
+                .border_2()
+                .border_color(c.raised)
+                .child(face)
+        };
+        let mut stack = div()
+            .debug_selector(|| "call-card-people".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .text_size(metrics::FONT_SIZE_3XS);
+        for (i, name) in n.people.iter().take(MAX_CARD_AVATARS).enumerate() {
+            stack = stack.child(ringed(
+                i,
+                crate::badge::workspace_badge_sized(
+                    name,
+                    None,
+                    metrics::LAYOUT_AVATAR_XS,
+                    metrics::RADIUS_XS,
+                ),
+            ));
+        }
+        if let Some(more) = &n.more {
+            stack = stack.child(ringed(
+                MAX_CARD_AVATARS,
+                div()
+                    .debug_selector(|| "call-card-more".to_string())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(metrics::LAYOUT_AVATAR_XS)
+                    .rounded(metrics::RADIUS_XS)
+                    .bg(c.code_bg)
+                    .text_color(c.muted)
+                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .child(more.clone())
+                    .into_any_element(),
+            ));
+        }
+        row = row.child(stack);
+    }
     if let Some((label, action)) = n.join.clone() {
         row = row.child(
             div()
@@ -187,16 +331,16 @@ pub(crate) fn render_call(
                 .py(metrics::SPACE_2)
                 .rounded(metrics::RADIUS_MD)
                 .border_1()
-                .border_color(if huddle_live { c.success } else { c.link })
-                .bg(if huddle_live { c.success } else { c.raised })
-                .text_color(if huddle_live { c.on_success } else { c.link })
+                .border_color(if huddle_join { c.success } else { c.link })
+                .bg(if huddle_join { c.success } else { c.raised })
+                .text_color(if huddle_join { c.on_success } else { c.link })
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .cursor_pointer()
                 // A colour change, not element opacity: GPUI Fast multiplies
                 // opacity into each paint, so a border the colour of the fill
                 // drew as a darker outline over the faded fill on hover.
                 .hover(|s| {
-                    let (fill, border, text) = join_hover(huddle_live, &c);
+                    let (fill, border, text) = join_hover(huddle_join, &c);
                     s.bg(fill).border_color(border).text_color(text)
                 })
                 .child(label)

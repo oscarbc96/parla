@@ -746,11 +746,22 @@ call-video-screen-of = Pantalla de { $name }
 call-video-more = +{ $count } més
 huddle-card-heading = Huddle
 huddle-card-live = En directe
-huddle-card-ended = Ha acabat
-huddle-card-ended-after = Ha acabat després de { $minutes } min
+huddle-card-heading-in = Huddle a #{ $name }
+huddle-card-heading-ended = Huddle acabat
+huddle-card-lasted = Ha durat { $minutes } min
+huddle-card-here = { $count } aquí
+huddle-card-joined =
+    { $count ->
+        [one] S'hi ha unit 1 persona
+       *[other] S'hi han unit { $count } persones
+    }
+huddle-card-more = +{ $count }
+huddle-live-pill = Huddle en directe
+header-join-huddle = Uneix-te al huddle
 huddle-card-started-by = L'ha començat { $name }
 call-card-join = Uneix-te
-ring-banner-text = { $caller } et truca a un huddle
+ring-banner-text = { $caller } et truca
+ring-banner-detail = Huddle · sonant
 ring-banner-join = Uneix-te
 ring-banner-decline = Rebutja
 

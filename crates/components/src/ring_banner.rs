@@ -1,8 +1,11 @@
-//! The incoming-huddle banner: who is ringing, with Join and Decline. Pure
-//! view; the shell owns the ring and decides when it is shown.
+//! The incoming-huddle banner: who is calling (their avatar ringed in the
+//! presence colour), a "Huddle · ringing" line, a round Decline button and
+//! Join. Pure view; the shell owns the ring and decides when it is shown.
 
-use gpui::{App, ClickEvent, IntoElement, SharedString, Window, div, prelude::*};
+use gpui::{App, ClickEvent, IntoElement, Pixels, SharedString, Window, div, prelude::*};
 use themes::{ActiveTheme, metrics, parla_tokens};
+
+use crate::icon::{Icon, IconName};
 
 /// What the banner shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +29,33 @@ where
     let colors = theme.colors();
     let tokens = parla_tokens(&theme);
     let l = i18n::Translate::localizer(cx);
-    let initials = crate::badge::initials(&data.caller);
+    // The caller's avatar in their colour, with two fading presence rings
+    // around it (the board's pulse; drawn still, so nothing animates).
+    let pulse = |inset: Pixels, radius: Pixels, strength: f32| {
+        div()
+            .absolute()
+            .top(-inset)
+            .left(-inset)
+            .right(-inset)
+            .bottom(-inset)
+            .rounded(radius)
+            .border_2()
+            .border_color(tokens.presence_active.opacity(strength))
+    };
+    let avatar = div()
+        .debug_selector(|| "ring-avatar".to_string())
+        .relative()
+        .flex_none()
+        .size(metrics::LAYOUT_AVATAR_RING)
+        .child(crate::message_row::avatar_sized(
+            &data.caller,
+            &theme,
+            metrics::LAYOUT_AVATAR_RING,
+            None,
+        ))
+        .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
+        .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
+    let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
     // Raised card in a full-width strip, like the board's incoming-huddle ring.
     let card = div()
         .debug_selector(|| "ring-banner".to_string())
@@ -43,49 +72,67 @@ where
         .border_1()
         .border_color(colors.border)
         .rounded(metrics::RADIUS_LG)
+        .child(avatar)
         .child(
-            // Ringing mark: the caller's initials in a rounded avatar with a
-            // presence-coloured outline (shape plus colour).
             div()
-                .debug_selector(|| "ring-avatar".to_string())
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .debug_selector(|| "ring-title".to_string())
+                        .truncate()
+                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .text_size(metrics::FONT_SIZE_LG)
+                        .child(
+                            t!(l, "ring-banner-text", caller = data.caller.to_string())
+                                .into_owned(),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "ring-detail".to_string())
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_3)
+                        .min_w_0()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(
+                            Icon::new(IconName::Headphones)
+                                .size(metrics::ICON_SIZE_SM)
+                                .color(colors.text_muted),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .child(t!(l, "ring-banner-detail").into_owned()),
+                        ),
+                ),
+        )
+        .child(
+            // A round icon button; its name is the label and the tooltip.
+            div()
+                .id("ring-decline")
+                .debug_selector(|| "ring-decline".to_string())
+                .role(gpui::Role::Button)
+                .aria_label(decline_label.clone())
+                .tooltip(crate::reactions::tooltip_shared(decline_label))
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
-                .size(metrics::SPACE_11)
-                .rounded(metrics::RADIUS_AVATAR)
-                .border_2()
-                .border_color(tokens.presence_active)
-                .bg(colors.surface_background)
-                .text_size(metrics::FONT_SIZE_MD)
-                .font_weight(metrics::FONT_WEIGHT_BOLD)
-                .child(initials),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_weight(metrics::FONT_WEIGHT_BOLD)
-                .text_size(metrics::FONT_SIZE_LG)
-                .child(t!(l, "ring-banner-text", caller = data.caller.to_string()).into_owned()),
-        )
-        .child(
-            div()
-                .id("ring-decline")
-                .debug_selector(|| "ring-decline".to_string())
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(metrics::SPACE_10)
-                .px(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_FULL)
+                .size(metrics::SPACE_10)
+                .rounded_full()
                 .bg(theme.status().error)
-                .text_color(tokens.danger_text)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
-                .child(t!(l, "ring-banner-decline").into_owned())
+                .child(
+                    Icon::new(IconName::PhoneOff)
+                        .size(metrics::ICON_SIZE_LG)
+                        .color(tokens.danger_text),
+                )
                 .on_click(on_decline),
         )
         .child(
@@ -95,6 +142,7 @@ where
                 .flex()
                 .flex_none()
                 .items_center()
+                .gap(metrics::SPACE_3)
                 .h(metrics::SPACE_10)
                 .px(metrics::SPACE_6)
                 .rounded(metrics::RADIUS_FULL)
@@ -103,6 +151,11 @@ where
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .cursor_pointer()
                 .hover(|s| s.opacity(0.9))
+                .child(
+                    Icon::new(IconName::Headphones)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(colors.text_on_accent),
+                )
                 .child(t!(l, "ring-banner-join").into_owned())
                 .on_click(on_join),
         );

@@ -801,6 +801,67 @@ fn header_buttons_run_their_actions(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("header-more").is_none());
 }
 
+/// A live huddle in the conversation shows the "HUDDLE LIVE" pill, and its
+/// Join is the success filled "Join huddle"; without a huddle neither shows.
+#[gpui::test]
+fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let log: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut s = src();
+    s.state.huddles.insert(
+        cid("C1"),
+        domain::Huddle {
+            id: domain::HuddleId(Arc::from("H1")),
+            conversation: cid("C1"),
+            participants: vec![uid("u2")].into(),
+            started: 0,
+            created_by: None,
+            is_dm: false,
+        },
+    );
+    let actions = components::HeaderActions {
+        huddle: Some(Rc::new({
+            let l = log.clone();
+            move |c: &ConversationId, _: &mut gpui::Window, _: &mut App| {
+                l.borrow_mut().push(c.0.to_string())
+            }
+        })),
+        ..Default::default()
+    };
+    let (_v, vcx) = cx.add_window_view(|_, _| HeaderHost {
+        src: s,
+        conversation: domain::test_support::conv("C1", "general"),
+        actions,
+        offset: 0.0,
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let pill = vcx.debug_bounds("header-huddle-live").expect("live pill");
+    let join = vcx.debug_bounds("header-huddle").expect("join huddle");
+    assert!(
+        pill.origin.x < join.origin.x,
+        "the pill sits before Join huddle"
+    );
+    vcx.simulate_click(join.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), ["C1"]);
+
+    // No huddle: no pill.
+    let (_v, vcx) = cx.add_window_view(|_, _| HeaderHost {
+        src: src(),
+        conversation: domain::test_support::conv("C1", "general"),
+        actions: components::HeaderActions::default(),
+        offset: 0.0,
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("header-huddle-live").is_none());
+}
+
 /// The Messages and Files tabs switch the conversation's view: each click
 /// asks for its tab, Enter on a focused tab does too, and without a switch
 /// action only Messages is drawn.

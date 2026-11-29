@@ -62,7 +62,7 @@
       "2xs": { "$value": "11px" }, "xs": { "$value": "12px" }, "sm": { "$value": "13px" }, "md": { "$value": "14px", "$description": "settings.ui_font_size" },
       "lg": { "$value": "15px" }, "xl": { "$value": "17px" }, "2xl": { "$value": "20px" }, "3xl": { "$value": "24px" },
       "4xl": { "$value": "32px" }, "5xl": { "$value": "44px" },
-      "title": { "$value": "28px", "$description": "A first-run page title (board ProviderPicker: 28px bold)." },
+      "title": { "$value": "28px", "$description": "A first-run page title (board ProviderPicker: 28px bold) and the product name in the About window (the board's 28px t-h1)." },
       "wordmark": { "$value": "30px", "$description": "The Parla wordmark beside the logo on Welcome." },
       "display": { "$value": "40px", "$description": "The Welcome headline (board Welcome: .t-display at 40px, 1.1 line height)." }
     },
@@ -133,6 +133,7 @@
     "avatar-card": { "$value": "56px", "$description": "Side of the avatar on a People directory card." },
     "empty-tile": { "$value": "52px", "$description": "Side of the tile at the top of an empty channel's intro." },
     "suggestion-tile": { "$value": "34px", "$description": "Side of the icon tile on an empty channel's suggestion card." },
+    "avatar-ring": { "$value": "44px", "$description": "Side of the caller's avatar on the incoming huddle ring." },
     "people-panel": { "$value": "480px", "$description": "Width of the People directory beside the conversation (three cards a row)." },
     "preset-row": { "$value": "40px", "$description": "Height of a status preset row in the status dialog." },
     "icon-button-sm": { "$value": "22px", "$description": "Target of a small icon button inside a chip (shorter than the 26px chip)." },
