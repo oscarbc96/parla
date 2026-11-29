@@ -1290,17 +1290,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let l = i18n::gpui::localizer(cx);
         let src = self.session.read(cx);
         let place = match (src.workspace_state(), src.conversation(&self.conversation)) {
-            (Some(state), Some(c)) => Some(
-                crate::sidebar::conversation_label(
+            (Some(state), Some(c)) => Some(crate::media_viewer::place_label(
+                &c.kind,
+                &crate::sidebar::conversation_label(
                     state,
                     &crate::sidebar::MemberIndex::default(),
                     c,
                     &l,
-                )
-                .to_string()
-                .into(),
-            ),
-            (None, Some(c)) if !c.name.is_empty() => Some(c.name.to_string().into()),
+                ),
+            )),
+            (None, Some(c)) if !c.name.is_empty() => {
+                Some(crate::media_viewer::place_label(&c.kind, &c.name))
+            }
             _ => None,
         };
         g.with_place(place).with_time(self.clock, self.tz.clone())

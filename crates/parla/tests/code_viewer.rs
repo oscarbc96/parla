@@ -501,3 +501,22 @@ fn typing_fast_keeps_only_the_last_query(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(r, ("bet".to_string(), 2));
 }
+
+#[gpui::test]
+fn the_status_bar_names_encoding_line_ends_and_indentation(cx: &mut TestAppContext) {
+    let text = "fn a() {\r\n    if b {\r\n        c();\r\n    }\r\n}\r\n";
+    let (w, _) = open_with(
+        cx,
+        code_file(Some(text), text.len() as u64),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    for sel in [
+        "code-viewer-encoding",
+        "code-viewer-eol",
+        "code-viewer-indent",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} drawn");
+    }
+}

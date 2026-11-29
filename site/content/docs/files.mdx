@@ -11,7 +11,8 @@ Files shared in a conversation appear as cards under the message:
 - **PDFs** show the thumbnail the service supplies. Parla does not render PDF
   pages itself.
 - **Snippets** show the file name, language, line numbers and the first lines.
-- **Clips** are video or audio files with a poster, name, size and duration.
+- **Clips** are video or audio files in a dark player: the poster with a play
+  button, the duration and, when the service supplies captions, a **CC** mark.
 - **Other files** show an icon, name and size.
 - Deleted files show a placeholder.
 
@@ -30,11 +31,15 @@ who sent it, when and its size.
   Drag or scroll to pan when the image is larger than the window.
 - **Copy image**, **Download**, **Open in default app** and **Open in channel**
   are in the toolbar. Escape closes the viewer.
+- A PDF shows the picture of its first page the service supplies, when there is
+  one, with **Open in default app** to read the rest.
 
 Click a code or text file, or **Open in viewer** on a snippet card, to open the
 code viewer. It shows the file name, who sent it, where and when, with line
-numbers, wrapping, copy and download. `cmd-f` opens find inside the file;
-Escape closes find, and a second Escape closes the window.
+numbers, wrapping, copy and download. The status bar names the encoding, the
+line ends (LF or CRLF), the indentation, the size, the lines and the language.
+`cmd-f` opens find inside the file; Escape closes find, and a second Escape
+closes the window.
 
 Snippets show a preview of at most 400 lines or 64 KB. When the preview is only
 part of the file, the card says so, **Copy preview** copies only the visible
@@ -46,8 +51,9 @@ On macOS, **Play** downloads the clip into the cache and plays it with the
 system decoder. Parla never starts a clip by itself. Click the card again to
 pause and resume without taking the keyboard away from the composer.
 
-The card shows pause and resume, a seek bar, speed (1x, 1.5x and 2x), mute and
-volume, and captions when the service supplies them. With the card focused,
+While it plays, the controls sit over the bottom of the picture: a seek bar,
+pause and resume, mute and volume, the time, captions when the service supplies
+them, and speed (1x, 1.5x and 2x). Captions show over the picture. With the card focused,
 Space plays or pauses, Left and Right move 5 seconds, and `m` mutes. A clip
 pauses when it scrolls out of view or the window loses focus.
 
@@ -78,8 +84,8 @@ with a thumbnail or type badge, the name and the size, and each has a remove
 button. Your text becomes the comment on the files and may be empty. The thread
 composer works the same way.
 
-When you send, each chip shows **Uploading** with its size and a **Cancel**
-button. **Send** waits for the uploads to finish. If an upload fails, the chip
+When you send, each chip shows **Uploading** with how much of the file is sent
+(for example "1.2 MB of 1.9 MB · 64%") and a **Cancel** button. **Send** waits for the uploads to finish. If an upload fails, the chip
 turns red with the reason and offers **Retry** and **Remove**. Uploads need a
 connection and are not queued: sending while offline shows an error and keeps
 the files attached.

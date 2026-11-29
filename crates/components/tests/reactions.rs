@@ -447,3 +447,84 @@ fn switching_conversation_closes_the_picker(cx: &mut TestAppContext) {
     });
     view.read_with(vcx, |t, _| assert!(t.picker().is_none()));
 }
+
+fn picker_window(
+    cx: &mut TestAppContext,
+    custom_enabled: bool,
+) -> (Entity<EmojiPicker>, &mut gpui::VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let custom = vec![CustomEmoji {
+        shortcode: "partyparrot".into(),
+        image: ImageRef::Web("https://example.invalid/p.png".into()),
+    }];
+    cx.add_window_view(move |_, cx| EmojiPicker::new(custom.clone(), custom_enabled, cx))
+}
+
+#[gpui::test]
+fn picker_category_tabs_list_one_category(cx: &mut TestAppContext) {
+    use components::PickerCategory;
+    let (p, vcx) = picker_window(cx, true);
+    assert_eq!(
+        p.read_with(vcx, |p, _| p.category()),
+        PickerCategory::Recent
+    );
+    // Flags is the sixth icon tab; a click lists only flags.
+    let b = vcx.debug_bounds("picker-category-5").expect("flags tab");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(p.read_with(vcx, |p, _| p.category()), PickerCategory::Flags);
+    let all_flags = p.read_with(vcx, |p, _| {
+        p.results().iter().all(|e| {
+            e.unicode
+                .as_deref()
+                .and_then(emojis::get)
+                .is_some_and(|e| e.group() == emojis::Group::Flags)
+        })
+    });
+    assert!(all_flags, "only flags are listed");
+    // Typing searches every category again.
+    p.update(vcx, |p, cx| p.set_query("thumbsup".into(), cx));
+    let first = p.read_with(vcx, |p, _| p.results().into_iter().next());
+    assert_eq!(
+        first.map(|e| e.shortcode.to_string()),
+        Some("thumbsup".into())
+    );
+    // The Custom tab is the image icon at the end.
+    let b = vcx.debug_bounds("picker-tab-custom").expect("custom tab");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    p.update(vcx, |p, cx| p.set_query(String::new(), cx));
+    let got = p.read_with(vcx, |p, _| p.results());
+    assert_eq!(
+        got.iter().map(|e| &*e.shortcode).collect::<Vec<_>>(),
+        ["partyparrot"]
+    );
+}
+
+#[gpui::test]
+fn picker_matches_the_board_and_previews_the_selection(cx: &mut TestAppContext) {
+    let (p, vcx) = picker_window(cx, false);
+    vcx.run_until_parked();
+    let picker = vcx.debug_bounds("picker").expect("picker drawn");
+    assert_eq!(picker.size.width, themes::metrics::LAYOUT_EMOJI_PICKER);
+    let cell = vcx.debug_bounds("picker-cell-0").expect("cell drawn");
+    assert_eq!(cell.size.height, themes::metrics::LAYOUT_EMOJI_CELL);
+    assert!(vcx.debug_bounds("picker-caret").is_some());
+    assert!(vcx.debug_bounds("picker-preview").is_some());
+    let shown = p.read_with(vcx, |p, _| p.highlighted().cloned());
+    assert_eq!(
+        shown.map(|e| e.shortcode.to_string()),
+        p.read_with(vcx, |p, _| p
+            .results()
+            .first()
+            .map(|e| e.shortcode.to_string()))
+    );
+    // The single swatch steps through the tones and back to the default.
+    let b = vcx.debug_bounds("picker-tone").expect("swatch drawn");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(p.read_with(vcx, |p, _| p.skin_tone()), Some(1));
+    p.update(vcx, |p, cx| p.set_skin_tone(Some(5), cx));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(p.read_with(vcx, |p, _| p.skin_tone()), None);
+}

@@ -798,6 +798,48 @@ pub const LAYOUT_CODE_MAX_W: Pixels = px(760.0);
 /// Token `layout.clip-volume`.
 pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
+/// Token `layout.slash-row`.
+pub const LAYOUT_SLASH_ROW: Pixels = px(34.0);
+
+/// Token `layout.upload-chip`.
+pub const LAYOUT_UPLOAD_CHIP: Pixels = px(236.0);
+
+/// Token `layout.file-badge-width`.
+pub const LAYOUT_FILE_BADGE_WIDTH: Pixels = px(34.0);
+
+/// Token `layout.file-badge-height`.
+pub const LAYOUT_FILE_BADGE_HEIGHT: Pixels = px(38.0);
+
+/// Token `layout.emoji-picker`.
+pub const LAYOUT_EMOJI_PICKER: Pixels = px(352.0);
+
+/// Token `layout.emoji-cell`.
+pub const LAYOUT_EMOJI_CELL: Pixels = px(34.0);
+
+/// Token `layout.icon-tile`.
+pub const LAYOUT_ICON_TILE: Pixels = px(30.0);
+
+/// Token `layout.skin-swatch`.
+pub const LAYOUT_SKIN_SWATCH: Pixels = px(18.0);
+
+/// Token `layout.emoji-preview`.
+pub const LAYOUT_EMOJI_PREVIEW: Pixels = px(26.0);
+
+/// Token `layout.cell-ring`.
+pub const LAYOUT_CELL_RING: Pixels = px(1.5);
+
+/// Token `layout.clip-width`.
+pub const LAYOUT_CLIP_WIDTH: Pixels = px(480.0);
+
+/// Token `layout.clip-height`.
+pub const LAYOUT_CLIP_HEIGHT: Pixels = px(270.0);
+
+/// Token `layout.pdf-page-width`.
+pub const LAYOUT_PDF_PAGE_WIDTH: Pixels = px(84.0);
+
+/// Token `layout.pdf-page-height`.
+pub const LAYOUT_PDF_PAGE_HEIGHT: Pixels = px(108.0);
+
 /// Token `layout.code-gutter`.
 pub const LAYOUT_CODE_GUTTER: Pixels = px(40.0);
 

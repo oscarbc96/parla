@@ -199,7 +199,7 @@ composer-link-placeholder = Pega un enlace y pulsa Intro
 composer-link-invalid = Escribe una dirección web (http, https o mailto)
 composer-staged-ready = Listo · { $size }
 composer-staged-uploading = Subiendo · { $size }
-composer-staged-uploading-pct = { $size } · { $percent }%
+composer-staged-uploading-pct = { $done } de { $size } · { $percent }%
 composer-staged-failed = Ha fallado la subida · { $reason }
 composer-staged-cancelled = Subida cancelada
 composer-staged-retry = Reintentar
@@ -262,7 +262,14 @@ slash-unsupported = /{ $name } no es compatible con Parla
 slash-unknown-name = No hay ninguna persona ni conversación llamada { $name }
 
 ## Selector de emojis
-picker-tab-emoji = Emojis
+picker-category-recent = Recientes
+picker-category-smileys = Caras
+picker-category-people = Personas
+picker-category-objects = Objetos y naturaleza
+picker-category-symbols = Símbolos
+picker-category-flags = Banderas
+picker-skin-tone = Tono de piel
+picker-skin-tone-next = Siguiente tono de piel
 picker-tab-custom = Personalizados
 picker-search = Buscar emoji
 picker-results = Resultados
@@ -348,6 +355,7 @@ clip-error-decoder-detail = Falló el decodificador: { $detail }
 clip-mute = Silenciar
 clip-unmute = Activar sonido
 clip-captions = Subtítulos
+clip-captions-chip = CC
 clip-speed-label = Velocidad de reproducción, { $speed }
 clip-speed-value = { $fraction ->
     [whole] { $whole }x

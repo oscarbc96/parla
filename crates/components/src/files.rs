@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use domain::{FileKind, FileRef, ImageRef};
-use gpui::{AnyElement, IntoElement, SharedString, Stateful, div, prelude::*, px};
+use gpui::{IntoElement, SharedString, Stateful, div, prelude::*, px};
 use i18n::Localizer;
 use settings::InlineImages;
 use themes::Theme;
@@ -44,6 +44,8 @@ pub enum Card {
         size: u64,
         duration_ms: Option<u64>,
         audio: bool,
+        /// The provider supplies a caption file.
+        captions: bool,
     },
     /// Icon, name and size.
     Plain {
@@ -107,6 +109,7 @@ pub fn card_with(f: &FileRef, inline: InlineImages, revealed: bool, expanded: bo
             size,
             duration_ms: f.video.as_ref().and_then(|v| v.duration_ms),
             audio: f.kind == FileKind::Audio,
+            captions: f.video.as_ref().is_some_and(|v| v.vtt.is_some()),
         };
     }
     match f.kind {
@@ -150,6 +153,20 @@ pub fn format_size(bytes: u64, l: &Localizer) -> String {
         2 => t!(l, "size-mb", value = value),
         _ => t!(l, "size-gb", value = value),
     }
+    .into_owned()
+}
+
+/// `1.2 MB of 1.9 MB · 64%`: what an upload in progress has sent of the whole file.
+pub fn upload_progress(bytes: u64, progress: f32, l: &Localizer) -> String {
+    let p = progress.clamp(0.0, 1.0);
+    let done = (bytes as f64 * f64::from(p)).round() as u64;
+    t!(
+        l,
+        "composer-staged-uploading-pct",
+        done = format_size(done, l),
+        size = format_size(bytes, l),
+        percent = (p * 100.0).round() as i64
+    )
     .into_owned()
 }
 
@@ -234,19 +251,8 @@ pub fn render_card(
 ) -> Stateful<gpui::Div> {
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
-    let shell = shell(theme, id);
-    let label = |name: &str, size: u64| -> AnyElement {
-        div()
-            .flex()
-            .gap_2()
-            .child(div().child(name.to_string()))
-            .child(
-                div()
-                    .text_color(colors.text_muted)
-                    .child(format_size(size, l)),
-            )
-            .into_any_element()
-    };
+    let id: gpui::ElementId = id.into();
+    let shell = shell(theme, id.clone());
     let download_label: SharedString = t!(l, "file-download").into_owned().into();
     // One download button per card, selected as `file-download-<file id>`.
     // The board's `.attach`: a 36×40 type tile, a 600 name over a quiet
@@ -347,20 +353,10 @@ pub fn render_card(
             .child(download_row(name, *size)),
         // Drawn by `snippet::render_snippet`, which needs the timeline's callbacks.
         Card::Snippet(s) => shell.child(div().text_color(colors.text_muted).child(s.name.clone())),
-        Card::Clip {
-            poster, name, size, ..
-        } => shell
-            .children(poster.as_ref().map(|t| {
-                MediaImage::new(t.clone(), name.clone())
-                    .max_size(PREVIEW_W as f32, 240.0)
-                    .into_any_element()
-            }))
-            .child(label(name, *size))
-            .child(
-                div()
-                    .text_color(colors.text_accent)
-                    .child(t!(l, "clip-play").into_owned()),
-            ),
+        // The same player as a clip with a controller, at its poster.
+        Card::Clip { .. } => {
+            crate::clip::render_clip(c, &crate::clip::ClipState::Poster, theme, l, id)
+        }
         Card::Plain { name, size } => shell.child(download_row(name, *size)),
     }
 }

@@ -237,11 +237,39 @@ pub fn icon_button_styled(
     colors: &ThemeColors,
     on_activate: impl Fn(&mut Window, &mut gpui::App) + 'static,
 ) -> Stateful<Div> {
+    icon_button_styled_hover(
+        id,
+        icon,
+        label,
+        size,
+        glyph_color,
+        active,
+        colors.element_hover,
+        colors,
+        on_activate,
+    )
+}
+
+/// [`icon_button_styled`] with its own hover ground (a control on the dark
+/// media viewer). GPUI allows one hover style per element, so callers pass
+/// it here instead of adding a second.
+#[allow(clippy::too_many_arguments)]
+pub fn icon_button_styled_hover(
+    id: impl Into<gpui::ElementId>,
+    icon: crate::icon::IconName,
+    label: impl Into<gpui::SharedString>,
+    size: IconButtonSize,
+    glyph_color: Option<gpui::Hsla>,
+    active: bool,
+    hover: gpui::Hsla,
+    colors: &ThemeColors,
+    on_activate: impl Fn(&mut Window, &mut gpui::App) + 'static,
+) -> Stateful<Div> {
     let (target, glyph) = match size {
         IconButtonSize::Large => (metrics::LAYOUT_TITLEBAR_BUTTON, metrics::ICON_SIZE_LG),
         IconButtonSize::Small => (metrics::LAYOUT_ICON_BUTTON_SM, metrics::ICON_SIZE_SM),
     };
-    let (hover, muted) = (colors.element_hover, colors.text_muted);
+    let muted = colors.text_muted;
     let color = glyph_color.unwrap_or(muted);
     let label: gpui::SharedString = label.into();
     on_activate_app(

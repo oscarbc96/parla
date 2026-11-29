@@ -489,3 +489,35 @@ fn send_waits_while_a_file_uploads(cx: &mut TestAppContext) {
     });
     assert!(vcx.debug_bounds("composer-staged-hint").is_some());
 }
+
+#[test]
+fn upload_progress_names_the_sent_part_of_the_total() {
+    let l = common::en();
+    assert_eq!(
+        components::files::upload_progress(2_000_000, 0.64, &l),
+        "1.2 MB of 1.9 MB · 64%"
+    );
+}
+
+#[gpui::test]
+fn upload_chips_match_the_board(cx: &mut TestAppContext) {
+    let (comp, src, _log, vcx) = setup(cx, false);
+    let dir = tempfile::tempdir().unwrap();
+    comp.update(vcx, |c, cx| {
+        c.attach_paths(files(dir.path(), &["a.json", "b.mov"]), cx)
+    });
+    src.update(vcx, |s, _| {
+        s.staged[0].state = StagedState::Uploading(Some(0.64));
+        s.staged[1].state = StagedState::Failed("network".into());
+    });
+    settle(&src, vcx);
+    let uploading = vcx.debug_bounds("composer-staged-1").expect("chip");
+    let failed = vcx.debug_bounds("composer-staged-2").expect("failed chip");
+    // Every state is the same width, a failed one too.
+    assert_eq!(uploading.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
+    assert_eq!(failed.size.width, themes::metrics::LAYOUT_UPLOAD_CHIP);
+    // The file type badge is a portrait tile, not a square.
+    let badge = vcx.debug_bounds("composer-staged-badge-1").expect("badge");
+    assert_eq!(badge.size.width, themes::metrics::LAYOUT_FILE_BADGE_WIDTH);
+    assert_eq!(badge.size.height, themes::metrics::LAYOUT_FILE_BADGE_HEIGHT);
+}

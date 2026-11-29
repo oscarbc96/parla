@@ -12,7 +12,9 @@ Els fitxers compartits en una conversa apareixen com a targetes sota el missatge
   pàgines del PDF.
 - **Fragments**: mostren el nom del fitxer, el llenguatge, els números de línia i
   les primeres línies.
-- **Clips**: són fitxers de vídeo o àudio amb pòster, nom, mida i durada.
+- **Clips**: són fitxers de vídeo o àudio en un reproductor fosc: el pòster amb un
+  botó de reproduir, la durada i, quan el servei proporciona subtítols, una marca
+  **CC**.
 - **Altres fitxers**: mostren una icona, el nom i la mida.
 - Els fitxers esborrats mostren un marcador de posició.
 
@@ -33,11 +35,15 @@ fitxer, qui el va enviar, quan i la seva mida.
   finestra.
 - **Copia la imatge**, **Baixa**, **Obre a l'app predeterminada** i **Obre al
   canal** són a la barra d'eines. Escape tanca el visor.
+- Un PDF mostra la imatge de la primera pàgina que proporciona el servei, quan
+  n'hi ha, amb **Obre a l'app predeterminada** per llegir la resta.
 
 Fes clic en un fitxer de codi o text, o a **Obre al visor** d'una targeta de
 fragment, per obrir el visor de codi. Mostra el nom del fitxer, qui el va enviar,
-on i quan, amb números de línia, ajustament de línia, copiar i baixar. `cmd-f` obre
-la cerca dins del fitxer; Escape tanca la cerca i un segon Escape tanca la finestra.
+on i quan, amb números de línia, ajustament de línia, copiar i baixar. La barra
+d'estat indica la codificació, els finals de línia (LF o CRLF), el sagnat, la
+mida, les línies i el llenguatge. `cmd-f` obre la cerca dins del fitxer; Escape
+tanca la cerca i un segon Escape tanca la finestra.
 
 Els fragments mostren una previsualització de com a màxim 400 línies o 64 KB. Quan
 la previsualització és només una part del fitxer, la targeta ho indica, **Copia la
@@ -51,8 +57,10 @@ descodificador del sistema. Parla no inicia mai un clip per si sol. Fes clic una
 altra vegada a la targeta per pausar i reprendre sense treure el teclat del
 compositor.
 
-La targeta mostra pausa i represa, una barra de cerca, velocitat (1x, 1,5x i 2x),
-silenci i volum, i subtítols quan el servei els proporciona. Amb la targeta
+Mentre es reprodueix, els controls són sobre la part inferior de la imatge: una
+barra de cerca, pausa i represa, silenci i volum, el temps, subtítols quan el
+servei els proporciona i velocitat (1x, 1,5x i 2x). Els subtítols es mostren
+sobre la imatge. Amb la targeta
 enfocada, Espai reprodueix o pausa, Esquerra i Dreta mouen 5 segons i `m` silencia.
 Un clip es pausa quan surt de la vista o la finestra perd el focus.
 
@@ -84,7 +92,8 @@ fitxes amb una miniatura o una insígnia de tipus, el nom i la mida, i cadascuna
 un botó per treure-la. El teu text es converteix en el comentari dels fitxers i pot
 ser buit. El compositor del fil funciona igual.
 
-En enviar, cada fitxa mostra **Pujant** amb la seva mida i un botó **Cancel·la**.
+En enviar, cada fitxa mostra **Pujant** amb quant del fitxer s'ha enviat (per
+exemple, "1,2 MB de 1,9 MB · 64%") i un botó **Cancel·la**.
 **Envia** espera que acabin les pujades. Si una pujada falla, la fitxa es posa
 vermella amb el motiu i ofereix **Torna-ho a provar** i **Treu**. Les pujades
 necessiten connexió i no es posen en cua: enviar sense connexió mostra un error i

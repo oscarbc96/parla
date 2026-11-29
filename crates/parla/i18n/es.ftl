@@ -123,6 +123,7 @@ media-viewer-position-in = { $index } de { $count } en { $place }
 media-viewer-loading = Cargando la imagen
 media-viewer-failed = Esta imagen no se puede mostrar aquí. Ábrela en la app predeterminada.
 media-viewer-pdf = PDF · { $size }
+media-viewer-pdf-page = PDF · se muestra la primera página · { $size }
 media-viewer-pdf-note = Parla no dibuja las páginas de un PDF. Abre el archivo en la app predeterminada para leerlo.
 
 ## Acerca de
@@ -671,6 +672,11 @@ code-viewer-line-numbers = Números de línea
 code-viewer-copy = Copiar
 code-viewer-copied = Copiado
 code-viewer-download = Descargar
+code-viewer-encoding = UTF-8
+code-viewer-eol-lf = LF
+code-viewer-eol-crlf = CRLF
+code-viewer-indent-spaces = Espacios: { $count }
+code-viewer-indent-tabs = Tabulaciones
 code-viewer-find-placeholder = Buscar en el archivo
 code-viewer-find-count = { $index } de { $count }
 code-viewer-find-count-capped = { $index } de { $count }+

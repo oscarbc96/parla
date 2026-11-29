@@ -267,3 +267,64 @@ fn reopening_from_another_workspace_swaps_its_images_and_host_and_close_shuts_it
         "closed on switch or sign-out"
     );
 }
+
+#[gpui::test]
+fn the_fitted_image_keeps_clear_of_the_step_buttons(cx: &mut TestAppContext) {
+    let w = open(cx, Host::default());
+    // From B both step buttons show.
+    cx.simulate_keystrokes(w.into(), "right");
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let image = vcx.debug_bounds("media-viewer-image").expect("image");
+    let stage = vcx.debug_bounds("media-viewer-stage").expect("stage");
+    let prev = vcx.debug_bounds("media-viewer-prev").expect("prev");
+    let next = vcx.debug_bounds("media-viewer-next").expect("next");
+    assert!(image.left() >= prev.right(), "{image:?} clear of {prev:?}");
+    assert!(image.right() <= next.left(), "{image:?} clear of {next:?}");
+    assert!(image.top() > stage.top() && image.bottom() < stage.bottom());
+}
+
+#[gpui::test]
+fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut pdf = image("P");
+    pdf.name = Arc::from("brand-guide.pdf");
+    pdf.mime = Arc::from("application/pdf");
+    pdf.kind = FileKind::Pdf;
+    let page = ImageRef::Provider(pdf.thumbs[0].url.clone());
+    let gallery = Gallery::new(
+        vec![ViewerItem {
+            file: pdf,
+            message: msg("C1", "1000.000001", "").id,
+            sender: "Bob".into(),
+        }],
+        0,
+    );
+    let dir = std::env::temp_dir().join(format!("parla-viewer-pdf-{}", std::process::id()));
+    let w = cx.add_window(move |_, cx| {
+        let host: Rc<dyn ViewerHost> = Rc::new(Host::default());
+        MediaViewer::new(gallery, ViewerCache::new(Arc::new(Pending), dir), host, cx)
+    });
+    cx.run_until_parked();
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("media-viewer-pdf-page").is_none(),
+        "no page until its picture arrives"
+    );
+    w.update(&mut vcx, |v, _, cx| {
+        v.images_mut()
+            .insert_thumb_ready(&page, ViewerImage::solid(84, 108, [240, 240, 240, 255]));
+        cx.notify();
+    })
+    .unwrap();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let p = vcx
+        .debug_bounds("media-viewer-pdf-page")
+        .expect("page drawn");
+    assert_eq!(p.size.width, themes::metrics::LAYOUT_PDF_PAGE_WIDTH);
+    assert!(vcx.debug_bounds("media-viewer-card-open").is_some());
+}

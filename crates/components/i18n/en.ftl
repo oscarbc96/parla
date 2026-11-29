@@ -203,7 +203,7 @@ composer-link-placeholder = Paste a link, then press Enter
 composer-link-invalid = Enter a web address (http, https or mailto)
 composer-staged-ready = Ready · { $size }
 composer-staged-uploading = Uploading · { $size }
-composer-staged-uploading-pct = { $size } · { $percent }%
+composer-staged-uploading-pct = { $done } of { $size } · { $percent }%
 composer-staged-failed = Upload failed · { $reason }
 composer-staged-cancelled = Upload cancelled
 composer-staged-retry = Retry
@@ -266,7 +266,14 @@ slash-unsupported = /{ $name } is not supported in Parla
 slash-unknown-name = No person or conversation is named { $name }
 
 ## Emoji picker
-picker-tab-emoji = Emoji
+picker-category-recent = Recent
+picker-category-smileys = Smileys
+picker-category-people = People
+picker-category-objects = Objects and nature
+picker-category-symbols = Symbols
+picker-category-flags = Flags
+picker-skin-tone = Skin tone
+picker-skin-tone-next = Next skin tone
 picker-tab-custom = Custom
 picker-search = Search emoji
 picker-results = Results
@@ -352,6 +359,7 @@ clip-error-decoder-detail = The decoder failed: { $detail }
 clip-mute = Mute
 clip-unmute = Unmute
 clip-captions = Captions
+clip-captions-chip = CC
 clip-speed-label = Playback speed, { $speed }
 clip-speed-value = { $fraction ->
     [whole] { $whole }x
