@@ -84,6 +84,8 @@ pub struct ParlaOverrides {
     pub success_soft: Option<Hsla>,
     pub warning_soft: Option<Hsla>,
     pub danger_soft: Option<Hsla>,
+    pub info: Option<Hsla>,
+    pub info_soft: Option<Hsla>,
     pub border_control: Option<Hsla>,
     pub bg_sunken: Option<Hsla>,
     pub bg_overlay: Option<Hsla>,

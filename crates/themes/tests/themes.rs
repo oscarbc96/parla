@@ -385,6 +385,8 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.success_soft, "status.success-soft"),
             (tt.warning_soft, "status.warning-soft"),
             (tt.danger_soft, "status.danger-soft"),
+            (tt.info, "status.info"),
+            (tt.info_soft, "status.info-soft"),
             (tt.border_control, "border.control"),
             (tt.bg_sunken, "bg.sunken"),
             (tt.bg_overlay, "bg.overlay"),

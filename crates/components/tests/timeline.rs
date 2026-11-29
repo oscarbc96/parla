@@ -1165,6 +1165,52 @@ fn empty_direct_message_shows_the_intro(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("timeline-empty").is_none());
 }
 
+/// An empty channel shows the start of its history with the board's
+/// suggestions; the host's cards run their actions.
+#[gpui::test]
+fn empty_channel_shows_the_start_intro_and_suggestions(cx: &mut TestAppContext) {
+    let mut c = domain::test_support::conv("C1", "brand-assets");
+    c.kind = domain::ConversationKind::Channel;
+    let (_src, view, vcx) = setup_in(cx, Vec::new(), false, all_caps(), Some(c));
+    let (adds, topics) = (
+        std::rc::Rc::new(std::cell::Cell::new(0)),
+        std::rc::Rc::new(std::cell::Cell::new(0)),
+    );
+    let add: components::ChannelIntroAction = {
+        let adds = adds.clone();
+        std::rc::Rc::new(move |_, _| adds.set(adds.get() + 1))
+    };
+    let topic: components::ChannelIntroAction = {
+        let topics = topics.clone();
+        std::rc::Rc::new(move |_, _| topics.set(topics.get() + 1))
+    };
+    view.update(vcx, |t, cx| {
+        t.set_channel_intro_actions(
+            components::ChannelIntroActions {
+                add_people: Some(add),
+                set_topic: Some(topic),
+            },
+            cx,
+        )
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("timeline-intro").is_some());
+    assert!(vcx.debug_bounds("timeline-empty").is_none());
+    for id in [
+        "timeline-intro-add-people",
+        "timeline-intro-set-topic",
+        "timeline-intro-share",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id}");
+    }
+    let add = vcx.debug_bounds("timeline-intro-add-people").unwrap();
+    vcx.simulate_click(add.center(), gpui::Modifiers::none());
+    let topic = vcx.debug_bounds("timeline-intro-set-topic").unwrap();
+    vcx.simulate_click(topic.center(), gpui::Modifiers::none());
+    assert_eq!(adds.get(), 1);
+    assert_eq!(topics.get(), 1);
+}
+
 /// A live message that arrives before the first history page is not the
 /// start of history: no intro until the page says there is nothing older.
 #[gpui::test]

@@ -157,6 +157,8 @@ fn build_theme(raw: RawTheme) -> Theme {
             success_soft: color(t, "success_soft"),
             warning_soft: color(t, "warning_soft"),
             danger_soft: color(t, "danger_soft"),
+            info: color(t, "info"),
+            info_soft: color(t, "info_soft"),
             border_control: color(t, "border_control"),
             bg_sunken: color(t, "bg_sunken"),
             bg_overlay: color(t, "bg_overlay"),

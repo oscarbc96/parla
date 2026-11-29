@@ -286,6 +286,30 @@ pub enum TimelineEvent {
     OpenInNewWindow(MessageId),
 }
 
+/// A callback the empty-channel intro's suggestion card runs. The host builds
+/// it (the window that owns the invite and edit dialogs); the timeline only
+/// draws the card.
+pub type ChannelIntroAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// What the empty-channel intro can do besides Share a file (which the
+/// timeline owns). `None` hides that card, so a window without the dialog
+/// never draws a dead control.
+#[derive(Clone, Default)]
+pub struct ChannelIntroActions {
+    pub add_people: Option<ChannelIntroAction>,
+    pub set_topic: Option<ChannelIntroAction>,
+}
+
+/// What the intro above an empty or new conversation shows.
+struct IntroSubject {
+    name: String,
+    line: String,
+    /// The peer for View profile; only a direct message has one.
+    peer: Option<UserId>,
+    /// `Some(private)` for a channel, `None` for a direct message or group.
+    channel: Option<bool>,
+}
+
 fn is_own(m: &Message, me: Option<&UserId>) -> bool {
     m.author.is_some() && m.author.as_ref() == me && m.state == DeliveryState::Delivered
 }
@@ -497,6 +521,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     density: settings::Density,
     /// `messages.show_avatars`, refreshed from the settings global.
     show_avatars: bool,
+    /// The host's actions for the empty-channel intro's suggestion cards.
+    channel_intro: ChannelIntroActions,
 }
 
 /// Background of a message that mentions the user; the selected surface wins.
@@ -616,6 +642,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             row_fns: None,
             density: crate::density::current(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
+            channel_intro: ChannelIntroActions::default(),
         };
         this.sync(cx);
         this.arm_status_wake(cx);
@@ -676,6 +703,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     pub fn set_open_url(&mut self, open_url: OpenUrl) {
         self.open_url = Some(open_url);
+    }
+
+    /// Sets what the empty-channel intro's Add people and Set a topic cards
+    /// do; `None` hides a card.
+    pub fn set_channel_intro_actions(
+        &mut self,
+        actions: ChannelIntroActions,
+        cx: &mut Context<Self>,
+    ) {
+        self.channel_intro = actions;
+        cx.notify();
     }
 
     fn jump_to_latest_action(&mut self, _: &JumpToLatest, _: &mut Window, cx: &mut Context<Self>) {
@@ -2671,7 +2709,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .window(&self.conversation)
                 .is_some_and(|w| w.is_loaded())
         {
-            self.render_intro(cx)
+            self.render_intro(false, cx)
         } else {
             None
         };
@@ -2764,18 +2802,34 @@ impl<S: TimelineSource + 'static> Focusable for Timeline<S> {
 }
 
 impl<S: TimelineSource + 'static> Timeline<S> {
-    /// The intro's name, line and the peer for View profile; `None` for
-    /// channels. Named like the header when the source has the workspace.
-    fn intro_subject(&self, cx: &App) -> Option<(String, String, Option<UserId>)> {
+    /// The intro's name, line and peer for View profile. A channel shows the
+    /// start of its history only when `channels` is set (its empty pane, not
+    /// the top of a long one); a direct message or group always does.
+    fn intro_subject(&self, channels: bool, cx: &App) -> Option<IntroSubject> {
         let s = self.session.read(cx);
         let c = s.conversation(&self.conversation)?;
-        if !matches!(
-            c.kind,
-            domain::ConversationKind::Direct | domain::ConversationKind::Group
-        ) {
+        let channel = match c.kind {
+            domain::ConversationKind::Channel => Some(false),
+            domain::ConversationKind::PrivateChannel => Some(true),
+            _ => None,
+        };
+        if channel.is_some() && !channels {
             return None;
         }
         let l = i18n::gpui::localizer(cx);
+        if let Some(private) = channel {
+            // The board writes the channel as "#brand-assets"; the header's
+            // title keeps a space after the hash.
+            let title = format!("#{}", c.name);
+            let heading = t!(l, "timeline-channel-intro", name = title).into_owned();
+            let line = t!(l, "timeline-channel-intro-detail").into_owned();
+            return Some(IntroSubject {
+                name: heading,
+                line,
+                peer: None,
+                channel: Some(private),
+            });
+        }
         let (name, line) = match s.workspace_state() {
             Some(state) => intro_copy(state, c, &l),
             None => {
@@ -2786,15 +2840,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let own = c.peer.is_some() && c.peer.as_ref() == s.self_user();
         let peer = c.peer.clone().filter(|_| !own);
-        Some((name, line, peer))
+        Some(IntroSubject {
+            name,
+            line,
+            peer,
+            channel: None,
+        })
     }
 
     /// The start of a direct message or group: avatar, name, a line, and View
-    /// profile (a direct message) and Share a file (while signed in). Adding
-    /// people needs a provider action, which none has yet, so there is no such
-    /// button.
-    fn render_intro(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (name, line, peer) = self.intro_subject(cx)?;
+    /// profile (a direct message) and Share a file (while signed in). A channel
+    /// instead shows the state board's tile, heading and three suggestion cards.
+    fn render_intro(&self, channels: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let subject = self.intro_subject(channels, cx)?;
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        if let Some(private) = subject.channel {
+            return Some(self.render_channel_intro(&subject, private, &theme, cx));
+        }
+        let IntroSubject {
+            name, line, peer, ..
+        } = subject;
         let picture = peer
             .as_ref()
             .and_then(|u| self.session.read(cx).member(u))
@@ -2803,8 +2869,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     .cloned()
             });
         let expired = self.session.read(cx).session_expired();
-        let theme = cx.theme().clone();
-        let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
         let button = |id: &'static str, label: String| {
             crate::controls::no_focus_on_click(
@@ -2863,7 +2927,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     div()
                         .mt(themes::metrics::SPACE_5)
                         .text_size(themes::metrics::FONT_SIZE_2XL)
-                        .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .text_color(colors.text)
                         .child(name),
                 )
@@ -2877,6 +2941,163 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .child(buttons)
                 .into_any_element(),
         )
+    }
+
+    /// The empty channel's intro (board States, "Empty channel"): a soft tile,
+    /// the channel's name as a heading, a line, and the suggestions the host
+    /// can run (Add people, Set a topic) plus Share a file.
+    fn render_channel_intro(
+        &self,
+        subject: &IntroSubject,
+        private: bool,
+        theme: &themes::Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = *theme.colors();
+        let tokens = parla_tokens(theme);
+        let l = i18n::gpui::localizer(cx);
+        let expired = self.session.read(cx).session_expired();
+        let hover = colors.element_hover;
+        let card = |id: &'static str,
+                    icon: crate::icon::IconName,
+                    ground: gpui::Hsla,
+                    tint: gpui::Hsla,
+                    label: String| {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_5)
+                .flex_1()
+                .min_w_0()
+                .p(themes::metrics::SPACE_5)
+                .rounded(themes::metrics::RADIUS_LG)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.surface_background)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(&colors))
+                .role(gpui::Role::Button)
+                .aria_label(label.clone())
+                .hover(move |d| d.bg(hover))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(themes::metrics::LAYOUT_SUGGESTION_TILE)
+                        .rounded(themes::metrics::RADIUS_MD)
+                        .bg(ground)
+                        .child(
+                            crate::icon::Icon::new(icon)
+                                .size(themes::metrics::ICON_SIZE_LG)
+                                .color(tint),
+                        ),
+                )
+                .child(div().min_w_0().child(label))
+        };
+        let mut cards = div()
+            .flex()
+            .w_full()
+            .gap(themes::metrics::SPACE_5)
+            .text_size(themes::metrics::FONT_SIZE_SM);
+        let mut any = false;
+        if !expired {
+            if let Some(action) = self.channel_intro.add_people.clone() {
+                cards = cards.child(crate::controls::on_activate_app(
+                    card(
+                        "timeline-intro-add-people",
+                        crate::icon::IconName::Users,
+                        tokens.signal_soft,
+                        tokens.signal_text,
+                        t!(l, "timeline-intro-add-people").into_owned(),
+                    ),
+                    move |window, cx| action(window, cx),
+                ));
+            }
+            if let Some(action) = self.channel_intro.set_topic.clone() {
+                cards = cards.child(crate::controls::on_activate_app(
+                    card(
+                        "timeline-intro-set-topic",
+                        crate::icon::IconName::Pencil,
+                        tokens.info_soft,
+                        tokens.info,
+                        t!(l, "timeline-intro-set-topic").into_owned(),
+                    ),
+                    move |window, cx| action(window, cx),
+                ));
+            }
+            any = true;
+            cards = cards.child(crate::controls::on_activate(
+                card(
+                    "timeline-intro-share",
+                    crate::icon::IconName::Upload,
+                    tokens.success_soft,
+                    theme.status().success,
+                    t!(l, "timeline-intro-share").into_owned(),
+                ),
+                cx,
+                |this, _, cx| this.attach(cx),
+            ));
+        }
+        let mut col = div()
+            .debug_selector(|| "timeline-intro".into())
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(themes::metrics::SPACE_5)
+            .px(themes::metrics::SPACE_8)
+            .py(themes::metrics::SPACE_8)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(themes::metrics::LAYOUT_EMPTY_TILE)
+                    .rounded(themes::metrics::RADIUS_TILE)
+                    .bg(colors.accent_soft)
+                    .child(
+                        crate::icon::Icon::new(if private {
+                            crate::icon::IconName::Lock
+                        } else {
+                            crate::icon::IconName::Hash
+                        })
+                        .size(themes::metrics::ICON_SIZE_2XL)
+                        .color(tokens.accent_soft_text),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_2)
+                    .child(
+                        div()
+                            .id("timeline-intro-heading")
+                            .role(gpui::Role::Heading)
+                            .text_size(themes::metrics::FONT_SIZE_2XL)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(subject.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_color(colors.text_muted)
+                            .child(subject.line.clone()),
+                    ),
+            );
+        if any {
+            col = col.child(cards);
+        }
+        col.into_any_element()
     }
 
     /// The file toast and attach refusals, under the list.
@@ -2993,7 +3214,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .window(&self.conversation)
             .is_some_and(|w| w.is_loaded() && w.is_empty() && !w.has_more_before());
         let empty_intro = if loaded_empty {
-            self.render_intro(cx)
+            self.render_intro(true, cx)
         } else {
             None
         };

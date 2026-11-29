@@ -75,6 +75,8 @@ pub const RADIUS_AVATAR: Pixels = px(8.0);
 
 /// Token `radius.floating`.
 pub const RADIUS_FLOATING: Pixels = px(9.0);
+/// Token `radius.tile`.
+pub const RADIUS_TILE: Pixels = px(14.0);
 
 /// Token `font.size.3xs`.
 pub const FONT_SIZE_3XS: Pixels = px(10.0);
@@ -135,6 +137,9 @@ pub const ICON_SIZE_LG: Pixels = px(18.0);
 
 /// Token `icon-size.xl`.
 pub const ICON_SIZE_XL: Pixels = px(20.0);
+
+/// Token `icon-size.2xl`.
+pub const ICON_SIZE_2XL: Pixels = px(26.0);
 
 /// Token `layout.titlebar`.
 pub const LAYOUT_TITLEBAR: Pixels = px(44.0);
@@ -225,6 +230,12 @@ pub const LAYOUT_AVATAR_LG: Pixels = px(72.0);
 
 /// Token `layout.avatar-card`.
 pub const LAYOUT_AVATAR_CARD: Pixels = px(56.0);
+
+/// Token `layout.empty-tile`.
+pub const LAYOUT_EMPTY_TILE: Pixels = px(52.0);
+
+/// Token `layout.suggestion-tile`.
+pub const LAYOUT_SUGGESTION_TILE: Pixels = px(34.0);
 
 /// Token `layout.people-panel`.
 pub const LAYOUT_PEOPLE_PANEL: Pixels = px(480.0);

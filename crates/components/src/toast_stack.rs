@@ -36,6 +36,9 @@ pub enum ToastKind {
     Success,
     Info,
     Error,
+    /// An update waiting for its restart: the download icon in the signal
+    /// colour and an optional progress bar.
+    Update,
 }
 
 /// Identifies a toast, for [`ToastStack::dismiss`].
@@ -52,6 +55,8 @@ pub struct Toast {
     detail: Option<SharedString>,
     action: Option<(SharedString, ActionFn)>,
     timeout: Option<Duration>,
+    /// 0 to 1, drawn under the detail as a progress bar.
+    progress: Option<f32>,
 }
 
 impl Toast {
@@ -62,6 +67,7 @@ impl Toast {
             detail: None,
             action: None,
             timeout: None,
+            progress: None,
         }
     }
 
@@ -88,6 +94,12 @@ impl Toast {
         self
     }
 
+    /// A progress bar under the detail, from 0 to 1 (clamped when drawn).
+    pub fn progress(mut self, fraction: f32) -> Self {
+        self.progress = Some(fraction.clamp(0.0, 1.0));
+        self
+    }
+
     fn stay(&self) -> Duration {
         let base = self.timeout.unwrap_or(match self.kind {
             ToastKind::Error => TOAST_ERROR_TIMEOUT,
@@ -105,6 +117,7 @@ impl Toast {
         self.kind == other.kind
             && self.title == other.title
             && self.detail == other.detail
+            && self.progress == other.progress
             && self.action.is_none()
             && other.action.is_none()
     }
@@ -116,6 +129,8 @@ pub struct Shown {
     pub kind: ToastKind,
     pub title: SharedString,
     pub detail: Option<SharedString>,
+    /// 0 to 1, drawn under the detail as a progress bar.
+    pub progress: Option<f32>,
     /// Title and detail as one accessible label, built once.
     label: SharedString,
     toast: Toast,
@@ -225,6 +240,7 @@ impl ToastStack {
             kind: toast.kind,
             title: toast.title.clone(),
             detail: toast.detail.clone(),
+            progress: toast.progress,
             label,
             toast,
             timer: None,
@@ -329,6 +345,7 @@ impl Render for ToastStack {
                 ),
                 ToastKind::Info => (IconName::Info, colors.text_accent, gpui::Role::Status),
                 ToastKind::Error => (IconName::Alert, theme.status().error, gpui::Role::Alert),
+                ToastKind::Update => (IconName::Download, tokens.signal, gpui::Role::Status),
             };
             let mut body = div().flex().flex_col().flex_1().min_w_0().child(
                 div()
@@ -337,6 +354,23 @@ impl Render for ToastStack {
             );
             if let Some(d) = &s.detail {
                 body = body.child(div().text_color(colors.text_muted).child(d.clone()));
+            }
+            if let Some(p) = s.progress {
+                body = body.child(
+                    div()
+                        .mt(metrics::SPACE_4)
+                        .h(metrics::SPACE_2)
+                        .rounded(metrics::RADIUS_SM)
+                        .bg(tokens.bg_sunken)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(p.clamp(0.0, 1.0)))
+                                .rounded(metrics::RADIUS_SM)
+                                .bg(tokens.signal),
+                        ),
+                );
             }
             if let Some((label, _)) = &s.toast.action {
                 let hover = colors.element_hover;

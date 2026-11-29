@@ -42,6 +42,9 @@ struct Offer {
     url: Url,
     package: Option<UpdatePackage>,
     phase: UpdatePhase,
+    /// Bytes received and the package size, while it downloads.
+    received: u64,
+    total: u64,
 }
 
 pub const RELEASES_API: &str = "https://api.github.com/repos/oscarbc96/parla/releases/latest";
@@ -417,6 +420,8 @@ impl UpdateManager {
                     url,
                     package,
                     phase: UpdatePhase::Offer,
+                    received: 0,
+                    total: 0,
                 });
                 self.publish(cx);
             }
@@ -457,6 +462,7 @@ impl UpdateManager {
             &offer.url,
             offer.phase,
             self.can_install(),
+            (offer.total > 0).then_some((offer.received, offer.total)),
         );
         cx.global_mut::<ConfigBanner>().set_update_notice(notice);
         cx.refresh_windows();
@@ -477,6 +483,8 @@ impl UpdateManager {
         if !offer.phase.start() {
             return;
         }
+        offer.received = 0;
+        offer.total = pkg.dmg.size;
         self.attempt += 1;
         let attempt = self.attempt;
         self.publish(cx);
@@ -571,6 +579,10 @@ impl UpdateManager {
         cx: &mut Context<Self>,
     ) {
         if attempt == self.attempt {
+            if let Some(o) = self.offer.as_mut() {
+                o.received = received;
+                o.total = total;
+            }
             self.step(|p| p.progress(received, total), cx);
         }
     }
@@ -578,9 +590,20 @@ impl UpdateManager {
     /// Applies one phase transition and repaints the notice when it moved.
     /// Returns whether the phase moved.
     fn step(&mut self, f: impl FnOnce(&mut UpdatePhase) -> bool, cx: &mut Context<Self>) -> bool {
+        let was = self.offer.as_ref().map(|o| o.phase);
         let moved = self.offer.as_mut().is_some_and(|o| f(&mut o.phase));
         if moved {
             self.publish(cx);
+            let ready = self
+                .offer
+                .as_ref()
+                .filter(|o| matches!(o.phase, UpdatePhase::Ready))
+                .map(|o| o.version.clone());
+            if was != Some(UpdatePhase::Ready)
+                && let Some(version) = ready
+            {
+                push_ready_toast(cx, &version);
+            }
         }
         moved
     }
@@ -611,24 +634,35 @@ impl UpdateManager {
 }
 
 /// The notice for `version` in `phase`. `can_install` says whether this build
-/// can install updates itself (the **Update** button).
+/// can install updates itself (the **Update** button); `progress` is the
+/// downloaded and total bytes while the package downloads.
 pub fn notice_for(
     cx: &App,
     version: &semver::Version,
     url: &Url,
     phase: UpdatePhase,
     can_install: bool,
+    progress: Option<(u64, u64)>,
 ) -> UpdateNotice {
     let l = i18n::gpui::localizer(cx);
     let v = version.to_string();
     let text = match phase {
         UpdatePhase::Offer => t!(l, "update-available", version = v),
-        UpdatePhase::Downloading { percent } => t!(
-            l,
-            "update-downloading",
-            version = v,
-            percent = percent.to_string()
-        ),
+        UpdatePhase::Downloading { percent } => match progress {
+            Some((received, total)) => t!(
+                l,
+                "update-downloading-progress",
+                version = v,
+                received = components::files::format_size(received, &l),
+                total = components::files::format_size(total, &l)
+            ),
+            None => t!(
+                l,
+                "update-downloading",
+                version = v,
+                percent = percent.to_string()
+            ),
+        },
         UpdatePhase::Installing => t!(l, "update-installing", version = v),
         UpdatePhase::Ready => t!(l, "update-ready", version = v),
         UpdatePhase::Failed(UpdateFailure::Download) => {
@@ -661,6 +695,22 @@ pub fn notice_for(
         install_label,
         restart_label,
     }
+}
+
+/// Announces a finished install with a toast (board States, "Toast stack"):
+/// the update icon in the signal colour, a full bar, and Restart.
+fn push_ready_toast(cx: &mut App, version: &semver::Version) {
+    let l = i18n::gpui::localizer(cx);
+    let title = t!(l, "update-toast-title", version = version.to_string()).into_owned();
+    let detail = t!(l, "update-toast-detail").into_owned();
+    let restart = t!(l, "update-toast-restart").into_owned();
+    components::Toasts::push(
+        cx,
+        components::Toast::new(components::ToastKind::Update, title)
+            .detail(detail)
+            .progress(1.0)
+            .action(restart, crate::updates::restart_to_update),
+    );
 }
 
 #[derive(Clone)]

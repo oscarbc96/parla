@@ -1,5 +1,5 @@
-//! Free space on the volume that holds the store, for the "Disk nearly full"
-//! banner.
+//! Free space on the volume that holds the store, for the "Local store is
+//! nearly full" banner.
 
 use std::path::Path;
 

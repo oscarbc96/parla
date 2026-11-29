@@ -639,6 +639,19 @@ impl Stage {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Timeline::new(ss, o, Clock::H24, cx))
         };
+        // The empty channel's suggestions: the stage has no windows behind
+        // them, so they are drawn with no-op actions.
+        timeline.update(cx, |t, cx| {
+            let add: components::ChannelIntroAction = Rc::new(|_, _| {});
+            let topic: components::ChannelIntroAction = Rc::new(|_, _| {});
+            t.set_channel_intro_actions(
+                components::ChannelIntroActions {
+                    add_people: Some(add),
+                    set_topic: Some(topic),
+                },
+                cx,
+            );
+        });
         let composer = {
             let (ss, o) = (session.clone(), open.clone());
             cx.new(|cx| Composer::new(ss, o, cx))
