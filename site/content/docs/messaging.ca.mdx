@@ -100,6 +100,10 @@ com a llegit.
 Els missatges d'aplicacions i bots porten una etiqueta **APP** després del nom de
 l'autor.
 
+Un canal té pestanyes Missatges i Fitxers sota la capçalera. Un missatge directe
+no té fila de pestanyes: obre'n la vista de Fitxers, i torna a Missatges, des del
+menú Més de la seva capçalera.
+
 ## Escriure i enviar
 
 Fes clic al compositor i escriu. Per defecte, Retorn envia i Majúscules-Retorn fa
@@ -120,13 +124,14 @@ missatge ara i el chevron del costat obre **Envia més tard**.
 | `tab`         | Inserir la menció, el canal o l'emoji seleccionat |
 
 Per editar un missatge teu, selecciona'l i prem `e`. Per esborrar-lo, prem
-`cmd-backspace`. Parla pregunta abans d'esborrar. Editar i esborrar només funcionen
-en missatges que pots canviar.
+`cmd-backspace`. Parla pregunta abans d'esborrar, amb el missatge tal com apareix
+a la conversa. Editar i esborrar només funcionen en missatges que pots canviar.
 
 Parla desa el text del compositor com a esborrany de cada conversa i fil. L'esborrany
 es desa en canviar de conversa, tancar un fil o sortir, no amb un temporitzador.
 Buidar el compositor esborra l'esborrany. **Esborranys** a la barra lateral
-enumera tots els esborranys, del més recent al més antic.
+enumera tots els esborranys, del més recent al més antic. Prem `escape` o obre
+una conversa per sortir de la llista.
 
 Quan una altra persona està escrivint, una línia sobre el compositor diu qui és.
 La teva pròpia escriptura no es mostra mai.
@@ -192,6 +197,13 @@ una campana ressaltada vol dir que segueixes el fil i en reps les respostes nove
 Segueixes un fil on has respost. Una resposta també es pot enviar a la conversa
 principal: marca **Envia també a #canal** sota el compositor del fil, o assigna
 `composer::ToggleBroadcast` si vols una tecla per a això.
+
+La capçalera del panell anomena el fil i la conversa a la qual pertany. Sota el
+primer missatge, una línia amb el nombre de respostes el separa d'elles, i el
+compositor comença amb «Respon…». Quan el primer missatge no és d'avui, la seva
+hora inclou el dia. **Obre en una finestra nova** mou el fil a la seva pròpia
+finestra, la capçalera de la qual mostra els mateixos noms, un botó per tornar a
+la finestra principal, la campana de notificacions i un menú per tancar el fil.
 
 ## Cerca
 

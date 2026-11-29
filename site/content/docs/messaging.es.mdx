@@ -102,6 +102,10 @@ vista no marca nada como leído.
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor.
 
+Un canal tiene pestañas Mensajes y Archivos bajo la cabecera. Un mensaje directo
+no tiene fila de pestañas: abre su vista de Archivos, y vuelve a Mensajes, desde
+el menú Más de su cabecera.
+
 ## Escribir y enviar
 
 Haz clic en el compositor y escribe. De forma predeterminada, Intro envía y
@@ -123,13 +127,15 @@ más tarde**.
 | `tab`         | Insertar la mención, el canal o el emoji seleccionado |
 
 Para editar un mensaje tuyo, selecciónalo y pulsa `e`. Para borrarlo, pulsa
-`cmd-backspace`. Parla pregunta antes de borrar. Editar y borrar solo funcionan
-en mensajes que puedes cambiar.
+`cmd-backspace`. Parla pregunta antes de borrar, con el mensaje tal como aparece
+en la conversación. Editar y borrar solo funcionan en mensajes que puedes
+cambiar.
 
 Parla guarda el texto del compositor como borrador de cada conversación e hilo.
 El borrador se guarda al cambiar de conversación, cerrar un hilo o salir, no con
 un temporizador. Vaciar el compositor borra el borrador. **Borradores** en la
 barra lateral enumera todos los borradores, del más reciente al más antiguo.
+Pulsa `escape` o abre una conversación para salir de la lista.
 
 Cuando otra persona está escribiendo, una línea sobre el compositor dice quién
 es. Tu propia escritura nunca se muestra.
@@ -197,6 +203,13 @@ respuestas. Sigues un hilo en el que has respondido. Una respuesta también se
 puede enviar a la conversación principal: marca **Enviar también a #canal** bajo
 el compositor del hilo, o asigna `composer::ToggleBroadcast` si quieres una tecla
 para eso.
+
+La cabecera del panel nombra el hilo y la conversación a la que pertenece. Bajo
+el primer mensaje, una línea con el número de respuestas lo separa de ellas, y
+el compositor empieza con «Responder…». Cuando el primer mensaje no es de hoy,
+su hora incluye el día. **Abrir en una ventana nueva** mueve el hilo a su propia
+ventana, cuya cabecera muestra los mismos nombres, un botón para volver a la
+ventana principal, la campana de notificaciones y un menú para cerrar el hilo.
 
 ## Búsqueda
 

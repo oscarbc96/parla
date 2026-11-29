@@ -4,15 +4,15 @@
       "scenario": "thread_open",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-light.png",
-      "hash": "99485e79c5e11a0dca6860630b5602e94eb4decd987b87608e2e4823664e9180",
-      "bytes": 54216
+      "hash": "f2bdc93837f3880b2cf58008cb3c351f9657df122ae80c5f31b3923830020239",
+      "bytes": 55868
     },
     "thread-dark.webp": {
       "scenario": "thread_open",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-dark.png",
-      "hash": "b475e06b89278ebc895b462fc28768d926a0682d7719404d618cb4422a89f3c6",
-      "bytes": 53906
+      "hash": "fd101133b4a2c67c585c2c96c2f6524656d98d86c3601a4ebe0599d65b231c99",
+      "bytes": 54916
     },
     "search-light.webp": {
       "scenario": "search_results",

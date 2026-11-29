@@ -47,6 +47,8 @@ shell-delete-all-title = ¿Borrar todos los datos de Parla?
 shell-delete-all-detail = Se cerrará la sesión en todos los espacios de trabajo y se borrará todo lo que Parla guarda en este dispositivo: cachés, borradores, mensajes en cola, sesiones guardadas y la base de datos local. Se conservan tus ajustes, el mapa de teclas y los temas.
 shell-delete-all-confirm = Borrar todos los datos
 shell-delete-message-title = ¿Eliminar mensaje?
+shell-delete-message-body = Esto lo elimina para todos en { $channel }. No se puede deshacer.
+shell-delete-message-body-conversation = Esto lo elimina para todos en esta conversación. No se puede deshacer.
 shell-delete-message-confirm = Eliminar
 shell-removal-failed = No se ha podido terminar de borrar los datos: { $reason }
 menu-view-details = Ver detalles
@@ -68,6 +70,9 @@ shell-notify-settings = Todos los ajustes de notificaciones…
 shell-show-details = Mostrar detalles del canal
 shell-hide-details = Ocultar detalles del canal
 shell-pop-out-title = { $conversation } · { $workspace }
+thread-back = Volver a la ventana principal
+thread-more = Más
+thread-close-window = Cerrar el hilo
 
 ## Avisos
 expiry-message = Tu sesión de { $workspace } ha caducado.

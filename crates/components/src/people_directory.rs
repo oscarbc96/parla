@@ -2,7 +2,7 @@
 //! of the workspace's member index as a card with avatar, name, title,
 //! presence and local time, searchable by name or title and filtered by time
 //! zone and bots. A card's Message opens (or starts) the direct message; the
-//! person button opens the profile panel.
+//! name opens the profile panel.
 //!
 //! Built for 10k members: the index (sorted, lower-cased search keys, one
 //! time zone per distinct zone) is built once and then patched one member at
@@ -32,7 +32,7 @@ use themes::metrics::{
     SPACE_5, SPACE_6,
 };
 
-use crate::controls::{ButtonKind, IconButtonSize};
+use crate::controls::ButtonKind;
 use crate::icon::{Icon, IconName};
 use crate::text_input::{TextInput, TextInputEvent};
 
@@ -717,6 +717,31 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                     .clone()
                     .or_else(|| e.is_bot.then(|| self.labels.bot.clone()));
                 let this = cx.entity().downgrade();
+                // The board's card has one button: the name itself opens the
+                // profile (a tab stop too).
+                let name_el = div()
+                    .id(("people-profile", n))
+                    .debug_selector(move || format!("people-profile-{n}"))
+                    .w_full()
+                    .mt(SPACE_1)
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_center()
+                    .text_size(FONT_SIZE_SM)
+                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_color(colors.text)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .hover(|d| d.underline())
+                    .role(gpui::Role::Link)
+                    .aria_label(self.labels.profile.clone())
+                    .child(e.name.clone());
+                let name_el = crate::controls::on_activate_app(name_el, move |_, cx| {
+                    this.update(cx, |v, cx| v.view_profile(n, cx)).ok();
+                });
                 let card = div()
                     .id(("people-card", n))
                     .debug_selector(move || format!("people-card-{n}"))
@@ -745,54 +770,23 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
                         ("people-dot", colors.surface_background),
                         e.avatar.as_ref(),
                     ))
-                    .child(
-                        div()
-                            .w_full()
-                            .mt(SPACE_1)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_center()
-                            .text_size(FONT_SIZE_SM)
-                            .font_weight(FONT_WEIGHT_BOLD)
-                            .text_color(colors.text)
-                            .child(e.name.clone()),
-                    )
+                    .child(name_el)
                     .child(sub(title))
                     .child(sub(time))
                     .child(
-                        div()
-                            .flex()
+                        div().mt(SPACE_1).child(crate::controls::on_activate(
+                            crate::controls::button_small(
+                                ("people-message", n),
+                                self.labels.message.clone(),
+                                ButtonKind::Secondary,
+                                &colors,
+                            )
+                            .debug_selector(move || format!("people-message-{n}"))
                             .w_full()
-                            .items_center()
-                            .gap(SPACE_3)
-                            .mt(SPACE_1)
-                            .child(crate::controls::on_activate(
-                                crate::controls::button_small(
-                                    ("people-message", n),
-                                    self.labels.message.clone(),
-                                    ButtonKind::Secondary,
-                                    &colors,
-                                )
-                                .debug_selector(move || format!("people-message-{n}"))
-                                .flex_1()
-                                .min_w_0(),
-                                cx,
-                                move |this, _, cx| this.message(n, cx),
-                            ))
-                            .child(
-                                crate::controls::icon_button_sized(
-                                    ("people-profile", n),
-                                    IconName::User,
-                                    self.labels.profile.clone(),
-                                    IconButtonSize::Large,
-                                    &colors,
-                                    move |_, cx| {
-                                        this.update(cx, |v, cx| v.view_profile(n, cx)).ok();
-                                    },
-                                )
-                                .debug_selector(move || format!("people-profile-{n}")),
-                            ),
+                            .min_w_0(),
+                            cx,
+                            move |this, _, cx| this.message(n, cx),
+                        )),
                     );
                 row = row.child(card);
             }
@@ -830,11 +824,18 @@ impl<S: PeopleSource + 'static> PeopleDirectory<S> {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let accent = themes::parla_tokens(&theme).accent_soft_text;
-        crate::controls::on_activate(
-            crate::settings_controls::chip(id, label, on, &colors, accent),
-            cx,
-            move |this, _, cx| this.toggle_filter(filter, cx),
-        )
+        // The board's chip carries an × once on ("Title: Design ×"); these
+        // chips toggle in place, so an off one has no menu chevron.
+        let base = crate::settings_controls::chip(id, label, on, &colors, accent)
+            .gap(SPACE_3)
+            .when(on, |d| {
+                d.child(
+                    Icon::new(IconName::X)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(accent),
+                )
+            });
+        crate::controls::on_activate(base, cx, move |this, _, cx| this.toggle_filter(filter, cx))
     }
 }
 

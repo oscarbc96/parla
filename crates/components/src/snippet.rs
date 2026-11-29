@@ -612,7 +612,7 @@ pub fn render_snippet(
         .child(
             crate::controls::icon_button(
                 "snippet-open",
-                IconName::Maximize,
+                IconName::External,
                 t!(l, "snippet-open").into_owned(),
                 &colors,
                 on_open,
@@ -746,7 +746,7 @@ pub fn render_snippet(
         .w_full()
         .max_w(metrics::LAYOUT_CODE_MAX_W)
         .overflow_hidden()
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::RADIUS_CONTROL_LG)
         .border_1()
         .border_color(tokens.code_border)
         .bg(colors.surface_background)

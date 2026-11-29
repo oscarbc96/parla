@@ -1423,6 +1423,39 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.pending_delete.as_ref()
     }
 
+    /// The message `id` as the delete confirmation previews it (board
+    /// MessageStates): author, time, picture, text and its channel.
+    pub fn message_preview(
+        &self,
+        id: &MessageId,
+        l: &i18n::Localizer,
+        cx: &App,
+    ) -> Option<crate::channel_admin::DeletePreview> {
+        let s = self.session.read(cx);
+        let m = s
+            .window(&id.conversation)?
+            .messages()
+            .iter()
+            .find(|m| &m.id == id)?;
+        let member = m.author.as_ref().and_then(|u| s.member(u));
+        let channel = s.conversation(&id.conversation).and_then(|c| match c.kind {
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                Some(gpui::SharedString::from(format!("#{}", c.name)))
+            }
+            _ => None,
+        });
+        Some(crate::channel_admin::DeletePreview {
+            author: author_name(member, l),
+            time: format_time(&m.id.ts, self.clock, &self.tz, l).into(),
+            avatar: member.and_then(|mem| {
+                mem.avatar_for(themes::metrics::LAYOUT_AVATAR_MD.as_f32())
+                    .cloned()
+            }),
+            text: self.delete_preview(m, cx).into(),
+            channel,
+        })
+    }
+
     /// Summary row data for a thread root; `None` without the threads capability or replies.
     pub fn thread_summary(&self, id: &MessageId, cx: &App) -> Option<ThreadSummary> {
         let s = self.session.read(cx);
@@ -2449,6 +2482,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             mem.avatar_for(themes::metrics::LAYOUT_MSG_AVATAR.as_f32())
                 .cloned()
         });
+        let bot = author_member.is_some_and(|mem| mem.is_bot);
         let status = author_member
             .and_then(|mem| mem.status.as_ref())
             .filter(|st| domain::status_visible(st, crate::now_secs(cx)))
@@ -2484,6 +2518,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             density: self.density,
             show_avatar: self.show_avatars,
             avatar,
+            bot,
+            inset: themes::metrics::SPACE_7,
+            pad_y: None,
         }
         .render(&theme, &l);
         let colors = theme.colors();

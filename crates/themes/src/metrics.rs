@@ -218,6 +218,18 @@ pub const LAYOUT_HEADER: Pixels = px(56.0);
 /// Token `layout.header-action`.
 pub const LAYOUT_HEADER_ACTION: Pixels = px(30.0);
 
+/// Token `layout.header-dm`.
+pub const LAYOUT_HEADER_DM: Pixels = px(60.0);
+
+/// Token `layout.avatar-md`.
+pub const LAYOUT_AVATAR_MD: Pixels = px(28.0);
+
+/// Token `layout.dialog-message`.
+pub const LAYOUT_DIALOG_MESSAGE: Pixels = px(440.0);
+
+/// Token `layout.msg-pad-thread-root`.
+pub const LAYOUT_MSG_PAD_THREAD_ROOT: Pixels = px(14.0);
+
 /// Token `layout.mac-top-inset`.
 pub const LAYOUT_MAC_TOP_INSET: Pixels = px(32.0);
 

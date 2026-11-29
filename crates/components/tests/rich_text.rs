@@ -332,10 +332,12 @@ fn actions_render_disabled_with_open_link() {
     match &nodes[0] {
         Node::Actions {
             labels,
+            kinds,
             open_label,
             open_url,
         } => {
             assert_eq!(labels, &["Approve".to_string()]);
+            assert_eq!(kinds, &[ControlKind::Button]);
             assert_eq!(open_label, "Open in Fake");
             assert_eq!(
                 open_url.as_deref(),
@@ -1064,6 +1066,13 @@ fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppCo
                 ("success", base.success, faded.success),
                 ("on_success", base.on_success, faded.on_success),
                 ("subtle", base.subtle, faded.subtle),
+                ("code_keyword", base.code_keyword, faded.code_keyword),
+                ("code_string", base.code_string, faded.code_string),
+                ("code_function", base.code_function, faded.code_function),
+                ("code_comment", base.code_comment, faded.code_comment),
+                ("code_number", base.code_number, faded.code_number),
+                ("code_type", base.code_type, faded.code_type),
+                ("accent", base.accent, faded.accent),
             ] {
                 if before != ground {
                     assert_ne!(before, after, "{name}: {label} kept its full strength");
@@ -1081,4 +1090,59 @@ fn a_faded_palette_dims_every_colour_the_rich_text_draws_with(cx: &mut TestAppCo
             }
         }
     });
+}
+
+#[test]
+fn card_fields_are_a_grid_of_labels_over_values() {
+    let s = src();
+    let rt = RichText {
+        blocks: Arc::from(vec![Block::Card(domain::Card {
+            color: None,
+            author: None,
+            title: None,
+            body: vec![],
+            fields: vec![(Arc::from("Channel"), vec![text("beta → stable")])],
+            image: None,
+            thumb: None,
+            footer: None,
+        })]),
+    };
+    let nodes = build_nodes(&rt, &rcx(&s));
+    match &nodes[0] {
+        Node::Card { children, .. } => match &children[0] {
+            Node::Fields(fields) => {
+                assert_eq!(fields.len(), 1);
+                assert_eq!(fields[0].0.text, "Channel");
+                assert_eq!(fields[0].1.text, "beta → stable");
+            }
+            n => panic!("not fields: {n:?}"),
+        },
+        n => panic!("not a card: {n:?}"),
+    }
+}
+
+#[test]
+fn a_fenced_code_block_carries_its_syntax_spans() {
+    let s = src();
+    let rt = RichText {
+        blocks: Arc::from(vec![Block::Code {
+            lang: Some(Arc::from("rust")),
+            text: Arc::from("let theme = cx.global::<Theme>();"),
+        }]),
+    };
+    let nodes = build_nodes(&rt, &rcx(&s));
+    match &nodes[0] {
+        Node::Code(block) => {
+            assert_eq!(block.lines.len(), 1);
+            assert_eq!(
+                block.lines[0].0.as_ref(),
+                "let theme = cx.global::<Theme>();"
+            );
+            assert!(
+                !block.lines[0].1.is_empty(),
+                "the keywords and the type are coloured"
+            );
+        }
+        n => panic!("not code: {n:?}"),
+    }
 }

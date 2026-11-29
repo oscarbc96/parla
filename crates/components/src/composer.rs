@@ -451,6 +451,12 @@ pub struct Composer<S: ComposerSource + 'static> {
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
     /// surface (a thread or pop-out panel).
     app_ground: bool,
+    /// Replaces the placeholder (a thread's "Reply…"); `None` uses the
+    /// conversation's own.
+    placeholder: Option<SharedString>,
+    /// The host's outer padding (top, right, bottom, left); `None` keeps the
+    /// main window's 12 by 8.
+    outer_pad: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
     broadcast: bool,
     upload_dir: std::path::PathBuf,
     notice: Option<Notice>,
@@ -600,6 +606,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             editing: None,
             reply_root: None,
             app_ground: true,
+            placeholder: None,
+            outer_pad: None,
             broadcast: false,
             upload_dir: crate::upload::uploads_dir(),
             notice: None,
@@ -1590,6 +1598,24 @@ impl<S: ComposerSource + 'static> Composer<S> {
         } else {
             colors.surface_background
         }
+    }
+
+    /// Replaces the placeholder ("Reply…" in a panel, "Reply in thread" in the
+    /// popped-out window); `None` goes back to the conversation's own.
+    pub fn set_placeholder(&mut self, placeholder: Option<SharedString>, cx: &mut Context<Self>) {
+        self.placeholder = placeholder;
+        cx.notify();
+    }
+
+    /// The host's outer padding (top, right, bottom, left); a thread panel lays
+    /// the composer out with its own.
+    pub fn set_outer_pad(
+        &mut self,
+        pad: Option<(gpui::Pixels, gpui::Pixels, gpui::Pixels, gpui::Pixels)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.outer_pad = pad;
+        cx.notify();
     }
 
     pub fn reply_root(&self) -> Option<&MessageId> {
@@ -4212,8 +4238,8 @@ pub fn placeholder_conversation(kind: domain::ConversationKind, name: &str) -> O
 
 /// The draft placeholder: the conversation's name when the host knows it (the
 /// Main board's "Message #design-system"), the generic copy otherwise, and the
-/// edit copy while a message is being edited. Thread replies keep the generic
-/// copy (the thread board has its own).
+/// edit copy while a message is being edited. A thread reply reads "Reply…"
+/// (board Thread).
 pub(crate) fn placeholder_text(
     editing: bool,
     reply: bool,
@@ -4223,7 +4249,10 @@ pub(crate) fn placeholder_text(
     if editing {
         return t!(l, "composer-edit-placeholder").into_owned();
     }
-    match conversation.filter(|_| !reply) {
+    if reply {
+        return t!(l, "composer-reply-placeholder").into_owned();
+    }
+    match conversation {
         Some(c) => t!(
             l,
             "composer-placeholder-conversation",
@@ -4256,14 +4285,18 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             self.refocus = true;
         }
         let editing = self.editing.is_some();
-        let placeholder = placeholder_text(
-            editing,
-            self.reply_root.is_some(),
-            self.session
-                .read(cx)
-                .conversation_placeholder(&self.conversation),
-            cx.localizer(),
-        );
+        // A host's own placeholder (a thread's "Reply…") wins unless editing.
+        let placeholder = match (&self.placeholder, editing) {
+            (Some(p), false) => p.to_string(),
+            _ => placeholder_text(
+                editing,
+                self.reply_root.is_some(),
+                self.session
+                    .read(cx)
+                    .conversation_placeholder(&self.conversation),
+                cx.localizer(),
+            ),
+        };
         self.input
             .update(cx, |i, _| i.set_placeholder_str(&placeholder));
         if std::mem::take(&mut self.refocus) {
@@ -4365,6 +4398,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .px(metrics::SPACE_7)
             .pt(metrics::SPACE_2)
             .pb(metrics::SPACE_6)
+            // A thread panel lays the composer out with its own padding
+            // (board Thread: 0 16 16; PopoutThread: 8 20 16).
+            .when_some(self.outer_pad, |d, (t, r, b, l)| d.pt(t).pr(r).pb(b).pl(l))
             .bg(self.ground(colors))
             .children(popup)
             .children(slash_menu)
@@ -4942,7 +4978,7 @@ mod tests {
         // A reply and an edit keep their own copy.
         assert_eq!(
             placeholder_text(false, true, Some("#design-system".into()), &l),
-            "Write a message"
+            "Reply\u{2026}"
         );
         assert_eq!(
             placeholder_text(true, false, Some("#design-system".into()), &l),

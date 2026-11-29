@@ -60,6 +60,8 @@ shell-delete-all-title = Delete all Parla data?
 shell-delete-all-detail = This signs you out of every workspace and deletes everything Parla stores on this device: caches, drafts, queued messages, saved sign-ins and the local database. Your settings, keymap and themes are kept.
 shell-delete-all-confirm = Delete all data
 shell-delete-message-title = Delete message?
+shell-delete-message-body = This removes it for everyone in { $channel }. It can't be undone.
+shell-delete-message-body-conversation = This removes it for everyone in this conversation. It can't be undone.
 shell-delete-message-confirm = Delete
 shell-removal-failed = Could not finish removing the data: { $reason }
 menu-view-details = View details
@@ -81,6 +83,9 @@ shell-notify-settings = All notification settings…
 shell-show-details = Show channel details
 shell-hide-details = Hide channel details
 shell-pop-out-title = { $conversation } · { $workspace }
+thread-back = Back to main window
+thread-more = More
+thread-close-window = Close thread
 
 ## Banners
 expiry-message = Your { $workspace } session expired.

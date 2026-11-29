@@ -40,6 +40,9 @@ impl Render for Host {
                 density: Density::Compact,
                 show_avatar: true,
                 avatar: None,
+                bot: false,
+                inset: themes::metrics::SPACE_7,
+                pad_y: None,
             }
             .render(&theme, &common::en()),
         )
@@ -107,6 +110,9 @@ impl Render for FailedHost {
                 density: Density::Compact,
                 show_avatar: true,
                 avatar: None,
+                bot: false,
+                inset: themes::metrics::SPACE_7,
+                pad_y: None,
             }
             .render(&theme, &common::en()),
         )
@@ -163,6 +169,31 @@ fn failed_row_actions_are_keyboard_reachable(cx: &mut TestAppContext) {
 fn restart_failure_warns_the_message_may_have_been_sent(cx: &mut TestAppContext) {
     let (_, vcx) = failed_window_with(cx, domain::RESTART_REASON);
     assert!(vcx.debug_bounds("message-failed-note").is_some());
+}
+
+#[gpui::test]
+fn a_failed_row_marks_not_sent_with_the_alert_icon(cx: &mut TestAppContext) {
+    let (_, vcx) = failed_window_with(cx, "boom");
+    let mark = vcx
+        .debug_bounds("message-not-sent-mark")
+        .expect("the Not sent mark is drawn");
+    assert!(mark.size.width > gpui::px(0.0));
+}
+
+#[gpui::test]
+fn the_queued_label_takes_the_subtle_text_colour(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        let registry = themes::ThemeRegistry::global(cx);
+        for name in [themes::DEFAULT_LIGHT, themes::DEFAULT_DARK] {
+            let theme = registry.get(name).unwrap();
+            assert_eq!(
+                components::message_row::queued_color(&theme),
+                themes::parla_tokens(&theme).text_subtle,
+                "{name}: the board's .st t-subtle"
+            );
+        }
+    });
 }
 
 #[gpui::test]

@@ -173,6 +173,8 @@ composer-typing =
        *[other] Diverses persones estan escrivint
     }
 composer-edit-placeholder = Edita el missatge
+composer-reply-placeholder = Respon…
+composer-reply-in-thread-placeholder = Respon al fil
 composer-attach = Adjunta fitxers
 composer-emoji = Afegeix un emoji
 composer-gif = GIF
@@ -359,6 +361,7 @@ clip-volume = Volum
 
 ## Text enriquit
 rich-open-in = Obre a { $provider }
+rich-actions-disabled = Els controls interactius de l'aplicació s'obren al navegador
 rich-image = [imatge]
 rich-image-alt = [imatge: { $alt }]
 

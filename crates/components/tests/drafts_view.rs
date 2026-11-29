@@ -147,6 +147,17 @@ fn the_trash_button_deletes_only_that_draft(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_header_counts_the_drafts_and_has_no_close_button(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = setup(cx, sample());
+    let count = vcx.debug_bounds("drafts-count").expect("the count chip");
+    assert!(count.size.width > gpui::px(0.0));
+    assert!(
+        vcx.debug_bounds("drafts-close").is_none(),
+        "the board's header has no close button; Escape and the sidebar entry close it"
+    );
+}
+
+#[gpui::test]
 fn no_drafts_shows_the_empty_state(cx: &mut TestAppContext) {
     let (_src, _view, vcx) = setup(cx, vec![]);
     assert!(vcx.debug_bounds("drafts-empty").is_some());

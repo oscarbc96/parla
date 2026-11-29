@@ -8,10 +8,10 @@ use gpui::{
 use i18n::Translate as _;
 use jiff::tz::TimeZone;
 use settings::Clock;
-use themes::{ActiveTheme, parla_tokens};
+use themes::{ActiveTheme, Theme, parla_tokens};
 
 use crate::composer::{Composer, ComposerEvent, ComposerSource};
-use crate::message_row::{MessageRow, author_name, continues, format_time};
+use crate::message_row::{MessageRow, author_name, continues, format_day_time, format_time};
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{RichColors, RichTextCx, render_rich_text};
@@ -104,6 +104,16 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 // The panel is a surface: its composer keeps that ground, not
                 // the main pane's app ground.
                 comp.set_app_ground(false, cx);
+                // The panel draws its own gutter (board Thread): 0 16 16.
+                comp.set_outer_pad(
+                    Some((
+                        themes::metrics::SPACE_0,
+                        themes::metrics::SPACE_6,
+                        themes::metrics::SPACE_6,
+                        themes::metrics::SPACE_6,
+                    )),
+                    cx,
+                );
                 comp
             })
         };
@@ -174,6 +184,29 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
     /// Shows or hides the panel's own header.
     pub fn set_show_header(&mut self, show: bool) {
         self.show_header = show;
+    }
+
+    /// The popped-out window's chrome (board PopoutThread): no panel header, the
+    /// composer at the window's own padding and "Reply in thread".
+    pub fn set_popout_chrome(&mut self, cx: &mut Context<Self>) {
+        self.show_header = false;
+        let l = i18n::gpui::localizer(cx);
+        let placeholder: gpui::SharedString = t!(l, "composer-reply-in-thread-placeholder")
+            .into_owned()
+            .into();
+        let composer = self.composer.clone();
+        composer.update(cx, |c, cx| {
+            c.set_placeholder(Some(placeholder), cx);
+            c.set_outer_pad(
+                Some((
+                    themes::metrics::SPACE_4,
+                    themes::metrics::SPACE_7,
+                    themes::metrics::SPACE_6,
+                    themes::metrics::SPACE_7,
+                )),
+                cx,
+            );
+        });
     }
 
     /// The clock, code font and avatar switch the rows render with (test hooks).
@@ -370,6 +403,18 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let Some(m) = at(ix) else {
             return div().into_any_element();
         };
+        let is_root = offset == 1 && ix == 0;
+        // The panel's rows sit 16 px in (board Thread); the popped-out
+        // window keeps the timeline's 20 (board PopoutThread).
+        let inset = if self.show_header {
+            themes::metrics::SPACE_6
+        } else {
+            themes::metrics::SPACE_7
+        };
+        // The rule under the root counts the thread's replies, also the ones
+        // not loaded yet.
+        let divider_count =
+            (is_root && !replies.is_empty()).then(|| (m.reply_count as usize).max(replies.len()));
         let grouped = ix > 1 && at(ix - 1).is_some_and(|p| continues(p, m));
         let l = cx.localizer();
         let author = author_name(
@@ -390,6 +435,13 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             .edited
             .is_some()
             .then(|| t!(l, "message-edited").into_owned());
+        // The root of the thread carries the day before an older time, like the
+        // board ("Yesterday 17:05").
+        let time = if is_root {
+            format_day_time(&m.id.ts, self.clock, &self.tz, crate::now(cx), l)
+        } else {
+            format_time(&m.id.ts, self.clock, &self.tz, l)
+        };
         // A pending reply dims through the inherited text colour, which does
         // not reach the colours the rich text sets itself; fade them over the
         // panel's editor ground (main's group opacity, one paint each).
@@ -416,7 +468,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                 .and_then(|u| ThreadSource::member(s, u))
                 .is_some_and(|mem| mem.is_bot),
             author_link: None,
-            time: format_time(&m.id.ts, self.clock, &self.tz, l).into(),
+            time: time.into(),
             text: gpui::SharedString::default(),
             state: m.state.clone(),
             queued,
@@ -443,13 +495,27 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
                     mem.avatar_for(themes::metrics::LAYOUT_MSG_AVATAR.as_f32())
                         .cloned()
                 }),
+            bot: m
+                .author
+                .as_ref()
+                .and_then(|u| ThreadSource::member(s, u))
+                .is_some_and(|mem| mem.is_bot),
+            inset,
+            pad_y: (is_root && !self.show_header)
+                .then_some(themes::metrics::LAYOUT_MSG_PAD_THREAD_ROOT),
         }
         .render(&theme, l);
+        let divider = divider_count.map(|n| replies_divider(n, &theme, l, !self.show_header));
         let mut el = div().w_full().child(row);
         if !pills.is_empty() {
-            el = el.child(pills_row(ix, &id, pills, cx, Self::toggle_reaction, None));
+            // Under the body, at the rows' own inset.
+            el = el.child(
+                pills_row(ix, &id, pills, cx, Self::toggle_reaction, None)
+                    .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
+                    .pr(inset),
+            );
         }
-        el.into_any_element()
+        el.children(divider).into_any_element()
     }
 }
 
@@ -459,12 +525,63 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Focusable for 
     }
 }
 
+/// The line between a thread's root and its replies: "3 replies" and a rule.
+/// The panel draws it at its own inset, the popped-out window slightly higher
+/// and heavier (board Thread vs PopoutThread).
+fn replies_divider(count: usize, theme: &Theme, l: &i18n::Localizer, popout: bool) -> AnyElement {
+    let (px, py, gap, weight) = if popout {
+        (
+            themes::metrics::SPACE_7,
+            themes::metrics::SPACE_3,
+            themes::metrics::SPACE_5,
+            themes::metrics::FONT_WEIGHT_SEMIBOLD,
+        )
+    } else {
+        (
+            themes::metrics::SPACE_6,
+            themes::metrics::SPACE_4,
+            themes::metrics::LAYOUT_MSG_PAD_COZY,
+            themes::metrics::FONT_WEIGHT_REGULAR,
+        )
+    };
+    div()
+        .debug_selector(|| "thread-replies-divider".into())
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(gap)
+        .px(px)
+        .py(py)
+        .text_size(themes::metrics::FONT_SIZE_XS)
+        .font_weight(weight)
+        .text_color(parla_tokens(theme).text_subtle)
+        .child(t!(l, "thread-replies", count = count as i64).into_owned())
+        .child(div().flex_1().h(gpui::px(1.0)).bg(theme.colors().border))
+        .into_any_element()
+}
+
+/// The conversation a thread belongs to, as the header's subtitle:
+/// "# design-system" (the thread's own conversation, not the workspace).
+fn thread_subtitle<S: TimelineSource>(source: &S, root: &MessageId) -> Option<String> {
+    let c = TimelineSource::conversation(source, &root.conversation)?;
+    Some(match c.kind {
+        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+            format!("# {}", c.name)
+        }
+        _ => c.name.to_string(),
+    })
+}
+
 impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for ThreadPanel<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         // Replies still in flight (a skeleton) or failed (Retry) show under
         // the root instead of nothing.
+        let subtitle = {
+            let s = self.session.read(cx);
+            thread_subtitle(s, &self.root)
+        };
         let replies_pending = self
             .session
             .read(cx)
@@ -512,17 +629,40 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         .flex()
                         .justify_between()
                         .items_center()
-                        .px(themes::metrics::SPACE_7)
+                        .gap(themes::metrics::SPACE_3)
+                        // Board Thread: 16 px on the title side, 12 px on the
+                        // buttons'.
+                        .pl(themes::metrics::SPACE_6)
+                        .pr(themes::metrics::SPACE_5)
                         .h(themes::metrics::LAYOUT_HEADER)
                         .bg(colors.surface_background)
                         .border_b_1()
                         .border_color(parla_tokens(&theme).border_subtle)
-                        .text_size(themes::metrics::FONT_SIZE_LG)
-                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .child(
                             div()
-                                .debug_selector(|| "thread-title".into())
-                                .child(t!(cx, "thread-title").into_owned()),
+                                .debug_selector(|| "thread-heading".into())
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(themes::metrics::FONT_SIZE_LG)
+                                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                                .child(
+                                    div()
+                                        .debug_selector(|| "thread-title".into())
+                                        .child(t!(cx, "thread-title").into_owned()),
+                                )
+                                .when_some(subtitle, |d, line| {
+                                    d.child(
+                                        div()
+                                            .debug_selector(|| "thread-subtitle".into())
+                                            .truncate()
+                                            .text_size(themes::metrics::FONT_SIZE_XS)
+                                            .font_weight(themes::metrics::FONT_WEIGHT_REGULAR)
+                                            .text_color(parla_tokens(&theme).text_subtle)
+                                            .child(line),
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -608,6 +748,16 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> Render for Thr
                         .child(el),
                 )
             })
-            .child(self.composer.clone())
+            // The popped-out window separates the composer with a rule and
+            // sits it on the board's own padding (PopoutThread).
+            .child(
+                div()
+                    .flex_none()
+                    .when(!self.show_header, |d| {
+                        d.border_t_1()
+                            .border_color(parla_tokens(&theme).border_subtle)
+                    })
+                    .child(self.composer.clone()),
+            )
     }
 }

@@ -1640,7 +1640,17 @@ fn popout_thread() {
         let opts = StageOptions {
             popout: true,
             banner: Some(Box::new(|_, cx| -> AnyElement {
-                parla::popout::thread_header("general \u{b7} Example Workspace", cx)
+                let noop: parla::popout::HeaderAction =
+                    std::rc::Rc::new(|_: &mut gpui::Window, _: &mut gpui::App| {});
+                let actions = parla::popout::ThreadHeaderActions {
+                    back: Some(noop.clone()),
+                    follow: Some(false),
+                    toggle_follow: Some(noop.clone()),
+                    more_open: false,
+                    toggle_more: Some(noop),
+                    more: Vec::new(),
+                };
+                parla::popout::thread_header("#general \u{b7} Example Workspace", &actions, cx)
                     .into_any_element()
             })),
             ..Default::default()

@@ -91,6 +91,10 @@ nothing read.
 
 Messages from apps and bots carry an **APP** tag after the author's name.
 
+A channel has Messages and Files tabs under its header. A direct message has no
+tab row: open its Files view, and switch back to Messages, from the More menu of
+its header.
+
 ## Write and send
 
 Click the composer and type. By default, Enter sends and Shift-Enter makes a new
@@ -111,13 +115,14 @@ and the chevron beside it opens **Send later**.
 | `tab`         | Insert the selected mention, channel or emoji |
 
 To edit your own message, select it and press `e`. To delete it, press
-`cmd-backspace`. Parla asks before deleting. Edit and delete only work on
-messages you are allowed to change.
+`cmd-backspace`. Parla asks before deleting, with the message shown as it
+appears in the conversation. Edit and delete only work on messages you are
+allowed to change.
 
 Parla keeps the text in a composer as a draft for each conversation and thread.
 Drafts are saved when you switch conversation, close a thread or quit. Clearing
 the composer deletes the draft. **Drafts** in the sidebar lists every draft,
-newest first.
+newest first. Press `escape` or open a conversation to leave the list.
 
 When someone else is typing, a line above the composer says who. Your own typing
 never shows.
@@ -179,6 +184,13 @@ a highlighted bell means you follow the thread and get its new replies. You
 follow a thread you replied in. A reply can also be sent to the main
 conversation: tick **Also send to #channel** under the thread composer, or
 bind `composer::ToggleBroadcast` if you want a key for that.
+
+The panel's header names the thread and the conversation it belongs to. Under
+the first message, a line with the number of replies separates it from them,
+and the composer starts with “Reply…”. When the first message is not from
+today, its time includes the day. **Open in new window** moves the thread to
+its own window, whose header shows the same names, a button back to the main
+window, the notification bell and a menu to close the thread.
 
 ## Search
 
