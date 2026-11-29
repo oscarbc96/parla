@@ -144,6 +144,21 @@ pub fn button_small(
         .text_size(metrics::FONT_SIZE_XS)
 }
 
+/// [`danger_button`] in the small size (board `btn-danger btn-sm`).
+pub fn danger_button_small(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<gpui::SharedString>,
+    enabled: bool,
+    theme: &themes::Theme,
+) -> Stateful<Div> {
+    danger_button(id, label, enabled, theme)
+        .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py(metrics::SPACE_0)
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+}
+
 /// An icon-only button: a titlebar-button sized hit target with `icon` in muted
 /// text, the hover ground and the focus ring, a tab stop that Enter and Space
 /// activate. `label` is required: it names the control (tooltip) since the icon
@@ -453,6 +468,21 @@ mod tests {
         assert_eq!(
             label_color(button("b", "Label", ButtonKind::Secondary, true, &colors)),
             Some(colors.text)
+        );
+    }
+
+    #[gpui::test]
+    fn a_danger_button_uses_the_theme_danger_text(cx: &mut gpui::TestAppContext) {
+        cx.update(themes::init_default);
+        let theme = cx.update(|cx| cx.theme().clone());
+        let text = themes::parla_tokens(&theme).danger_text;
+        assert_eq!(
+            label_color(danger_button("b", "Delete", true, &theme)),
+            Some(text)
+        );
+        assert_eq!(
+            label_color(danger_button_small("b", "Delete", true, &theme)),
+            Some(text)
         );
     }
 }

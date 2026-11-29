@@ -1,4 +1,5 @@
 greeting = Hello, { $name }
+key-hint = { $send } send { $dot } { $newline } new line
 sidebar-unreads = Unreads
 sidebar-only-en = Only in the source and Spanish
 sidebar-only-en-es = Only in the source

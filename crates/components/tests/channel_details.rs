@@ -345,12 +345,24 @@ fn with_admin_about_shows_the_description_and_offers_edit_and_add_people(cx: &mu
     assert!(vcx.debug_bounds("details-about-purpose").is_some());
     let b = vcx.debug_bounds("details-edit").expect("edit");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    // The About tab's Leave channel is the board's danger action.
+    let b = vcx.debug_bounds("details-leave").expect("leave");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
     panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     let b = vcx.debug_bounds("details-add-people").expect("add people");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Settings, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let b = vcx.debug_bounds("details-archive").expect("archive");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert_eq!(
         *seen.lock().unwrap(),
-        [ChannelDetailsEvent::Edit, ChannelDetailsEvent::Invite]
+        [
+            ChannelDetailsEvent::Edit,
+            ChannelDetailsEvent::Leave,
+            ChannelDetailsEvent::Invite,
+            ChannelDetailsEvent::Archive,
+        ]
     );
 }

@@ -430,9 +430,9 @@ impl RootView {
                 AdminCall::Leave(c),
             )
         };
-        // Archive, and leaving a private channel (no way back without an
-        // invite), read as danger.
-        let danger = archive || private;
+        // Leaving and archiving cannot be undone from here: the confirm button
+        // is the danger one (the ErrorStates board's `btn-danger`).
+        let danger = true;
         let dialog = cx.new(|cx| ConfirmDialog::new(title, body, ok, cx).danger(danger));
         let target = session.clone();
         let sub = cx.subscribe_in(

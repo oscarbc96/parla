@@ -79,13 +79,27 @@ fn pseudo_is_longer_and_accented() {
         let a = en.format("demo", id, None).into_owned();
         let b = xa.format("demo", id, None).into_owned();
         assert!(
-            b.chars().count() * 10 >= a.chars().count() * 13,
+            b.chars().count() * 10 >= a.chars().count() * 14,
             "{id}: {a:?} -> {b:?}"
         );
         assert!(!b.chars().any(|c| c.is_ascii_alphabetic()), "{id}: {b:?}");
+        // The padding dots sit inside the closing bracket (the Localised board).
+        assert!(b.ends_with(']'), "{id}: {b:?}");
+        assert!(!b.contains("]·"), "{id}: dots outside the bracket: {b:?}");
     }
     let s = t!(xa, "greeting", name = "123");
     assert!(s.ends_with("123]") || s.contains("123"), "{s}");
+}
+
+#[test]
+fn pseudo_keeps_a_hint_separator_between_the_fragments() {
+    let xa = loc(&["en-XA", "en"]);
+    let s = t!(xa, "key-hint", send = "↵", dot = "·", newline = "⇧↵");
+    assert!(
+        s.contains("]·"),
+        "the separator is outside the bracket: {s:?}"
+    );
+    assert!(!s.contains("· ]"), "the separator is not padded: {s:?}");
 }
 
 #[test]

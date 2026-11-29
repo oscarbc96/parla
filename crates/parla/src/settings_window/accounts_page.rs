@@ -182,6 +182,7 @@ impl SettingsView {
                     t!(l, "settings-accounts-sign-out-title", name = name.clone()).into_owned(),
                     t!(l, "settings-accounts-sign-out-detail").into_owned(),
                     t!(l, "settings-accounts-sign-out").into_owned(),
+                    false,
                     window,
                     cx,
                     move |_, _, cx| {
@@ -273,6 +274,7 @@ impl SettingsView {
                     t!(l, "settings-store-clear-title").into_owned(),
                     t!(l, "settings-store-clear-detail").into_owned(),
                     t!(l, "settings-store-clear").into_owned(),
+                    true,
                     window,
                     cx,
                     |_, _, cx| super::clear_cache(cx),
@@ -350,7 +352,7 @@ impl SettingsView {
                 false,
                 cx,
             ))
-            .child(Self::section(
+            .child(Self::danger_section(
                 l,
                 "settings-danger-title",
                 "settings-danger-desc",

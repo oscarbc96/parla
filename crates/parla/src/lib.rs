@@ -5,6 +5,7 @@ i18n::namespace!("parla");
 
 pub mod about;
 pub mod actions;
+pub mod app_confirm;
 mod app_state;
 pub mod call_manager;
 pub mod call_video;

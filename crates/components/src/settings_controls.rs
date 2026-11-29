@@ -556,6 +556,7 @@ fn settings_row_with(
 ) -> Div {
     div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(metrics::SPACE_5)
         .min_h(metrics::LAYOUT_ROW_COZY)
@@ -564,6 +565,11 @@ fn settings_row_with(
                 .flex()
                 .flex_col()
                 .flex_1()
+                // Long labels wrap at word boundaries instead of being squeezed
+                // to one letter per line; the basis makes the control move to
+                // its own line when both do not fit (the Localised board:
+                // settings help text wraps, never clips).
+                .flex_basis(gpui::relative(0.4))
                 .min_w_0()
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text)
@@ -584,6 +590,49 @@ pub fn settings_section(
     subtle: gpui::Hsla,
     hairline: gpui::Hsla,
 ) -> Div {
+    settings_section_with(
+        title,
+        description,
+        body,
+        first,
+        subtle,
+        hairline,
+        colors.text,
+    )
+}
+
+/// A [`settings_section`] for actions that cannot be undone: the title in
+/// `danger`, and the rows inside a hairline box in it (the SettingsAdvanced
+/// board's danger zone).
+pub fn settings_danger_section(
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    body: impl IntoElement,
+    first: bool,
+    subtle: gpui::Hsla,
+    hairline: gpui::Hsla,
+    danger: gpui::Hsla,
+) -> Div {
+    let framed = div()
+        .flex()
+        .flex_col()
+        .p(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_MD)
+        .border_1()
+        .border_color(danger)
+        .child(body);
+    settings_section_with(title, description, framed, first, subtle, hairline, danger)
+}
+
+fn settings_section_with(
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    body: impl IntoElement,
+    first: bool,
+    subtle: gpui::Hsla,
+    hairline: gpui::Hsla,
+    title_color: gpui::Hsla,
+) -> Div {
     div()
         .flex()
         .gap(metrics::SPACE_8)
@@ -600,7 +649,7 @@ pub fn settings_section(
                     div()
                         .text_size(metrics::FONT_SIZE_SM)
                         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                        .text_color(colors.text)
+                        .text_color(title_color)
                         .child(title.into()),
                 )
                 .child(

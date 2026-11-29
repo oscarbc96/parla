@@ -4,8 +4,8 @@
 use components::controls::on_activate_app;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card, density_card, keyword_chip, keyword_field, notice,
-    parse_time, radio_card, segment, segmented, select, select_option, select_trigger, switch,
-    theme_card, time_field,
+    parse_time, radio_card, segment, segmented, select, select_option, select_trigger,
+    settings_row, switch, theme_card, time_field,
 };
 use components::text_input::TextInput;
 use gpui::{
@@ -434,4 +434,45 @@ fn select_list_hangs_under_the_trigger(cx: &mut TestAppContext) {
 fn select_list_flips_above_at_the_window_bottom(cx: &mut TestAppContext) {
     let (trigger, list) = open_edge(cx, true);
     assert!(list.bottom() <= trigger.top(), "{trigger:?} {list:?}");
+}
+
+/// A settings row in a column as narrow as the Settings window's content at
+/// its minimum width.
+struct NarrowRow;
+
+impl Render for NarrowRow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let row = settings_row(
+            "A settings label long enough to need the room",
+            Some("Its help text sits under it".into()),
+            div()
+                .debug_selector(|| "row-control".into())
+                .w(themes::metrics::LAYOUT_FIELD_MD)
+                .h(themes::metrics::LAYOUT_ROW_COZY)
+                .bg(colors.surface_background),
+            &colors,
+            colors.text_muted,
+        )
+        .debug_selector(|| "row".into());
+        div().w(themes::metrics::LAYOUT_SIDEBAR).child(row)
+    }
+}
+
+#[gpui::test]
+fn a_narrow_settings_row_wraps_its_control_instead_of_squeezing_the_label(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| NarrowRow);
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    let row = cx.debug_bounds("row").expect("row drawn");
+    let control = cx.debug_bounds("row-control").expect("control drawn");
+    assert!(
+        control.left() == row.left() && control.top() > row.top(),
+        "the control moves to its own line: row {row:?}, control {control:?}"
+    );
 }

@@ -37,7 +37,6 @@ shell-start-failed = No se ha podido iniciar el espacio de trabajo.
 shell-load-failed = No se ha podido cargar el espacio de trabajo: { $reason }
 shell-unknown-provider = Esta cuenta pertenece a un proveedor desconocido ({ $provider }).
 shell-bootstrap-timeout = el servidor no ha respondido a tiempo
-shell-cancel = Cancelar
 shell-remove-title = ¿Quitar { $name } de Parla?
 shell-remove-detail = Se cerrará la sesión y se borrarán los datos de este espacio de trabajo en este dispositivo: los mensajes en caché, los borradores y los mensajes en cola sin enviar se perderán. No se borra nada en el servidor.
 shell-remove-confirm = Quitar espacio de trabajo

@@ -1,7 +1,8 @@
 //! The channel details panel: a right-hand panel with the About, Members and
 //! Settings tabs of the open conversation. It reads what the store holds and
 //! writes the notification preferences; with channel admin it asks its host to
-//! edit the channel or add people (`ChannelDetailsEvent::Edit`, `Invite`).
+//! edit, leave, archive or add people (`ChannelDetailsEvent::Edit`, `Leave`,
+//! `Archive`, `Invite`).
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -63,6 +64,10 @@ pub enum ChannelDetailsEvent {
     Edit,
     /// The Members tab's Add people: the host opens the invite dialog.
     Invite,
+    /// The About tab's Leave channel: the host asks before leaving.
+    Leave,
+    /// The Settings tab's Archive channel: the host asks before archiving.
+    Archive,
 }
 
 /// One person in the members tab.
@@ -467,6 +472,34 @@ fn kind_label(kind: ConversationKind, l: &Localizer) -> String {
     .into_owned()
 }
 
+/// A full-width outlined button in the danger colour with a leading icon (the
+/// board's Leave channel and Archive channel).
+fn danger_row_button(
+    id: &'static str,
+    icon: IconName,
+    label: String,
+    theme: &themes::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let danger = theme.status().error;
+    crate::controls::button_frame(
+        id,
+        crate::controls::ButtonKind::Secondary,
+        true,
+        theme.colors(),
+    )
+    .w_full()
+    .justify_start()
+    .gap(themes::metrics::SPACE_3)
+    .text_color(danger)
+    .child(
+        Icon::new(icon)
+            .size(themes::metrics::ICON_SIZE_MD)
+            .color(danger),
+    )
+    .child(label)
+    .debug_selector(move || id.to_string())
+}
+
 impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
     fn about_body(
         &self,
@@ -532,6 +565,12 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 theme,
             ));
         }
+        // A channel can be left (and archived) with channel admin; the About
+        // tab carries the leave action, like the board's danger button.
+        let can_leave = matches!(
+            about.kind,
+            ConversationKind::Channel | ConversationKind::PrivateChannel
+        ) && self.session.read(cx).details_can_admin();
         div()
             .flex()
             .flex_col()
@@ -553,6 +592,18 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         |_, _, cx| cx.emit(ChannelDetailsEvent::Edit),
                     )),
                 )
+            })
+            .when(can_leave, |d| {
+                d.child(div().flex().child(crate::controls::on_activate(
+                    danger_row_button(
+                        "details-leave",
+                        IconName::Logout,
+                        t!(l, "details-leave").into_owned(),
+                        theme,
+                    ),
+                    cx,
+                    |_, _, cx| cx.emit(ChannelDetailsEvent::Leave),
+                )))
             })
             .into_any_element()
     }
@@ -764,7 +815,8 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             cx,
             |this, _, cx| this.set_prefs(crate::conversation_menu::toggled_mute, cx),
         ));
-        div()
+        let can_archive = self.session.read(cx).details_can_admin();
+        let mut body = div()
             .flex()
             .flex_col()
             .gap(themes::metrics::SPACE_6)
@@ -776,8 +828,20 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .child(t!(&l, "notify-level-title").into_owned()),
             )
             .child(levels)
-            .child(mute)
-            .into_any_element()
+            .child(mute);
+        if can_archive {
+            body = body.child(div().flex().child(crate::controls::on_activate(
+                danger_row_button(
+                    "details-archive",
+                    IconName::Archive,
+                    t!(&l, "details-archive").into_owned(),
+                    theme,
+                ),
+                cx,
+                |_, _, cx| cx.emit(ChannelDetailsEvent::Archive),
+            )));
+        }
+        body.into_any_element()
     }
 }
 

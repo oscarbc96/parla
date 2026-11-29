@@ -995,7 +995,8 @@ pub enum ConfirmEvent {
     Cancel,
 }
 
-/// "Leave #x?" and "Archive #x?": a title, one line and two buttons.
+/// "Leave #x?" and "Archive #x?", and the app's other destructive confirms
+/// (remove a workspace, delete all data): a title, one line and two buttons.
 pub struct ConfirmDialog {
     title: SharedString,
     body: SharedString,

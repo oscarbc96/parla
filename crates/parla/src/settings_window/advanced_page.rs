@@ -6,7 +6,7 @@
 //! lean delay and the log level apply at once; the image cache the next time
 //! Parla starts.
 
-use components::controls::{ButtonKind, button, compact, on_activate_app};
+use components::controls::{ButtonKind, button, button_small, compact, on_activate_app};
 use components::settings_controls::{segment, segmented, settings_row};
 use gpui::{Context, div, prelude::*};
 use settings::LogLevel;
@@ -221,9 +221,14 @@ impl SettingsView {
                 subtle,
             ));
 
-        let reset = self.danger_button(
-            "settings-reset-settings",
-            t!(l, "settings-danger-reset").into_owned(),
+        let reset = self.wire(
+            button_small(
+                "settings-reset-settings",
+                t!(l, "settings-danger-reset").into_owned(),
+                ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "settings-reset-settings".into()),
             cx,
             |v, window, cx| {
                 let l = i18n::gpui::localizer(cx);
@@ -231,6 +236,7 @@ impl SettingsView {
                     t!(l, "settings-danger-reset-title").into_owned(),
                     t!(l, "settings-danger-reset-detail").into_owned(),
                     t!(l, "settings-danger-reset").into_owned(),
+                    true,
                     window,
                     cx,
                     |v, _, cx| v.reset_settings(cx),
@@ -282,7 +288,7 @@ impl SettingsView {
                 false,
                 cx,
             ))
-            .child(Self::section(
+            .child(Self::danger_section(
                 l,
                 "settings-danger-title",
                 "settings-danger-desc",
