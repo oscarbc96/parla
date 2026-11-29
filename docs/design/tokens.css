@@ -72,11 +72,11 @@
 [data-theme="high-contrast-dark"] {
   --bg-app: #000000; --bg-surface: #000000; --bg-raised: #0E0E11; --bg-sunken: #0E0E11; --switch-thumb: #FFFFFF;
   --bg-hover: #1E1E24; --bg-active: #2A2A33; --bg-selected: #2E2D5E; --bg-overlay: rgba(0,0,0,.7);
-  --border: #9A9AA8; --border-subtle: #A8A8B6; --border-strong: #D0D0DA; --border-focus: #FFFFFF;
-  --text: #FFFFFF; --text-muted: #E6E6EE; --text-subtle: #C8C8D2; --text-link: #FFB08F; --text-on-accent: #FFFFFF; --text-inverse: #000000;
+  --border: #FFFFFF; --border-subtle: #A8A8B6; --border-strong: #D0D0DA; --border-focus: #FFB800;
+  --text: #FFFFFF; --text-muted: #D0D0D0; --text-subtle: #C8C8D2; --text-link: #FFB08F; --text-on-accent: #FFFFFF; --text-inverse: #000000;
   --accent: #9E3209; --accent-hover: #8A2B07; --accent-text: #FFFFFF; --accent-soft: #3A1A0C; --accent-soft-text: #FFB08F;
   --signal: #FF7A47; --signal-soft: #3A1A0C; --signal-text: #FFB08F;
-  --sb-bg: #0E0D1F; --sb-text: #FFFFFF; --sb-strong: #FFFFFF; --sb-muted: #D7D5EE; --sb-hover: rgba(255,255,255,.15);
+  --sb-bg: #000000; --sb-text: #FFFFFF; --sb-strong: #FFFFFF; --sb-muted: #D7D5EE; --sb-hover: rgba(255,255,255,.15);
   --sb-active: #3A3A78; --sb-border: #A8A8B6; --rail-bg: #000000;
   --mention-bg: #3A1A0C; --mention-text: #FFB08F; --mention-row: #2E2000;
   --badge-bg: #FF8FA3; --badge-text: #000000;

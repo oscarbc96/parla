@@ -600,6 +600,8 @@ fn settings_row_with(
     control: impl IntoElement,
     colors: &ThemeColors,
 ) -> Div {
+    // A long label wraps by words down to its least width; past that the
+    // control moves below it (board Localised: wrap, never clip).
     div()
         .flex()
         .flex_wrap()
@@ -608,6 +610,7 @@ fn settings_row_with(
         .min_h(metrics::LAYOUT_ROW_COZY)
         .child(
             div()
+                .debug_selector(|| "settings-row-label".into())
                 .flex()
                 .flex_col()
                 .flex_1()
@@ -616,7 +619,7 @@ fn settings_row_with(
                 // its own line when both do not fit (the Localised board:
                 // settings help text wraps, never clips).
                 .flex_basis(gpui::relative(0.4))
-                .min_w_0()
+                .min_w(metrics::LAYOUT_SETTINGS_ROW_LABEL_MIN)
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text)
                 .child(label.into())

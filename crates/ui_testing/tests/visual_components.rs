@@ -147,9 +147,10 @@ fn update_failed() {
     );
 }
 
-/// The board's toast stack: a success with detail and Undo, a link copy and an
-/// error. The text comes from catalogs (the components one and the fake one) so
-/// the pseudo-locale baseline exercises every string.
+/// The board's toast stack: a success with detail, View scheduled and Undo, a
+/// link copy (link icon) and an error. The text comes from catalogs (the
+/// components one and the fake one) so the pseudo-locale baseline exercises
+/// every string.
 fn toast_samples() -> StageOptions {
     StageOptions {
         toasts: Some(Box::new(|cx| {
@@ -163,12 +164,14 @@ fn toast_samples() -> StageOptions {
                     text("fake", "toast-sample-title"),
                 )
                 .detail(text("fake", "toast-sample-detail"))
+                .action(text("fake", "toast-sample-view"), |_| {})
                 .action(text("fake", "toast-sample-undo"), |_| {})
                 .timeout(stay),
                 components::Toast::new(
                     components::ToastKind::Info,
                     text("components", "toast-link-copied"),
                 )
+                .icon(components::IconName::Link)
                 .timeout(stay),
                 components::Toast::new(
                     components::ToastKind::Error,

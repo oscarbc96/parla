@@ -483,6 +483,9 @@ pub const LAYOUT_SETTINGS_NAV: Pixels = px(220.0);
 /// Token `layout.settings-label`.
 pub const LAYOUT_SETTINGS_LABEL: Pixels = px(200.0);
 
+/// Token `layout.settings-row-label-min`.
+pub const LAYOUT_SETTINGS_ROW_LABEL_MIN: Pixels = px(160.0);
+
 /// Token `layout.settings-content-max`.
 pub const LAYOUT_SETTINGS_CONTENT_MAX: Pixels = px(560.0);
 
@@ -797,6 +800,12 @@ pub const LAYOUT_CLIP_VOLUME: Pixels = px(64.0);
 
 /// Token `layout.code-gutter`.
 pub const LAYOUT_CODE_GUTTER: Pixels = px(40.0);
+
+/// Token `layout.skeleton-image-width`.
+pub const LAYOUT_SKELETON_IMAGE_WIDTH: Pixels = px(140.0);
+
+/// Token `layout.skeleton-image-height`.
+pub const LAYOUT_SKELETON_IMAGE_HEIGHT: Pixels = px(90.0);
 
 /// Token `layout.code-fade`.
 pub const LAYOUT_CODE_FADE: Pixels = px(56.0);

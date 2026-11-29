@@ -1556,6 +1556,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let status = theme.status();
         // One height for the whole batch; the uniform list measures the first row.
         let row_h = crate::density::row_height(self.density);
+        // High contrast (board A11yFocus): rows carry a 2px border and the
+        // open one is outlined and bold instead of filled.
+        let outlined = theme.kind() == themes::ThemeKind::HighContrast;
         let organising = self.organising;
         // Where a dragged row or section would land.
         let drop_fill = tokens.signal_soft;
@@ -1858,14 +1861,27 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .rounded(themes::metrics::RADIUS_SM)
                         .text_size(themes::metrics::FONT_SIZE_MD)
                         .text_color(fg)
-                        .when(*selected || cursor, |d| d.bg(tokens.sidebar_active))
+                        .when(outlined, |d| {
+                            d.border_2().border_color(if *selected {
+                                tokens.sidebar_text_strong
+                            } else {
+                                gpui::transparent_black()
+                            })
+                        })
+                        .when((*selected && !outlined) || cursor, |d| {
+                            d.bg(tokens.sidebar_active)
+                        })
                         // Keyboard cursor: the focus ring, inside the row.
                         .when(cursor, |d| d.shadow(crate::controls::ring(theme.colors())))
                         .when(!*selected && !cursor, |d| {
                             d.hover(|h| h.bg(tokens.sidebar_hover))
                         })
                         .when(strong, |d| {
-                            d.font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            d.font_weight(if outlined && *selected {
+                                themes::metrics::FONT_WEIGHT_BOLD
+                            } else {
+                                themes::metrics::FONT_WEIGHT_SEMIBOLD
+                            })
                         })
                         // Organise mode: the handle, and the row drags.
                         .when(organising, |d| {

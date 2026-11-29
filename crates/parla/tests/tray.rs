@@ -13,18 +13,28 @@ use domain::ProviderEvent;
 use domain::test_support::msg;
 use gpui::{BorrowAppContext as _, QuitMode, SharedString, TestAppContext, VisualTestContext};
 use parla::tray::{
-    Tray, TrayAction, TrayEntry, TrayPort, TrayView, action_for_id, tray_menu_model,
+    SWATCH_CANVAS, Tray, TrayAction, TrayEntry, TrayKey, TrayPort, TrayView, TrayWorkspace,
+    action_for_id, key_of, swatch_rgba, tray_menu_model, workspace_label,
 };
 use parla::workspaces::WorkspacesHandle;
 use settings::DockIcon;
 
-fn ws(name: &str, mentions: u32, expired: bool) -> (SharedString, u32, bool) {
-    (name.to_string().into(), mentions, expired)
+fn ws(name: &str, mentions: u32, unread: u32, expired: bool) -> TrayWorkspace {
+    (
+        SharedString::from(name.to_string()),
+        mentions,
+        unread,
+        expired,
+    )
 }
 
 #[test]
 fn menu_lists_workspaces_with_counts() {
-    let m = tray_menu_model(&[ws("Alpha", 3, false), ws("Beta", 0, true)], 5, false);
+    let m = tray_menu_model(
+        &[ws("Alpha", 3, 4, false), ws("Beta", 0, 1, true)],
+        5,
+        false,
+    );
     assert_eq!(
         m,
         vec![
@@ -36,12 +46,14 @@ fn menu_lists_workspaces_with_counts() {
             TrayEntry::Workspace {
                 name: "Alpha".into(),
                 mentions: 3,
+                unread: 4,
                 expired: false,
                 index: 0
             },
             TrayEntry::Workspace {
                 name: "Beta".into(),
                 mentions: 0,
+                unread: 1,
                 expired: true,
                 index: 1
             },
@@ -49,16 +61,47 @@ fn menu_lists_workspaces_with_counts() {
             TrayEntry::PauseNotifications,
             TrayEntry::SetStatus,
             TrayEntry::Separator,
-            TrayEntry::Settings,
             TrayEntry::Open,
+            TrayEntry::Settings,
             TrayEntry::Quit,
         ]
     );
 }
 
 #[test]
+fn the_foot_has_key_equivalents_except_on_windows() {
+    assert_eq!(key_of(&TrayEntry::Open, false), Some(TrayKey::O));
+    assert_eq!(key_of(&TrayEntry::Settings, false), Some(TrayKey::Comma));
+    assert_eq!(key_of(&TrayEntry::Quit, false), Some(TrayKey::Q));
+    assert_eq!(key_of(&TrayEntry::SetStatus, false), None);
+    assert_eq!(key_of(&TrayEntry::Open, true), None, "Windows shows none");
+}
+
+#[test]
+fn a_workspace_row_ends_in_its_unread_count() {
+    assert_eq!(workspace_label("Northwind", 9), "Northwind\t9");
+    assert_eq!(workspace_label("Fieldwork", 0), "Fieldwork");
+}
+
+#[test]
+fn the_swatch_is_a_rounded_square_with_a_clear_margin() {
+    let side = SWATCH_CANVAS as usize;
+    let px = swatch_rgba([10, 20, 30, 255]);
+    assert_eq!(px.len(), side * side * 4);
+    let alpha = |x: usize, y: usize| px[(y * side + x) * 4 + 3];
+    assert_eq!(alpha(side / 2, side / 2), 255, "filled centre");
+    assert_eq!(
+        &px[((side / 2) * side + side / 2) * 4..][..3],
+        &[10, 20, 30]
+    );
+    assert_eq!(alpha(0, side / 2), 0, "clear margin");
+    assert_eq!(alpha(2, 2), 0, "rounded corner");
+    assert_eq!(alpha(2, side / 2), 255, "straight edge");
+}
+
+#[test]
 fn paused_shows_resume() {
-    let m = tray_menu_model(&[ws("Alpha", 0, false)], 0, true);
+    let m = tray_menu_model(&[ws("Alpha", 0, 0, false)], 0, true);
     assert!(m.contains(&TrayEntry::Resume));
     assert!(!m.contains(&TrayEntry::PauseNotifications));
     // No workspace: no header, nothing to pause or set a status on, but
@@ -66,7 +109,7 @@ fn paused_shows_resume() {
     let none = tray_menu_model(&[], 0, false);
     assert_eq!(
         none,
-        vec![TrayEntry::Settings, TrayEntry::Open, TrayEntry::Quit]
+        vec![TrayEntry::Open, TrayEntry::Settings, TrayEntry::Quit]
     );
 }
 

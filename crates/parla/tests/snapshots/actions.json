@@ -2355,19 +2355,19 @@
       "linux": [
         {
           "context": null,
-          "keys": "ctrl-f6"
+          "keys": "f6"
         }
       ],
       "macos": [
         {
           "context": null,
-          "keys": "cmd-f6"
+          "keys": "f6"
         }
       ],
       "windows": [
         {
           "context": null,
-          "keys": "ctrl-f6"
+          "keys": "f6"
         }
       ]
     }
@@ -2378,19 +2378,19 @@
       "linux": [
         {
           "context": null,
-          "keys": "ctrl-shift-f6"
+          "keys": "shift-f6"
         }
       ],
       "macos": [
         {
           "context": null,
-          "keys": "cmd-shift-f6"
+          "keys": "shift-f6"
         }
       ],
       "windows": [
         {
           "context": null,
-          "keys": "ctrl-shift-f6"
+          "keys": "shift-f6"
         }
       ]
     }

@@ -311,6 +311,12 @@ mod tests {
     }
 
     #[test]
+    fn info_is_read_from_the_theme() {
+        let t = one(r##"{ "info": "#112233" }"##, "light");
+        assert_eq!(t.status().info, hex(0x112233ff));
+    }
+
+    #[test]
     fn dotted_keys_map_to_fields() {
         let t = one(
             r##"{ "element.selected": "#ff0000", "text.muted": "#00ff0080", "error": "#0000ff" }"##,

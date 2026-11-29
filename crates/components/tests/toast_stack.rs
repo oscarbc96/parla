@@ -103,6 +103,34 @@ fn the_action_runs_once_and_dismisses(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_toast_holds_two_actions_and_each_runs_its_own(cx: &mut TestAppContext) {
+    let (s, vcx) = setup(cx);
+    let (view, undo) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let (v, u) = (view.clone(), undo.clone());
+    s.update(vcx, |s, cx| {
+        s.push(
+            Toast::new(ToastKind::Success, "Message scheduled")
+                .action("View scheduled", move |_| v.set(v.get() + 1))
+                .action("Undo", move |_| u.set(u.get() + 1)),
+            cx,
+        )
+    });
+    draw(vcx);
+    let first = vcx
+        .debug_bounds("toast-action-0")
+        .expect("first action drawn");
+    let second = vcx
+        .debug_bounds("toast-action-0-1")
+        .expect("second action drawn");
+    assert!(second.left() >= first.right(), "side by side, in order");
+    assert_eq!(first.top(), second.top(), "on one line");
+    vcx.simulate_click(second.center(), Modifiers::none());
+    draw(vcx);
+    assert_eq!((view.get(), undo.get()), (0, 1));
+    assert!(titles(&s, vcx).is_empty(), "running an action dismisses");
+}
+
+#[gpui::test]
 fn an_action_may_push_another_toast(cx: &mut TestAppContext) {
     let (s, vcx) = setup(cx);
     let target = s.clone();

@@ -824,17 +824,20 @@ impl Workspaces {
         }
     }
 
-    /// Key, name, mentions and "session expired" of each started workspace in
-    /// start order, for the tray menu.
-    pub fn tray_rows(&self, cx: &App) -> Vec<(WorkspaceKey, SharedString, u32, bool)> {
+    /// Key, name, mentions, unread conversations (muted ones left out) and
+    /// "session expired" of each started workspace in start order, for the
+    /// tray menu.
+    pub fn tray_rows(&self, cx: &App) -> Vec<(WorkspaceKey, SharedString, u32, u32, bool)> {
         self.entries
             .iter()
             .map(|e| {
                 let state = e.session.read(cx).state();
+                let totals = state.totals();
                 (
                     e.key.clone(),
                     self.tag(&e.key, cx).name,
-                    state.totals().mentions,
+                    totals.mentions,
+                    totals.conversations,
                     state.session == domain::Session::Expired,
                 )
             })

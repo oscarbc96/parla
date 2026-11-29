@@ -29,8 +29,8 @@
       "ctrl-shift-a": "workspace::AllUnreads",
       "ctrl-[": "workspace::GoBack",
       "ctrl-]": "workspace::GoForward",
-      "ctrl-f6": "workspace::FocusNextPane",
-      "ctrl-shift-f6": "workspace::FocusPreviousPane"
+      "f6": "workspace::FocusNextPane",
+      "shift-f6": "workspace::FocusPreviousPane"
     }
   },
   {

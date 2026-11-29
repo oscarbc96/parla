@@ -719,3 +719,8 @@ reason = "sample author name on the Appearance live preview, not translated"
 path = "crates/components/src/search_panel.rs"
 literal = "{q} {prefix}"
 reason = "search query syntax: appends a filter prefix (in:, from:) to the query text, not a sentence"
+
+[[allow]]
+path = "crates/parla/src/tray.rs"
+literal = "{name}\t{unread}"
+reason = "tray menu item layout: the workspace name and its unread count, tab-aligned by the native menu; no words"

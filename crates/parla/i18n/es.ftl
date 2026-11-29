@@ -220,6 +220,7 @@ ring-missed-title = Huddle perdido de { $caller }
 ## Icono de la barra de menús
 tray-open = Abrir Parla
 tray-quit = Salir de Parla
+tray-exit = Salir
 tray-pause = Pausar notificaciones
 tray-resume = Reanudar notificaciones
 tray-header =
@@ -229,7 +230,6 @@ tray-header =
     }
 tray-set-status = Cambiar estado…
 tray-settings = Ajustes…
-tray-workspace-mentions = { $name } ({ $count })
 tray-workspace-expired = { $name } (inicia sesión de nuevo)
 tray-tooltip = Parla
 tray-tooltip-mentions =

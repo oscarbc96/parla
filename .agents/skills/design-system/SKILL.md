@@ -82,7 +82,7 @@ Parla has one design system. Its source of truth is
 | `status.info` / `status.info-soft` (the update offer, the Scheduled server tag and explainer) | `parla_tokens(theme).info` / `info_soft` |
 | `presence.active` / `away` | `parla_tokens(theme).presence_active` / `presence_away` |
 | `status.success` / `warning` / `danger` | `theme.status().success` / `warning` / `error` |
-| `status.info` / `info-soft` (READ tags, info banners) | `theme.status().info` / `info_soft` |
+| `status.info` / `info-soft` (READ tags, info banners, informational toasts) | `theme.status().info` / `info_soft` |
 | logo colours | `parla_tokens(theme).logo.*` |
 | `avatar.text` | `parla_tokens(theme).avatar_text` |
 | `switch.thumb` (white in every built-in theme) | `parla_tokens(theme).switch_thumb` |
