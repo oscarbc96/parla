@@ -170,6 +170,13 @@ fn escape_closes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_input_row_shows_an_escape_cap(cx: &mut TestAppContext) {
+    let (_view, vcx, _events) = setup(cx);
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("picker-esc").is_some());
+}
+
+#[gpui::test]
 fn enter_with_no_match_does_nothing(cx: &mut TestAppContext) {
     let (_view, vcx, events) = setup(cx);
     vcx.simulate_input("qqqq");

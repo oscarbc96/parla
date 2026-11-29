@@ -319,6 +319,19 @@ fn workspace_menu_lists_the_hosts_extra_entries(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_extra_shortcut_is_drawn_as_a_key_cap(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let mut e = MenuExtra::new("Open in new window", Rc::new(|_, _| {}));
+    e.icon = Some(components::IconName::External);
+    e.after = true;
+    e.shortcut = Some(components::display_binding("cmd-shift-o", true).into());
+    let mut s = src(&calls);
+    s.can_pause = false;
+    let (_m, vcx) = setup(cx, s, MenuKind::Row(cid("C1")), vec![e]);
+    assert!(vcx.debug_bounds("notify-extra-shortcut-0").is_some());
+}
+
+#[gpui::test]
 fn level_menu_sets_prefs(cx: &mut TestAppContext) {
     let calls = Rc::<RefCell<Calls>>::default();
     let mut s = src(&calls);

@@ -3104,14 +3104,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
+            .shadow_lg()
             .child(
                 div()
                     .debug_selector(|| "slash-header".into())
                     .px_3()
                     .pt_1()
                     .pb_1()
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                     .text_color(tokens.text_subtle)
                     .child(header.to_uppercase()),
             );

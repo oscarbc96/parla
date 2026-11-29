@@ -179,6 +179,28 @@ fn picker_recent_row_reads_the_workspace_list(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_picker_has_caps_section_headers(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let e = |c: &str, g: &str| EmojiRef {
+        shortcode: c.into(),
+        unicode: Some(g.into()),
+        skin_tone: None,
+    };
+    let (p, vcx) = cx.add_window_view(|_, cx| {
+        let mut p = EmojiPicker::new(vec![], false, cx);
+        p.set_recent(vec![e("taco", "\u{1f32e}")], cx);
+        p
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("picker-results").is_some());
+    assert!(vcx.debug_bounds("picker-frequent").is_some());
+    drop(p);
+}
+
+#[gpui::test]
 fn picker_recent_row_emoji_can_be_clicked(cx: &mut TestAppContext) {
     cx.update(|cx| {
         themes::init_default(cx);

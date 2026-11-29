@@ -261,7 +261,8 @@ slash-unknown-name = No person or conversation is named { $name }
 picker-tab-emoji = Emoji
 picker-tab-custom = Custom
 picker-search = Search emoji
-picker-recent = Recent
+picker-results = Results
+picker-frequent = Frequently used
 
 ## GIF picker
 gif-search = Search { $title }
@@ -622,6 +623,7 @@ status-preset-meeting = In a meeting
 status-preset-commuting = Commuting
 status-preset-sick = Out sick
 status-preset-holiday = On holiday
+status-presets-for = For { $workspace }
 
 ## Message actions, pins, bookmarks, Later and Threads
 message-action-reply = Reply in thread
@@ -644,6 +646,7 @@ collections-more = Show more
 header-pins = Pins
 header-pins-count = Pins ({ $count })
 pins-title = Pinned messages
+pins-title-in = Pinned in { $name }
 pins-empty = Nothing is pinned here yet.
 pins-unpin = Unpin
 bookmarks-add = + Add bookmark
@@ -1044,7 +1047,8 @@ onboarding-provider-title = Choose where you chat
 onboarding-provider-body = Parla works with more than one chat service. Pick one to sign in to first.
 onboarding-provider-available = Available
 onboarding-provider-later = You can add more accounts from any provider later.
-onboarding-provider-keys = Arrow keys move, Enter continues
+onboarding-provider-move = move
+onboarding-provider-continue = continue
 onboarding-continue = Continue with { $provider }
 onboarding-provider-footer = Parla is not affiliated with these services. Names are trademarks of their owners.
 onboarding-back = Back

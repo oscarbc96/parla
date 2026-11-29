@@ -32,15 +32,15 @@
       "scenario": "quick_switcher_open",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-light.png",
-      "hash": "c12206d712a62cfc238d9796152687d265a5615842ad97b63146ffd8b9e68daf",
-      "bytes": 29556
+      "hash": "1df4c1a0dd639fae64b913a1be6072209b82ecaf46c4cb8a9f43a7cf2dac7048",
+      "bytes": 26064
     },
     "switcher-dark.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-dark.png",
-      "hash": "dbffedb1cb965c219cb58a412b48fe47dd513f0ecdf519c5e1191c9a760a11d1",
-      "bytes": 29934
+      "hash": "d63a512764f797403da9d0c1d2338c66a77f565de77aecb599039279f5c04f25",
+      "bytes": 22572
     },
     "huddle-light.webp": {
       "scenario": "huddle_awareness",

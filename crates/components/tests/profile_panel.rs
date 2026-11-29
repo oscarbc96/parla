@@ -746,6 +746,18 @@ fn status_dialog_buttons_stay_visible_in_a_short_window(cx: &mut TestAppContext)
     assert_eq!(row.size.height, themes::metrics::LAYOUT_PRESET_ROW);
 }
 
+/// The caps heading above the presets names the workspace.
+#[gpui::test]
+fn status_dialog_names_the_workspace_above_the_presets(cx: &mut TestAppContext) {
+    init(cx);
+    let (_v, vcx) = cx.add_window_view(|_, cx| DialogHost {
+        dialog: cx.new(|cx| StatusDialog::new(None, cx).with_workspace("Northwind Studio")),
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("status-presets-heading").is_some());
+    assert!(vcx.debug_bounds("status-preset-0").is_some());
+}
+
 /// A preset row is a tab stop: Enter on it fills the dialog and saves nothing.
 #[gpui::test]
 fn status_preset_activates_from_the_keyboard(cx: &mut TestAppContext) {

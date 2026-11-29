@@ -1010,9 +1010,43 @@ impl Render for ProviderPage {
                     .child(
                         div()
                             .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(metrics::SPACE_2)
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(tokens.text_subtle)
-                            .child(t!(cx, "onboarding-provider-keys").into_owned()),
+                            .child(
+                                crate::keycap::kbd(
+                                    crate::keycap::LEFT.into(),
+                                    colors.border,
+                                    colors.text_muted,
+                                    cx,
+                                )
+                                .debug_selector(|| "onboarding-key-left".into())
+                                .bg(colors.surface_background),
+                            )
+                            .child(
+                                crate::keycap::kbd(
+                                    crate::keycap::RIGHT.into(),
+                                    colors.border,
+                                    colors.text_muted,
+                                    cx,
+                                )
+                                .debug_selector(|| "onboarding-key-right".into())
+                                .bg(colors.surface_background),
+                            )
+                            .child(t!(cx, "onboarding-provider-move").into_owned())
+                            .child(
+                                crate::keycap::kbd(
+                                    crate::keycap::RETURN.into(),
+                                    colors.border,
+                                    colors.text_muted,
+                                    cx,
+                                )
+                                .debug_selector(|| "onboarding-key-return".into())
+                                .bg(colors.surface_background),
+                            )
+                            .child(t!(cx, "onboarding-provider-continue").into_owned()),
                     )
                     .child(next),
             );

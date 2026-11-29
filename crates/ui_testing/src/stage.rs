@@ -832,8 +832,9 @@ impl Stage {
         let dialog = s.profile.as_ref().filter(|p| p.dialog).map(|p| {
             let custom = p.dialog_custom;
             let preset = p.dialog_preset;
-            cx.new(|cx| {
-                let mut d = components::StatusDialog::new(None, cx);
+            let workspace = session.read(cx).state().name.to_string();
+            cx.new(move |cx| {
+                let mut d = components::StatusDialog::new(None, cx).with_workspace(workspace);
                 if custom {
                     d.choose(components::ExpiryChoice::Custom, cx);
                 }
@@ -1334,6 +1335,7 @@ impl Render for Stage {
                             .justify_center()
                             .items_start()
                             .pt(px(96.0))
+                            .bg(themes::parla_tokens(cx.theme()).bg_overlay)
                             .child(div().w(px(420.0)).child(d.clone())),
                     );
                 }
@@ -1389,6 +1391,7 @@ impl Render for Stage {
                             .items_start()
                             .px(themes::metrics::SPACE_6)
                             .pt(themes::metrics::LAYOUT_SWITCHER_TOP)
+                            .bg(themes::parla_tokens(cx.theme()).bg_overlay)
                             .child(
                                 div()
                                     .w_full()

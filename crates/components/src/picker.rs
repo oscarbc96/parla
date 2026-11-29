@@ -245,6 +245,9 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 )
                 .child(label)
         };
+        let esc = crate::keycap::kbd("esc".into(), colors.border, colors.text_muted, cx)
+            .debug_selector(|| "picker-esc".into())
+            .bg(colors.surface_background);
         let footer = div()
             .flex()
             .items_center()
@@ -289,12 +292,14 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .id("picker-field")
                     .flex()
                     .items_center()
+                    .gap(SPACE_4)
                     .h(LAYOUT_SWITCHER_INPUT_HEIGHT)
                     .px(SPACE_6)
                     .text_size(FONT_SIZE_XL)
                     .border_b_1()
                     .border_color(colors.border)
-                    .child(field),
+                    .child(div().flex_1().min_w_0().child(field))
+                    .child(esc),
             )
             .child(list)
             .child(footer)

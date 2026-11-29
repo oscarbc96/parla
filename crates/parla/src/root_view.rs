@@ -2813,15 +2813,18 @@ impl RootView {
         if !components::ProfileSource::can_set_status(session.read(cx)) {
             return;
         }
-        let current = {
+        let (current, workspace) = {
             let s = session.read(cx);
             let st = s.state();
-            st.self_user
+            let current = st
+                .self_user
                 .as_ref()
                 .and_then(|u| st.members.get(u))
-                .and_then(|m| m.status.clone())
+                .and_then(|m| m.status.clone());
+            (current, st.name.to_string())
         };
-        let dialog = cx.new(|cx| StatusDialog::new(current.as_ref(), cx));
+        let dialog =
+            cx.new(move |cx| StatusDialog::new(current.as_ref(), cx).with_workspace(workspace));
         let target = session;
         let sub = cx.subscribe_in(
             &dialog,
@@ -5046,6 +5049,7 @@ impl Render for RootView {
             .children(self.status.as_ref().map(|s| {
                 scrim("status-scrim")
                     .debug_selector(|| "status-dialog".into())
+                    .bg(tokens.bg_overlay)
                     .pt(themes::metrics::LAYOUT_DIALOG_TOP)
                     .child(
                         div()
@@ -5065,6 +5069,7 @@ impl Render for RootView {
             .children(self.switcher.as_ref().map(|s| {
                 scrim("switcher-scrim")
                     .debug_selector(|| "quick-switcher".into())
+                    .bg(tokens.bg_overlay)
                     .px(themes::metrics::SPACE_6)
                     .pt(themes::metrics::LAYOUT_SWITCHER_TOP)
                     .child(

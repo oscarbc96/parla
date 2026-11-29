@@ -406,15 +406,23 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         let id = format!("notify-extra-{ix}");
         let label = e.label.to_string();
         let danger = e.danger.then(|| cx.theme().status().error);
+        let shortcut = e.shortcut.clone();
         let row = match e.icon {
-            Some(icon) => icon_item_tinted(
-                id,
-                icon,
-                label,
-                e.shortcut.as_ref().map(|s| s.to_string()),
-                false,
-                danger,
-                cx,
+            Some(icon) => icon_item_tinted(id, icon, label, None, false, danger, cx).children(
+                shortcut.map(|s| {
+                    div()
+                        .debug_selector(move || format!("notify-extra-shortcut-{ix}"))
+                        .flex_none()
+                        .child(
+                            crate::keycap::kbd(
+                                s,
+                                cx.theme().colors().border,
+                                parla_tokens(cx.theme()).text_subtle,
+                                cx,
+                            )
+                            .bg(cx.theme().colors().surface_background),
+                        )
+                }),
             ),
             None => item(id, label, false, cx).when_some(danger, |d, c| d.text_color(c)),
         };

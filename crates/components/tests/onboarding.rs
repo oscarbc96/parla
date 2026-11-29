@@ -10,7 +10,7 @@ use components::onboarding::{
 use components::sign_in::{
     SignIn, SignInError, SignInOption, SignInResult, SignInScreen, SignInText, Step,
 };
-use components::tour::{Tour, TourEvent, TourLayout};
+use components::tour::{Tour, TourEvent, TourKeys, TourLayout};
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{App, AppContext as _, Modifiers, Task, TestAppContext, VisualTestContext, Window};
@@ -269,6 +269,28 @@ async fn tour_steps_through_its_tips_and_finishes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn tour_tip_draws_its_shortcuts_as_key_caps(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_view, cx) = cx.add_window_view(|window, cx| {
+        let t = Tour::new(TourLayout::default(), cx).with_keys(TourKeys {
+            workspace_first: "\u{2318}1".into(),
+            workspace_last: "\u{2318}9".into(),
+            switcher: "\u{2318}K".into(),
+            shortcuts: "\u{2318}/".into(),
+        });
+        window.focus(&t.focus_handle_for(), cx);
+        t
+    });
+    click(cx, "tour-next");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("tour-key-0").is_some());
+    assert!(cx.debug_bounds("tour-key-1").is_some());
+}
+
+#[gpui::test]
 async fn tour_can_be_skipped(cx: &mut TestAppContext) {
     let (_, dismissed, cx) = tour(cx);
     click(cx, "tour-skip");
@@ -336,6 +358,13 @@ async fn enter_pushes_the_provider_page_and_focuses_it(cx: &mut TestAppContext) 
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds("onboarding-page-provider").is_some());
     assert!(cx.debug_bounds("onboarding-page-welcome").is_none());
+    for key in [
+        "onboarding-key-left",
+        "onboarding-key-right",
+        "onboarding-key-return",
+    ] {
+        assert!(cx.debug_bounds(key).is_some(), "{key}");
+    }
 }
 
 #[gpui::test]
