@@ -169,6 +169,40 @@ fn labels(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<Vec<
     })
 }
 
+/// The mention popup names the query and its keys, and it floats: opening it
+/// leaves the composer where it was (the board's anchored popovers).
+#[gpui::test]
+fn the_popup_has_a_header_a_footer_and_floats(cx: &mut TestAppContext) {
+    let (v, _, _, vcx) = setup(cx, vec![]);
+    vcx.run_until_parked();
+    let before = vcx.debug_bounds("composer-frame").expect("frame");
+    vcx.simulate_input("@an");
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds("composer-frame").expect("frame");
+    assert_eq!(before, after, "the popup must not push the composer");
+    assert!(vcx.debug_bounds("completion-header").is_some());
+    assert!(vcx.debug_bounds("completion-footer").is_some());
+    let popup = vcx.debug_bounds("completion-popup").expect("popup");
+    assert!(
+        (popup.size.width - themes::metrics::LAYOUT_POPOVER_LG).abs() < gpui::px(1.),
+        "{popup:?}"
+    );
+    assert!(v.read_with(vcx, |c, _| c.completion_items().is_some()));
+}
+
+#[gpui::test]
+fn the_mention_tool_inserts_a_trigger_and_opens_the_list(cx: &mut TestAppContext) {
+    let (v, _, _, vcx) = setup(cx, vec![]);
+    vcx.simulate_input("hello");
+    vcx.run_until_parked();
+    let b = vcx.debug_bounds("composer-mention").expect("mention tool");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    // After a word it adds the space the trigger needs to open.
+    assert_eq!(text(&v, vcx), "hello @");
+    assert!(labels(&v, vcx).is_some(), "the mention list opens");
+}
+
 #[gpui::test]
 fn at_opens_people_and_inserts_span(cx: &mut TestAppContext) {
     let (v, ev, _, vcx) = setup(cx, vec![]);

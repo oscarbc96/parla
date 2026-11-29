@@ -204,6 +204,8 @@ fn layout_matches_tokens() {
             ("popover-sm", LAYOUT_POPOVER_SM),
             ("popover-md", LAYOUT_POPOVER_MD),
             ("menu-row-lg", LAYOUT_MENU_ROW_LG),
+            ("popover-send-later", LAYOUT_POPOVER_SEND_LATER),
+            ("composer-read-only", LAYOUT_COMPOSER_READ_ONLY),
             ("popover-lg", LAYOUT_POPOVER_LG),
             ("toast-width", LAYOUT_TOAST_WIDTH),
             ("popover-max-height", LAYOUT_POPOVER_MAX_HEIGHT),

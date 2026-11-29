@@ -3555,6 +3555,16 @@ impl ComposerSource for WorkspaceSession {
         self.provider.capabilities()
     }
 
+    fn conversation_label(&self, c: &ConversationId) -> Option<String> {
+        let conversation = self.state.conversations.get(c)?;
+        Some(match conversation.kind {
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+                format!("#{}", conversation.name)
+            }
+            _ => conversation.name.to_string(),
+        })
+    }
+
     fn staged(
         &self,
         c: &ConversationId,

@@ -53,10 +53,40 @@ pub fn needs_local(has_files: bool, server: bool) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendLaterRow {
     pub label: String,
+    /// Clock for a time, calendar for a day (the board's row icons).
+    pub icon: crate::icon::IconName,
+    /// The date at the right of a relative label.
+    pub detail: Option<String>,
     /// Unix seconds; `None` for "Custom...".
     pub at: Option<i64>,
     /// Why the row cannot be chosen (too far ahead).
     pub disabled: Option<String>,
+}
+
+/// The row's label from its setting: "tomorrow 09:00" becomes "Tomorrow
+/// 09:00". Presets are the user's own text, so the words stay as written.
+pub fn preset_label(preset: &str) -> String {
+    let mut chars = preset.trim().chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// Clock for a preset that names a time today or ahead, calendar for a day.
+pub fn preset_icon(preset: &str) -> crate::icon::IconName {
+    match preset.split_whitespace().next().unwrap_or("") {
+        "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" => {
+            crate::icon::IconName::Calendar
+        }
+        _ => crate::icon::IconName::Clock,
+    }
+}
+
+/// Whether the preset names a time of day (`tomorrow 09:00`) rather than only
+/// an offset from now (`in 2h`).
+pub fn preset_names_time(preset: &str) -> bool {
+    !preset.trim().starts_with("in ")
 }
 
 /// The date and time of `at` (unix seconds) in the schedule zone.
@@ -65,4 +95,12 @@ pub fn time_label(at: i64, cfg: &SendLaterConfig, l: &Localizer) -> String {
         Ok(t) => l.date_time(t, &cfg.zone, crate::message_row::hour_cycle(cfg.clock)),
         Err(_) => String::new(),
     }
+}
+
+/// The date of `at` (unix seconds) in the schedule zone, for the right of a
+/// preset row.
+pub fn date_label(at: i64, cfg: &SendLaterConfig, l: &Localizer) -> Option<String> {
+    jiff::Timestamp::from_second(at)
+        .ok()
+        .map(|t| l.date(t, &cfg.zone))
 }

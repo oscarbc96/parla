@@ -150,6 +150,8 @@
     "setting-row": { "$value": "40px", "$description": "Height of a settings row in the channel details panel." },
     "popover-sm": { "$value": "240px", "$description": "Width of a small popover menu." },
     "popover-md": { "$value": "300px", "$description": "Width of the message actions menu." },
+    "popover-send-later": { "$value": "252px", "$description": "Width of the composer's Send later popover (board Popovers)." },
+    "composer-read-only": { "$value": "44px", "$description": "Height of the read-only composer strip shown when the session expired (board States)." },
     "popover-lg": { "$value": "380px", "$description": "Width of a large popover list." },
     "menu-row-lg": { "$value": "32px", "$description": "Height of a row in the message actions menu." },
     "toast-width": { "$value": "360px", "$description": "Width of a toast in the toast stack (board States)." },

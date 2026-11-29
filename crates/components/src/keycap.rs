@@ -199,6 +199,62 @@ impl Glyphs {
         self.label.as_ref()
     }
 
+    /// Draws the text with the key caps of a hint: a word made only of key
+    /// symbols sits in a cap (the composer footer's "⏎ send · ⇧⏎ new line"),
+    /// every other word is text. Text without symbols is drawn as it is.
+    pub fn capped_row(&self, border: Hsla, text: Hsla) -> Stateful<Div> {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.text.hash(&mut hasher);
+        let id = ElementId::NamedInteger("keycap".into(), hasher.finish());
+        let Some(label) = &self.label else {
+            return div().id(id).child(self.text.clone());
+        };
+        let mut row = div()
+            .id(id)
+            .role(Role::Label)
+            .aria_label(label.clone())
+            .flex()
+            .items_center()
+            .gap(themes::metrics::SPACE_2);
+        for word in &self.words {
+            let cap = word.iter().all(|p| matches!(p, Piece::Icon(_)));
+            if !cap {
+                let plain: String = word
+                    .iter()
+                    .filter_map(|p| match p {
+                        Piece::Text(t) => Some(t.as_str()),
+                        Piece::Icon(_) => None,
+                    })
+                    .collect();
+                row = row.child(div().text_color(text).child(SharedString::from(plain)));
+                continue;
+            }
+            let mut boxed = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .min_w(themes::metrics::SPACE_7)
+                .h(themes::metrics::SPACE_7)
+                .px(themes::metrics::SPACE_2)
+                .rounded(themes::metrics::RADIUS_2XS)
+                .border_1()
+                .border_b_2()
+                .border_color(border);
+            for piece in word {
+                if let Piece::Icon(i) = piece {
+                    boxed = boxed.child(
+                        Icon::new(*i)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(text),
+                    );
+                }
+            }
+            row = row.child(boxed);
+        }
+        row
+    }
+
     /// Draws the text: words as text, symbols as icons of `size` in `color`,
     /// a space apart. Text without symbols is drawn as it is. Call
     /// `.flex_wrap()` on the result where the text may wrap.

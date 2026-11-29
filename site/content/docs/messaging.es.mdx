@@ -96,6 +96,12 @@ Haz clic en el compositor y escribe. De forma predeterminada, Intro envía y
 Mayús-Intro hace una línea nueva. Con **Tecla de envío** en Comando-Intro en
 Ajustes, Apariencia, Intro hace una línea nueva y `cmd-enter` envía.
 
+El pie bajo la caja tiene las herramientas a la izquierda: **+** adjunta
+archivos, luego el selector de emoji, **@** para una mención y **/** para
+comandos. A la derecha están la pista de la tecla de envío y un botón **Enviar**
+dividido: la flecha envía el mensaje ahora y el chevron de al lado abre **Enviar
+más tarde**.
+
 | Tecla         | Acción                                                |
 | ------------- | ----------------------------------------------------- |
 | `enter`       | Enviar                                                |
@@ -120,7 +126,8 @@ es. Tu propia escritura nunca se muestra.
 
 Escribe `@` para elegir a una persona o a un grupo de usuarios, o `@here`,
 `@channel` o `@everyone` fuera de los mensajes directos. Escribe `#` para elegir
-un canal, o `:` y dos letras para elegir un emoji. Usa las flechas para moverte,
+un canal, o `:` y dos letras para elegir un emoji. La lista dice qué estás
+buscando y muestra sus teclas abajo. Usa las flechas para moverte,
 Intro o Tab para insertar, y Escape para cerrar la lista.
 
 Una mención o un canal elegido es una sola unidad: Retroceso lo borra entero y se
@@ -174,8 +181,9 @@ Mientras el hilo está abierto, el mensaje raíz queda resaltado y el resumen di
 El compositor del hilo envía respuestas al hilo. La cabecera del hilo tiene una
 campana: una campana resaltada significa que sigues el hilo y recibes sus nuevas
 respuestas. Sigues un hilo en el que has respondido. Una respuesta también se
-puede enviar a la conversación principal; asigna `composer::ToggleBroadcast` si
-quieres una tecla para eso.
+puede enviar a la conversación principal: marca **Enviar también a #canal** bajo
+el compositor del hilo, o asigna `composer::ToggleBroadcast` si quieres una tecla
+para eso.
 
 ## Búsqueda
 
@@ -202,8 +210,9 @@ Escape cierra el panel.
 
 Elige **Enviar más tarde** bajo el compositor, o pulsa `cmd-shift-enter`, para
 enviar el texto más adelante. El menú enumera tus preajustes, por defecto mañana
-a las 09:00 y el lunes a las 09:00, con su fecha y hora. **Personalizado...**
-acepta una fecha (`AAAA-MM-DD`) y una hora de 24 horas (`HH:MM`). Las horas usan
+a las 09:00 y el lunes a las 09:00, con la fecha a la derecha de cada uno.
+**Personalizado...** abre un calendario mensual y un campo de hora de 24 horas:
+elige un día, escribe la hora y elige **Programar**. Las horas usan
 la zona horaria de tu perfil, o `send_later.timezone` cuando la defines. No se
 puede elegir una hora pasada ni a más de 120 días.
 
