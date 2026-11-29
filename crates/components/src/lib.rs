@@ -90,9 +90,9 @@ pub mod vtt;
 pub mod workspace_picker;
 
 pub use aggregate_views::{
-    AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget, AggregateView,
-    AllMentions, AllScheduled, AllUnreads, MentionItem, MentionLine, PAGE, ScheduledItem,
-    UnreadItem, WorkspaceTag,
+    ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
+    AggregateView, AllMentions, AllScheduled, AllUnreads, MentionItem, MentionLine, PAGE,
+    PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
@@ -183,8 +183,8 @@ pub use saved_view::{CollectionEvent, CollectionsSource, Preview, SavedRow, Save
 pub use scheduled_view::{DayGroup, ScheduledEvent, ScheduledRow, ScheduledSource, ScheduledView};
 pub use search_panel::{
     CONTEXT_AROUND, Search, SearchPanel, SearchPanelEvent, SearchResults, SearchRow, SearchScope,
-    SearchSource, SearchTarget, context_around, highlight_spans, resolve_user_ids, results_label,
-    search_context_width,
+    SearchSource, SearchTarget, context_around, highlight_spans, query_filter, resolve_user_ids,
+    results_count_label, results_label, search_context_width, with_filter, without_filter,
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};
 pub use sidebar::{

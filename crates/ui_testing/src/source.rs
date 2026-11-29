@@ -861,6 +861,13 @@ impl components::SearchSource for ScenarioSession {
             })
             .collect()
     }
+    fn message_link(&self, id: &MessageId) -> Option<String> {
+        // A synthetic link, so the context pane shows Copy link.
+        Some(format!(
+            "https://example.invalid/{}/{}",
+            id.conversation.0, id.ts.0
+        ))
+    }
 }
 
 /// The data of a cross-workspace scenario, behind the view's source trait.

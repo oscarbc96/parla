@@ -515,17 +515,49 @@ timeline-jump-to-latest = Viewing older messages. Jump to latest
 search-scope-messages = Messages
 search-scope-files = Files
 search-scope-people = People
-search-scope-conversations = Conversations
+search-scope-conversations = Channels
 search-from-provider = From { $provider }
 search-offline-note = Offline: showing only messages stored on device.
 search-warning-unknown = No match for { $names }, so it was ignored.
 search-remote-error = The server search failed, showing results stored on device.
 search-more = Show more results
+search-clear = Clear search
+search-copy-link = Copy link
+search-filter-in = Filter by conversation
+search-filter-from = Filter by author
+search-filter-before = Filter by date
+search-filter-has = Filter by content
+search-filter-remove = Remove filter: { $filter }
+search-results-sources =
+    { $count ->
+        [one] 1 result
+       *[other] { $count } results
+    } · { $server } from the server, { $local } from your local cache
 rail-all-unreads = All unreads
 rail-all-mentions = All mentions
 rail-all-scheduled = All scheduled
-aggregate-unreads-title = All unreads
-aggregate-mentions-title = All mentions
+aggregate-activity-title = Activity
+aggregate-tab-unreads = Unreads
+aggregate-tab-threads = Threads
+aggregate-tab-mentions = Mentions
+aggregate-tab-later = Later
+aggregate-all-workspaces = All workspaces
+aggregate-mentions-only = Mentions only
+aggregate-open-channel = Open channel
+aggregate-fold = Collapse
+aggregate-unfold = Expand
+aggregate-collapsed-plain = Collapsed
+aggregate-collapsed =
+    { $others ->
+        [0] Collapsed · { $names }
+        [one] Collapsed · { $names } and 1 other
+       *[other] Collapsed · { $names } and { $others } others
+    }
+aggregate-show-more-messages =
+    { $count ->
+        [one] Show 1 more message
+       *[other] Show { $count } more messages
+    }
 aggregate-scheduled-title = All scheduled
 aggregate-unreads-empty = Nothing unread in any workspace.
 aggregate-mentions-empty = No mentions in any workspace.

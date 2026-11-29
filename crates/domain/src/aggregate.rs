@@ -22,6 +22,8 @@ pub struct AggregateRow {
     pub conversation: ConversationId,
     pub name: Arc<str>,
     pub kind: ConversationKind,
+    /// The user muted the conversation (its badge is drawn grey).
+    pub muted: bool,
     pub unread: bool,
     pub mentions: u32,
     pub latest: Option<MessageTs>,
@@ -41,6 +43,7 @@ fn rows<'a>(
                     conversation: c.id.clone(),
                     name: c.name.clone(),
                     kind: c.kind,
+                    muted: c.is_muted,
                     unread: c.unread,
                     mentions: c.mentions,
                     latest: c.latest.clone(),

@@ -248,6 +248,18 @@ pub const LAYOUT_AVATAR_2XS: Pixels = px(18.0);
 /// Token `layout.avatar-thread`.
 pub const LAYOUT_AVATAR_THREAD: Pixels = px(20.0);
 
+/// Token `layout.search-field`.
+pub const LAYOUT_SEARCH_FIELD: Pixels = px(44.0);
+
+/// Token `layout.filter-button`.
+pub const LAYOUT_FILTER_BUTTON: Pixels = px(30.0);
+
+/// Token `layout.group-header`.
+pub const LAYOUT_GROUP_HEADER: Pixels = px(44.0);
+
+/// Token `layout.selection-ring`.
+pub const LAYOUT_SELECTION_RING: Pixels = px(3.0);
+
 /// Token `layout.timeline-min`.
 pub const LAYOUT_TIMELINE_MIN: Pixels = px(320.0);
 

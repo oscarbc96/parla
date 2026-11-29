@@ -95,9 +95,21 @@ espacios:
 - **Todos los programados** (sin tecla predeterminada; asigna
   `workspace::AllScheduled`).
 
-Todos los no leídos enumera las conversaciones no leídas, primero las
-menciones. Puedes marcar como leída una conversación o todas desde ahí. Mirar la
-vista no marca nada como leído.
+Todos los no leídos y Todas las menciones abren **Actividad**, con las pestañas
+No leídos, Hilos, Menciones y Más tarde. No leídos y Menciones muestran un
+contador y cubren todos los espacios; Hilos y Más tarde abren las vistas del
+espacio actual.
+
+No leídos enumera las conversaciones no leídas, primero las menciones, cada una
+con sus mensajes más recientes; un mensaje que te menciona aparece resaltado. Una
+conversación muestra sus tres primeros mensajes y **Mostrar N mensajes más** para
+el resto. Haz clic en la flecha antes de su nombre para contraerla a una línea
+que nombra a quién escribió. **Abrir canal** abre un canal, y puedes marcar como
+leída una conversación o todas desde ahí. **Todos los espacios de trabajo**
+limita la lista a un espacio y **Solo menciones** a las conversaciones que te
+mencionan; con un filtro activo, Marcar todo como leído marca solo las
+conversaciones mostradas. El contador de una conversación silenciada es gris.
+Mirar la vista no marca nada como leído.
 
 Los mensajes de aplicaciones y bots llevan una etiqueta **APP** después del
 nombre del autor.
@@ -228,9 +240,19 @@ Los filtros funcionan como palabras en el campo:
 - `before:` y `after:` con una fecha como `2026-11-01`.
 - `has:file`, `has:link`, `has:reaction` o `has:pin`.
 
+Los botones bajo el campo añaden `in:`, `from:`, `before:` o `has:` para que lo
+completes. Un filtro que el campo ya tiene muestra su valor en su botón; haz clic
+en él para quitarlo. La **x** del campo lo vacía. El recuento sobre los
+resultados indica cuántos vienen del servidor y cuántos de este dispositivo.
+
 Usa las flechas para moverte por los resultados e Intro para abrir uno. Un
 mensaje abre su conversación desplazada hasta él. Una persona abre su perfil.
 Escape cierra el panel.
+
+Cuando la ventana tiene sitio, **En contexto**, junto a los resultados, muestra
+el mensaje elegido entre los de su alrededor. **Ir al mensaje** lo abre, el botón
+de enlace copia el enlace del mensaje cuando el servicio tiene uno, y la **x**
+oculta el panel hasta que eliges otro resultado.
 
 ## Enviar más tarde, mensajes programados y recordatorios
 

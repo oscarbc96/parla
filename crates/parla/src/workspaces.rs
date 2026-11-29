@@ -799,7 +799,7 @@ impl Workspaces {
 const MENTION_CHARS: usize = 200;
 
 /// Newest unread messages previewed under an "All unreads" row.
-const UNREAD_PREVIEWS: usize = 3;
+const UNREAD_PREVIEWS: usize = 6;
 
 impl Workspaces {
     /// Name and accent of a workspace, for the rows of the cross-workspace views.
@@ -889,6 +889,8 @@ impl Workspaces {
                 .unwrap_or_else(|| self.tag(&r.workspace, cx)),
             label: self.label(&r.workspace, &r.conversation, cx),
             conversation: r.conversation,
+            kind: r.kind,
+            muted: r.muted,
             unread: r.unread,
             mentions: r.mentions,
             latest: r.latest,
@@ -915,10 +917,11 @@ impl Workspaces {
         let cfg = s.send_later_settings(cx);
         let parser = s.content();
         let l = i18n::gpui::localizer(cx);
+        let me = s.state().self_user.as_ref();
         msgs.into_iter()
             .map(|m| {
                 let author = m.author.as_ref().and_then(|u| s.state().members.get(u));
-                components::preview_line(
+                let mut line = components::preview_line(
                     m,
                     author,
                     &*parser,
@@ -926,7 +929,16 @@ impl Workspaces {
                     &cfg.zone,
                     &l,
                     &s.state().user_groups,
-                )
+                );
+                // The line that names the user is drawn on the mention ground.
+                line.mention = me.is_some_and(|me| {
+                    m.mentions.iter().any(|x| match x {
+                        domain::Mention::User(u) => u == me,
+                        domain::Mention::Broadcast(_) => true,
+                        domain::Mention::Group(_) => false,
+                    })
+                });
+                line
             })
             .collect()
     }

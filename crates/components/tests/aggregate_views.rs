@@ -30,6 +30,8 @@ fn unread(ws: &str, name: &str, c: &str, mentions: u32, latest: &str) -> UnreadI
         workspace: tag(ws, name),
         conversation: cid(c),
         label: format!("#{c}").into(),
+        kind: domain::ConversationKind::Channel,
+        muted: false,
         unread: true,
         mentions,
         latest: Some(ts(latest)),
@@ -353,6 +355,7 @@ fn unread_rows_show_previews_and_mark_one_read(cx: &mut TestAppContext) {
             avatar: None,
             time: "10:02".into(),
             text: "Idle CPU is back under budget".into(),
+            mention: false,
         }],
     );
     let (s, v, events, vcx) = setup(cx, AggregateKind::Unreads, src);
@@ -409,4 +412,264 @@ fn previews_are_read_for_shown_rows_once_per_change(cx: &mut TestAppContext) {
     v.update(vcx, |v, cx| v.show_more(cx));
     vcx.run_until_parked();
     assert_eq!(reads(vcx), 2 * components::PAGE as u32 + 1);
+}
+
+fn preview(c: &str, t: &str, who: &str, text: &str) -> PreviewLine {
+    PreviewLine {
+        id: domain::test_support::mid(c, t),
+        author: who.to_string().into(),
+        avatar: None,
+        time: "10:00".into(),
+        text: text.to_string().into(),
+        mention: false,
+    }
+}
+
+#[test]
+fn mention_spans_mark_at_names() {
+    let t = "@Marta can you own it, @Jo? mail a@b.c";
+    let got: Vec<&str> = components::mention_spans(t)
+        .into_iter()
+        .map(|r| &t[r])
+        .collect();
+    assert_eq!(got, ["@Marta", "@Jo"], "a mid-word @ is no mention");
+    assert!(components::mention_spans("@ alone").is_empty());
+    assert!(components::mention_spans("").is_empty());
+}
+
+#[gpui::test]
+fn activity_tabs_switch_views(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 2, "8.000001"),
+            unread("w2", "Beta", "C2", 0, "7.000001"),
+        ],
+        ..Default::default()
+    };
+    let (_s, v, events, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    assert_eq!(v.read_with(vcx, |v, _| v.tab_counts()), (2, 1));
+    for tab in [0usize, 1, 2, 3] {
+        let sel: &'static str = Box::leak(format!("aggregate-tab-{tab}").into_boxed_str());
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+    // Unreads is open: choosing it again does nothing.
+    v.update(vcx, |v, cx| {
+        v.select_tab(components::ActivityTab::Unreads, cx)
+    });
+    assert!(events.borrow().is_empty());
+    let mentions = vcx.debug_bounds("aggregate-tab-2").expect("Mentions tab");
+    vcx.simulate_click(mentions.center(), gpui::Modifiers::none());
+    v.update(vcx, |v, cx| {
+        v.select_tab(components::ActivityTab::Threads, cx)
+    });
+    v.update(vcx, |v, cx| {
+        v.select_tab(components::ActivityTab::Later, cx)
+    });
+    assert_eq!(
+        *events.borrow(),
+        [
+            AggregateEvent::Switch(AggregateKind::Mentions),
+            AggregateEvent::OpenCollection { threads: true },
+            AggregateEvent::OpenCollection { threads: false },
+        ]
+    );
+}
+
+#[gpui::test]
+fn scheduled_has_no_activity_tabs(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Scheduled, Src::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-tab-0").is_none());
+    assert!(vcx.debug_bounds("aggregate-chip-workspaces").is_none());
+}
+
+#[gpui::test]
+fn a_group_folds_to_its_authors(cx: &mut TestAppContext) {
+    let mut src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        ..Default::default()
+    };
+    src.previews.insert(
+        cid("C1"),
+        vec![
+            preview("C1", "5.000001", "Lena", "one"),
+            preview("C1", "6.000001", "Tomás", "two"),
+            preview("C1", "7.000001", "Lena", "three"),
+            preview("C1", "7.500001", "Ana", "four"),
+        ],
+    );
+    let (_s, v, events, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-preview-0-0").is_some());
+    let fold = vcx.debug_bounds("aggregate-fold-0").expect("chevron");
+    vcx.simulate_click(fold.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(v.read_with(vcx, |v, _| v.is_collapsed(0)));
+    assert!(
+        vcx.debug_bounds("aggregate-preview-0-0").is_none(),
+        "folded"
+    );
+    assert!(vcx.debug_bounds("aggregate-collapsed-0").is_some());
+    assert!(
+        events.borrow().is_empty(),
+        "the chevron does not open the row"
+    );
+    v.update(vcx, |v, cx| v.toggle_fold(0, cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("aggregate-preview-0-0").is_some(),
+        "unfolded"
+    );
+    assert!(vcx.debug_bounds("aggregate-collapsed-0").is_none());
+}
+
+#[gpui::test]
+fn a_group_shows_more_of_its_previews(cx: &mut TestAppContext) {
+    let mut src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        ..Default::default()
+    };
+    src.previews.insert(
+        cid("C1"),
+        (0..5)
+            .map(|n| preview("C1", &format!("{n}.000001"), "Ana", "hi"))
+            .collect(),
+    );
+    let (_s, _v, events, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    let last = components::PREVIEW_FOLD - 1;
+    let sel = |n: usize| -> &'static str {
+        Box::leak(format!("aggregate-preview-0-{n}").into_boxed_str())
+    };
+    assert!(vcx.debug_bounds(sel(last)).is_some());
+    assert!(vcx.debug_bounds(sel(last + 1)).is_none(), "the rest wait");
+    let more = vcx
+        .debug_bounds("aggregate-group-more-0")
+        .expect("Show 2 more messages");
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds(sel(4)).is_some(), "every held preview");
+    assert!(vcx.debug_bounds("aggregate-group-more-0").is_none());
+    assert!(events.borrow().is_empty(), "the link does not open the row");
+}
+
+#[gpui::test]
+fn filters_narrow_the_rows(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 2, "8.000001"),
+            unread("w2", "Beta", "C2", 0, "7.000001"),
+            unread("w2", "Beta", "C3", 1, "6.000001"),
+        ],
+        ..Default::default()
+    };
+    let (s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    let titles = |v: &Entity<AggregateView<Src>>, vcx: &mut VisualTestContext| -> Vec<String> {
+        v.read_with(vcx, |v, _| {
+            v.rows().iter().map(|e| e.title.clone()).collect()
+        })
+    };
+    let chip = vcx
+        .debug_bounds("aggregate-chip-mentions")
+        .expect("Mentions only");
+    vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(v.read_with(vcx, |v, _| v.mentions_only()));
+    assert_eq!(titles(&v, vcx), ["#C1", "#C3"]);
+    v.update(vcx, |v, cx| {
+        v.set_workspace_filter(Some(WorkspaceKey::new("fake", "w2")), cx)
+    });
+    assert_eq!(titles(&v, vcx), ["#C3"]);
+    // Counts stay the unfiltered ones.
+    assert_eq!(v.read_with(vcx, |v, _| v.tab_counts()), (3, 2));
+    // Mark all read marks only the rows shown.
+    v.update(vcx, |v, cx| {
+        v.request_mark_all_read(cx);
+        v.confirm_mark_all_read(cx);
+    });
+    assert_eq!(s.read_with(vcx, |s, _| s.marked), 0);
+    assert_eq!(
+        s.read_with(vcx, |s, _| s.marked_one.clone()),
+        [(WorkspaceKey::new("fake", "w2"), cid("C3"), ts("6.000001"))]
+    );
+    v.update(vcx, |v, cx| {
+        v.set_mentions_only(false, cx);
+        v.set_workspace_filter(None, cx);
+    });
+    assert_eq!(titles(&v, vcx), ["#C1", "#C2", "#C3"]);
+}
+
+#[gpui::test]
+fn the_workspace_menu_picks_a_workspace(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 0, "8.000001"),
+            unread("w2", "Beta", "C2", 0, "7.000001"),
+        ],
+        ..Default::default()
+    };
+    let (_s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    let chip = vcx
+        .debug_bounds("aggregate-chip-workspaces")
+        .expect("All workspaces");
+    vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("aggregate-ws-menu").is_some());
+    // "All workspaces", Alpha, Beta.
+    let beta = vcx.debug_bounds("aggregate-ws-item-2").expect("Beta");
+    vcx.simulate_click(beta.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        v.read_with(vcx, |v, _| v.workspace_filter().cloned()),
+        Some(WorkspaceKey::new("fake", "w2"))
+    );
+    assert!(vcx.debug_bounds("aggregate-ws-menu").is_none(), "closed");
+    assert_eq!(v.read_with(vcx, |v, _| v.rows().len()), 1);
+}
+
+#[gpui::test]
+fn open_channel_opens_the_group(cx: &mut TestAppContext) {
+    let mut dm = unread("w1", "Alpha", "D1", 0, "7.000001");
+    dm.kind = domain::ConversationKind::Direct;
+    dm.label = "Ana Reyes".into();
+    let src = Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001"), dm],
+        ..Default::default()
+    };
+    let (_s, _v, events, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("aggregate-open-channel-1").is_none(),
+        "a direct message has no Open channel"
+    );
+    let open = vcx
+        .debug_bounds("aggregate-open-channel-0")
+        .expect("Open channel");
+    vcx.simulate_click(open.center(), gpui::Modifiers::none());
+    assert_eq!(
+        *events.borrow(),
+        [AggregateEvent::Open {
+            workspace: WorkspaceKey::new("fake", "w1"),
+            target: AggregateTarget::Conversation(cid("C1")),
+        }]
+    );
+}
+
+#[gpui::test]
+fn muted_and_kind_reach_the_rows(cx: &mut TestAppContext) {
+    let mut muted = unread("w1", "Alpha", "C1", 2, "8.000001");
+    muted.muted = true;
+    let src = Src {
+        unreads: vec![muted],
+        ..Default::default()
+    };
+    let (_s, v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    vcx.run_until_parked();
+    let rows = v.read_with(vcx, |v, _| v.rows().to_vec());
+    assert!(rows[0].muted, "a muted row draws its badge grey");
+    assert_eq!(rows[0].kind, Some(domain::ConversationKind::Channel));
+    assert!(vcx.debug_bounds("aggregate-badge-0").is_some());
 }

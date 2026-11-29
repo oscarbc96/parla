@@ -349,3 +349,34 @@ async fn mark_read_marks_one_conversation_at_its_latest(cx: &mut TestAppContext)
         "only that row"
     );
 }
+
+#[gpui::test]
+async fn activity_tabs_switch_the_view_or_open_threads(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    view.update_in(cx, |v, window, cx| {
+        v.open_aggregate(AggregateKind::Unreads, window, cx)
+    });
+    settle_visual(cx);
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .unwrap();
+    agg.update(cx, |_, cx| {
+        cx.emit(AggregateEvent::Switch(AggregateKind::Mentions))
+    });
+    settle_visual(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.aggregate_kind()),
+        Some(AggregateKind::Mentions),
+        "the Mentions tab replaces the Unreads view"
+    );
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .unwrap();
+    agg.update(cx, |_, cx| {
+        cx.emit(AggregateEvent::OpenCollection { threads: true })
+    });
+    settle_visual(cx);
+    assert!(view.read_with(cx, |v, _| v.aggregate_view().is_none()));
+    assert!(view.read_with(cx, |v, _| v.collection_open()));
+}

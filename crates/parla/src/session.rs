@@ -3189,6 +3189,10 @@ impl SearchSource for WorkspaceSession {
         self.defer_to(cx, move |s, cx| s.load_search_context(id, cx));
     }
 
+    fn message_link(&self, id: &MessageId) -> Option<String> {
+        self.provider.web_url(id)
+    }
+
     fn search(&mut self, scope: SearchScope, query: String, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
             WorkspaceSession::search(s, scope, query, cx)
