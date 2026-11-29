@@ -2,9 +2,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use components::{
-    PickerDelegate as _, PickerEvent, QuickSwitcher, SwitchDelegate, SwitchItem, SwitchTarget, rank,
+    PickerDelegate as _, PickerEvent, QuickSwitcher, SwitchDelegate, SwitchGroup, SwitchItem,
+    SwitchKind, SwitchTarget, rank,
 };
-use domain::test_support::cid;
+use domain::test_support::{cid, uid};
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use settings::WorkspaceKey;
 
@@ -21,6 +22,24 @@ fn item(w: &str, c: &str, label: &str, unread: bool) -> SwitchItem {
         unread,
         mentions: 0,
         joined: true,
+        kind: SwitchKind::Channel,
+        initials: Default::default(),
+        avatar: None,
+        presence: None,
+        context: None,
+        group: SwitchGroup::default(),
+        meta: Default::default(),
+        highlights: Vec::new(),
+    }
+}
+
+fn person(w: &str, u: &str, label: &str) -> SwitchItem {
+    SwitchItem {
+        target: SwitchTarget::Person(uid(u)),
+        kind: SwitchKind::Person,
+        initials: "AL".into(),
+        presence: Some(true),
+        ..item(w, "unused", label, false)
     }
 }
 
@@ -92,18 +111,27 @@ fn non_matches_are_left_out() {
 type Events = Rc<RefCell<Vec<PickerEvent>>>;
 
 fn setup(cx: &mut TestAppContext) -> (Entity<QuickSwitcher>, &mut VisualTestContext, Events) {
-    cx.update(|cx| {
-        themes::init_default(cx);
-        components::init(cx);
-    });
     let items = vec![
         item("w1", "C1", "general", false),
         item("w1", "C2", "random", true),
         item("w2", "C1", "general", false),
         item("w2", "D1", "Ana Lopez", false),
     ];
+    setup_with(items, vec![], cx)
+}
+
+fn setup_with(
+    items: Vec<SwitchItem>,
+    recent: Vec<(WorkspaceKey, domain::ConversationId)>,
+    cx: &mut TestAppContext,
+) -> (Entity<QuickSwitcher>, &mut VisualTestContext, Events) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+    });
     let (view, vcx) =
-        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, vec![]), cx));
+        cx.add_window_view(|_, cx| QuickSwitcher::new(SwitchDelegate::new(items, recent), cx));
     let events: Events = Rc::new(RefCell::new(Vec::new()));
     let e = events.clone();
     vcx.update(|w, cx| {
@@ -209,6 +237,81 @@ fn a_scoped_switcher_names_what_it_lists(cx: &mut TestAppContext) {
         texts(SwitchScope::People, cx),
         ("Find a person".into(), "No matching people.".into())
     );
+}
+
+#[gpui::test]
+fn sections_group_channels_people_and_recents(cx: &mut TestAppContext) {
+    let items = vec![
+        item("w1", "C1", "general", false),
+        person("w1", "U1", "Ana Lopez"),
+        item("w1", "C9", "opened-lately", false),
+    ];
+    let (view, vcx, _) = setup_with(items, vec![(ws("w1"), cid("C9"))], cx);
+    let groups = view.read_with(vcx, |v, _| {
+        v.delegate()
+            .matches()
+            .iter()
+            .map(|i| i.group)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        groups,
+        [
+            SwitchGroup::Channels,
+            SwitchGroup::People,
+            SwitchGroup::Recent
+        ]
+    );
+    for selector in ["switcher-group-0", "switcher-group-1", "switcher-group-2"] {
+        assert!(
+            vcx.debug_bounds(selector).is_some(),
+            "{selector} has a caption"
+        );
+    }
+    assert!(
+        vcx.debug_bounds("switcher-avatar-1").is_some(),
+        "the person row draws an avatar"
+    );
+}
+
+#[gpui::test]
+fn the_input_has_a_search_icon_and_a_caret(cx: &mut TestAppContext) {
+    let (_view, vcx, _) = setup(cx);
+    vcx.simulate_input("g");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("picker-search").is_some());
+    assert!(vcx.debug_bounds("picker-caret").is_some());
+}
+
+#[gpui::test]
+fn the_matching_letters_are_highlighted(cx: &mut TestAppContext) {
+    let (view, vcx, _) = setup(cx);
+    vcx.simulate_input("gen");
+    view.read_with(vcx, |v, _| {
+        let it = &v.delegate().matches()[0];
+        let label = it.label.as_ref();
+        let marked: String = it.highlights.iter().map(|r| &label[r.clone()]).collect();
+        assert_eq!(marked, "gen");
+    });
+}
+
+#[gpui::test]
+fn meta_carries_the_unread_count_and_person_context(cx: &mut TestAppContext) {
+    let mut unread = item("w1", "C1", "design-crit", true);
+    unread.mentions = 3;
+    let mut ana = person("w1", "U1", "Ana Lopez");
+    ana.context = Some("Design lead \u{b7} 14:10".into());
+    let (view, vcx, _) = setup_with(vec![unread, ana], vec![], cx);
+    view.read_with(vcx, |v, _| {
+        let metas: Vec<String> = v
+            .delegate()
+            .matches()
+            .iter()
+            .map(|i| i.meta.to_string())
+            .collect();
+        assert!(metas.iter().any(|m| m.contains("3 unread")), "{metas:?}");
+        assert!(metas.iter().any(|m| m.contains("Design lead")), "{metas:?}");
+    });
 }
 
 #[gpui::test]

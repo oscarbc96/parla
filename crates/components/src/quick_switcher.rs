@@ -1,15 +1,20 @@
 //! Quick switcher (`workspace::QuickSwitch`): fuzzy jump to a conversation in any workspace.
 
-use domain::{ConversationId, UserId};
+use std::ops::Range;
+
+use domain::{ConversationId, ImageRef, Member, UserId};
 use gpui::{AnyElement, App, SharedString, Window, actions, div, prelude::*};
+use i18n::Localizer;
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_REGULAR,
-    FONT_WEIGHT_SEMIBOLD, RADIUS_FULL, SPACE_3, SPACE_4, SPACE_5, SPACE_9,
+    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XS, FONT_WEIGHT_BOLD, FONT_WEIGHT_MEDIUM,
+    FONT_WEIGHT_SEMIBOLD, ICON_SIZE_MD, LAYOUT_AVATAR_XS, RADIUS_XS, SPACE_3, SPACE_4, SPACE_5,
+    SPACE_7, SPACE_9,
 };
 
 use crate::emoji_picker::fuzzy_score;
+use crate::icon::{Icon, IconName};
 use crate::picker::{Picker, PickerDelegate};
 
 actions!(workspace, [QuickSwitch, GoBack, GoForward]);
@@ -35,6 +40,36 @@ pub enum SwitchScope {
     People,
 }
 
+/// What a row is, for its leading icon or avatar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwitchKind {
+    #[default]
+    Channel,
+    PrivateChannel,
+    Direct,
+    Group,
+    Person,
+}
+
+/// The section a row is drawn under.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwitchGroup {
+    #[default]
+    Channels,
+    People,
+    Recent,
+}
+
+impl SwitchGroup {
+    fn index(self) -> usize {
+        match self {
+            SwitchGroup::Channels => 0,
+            SwitchGroup::People => 1,
+            SwitchGroup::Recent => 2,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwitchItem {
     pub workspace: WorkspaceKey,
@@ -46,10 +81,49 @@ pub struct SwitchItem {
     /// The user is in it (always for people); a channel found by browsing
     /// is not, and its row says so.
     pub joined: bool,
+    /// The row's leading icon or avatar.
+    pub kind: SwitchKind,
+    /// Initials of a person's avatar.
+    pub initials: SharedString,
+    /// A person's picture (initials while it loads and when there is none).
+    pub avatar: Option<ImageRef>,
+    /// Active (true) or away (false), when known.
+    pub presence: Option<bool>,
+    /// The subtle line after the name: a person's title and local time.
+    pub context: Option<SharedString>,
+    /// The section the delegate draws the row under; set when the matches change.
+    pub group: SwitchGroup,
+    /// The meta text (workspace, unread count or context), built with the matches.
+    pub meta: SharedString,
+    /// Byte ranges of `label` that match the query, built with the matches.
+    pub highlights: Vec<Range<usize>>,
 }
 
 /// Most matches kept; the picker shows a window of them.
 const MAX_MATCHES: usize = 50;
+
+/// A person's subtle line: their job title and local time, when known.
+pub fn person_context(
+    m: &Member,
+    now: jiff::Timestamp,
+    clock: settings::Clock,
+    l: &Localizer,
+) -> Option<SharedString> {
+    if m.title.is_none() && m.tz.is_none() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(title) = m.title.as_ref().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        parts.push(title.to_string());
+    }
+    if let Some(tz) =
+        m.tz.as_deref()
+            .and_then(|z| jiff::tz::TimeZone::get(z).ok())
+    {
+        parts.push(l.time(now, &tz, crate::message_row::hour_cycle(clock)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} ").into())
+}
 
 /// Indices into `items`, best first: fuzzy score of the label, plus a bonus for
 /// the conversations opened lately (newest most) and for unread ones. An empty
@@ -94,6 +168,61 @@ pub fn rank(
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
+/// The section a row belongs to: a conversation opened lately is a recent, the
+/// rest are split into channels and people.
+fn group_for(it: &SwitchItem, recent: &[(WorkspaceKey, ConversationId)]) -> SwitchGroup {
+    if let SwitchTarget::Conversation(c) = &it.target
+        && recent.iter().any(|(w, rc)| *w == it.workspace && rc == c)
+    {
+        return SwitchGroup::Recent;
+    }
+    match it.kind {
+        SwitchKind::Channel | SwitchKind::PrivateChannel => SwitchGroup::Channels,
+        _ => SwitchGroup::People,
+    }
+}
+
+/// The row's meta: a person's context, or the workspace and unread count.
+fn meta(it: &SwitchItem, not_joined: &str, cx: &App) -> SharedString {
+    let mut parts: Vec<String> = Vec::new();
+    if !it.joined && !not_joined.is_empty() {
+        parts.push(not_joined.to_string());
+    }
+    if !it.workspace_name.is_empty() {
+        parts.push(it.workspace_name.to_string());
+    }
+    if let Some(context) = &it.context {
+        parts.push(context.to_string());
+    } else if it.mentions > 0 {
+        parts.push(t!(cx, "switcher-unread-count", count = it.mentions).into_owned());
+    } else if it.unread {
+        parts.push(t!(cx, "switcher-unread").into_owned());
+    }
+    parts.join(" \u{b7} ").into()
+}
+
+/// Byte ranges of `label` whose characters match `query`, in order. Empty when
+/// nothing matches (the row would not be listed).
+fn highlight_ranges(query: &str, label: &str) -> Vec<Range<usize>> {
+    let mut wanted = query.chars().flat_map(char::to_lowercase).peekable();
+    let mut want = wanted.next();
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for (at, ch) in label.char_indices() {
+        let Some(w) = want else { break };
+        if ch.to_lowercase().next().unwrap_or(ch) == w {
+            if let Some(last) = ranges.last_mut()
+                && last.end == at
+            {
+                last.end = at + ch.len_utf8();
+            } else {
+                ranges.push(at..at + ch.len_utf8());
+            }
+            want = wanted.next();
+        }
+    }
+    if want.is_some() { Vec::new() } else { ranges }
+}
+
 type PasteHandler =
     std::rc::Rc<dyn Fn(String, &mut gpui::Window, &mut App) -> crate::picker::PasteOutcome>;
 
@@ -103,6 +232,8 @@ pub struct SwitchDelegate {
     found: Vec<SwitchItem>,
     recent: Vec<(WorkspaceKey, ConversationId)>,
     matches: Vec<SwitchItem>,
+    /// How many matches each section holds, in [`SwitchGroup`] order.
+    group_counts: [usize; 3],
     chosen: Option<SwitchItem>,
     on_paste: Option<PasteHandler>,
     scope: SwitchScope,
@@ -119,6 +250,7 @@ impl SwitchDelegate {
             found: Vec::new(),
             recent,
             matches: Vec::new(),
+            group_counts: [0; 3],
             chosen: None,
             on_paste: None,
             scope: SwitchScope::All,
@@ -156,7 +288,94 @@ impl SwitchDelegate {
                 .take(room)
                 .map(|i| self.found[i].clone()),
         );
+        for it in &mut matches {
+            it.group = group_for(it, &self.recent);
+            it.highlights = highlight_ranges(query, it.label.as_ref());
+        }
+        // Group first, keeping the ranking inside each section.
+        matches.sort_by_key(|it| it.group.index());
+        self.group_counts = [0; 3];
+        for it in &matches {
+            self.group_counts[it.group.index()] += 1;
+        }
         self.matches = matches;
+    }
+
+    /// Colors each row's leading icon or avatar.
+    fn leading(
+        &self,
+        it: &SwitchItem,
+        selected: bool,
+        i: usize,
+        theme: &themes::Theme,
+        colors: &themes::ThemeColors,
+        tokens: &themes::ParlaTokens,
+    ) -> AnyElement {
+        let color = if selected {
+            tokens.accent_soft_text
+        } else {
+            tokens.text_subtle
+        };
+        match it.kind {
+            SwitchKind::Channel => Icon::new(IconName::Hash)
+                .size(ICON_SIZE_MD)
+                .color(color)
+                .into_any_element(),
+            SwitchKind::PrivateChannel => Icon::new(IconName::Lock)
+                .size(ICON_SIZE_MD)
+                .color(color)
+                .into_any_element(),
+            SwitchKind::Group => Icon::new(IconName::Users)
+                .size(ICON_SIZE_MD)
+                .color(color)
+                .into_any_element(),
+            SwitchKind::Person | SwitchKind::Direct => {
+                let initials = if it.initials.is_empty() {
+                    crate::badge::initials(it.label.as_ref()).into()
+                } else {
+                    it.initials.clone()
+                };
+                crate::message_row::avatar_with_presence(
+                    it.label.as_ref(),
+                    initials,
+                    theme,
+                    LAYOUT_AVATAR_XS,
+                    it.presence,
+                    (("switcher-avatar", i), colors.elevated_surface_background),
+                    it.avatar.as_ref(),
+                )
+                .debug_selector(move || format!("switcher-avatar-{i}"))
+                .into_any_element()
+            }
+        }
+    }
+
+    /// The label with the query's matches marked (bold on the soft signal ground).
+    fn label(&self, it: &SwitchItem, tokens: &themes::ParlaTokens) -> AnyElement {
+        let mut row = div().flex().items_center().min_w_0().overflow_hidden();
+        if it.highlights.is_empty() {
+            return row.child(it.label.clone()).into_any_element();
+        }
+        let label: &str = it.label.as_ref();
+        let mut at = 0usize;
+        for range in &it.highlights {
+            if range.start > at {
+                row = row.child(SharedString::from(label[at..range.start].to_string()));
+            }
+            row = row.child(
+                div()
+                    .font_weight(FONT_WEIGHT_BOLD)
+                    .text_color(tokens.signal_text)
+                    .bg(tokens.signal_soft)
+                    .rounded(RADIUS_XS)
+                    .child(SharedString::from(label[range.clone()].to_string())),
+            );
+            at = range.end;
+        }
+        if at < label.len() {
+            row = row.child(SharedString::from(label[at..].to_string()));
+        }
+        row.into_any_element()
     }
 
     /// Channels the provider found for the query (not in `items`); replaces
@@ -181,10 +400,14 @@ impl PickerDelegate for SwitchDelegate {
     type Item = SwitchItem;
 
     fn update_matches(&mut self, query: &str, cx: &mut App) {
-        self.refresh(query);
         let mark = t!(cx, "switcher-not-joined");
         if self.not_joined != mark.as_ref() {
             self.not_joined = mark.into_owned().into();
+        }
+        self.refresh(query);
+        let not_joined = self.not_joined.clone();
+        for it in &mut self.matches {
+            it.meta = meta(it, &not_joined, cx);
         }
     }
 
@@ -192,56 +415,66 @@ impl PickerDelegate for SwitchDelegate {
         &self.matches
     }
 
+    fn render_group(&self, i: usize, cx: &mut App) -> Option<AnyElement> {
+        let it = self.matches.get(i)?;
+        if i > 0 && self.matches[i - 1].group == it.group {
+            return None;
+        }
+        let tokens = themes::parla_tokens(cx.theme());
+        let label: SharedString = match it.group {
+            SwitchGroup::Channels => t!(cx, "switcher-group-channels"),
+            SwitchGroup::People => t!(cx, "switcher-group-people"),
+            SwitchGroup::Recent => t!(cx, "switcher-group-recent"),
+        }
+        .into_owned()
+        .to_uppercase()
+        .into();
+        let group_ix = it.group.index();
+        let count = self.group_counts[group_ix];
+        Some(
+            div()
+                .debug_selector(move || format!("switcher-group-{group_ix}"))
+                .flex()
+                .items_center()
+                .justify_between()
+                .pt(SPACE_5)
+                .px(SPACE_7)
+                .pb(SPACE_3)
+                .text_size(FONT_SIZE_2XS)
+                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_color(tokens.text_subtle)
+                .child(label)
+                .child(
+                    div()
+                        .font_weight(FONT_WEIGHT_MEDIUM)
+                        .child(count.to_string()),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_item(&self, i: usize, selected: bool, cx: &mut App) -> AnyElement {
-        let colors = *cx.theme().colors();
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let Some(it) = self.matches.get(i) else {
             return div().into_any_element();
         };
-        let mut name = div()
+        let name = div()
             .flex()
             .items_center()
             .gap(SPACE_4)
             .min_w_0()
             .text_size(FONT_SIZE_MD)
-            .when(selected, |d| d.text_color(colors.text_accent))
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(if it.unread {
-                        FONT_WEIGHT_BOLD
-                    } else {
-                        FONT_WEIGHT_REGULAR
-                    })
-                    .child(it.label.clone()),
-            );
-        if it.mentions > 0 {
-            name = name.child(
-                div()
-                    .flex_none()
-                    .text_size(FONT_SIZE_2XS)
-                    .font_weight(FONT_WEIGHT_SEMIBOLD)
-                    .px(SPACE_3)
-                    .rounded(RADIUS_FULL)
-                    .bg(colors.text_accent)
-                    .text_color(colors.background)
-                    .child(it.mentions.to_string()),
-            );
-        }
+            .when(selected, |d| d.text_color(tokens.accent_soft_text))
+            .child(self.leading(it, selected, i, &theme, &colors, &tokens))
+            .child(self.label(it, &tokens));
         let mut side = div()
             .flex_none()
-            .flex()
-            .items_center()
-            .gap(SPACE_4)
             .text_size(FONT_SIZE_XS)
-            .text_color(colors.text_muted);
+            .text_color(tokens.text_subtle);
         if !it.joined {
-            side = side.child(
-                div()
-                    .debug_selector(move || format!("switcher-not-joined-{i}"))
-                    // text.subtle: 4.7:1 or more on the list and its selected row.
-                    .text_color(themes::parla_tokens(cx.theme()).text_subtle)
-                    .child(self.not_joined.clone()),
-            );
+            side = side.debug_selector(move || format!("switcher-not-joined-{i}"));
         }
         div()
             .flex()
@@ -250,7 +483,7 @@ impl PickerDelegate for SwitchDelegate {
             .gap(SPACE_5)
             .h(SPACE_9)
             .child(name)
-            .child(side.child(it.workspace_name.clone()))
+            .child(side.child(it.meta.clone()))
             .into_any_element()
     }
 

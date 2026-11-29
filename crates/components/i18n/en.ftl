@@ -418,6 +418,11 @@ rail-self = Your profile: { $name }
 switcher-not-joined = Not joined
 switcher-placeholder = Jump to a conversation
 switcher-empty = No matching conversations.
+switcher-group-channels = Channels
+switcher-group-people = People
+switcher-group-recent = Recent
+switcher-unread = Unread
+switcher-unread-count = { $count } unread
 
 ## Command palette
 command-palette-placeholder = Search for an action
@@ -880,7 +885,7 @@ remove-label = Remove
 # Shown in place of an image that is not available.
 media-image-placeholder = [image: { $alt }]
 picker-hint-navigate = navigate
-picker-hint-select = select
+picker-hint-select = open
 picker-hint-close = close
 sidebar-jump = Jump or search
 message-queued = Queued

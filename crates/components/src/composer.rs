@@ -6,8 +6,8 @@ use domain::{
     MessageTs, MessageWindow, SlashError, UserId, parse_slash,
 };
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyBinding, Pixels,
-    Render, SharedString, Subscription, Window, actions, div, prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyBinding, Pixels, Render, SharedString, Subscription, Window, actions, div, prelude::*,
 };
 use std::rc::Rc;
 use themes::{ActiveTheme, metrics};
@@ -342,6 +342,14 @@ pub trait ComposerSource {
     /// Rows for the `@`, `#` and `:` pickers matching `query`, best first.
     fn completions(&self, _kind: CompletionKind, _query: &str) -> Vec<Completion> {
         Vec::new()
+    }
+    /// The member behind an `@` row: its picture and job title.
+    fn completion_member(&self, _id: &UserId) -> Option<&Member> {
+        None
+    }
+    /// Whether a person offered by the `@` picker is active, when known.
+    fn completion_presence(&self, _id: &UserId) -> Option<bool> {
+        None
     }
     /// Emoji used before in this workspace, newest first.
     fn recent_emoji(&self) -> Vec<EmojiRef> {
@@ -2581,7 +2589,7 @@ impl<S: ComposerSource + 'static> Focusable for Composer<S> {
 impl<S: ComposerSource + 'static> Composer<S> {
     fn render_popup(&self, p: &Popup, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
         let theme = cx.theme().clone();
-        let colors = theme.colors();
+        let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
         let l = cx.localizer();
         let header = if p.query.is_empty() {
@@ -2605,6 +2613,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .child(cap)
                 .child(what)
         };
+        let people = p.kind == CompletionKind::Person;
         let mut list = div()
             .debug_selector(|| "completion-popup".into())
             .flex()
@@ -2628,25 +2637,64 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .child(header.to_uppercase()),
             );
         for (i, item) in p.items.iter().enumerate() {
+            let selected = i == p.selected;
             let image = item
                 .image
                 .clone()
                 .filter(|_| cx.has_global::<crate::media::ImageCache>());
             let alt = item.label.clone();
-            list = list.child(
-                div()
-                    .id(("completion", i))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(themes::metrics::SPACE_9)
-                    .px_3()
-                    .rounded_sm()
-                    .text_size(themes::metrics::FONT_SIZE_SM)
-                    .text_color(colors.text)
-                    .when(i == p.selected, |d| {
-                        d.bg(colors.accent_soft).text_color(colors.text_accent)
-                    })
+            let mut row = div()
+                .id(("completion", i))
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_4)
+                .h(if people {
+                    themes::metrics::SPACE_10
+                } else {
+                    themes::metrics::SPACE_9
+                })
+                .px(themes::metrics::SPACE_5)
+                .rounded_sm()
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .when(selected, |d| d.bg(colors.accent_soft));
+            if people {
+                let (avatar, name, detail) =
+                    self.mention_row(item, i, &theme, &colors, &tokens, cx);
+                if let Some(avatar) = avatar {
+                    row = row.child(avatar);
+                }
+                row = row.child(
+                    div()
+                        .flex_none()
+                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(name),
+                );
+                if let Some(detail) = detail {
+                    row = row.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(detail),
+                    );
+                }
+                if selected {
+                    row = row.child(
+                        div()
+                            .ml_auto()
+                            .debug_selector(move || format!("completion-return-{i}"))
+                            .child(crate::keycap::kbd(
+                                crate::keycap::RETURN.into(),
+                                colors.border,
+                                tokens.text_subtle,
+                                cx,
+                            )),
+                    );
+                }
+            } else {
+                row = row
                     .when_some(image, |d, image| {
                         d.child(crate::media::emoji_hook(&image, alt.trim_matches(':')))
                     })
@@ -2656,14 +2704,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     })
                     .when_some(item.members_label.clone(), |d, t| {
                         d.child(div().text_color(colors.text_muted).child(t))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(p) = &mut this.popup {
-                            p.selected = i;
-                        }
-                        this.accept(cx);
-                    })),
-            );
+                    });
+            }
+            list = list.child(row.on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(p) = &mut this.popup {
+                    p.selected = i;
+                }
+                this.accept(cx);
+            })));
         }
         list.child(
             div()
@@ -2689,6 +2737,108 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 ))
                 .child(hint(key("esc", cx), t!(l, "slash-hint-close").into_owned())),
         )
+    }
+
+    /// The leading avatar, bold name and subtle detail of an `@` row.
+    fn mention_row(
+        &self,
+        item: &Completion,
+        i: usize,
+        theme: &themes::Theme,
+        colors: &themes::ThemeColors,
+        tokens: &themes::ParlaTokens,
+        cx: &App,
+    ) -> (Option<AnyElement>, SharedString, Option<SharedString>) {
+        match &item.inline {
+            domain::Inline::User { id, .. } => {
+                let s = self.session.read(cx);
+                let member = s.completion_member(id);
+                let name: SharedString = member
+                    .and_then(crate::sidebar::best_name)
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| item.label.trim_start_matches('@').to_string())
+                    .into();
+                let initials = crate::badge::initials(name.as_ref()).into();
+                let avatar = member
+                    .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_SM.as_f32()))
+                    .cloned();
+                let presence = s.completion_presence(id);
+                let mut detail = item.detail.as_ref().map(|d| d.to_string()).or_else(|| {
+                    member
+                        .map(|m| m.handle.as_ref())
+                        .filter(|h| !h.is_empty())
+                        .map(|h| format!("@{h}"))
+                });
+                if let Some(title) = member
+                    .and_then(|m| m.title.as_ref())
+                    .map(|t| t.trim())
+                    .filter(|t| !t.is_empty())
+                {
+                    match &mut detail {
+                        Some(d) => {
+                            d.push_str(" \u{b7} ");
+                            d.push_str(title);
+                        }
+                        None => detail = Some(title.to_string()),
+                    }
+                }
+                let avatar = crate::message_row::avatar_with_presence(
+                    name.as_ref(),
+                    initials,
+                    theme,
+                    themes::metrics::LAYOUT_AVATAR_SM,
+                    presence,
+                    (("completion-avatar", i), colors.elevated_surface_background),
+                    avatar.as_ref(),
+                )
+                .debug_selector(move || format!("completion-avatar-{i}"))
+                .into_any_element();
+                (Some(avatar), name, detail.map(Into::into))
+            }
+            domain::Inline::Group { .. } => (
+                Some(
+                    div()
+                        .debug_selector(move || format!("completion-group-avatar-{i}"))
+                        .flex_none()
+                        .size(themes::metrics::LAYOUT_AVATAR_SM)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(themes::metrics::RADIUS_SM)
+                        .bg(colors.accent_soft)
+                        .child(
+                            crate::icon::Icon::new(crate::icon::IconName::Users)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(tokens.accent_soft_text),
+                        )
+                        .into_any_element(),
+                ),
+                item.label.clone(),
+                item.members_label.clone().or_else(|| item.detail.clone()),
+            ),
+            domain::Inline::Broadcast(_) => (
+                Some(
+                    div()
+                        .debug_selector(move || format!("completion-broadcast-avatar-{i}"))
+                        .flex_none()
+                        .size(themes::metrics::LAYOUT_AVATAR_SM)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(themes::metrics::RADIUS_SM)
+                        .bg(colors.accent_soft)
+                        .child(
+                            crate::icon::Icon::new(crate::icon::IconName::At)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(tokens.accent_soft_text),
+                        )
+                        .into_any_element(),
+                ),
+                item.label.clone(),
+                item.members_label.clone().or_else(|| item.detail.clone()),
+            ),
+            _ => (None, item.label.clone(), item.detail.clone()),
+        }
     }
 }
 

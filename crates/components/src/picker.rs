@@ -7,11 +7,13 @@ use gpui::{
 };
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, ICON_SIZE_SM, LAYOUT_SWITCHER_INPUT_HEIGHT,
-    RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_10,
+    FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, ICON_SIZE_SM, ICON_SIZE_XL,
+    LAYOUT_SWITCHER_INPUT_HEIGHT, RADIUS_LG, RADIUS_MD, RADIUS_XS, SPACE_1, SPACE_2, SPACE_3,
+    SPACE_4, SPACE_5, SPACE_6, SPACE_10,
 };
 
 use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
+use crate::icon::{Icon, IconName};
 
 /// What a picker does with pasted text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +29,10 @@ pub trait PickerDelegate: 'static {
     /// Recomputes the matches for `query` (called on every edit).
     fn update_matches(&mut self, query: &str, cx: &mut App);
     fn matches(&self) -> &[Self::Item];
+    /// A section caption to draw before match `i`, when it starts a group.
+    fn render_group(&self, _i: usize, _cx: &mut App) -> Option<AnyElement> {
+        None
+    }
     fn render_item(&self, i: usize, selected: bool, cx: &mut App) -> AnyElement;
     /// The user chose match `i`.
     fn confirm(&mut self, i: usize, cx: &mut App);
@@ -177,14 +183,31 @@ impl<D: PickerDelegate> Render for Picker<D> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let n = self.delegate.matches().len();
         let start = (self.selected + 1).saturating_sub(MAX_ROWS);
         let field = if self.query.is_empty() {
             div()
+                .flex_1()
+                .min_w_0()
                 .text_color(colors.text_muted)
                 .child(self.delegate.placeholder(cx))
         } else {
-            div().child(format!("{}|", self.query))
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .child(self.query.clone())
+                .child(
+                    div()
+                        .debug_selector(|| "picker-caret".into())
+                        .flex_none()
+                        .ml(SPACE_1)
+                        .w(SPACE_1)
+                        .h(ICON_SIZE_XL)
+                        .bg(tokens.signal),
+                )
         };
         let mut list = div()
             .id("picker-list")
@@ -204,6 +227,9 @@ impl<D: PickerDelegate> Render for Picker<D> {
             );
         }
         for i in start..n.min(start + MAX_ROWS) {
+            if let Some(group) = self.delegate.render_group(i, cx) {
+                list = list.child(group);
+            }
             let selected = i == self.selected;
             let row = self.delegate.render_item(i, selected, cx);
             list = list.child(
@@ -257,9 +283,9 @@ impl<D: PickerDelegate> Render for Picker<D> {
             .rounded_b(RADIUS_LG)
             .border_t_1()
             .border_color(colors.border)
-            .bg(colors.panel_background)
+            .bg(tokens.bg_sunken)
             .text_size(FONT_SIZE_XS)
-            .text_color(colors.text_muted)
+            .text_color(tokens.text_subtle)
             .child(hint(
                 crate::keycap::UP_DOWN,
                 t!(cx, "picker-hint-navigate").into_owned(),
@@ -298,6 +324,16 @@ impl<D: PickerDelegate> Render for Picker<D> {
                     .text_size(FONT_SIZE_XL)
                     .border_b_1()
                     .border_color(colors.border)
+                    .child(
+                        div()
+                            .debug_selector(|| "picker-search".into())
+                            .flex_none()
+                            .child(
+                                Icon::new(IconName::Search)
+                                    .size(ICON_SIZE_XL)
+                                    .color(tokens.signal),
+                            ),
+                    )
                     .child(div().flex_1().min_w_0().child(field))
                     .child(esc),
             )

@@ -3282,6 +3282,14 @@ impl RootView {
                 unread: false,
                 mentions: 0,
                 joined: false,
+                kind: components::SwitchKind::Channel,
+                initials: gpui::SharedString::default(),
+                avatar: None,
+                presence: None,
+                context: None,
+                group: components::SwitchGroup::default(),
+                meta: gpui::SharedString::default(),
+                highlights: Vec::new(),
             })
             .collect();
         p.found = found;
@@ -4143,7 +4151,10 @@ impl RootView {
 
     /// Every conversation of every started workspace, the active one first.
     fn switch_items(&self, cx: &App) -> Vec<SwitchItem> {
+        use components::SwitchKind;
         let l = i18n::gpui::localizer(cx);
+        let clock = cx.global::<SettingsStore>().current().messages.clock;
+        let now = components::now(cx);
         let w = self.workspaces.read(cx);
         let active = w.active().cloned();
         let several = w.accounts().len() > 1;
@@ -4169,6 +4180,18 @@ impl RootView {
                 !c.is_archived
                     && (c.is_member || (admin && c.kind == domain::ConversationKind::Channel))
             }) {
+                let member = match c.kind {
+                    domain::ConversationKind::Direct => {
+                        c.peer.as_ref().and_then(|p| state.members.get(p))
+                    }
+                    _ => None,
+                };
+                let kind = match c.kind {
+                    domain::ConversationKind::Channel => SwitchKind::Channel,
+                    domain::ConversationKind::PrivateChannel => SwitchKind::PrivateChannel,
+                    domain::ConversationKind::Direct => SwitchKind::Direct,
+                    domain::ConversationKind::Group => SwitchKind::Group,
+                };
                 items.push(SwitchItem {
                     workspace: a.key.clone(),
                     target: SwitchTarget::Conversation(c.id.clone()),
@@ -4179,6 +4202,21 @@ impl RootView {
                     unread: c.unread && !c.is_muted,
                     mentions: c.mentions,
                     joined: c.is_member,
+                    kind,
+                    initials: member
+                        .and_then(components::sidebar::best_name)
+                        .map(|n| components::badge::initials(n.as_ref()).into())
+                        .unwrap_or_default(),
+                    avatar: member
+                        .and_then(|m| m.avatar_for(themes::metrics::LAYOUT_AVATAR_XS.as_f32()))
+                        .cloned(),
+                    presence: c.peer.as_ref().and_then(|p| state.presence.get(p).copied()),
+                    context: member.and_then(|m| {
+                        components::quick_switcher::person_context(m, now, clock, &l)
+                    }),
+                    group: components::SwitchGroup::default(),
+                    meta: gpui::SharedString::default(),
+                    highlights: Vec::new(),
                 });
             }
             // People without a direct message: picking one starts it (or
@@ -4203,6 +4241,16 @@ impl RootView {
                     unread: false,
                     mentions: 0,
                     joined: true,
+                    kind: SwitchKind::Person,
+                    initials: components::badge::initials(label.as_ref()).into(),
+                    avatar: m
+                        .avatar_for(themes::metrics::LAYOUT_AVATAR_XS.as_f32())
+                        .cloned(),
+                    presence: state.presence.get(&m.id).copied(),
+                    context: components::quick_switcher::person_context(m, now, clock, &l),
+                    group: components::SwitchGroup::default(),
+                    meta: gpui::SharedString::default(),
+                    highlights: Vec::new(),
                 });
             }
         }

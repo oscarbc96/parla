@@ -726,6 +726,12 @@ impl ComposerSource for ScenarioSession {
             K::Emoji => completion::emoji(self.state.custom_emoji.values(), query),
         }
     }
+    fn completion_member(&self, id: &UserId) -> Option<&Member> {
+        self.state.members.get(id)
+    }
+    fn completion_presence(&self, id: &UserId) -> Option<bool> {
+        self.state.presence.get(id).copied()
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
     }
