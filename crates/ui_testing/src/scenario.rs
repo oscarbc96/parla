@@ -2011,6 +2011,9 @@ fn thread_open() -> Scenario {
     r2.thread_root = Some(ts(&root_ts));
     let mut s = general("thread_open", vec![root, r1, r2]);
     s.thread = Some(ts(&root_ts));
+    // The provider can follow threads, so the bell is drawn (board Thread);
+    // this one is not followed.
+    s.followed = Some(false);
     s
 }
 
