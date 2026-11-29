@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use components::{Composer, ComposerEvent, ComposerSource};
 use components::{
-    CustomCheck, ScheduledSource, ScheduledView, SendLaterConfig, check_custom, needs_local,
-    preset_choices,
+    CustomCheck, ScheduledFilter, ScheduledSource, ScheduledView, SendLaterConfig, check_custom,
+    needs_local, preset_choices,
 };
 use domain::test_support::cid;
 use domain::{
@@ -466,11 +466,63 @@ fn local_items_tagged(cx: &mut TestAppContext) {
     assert!(!groups[1].rows[0].local);
     let tagged = &groups[1].rows[1];
     assert!(tagged.local);
-    assert_eq!(tagged.tag.as_deref(), Some("local, needs app open"));
+    assert_eq!(tagged.tag.as_deref(), Some("Local"));
     assert_eq!(tagged.conversation, "#C2");
+    // The channel's name is shown after a "#" icon.
+    assert_eq!(tagged.recipient, "C2");
+    assert!(tagged.channel && !tagged.thread);
     let failed = &groups[0].rows[0];
     assert!(failed.failed);
     assert!(failed.tag.as_deref().unwrap().contains("boom"));
+    // Day headings name the weekday; today and tomorrow say so.
+    assert_eq!(groups[0].label, "Today \u{b7} Sunday, November 15");
+    assert_eq!(groups[1].label, "Tomorrow \u{b7} Monday, November 16");
+    assert_eq!(groups[2].label, "Wednesday, November 18");
+    // Within a day the row says how soon; a failed one does not.
+    assert!(groups[1].rows[0].relative.is_none());
+    assert!(failed.relative.is_none());
+}
+
+#[gpui::test]
+fn the_filter_shows_every_item_or_the_failed_ones(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = setup_view(
+        cx,
+        Sched {
+            server: vec![server_item("s1", "in two hours", NOW + 2 * 3600 + 60)],
+            local: vec![
+                local_item("l1", "kept here", NOW + 1500, LocalScheduleState::Pending),
+                local_item(
+                    "l2",
+                    "did not go",
+                    NOW + 100,
+                    LocalScheduleState::Failed("boom".into()),
+                ),
+            ],
+            log: Log::default(),
+        },
+    );
+    assert_eq!(v.read_with(vcx, |v, cx| v.counts(cx)), (3, 1));
+    let rows = |v: &Entity<ScheduledView<Sched>>, vcx: &mut VisualTestContext| {
+        v.read_with(vcx, |v, cx| {
+            v.groups(cx)
+                .into_iter()
+                .flat_map(|g| g.rows)
+                .map(|r| (r.id.0.to_string(), r.relative))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        rows(&v, vcx),
+        [
+            ("l2".to_string(), None),
+            ("l1".to_string(), Some("in 25 min".to_string())),
+            ("s1".to_string(), Some("in 2 h".to_string())),
+        ]
+    );
+    v.update(vcx, |v, cx| v.set_filter(ScheduledFilter::Failed, cx));
+    assert_eq!(rows(&v, vcx), [("l2".to_string(), None)]);
+    v.update(vcx, |v, cx| v.set_filter(ScheduledFilter::All, cx));
+    assert_eq!(rows(&v, vcx).len(), 3);
 }
 
 #[gpui::test]
@@ -516,7 +568,13 @@ fn edit_with_a_past_time_is_refused(cx: &mut TestAppContext) {
     s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
 }
 
-fn edit_open(cx: &mut TestAppContext) -> (Entity<Sched>, &mut VisualTestContext) {
+fn edit_open(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<Sched>,
+    Entity<ScheduledView<Sched>>,
+    &mut VisualTestContext,
+) {
     let (s, v, vcx) = setup_view(
         cx,
         Sched {
@@ -527,34 +585,107 @@ fn edit_open(cx: &mut TestAppContext) -> (Entity<Sched>, &mut VisualTestContext)
     );
     v.update_in(vcx, |v, w, cx| v.begin_edit(sid("s1"), w, cx));
     vcx.run_until_parked();
-    (s, vcx)
+    (s, v, vcx)
 }
 
 #[gpui::test]
-fn edit_tab_order_ends_on_cancel_then_save(cx: &mut TestAppContext) {
-    // text, date, time, Cancel: Enter on Cancel closes without saving.
-    let (s, vcx) = edit_open(cx);
+fn edit_tab_order_runs_text_cancel_send_now_save(cx: &mut TestAppContext) {
+    // From the text: Cancel, Enter closes without saving.
+    let (s, _v, vcx) = edit_open(cx);
+    vcx.simulate_keystrokes("tab enter");
+    s.read_with(vcx, |s, _| {
+        assert!(s.log.rescheduled.is_empty() && s.log.sent_now.is_empty())
+    });
+    // Then Send now: the unchanged text sends at once.
+    let (s, _v, vcx) = edit_open(cx);
+    vcx.simulate_keystrokes("tab tab enter");
+    s.read_with(vcx, |s, _| {
+        assert_eq!(s.log.sent_now, ["s1"]);
+        assert!(s.log.rescheduled.is_empty());
+    });
+    // Then Save: Enter reschedules.
+    let (s, _v, vcx) = edit_open(cx);
     vcx.simulate_keystrokes("tab tab tab enter");
-    s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
-    // text, date, time, Cancel, Save: Enter on Save reschedules.
-    let (s, vcx) = edit_open(cx);
-    vcx.simulate_keystrokes("tab tab tab tab enter");
     s.read_with(vcx, |s, _| {
         assert_eq!(s.log.rescheduled.len(), 1);
         assert_eq!(s.log.rescheduled[0].1, "old text");
     });
-    // Shift-Tab from the text wraps to Save.
-    let (s, vcx) = edit_open(cx);
+    // Save wraps to the time chip: Enter opens the time picker.
+    let (_s, v, vcx) = edit_open(cx);
+    vcx.simulate_keystrokes("tab tab tab tab enter");
+    assert!(v.read_with(vcx, |v, _| v.picker_open()));
+    vcx.simulate_keystrokes("escape");
+    assert!(v.read_with(vcx, |v, _| !v.picker_open()));
+}
+
+#[gpui::test]
+fn edit_send_now_is_offered_only_for_the_unchanged_text(cx: &mut TestAppContext) {
+    let (s, v, vcx) = setup_view(
+        cx,
+        Sched {
+            server: vec![server_item("s1", "old text", NOW + 86_400)],
+            local: vec![],
+            log: Log::default(),
+        },
+    );
+    v.update_in(vcx, |v, w, cx| v.begin_edit(sid("s1"), w, cx));
+    v.update(vcx, |v, cx| {
+        v.set_edit("new text", "2026-12-01", "09:30", cx);
+        v.send_edit_now(cx);
+    });
+    s.read_with(vcx, |s, _| assert!(s.log.sent_now.is_empty()));
+    assert!(v.read_with(vcx, |v, cx| v.edit_text(cx)).is_some());
+}
+
+#[gpui::test]
+fn edit_toolbar_formats_and_presets_fill_the_time(cx: &mut TestAppContext) {
+    // Shift-Tab from the text reaches the last tool, Code: Enter inserts the
+    // marker pair at the caret.
+    let (s, v, vcx) = edit_open(cx);
     vcx.simulate_keystrokes("shift-tab enter");
-    s.read_with(vcx, |s, _| assert_eq!(s.log.rescheduled.len(), 1));
+    assert_eq!(
+        v.read_with(vcx, |v, cx| v.edit_text(cx)).as_deref(),
+        Some("old text``")
+    );
+    // A preset of the picker fills the date and time (Madrid, a Sunday).
+    v.update(vcx, |v, cx| {
+        v.toggle_picker(cx);
+        v.pick_preset(domain::RemindPreset::Tomorrow, cx);
+    });
+    assert_eq!(
+        v.read_with(vcx, |v, cx| v.edit_when(cx)),
+        Some(("2026-11-16".to_string(), "09:00".to_string()))
+    );
+    v.update(vcx, |v, cx| v.save_edit(cx));
+    s.read_with(vcx, |s, _| assert_eq!(s.log.rescheduled[0].1, "old text``"));
+}
+
+#[gpui::test]
+fn a_bad_time_keeps_the_editor_open_with_the_picker_shown(cx: &mut TestAppContext) {
+    let (s, v, vcx) = setup_view(
+        cx,
+        Sched {
+            server: vec![server_item("s1", "old text", NOW + 86_400)],
+            local: vec![],
+            log: Log::default(),
+        },
+    );
+    v.update_in(vcx, |v, w, cx| v.begin_edit(sid("s1"), w, cx));
+    assert!(!v.read_with(vcx, |v, _| v.picker_open()));
+    v.update(vcx, |v, cx| {
+        v.set_edit("x", "someday", "09:30", cx);
+        v.save_edit(cx);
+    });
+    assert!(v.read_with(vcx, |v, _| v.picker_open()));
+    s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
 }
 
 #[gpui::test]
 fn edit_enter_saves_and_escape_closes_the_editor(cx: &mut TestAppContext) {
-    let (s, vcx) = edit_open(cx);
+    let (s, _v, vcx) = edit_open(cx);
     vcx.simulate_keystrokes("enter");
     s.read_with(vcx, |s, _| assert_eq!(s.log.rescheduled.len(), 1));
-    let (s, vcx) = edit_open(cx);
+    let (s, _v, vcx) = edit_open(cx);
     vcx.simulate_keystrokes("escape");
     s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
     // The editor is gone: Enter no longer saves.
@@ -564,8 +695,8 @@ fn edit_enter_saves_and_escape_closes_the_editor(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn shift_enter_on_cancel_does_not_save(cx: &mut TestAppContext) {
-    // text, date, time, Cancel: Shift+Enter must neither cancel nor save.
-    let (s, vcx) = edit_open(cx);
-    vcx.simulate_keystrokes("tab tab tab shift-enter");
+    // text, Cancel: Shift+Enter must neither cancel nor save.
+    let (s, _v, vcx) = edit_open(cx);
+    vcx.simulate_keystrokes("tab shift-enter");
     s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
 }

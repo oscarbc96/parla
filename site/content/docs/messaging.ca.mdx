@@ -259,15 +259,24 @@ una hora passada ni a més de 120 dies.
 
 Si el servei pot programar missatges, els envia encara que Parla estigui tancat.
 Si no, el missatge es desa en aquest dispositiu i Parla ha d'estar obert.
-**Programats** a la barra lateral enumera tots els missatges programats de l'espai.
-Els elements del servidor es poden editar, enviar ara o esborrar. Els locals porten
-l'etiqueta "local, requereix l'app oberta". Els que fallen mostren el motiu, amb
-Torna-ho a provar i Descarta.
+**Programats** a la barra lateral enumera tots els missatges programats de l'espai
+per dia, amb la seva hora i quant falta per enviar-los. **Tots** i **Fallits** a
+dalt filtren la llista. Els elements del servidor porten l'etiqueta **Servidor**;
+els locals, **Local**. Cada fila té botons per editar-la, enviar-la ara o
+esborrar-la. En editar, el missatge s'obre al seu lloc: el xip de l'hora obre
+dreceres (d'aquí a 1 hora, demà, dilluns que ve) i els camps de data i hora, la
+barra afegeix negreta, cursiva, una llista o codi, i **Envia ara** envia el
+missatge tal com es va programar mentre el text no canviï. Els que fallen
+mostren el motiu, amb Torna-ho a provar i Descarta.
 
-**Recordatoris** a la barra lateral enumera els recordatoris vençuts, propers,
-recurrents i completats. Escriu què recordar i quan, i prem Retorn o **Afegeix
-recordatori**. Les hores usen expressions com `in 20 minutes`, `at 15:30`,
-`tomorrow at 09:00`, `on monday at 09:00`, `on 2026-12-01` o `every monday`.
+**Recordatoris** a la barra lateral enumera els recordatoris vençuts, propers i
+recurrents a **Oberts**; **Completats** enumera els completats, amb **Esborra els
+completats** per eliminar-los tots. Escriu el recordatori en una línia que acabi
+amb quan, per exemple `Enviar les notes tomorrow at 09:00`; al costat del camp
+apareix l'hora que s'entén. Prem Retorn o **Afegeix un recordatori**. Les hores
+usen expressions com `in 20 minutes`, `at 15:30`, `tomorrow at 09:00`,
+`on monday at 09:00`, `on 2026-12-01` o `every monday`. Un recordatori vençut té
+un botó **Fet**.
 
 Quan el servei desa recordatoris, Parla li demana que els afegeixi, completi i
 esborri. Si no, Parla els desa en aquest ordinador i t'avisa amb una notificació

@@ -140,3 +140,17 @@ fn dates_snapshot() {
     }
     insta::assert_snapshot!(out);
 }
+
+#[test]
+fn weekday_dates_name_the_day_without_the_year() {
+    let utc = TimeZone::UTC;
+    // 2026-11-13 is a Friday.
+    assert_eq!(
+        plain(loc("en").weekday_date(instant(), &utc)),
+        "Friday, November 13"
+    );
+    for code in ["es", "ca"] {
+        let got = plain(loc(code).weekday_date(instant(), &utc));
+        assert!(got.contains("13") && !got.contains("2026"), "{code}: {got}");
+    }
+}

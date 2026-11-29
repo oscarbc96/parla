@@ -243,14 +243,22 @@ you set one. A time in the past, or more than 120 days ahead, cannot be chosen.
 
 If the service can schedule messages, it sends them even when Parla is closed.
 Otherwise the message is kept on this device and Parla must be running.
-**Scheduled** in the sidebar lists every scheduled message of the workspace.
-Server items can be edited, sent now or deleted. Local items are tagged "local,
-needs app open". Failed items show why, with Retry and Discard.
+**Scheduled** in the sidebar lists every scheduled message of the workspace by
+day, with its time and how soon it sends. **All** and **Failed** at the top
+filter the list. Server items are tagged **Server**; local ones **Local**.
+Each row has buttons to edit, send now or delete it. Editing opens the message
+in place: the time chip opens presets (in 1 hour, tomorrow, next Monday) and
+the date and time fields, the toolbar adds bold, italic, a list or code, and
+**Send now** sends the message as it was scheduled while its text is
+unchanged. Failed items show why, with Retry and Discard.
 
-**Reminders** in the sidebar lists overdue, upcoming, recurring and completed
-reminders. Write what to remember and when, then press Enter or **Add
-reminder**. Times use words such as `in 20 minutes`, `at 15:30`,
-`tomorrow at 09:00`, `on monday at 09:00`, `on 2026-12-01` or `every monday`.
+**Reminders** in the sidebar lists overdue, upcoming and recurring reminders
+under **Open**; **Completed** lists the completed ones, with **Clear
+completed** to delete them all. Write the reminder in one line, ending with
+when, for example `Send the notes tomorrow at 09:00`; the time it reads as
+shows next to the field. Press Enter or **Add reminder**. Times use words such
+as `in 20 minutes`, `at 15:30`, `tomorrow at 09:00`, `on monday at 09:00`,
+`on 2026-12-01` or `every monday`. An overdue reminder has a **Done** button.
 
 When the service keeps reminders, Parla asks it to add, complete and delete
 them. Otherwise Parla keeps them on this computer and alerts you with a desktop
