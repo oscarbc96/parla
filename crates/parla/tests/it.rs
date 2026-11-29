@@ -64,6 +64,7 @@ mod remove_workspace;
 mod ringer;
 mod search;
 mod send_burst;
+mod send_shows;
 mod session;
 mod settings_pages;
 mod settings_triggers;

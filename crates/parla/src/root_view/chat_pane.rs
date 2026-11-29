@@ -89,9 +89,14 @@ impl ChatPane {
         ));
         let s = session.clone();
         let sent = conversation.clone();
+        let followed = timeline.clone();
         subs.push(
             cx.subscribe(&composer, move |_, _, ev: &ComposerEvent, cx| {
                 handle_composer_event(&s, &sent, ev, cx);
+                // The user's own message scrolls the timeline to it.
+                if matches!(ev, ComposerEvent::Submit { .. }) {
+                    followed.update(cx, |t, cx| t.follow_latest(cx));
+                }
             }),
         );
         ChatPane {
