@@ -40,8 +40,9 @@ pub fn viewable(f: &FileRef) -> bool {
 }
 
 /// What the viewer shows of image `f`: the original when it decodes and fits
-/// the fetch limit, else the provider's largest rendition. `None` for a PDF or
-/// an image with neither.
+/// the fetch limit, else the provider's largest rendition (an animated one
+/// when the file has any, so a GIF still plays). `None` for a PDF or an image
+/// with neither.
 pub fn source(f: &FileRef) -> Option<ImageRef> {
     if f.kind != FileKind::Image || f.tombstone {
         return None;
@@ -52,9 +53,10 @@ pub fn source(f: &FileRef) -> Option<ImageRef> {
     {
         return Some(ImageRef::Provider(u.clone()));
     }
-    f.thumbs
+    f.animated
         .iter()
         .max_by_key(|r| r.width)
+        .or_else(|| f.thumbs.iter().max_by_key(|r| r.width))
         .map(|r| ImageRef::Provider(r.url.clone()))
 }
 

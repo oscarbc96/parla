@@ -326,7 +326,7 @@ fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     );
     click(vcx, "settings-gif-giphy-enabled");
     click(vcx, "settings-gif-rating-g");
-    click(vcx, "settings-gif-send-upload");
+    click(vcx, "settings-gif-send-link");
     reload(vcx);
     let s = live(vcx);
     assert!(
@@ -334,7 +334,7 @@ fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
         "the switch turned the installed plugin off"
     );
     assert_eq!(s.gifs.rating, "g");
-    assert_eq!(s.gifs.send_as, settings::GifSendAs::Upload);
+    assert_eq!(s.gifs.send_as, settings::GifSendAs::Link);
 }
 
 #[gpui::test]

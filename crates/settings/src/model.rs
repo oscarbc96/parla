@@ -401,7 +401,7 @@ impl Default for GifSettings {
         Self {
             providers: vec!["giphy".into(), "klipy".into()],
             rating: "pg-13".into(),
-            send_as: GifSendAs::Link,
+            send_as: GifSendAs::Upload,
             folder: None,
             autoplay_in_messages: GifAutoplay::Visible,
         }

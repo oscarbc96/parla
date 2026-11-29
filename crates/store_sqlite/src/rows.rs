@@ -86,6 +86,8 @@ struct FileRow {
     size: u64,
     kind: FileKindRow,
     thumbs: Vec<RenditionRow>,
+    #[serde(default)]
+    animated: Vec<RenditionRow>,
     download: Option<String>,
     preview: Option<String>,
     video: Option<VideoRow>,
@@ -237,6 +239,7 @@ pub(crate) fn encode_files(
                 FileKind::Other => FileKindRow::Other,
             },
             thumbs: f.thumbs.iter().map(rendition_to).collect(),
+            animated: f.animated.iter().map(rendition_to).collect(),
             download: f.download.as_ref().map(|u| u.0.to_string()),
             preview: f.preview.as_ref().map(|s| s.to_string()),
             video: f.video.as_ref().map(|v| VideoRow {
@@ -275,6 +278,7 @@ pub(crate) fn decode_files(
                 FileKindRow::Other => FileKind::Other,
             },
             thumbs: f.thumbs.into_iter().map(rendition_from).collect(),
+            animated: f.animated.into_iter().map(rendition_from).collect(),
             download: f.download.map(|u| RemoteUrl(arc(u))),
             preview: f.preview.map(arc),
             video: f.video.map(|v| VideoInfo {

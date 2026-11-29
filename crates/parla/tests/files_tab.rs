@@ -29,6 +29,7 @@ fn shared(id: &str, name: &str) -> FileRef {
         size: 1_024,
         kind: FileKind::Other,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: None,
         video: None,

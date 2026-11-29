@@ -16,6 +16,7 @@ fn defaults_match_spec() {
     assert_eq!(s.storage.cache_mb, 8);
     assert!(!s.mcp.enabled);
     assert_eq!(s.gifs.rating, "pg-13");
+    assert_eq!(s.gifs.send_as, GifSendAs::Upload);
     assert_eq!(s.theme.mode, ThemeMode::System);
     assert_eq!(s.density, Density::Compact);
     assert!(s.calls.ring && s.calls.mute_on_join && !s.calls.camera_on_join);

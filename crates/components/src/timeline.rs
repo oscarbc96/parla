@@ -1231,7 +1231,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             && f.kind == domain::FileKind::Image
             && !f.tombstone
             && !self.revealed.contains(&f.id)
-            && f.best_thumb(files::PREVIEW_W).is_some()
+            && files::inline_source(&f).is_some()
         {
             self.revealed.insert(f.id.clone());
             self.list.remeasure();

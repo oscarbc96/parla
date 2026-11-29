@@ -140,58 +140,59 @@ impl RenderOnce for MediaImage {
                         .when(cover, |i| i.object_fit(gpui::ObjectFit::Cover))
                         .when(self.strength < 1.0, |i| i.opacity(self.strength))
                         .into_any_element(),
-                    Some(anim) => {
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, cx| {
-                                let hovered = bounds.contains(&window.mouse_position());
-                                let play =
-                                    should_play(mode, true, window.is_window_active(), hovered);
-                                let next =
-                                    anim.borrow_mut().tick(cx.background_executor().now(), play);
-                                let frame = anim.borrow().current();
-                                let (bw, bh) =
-                                    (bounds.size.width.as_f32(), bounds.size.height.as_f32());
-                                // Cover: the widest scale, centred, cropped by
-                                // the tile's `overflow_hidden`.
-                                let (dw, dh) = if cover {
-                                    let k = (bw / iw).max(bh / ih);
-                                    (iw * k, ih * k)
-                                } else {
-                                    (bw, bh)
-                                };
-                                let draw = gpui::Bounds {
-                                    origin: bounds.origin
-                                        + gpui::point(px((bw - dw) / 2.0), px((bh - dh) / 2.0)),
-                                    size: size(px(dw), px(dh)),
-                                };
-                                let _ = window.paint_image(
-                                    draw,
-                                    draw,
-                                    Default::default(),
-                                    frame,
-                                    0,
-                                    false,
-                                );
-                                if let Some(d) = next {
-                                    // Wake only for the next frame while painted.
-                                    wake_after(cx, d);
-                                }
-                            },
-                        )
+                    Some(anim) => animation_canvas(anim, mode, (iw, ih), cover)
                         .w(px(w))
                         .h(px(h))
                         .when(self.strength < 1.0, |c| c.opacity(self.strength))
-                        .into_any_element()
-                    }
+                        .into_any_element(),
                 }
             }
         }
     }
 }
 
+/// A canvas that paints `anim`'s current frame over its bounds and, while
+/// `mode` lets it play, advances it and asks for the next redraw. `natural` is
+/// the picture's logical size, used by `cover` to crop instead of stretch.
+/// The caller sizes the canvas.
+pub fn animation_canvas(
+    anim: Rc<RefCell<Animation>>,
+    mode: GifAutoplay,
+    natural: (f32, f32),
+    cover: bool,
+) -> gpui::Canvas<()> {
+    let (iw, ih) = natural;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let hovered = bounds.contains(&window.mouse_position());
+            let play = should_play(mode, true, window.is_window_active(), hovered);
+            let next = anim.borrow_mut().tick(cx.background_executor().now(), play);
+            let frame = anim.borrow().current();
+            let (bw, bh) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+            // Cover: the widest scale, centred, cropped by the tile's
+            // `overflow_hidden`.
+            let (dw, dh) = if cover {
+                let k = (bw / iw).max(bh / ih);
+                (iw * k, ih * k)
+            } else {
+                (bw, bh)
+            };
+            let draw = gpui::Bounds {
+                origin: bounds.origin + gpui::point(px((bw - dw) / 2.0), px((bh - dh) / 2.0)),
+                size: size(px(dw), px(dh)),
+            };
+            let _ = window.paint_image(draw, draw, Default::default(), frame, 0, false);
+            if let Some(d) = next {
+                // Wake only for the next frame while painted.
+                wake_after(cx, d);
+            }
+        },
+    )
+}
+
 /// `gifs.autoplay_in_messages`, or `visible` before settings exist.
-fn autoplay_setting(cx: &App) -> GifAutoplay {
+pub fn autoplay_setting(cx: &App) -> GifAutoplay {
     cx.try_global::<settings::SettingsStore>()
         .map_or(GifAutoplay::Visible, |s| {
             s.current().gifs.autoplay_in_messages
@@ -210,6 +211,17 @@ fn autoplay_setting(cx: &App) -> GifAutoplay {
 /// the cap (not the GIF's own frame time) bounds the CPU cost.
 fn wake_after(cx: &mut App, d: Duration) {
     const GRID: Duration = Duration::from_millis(100);
+    if !cx.has_global::<ImageCache>() {
+        // No shared grid to join (no workspace's cache is installed): one
+        // timer per painted frame, which only this animation's repaint re-arms.
+        let d = d.max(GRID);
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(d).await;
+            cx.update(|cx| cx.refresh_windows());
+        })
+        .detach();
+        return;
+    }
     let now = cx.background_executor().now();
     let epoch = cx.update_global::<ImageCache, _>(|c, _| c.grid_epoch(now));
     let steps = (now + d).saturating_duration_since(epoch).as_nanos() / GRID.as_nanos() + 1;

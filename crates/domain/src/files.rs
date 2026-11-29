@@ -40,6 +40,9 @@ pub struct FileRef {
     pub size: u64,
     pub kind: FileKind,
     pub thumbs: Arc<[Rendition]>,
+    /// Animated renditions of an animated image (a GIF), when the provider
+    /// makes them; `thumbs` are stills. Empty for everything else.
+    pub animated: Arc<[Rendition]>,
     pub download: Option<RemoteUrl>,
     pub preview: Option<Arc<str>>,
     /// Lines in the whole file, when the provider says (a text file or snippet). The
@@ -73,6 +76,16 @@ impl FileRef {
             .filter(|r| r.width >= max_w)
             .min_by_key(|r| r.width)
             .or_else(|| self.thumbs.iter().max_by_key(|r| r.width))
+    }
+
+    /// [`Self::best_thumb`] among the animated renditions; `None` when the
+    /// file has none.
+    pub fn best_animated(&self, max_w: u32) -> Option<&Rendition> {
+        self.animated
+            .iter()
+            .filter(|r| r.width >= max_w)
+            .min_by_key(|r| r.width)
+            .or_else(|| self.animated.iter().max_by_key(|r| r.width))
     }
 }
 

@@ -1820,6 +1820,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
                         width: 360,
                         height: 225,
                     }]),
+                    animated: [].into(),
                     download: Some(url(format!("https://files.example/{i}/dl"))),
                     preview: None,
                     video: None,

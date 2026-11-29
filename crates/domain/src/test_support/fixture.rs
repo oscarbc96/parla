@@ -226,6 +226,7 @@ fn conversation_history(seed: u64, i: usize) -> Vec<Message> {
                     width: 360,
                     height: 240,
                 }]),
+                animated: [].into(),
                 download: None,
                 preview: None,
                 video: None,

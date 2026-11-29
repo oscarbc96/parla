@@ -25,6 +25,7 @@ fn file(id: &str) -> FileRef {
         size: 1,
         kind: FileKind::Image,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: None,
         video: None,

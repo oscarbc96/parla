@@ -31,6 +31,9 @@ pub struct File {
     pub permalink: Option<String>,
     /// Every `thumb_<N>` with its `_w` / `_h`.
     pub thumbs: Vec<Thumb>,
+    /// Every `thumb_<N>_gif`, the animated rendition of `thumb_<N>` (same
+    /// size). Only animated GIFs large enough for that thumbnail have them.
+    pub thumbs_gif: Vec<Thumb>,
     pub thumb_pdf: Option<Thumb>,
     pub thumb_video: Option<Thumb>,
     pub mp4: Option<String>,
@@ -105,21 +108,28 @@ fn num(rest: &BTreeMap<String, Value>, key: &str) -> Option<u32> {
 impl From<RawFile> for File {
     fn from(r: RawFile) -> File {
         let mut thumbs = Vec::new();
+        let mut thumbs_gif = Vec::new();
         for (k, v) in &r.rest {
             let Some(n) = k.strip_prefix("thumb_") else {
                 continue;
+            };
+            // `thumb_360` is a still; `thumb_360_gif` is the same box, animated.
+            let (n, into) = match n.strip_suffix("_gif") {
+                Some(n) => (n, &mut thumbs_gif),
+                None => (n, &mut thumbs),
             };
             let Ok(width) = n.parse::<u32>() else {
                 continue;
             };
             let Some(url) = v.as_str() else { continue };
-            thumbs.push(Thumb {
+            into.push(Thumb {
                 url: url.to_string(),
-                width: num(&r.rest, &format!("{k}_w")).unwrap_or(width),
-                height: num(&r.rest, &format!("{k}_h")).unwrap_or(0),
+                width: num(&r.rest, &format!("thumb_{n}_w")).unwrap_or(width),
+                height: num(&r.rest, &format!("thumb_{n}_h")).unwrap_or(0),
             });
         }
         thumbs.sort_by_key(|t| t.width);
+        thumbs_gif.sort_by_key(|t| t.width);
         let named = |url: &Option<String>, key: &str| {
             url.as_ref().map(|u| Thumb {
                 url: u.clone(),
@@ -142,6 +152,7 @@ impl From<RawFile> for File {
             url_private_download: r.url_private_download,
             permalink: r.permalink,
             thumbs,
+            thumbs_gif,
             thumb_pdf,
             thumb_video,
             mp4: r.mp4,

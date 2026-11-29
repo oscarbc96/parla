@@ -24,6 +24,7 @@ fn snippet_file(name: &str, lines: usize) -> FileRef {
         size: preview.len() as u64,
         kind: FileKind::Snippet,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: Some(Arc::from(preview.as_str())),
         video: None,

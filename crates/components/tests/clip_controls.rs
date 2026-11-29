@@ -39,6 +39,7 @@ fn clip_file() -> FileRef {
         size: 4096,
         kind: FileKind::Video,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: None,
         video: Some(VideoInfo {

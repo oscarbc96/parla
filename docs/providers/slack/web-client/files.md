@@ -17,7 +17,10 @@ Implemented in `slack_api` from the public docs and synthetic fixtures
 client was made. Treat every detail below as unverified until captured.
 
 - `files.info` (`file`): response `{file: {...}}`. Thumbnails are
-  `thumb_<N>` with `_w`/`_h`; pdf `thumb_pdf*`; video `thumb_video*`, `mp4`,
+  `thumb_<N>` with `_w`/`_h` (stills, also for a GIF); an animated GIF large
+  enough also has `thumb_<N>_gif`, the animated rendition of that size
+  (mapped to `FileRef.animated`; a GIF without one plays from the original),
+  and `deanimate_gif`, a still (unused); pdf `thumb_pdf*`; video `thumb_video*`, `mp4`,
   `mp4_low`, `hls`, `duration_ms`. `mode: "tombstone"` marks a deleted file.
   `shares.{public,private}.<channel>[].ts` gives the sharing message.
 - Upload: `files.getUploadURLExternal` (`filename`, `length`) returns

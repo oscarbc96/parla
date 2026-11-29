@@ -499,6 +499,7 @@ async fn the_lock_closes_the_code_viewer(cx: &mut TestAppContext) {
             size: 2,
             kind: domain::FileKind::Snippet,
             thumbs: Arc::from([]),
+            animated: [].into(),
             download: None,
             preview: Some(Arc::from("a\n")),
             video: None,

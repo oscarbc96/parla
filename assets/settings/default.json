@@ -44,7 +44,7 @@
   "gifs": {
     "providers": ["giphy", "klipy"], // plugin ids, order = tab order
     "rating": "pg-13",
-    "send_as": "link", // link | upload
+    "send_as": "upload", // upload | link
     "folder": null, // watched folder for My GIFs, e.g. "~/Pictures/GIFs"
     "autoplay_in_messages": "visible" // visible | hover | never
   },

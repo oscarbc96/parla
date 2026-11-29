@@ -62,8 +62,15 @@ mostra el selector obert.
   Amunt des de la primera fila torna al quadre de cerca, Tab canvia de pestanya
   de proveïdor i Escape tanca el selector.
 
-`gifs.send_as` decideix què fa l'enviament. Amb **link**, el missatge és l'URL
-del GIF, que els serveis mostren en línia. Amb **upload**, Parla baixa el GIF i
-el puja com a fitxer, cosa que també funciona on els enllaços no es despleguen.
+`gifs.send_as` decideix què fa l'enviament. Amb **upload**, el valor per
+defecte, Parla baixa el GIF i el puja com a fitxer: el missatge és el mateix
+GIF, sense enllaç, i es reprodueix a la conversa. Amb **link**, el missatge és
+l'URL del GIF, que els serveis mostren en línia on els enllaços es despleguen.
+En mode upload Parla envia igualment l'enllaç quan no pot pujar el fitxer: no
+tens connexió, o l'adreça del GIF no és als hosts dels proveïdors activats.
+
+Un fitxer GIF d'un missatge es reprodueix al seu lloc i al visor de mitjans,
+l'enviï qui l'enviï.
+
 `gifs.autoplay_in_messages` decideix si els GIF dels missatges es reprodueixen
 sempre, en passar-hi el punter o mai.

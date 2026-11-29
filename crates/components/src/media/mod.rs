@@ -18,7 +18,8 @@ pub use cache::{
 };
 pub use decode::{Decoded, decode};
 pub use element::{
-    MediaImage, animation_for, emoji_hook, emoji_hook_dimmed, image_hook, image_hook_dimmed,
+    MediaImage, animation_canvas, animation_for, autoplay_setting, emoji_hook, emoji_hook_dimmed,
+    image_hook, image_hook_dimmed,
 };
 pub use viewer::{
     VIEWER_DECODE_MAX_BYTES, VIEWER_DECODE_MAX_PIXELS, VIEWER_KEEP, VIEWER_MAX_PIXELS,

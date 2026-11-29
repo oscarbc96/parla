@@ -4,7 +4,7 @@ use std::time::Instant;
 use domain::test_support::{cid, msg, ts, uid};
 use domain::{
     EmojiRef, ExtCodec, ExtKind, FileId, FileKind, FileRef, Mention, NoExtCodec, PersistOp,
-    ProviderExt, Reaction, RemoteUrl,
+    ProviderExt, Reaction, RemoteUrl, Rendition,
 };
 use settings::WorkspaceKey;
 use store::Store;
@@ -81,6 +81,11 @@ async fn files_and_reactions_survive_reopen() {
         size: 9,
         kind: FileKind::Image,
         thumbs: Arc::from([]),
+        animated: Arc::from([Rendition {
+            url: RemoteUrl(Arc::from("https://h/f_360.gif")),
+            width: 360,
+            height: 240,
+        }]),
         download: Some(RemoteUrl(Arc::from("https://h/f"))),
         preview: None,
         video: None,
@@ -109,6 +114,7 @@ async fn files_and_reactions_survive_reopen() {
     assert_eq!(got[0].files[0].id, m.files[0].id);
     assert_eq!(got[0].files[0].download, m.files[0].download);
     assert_eq!(got[0].files[0].title, m.files[0].title);
+    assert_eq!(got[0].files[0].animated, m.files[0].animated);
 
     s.apply(&w(), PersistOp::FileDeleted(FileId(Arc::from("F1"))))
         .await

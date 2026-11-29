@@ -30,6 +30,7 @@ fn image(id: &str) -> FileRef {
             width: 360,
             height: 200,
         }]),
+        animated: [].into(),
         download: Some(url(&format!("https://files.example/{id}/dl"))),
         preview: None,
         video: None,

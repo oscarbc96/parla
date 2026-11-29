@@ -84,6 +84,7 @@ fn file(id: &str, name: &str, mime: &str, kind: FileKind) -> FileRef {
         size: 51_200,
         kind,
         thumbs,
+        animated: [].into(),
         download: Some(RemoteUrl(Arc::from(format!("https://files.test/{id}")))),
         preview: None,
         video: None,

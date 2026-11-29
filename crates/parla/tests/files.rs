@@ -34,6 +34,7 @@ fn file(url: &RemoteUrl) -> FileRef {
         size: 3,
         kind: FileKind::Pdf,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: Some(url.clone()),
         preview: None,
         video: None,
