@@ -142,6 +142,35 @@ describe("workflow tool installs", () => {
   });
 });
 
+describe("setup action", () => {
+  // Swatinem/rust-cache keys on `rustup toolchain list`, so a toolchain the
+  // runner image ships beside mise's pin would join the Cargo cache key and
+  // change it whenever the image is updated.
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const steps: any[] = action.runs.steps;
+  const at = (pred: (s: any) => boolean) => steps.findIndex(pred);
+  const mise = at((s) => (s.uses ?? "").startsWith("jdx/mise-action"));
+  const cache = at((s) => (s.uses ?? "").startsWith("Swatinem/rust-cache"));
+  const prune = at((s) => /rustup toolchain uninstall/.test(s.run ?? ""));
+
+  test("a step uninstalls every toolchain but the pinned one", () => {
+    expect(prune).toBeGreaterThan(-1);
+    expect(steps[prune].name).toBe("Keep only the pinned Rust toolchain");
+    expect(steps[prune].if).toBe("inputs.rust == 'true'");
+    expect(steps[prune].shell).toBe("bash");
+    // An empty active toolchain must fail the step, not uninstall them all.
+    expect(steps[prune].run).toContain("::error::");
+    expect(steps[prune].run).toMatch(/\[ -z "\$keep" \]/);
+  });
+
+  test("it runs after mise installs the tools and before the Cargo cache", () => {
+    expect(mise).toBeGreaterThan(-1);
+    expect(cache).toBeGreaterThan(-1);
+    expect(prune).toBeGreaterThan(mise);
+    expect(prune).toBeLessThan(cache);
+  });
+});
+
 describe("site turbo tasks", () => {
   // turbo.json is JSONC: drop the comment lines before parsing.
   const turbo = JSON.parse(
