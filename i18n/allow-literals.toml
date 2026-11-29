@@ -659,3 +659,58 @@ reason = "command line built from a manifest exec shape and shown as monospace d
 path = "crates/parla/src/plugins/official.rs"
 literal = "GitHub previewer"
 reason = "official plugin's name, an identifier; the settings card uses the localized title key"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Composer"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Composer && send_cmd_enter"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Timeline"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Sidebar"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Workspace"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "TextInput"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Picker"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "ConfirmWrite"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/settings_window.rs"
+literal = "Parla"
+reason = "product name on the Appearance live preview, not translated"
+
+[[allow]]
+path = "crates/parla/src/settings_window.rs"
+literal = "Aiko"
+reason = "sample author name on the Appearance live preview, not translated"
+
+[[allow]]
+path = "crates/parla/src/settings_window.rs"
+literal = "Jonas"
+reason = "sample author name on the Appearance live preview, not translated"

@@ -71,6 +71,7 @@ pub struct ParlaOverrides {
     pub presence_active: Option<Hsla>,
     pub presence_away: Option<Hsla>,
     pub avatar_text: Option<Hsla>,
+    pub switch_thumb: Option<Hsla>,
     pub danger_text: Option<Hsla>,
     pub warning_text: Option<Hsla>,
     pub sidebar_rail: Option<Hsla>,

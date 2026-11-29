@@ -667,6 +667,11 @@ impl UpdateManager {
     pub fn checker(&self) -> &Arc<UpdateChecker> {
         &self.checker
     }
+
+    /// Whether a newer release is on offer (so this version is not the latest).
+    pub fn offered(&self) -> bool {
+        self.offer.is_some()
+    }
 }
 
 /// The notice for `version` in `phase`. `can_install` says whether this build

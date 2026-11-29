@@ -1,6 +1,6 @@
 //! The Settings window: navigation, the General page and its writes.
 
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 use i18n::LocalePref;
 use parla::settings_window::{
     AppearanceChange, AppearanceModel, GeneralChange, GeneralModel, NotificationsChange,
@@ -56,9 +56,19 @@ fn reload(vcx: &mut VisualTestContext) {
 }
 
 fn click(vcx: &mut VisualTestContext, id: &'static str) {
-    let b = vcx
+    let mut b = vcx
         .debug_bounds(id)
         .unwrap_or_else(|| panic!("{id} is drawn"));
+    // A long page (Appearance with its live preview) lays controls out below
+    // the default test window: grow the window so the click lands on them.
+    let viewport = vcx.update(|w, _| w.viewport_size());
+    if b.bottom() > viewport.height {
+        vcx.simulate_resize(gpui::size(viewport.width, b.bottom() + gpui::px(200.0)));
+        vcx.run_until_parked();
+        b = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"));
+    }
     vcx.simulate_click(b.center(), Modifiers::none());
 }
 
@@ -183,9 +193,10 @@ fn language_select_floats_and_closes(cx: &mut TestAppContext) {
 fn keyboard_reaches_and_flips_a_switch(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open(cx, &paths);
-    // Tab stops in order: header button, nav (11), language, login.
+    // Tab stops in order: header search, header button, nav (11), language,
+    // login.
     vcx.simulate_keystrokes("tab");
-    vcx.simulate_keystrokes(&"tab ".repeat(11));
+    vcx.simulate_keystrokes(&"tab ".repeat(12));
     vcx.simulate_keystrokes("tab tab enter");
     assert!(stored(&paths).launch_at_login);
 }
@@ -280,6 +291,22 @@ fn appearance_changes_name_their_key_and_json_value() {
         c(AppearanceChange::SidebarSort(SidebarSort::Recent)),
         ("sidebar.sort".into(), "\"recent\"".into())
     );
+    assert_eq!(
+        c(AppearanceChange::ShowAvatars(false)),
+        ("messages.show_avatars".into(), "false".into())
+    );
+    assert_eq!(
+        c(AppearanceChange::UiFontFamily("Inter".into())),
+        ("ui_font_family".into(), "\"Inter\"".into())
+    );
+    assert_eq!(
+        c(AppearanceChange::UiFontSize(15.0)),
+        ("ui_font_size".into(), "15.0".into())
+    );
+    assert_eq!(
+        c(AppearanceChange::BufferFontFamily("JetBrains Mono".into())),
+        ("buffer_font_family".into(), "\"JetBrains Mono\"".into())
+    );
 }
 
 #[test]
@@ -332,12 +359,124 @@ fn appearance_controls_write_theme_density_and_sidebar(cx: &mut TestAppContext) 
     click(vcx, "settings-theme-mode-dark");
     click(vcx, "settings-density-cozy");
     click(vcx, "settings-sidebar-unreads");
+    click(vcx, "settings-messages-avatars");
     click(vcx, "settings-sidebar-sort-recent");
     let s = stored(&paths);
     assert_eq!(s.theme.mode, ThemeMode::Dark);
     assert_eq!(s.density, Density::Cozy);
     assert!(!s.sidebar.show_unreads_section, "the switch was on");
+    assert!(!s.messages.show_avatars, "the switch was on");
     assert_eq!(s.sidebar.sort, SidebarSort::Recent);
+}
+
+#[gpui::test]
+fn appearance_draws_the_preview_typography_import_card_and_pinned_footer(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    for id in [
+        "settings-appearance-preview",
+        "settings-theme-import",
+        "settings-font-interface",
+        "settings-font-code",
+        "settings-text-size",
+        "settings-messages-avatars",
+        "settings-appearance-reset",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+    // The footer is pinned under the scrolling page, left of the preview.
+    let page = vcx.debug_bounds("settings-page").expect("the page");
+    let reset = vcx.debug_bounds("settings-appearance-reset").unwrap();
+    let preview = vcx.debug_bounds("settings-appearance-preview").unwrap();
+    assert!(reset.origin.y >= page.origin.y + page.size.height - px(1.0));
+    assert!(reset.origin.x + reset.size.width <= preview.origin.x);
+    // Other pages have neither.
+    click(vcx, "settings-nav-general");
+    assert!(vcx.debug_bounds("settings-appearance-preview").is_none());
+    assert!(vcx.debug_bounds("settings-appearance-reset").is_none());
+    assert!(vcx.debug_bounds("settings-updates-status-row").is_some());
+}
+
+#[gpui::test]
+fn the_settings_search_filters_the_navigation(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open(cx, &paths);
+    assert!(vcx.debug_bounds("settings-nav-general").is_some());
+    view.update(vcx, |v, cx| v.set_search_query("key", cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-nav-general").is_none(),
+        "General does not match"
+    );
+    assert!(vcx.debug_bounds("settings-nav-keymap").is_some());
+    view.update(vcx, |v, cx| v.set_search_query("", cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-nav-general").is_some());
+}
+
+#[gpui::test]
+fn reset_to_defaults_restores_the_appearance_keys(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        r#"{
+            "theme": {"mode": "dark"},
+            "density": "cozy",
+            "accent_preset": "coral",
+            "send_key": "cmd_enter",
+            "messages": {"show_avatars": false},
+            "sidebar": {"show_unreads_section": false, "sort": "recent"},
+            "ui_font_family": "Some Font",
+            "ui_font_size": 18,
+            "buffer_font_family": "Some Mono"
+        }"#,
+    )
+    .unwrap();
+    vcx_reload(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    click(vcx, "settings-appearance-reset");
+    let s = stored(&paths);
+    let d = settings::Settings::default();
+    assert_eq!(s.theme.mode, d.theme.mode);
+    assert_eq!(s.density, d.density);
+    assert_eq!(s.accent_preset, d.accent_preset);
+    assert_eq!(s.send_key, d.send_key);
+    assert_eq!(s.messages.show_avatars, d.messages.show_avatars);
+    assert_eq!(
+        s.sidebar.show_unreads_section,
+        d.sidebar.show_unreads_section
+    );
+    assert_eq!(s.sidebar.sort, d.sidebar.sort);
+    assert_eq!(s.ui_font_family, d.ui_font_family);
+    assert_eq!(s.ui_font_size, d.ui_font_size);
+    assert_eq!(s.buffer_font_family, d.buffer_font_family);
+}
+
+#[gpui::test]
+fn the_text_size_slider_writes_the_size_at_the_click(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Appearance);
+    let b = vcx
+        .debug_bounds("settings-text-size")
+        .expect("the text size slider is drawn");
+    // Far right is the largest size, far left the smallest.
+    vcx.simulate_click(
+        point(b.origin.x + b.size.width - px(1.0), b.center().y),
+        Modifiers::none(),
+    );
+    assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.1);
+    let b = vcx.debug_bounds("settings-text-size").expect("still drawn");
+    vcx.simulate_click(point(b.origin.x + px(1.0), b.center().y), Modifiers::none());
+    assert_eq!(stored(&paths).ui_font_size, settings::UI_FONT_SIZE_RANGE.0);
+}
+
+#[test]
+fn text_size_snaps_to_whole_pixels() {
+    use components::settings_controls::snap_to;
+    assert_eq!(snap_to(14.4, 10.0, 24.0, 1.0), 14.0);
+    assert_eq!(snap_to(14.6, 10.0, 24.0, 1.0), 15.0);
+    assert_eq!(snap_to(4.0, 10.0, 24.0, 1.0), 10.0);
+    assert_eq!(snap_to(30.0, 10.0, 24.0, 1.0), 24.0);
 }
 
 #[gpui::test]
@@ -687,6 +826,28 @@ fn keymap_page_lists_searches_records_and_resets(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("settings-keymap-table").is_some());
     assert!(vcx.debug_bounds("settings-keymap-open-file").is_some());
     assert!(
+        vcx.debug_bounds("settings-keymap-subtitle-code").is_some(),
+        "keymap.json is a code span"
+    );
+    assert!(vcx.debug_bounds("settings-keymap-footer").is_some());
+    // The table stops growing so the hint stays in reach, and the count sits
+    // inside the search field.
+    let rows = vcx
+        .debug_bounds("settings-keymap-rows")
+        .expect("the rows are drawn");
+    assert!(
+        rows.size.height <= themes::metrics::LAYOUT_SETTINGS_KEYMAP_TABLE_MAX,
+        "{rows:?}"
+    );
+    let field = vcx
+        .debug_bounds("settings-keymap-search")
+        .expect("the search field");
+    let count = vcx
+        .debug_bounds("settings-keymap-count")
+        .expect("the action count");
+    assert!(count.origin.x > field.origin.x);
+    assert!(count.center().x < field.origin.x + field.size.width);
+    assert!(
         vcx.debug_bounds("settings-keymap-edit-app::OpenSettings")
             .is_some()
     );
@@ -705,6 +866,10 @@ fn keymap_page_lists_searches_records_and_resets(cx: &mut TestAppContext) {
     assert_eq!(
         view.read_with(vcx, |v, _| v.keymap_recording()),
         Some(("app::Quit".to_string(), None))
+    );
+    assert!(
+        vcx.debug_bounds("settings-keymap-source-editing").is_some(),
+        "the Source cell reads Editing while recording"
     );
     vcx.simulate_keystrokes("alt-shift-q");
     vcx.run_until_parked();
@@ -730,6 +895,43 @@ fn keymap_page_lists_searches_records_and_resets(cx: &mut TestAppContext) {
     let row = quit_row(vcx);
     assert_eq!(row.keystrokes.as_deref(), Some(default_keys.as_str()));
     assert_eq!(row.source, parla::shortcuts::Source::Default);
+}
+
+#[gpui::test]
+fn search_by_keys_searches_for_the_next_keystroke(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (view, vcx) = open_on(cx, &paths, Page::Keymap);
+    click(vcx, "settings-keymap-search-by-keys");
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |v, _| v.keymap_key_search_active()));
+    // A plain key is captured, not typed or run, and becomes the search.
+    vcx.simulate_keystrokes("e");
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, cx| v.keymap_query(cx)), "e");
+    assert!(!view.read_with(vcx, |v, _| v.keymap_key_search_active()));
+    // Escape stops waiting and keeps the search.
+    click(vcx, "settings-keymap-search-by-keys");
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(!view.read_with(vcx, |v, _| v.keymap_key_search_active()));
+    assert_eq!(view.read_with(vcx, |v, cx| v.keymap_query(cx)), "e");
+}
+
+#[gpui::test]
+fn keymap_contexts_have_readable_names(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Keymap);
+    let mut label = |ctx: Option<&'static str>| {
+        vcx.update(|_, cx| {
+            let l = i18n::gpui::localizer(cx);
+            parla::settings_window::context_label(&l, ctx)
+        })
+    };
+    assert_eq!(label(None), "Anywhere");
+    assert_eq!(label(Some("Timeline")), "Message (focused)");
+    assert_eq!(label(Some("TextInput")), "Text input");
+    assert_eq!(label(Some("Weird")), "Weird");
 }
 
 #[gpui::test]

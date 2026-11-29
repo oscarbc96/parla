@@ -1273,10 +1273,12 @@ fn settings_capture_sized(
 #[test]
 fn settings_github_previewer() {
     for v in Variant::defaults() {
-        settings_capture_with(
+        // Over the 200 KB baseline limit at the default size.
+        settings_capture_sized(
             &v,
             "settings_github_previewer",
             false,
+            true,
             parla::settings_window::Page::Plugins,
             None,
             |cx| {
@@ -1521,12 +1523,15 @@ fn settings_advanced() {
 #[test]
 fn settings_keymap() {
     for v in Variant::defaults() {
-        settings_capture(
+        // Over the 200 KB baseline limit at the default size.
+        settings_capture_sized(
             &v,
             "settings_keymap",
             false,
+            true,
             parla::settings_window::Page::Keymap,
             None,
+            |_| {},
         );
     }
 }

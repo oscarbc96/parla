@@ -301,6 +301,12 @@ impl TextInput {
         self.single_line = on;
     }
 
+    /// Whether Tab reaches the input (the Settings search field). Off by
+    /// default, as a text input is usually entered by clicking or a shortcut.
+    pub fn set_tab_stop(&mut self, on: bool) {
+        self.focus = self.focus.clone().tab_stop(on);
+    }
+
     fn one_line(&self, s: &str) -> String {
         if self.single_line {
             s.replace("\r\n", " ").replace(['\r', '\n'], " ")

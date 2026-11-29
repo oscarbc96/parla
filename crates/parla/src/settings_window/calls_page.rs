@@ -85,7 +85,12 @@ impl SettingsView {
         let calls = self.settings(cx).calls;
 
         let ring = self.wire(
-            switch("settings-calls-ring", calls.ring, &colors),
+            switch(
+                "settings-calls-ring",
+                calls.ring,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
@@ -194,7 +199,12 @@ impl SettingsView {
         )
         .self_start();
         let mute = self.wire(
-            switch("settings-calls-mute", calls.mute_on_join, &colors),
+            switch(
+                "settings-calls-mute",
+                calls.mute_on_join,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.mute_on_join;

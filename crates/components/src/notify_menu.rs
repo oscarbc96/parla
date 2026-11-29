@@ -606,6 +606,7 @@ fn switch_item(
             format!("{id}-switch"),
             on,
             colors,
+            tokens.switch_thumb,
         ))
 }
 

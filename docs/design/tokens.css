@@ -5,7 +5,7 @@
 
 :root, [data-theme="light"] {
   --brand-navy: #211E4C; --brand-amber: #FFA611; --brand-orange: #FE6129; --brand-coral: #FD3459; --brand-rim: #3A3A78;
-  --bg-app: #F8F7F5; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F1EFEC;
+  --bg-app: #F8F7F5; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F1EFEC; --switch-thumb: #FFFFFF;
   --bg-hover: #F1EFEC; --bg-active: #E5E2DD; --bg-selected: #E8E7F5; --bg-overlay: rgba(18,16,39,.42);
   --border: #E5E2DD; --border-subtle: #EFEDE9; --border-strong: #D3CFC8; --border-focus: #E44A14;
   --text: #1A1917; --text-muted: #5A5650; --text-subtle: #6F6A62; --text-link: #4F4C99; --text-on-accent: #FFFFFF; --text-inverse: #F8F7F5;
@@ -27,7 +27,7 @@
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg-app: #121215; --bg-surface: #18181C; --bg-raised: #1E1E24; --bg-sunken: #0E0E11;
+  --bg-app: #121215; --bg-surface: #18181C; --bg-raised: #1E1E24; --bg-sunken: #0E0E11; --switch-thumb: #FFFFFF;
   --bg-hover: #25252D; --bg-active: #2A2A33; --bg-selected: #252447; --bg-overlay: rgba(0,0,0,.6);
   --border: #2A2A33; --border-subtle: #212128; --border-strong: #3D3D4A; --border-focus: #FFFFFF;
   --text: #EDEDF3; --text-muted: #B4B4C2; --text-subtle: #8A8A99; --text-link: #FF9A6B; --text-on-accent: #16151F; --text-inverse: #121215;
@@ -51,7 +51,7 @@
 /* high contrast (tokens: theme.high-contrast-light / theme.high-contrast-dark).
    Accent presets do not apply; follow prefers-contrast: more by setting data-theme. */
 [data-theme="high-contrast-light"] {
-  --bg-app: #FFFFFF; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F2F2F2;
+  --bg-app: #FFFFFF; --bg-surface: #FFFFFF; --bg-raised: #FFFFFF; --bg-sunken: #F2F2F2; --switch-thumb: #FFFFFF;
   --bg-hover: #EBEBEB; --bg-active: #E3E3E3; --bg-selected: #E8E7F5; --bg-overlay: rgba(0,0,0,.2);
   --border: #595959; --border-subtle: #767676; --border-strong: #000000; --border-focus: #B03B0D;
   --text: #000000; --text-muted: #2B2926; --text-subtle: #3D3A36; --text-link: #2E2A66; --text-on-accent: #FFFFFF; --text-inverse: #FFFFFF;
@@ -70,7 +70,7 @@
   color-scheme: light;
 }
 [data-theme="high-contrast-dark"] {
-  --bg-app: #000000; --bg-surface: #000000; --bg-raised: #0E0E11; --bg-sunken: #0E0E11;
+  --bg-app: #000000; --bg-surface: #000000; --bg-raised: #0E0E11; --bg-sunken: #0E0E11; --switch-thumb: #FFFFFF;
   --bg-hover: #1E1E24; --bg-active: #2A2A33; --bg-selected: #2E2D5E; --bg-overlay: rgba(0,0,0,.7);
   --border: #9A9AA8; --border-subtle: #A8A8B6; --border-strong: #D0D0DA; --border-focus: #FFFFFF;
   --text: #FFFFFF; --text-muted: #E6E6EE; --text-subtle: #C8C8D2; --text-link: #FFB08F; --text-on-accent: #FFFFFF; --text-inverse: #000000;
@@ -185,7 +185,7 @@
 
 /* toggles */
 .switch { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--border-strong); flex: none; border: 0; padding: 0; }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: var(--shadow-sm); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--switch-thumb); box-shadow: var(--shadow-sm); }
 .switch.on { background: var(--accent); } .switch.on::after { left: 16px; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--bg-sunken); border: 1px solid var(--border); }
 .seg button { height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font: 500 12px "Inter", sans-serif; display: inline-flex; align-items: center; gap: 6px; }

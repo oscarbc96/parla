@@ -19,6 +19,10 @@ Privacidad y almacenamiento, Llamadas, IA, Complementos, MCP y Avanzado. IA
 todavía no tiene controles; te remite a `settings.json`. Espacios de trabajo y
 Privacidad y almacenamiento muestran la misma página.
 
+Escribe en **Buscar en los ajustes**, arriba de la ventana, para dejar en la
+lista solo las páginas cuyo nombre coincide. `cmd-f` (`ctrl-f` en Linux y
+Windows) pone el cursor en él.
+
 Cada control escribe su clave en `settings.json` con una edición que conserva los
 comentarios, así que la aplicación en marcha lo aplica como una edición manual. Si
 el archivo se rechaza, por ejemplo porque un valor tiene el tipo equivocado, la
@@ -28,7 +32,7 @@ página dice por qué y mantiene los últimos ajustes válidos hasta que lo arre
 
 | Control                                | Qué hace                                                                              |
 | -------------------------------------- | ------------------------------------------------------------------------------------- |
-| Idioma de la interfaz                  | Predeterminado del sistema, inglés, español o catalán. Se aplica al instante          |
+| Idioma de la interfaz                  | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante  |
 | Abrir Parla al iniciar sesión          | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto    |
 | Restaurar ventanas de la última sesión | Reabre la ventana principal y las ventanas emergentes con su último tamaño y posición |
 | Dock y barra de menús                  | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                |
@@ -36,7 +40,9 @@ página dice por qué y mantiene los últimos ajustes válidos hasta que lo arre
 | Imágenes en línea                      | Siempre, Al hacer clic o Nunca                                                        |
 | Buscar actualizaciones automáticamente | Comprueba GitHub Releases como mucho una vez al día                                   |
 
-**Comprobar ahora** ejecuta una comprobación de actualizaciones al instante.
+**Comprobar ahora** ejecuta una comprobación de actualizaciones al instante. La
+línea de al lado dice si tienes la última versión y cuándo comprobó Parla por
+última vez.
 
 La ventana Acerca de muestra la versión, la compilación (commit, fecha y
 plataforma), si estás al día y la licencia. **Buscar actualizaciones** ejecuta
@@ -45,18 +51,25 @@ detalles.
 
 ## Apariencia
 
-| Control                      | Qué hace                                      |
-| ---------------------------- | --------------------------------------------- |
-| Modo de tema                 | Sistema, Claro u Oscuro                       |
-| Tarjetas de tema             | Elige el tema claro y el oscuro por separado  |
-| Acento                       | Brand, Ember, Amber, Coral o Ink              |
-| Densidad                     | Compacta o Cómoda                             |
-| Tecla de envío               | Intro envía, o Comando-Intro envía            |
-| Mostrar la sección No leídos | Añade la sección No leídos a la barra lateral |
-| Ordenar conversaciones       | De la A a la Z o Recientes                    |
+| Control                          | Qué hace                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| Modo de tema                     | Sistema, Claro u Oscuro                                                        |
+| Tarjetas de tema                 | Elige el tema claro y el oscuro por separado                                   |
+| Acento                           | Brand, Ember, Amber, Coral o Ink                                               |
+| Densidad                         | Compacta o Cómoda                                                              |
+| Tecla de envío                   | Intro envía, o Comando-Intro envía                                             |
+| Fuente de la interfaz            | Cualquier familia de fuentes instalada                                         |
+| Tamaño del texto                 | De 10 a 24 px, con el control deslizante o las flechas                         |
+| Fuente del código                | Cualquier familia de fuentes instalada, para el código y los nombres de teclas |
+| Mostrar la sección No leídos     | Añade la sección No leídos a la barra lateral                                  |
+| Mostrar avatares en los mensajes | Muestra u oculta los avatares junto a los mensajes                             |
+| Ordenar conversaciones           | De la A a la Z o Recientes                                                     |
 
-El tema, el acento, la densidad, la tecla de envío y los cambios de la barra
-lateral se aplican al instante. El acento cambia botones, foco y selección en los
+El tema, el acento, la densidad, la fuente, la tecla de envío y los cambios de la
+barra lateral se aplican al instante. La vista previa junto a la página muestra
+una ventana pequeña con el tema, el acento y la densidad actuales. **Restablecer
+valores predeterminados**, al pie de la página, devuelve cada ajuste de
+Apariencia a su valor predeterminado. El acento cambia botones, foco y selección en los
 dos temas. Los temas de alto contraste ignoran el acento.
 
 Parla incluye **Parla Light**, **Parla Dark**, **Parla High Contrast Light** y
@@ -74,12 +87,13 @@ comentarios y comas finales.
 
 Para crear uno, copia un tema del `parla.json` incluido, cambia su nombre y sus
 colores, y guárdalo en `themes/`. Los temas de usuario se cargan al iniciar y se
-recargan cuando guardas. Elígelos en Ajustes, Apariencia, o define `theme.light`
+recargan cuando guardas. **Importar tema…**, tras las tarjetas de tema, copia en
+`themes/` el archivo de tema que elijas y lo carga. Las tarjetas dicen
+**Integrado** o **Tuyo**. Elígelos en Ajustes, Apariencia, o define `theme.light`
 y `theme.dark` en `settings.json` con el `name` del tema.
 
-Las fuentes y los avatares de los mensajes todavía no están en la ventana de
-ajustes. Define `ui_font_family`, `ui_font_size`, `buffer_font_family` y
-`messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
+Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
+`buffer_font_family` y `messages.show_avatars` en `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold y Bold) viene con Parla, así que la fuente de interfaz predeterminada
 se ve igual en un equipo sin Inter instalada.
 

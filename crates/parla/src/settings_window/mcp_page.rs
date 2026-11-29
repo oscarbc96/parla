@@ -134,8 +134,13 @@ impl SettingsView {
         let s = self.settings(cx);
 
         let enabled = self.wire(
-            switch("settings-mcp-enabled", s.mcp.enabled, &colors)
-                .aria_label(t!(l, "settings-mcp-enabled").into_owned()),
+            switch(
+                "settings-mcp-enabled",
+                s.mcp.enabled,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .aria_label(t!(l, "settings-mcp-enabled").into_owned()),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).mcp.enabled;
@@ -254,8 +259,13 @@ impl SettingsView {
             ] {
                 let key = key.clone();
                 let el = self.wire(
-                    switch(format!("settings-mcp-ws-{i}-{suffix}"), on, &colors)
-                        .aria_label(l.format("parla", label, None).into_owned()),
+                    switch(
+                        format!("settings-mcp-ws-{i}-{suffix}"),
+                        on,
+                        &colors,
+                        themes::parla_tokens(cx.theme()).switch_thumb,
+                    )
+                    .aria_label(l.format("parla", label, None).into_owned()),
                     cx,
                     move |v, _, cx| {
                         let now = v

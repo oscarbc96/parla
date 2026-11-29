@@ -103,9 +103,11 @@ impl Theme {
     }
 }
 
-/// The colour of `preset`'s swatch on the Appearance page, for `appearance`.
-/// `Brand` is the accent of the theme `settings` selects (before any preset),
-/// so a custom theme shows its own accent.
+/// The colour of `preset`'s swatch on the Appearance page, for the active
+/// theme's appearance. `Brand` is the accent of the theme `settings` selects
+/// (before any preset), so a custom theme shows its own accent; the
+/// appearance comes from the active theme, not the OS, so a pinned dark theme
+/// shows its orange accent on a light desktop.
 pub fn accent_swatch(cx: &gpui::App, settings: &settings::Settings, preset: AccentPreset) -> Hsla {
     use crate::model::ActiveTheme as _;
     let appearance = cx.theme().appearance;

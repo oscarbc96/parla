@@ -142,6 +142,7 @@ fn build_theme(raw: RawTheme) -> Theme {
             presence_active: color(t, "presence_active"),
             presence_away: color(t, "presence_away"),
             avatar_text: color(t, "avatar_text"),
+            switch_thumb: color(t, "switch_thumb"),
             danger_text: color(t, "danger_text"),
             warning_text: color(t, "warning_text"),
             sidebar_rail: color(t, "sidebar_rail"),

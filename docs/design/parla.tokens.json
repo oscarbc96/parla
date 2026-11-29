@@ -78,11 +78,11 @@
   "radius": {
     "$type": "dimension",
     "xs": { "$value": "4px" }, "2xs": { "$value": "5px", "$description": "Key caps and a conversation avatar in the sidebar." }, "sm": { "$value": "6px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
-    "chrome": { "$value": "7px", "$description": "Titlebar buttons, the titlebar search pill and the header's outlined action button." },
+    "chrome": { "$value": "7px", "$description": "Titlebar buttons, the titlebar search pill, the header's outlined action button and a Settings navigation item." },
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },
     "tile": { "$value": "14px", "$description": "The tile at the top of an empty channel's intro." },
     "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." },
-    "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." },
+    "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar, and the frame of a segmented control." },
     "control-lg": { "$value": "10px", "$description": "Corner of a large control: the Welcome primary button and a value row's icon tile (board .btn-lg, .vp-ic), and a code snippet card (board CodeSnippets)." }
   },
   "motion": {
@@ -283,6 +283,18 @@
     "settings-nav": { "$value": "220px", "$description": "Width of the Settings navigation column." },
     "settings-label": { "$value": "200px", "$description": "Width of the section title column on a Settings page." },
     "settings-content-max": { "$value": "560px", "$description": "Maximum width of the controls column on a Settings page." },
+    "settings-inset": { "$value": "10px", "$description": "Inset shared by Settings navigation items, the search field and the density card." },
+    "segment-pad": { "$value": "3px", "$description": "Padding inside a segmented control frame." },
+    "settings-search-width": { "$value": "360px", "$description": "Width of the Settings window search field." },
+    "settings-search-height": { "$value": "30px", "$description": "Height of the Settings window search field." },
+    "settings-section-pad": { "$value": "18px", "$description": "Vertical padding of a section on a Settings page." },
+    "settings-preview": { "$value": "260px", "$description": "Width of the live preview column on Appearance." },
+    "settings-preview-window": { "$value": "300px", "$description": "Height of the miniature window in the live preview." },
+    "settings-preview-sidebar": { "$value": "92px", "$description": "Width of the miniature sidebar in the live preview." },
+    "settings-slider-width": { "$value": "180px", "$description": "Width of a Settings slider track." },
+    "settings-menu-strip": { "$value": "22px", "$description": "Height of the menu-bar illustration on a Dock card." },
+    "settings-keymap-table-max": { "$value": "440px", "$description": "Tallest the Keymap table grows before it scrolls, keeping its footer hint visible." },
+    "theme-card-height": { "$value": "108px", "$description": "Height of the Import theme card, matching a theme card." },
     "switch-width": { "$value": "34px", "$description": "Width of a switch track (height is a 20px space, the thumb 16px)." },
     "stepper-value": { "$value": "56px", "$description": "Minimum width of a settings stepper's number and unit, so stacked steppers line up." },
     "day-tile": { "$value": "30px", "$description": "Side of a weekday tile on the Notifications page (quiet hours days)." },
@@ -328,6 +340,7 @@
         "danger-text": { "$value": "#FFFFFF", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#000000", "$description": "Text on a warning-coloured badge." }
       },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
+      "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "{color.sand.100}" }, "text": { "$value": "{color.ink.800}" }, "border": { "$value": "{color.sand.200}" },
         "keyword": { "$value": "#B83A0F" }, "string": { "$value": "#1F7A55" }, "function": { "$value": "#4F4C99" }, "comment": { "$value": "#6F6A62" }, "number": { "$value": "#A15C00" }, "type": { "$value": "#B5163A" } },
       "shadow": {
@@ -371,6 +384,7 @@
         "danger-text": { "$value": "#16151F", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#000000", "$description": "Text on a warning-coloured badge." }
       },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
+      "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "{color.slate.950}" }, "text": { "$value": "{color.orange.200}" }, "border": { "$value": "{color.slate.700}" },
         "keyword": { "$value": "#FF9A6B" }, "string": { "$value": "#3DD68C" }, "function": { "$value": "#A9A6E8" }, "comment": { "$value": "#8A8A99" }, "number": { "$value": "#FFC966" }, "type": { "$value": "#FF5C7A" } },
       "shadow": {
@@ -394,6 +408,7 @@
       "presence": { "$type": "color", "active": { "$value": "#1F7A55" }, "away": { "$value": "#A15C00" }, "dnd": { "$value": "#8A0F2B" } },
       "status": { "$type": "color", "success": { "$value": "#0F5A3C" }, "success-soft": { "$value": "#E3F4EC" }, "warning": { "$value": "#6B3D00" }, "warning-soft": { "$value": "#FFF1D6" }, "danger": { "$value": "#8A0F2B" }, "danger-soft": { "$value": "#FFE1E7" }, "info": { "$value": "#2E2A66" }, "info-soft": { "$value": "#E8E7F5" }, "danger-text": { "$value": "#FFFFFF", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#FFFFFF", "$description": "Text on a warning-coloured badge." } },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
+      "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "#F2F2F2" }, "text": { "$value": "#000000" }, "border": { "$value": "#595959" }, "keyword": { "$value": "#8F2A07" }, "string": { "$value": "#0F5A3C" }, "function": { "$value": "#2E2A66" }, "comment": { "$value": "#3D3A36" }, "number": { "$value": "#6B3D00" }, "type": { "$value": "#8A0F2B" } },
       "shadow": {
         "$type": "shadow",
@@ -416,6 +431,7 @@
       "presence": { "$type": "color", "active": { "$value": "#5EE8A6" }, "away": { "$value": "#FFD27A" }, "dnd": { "$value": "#FF8FA3" } },
       "status": { "$type": "color", "success": { "$value": "#5EE8A6" }, "success-soft": { "$value": "#06261A" }, "warning": { "$value": "#FFD27A" }, "warning-soft": { "$value": "#2E2000" }, "danger": { "$value": "#FF8FA3" }, "danger-soft": { "$value": "#3A0A14" }, "info": { "$value": "#C9C7F2" }, "info-soft": { "$value": "#1C1B3A" }, "danger-text": { "$value": "#000000", "$description": "Text on a danger-coloured count badge." }, "warning-text": { "$value": "#000000", "$description": "Text on a warning-coloured badge." } },
       "avatar": { "$type": "color", "text": { "$value": "#FFFFFF", "$description": "Text on a workspace avatar whose colour is computed from its name." } },
+      "switch": { "$type": "color", "thumb": { "$value": "#FFFFFF", "$description": "Thumb of a switch, on and off (white, with shadow.sm)." } },
       "code": { "$type": "color", "bg": { "$value": "#0E0E11" }, "text": { "$value": "#FFFFFF" }, "border": { "$value": "#9A9AA8" }, "keyword": { "$value": "#FFB08F" }, "string": { "$value": "#5EE8A6" }, "function": { "$value": "#C9C7F2" }, "comment": { "$value": "#C8C8D2" }, "number": { "$value": "#FFD27A" }, "type": { "$value": "#FF8FA3" } },
       "shadow": {
         "$type": "shadow",

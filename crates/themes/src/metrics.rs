@@ -474,6 +474,42 @@ pub const LAYOUT_SETTINGS_LABEL: Pixels = px(200.0);
 /// Token `layout.settings-content-max`.
 pub const LAYOUT_SETTINGS_CONTENT_MAX: Pixels = px(560.0);
 
+/// Token `layout.settings-inset`.
+pub const LAYOUT_SETTINGS_INSET: Pixels = px(10.0);
+
+/// Token `layout.segment-pad`.
+pub const LAYOUT_SEGMENT_PAD: Pixels = px(3.0);
+
+/// Token `layout.settings-search-width`.
+pub const LAYOUT_SETTINGS_SEARCH_WIDTH: Pixels = px(360.0);
+
+/// Token `layout.settings-search-height`.
+pub const LAYOUT_SETTINGS_SEARCH_HEIGHT: Pixels = px(30.0);
+
+/// Token `layout.settings-section-pad`.
+pub const LAYOUT_SETTINGS_SECTION_PAD: Pixels = px(18.0);
+
+/// Token `layout.settings-preview`.
+pub const LAYOUT_SETTINGS_PREVIEW: Pixels = px(260.0);
+
+/// Token `layout.settings-preview-window`.
+pub const LAYOUT_SETTINGS_PREVIEW_WINDOW: Pixels = px(300.0);
+
+/// Token `layout.settings-preview-sidebar`.
+pub const LAYOUT_SETTINGS_PREVIEW_SIDEBAR: Pixels = px(92.0);
+
+/// Token `layout.settings-slider-width`.
+pub const LAYOUT_SETTINGS_SLIDER_WIDTH: Pixels = px(180.0);
+
+/// Token `layout.settings-menu-strip`.
+pub const LAYOUT_SETTINGS_MENU_STRIP: Pixels = px(22.0);
+
+/// Token `layout.settings-keymap-table-max`.
+pub const LAYOUT_SETTINGS_KEYMAP_TABLE_MAX: Pixels = px(440.0);
+
+/// Token `layout.theme-card-height`.
+pub const LAYOUT_THEME_CARD_HEIGHT: Pixels = px(108.0);
+
 /// Token `layout.switch-width`.
 pub const LAYOUT_SWITCH_WIDTH: Pixels = px(34.0);
 

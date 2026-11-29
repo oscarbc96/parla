@@ -1426,10 +1426,15 @@ impl Renderer<'_> {
         };
         let label = SharedString::from(toggle.label.clone());
         let control = if switch {
-            settings_controls::switch(format!("pv-{id}-control"), on, &self.colors)
-                .role(Role::Switch)
-                .aria_label(label.clone())
-                .aria_toggled(toggled)
+            settings_controls::switch(
+                format!("pv-{id}-control"),
+                on,
+                &self.colors,
+                self.tokens.switch_thumb,
+            )
+            .role(Role::Switch)
+            .aria_label(label.clone())
+            .aria_toggled(toggled)
         } else {
             controls::check_box(on, &self.colors, self.tokens.border_control)
                 .id(("pv-check", ix))
