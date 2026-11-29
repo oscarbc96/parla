@@ -1,12 +1,15 @@
 [tools]
-rust = { version = "1.100", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2" }
+rust = { version = "1.100.1", components = "rustfmt,clippy", targets = "aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2" }
 bun = "1.4.4"
 "aqua:jdx/hk" = "2.12.0"
 "aqua:apple/pkl" = "0.33.0"
 # Every tool installs a prebuilt release binary; nothing compiles from source.
 # `cargo:` tools go through cargo-binstall, which fetches the signed prebuilt
 # from cargo-quickinstall. Versions are exact so every worktree runs the same
-# tools; Renovate (`renovate.json`) proposes the bumps.
+# tools; Renovate (`renovate.json`) proposes the bumps. Rust is pinned to an
+# exact patch version too: a floating patch changes the toolchain under CI's
+# caches (the mise tool cache and the Cargo cache key) the day a patch is
+# released.
 "github:nextest-rs/nextest" = { version = "0.9.152", version_prefix = "cargo-nextest-" }
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 cargo-binstall = "1.28.0"

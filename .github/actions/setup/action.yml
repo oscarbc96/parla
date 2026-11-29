@@ -89,15 +89,38 @@ runs:
       with:
         install_args: ${{ inputs.tools }}
         cache: true
+    # rust-cache hashes every installed toolchain, and the runner image ships
+    # its own `stable` beside mise's pinned Rust: the key would change (and
+    # flap while an image rollout reaches runners) on every image update. mise
+    # sets RUSTUP_TOOLCHAIN to the pin, which `rustup show active-toolchain`
+    # reports, so drop every other toolchain before the cache is keyed.
+    - name: Keep only the pinned Rust toolchain
+      if: inputs.rust == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        keep="$(rustup show active-toolchain | cut -d' ' -f1)"
+        if [ -z "$keep" ]; then
+          echo "::error::rustup reports no active toolchain; refusing to uninstall every installed toolchain" >&2
+          exit 1
+        fi
+        rustup toolchain list | cut -d' ' -f1 | while read -r toolchain; do
+          if [ "$toolchain" != "$keep" ]; then
+            rustup toolchain uninstall "$toolchain"
+          fi
+        done
+        rustup toolchain list
     # Keyed by both Cargo.lock files, the toolchain, the CARGO_* settings and
-    # the job (or rust-cache-key). The registry and dependency builds are
-    # cached; workspace crates are not (checkout resets their timestamps, so
-    # Cargo rebuilds them anyway). The guest plugin workspace builds outside
-    # target/, since cleaning target/ keeps only the host workspace's
-    # dependencies. cache-bin is off: it keeps only what `cargo install` adds to
-    # $CARGO_HOME/bin during the job, and nothing does (mise installs the cargo
-    # tools in its own, cached, directory). The toolchain itself (~/.rustup,
-    # about 1 GB) is not cached: downloading it is as fast as restoring it.
+    # the job (or rust-cache-key). The step above leaves only mise's pinned
+    # toolchain installed, so the image's own Rust cannot move the key. The
+    # registry and dependency builds are cached; workspace crates are not
+    # (checkout resets their timestamps, so Cargo rebuilds them anyway). The
+    # guest plugin workspace builds outside target/, since cleaning target/
+    # keeps only the host workspace's dependencies. cache-bin is off: it keeps
+    # only what `cargo install` adds to $CARGO_HOME/bin during the job, and
+    # nothing does (mise installs the cargo tools in its own, cached,
+    # directory). The toolchain itself (~/.rustup, about 1 GB) is not cached:
+    # downloading it is as fast as restoring it.
     # Only main saves, since a failed or cancelled job used to save a half-built
     # entry under the final key, which was never replaced, and every PR that
     # changed Cargo.lock wrote about 4 GB against the 10 GB repo quota. Pull
