@@ -23,7 +23,8 @@ pub(crate) struct ChatPane {
 
 /// Builds the pane for `conversation`. `open_url` decides where links in the
 /// timeline go (`None` leaves the timeline's own handling); `open_thread`
-/// opens a thread the way the window shows it (a panel or a pop-out).
+/// opens a thread the way the window shows it (a panel or a pop-out), and
+/// `open_window` opens a message's conversation in a window of its own.
 impl ChatPane {
     pub(crate) fn new<H: DeleteConfirmHost>(
         session: Entity<WorkspaceSession>,
@@ -32,6 +33,7 @@ impl ChatPane {
         cx: &mut Context<H>,
         open_url: Option<OpenUrl>,
         open_thread: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
+        open_window: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
     ) -> ChatPane {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
         let timeline = cx.new(|cx| Timeline::new(session.clone(), conversation.clone(), clock, cx));
@@ -76,6 +78,7 @@ impl ChatPane {
                         crate::delete_confirm::close(this, false, window, cx);
                     }
                     TimelineEvent::OpenThread(root) => open_thread(this, root.clone(), window, cx),
+                    TimelineEvent::OpenInNewWindow(id) => open_window(this, id.clone(), window, cx),
                     TimelineEvent::EditRequested { .. } => {}
                 }
             },

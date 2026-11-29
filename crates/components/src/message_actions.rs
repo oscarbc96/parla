@@ -6,6 +6,8 @@
 
 use domain::{Capabilities, DeliveryState, Message};
 
+use crate::icon::IconName;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageAction {
     ReplyInThread,
@@ -18,6 +20,8 @@ pub enum MessageAction {
     Unpin,
     CopyLink,
     MarkUnread,
+    /// Open the conversation in a window of its own, at this message.
+    OpenInNewWindow,
     Edit,
     Delete,
 }
@@ -35,10 +39,51 @@ impl MessageAction {
             MessageAction::Unpin => t!(l, "message-action-unpin"),
             MessageAction::CopyLink => t!(l, "message-action-copy-link"),
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
+            MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
         }
         .into_owned()
+    }
+
+    /// The icon of the action in the menu and the hover bar.
+    pub fn icon(self) -> IconName {
+        match self {
+            MessageAction::ReplyInThread => IconName::Threads,
+            MessageAction::AddReaction => IconName::Smile,
+            MessageAction::Save | MessageAction::RemoveSaved => IconName::Bookmark,
+            MessageAction::RemindMe => IconName::Bell,
+            MessageAction::Pin | MessageAction::Unpin => IconName::Pin,
+            MessageAction::CopyLink => IconName::Link,
+            MessageAction::MarkUnread => IconName::Inbox,
+            MessageAction::OpenInNewWindow => IconName::External,
+            MessageAction::Edit => IconName::Pencil,
+            MessageAction::Delete => IconName::Trash,
+        }
+    }
+
+    /// The group of the menu the action belongs to; a divider goes between
+    /// groups (the board's Reply/React/Save/Remind, link/unread/pin/window,
+    /// edit/delete).
+    pub fn group(self) -> u8 {
+        match self {
+            MessageAction::ReplyInThread
+            | MessageAction::AddReaction
+            | MessageAction::Save
+            | MessageAction::RemoveSaved
+            | MessageAction::RemindMe => 0,
+            MessageAction::CopyLink
+            | MessageAction::MarkUnread
+            | MessageAction::Pin
+            | MessageAction::Unpin
+            | MessageAction::OpenInNewWindow => 1,
+            MessageAction::Edit | MessageAction::Delete => 2,
+        }
+    }
+
+    /// A step that cannot easily be undone (Delete): danger text.
+    pub fn danger(self) -> bool {
+        self == MessageAction::Delete
     }
 }
 
@@ -65,6 +110,10 @@ pub fn actions_for(
             MessageAction::Save
         });
     }
+    if has_link {
+        out.push(MessageAction::CopyLink);
+    }
+    out.push(MessageAction::MarkUnread);
     if caps.pins {
         out.push(if m.pinned {
             MessageAction::Unpin
@@ -72,10 +121,7 @@ pub fn actions_for(
             MessageAction::Pin
         });
     }
-    if has_link {
-        out.push(MessageAction::CopyLink);
-    }
-    out.push(MessageAction::MarkUnread);
+    out.push(MessageAction::OpenInNewWindow);
     if own && caps.edit {
         out.push(MessageAction::Edit);
     }
@@ -83,4 +129,98 @@ pub fn actions_for(
         out.push(MessageAction::Delete);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::test_support::{msg, uid};
+
+    fn caps() -> Capabilities {
+        Capabilities {
+            threads: true,
+            edit: true,
+            delete: true,
+            pins: true,
+            saved: true,
+            ..Default::default()
+        }
+    }
+
+    fn mine() -> Message {
+        let mut m = msg("C1", "1000.000001", "hello");
+        m.author = Some(uid("u1"));
+        m
+    }
+
+    fn theirs() -> Message {
+        let mut m = msg("C1", "1000.000001", "hello");
+        m.author = Some(uid("u2"));
+        m
+    }
+
+    /// The board's menu order, grouped the way its dividers split it.
+    #[test]
+    fn own_messages_offer_the_board_order_in_three_groups() {
+        assert_eq!(
+            actions_for(&mine(), &caps(), true, true),
+            [
+                MessageAction::ReplyInThread,
+                MessageAction::AddReaction,
+                MessageAction::Save,
+                MessageAction::CopyLink,
+                MessageAction::MarkUnread,
+                MessageAction::Pin,
+                MessageAction::OpenInNewWindow,
+                MessageAction::Edit,
+                MessageAction::Delete,
+            ]
+        );
+        let groups: Vec<u8> = actions_for(&mine(), &caps(), true, true)
+            .into_iter()
+            .map(MessageAction::group)
+            .collect();
+        assert_eq!(groups, [0, 0, 0, 1, 1, 1, 1, 2, 2]);
+    }
+
+    /// Others' messages never offer edit or delete, and the window entry is
+    /// not a provider capability.
+    #[test]
+    fn others_messages_offer_no_edit_or_delete() {
+        let acts = actions_for(&theirs(), &caps(), false, true);
+        assert!(!acts.contains(&MessageAction::Edit));
+        assert!(!acts.contains(&MessageAction::Delete));
+        assert!(acts.contains(&MessageAction::OpenInNewWindow));
+
+        let bare = actions_for(&theirs(), &Capabilities::default(), false, false);
+        assert_eq!(
+            bare,
+            [
+                MessageAction::AddReaction,
+                MessageAction::MarkUnread,
+                MessageAction::OpenInNewWindow,
+            ]
+        );
+    }
+
+    #[test]
+    fn every_action_has_an_icon_and_only_delete_is_dangerous() {
+        for a in [
+            MessageAction::ReplyInThread,
+            MessageAction::AddReaction,
+            MessageAction::Save,
+            MessageAction::RemoveSaved,
+            MessageAction::RemindMe,
+            MessageAction::Pin,
+            MessageAction::Unpin,
+            MessageAction::CopyLink,
+            MessageAction::MarkUnread,
+            MessageAction::OpenInNewWindow,
+            MessageAction::Edit,
+            MessageAction::Delete,
+        ] {
+            let _ = a.icon();
+            assert_eq!(a.danger(), a == MessageAction::Delete);
+        }
+    }
 }

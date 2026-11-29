@@ -282,6 +282,8 @@ pub enum TimelineEvent {
     DeleteCancelled,
     /// The user asked to open the thread under this root message.
     OpenThread(MessageId),
+    /// The user asked for the message's conversation in a window of its own.
+    OpenInNewWindow(MessageId),
 }
 
 fn is_own(m: &Message, me: Option<&UserId>) -> bool {
@@ -1603,10 +1605,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     }
 
     /// Opens the actions menu of message `id` (the hover button and the
-    /// right click do the same).
+    /// right click do the same). The row keeps its hover bar while the menu
+    /// is open, so the pointer can travel from one to the other.
     pub fn open_menu(&mut self, id: MessageId, cx: &mut Context<Self>) {
         self.menu = Some(id.clone());
+        self.hovered = Some(id.clone());
         self.select(Some(id), cx);
+    }
+
+    /// Closes the actions menu, the focus back on the timeline.
+    pub fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
     }
 
     /// Runs a menu action on message `id` and closes the menu. An action the
@@ -1645,6 +1657,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 window.focus(&self.remind_first, cx);
             }
             MessageAction::MarkUnread => self.mark_unread(id, cx),
+            MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
             MessageAction::Edit => {
                 if let Some(m) = self.find(&id, cx) {
                     cx.emit(TimelineEvent::EditRequested {
@@ -1889,6 +1902,213 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         );
     }
 
+    /// The floating bar at the row's top right: React, Reply in thread, Save
+    /// for later and More. It follows the board's four 28 px icon buttons on
+    /// a raised, bordered ground.
+    fn hover_bar(
+        &self,
+        ix: usize,
+        id: &MessageId,
+        saved: bool,
+        theme: &themes::Theme,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = theme.colors();
+        let (threads, can_save) = {
+            let session = self.session.read(cx);
+            let caps = session.capabilities();
+            (caps.threads, caps.saved)
+        };
+        let mut bar = div()
+            .id(("timeline-hover-bar", ix))
+            .debug_selector({
+                let ts = id.ts.0.clone();
+                move || format!("message-hover-bar-{ts}")
+            })
+            .role(gpui::Role::Toolbar)
+            .aria_label(t!(l, "message-actions").into_owned())
+            .absolute()
+            .top(-themes::metrics::SPACE_5)
+            .right(themes::metrics::SPACE_7)
+            .flex()
+            .items_center()
+            .gap(themes::metrics::SPACE_1)
+            .p(themes::metrics::SPACE_1)
+            .rounded(themes::metrics::RADIUS_FLOATING)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_md();
+        if threads {
+            bar = bar.child(hover_bar_button(
+                ix,
+                id,
+                MessageAction::ReplyInThread,
+                false,
+                colors,
+                l,
+                cx,
+            ));
+        }
+        bar = bar.child(hover_bar_button(
+            ix,
+            id,
+            MessageAction::AddReaction,
+            false,
+            colors,
+            l,
+            cx,
+        ));
+        if can_save {
+            bar = bar.child(hover_bar_button(
+                ix,
+                id,
+                if saved {
+                    MessageAction::RemoveSaved
+                } else {
+                    MessageAction::Save
+                },
+                saved,
+                colors,
+                l,
+                cx,
+            ));
+        }
+        // More opens the menu; the bar stays while the menu is open.
+        let this = cx.entity().downgrade();
+        let target = id.clone();
+        let label: SharedString = t!(l, "message-actions-more").into_owned().into();
+        bar.child(
+            crate::controls::icon_button_sized(
+                ("timeline-hover-more", ix),
+                crate::icon::IconName::More,
+                label.clone(),
+                crate::controls::IconButtonSize::Large,
+                colors,
+                move |_, cx| {
+                    this.update(cx, |t, cx| t.open_menu(target.clone(), cx))
+                        .ok();
+                    cx.stop_propagation();
+                },
+            )
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .debug_selector(|| "message-more".into()),
+        )
+        .into_any_element()
+    }
+
+    /// The actions menu, a 300 px popover row per action: icon, label and the
+    /// key the action is bound to, a divider between groups, Delete in danger.
+    fn actions_menu(
+        &self,
+        ix: usize,
+        id: &MessageId,
+        actions: Vec<MessageAction>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let colors = theme.colors();
+        let l = i18n::gpui::localizer(cx);
+        let os = cx.platform_info().os;
+        let hover = colors.element_hover;
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(actions.len() * 2);
+        let mut group: Option<u8> = None;
+        for (slot, a) in actions.into_iter().enumerate() {
+            let g = a.group();
+            if group.is_some_and(|prev| prev != g) {
+                rows.push(
+                    div()
+                        .my(themes::metrics::SPACE_3)
+                        .mx(themes::metrics::SPACE_2)
+                        .h(px(1.0))
+                        .bg(colors.border)
+                        .into_any_element(),
+                );
+            }
+            group = Some(g);
+            let label = a.label(&l);
+            let danger = a.danger().then(|| theme.status().error);
+            let shortcut = action_shortcut(a, window, &self.focus, os);
+            let target = id.clone();
+            let row = div()
+                .id(("timeline-action", ix.wrapping_mul(16).wrapping_add(slot)))
+                .debug_selector(move || format!("message-action-{a:?}"))
+                .role(gpui::Role::MenuItem)
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_5)
+                .h(themes::metrics::LAYOUT_MENU_ROW_LG)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(colors))
+                .hover(move |d| d.bg(hover))
+                .when_some(danger, |d, c| d.text_color(c))
+                .child(
+                    crate::icon::Icon::new(a.icon())
+                        .size(themes::metrics::ICON_SIZE_MD)
+                        .color(danger.unwrap_or(colors.text_muted)),
+                )
+                .child(div().flex_1().min_w_0().child(label))
+                .children(shortcut.map(|keys| {
+                    crate::keycap::kbd(keys, colors.border, colors.text_muted, cx)
+                        .bg(colors.surface_background)
+                        .debug_selector(move || format!("message-action-key-{a:?}"))
+                }));
+            rows.push(
+                crate::controls::on_activate(row, cx, move |this, w, cx| {
+                    this.run_action(a, target.clone(), w, cx);
+                })
+                .into_any_element(),
+            );
+        }
+        let menu = div()
+            .id(("timeline-actions", ix))
+            .debug_selector(|| "message-actions".into())
+            .role(gpui::Role::Menu)
+            .aria_label(t!(cx, "message-actions").into_owned())
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_menu(window, cx)))
+            .occlude()
+            .w(themes::metrics::LAYOUT_POPOVER_MD)
+            .p(themes::metrics::SPACE_3)
+            .flex()
+            .flex_col()
+            .rounded(themes::metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .text_color(colors.text)
+            .text_size(themes::metrics::FONT_SIZE_SM)
+            .shadow_lg()
+            .children(rows);
+        // Anchored to a zero-size box at the row's top right, so the menu's
+        // right edge lines up with the hover bar's and it never takes layout
+        // space in the list.
+        div()
+            .id(("timeline-actions-anchor", ix))
+            .absolute()
+            .top_0()
+            .right_0()
+            .w(px(0.0))
+            .h(px(0.0))
+            .child(gpui::deferred(
+                gpui::anchored()
+                    .anchor(gpui::Anchor::TopRight)
+                    .offset(gpui::point(
+                        -themes::metrics::SPACE_7,
+                        themes::metrics::SPACE_8,
+                    ))
+                    .snap_to_window_with_margin(themes::metrics::SPACE_2)
+                    .child(menu),
+            ))
+            .into_any_element()
+    }
+
     fn render_item(
         &mut self,
         ix: usize,
@@ -1906,6 +2126,38 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let theme = cx.theme().clone();
         let l = i18n::gpui::localizer(cx);
         let session_entity = self.session.clone();
+        // The hover bar and the actions menu need `cx` mutably, so they are
+        // built before the row borrows the session for the rest of the render.
+        // Only the hovered or menu-open row clones its id; every other row
+        // reads the message by reference and allocates nothing here.
+        let pre = self
+            .session
+            .read(cx)
+            .window(&self.conversation)
+            .and_then(|w| w.messages().get(ix))
+            .and_then(|m| {
+                let menu_open = self.menu.as_ref() == Some(&m.id);
+                let hovered = m.state == DeliveryState::Delivered
+                    && (self.hovered.as_ref() == Some(&m.id) || menu_open);
+                hovered.then(|| (m.id.clone(), m.saved, menu_open))
+            });
+        let hovered = pre.is_some();
+        let (hover_bar, actions_menu) = match pre {
+            // Every delivered message offers at least Add reaction, Mark unread
+            // and Open in new window, so the hover bar needs no per-row lookup;
+            // the full list is only built for the one row whose menu is open.
+            Some((pre_id, pre_saved, menu_open)) => {
+                let hover_bar = self.hover_bar(ix, &pre_id, pre_saved, &theme, &l, cx);
+                let actions_menu = if menu_open {
+                    let actions = self.actions(&pre_id, cx);
+                    Some(self.actions_menu(ix, &pre_id, actions, window, cx))
+                } else {
+                    None
+                };
+                (Some(hover_bar), actions_menu)
+            }
+            None => (None, None),
+        };
         let session = self.session.read(cx);
         let Some(msgs) = session.window(&self.conversation).map(|w| w.messages()) else {
             return div().into_any_element();
@@ -1923,7 +2175,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             || self.selected.as_ref() == Some(&m.id)
             || self.highlighted.as_ref() == Some(&m.id);
         let is_bot = author_member.is_some_and(|m| m.is_bot);
-        let delivered = m.state == DeliveryState::Delivered;
         let id = m.id.clone();
         let id_for_pills = m.id.clone();
         let has_reactions = !m.reactions.is_empty();
@@ -2034,38 +2285,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         .render(&theme, &l);
         let colors = theme.colors();
-        // Every delivered message offers at least Add reaction and Mark unread,
-        // so the hover button needs no per-row lookup; the full list is only
-        // built for the one row whose menu is open.
-        let menu_open = self.menu.as_ref() == Some(&id_for_pills);
-        let actions = if menu_open {
-            self.actions(&id_for_pills, cx)
-        } else {
-            Vec::new()
-        };
-        let more =
-            (delivered && !menu_open && self.hovered.as_ref() == Some(&id_for_pills)).then(|| {
-                let target = id_for_pills.clone();
-                let ts = id_for_pills.ts.0.clone();
-                div()
-                    .id(("timeline-more", ix))
-                    .debug_selector(move || format!("message-more-{ts}"))
-                    .absolute()
-                    .top(px(2.0))
-                    .right(px(12.0))
-                    .px_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.element_background)
-                    .text_color(colors.text_muted)
-                    .cursor_pointer()
-                    .child("\u{22ef}")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.menu = Some(target.clone());
-                        this.select(Some(target.clone()), cx);
-                    }))
-            });
+        // The pointer's row sits on the hover ground (the mention tint wins, as
+        // on the board, and the selection's surface already paints its own).
+        let hover_ground = (!selected && !mention && hovered).then_some(colors.element_hover);
         let mut el = div()
             .id(("timeline-row", ix))
             .relative()
@@ -2096,8 +2318,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 ),
                 |d, c| d.bg(c),
             )
+            .when_some(hover_ground, |d, c| d.bg(c))
             .child(row)
-            .children(more)
+            .children(hover_bar)
+            .children(actions_menu)
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 if ev.modifiers().alt {
                     this.mark_unread(id.clone(), cx);
@@ -2252,36 +2476,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cards = cards.child(card);
             }
             el = el.child(cards);
-        }
-        if self.menu.as_ref() == Some(&id_for_pills) {
-            let mut strip = div()
-                .id(("timeline-actions", ix))
-                .debug_selector(|| "message-actions".into())
-                .pl(crate::message_row::body_indent())
-                .pr(themes::metrics::SPACE_7)
-                .pb_1()
-                .flex()
-                .flex_wrap()
-                .gap_3()
-                .text_xs()
-                .text_color(colors.text_accent);
-            for a in actions {
-                let target = id_for_pills.clone();
-                strip = strip.child(
-                    div()
-                        .id((
-                            "timeline-action",
-                            rcx.id.wrapping_mul(16).wrapping_add(a as usize),
-                        ))
-                        .debug_selector(move || format!("message-action-{a:?}"))
-                        .cursor_pointer()
-                        .child(a.label(&l))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run_action(a, target.clone(), window, cx)
-                        })),
-                );
-            }
-            el = el.child(strip);
         }
         if self.remind_menu.as_ref() == Some(&id_for_pills) {
             // "Remind me about this": the presets, each a tab stop.
@@ -2496,6 +2690,71 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         col.child(el).into_any_element()
     }
+}
+
+/// One icon button of the message hover bar: a tab stop with the focus ring,
+/// a tooltip, and its accessible label.
+fn hover_bar_button<S: TimelineSource + 'static>(
+    ix: usize,
+    id: &MessageId,
+    action: MessageAction,
+    active: bool,
+    colors: &themes::ThemeColors,
+    l: &i18n::Localizer,
+    cx: &Context<Timeline<S>>,
+) -> AnyElement {
+    let this = cx.entity().downgrade();
+    let target = id.clone();
+    let label: SharedString = action.label(l).into();
+    crate::controls::icon_button_styled(
+        (
+            "timeline-hover-action",
+            ix.wrapping_mul(16).wrapping_add(action as usize),
+        ),
+        action.icon(),
+        label.clone(),
+        crate::controls::IconButtonSize::Large,
+        None,
+        active,
+        colors,
+        move |window, cx| {
+            this.update(cx, |t, cx| t.run_action(action, target.clone(), window, cx))
+                .ok();
+            cx.stop_propagation();
+        },
+    )
+    .role(gpui::Role::Button)
+    .aria_label(label)
+    .debug_selector(move || format!("message-hover-{action:?}"))
+    .into_any_element()
+}
+
+/// The keys the keymap binds to the action on the timeline ("⌘⇧T"), if any.
+/// Remind me and Open in new window have no timeline binding of their own.
+fn action_shortcut(
+    action: MessageAction,
+    window: &Window,
+    focus: &FocusHandle,
+    os: gpui::OperatingSystem,
+) -> Option<SharedString> {
+    let bindings = match action {
+        MessageAction::ReplyInThread => window.bindings_for_action_in(&OpenThread, focus),
+        MessageAction::AddReaction => window.bindings_for_action_in(&AddReaction, focus),
+        MessageAction::Save | MessageAction::RemoveSaved => {
+            window.bindings_for_action_in(&ToggleSaved, focus)
+        }
+        MessageAction::Pin | MessageAction::Unpin => {
+            window.bindings_for_action_in(&TogglePin, focus)
+        }
+        MessageAction::CopyLink => window.bindings_for_action_in(&CopyLink, focus),
+        MessageAction::MarkUnread => window.bindings_for_action_in(&MarkUnread, focus),
+        MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
+        MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
+        MessageAction::RemindMe | MessageAction::OpenInNewWindow => return None,
+    };
+    let binding = bindings.last()?;
+    let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();
+    Some(keys.join(" ").into())
 }
 
 impl<S: TimelineSource + 'static> Focusable for Timeline<S> {
@@ -2797,6 +3056,14 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             .on_action(cx.listener(Self::toggle_pin_action))
             .on_action(cx.listener(Self::toggle_saved_action))
             .on_action(cx.listener(Self::copy_link_action))
+            // Escape closes the message actions menu (a focused menu row
+            // bubbles here); nothing else in the timeline takes it.
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" && this.menu.is_some() {
+                    this.close_menu(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()

@@ -600,6 +600,12 @@ fn build_view(
                             cx,
                         );
                     },
+                    |this, id, _, cx| {
+                        open(
+                            PopOutTarget::conversation(this.workspace.clone(), id.conversation),
+                            cx,
+                        );
+                    },
                 );
                 PopoutKind::Conversation {
                     conversation: pane.conversation,

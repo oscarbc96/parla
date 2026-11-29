@@ -1981,7 +1981,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
             TimelineEvent::DeleteRequested { .. }
             | TimelineEvent::DeleteCancelled
-            | TimelineEvent::OpenThread(_) => {}
+            | TimelineEvent::OpenThread(_)
+            | TimelineEvent::OpenInNewWindow(_) => {}
         }
     }
 

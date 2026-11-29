@@ -98,6 +98,7 @@ fn radius_matches_tokens() {
             ("2xl", RADIUS_2XL),
             ("full", RADIUS_FULL),
             ("avatar", RADIUS_AVATAR),
+            ("floating", RADIUS_FLOATING),
         ],
     );
 }
@@ -201,6 +202,8 @@ fn layout_matches_tokens() {
             ("member-row", LAYOUT_MEMBER_ROW),
             ("setting-row", LAYOUT_SETTING_ROW),
             ("popover-sm", LAYOUT_POPOVER_SM),
+            ("popover-md", LAYOUT_POPOVER_MD),
+            ("menu-row-lg", LAYOUT_MENU_ROW_LG),
             ("popover-lg", LAYOUT_POPOVER_LG),
             ("toast-width", LAYOUT_TOAST_WIDTH),
             ("popover-max-height", LAYOUT_POPOVER_MAX_HEIGHT),
