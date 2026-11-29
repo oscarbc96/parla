@@ -11,23 +11,71 @@ use themes::{ActiveTheme, metrics, parla_tokens};
 
 use crate::controls::{ButtonKind, button, on_activate};
 
-/// One placeholder bar, `width` a fraction of the line (percent).
-fn bar(width: f32, height: gpui::Pixels, fill: gpui::Hsla) -> Div {
-    div()
-        .h(height)
-        .w(gpui::relative(width / 100.0))
-        .rounded(metrics::RADIUS_SM)
-        .bg(fill)
+/// The skeleton's shimmer (the board's `.sk`): `bg.sunken` to `bg.active` and
+/// back across the shape. GPUI gradients have two stops, so each shape is two
+/// halves that meet at the brighter middle.
+fn shimmer(shape: Div, radius: gpui::Pixels, sunken: gpui::Hsla, active: gpui::Hsla) -> Div {
+    let half = |from: gpui::Hsla, to: gpui::Hsla| {
+        div().flex_1().h_full().bg(gpui::linear_gradient(
+            90.0,
+            gpui::linear_color_stop(from, 0.0),
+            gpui::linear_color_stop(to, 1.0),
+        ))
+    };
+    shape
+        .flex()
+        .child(half(sunken, active).rounded_l(radius))
+        .child(half(active, sunken).rounded_r(radius))
 }
 
-/// Placeholder message rows (avatar and text bars), bottom aligned like the
-/// real rows, with `label` under them. `rows` is how many to draw.
+/// One placeholder bar, `width` a fraction of the line (percent).
+fn bar(width: f32, height: gpui::Pixels, sunken: gpui::Hsla, active: gpui::Hsla) -> Div {
+    shimmer(
+        div().h(height).w(gpui::relative(width / 100.0)),
+        metrics::RADIUS_SM,
+        sunken,
+        active,
+    )
+}
+
+/// The small loading ring before the label (the board's 12px spinner): a
+/// `border.strong` circle with its top quarter in `signal`. It does not turn:
+/// a spinning ring would repaint every frame while history loads.
+fn ring(strong: gpui::Hsla, signal: gpui::Hsla) -> Div {
+    div()
+        .debug_selector(|| "loading-ring".into())
+        .relative()
+        .flex_none()
+        .size(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_FULL)
+        .border_2()
+        .border_color(strong)
+        .child(
+            div()
+                .absolute()
+                .top(-metrics::SPACE_1)
+                .left(-metrics::SPACE_1)
+                .size(metrics::SPACE_5)
+                .rounded(metrics::RADIUS_FULL)
+                .border_t_2()
+                .border_color(signal),
+        )
+}
+
+/// Placeholder message rows (avatar and text bars, an image block in the
+/// newest), bottom aligned like the real rows, with the loading ring and
+/// `label` under them. `rows` is how many to draw.
 pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div {
     let theme = cx.theme();
     let colors = theme.colors();
-    let fill = colors.element_selected;
-    // (name width, [line widths]) of each placeholder row, newest last.
-    const SHAPES: [(f32, &[f32]); 3] = [(30.0, &[85.0, 60.0]), (22.0, &[70.0]), (26.0, &[90.0])];
+    let tokens = parla_tokens(theme);
+    let (sunken, active) = (tokens.bg_sunken, colors.element_active);
+    // (name width, [line widths], image) of each placeholder row, newest last.
+    const SHAPES: [(f32, &[f32], bool); 3] = [
+        (30.0, &[85.0, 60.0], false),
+        (22.0, &[70.0], false),
+        (26.0, &[90.0], true),
+    ];
     let mut col = div()
         .debug_selector(move || key.into())
         .flex()
@@ -38,34 +86,48 @@ pub fn skeleton(key: &'static str, rows: usize, label: String, cx: &App) -> Div 
         .py(metrics::SPACE_6)
         // The board uses 18 px; 20 (SPACE_7) is the nearest scale step.
         .gap(metrics::SPACE_7);
-    for (name, lines) in SHAPES.iter().take(rows.min(SHAPES.len())) {
+    for (name, lines, image) in SHAPES.iter().take(rows.min(SHAPES.len())) {
         let mut text = div()
             .flex()
             .flex_col()
             .flex_1()
             .gap(metrics::SPACE_4)
-            .child(bar(*name, metrics::SPACE_5, fill));
+            .child(bar(*name, metrics::SPACE_5, sunken, active));
         for w in *lines {
-            text = text.child(bar(*w, metrics::SPACE_5, fill));
+            text = text.child(bar(*w, metrics::SPACE_5, sunken, active));
+        }
+        if *image {
+            text = text.child(shimmer(
+                div()
+                    .debug_selector(|| "skeleton-image".into())
+                    .w(metrics::LAYOUT_SKELETON_IMAGE_WIDTH)
+                    .h(metrics::LAYOUT_SKELETON_IMAGE_HEIGHT),
+                metrics::RADIUS_MD,
+                sunken,
+                active,
+            ));
         }
         col = col.child(
             div()
                 .flex()
                 .gap(metrics::SPACE_5)
-                .child(
-                    div()
-                        .flex_none()
-                        .size(metrics::LAYOUT_MSG_AVATAR)
-                        .rounded(metrics::RADIUS_AVATAR)
-                        .bg(fill),
-                )
+                .child(shimmer(
+                    div().flex_none().size(metrics::LAYOUT_MSG_AVATAR),
+                    metrics::RADIUS_AVATAR,
+                    sunken,
+                    active,
+                ))
                 .child(text),
         );
     }
     col.child(
         div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_4)
             .text_size(metrics::FONT_SIZE_XS)
-            .text_color(parla_tokens(theme).text_subtle)
+            .text_color(tokens.text_subtle)
+            .child(ring(colors.border_strong, tokens.signal))
             .child(label),
     )
 }

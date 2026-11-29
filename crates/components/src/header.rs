@@ -530,6 +530,33 @@ pub fn conversation_header(
             )
         })
         .child(left);
+    // Signed out: what shows is the local copy and nothing can be sent (board
+    // States, "Session expired").
+    if state.session == domain::Session::Expired {
+        row = row.child(
+            div()
+                .debug_selector(|| "header-read-only".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_3)
+                .h(themes::metrics::LAYOUT_STATUS_PILL)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_FULL)
+                .bg(tokens.bg_sunken)
+                .border_1()
+                .border_color(colors.border)
+                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .text_color(colors.text_muted)
+                .child(
+                    Icon::new(IconName::Eye)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(colors.text_muted),
+                )
+                .child(t!(&l, "header-read-only").into_owned()),
+        );
+    }
     if let Some(n) = info.member_count {
         let (people, recent) = people_for_stack(state, c);
         let count = t!(&l, "header-members", count = n).into_owned();

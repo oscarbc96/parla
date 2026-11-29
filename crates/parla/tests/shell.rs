@@ -84,6 +84,33 @@ async fn chrome_header_badge_and_hidden_empty_panel(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn an_expired_session_marks_the_header_read_only(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_message(msg("C1", "1.000000", "hi"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(provider.clone()));
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    let draw = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    draw(cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    draw(cx);
+    assert!(cx.debug_bounds("conversation-header").is_some(), "header");
+    assert!(cx.debug_bounds("header-read-only").is_none(), "signed in");
+    provider.push_event(domain::ProviderEvent::SessionExpired);
+    draw(cx);
+    assert!(
+        cx.debug_bounds("header-read-only").is_some(),
+        "the Read only chip shows once the session expired"
+    );
+}
+
+#[gpui::test]
 async fn clicking_a_mention_opens_the_direct_message_with_that_person(cx: &mut TestAppContext) {
     use components::TimelineSource as _;
     let _dir = init(cx);

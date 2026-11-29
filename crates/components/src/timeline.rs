@@ -2408,6 +2408,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return div().into_any_element();
         };
         let grouped = ix > 0 && continues(&msgs[ix - 1], m);
+        let total = msgs.len();
         let author_member = m.author.as_ref().and_then(|u| session.member(u));
         let author = author_name(author_member, &l);
         // An open thread reads as selected: the root row and its summary pill
@@ -2512,13 +2513,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .iter()
                 .any(|x| matches!(x, domain::Mention::User(u) if u == me))
         });
+        let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
+        // The accessible name and description share the row's strings (no copy).
+        let (a11y_name, a11y_time) = (author.clone(), time.clone());
         let row = MessageRow {
             rich: Some(render_rich_text(&rich, &rcx)),
             author,
             status,
             is_bot,
             author_link,
-            time: format_time(&m.id.ts, self.clock, &self.tz, &l).into(),
+            time,
             // `rich` is set, so the plain text is never shown.
             text: SharedString::default(),
             state: m.state.clone(),
@@ -2541,6 +2545,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let hover_ground = (!selected && !mention && hovered).then_some(colors.element_hover);
         let mut el = div()
             .id(("timeline-row", ix))
+            // A message is an article in the list, named by its author and
+            // time, with its place in the loaded history (board A11yFocus).
+            .role(gpui::Role::Article)
+            .aria_label(a11y_name)
+            .aria_description(a11y_time)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(total)
             .relative()
             .on_hover(cx.listener({
                 let target = id_for_pills.clone();
@@ -3508,6 +3519,8 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
             }))
             .child(
                 div()
+                    .id("timeline-list")
+                    .role(gpui::Role::List)
                     .debug_selector(|| "timeline-list".into())
                     .flex_1()
                     .min_h_0()

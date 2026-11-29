@@ -184,6 +184,46 @@ fn every_control_is_a_tab_stop(cx: &mut TestAppContext) {
     );
 }
 
+/// A Settings row in a narrow column with a long (pseudo-locale) label.
+struct PseudoNarrowRow;
+
+impl Render for PseudoNarrowRow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        div().w(gpui::px(320.0)).child(settings_row(
+            "[Ïñţéŕƒåçé ļåñĝûåĝé one two three four five six seven]",
+            None,
+            div()
+                .debug_selector(|| "row-control".into())
+                .w(themes::metrics::LAYOUT_FIELD_MD)
+                .h(themes::metrics::LAYOUT_ROW_COMPACT),
+            &colors,
+            colors.text_muted,
+        ))
+    }
+}
+
+#[gpui::test]
+fn a_long_label_keeps_its_width_and_the_control_wraps_below(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_, cx) = cx.add_window_view(|_, _| PseudoNarrowRow);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let label = cx.debug_bounds("settings-row-label").expect("label drawn");
+    let control = cx.debug_bounds("row-control").expect("control drawn");
+    assert!(
+        label.size.width >= themes::metrics::LAYOUT_SETTINGS_ROW_LABEL_MIN,
+        "the label never shrinks to a few letters: {label:?}"
+    );
+    assert!(
+        control.top() >= label.bottom(),
+        "the control moves below the label: {label:?} {control:?}"
+    );
+}
+
 #[test]
 fn parse_time_accepts_24_hour_times_and_pads_them() {
     assert_eq!(parse_time("20:00").as_deref(), Some("20:00"));

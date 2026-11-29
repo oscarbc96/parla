@@ -599,8 +599,11 @@ fn a_conversation_still_loading_shows_no_empty_message(cx: &mut TestAppContext) 
     });
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("timeline-empty").is_none());
-    // The pane shows a skeleton meanwhile, not a blank.
+    // The pane shows a skeleton meanwhile, not a blank: rows with an image
+    // block in the newest, and the loading ring by the label (board States).
     assert!(vcx.debug_bounds("timeline-loading").is_some());
+    assert!(vcx.debug_bounds("skeleton-image").is_some());
+    assert!(vcx.debug_bounds("loading-ring").is_some());
     assert!(vcx.debug_bounds("timeline-load-error").is_none());
 }
 

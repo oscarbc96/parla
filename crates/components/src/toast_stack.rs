@@ -1,6 +1,6 @@
 //! The toast stack (board States, "Toast stack"): short messages at the bottom
-//! left of the main window, each with an optional action (Undo) and a close
-//! button. Bounded: at most [`MAX_VISIBLE_TOASTS`] show, up to
+//! left of the main window, each with optional actions (View scheduled, Undo)
+//! and a close button. Bounded: at most [`MAX_VISIBLE_TOASTS`] show, up to
 //! [`MAX_QUEUED_TOASTS`] more wait. Each shown toast owns one timer that ends
 //! with it and is dropped while the pointer or the keyboard focus is on the
 //! toast; nothing runs while the stack is empty. Every window that hosts a
@@ -53,7 +53,10 @@ pub struct Toast {
     kind: ToastKind,
     title: SharedString,
     detail: Option<SharedString>,
-    action: Option<(SharedString, ActionFn)>,
+    /// The link-style buttons, in order.
+    actions: Vec<(SharedString, ActionFn)>,
+    /// Replaces the kind's icon (a copied link shows `Link`).
+    icon: Option<IconName>,
     timeout: Option<Duration>,
     /// 0 to 1, drawn under the detail as a progress bar.
     progress: Option<f32>,
@@ -65,7 +68,8 @@ impl Toast {
             kind,
             title: title.into(),
             detail: None,
-            action: None,
+            actions: Vec::new(),
+            icon: None,
             timeout: None,
             progress: None,
         }
@@ -77,13 +81,20 @@ impl Toast {
         self
     }
 
-    /// A link-style button (such as Undo). Running it dismisses the toast.
+    /// A link-style button (such as Undo), after any added before. Running one
+    /// dismisses the toast.
     pub fn action(
         mut self,
         label: impl Into<SharedString>,
         run: impl Fn(&mut App) + 'static,
     ) -> Self {
-        self.action = Some((label.into(), Rc::new(run)));
+        self.actions.push((label.into(), Rc::new(run)));
+        self
+    }
+
+    /// Shows `icon` instead of the kind's own (its colour stays the kind's).
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -105,7 +116,7 @@ impl Toast {
             ToastKind::Error => TOAST_ERROR_TIMEOUT,
             _ => TOAST_TIMEOUT,
         });
-        if self.action.is_some() {
+        if !self.actions.is_empty() {
             base.max(TOAST_ACTION_MIN)
         } else {
             base
@@ -118,8 +129,9 @@ impl Toast {
             && self.title == other.title
             && self.detail == other.detail
             && self.progress == other.progress
-            && self.action.is_none()
-            && other.action.is_none()
+            && self.icon == other.icon
+            && self.actions.is_empty()
+            && other.actions.is_empty()
     }
 }
 
@@ -193,7 +205,7 @@ impl ToastStack {
                 let drop = self
                     .waiting
                     .iter()
-                    .position(|(_, t)| t.action.is_none())
+                    .position(|(_, t)| t.actions.is_empty())
                     .unwrap_or(0);
                 self.waiting.remove(drop);
             }
@@ -285,12 +297,12 @@ impl ToastStack {
         }
     }
 
-    fn run_action(&mut self, id: ToastId, cx: &mut Context<Self>) {
+    fn run_action(&mut self, id: ToastId, index: usize, cx: &mut Context<Self>) {
         let Some(run) = self
             .shown
             .iter()
             .find(|s| s.id == id)
-            .and_then(|s| s.toast.action.as_ref().map(|(_, f)| f.clone()))
+            .and_then(|s| s.toast.actions.get(index).map(|(_, f)| f.clone()))
         else {
             return;
         };
@@ -343,10 +355,11 @@ impl Render for ToastStack {
                     theme.status().success,
                     gpui::Role::Status,
                 ),
-                ToastKind::Info => (IconName::Info, colors.text_accent, gpui::Role::Status),
+                ToastKind::Info => (IconName::Info, theme.status().info, gpui::Role::Status),
                 ToastKind::Error => (IconName::Alert, theme.status().error, gpui::Role::Alert),
                 ToastKind::Update => (IconName::Download, tokens.signal, gpui::Role::Status),
             };
+            let icon = s.toast.icon.unwrap_or(icon);
             let mut body = div().flex().flex_col().flex_1().min_w_0().child(
                 div()
                     .font_weight(metrics::FONT_WEIGHT_BOLD)
@@ -372,13 +385,21 @@ impl Render for ToastStack {
                         ),
                 );
             }
-            if let Some((label, _)) = &s.toast.action {
+            if !s.toast.actions.is_empty() {
                 let hover = colors.element_hover;
-                body = body.child(
-                    div().flex().mt(metrics::SPACE_3).child(
+                let mut row = div()
+                    .id(("toast-actions", n as usize))
+                    .flex()
+                    // No gap: each label's padding keeps them 12px apart.
+                    .mt(metrics::SPACE_3);
+                for (i, (label, _)) in s.toast.actions.iter().enumerate() {
+                    row = row.child(
                         div()
-                            .id(("toast-action", n as usize))
-                            .debug_selector(move || format!("toast-action-{n}"))
+                            .id(("toast-action", i))
+                            .debug_selector(move || match i {
+                                0 => format!("toast-action-{n}"),
+                                _ => format!("toast-action-{n}-{i}"),
+                            })
                             .role(gpui::Role::Button)
                             .aria_label(label.clone())
                             .tab_stop(true)
@@ -388,17 +409,21 @@ impl Render for ToastStack {
                             .items_center()
                             .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
                             .px(metrics::SPACE_3)
-                            // The label lines up with the title; the padding is hit area.
-                            .ml(-metrics::SPACE_3)
+                            // The first label lines up with the title; the
+                            // padding is hit area.
+                            .when(i == 0, |d| d.ml(-metrics::SPACE_3))
                             .rounded(metrics::RADIUS_SM)
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_color(colors.text_accent)
                             .child(label.clone())
-                            .on_click(cx.listener(move |this, _, _, cx| this.run_action(id, cx))),
-                    ),
-                );
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.run_action(id, i, cx)),
+                            ),
+                    );
+                }
+                body = body.child(row);
             }
             let close = controls::icon_button_sized(
                 ("toast-close", n as usize),
@@ -479,7 +504,8 @@ impl Toasts {
         let l = i18n::gpui::localizer(cx);
         Self::push(
             cx,
-            Toast::new(ToastKind::Info, t!(l, "toast-link-copied").into_owned()),
+            Toast::new(ToastKind::Info, t!(l, "toast-link-copied").into_owned())
+                .icon(IconName::Link),
         );
     }
 

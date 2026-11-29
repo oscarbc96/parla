@@ -31,10 +31,12 @@ pub enum TrayEntry {
         unread: u32,
         mentions: u32,
     },
-    /// `index` is the position in [`TrayView::keys`].
+    /// `index` is the position in [`TrayView::keys`]; `unread` counts its
+    /// unread conversations (the right-hand count).
     Workspace {
         name: SharedString,
         mentions: u32,
+        unread: u32,
         expired: bool,
         index: usize,
     },
@@ -78,13 +80,14 @@ pub fn glyph_png(badge: u32) -> &'static [u8] {
     if badge > 0 { GLYPH_DOT } else { GLYPH_PLAIN }
 }
 
-/// The menu for `ws` (name, mentions, session expired) with `unread`
-/// unread conversations over all of them, in order. Pure.
-pub fn tray_menu_model(
-    ws: &[(SharedString, u32, bool)],
-    unread: u32,
-    paused: bool,
-) -> Vec<TrayEntry> {
+/// One workspace of the tray menu: name, mentions, unread conversations and
+/// whether its session expired.
+pub type TrayWorkspace = (SharedString, u32, u32, bool);
+
+/// The menu for `ws` with `unread` unread conversations over all of them, in
+/// order: the header, the workspaces, pause and status, then Open, Settings
+/// and Quit at the foot (board SystemSurfaces). Pure.
+pub fn tray_menu_model(ws: &[TrayWorkspace], unread: u32, paused: bool) -> Vec<TrayEntry> {
     let mut out = Vec::new();
     if !ws.is_empty() {
         out.push(TrayEntry::Header {
@@ -96,12 +99,15 @@ pub fn tray_menu_model(
     out.extend(
         ws.iter()
             .enumerate()
-            .map(|(index, (name, mentions, expired))| TrayEntry::Workspace {
-                name: name.clone(),
-                mentions: *mentions,
-                expired: *expired,
-                index,
-            }),
+            .map(
+                |(index, (name, mentions, unread, expired))| TrayEntry::Workspace {
+                    name: name.clone(),
+                    mentions: *mentions,
+                    unread: *unread,
+                    expired: *expired,
+                    index,
+                },
+            ),
     );
     if !ws.is_empty() {
         out.push(TrayEntry::Separator);
@@ -113,9 +119,86 @@ pub fn tray_menu_model(
         out.push(TrayEntry::SetStatus);
         out.push(TrayEntry::Separator);
     }
-    out.push(TrayEntry::Settings);
     out.push(TrayEntry::Open);
+    out.push(TrayEntry::Settings);
     out.push(TrayEntry::Quit);
+    out
+}
+
+/// A key equivalent of the tray menu: Command (Control off macOS) plus a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayKey {
+    /// ⌘O: Open.
+    O,
+    /// ⌘,: Settings.
+    Comma,
+    /// ⌘Q: Quit.
+    Q,
+}
+
+/// The key equivalent shown beside an entry (board SystemSurfaces: ⌘O, ⌘, and
+/// ⌘Q). The Windows notification-area menu shows none, as on the board.
+pub fn key_of(entry: &TrayEntry, windows: bool) -> Option<TrayKey> {
+    if windows {
+        return None;
+    }
+    match entry {
+        TrayEntry::Open => Some(TrayKey::O),
+        TrayEntry::Settings => Some(TrayKey::Comma),
+        TrayEntry::Quit => Some(TrayKey::Q),
+        _ => None,
+    }
+}
+
+/// The text of a workspace row with unread conversations: the name, then the
+/// count in the menu's right-hand column. Windows menus right-align what
+/// follows a tab; macOS draws the tab as a gap. No count when nothing is unread.
+pub fn workspace_label(name: &str, unread: u32) -> String {
+    if unread == 0 {
+        name.to_string()
+    } else {
+        format!("{name}\t{unread}")
+    }
+}
+
+/// Side of a workspace swatch image in pixels: 16 pt at 2x plus a 1 pt clear
+/// margin, so the status menu (which scales images to 18 pt) draws a 16 pt
+/// square.
+pub const SWATCH_CANVAS: u32 = 36;
+const SWATCH_INSET: u32 = 2;
+/// Corner radius of the swatch in canvas pixels (4 pt at 2x).
+const SWATCH_RADIUS: f32 = 8.0;
+
+/// The workspace colour square of a tray row (board SystemSurfaces: a 16px
+/// rounded swatch before the name), as straight RGBA of a
+/// [`SWATCH_CANVAS`]-square image. Pure.
+pub fn swatch_rgba(rgba: [u8; 4]) -> Vec<u8> {
+    let side = SWATCH_CANVAS;
+    let (lo, hi) = (SWATCH_INSET as f32, (side - SWATCH_INSET) as f32);
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for y in 0..side {
+        for x in 0..side {
+            // Distance from the pixel centre to the rounded square: inside the
+            // straight edges it is 0, in a corner it is the distance past the arc.
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let cx = px.clamp(lo + SWATCH_RADIUS, hi - SWATCH_RADIUS);
+            let cy = py.clamp(lo + SWATCH_RADIUS, hi - SWATCH_RADIUS);
+            let inside = px >= lo && px <= hi && py >= lo && py <= hi;
+            let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - SWATCH_RADIUS;
+            // One pixel of antialiasing along the arc.
+            let cover = if inside {
+                (0.5 - d).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            out.extend_from_slice(&[
+                rgba[0],
+                rgba[1],
+                rgba[2],
+                (f32::from(rgba[3]) * cover).round() as u8,
+            ]);
+        }
+    }
     out
 }
 
@@ -165,6 +248,9 @@ pub struct TrayView {
     pub pause_items: Vec<(String, String)>,
     /// Workspace of each `TrayEntry::Workspace::index`.
     pub keys: Vec<WorkspaceKey>,
+    /// Colour of each workspace's swatch (RGBA), parallel to `keys`: the fill
+    /// of its rail badge.
+    pub swatches: Vec<[u8; 4]>,
     /// Mentions over all workspaces: the dot shows above 0, the title is it.
     pub badge: u32,
     pub tooltip: String,
@@ -469,10 +555,24 @@ fn build_view(cx: &App) -> TrayView {
         None => (Vec::new(), false),
     };
     let badge = rows.iter().map(|r| r.2).sum();
-    let ws: Vec<_> = rows
+    let ws: Vec<TrayWorkspace> = rows
         .iter()
-        .map(|(_, name, mentions, expired)| (name.clone(), *mentions, *expired))
+        .map(|(_, name, mentions, unread, expired)| (name.clone(), *mentions, *unread, *expired))
         .collect();
+    let swatches = if rows.is_empty() {
+        Vec::new()
+    } else {
+        use themes::ActiveTheme as _;
+        let theme = cx.theme();
+        rows.iter()
+            .map(|(_, name, ..)| {
+                let fill = themes::avatar_fill(components::badge::hue(name), theme);
+                let c = themes::color::hsla_to_rgba(fill);
+                let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                [byte(c.r), byte(c.g), byte(c.b), byte(c.a)]
+            })
+            .collect()
+    };
     let unread = match cx.try_global::<WorkspacesHandle>() {
         Some(h) => h.0.read(cx).tray_unread(cx),
         None => 0,
@@ -483,22 +583,14 @@ fn build_view(cx: &App) -> TrayView {
         .map(|e| match e {
             TrayEntry::Workspace {
                 name,
-                mentions,
+                unread,
                 expired,
                 ..
             } => {
                 if *expired {
                     t!(l, "tray-workspace-expired", name = name.as_ref()).into_owned()
-                } else if *mentions > 0 {
-                    t!(
-                        l,
-                        "tray-workspace-mentions",
-                        name = name.as_ref(),
-                        count = *mentions
-                    )
-                    .into_owned()
                 } else {
-                    name.to_string()
+                    workspace_label(name, *unread)
                 }
             }
             TrayEntry::Header { unread, mentions } => {
@@ -509,6 +601,7 @@ fn build_view(cx: &App) -> TrayView {
             TrayEntry::SetStatus => t!(l, "tray-set-status").into_owned(),
             TrayEntry::Settings => t!(l, "tray-settings").into_owned(),
             TrayEntry::Open => t!(l, "tray-open").into_owned(),
+            TrayEntry::Quit if cfg!(target_os = "windows") => t!(l, "tray-exit").into_owned(),
             TrayEntry::Quit => t!(l, "tray-quit").into_owned(),
             TrayEntry::Separator => String::new(),
         })
@@ -519,6 +612,7 @@ fn build_view(cx: &App) -> TrayView {
         labels,
         pause_items,
         keys: rows.into_iter().map(|r| r.0).collect(),
+        swatches,
         badge,
         tooltip: if badge > 0 {
             t!(l, "tray-tooltip-mentions", count = badge).into_owned()
@@ -566,10 +660,25 @@ mod system {
 
     use futures::StreamExt as _;
     use gpui::App;
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::menu::accelerator::{Accelerator, CMD_OR_CTRL, Code};
+    use tray_icon::menu::{IconMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
     use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-    use super::{Tray, TrayEntry, TrayPort, TrayView, action_for_id, id_of};
+    use super::{Tray, TrayEntry, TrayKey, TrayPort, TrayView, action_for_id, id_of, key_of};
+
+    fn accelerator(key: TrayKey) -> Accelerator {
+        let code = match key {
+            TrayKey::O => Code::KeyO,
+            TrayKey::Comma => Code::Comma,
+            TrayKey::Q => Code::KeyQ,
+        };
+        Accelerator::new(CMD_OR_CTRL, code)
+    }
+
+    fn swatch(rgba: [u8; 4]) -> Option<tray_icon::menu::Icon> {
+        let side = super::SWATCH_CANVAS;
+        tray_icon::menu::Icon::from_rgba(super::swatch_rgba(rgba), side, side).ok()
+    }
 
     fn decode(png: &[u8]) -> Option<Icon> {
         let mut reader = png::Decoder::new(std::io::Cursor::new(png))
@@ -624,9 +733,15 @@ mod system {
                     (TrayEntry::Header { .. }, Some(id)) => menu
                         .append(&MenuItem::with_id(id, label, false, None))
                         .ok()?,
-                    (_, Some(id)) => menu
-                        .append(&MenuItem::with_id(id, label, true, None))
-                        .ok()?,
+                    (TrayEntry::Workspace { index, .. }, Some(id)) => {
+                        let icon = view.swatches.get(*index).copied().and_then(swatch);
+                        menu.append(&IconMenuItem::with_id(id, label, true, icon, None))
+                            .ok()?
+                    }
+                    (_, Some(id)) => {
+                        let key = key_of(entry, cfg!(target_os = "windows")).map(accelerator);
+                        menu.append(&MenuItem::with_id(id, label, true, key)).ok()?
+                    }
                     (_, None) => menu.append(&PredefinedMenuItem::separator()).ok()?,
                 }
             }

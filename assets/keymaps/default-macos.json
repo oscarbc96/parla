@@ -32,8 +32,8 @@
       "cmd-shift-a": "workspace::AllUnreads",
       "cmd-[": "workspace::GoBack",
       "cmd-]": "workspace::GoForward",
-      "cmd-f6": "workspace::FocusNextPane",
-      "cmd-shift-f6": "workspace::FocusPreviousPane"
+      "f6": "workspace::FocusNextPane",
+      "shift-f6": "workspace::FocusPreviousPane"
     }
   },
   {

@@ -115,7 +115,7 @@ async fn every_registered_action_is_bound_or_in_palette(cx: &mut TestAppContext)
 
 #[gpui::test]
 async fn focus_cycles_through_every_pane(cx: &mut TestAppContext) {
-    // This test exercises focus cycling (cmd-f6/ctrl-f6 forward, shift for back)
+    // This test exercises focus cycling (f6 forward, shift-f6 back)
     // through rail, sidebar, timeline, composer and the right panel when open.
     // Implemented as part of task 10.
     let e = env(cx, "{}");
@@ -158,16 +158,9 @@ async fn focus_cycles_through_every_pane(cx: &mut TestAppContext) {
     };
 
     // Cycle forward through the four always-present panes.
-    let forward = if cfg!(target_os = "macos") {
-        "cmd-f6"
-    } else {
-        "ctrl-f6"
-    };
-    let backward = if cfg!(target_os = "macos") {
-        "cmd-shift-f6"
-    } else {
-        "ctrl-shift-f6"
-    };
+    // F6 and shift-F6 on every platform (board A11yFocus).
+    let forward = "f6";
+    let backward = "shift-f6";
 
     // Start from a known pane.
     view.update_in(cx, |v, window, cx| {
@@ -255,11 +248,8 @@ async fn focus_cycle_skips_hidden_panes_when_aggregate_open(cx: &mut TestAppCont
         })
     };
 
-    let forward = if cfg!(target_os = "macos") {
-        "cmd-f6"
-    } else {
-        "ctrl-f6"
-    };
+    // F6 and shift-F6 on every platform (board A11yFocus).
+    let forward = "f6";
 
     view.update_in(cx, |v, window, cx| {
         v.focus_pane(parla::root_view::Pane::Rail, window, cx)
