@@ -73,6 +73,9 @@ pub const RADIUS_FULL: Pixels = px(999.0);
 /// Token `radius.avatar`.
 pub const RADIUS_AVATAR: Pixels = px(8.0);
 
+/// Token `radius.floating`.
+pub const RADIUS_FLOATING: Pixels = px(9.0);
+
 /// Token `font.size.3xs`.
 pub const FONT_SIZE_3XS: Pixels = px(10.0);
 
@@ -289,6 +292,12 @@ pub const LAYOUT_SETTING_ROW: Pixels = px(40.0);
 
 /// Token `layout.popover-sm`.
 pub const LAYOUT_POPOVER_SM: Pixels = px(240.0);
+
+/// Token `layout.popover-md`.
+pub const LAYOUT_POPOVER_MD: Pixels = px(300.0);
+
+/// Token `layout.menu-row-lg`.
+pub const LAYOUT_MENU_ROW_LG: Pixels = px(32.0);
 
 /// Token `layout.popover-lg`.
 pub const LAYOUT_POPOVER_LG: Pixels = px(380.0);

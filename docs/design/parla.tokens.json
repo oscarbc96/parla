@@ -76,7 +76,8 @@
     "$type": "dimension",
     "xs": { "$value": "4px" }, "2xs": { "$value": "5px", "$description": "Key caps and a conversation avatar in the sidebar." }, "sm": { "$value": "6px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },
-    "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." }
+    "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." },
+    "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." }
   },
   "motion": {
     "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" } },
@@ -148,7 +149,9 @@
     "member-row": { "$value": "44px", "$description": "Height of a person row in the channel details members tab." },
     "setting-row": { "$value": "40px", "$description": "Height of a settings row in the channel details panel." },
     "popover-sm": { "$value": "240px", "$description": "Width of a small popover menu." },
+    "popover-md": { "$value": "300px", "$description": "Width of the message actions menu." },
     "popover-lg": { "$value": "380px", "$description": "Width of a large popover list." },
+    "menu-row-lg": { "$value": "32px", "$description": "Height of a row in the message actions menu." },
     "toast-width": { "$value": "360px", "$description": "Width of a toast in the toast stack (board States)." },
     "popover-max-height": { "$value": "360px", "$description": "Maximum height of a scrolling popover list." },
     "dialog-sm": { "$value": "420px", "$description": "Width of a small dialog (status dialog) and of the About body." },

@@ -720,6 +720,159 @@ fn author_click_opens_profile(cx: &mut TestAppContext) {
     assert_eq!(src.read_with(vcx, |s, _| s.profiles.clone()), [uid("u2")]);
 }
 
+fn every_capability() -> Capabilities {
+    Capabilities {
+        threads: true,
+        edit: true,
+        delete: true,
+        pins: true,
+        saved: true,
+        ..Default::default()
+    }
+}
+
+/// Binds the default keymap's Timeline keys, as the app does at start.
+fn bind_timeline_keys(vcx: &mut gpui::VisualTestContext) {
+    let text = include_str!("../../../assets/keymaps/default-macos.json");
+    let blocks = settings::parse_keymap(std::path::Path::new("k"), text).unwrap();
+    let (bindings, _) = settings::resolve_bindings(&blocks, &[], &|_| true);
+    vcx.update(|_, cx| {
+        let mut keys = Vec::new();
+        for b in bindings {
+            let Ok(action) = cx.build_action(&b.action, None) else {
+                continue;
+            };
+            let pred = b
+                .context
+                .as_deref()
+                .and_then(|c| gpui::KeyBindingContextPredicate::parse(c).ok())
+                .map(std::rc::Rc::new);
+            if let Ok(k) = gpui::KeyBinding::load(&b.keystrokes, action, pred, false, None, cx) {
+                keys.push(k);
+            }
+        }
+        cx.bind_keys(keys);
+    });
+    vcx.run_until_parked();
+}
+
+/// The floating bar on the pointer's row: React, Reply in thread, Save for
+/// later and More. More opens the actions menu, and the bar stays there.
+#[gpui::test]
+fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, _view, vcx) = setup(cx, vec![mine], false, every_capability());
+    let row = vcx
+        .debug_bounds("timeline-row-2000000.000001")
+        .expect("the row");
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_none(),
+        "no bar until the row is hovered"
+    );
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_some()
+    );
+    for sel in [
+        "message-hover-ReplyInThread",
+        "message-hover-AddReaction",
+        "message-hover-Save",
+        "message-more",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is in the bar");
+    }
+    let more = vcx.debug_bounds("message-more").unwrap();
+    vcx.simulate_click(more.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions").is_some());
+    // The row keeps its bar while the menu is open, so the pointer can travel.
+    assert!(
+        vcx.debug_bounds("message-hover-bar-2000000.000001")
+            .is_some()
+    );
+    for sel in [
+        "message-action-ReplyInThread",
+        "message-action-AddReaction",
+        "message-action-Save",
+        "message-action-MarkUnread",
+        "message-action-Pin",
+        "message-action-OpenInNewWindow",
+        "message-action-Edit",
+        "message-action-Delete",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is in the menu");
+    }
+}
+
+/// Escape closes the menu without running anything.
+#[gpui::test]
+fn escape_closes_the_actions_menu(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions").is_some());
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions").is_none());
+}
+
+/// Open in new window asks the host to pop the conversation out, and closes
+/// the menu.
+#[gpui::test]
+fn open_in_new_window_is_a_menu_action(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, all_caps());
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &TimelineEvent, _| {
+            ev.lock().unwrap().push(e.clone())
+        })
+        .detach()
+    });
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    let b = vcx
+        .debug_bounds("message-action-OpenInNewWindow")
+        .expect("the window action");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(
+        events.lock().unwrap().clone(),
+        vec![TimelineEvent::OpenInNewWindow(mine.id.clone())]
+    );
+    assert!(vcx.debug_bounds("message-actions").is_none());
+}
+
+/// Each action shows the key the keymap really binds to it; actions without
+/// a timeline binding show none.
+#[gpui::test]
+fn the_menu_shows_each_actions_bound_key(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let (_src, view, vcx) = setup(cx, vec![mine.clone()], false, every_capability());
+    bind_timeline_keys(vcx);
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    vcx.run_until_parked();
+    for sel in [
+        "message-action-key-ReplyInThread",
+        "message-action-key-AddReaction",
+        "message-action-key-Edit",
+        "message-action-key-Delete",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} shows its key");
+    }
+    assert!(
+        vcx.debug_bounds("message-action-key-OpenInNewWindow")
+            .is_none(),
+        "no timeline key opens a window"
+    );
+}
+
 #[gpui::test]
 fn a_density_change_relayouts_the_list(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

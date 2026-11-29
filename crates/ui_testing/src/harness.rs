@@ -41,6 +41,37 @@ pub fn text_system() -> Arc<dyn gpui::PlatformTextSystem> {
     Arc::new(crate::text_system::ParleyTextSystem::new())
 }
 
+/// Binds the platform's default keymap, as the app does at start, so menu
+/// fixtures draw the real key caps next to their actions.
+fn bind_default_keymap(cx: &mut gpui::App) {
+    let text = match settings::KeymapOS::running() {
+        settings::KeymapOS::Mac => include_str!("../../../assets/keymaps/default-macos.json"),
+        settings::KeymapOS::Windows => {
+            include_str!("../../../assets/keymaps/default-windows.json")
+        }
+        settings::KeymapOS::Linux => include_str!("../../../assets/keymaps/default-linux.json"),
+    };
+    let Ok(blocks) = settings::parse_keymap(std::path::Path::new("default keymap"), text) else {
+        return;
+    };
+    let (bindings, _) = settings::resolve_bindings(&blocks, &[], &|_| true);
+    let mut keys = Vec::new();
+    for b in bindings {
+        let Ok(action) = cx.build_action(&b.action, None) else {
+            continue;
+        };
+        let predicate = b
+            .context
+            .as_deref()
+            .and_then(|c| gpui::KeyBindingContextPredicate::parse(c).ok())
+            .map(std::rc::Rc::new);
+        if let Ok(k) = gpui::KeyBinding::load(&b.keystrokes, action, predicate, false, None, cx) {
+            keys.push(k);
+        }
+    }
+    cx.bind_keys(keys);
+}
+
 impl UiHarness {
     /// Builds the context: real text system, bundled fonts, explicit theme.
     pub fn new(variant: Variant) -> Result<Self> {
@@ -99,6 +130,7 @@ impl UiHarness {
             );
             components::set_time_zone(app, jiff::tz::TimeZone::UTC);
             components::set_motion(app, components::Motion::Frozen);
+            bind_default_keymap(app);
         });
         Ok(h)
     }

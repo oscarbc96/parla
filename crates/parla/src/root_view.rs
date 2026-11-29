@@ -1761,6 +1761,11 @@ impl RootView {
                 cx,
                 Some(open_url),
                 |this, root, window, cx| this.open_thread_panel(root, window, cx),
+                |this, id, _, cx| {
+                    if let Some(ws) = this.account.clone() {
+                        crate::popout::open_conversation(ws, id.conversation, cx);
+                    }
+                },
             );
             let focus = pane.composer.read(cx).focus_handle(cx);
             window.focus(&focus, cx);

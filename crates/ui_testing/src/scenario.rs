@@ -2338,9 +2338,9 @@ fn rail_scroll() -> Scenario {
 }
 
 /// Pins, bookmarks, Later and Threads for a provider that has them: `show`
-/// picks what is open, `menu` opens the actions menu on the second message.
+/// picks what is open, `menu` opens the actions menu on the reader's message.
 fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenario {
-    let msgs = vec![
+    let mut msgs = vec![
         from("C1", &at(T0, 1), "u2", "Release candidate is tagged."),
         from(
             "C1",
@@ -2350,6 +2350,17 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
         ),
         from("C1", &at(T0 + 120, 1), "u4", "Thanks, merging after lunch."),
     ];
+    // The actions menu offers edit and delete on the reader's own messages:
+    // the fixture opens it on one so every row of the menu is drawn.
+    if menu {
+        msgs.push(from(
+            "C1",
+            &at(T0 + 180, 1),
+            SELF,
+            "Saving the release notes here.",
+        ));
+    }
+    let menu_at = at(T0 + 180, 1);
     let mut s = general(name, msgs.clone());
     s.provider.add_conversation(conv("C2", "design"));
     let mut design = from("C2", &at(T0 + 300, 1), "u2", "Spacing tokens are final.");
@@ -2428,7 +2439,7 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
         }),
         held: vec![design, older],
         show,
-        menu: menu.then(|| ts(&at(T0 + 60, 1))),
+        menu: menu.then(|| ts(&menu_at)),
     });
     if show == CollectionsShow::Pins || name == "bookmarks_bar" {
         s.chrome = Some(Chrome {
