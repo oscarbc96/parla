@@ -212,6 +212,10 @@ pub struct HeaderActions {
     pub tab: ConversationTab,
     /// Switches the tab. Without it only the Messages tab is drawn.
     pub switch_tab: Option<TabFn>,
+    /// The conversation's bookmarks, drawn as plain links after the tabs (the
+    /// Main board keeps them in the tab row, past a divider). Built lazily so
+    /// the header owns no bookmarks state.
+    pub bookmarks: Option<std::rc::Rc<dyn Fn() -> AnyElement>>,
 }
 
 /// The views of a conversation under its header.
@@ -291,6 +295,45 @@ fn text_button(
             .focusable()
             .focus_visible(crate::controls::focus_style(colors))
             .hover(move |d| d.bg(hover))
+            .child(lead)
+            .child(label),
+        on_activate,
+    )
+}
+
+/// The header's outlined action button (Huddle): 30 px, a 1 px frame on the
+/// surface ground, muted label and medium weight, as on the Main board.
+fn outlined_button(
+    id: &'static str,
+    label: String,
+    lead: AnyElement,
+    colors: &themes::ThemeColors,
+    on_activate: impl Fn(&mut gpui::Window, &mut App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let hover = colors.element_hover;
+    let (text, muted) = (colors.text, colors.text_muted);
+    crate::controls::on_activate_app(
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(themes::metrics::SPACE_3)
+            .h(themes::metrics::LAYOUT_HEADER_ACTION)
+            .px(themes::metrics::SPACE_4)
+            .rounded(themes::metrics::RADIUS_CHROME)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .text_size(themes::metrics::FONT_SIZE_SM)
+            .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+            .text_color(muted)
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(colors))
+            .hover(move |d| d.bg(hover).text_color(text))
             .child(lead)
             .child(label),
         on_activate,
@@ -390,7 +433,7 @@ pub fn conversation_header(
             IconName::Star,
             label,
             false,
-            actions.starred.then(|| theme.status().warning),
+            actions.starred.then_some(tokens.logo.accent_1),
             Box::new(move |window, cx| toggle(&id, window, cx)),
         ));
     }
@@ -431,7 +474,7 @@ pub fn conversation_header(
         .flex()
         .flex_none()
         .items_center()
-        .gap(themes::metrics::SPACE_4)
+        .gap(themes::metrics::SPACE_5)
         .w_full()
         .h(HEIGHT)
         .px(themes::metrics::SPACE_7)
@@ -475,7 +518,7 @@ pub fn conversation_header(
                     .child(crate::message_row::avatar_sized(
                         name,
                         theme,
-                        themes::metrics::LAYOUT_AVATAR_SM,
+                        themes::metrics::LAYOUT_AVATAR_THREAD,
                         picture.as_ref(),
                     )),
             );
@@ -489,6 +532,7 @@ pub fn conversation_header(
                     text_button("header-members", n_text, lead, colors, move |window, cx| {
                         open(&id, window, cx)
                     })
+                    .text_size(themes::metrics::FONT_SIZE_XS)
                     .tooltip(crate::reactions::tooltip_view(tip)),
                 )
             }
@@ -500,7 +544,7 @@ pub fn conversation_header(
                     .flex_none()
                     .items_center()
                     .gap(themes::metrics::SPACE_3)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
                     .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                     .text_color(colors.text_muted)
                     .tooltip(crate::reactions::tooltip_view(tip))
@@ -511,12 +555,12 @@ pub fn conversation_header(
     }
     if let Some(join) = actions.huddle.clone() {
         let id = c.id.clone();
-        row = row.child(text_button(
+        row = row.child(outlined_button(
             "header-huddle",
             t!(&l, "header-huddle").into_owned(),
             Icon::new(IconName::Headphones)
                 .size(themes::metrics::ICON_SIZE_MD)
-                .color(colors.text)
+                .color(colors.text_muted)
                 .into_any_element(),
             colors,
             move |window, cx| join(&id, window, cx),
@@ -638,7 +682,7 @@ pub fn conversation_header(
             } else {
                 gpui::transparent_black()
             })
-            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_size(themes::metrics::FONT_SIZE_SM)
             .font_weight(if on {
                 themes::metrics::FONT_WEIGHT_SEMIBOLD
             } else {
@@ -688,6 +732,20 @@ pub fn conversation_header(
             t!(&l, "header-tab-files").into_owned(),
         ));
     }
+    if let Some(bookmarks) = &actions.bookmarks {
+        // The board puts the conversation's bookmarks in the tab row, past a
+        // short rule, as plain links rather than chips.
+        tabs = tabs.child(
+            div()
+                .debug_selector(|| "header-tabs-divider".into())
+                .flex_none()
+                .w(px(1.0))
+                .h(themes::metrics::SPACE_6)
+                .mr(themes::metrics::SPACE_4)
+                .bg(colors.border),
+        );
+        tabs = tabs.child(bookmarks());
+    }
     div()
         .flex()
         .flex_col()
@@ -712,7 +770,7 @@ fn people_for_stack(
             crate::sidebar::best_name(m).map(|n| {
                 (
                     n.to_string(),
-                    m.avatar_for(themes::metrics::LAYOUT_AVATAR_SM.as_f32())
+                    m.avatar_for(themes::metrics::LAYOUT_AVATAR_THREAD.as_f32())
                         .cloned(),
                 )
             })

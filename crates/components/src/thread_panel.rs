@@ -385,6 +385,11 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         let id = m.id.clone();
         let parser = s.content();
         let rich = self.cache.get_or_parse(m, parser.as_ref());
+        // The "(edited)" mark is appended inline to the body's last text run.
+        let edited_mark = m
+            .edited
+            .is_some()
+            .then(|| t!(l, "message-edited").into_owned());
         // A pending reply dims through the inherited text colour, which does
         // not reach the colours the rich text sets itself; fade them over the
         // panel's editor ground (main's group opacity, one paint each).
@@ -400,6 +405,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.clock = self.clock;
         rcx.code_font = self.code_font.clone();
         rcx.id = crate::rich_text::element_key(&m.id);
+        rcx.suffix = edited_mark.as_deref();
         let row = MessageRow {
             rich: Some(render_rich_text(&rich, &rcx)),
             author,
@@ -412,7 +418,6 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             author_link: None,
             time: format_time(&m.id.ts, self.clock, &self.tz, l).into(),
             text: gpui::SharedString::default(),
-            edited: m.edited.is_some(),
             state: m.state.clone(),
             queued,
             failed_actions: {

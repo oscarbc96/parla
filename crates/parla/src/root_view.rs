@@ -4499,6 +4499,14 @@ impl RootView {
                                     .ok();
                                 }));
                             }
+                            // The conversation's bookmarks sit in the tab row,
+                            // past a rule (the Main board), not in a bar of chips.
+                            if let Some(bar) = &chat.bookmarks {
+                                let bar = bar.clone();
+                                let draw: std::rc::Rc<dyn Fn() -> gpui::AnyElement> =
+                                    std::rc::Rc::new(move || bar.clone().into_any_element());
+                                actions.bookmarks = Some(draw);
+                            }
                             state.conversations.get(&chat.conversation).map(|c| {
                                 components::conversation_header(
                                     sess,
@@ -4511,7 +4519,6 @@ impl RootView {
                             })
                         })
                         .children(chat.huddle.clone())
-                        .children(chat.bookmarks.clone())
                         .map(|col| match &chat.files {
                             Some(files) => col.child(div().flex_1().min_h_0().child(files.clone())),
                             None => col
@@ -5436,6 +5443,7 @@ fn header_actions(
         tab: components::ConversationTab::Messages,
         switch_tab: None,
         pins: None,
+        bookmarks: None,
         notify_menu: Some(notify),
         more_menu: Some(more),
         star: Some(std::rc::Rc::new(move |id, _, cx| {

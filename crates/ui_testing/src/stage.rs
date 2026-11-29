@@ -385,7 +385,7 @@ enum Body {
         collection: Option<StageCollection>,
         /// The pins popover under the header.
         pins: Option<Entity<components::PinsPopover<ScenarioSession>>>,
-        /// The bookmarks bar under the header.
+        /// The bookmarks bar, drawn in the header's tab row (the Main board).
         bookmarks: Option<Entity<components::BookmarksBar<ScenarioSession>>>,
         /// The huddle bar above the timeline.
         huddle: Option<Entity<components::HuddleBar<ScenarioSession>>>,
@@ -1180,6 +1180,14 @@ impl Render for Stage {
                             switch_tab: files
                                 .is_some()
                                 .then(|| -> components::TabFn { std::rc::Rc::new(|_, _, _| {}) }),
+                            // The app draws the bookmarks in the header's tab
+                            // row; the stage keeps the same composition.
+                            bookmarks: bookmarks.as_ref().map(|bar| {
+                                let bar = bar.clone();
+                                let draw: Rc<dyn Fn() -> AnyElement> =
+                                    Rc::new(move || bar.clone().into_any_element());
+                                draw
+                            }),
                             ..Default::default()
                         },
                         cx,
@@ -1240,7 +1248,6 @@ impl Render for Stage {
                                 (None, None) => header
                                     .into_iter()
                                     .chain(huddle.clone().map(|b| b.into_any_element()))
-                                    .chain(bookmarks.clone().map(|b| b.into_any_element()))
                                     .chain(match files {
                                         Some(f) => vec![
                                             div()

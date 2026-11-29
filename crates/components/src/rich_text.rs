@@ -16,6 +16,7 @@ use domain::{
 use gpui::{
     AnyElement, App, FontStyle, FontWeight, HighlightStyle, Hsla, InteractiveText, IntoElement,
     SharedString, StrikethroughStyle, StyledText, UnderlineStyle, Window, div, prelude::*, px,
+    relative,
 };
 use i18n::Localizer;
 use jiff::{Timestamp, tz::TimeZone};
@@ -34,6 +35,8 @@ pub struct RichColors {
     pub muted: Hsla,
     pub link: Hsla,
     pub code_bg: Hsla,
+    pub code_text: Hsla,
+    pub code_border: Hsla,
     pub border: Hsla,
     /// Background of an @mention chip (`mention.bg`).
     pub mention_bg: Hsla,
@@ -57,6 +60,8 @@ impl RichColors {
             muted: c.text_muted,
             link: c.text_accent,
             code_bg: parla_tokens(theme).bg_sunken,
+            code_text: parla_tokens(theme).code_text,
+            code_border: parla_tokens(theme).code_border,
             border: c.border,
             mention_bg: parla_tokens(theme).mention_background,
             mention_text: parla_tokens(theme).mention_text,
@@ -79,6 +84,8 @@ impl RichColors {
             muted: fade(self.muted),
             link: fade(self.link),
             code_bg: fade(self.code_bg),
+            code_text: fade(self.code_text),
+            code_border: fade(self.code_border),
             border: fade(self.border),
             mention_bg: fade(self.mention_bg),
             mention_text: fade(self.mention_text),
@@ -140,6 +147,9 @@ pub struct RichTextCx<'a> {
     pub emoji: Option<ImageHook<'a>>,
     /// Called with the conversation when a live huddle card's Join is clicked.
     pub on_join_huddle: Option<OpenConversation>,
+    /// Text appended inline to the last text run, in the subtle colour (an
+    /// edited message's "(edited)" mark).
+    pub suffix: Option<&'a str>,
 }
 
 impl<'a> RichTextCx<'a> {
@@ -164,6 +174,7 @@ impl<'a> RichTextCx<'a> {
             image: None,
             emoji: None,
             on_join_huddle: None,
+            suffix: None,
         }
     }
 }
@@ -180,6 +191,8 @@ pub enum Role {
     Conversation(ConversationId),
     /// A custom emoji whose image is known; the text is `:shortcode:`.
     CustomEmoji(ImageRef),
+    /// The "(edited)" mark appended to a message, in the subtle colour.
+    Subtle,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -207,46 +220,13 @@ impl TextNode {
             });
         }
     }
-
-    fn bold(mut self) -> Self {
-        let len = self.text.len();
-        for s in &mut self.spans {
-            s.style.bold = true;
-        }
-        let mut spans = Vec::new();
-        let mut at = 0;
-        for s in std::mem::take(&mut self.spans) {
-            if at < s.range.start {
-                spans.push(Span {
-                    range: at..s.range.start,
-                    style: Style {
-                        bold: true,
-                        ..Style::default()
-                    },
-                    role: None,
-                });
-            }
-            at = s.range.end;
-            spans.push(s);
-        }
-        if at < len {
-            spans.push(Span {
-                range: at..len,
-                style: Style {
-                    bold: true,
-                    ..Style::default()
-                },
-                role: None,
-            });
-        }
-        self.spans = spans;
-        self
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(TextNode),
+    /// The title line of a link unfurl or attachment card.
+    CardTitle(TextNode),
     Heading(TextNode),
     Code(String),
     Quote(Vec<Node>),
@@ -405,7 +385,7 @@ fn card_node(c: &domain::Card, cx: &RichTextCx) -> Node {
         children.push(Node::Text(text_node(a, cx)));
     }
     if let Some(t) = &c.title {
-        children.push(Node::Text(text_node(std::slice::from_ref(t), cx).bold()));
+        children.push(Node::CardTitle(text_node(std::slice::from_ref(t), cx)));
     }
     children.extend(c.body.iter().map(|b| block_node(b, cx)));
     // Fields form one tight block, a "key: value" line each.
@@ -526,7 +506,10 @@ pub fn build_nodes(rt: &RichText, cx: &RichTextCx) -> Vec<Node> {
 
 /// Builds the element tree of `rt`.
 pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
-    let nodes = build_nodes(rt, cx);
+    let mut nodes = build_nodes(rt, cx);
+    if let Some(suffix) = cx.suffix {
+        append_inline_suffix(&mut nodes, suffix);
+    }
     let ids = Cell::new(0usize);
     div()
         .flex()
@@ -535,6 +518,23 @@ pub fn render_rich_text(rt: &RichText, cx: &RichTextCx) -> AnyElement {
         .min_w_0()
         .children(nodes.iter().map(|n| render_node(n, cx, &ids)))
         .into_any_element()
+}
+
+/// Appends `suffix` to the last text run inline, in [`RichTextCx::colors`]'
+/// subtle colour; when the last node is not text it gets a line of its own.
+/// Edited messages are rare, so the copy is not on the row hot path.
+pub(crate) fn append_inline_suffix(nodes: &mut Vec<Node>, suffix: &str) {
+    if let Some(Node::Text(t) | Node::CardTitle(t)) = nodes.last_mut() {
+        // Keep the mark off the last word: "Done (edited)".
+        if t.text.chars().last().is_some_and(|c| !c.is_whitespace()) {
+            t.push(" ", Style::default(), None);
+        }
+        t.push(suffix, Style::default(), Some(Role::Subtle));
+        return;
+    }
+    let mut t = TextNode::default();
+    t.push(suffix, Style::default(), Some(Role::Subtle));
+    nodes.push(Node::Text(t));
 }
 
 #[derive(Clone)]
@@ -583,7 +583,10 @@ fn highlight(span: &Span, cx: &RichTextCx) -> HighlightStyle {
 pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyle {
     let mut h = HighlightStyle::default();
     match role {
-        Some(Role::Code) => h.background_color = Some(colors.code_bg),
+        Some(Role::Code) => {
+            h.background_color = Some(colors.code_bg);
+            h.color = Some(colors.code_text);
+        }
         Some(Role::Link(_)) => {
             h.color = Some(colors.link);
             h.underline = Some(UnderlineStyle {
@@ -599,6 +602,7 @@ pub fn role_highlight(role: Option<&Role>, colors: &RichColors) -> HighlightStyl
         }
         Some(Role::Conversation(_)) => h.color = Some(colors.link),
         Some(Role::CustomEmoji(_)) => {}
+        Some(Role::Subtle) => h.color = Some(colors.subtle),
         None => {}
     }
     h
@@ -799,6 +803,12 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
     let c = cx.colors;
     match n {
         Node::Text(t) => text_element(t, cx, ids),
+        Node::CardTitle(t) => div()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_color(c.link)
+            .child(text_element(t, cx, ids))
+            .into_any_element(),
         Node::Heading(t) => div()
             .font_weight(FontWeight::BOLD)
             .text_lg()
@@ -806,11 +816,17 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .into_any_element(),
         Node::Code(t) => div()
             .w_full()
-            .p_2()
-            .rounded_md()
+            .py(themes::metrics::SPACE_4)
+            .px(themes::metrics::SPACE_5)
+            .my_1()
+            .rounded(themes::metrics::RADIUS_MD)
+            .border_1()
+            .border_color(c.code_border)
             .bg(c.code_bg)
+            .text_color(c.text)
             .font_family(cx.code_font.clone())
             .text_sm()
+            .line_height(relative(1.6))
             .child(StyledText::new(t.clone()))
             .into_any_element(),
         Node::Quote(children) => div()
@@ -947,21 +963,38 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
         Node::Card { color, children } => {
             let bar = color
                 // design: allow card colour is supplied by the message, not the theme
-                .map(|v| color::rgb_to_hsla(gpui::rgb(v)))
-                .unwrap_or(c.border);
-            div()
+                .map(|v| color::rgb_to_hsla(gpui::rgb(v)));
+            let mut card = div()
+                .relative()
                 .flex()
-                .child(div().w(px(4.0)).flex_none().rounded_sm().bg(bar))
-                .child(
+                .flex_col()
+                .gap_1()
+                .my_1()
+                .py(themes::metrics::SPACE_5)
+                .px(themes::metrics::SPACE_5)
+                .min_w_0()
+                .rounded(themes::metrics::RADIUS_MD)
+                .border_1()
+                .border_color(c.border)
+                .bg(c.raised)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(c.muted)
+                .children(children.iter().map(|n| render_node(n, cx, ids)));
+            if let Some(bar) = bar {
+                // A legacy attachment keeps the colour the message gives it,
+                // as a strip inside the card's left edge.
+                card = card.child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .pl_2()
-                        .min_w_0()
-                        .children(children.iter().map(|n| render_node(n, cx, ids))),
-                )
-                .into_any_element()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(themes::metrics::LAYOUT_CARD_STRIPE)
+                        .rounded_l(themes::metrics::RADIUS_XS)
+                        .bg(bar),
+                );
+            }
+            card.into_any_element()
         }
         Node::Call(n) => {
             let join = cx.on_join_huddle.clone();
@@ -980,5 +1013,41 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
             .text_color(c.muted)
             .child(t.clone())
             .into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_node_of(text: &str) -> TextNode {
+        let mut t = TextNode::default();
+        t.push(text, Style::default(), None);
+        t
+    }
+
+    #[test]
+    fn an_inline_suffix_follows_the_last_text_run() {
+        let mut nodes = vec![Node::Text(text_node_of("Done"))];
+        append_inline_suffix(&mut nodes, "(edited)");
+        let Node::Text(t) = &nodes[0] else {
+            panic!("still one text node");
+        };
+        assert_eq!(t.text, "Done (edited)");
+        let last = t.spans.last().expect("the suffix is a span");
+        assert_eq!(&t.text[last.range.clone()], "(edited)");
+        assert_eq!(last.role, Some(Role::Subtle));
+    }
+
+    #[test]
+    fn a_suffix_after_a_block_gets_its_own_line() {
+        let mut nodes = vec![Node::Code("let x = 1;".into())];
+        append_inline_suffix(&mut nodes, "(edited)");
+        assert_eq!(nodes.len(), 2);
+        let Node::Text(t) = &nodes[1] else {
+            panic!("a text node holds the mark");
+        };
+        assert_eq!(t.text, "(edited)");
+        assert_eq!(t.spans[0].role, Some(Role::Subtle));
     }
 }

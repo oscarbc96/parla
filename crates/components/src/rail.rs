@@ -417,10 +417,22 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
         .border_b_1()
         .border_color(tokens.sidebar_border)
         .w(themes::metrics::LAYOUT_RAIL_CONTROL);
-    for (kind, glyph, sel) in [
-        (AggregateKind::Unreads, "\u{25CF}", "rail-all-unreads"),
-        (AggregateKind::Mentions, "@", "rail-all-mentions"),
-        (AggregateKind::Scheduled, "\u{2026}", "rail-all-scheduled"),
+    for (kind, icon, sel) in [
+        (
+            AggregateKind::Unreads,
+            crate::icon::IconName::Inbox,
+            "rail-all-unreads",
+        ),
+        (
+            AggregateKind::Mentions,
+            crate::icon::IconName::At,
+            "rail-all-mentions",
+        ),
+        (
+            AggregateKind::Scheduled,
+            crate::icon::IconName::Calendar,
+            "rail-all-scheduled",
+        ),
     ] {
         let on = actions.aggregate.clone();
         let open = actions.aggregate_open == Some(kind);
@@ -434,7 +446,6 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                 .justify_center()
                 .rounded_lg()
                 .cursor_pointer()
-                .text_sm()
                 .text_color(if open {
                     tokens.sidebar_text_strong
                 } else {
@@ -455,7 +466,15 @@ fn aggregate_entries(actions: &RailActions, cx: &App) -> AnyElement {
                     }
                     .into_owned()
                 }))
-                .child(glyph),
+                .child(
+                    crate::icon::Icon::new(icon)
+                        .size(themes::metrics::ICON_SIZE_LG)
+                        .color(if open {
+                            tokens.sidebar_text_strong
+                        } else {
+                            tokens.sidebar_muted
+                        }),
+                ),
         );
     }
     col.into_any_element()

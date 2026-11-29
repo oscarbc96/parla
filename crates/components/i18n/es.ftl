@@ -165,6 +165,7 @@ thread-summary-open = Abrir en el panel
 
 ## Redactor
 composer-placeholder = Escribe un mensaje
+composer-placeholder-conversation = Mensaje para { $conversation }
 composer-typing =
     { $count ->
         [1] { $first } está escribiendo

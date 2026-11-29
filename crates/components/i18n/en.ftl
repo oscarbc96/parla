@@ -166,6 +166,8 @@ thread-summary-open = Open in panel
 
 ## Composer
 composer-placeholder = Write a message
+# The draft's placeholder when the conversation is known: "Message #design-system".
+composer-placeholder-conversation = Message { $conversation }
 # Above the composer: who else is typing here. $count is how many; $first and
 # $second are display names (only used for one and two people).
 composer-typing =

@@ -27,7 +27,6 @@ impl Render for Host {
                 time: "10:00".into(),
                 text: "hello".into(),
                 rich: None,
-                edited: false,
                 state: if self.pending {
                     DeliveryState::Pending
                 } else {
@@ -94,7 +93,6 @@ impl Render for FailedHost {
                 time: "10:00".into(),
                 text: "hello".into(),
                 rich: None,
-                edited: false,
                 state: DeliveryState::Failed(self.reason.into()),
                 queued: false,
                 failed_actions: Some(components::message_row::FailedActions {

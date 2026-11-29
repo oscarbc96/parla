@@ -162,6 +162,7 @@ fn build_theme(raw: RawTheme) -> Theme {
             border_control: color(t, "border_control"),
             bg_sunken: color(t, "bg_sunken"),
             bg_overlay: color(t, "bg_overlay"),
+            code_text: color(t, "code_text"),
             code_border: color(t, "code_border"),
             viewer_bg: color(t, "viewer_bg"),
             viewer_stage: color(t, "viewer_stage"),

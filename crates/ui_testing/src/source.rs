@@ -671,6 +671,12 @@ impl ComposerSource for ScenarioSession {
             .map(|e| e.image.clone())
     }
 
+    fn conversation_placeholder(&self, c: &ConversationId) -> Option<SharedString> {
+        let conv = self.state.conversations.get(c)?;
+        components::composer::placeholder_conversation(conv.kind, &conv.name)
+            .map(SharedString::from)
+    }
+
     fn read_only(&self) -> bool {
         self.state.session == domain::Session::Expired
     }

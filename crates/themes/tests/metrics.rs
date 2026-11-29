@@ -91,6 +91,7 @@ fn radius_matches_tokens() {
         &[
             ("xs", RADIUS_XS),
             ("2xs", RADIUS_2XS),
+            ("chrome", RADIUS_CHROME),
             ("sm", RADIUS_SM),
             ("md", RADIUS_MD),
             ("lg", RADIUS_LG),
@@ -169,6 +170,7 @@ fn layout_matches_tokens() {
             ("logo-mark", LAYOUT_LOGO_MARK),
             ("logo-about", LAYOUT_LOGO_ABOUT),
             ("header", LAYOUT_HEADER),
+            ("header-action", LAYOUT_HEADER_ACTION),
             ("mac-top-inset", LAYOUT_MAC_TOP_INSET),
             ("menu-row", LAYOUT_MENU_ROW),
             ("avatar-sm", LAYOUT_AVATAR_SM),
@@ -269,6 +271,7 @@ fn layout_matches_tokens() {
             ("window-confirm-height", LAYOUT_WINDOW_CONFIRM_HEIGHT),
             ("confirm-label", LAYOUT_CONFIRM_LABEL),
             ("signature-bar", LAYOUT_SIGNATURE_BAR),
+            ("card-stripe", LAYOUT_CARD_STRIPE),
             ("load-state-height", LAYOUT_LOAD_STATE_HEIGHT),
             ("stepper-segment", LAYOUT_STEPPER_SEGMENT),
             ("stepper-segment-active", LAYOUT_STEPPER_SEGMENT_ACTIVE),

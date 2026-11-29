@@ -197,7 +197,6 @@ pub struct MessageRow {
     pub text: SharedString,
     /// Rendered rich body; replaces `text` when set.
     pub rich: Option<AnyElement>,
-    pub edited: bool,
     pub state: DeliveryState,
     /// A pending message that waits for the connection: shows "Queued".
     pub queued: bool,
@@ -336,7 +335,7 @@ fn avatar_radius(size: Pixels) -> Pixels {
 /// The initials' type size for an avatar of side `size`: the sidebar's 18 px
 /// avatar needs a smaller face than a message row's, or the letters clip.
 fn avatar_font(size: Pixels) -> Pixels {
-    if size <= themes::metrics::LAYOUT_AVATAR_2XS {
+    if size <= themes::metrics::LAYOUT_AVATAR_THREAD {
         themes::metrics::FONT_SIZE_3XS
     } else if size < themes::metrics::LAYOUT_MSG_AVATAR {
         themes::metrics::FONT_SIZE_XS
@@ -617,25 +616,7 @@ impl MessageRow {
         if queued && self.grouped {
             body = body.child(queued_label(theme, l));
         }
-        // Only an edited row needs the text row with its "(edited)" mark; any
-        // other row puts the body straight in the column, which stretches it to
-        // the same width (two fewer elements per row, allocation budget).
-        if self.edited {
-            body = body.child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(div().flex_1().min_w_0().child(body_el))
-                    .child(
-                        div()
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .text_color(tokens.text_subtle.opacity(alpha))
-                            .child(t!(l, "message-edited").into_owned()),
-                    ),
-            );
-        } else {
-            body = body.child(body_el);
-        }
+        body = body.child(body_el);
         if let DeliveryState::Failed(_) = &self.state {
             body = body.child(failed_strip(
                 &self.state,

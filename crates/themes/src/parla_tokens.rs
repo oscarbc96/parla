@@ -101,6 +101,8 @@ pub struct ParlaTokens {
     pub bg_sunken: Hsla,
     /// Dimmed ground behind a first-run tour spotlight (`bg.overlay`).
     pub bg_overlay: Hsla,
+    /// Text of inline code and code blocks (`code.text`).
+    pub code_text: Hsla,
     /// Frame of a code block (`code.border`).
     pub code_border: Hsla,
     /// Viewer window ground (header and footer) (`viewer.bg`).
@@ -191,6 +193,7 @@ pub(crate) fn resolve(
         border_control: o.border_control.unwrap_or(colors.border_strong),
         bg_sunken: o.bg_sunken.unwrap_or(colors.background),
         bg_overlay: o.bg_overlay.unwrap_or(gpui::black().opacity(0.45)),
+        code_text: o.code_text.unwrap_or(colors.text_accent),
         code_border: o.code_border.unwrap_or(colors.border),
         viewer_bg: o.viewer_bg.unwrap_or(colors.background),
         viewer_stage: o.viewer_stage.unwrap_or(colors.background),
