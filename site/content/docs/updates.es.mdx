@@ -13,21 +13,25 @@ versión.
 Con las comprobaciones activadas, Parla consulta GitHub Releases como mucho una
 vez cada 24 horas. Las versiones en borrador y las preliminares se ignoran.
 
-Si hay una versión más nueva, Parla muestra un aviso con **Descargar**, que abre
-la página de la versión en tu navegador, y **Omitir esta versión**. Omitir oculta
-esa versión; una más nueva se seguirá ofreciendo más adelante.
+Si hay una versión más nueva, Parla muestra un aviso con **Notas de la
+versión**, que abre la página de la versión, un **Descargar** relleno cuando Parla
+no puede instalar la actualización por sí mismo, y **Omitir esta versión**. El
+aviso tiene un botón de cerrar que lo oculta durante esta sesión; omitir guarda la
+versión y la oculta hasta que aparezca una más nueva.
 
 ## Actualizar y reiniciar en macOS
 
 En macOS, cuando Parla se ejecuta desde un `Parla.app` que puede sustituir, el
 aviso también ofrece **Actualizar**. Parla nunca descarga ni instala nada hasta
-que haces clic.
+que haces clic. **Descargar** queda como alternativa con contorno.
 
 **Actualizar** descarga la versión, verifica su firma con la clave incluida en
-Parla y sustituye la aplicación instalada. La aplicación instalada nunca se edita
-en el sitio, así que una descarga o instalación fallida la deja intacta. El aviso
-dice entonces que la nueva versión está lista, y Parla solo se reinicia cuando
-eliges **Reiniciar para actualizar**.
+Parla y sustituye la aplicación instalada. Mientras descarga, el aviso muestra una
+barra de progreso con los bytes recibidos y el total. La aplicación instalada
+nunca se edita en el sitio, así que una descarga o instalación fallida la deja
+intacta. El aviso dice entonces que la nueva versión está lista, y Parla solo se
+reinicia cuando eliges **Reiniciar para actualizar**. Un aviso emergente en la
+esquina anuncia la instalación terminada con la misma acción **Reiniciar**.
 
 Si un paso falla, el aviso dice cuál y ofrece **Reintentar** y **Descargar**.
 Parla nunca instala un paquete cuya firma no coincida.

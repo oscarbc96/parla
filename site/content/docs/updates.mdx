@@ -12,21 +12,25 @@ release page.
 When update checks are on, Parla checks GitHub Releases at most once every 24
 hours. Draft and pre-release versions are ignored.
 
-If a newer version is available, Parla shows a notice with **Download**, which
-opens the release page in your browser, and **Skip this version**. Skipping
-hides that version; a newer one is still offered later.
+If a newer version is available, Parla shows a notice with **Release notes**,
+which opens the release page, a filled **Download** when Parla cannot install the
+update itself, and **Skip this version**. The notice has a close button that
+hides it for this session; skipping stores the version and hides it until a newer
+one appears.
 
 ## Update and restart on macOS
 
 On macOS, when Parla runs from a `Parla.app` that it can replace, the notice also
 offers **Update**. Parla never downloads or installs anything until you click
-it.
+it. **Download** stays as the outlined fallback.
 
 **Update** downloads the release, verifies its signature against the key built
-into Parla, and replaces the installed app. The installed app is never edited in
-place, so a failed download or install leaves it untouched. The notice then says
-the new version is ready, and Parla restarts only when you choose **Restart to
-update**.
+into Parla, and replaces the installed app. While it downloads, the notice shows
+a progress bar with the bytes received and the total. The installed app is never
+edited in place, so a failed download or install leaves it untouched. The notice
+then says the new version is ready, and Parla restarts only when you choose
+**Restart to update**. A toast in the corner announces the finished install with
+the same **Restart** action.
 
 If a step fails, the notice says which one and offers **Try again** and
 **Download**. Parla never installs a package whose signature does not match.
