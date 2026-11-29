@@ -811,7 +811,7 @@ impl Engine {
         let mut buf = vec![0u8; 2_048];
         rtp.drain(sock).await;
 
-        loop {
+        'engine: loop {
             let now = Instant::now();
             if self.shared.leave.load(Ordering::Relaxed) && leave_deadline.is_none() {
                 leave_deadline = Some(now + LEAVE_WAIT);
@@ -840,6 +840,17 @@ impl Engine {
                                 send_frame(&self.shared, ws_tx, bytes, leave_deadline.is_some())
                                     .await
                             {
+                                // A leave request cut the write short. The call
+                                // is not over until the server has the LEAVE
+                                // (the seat is still taken otherwise), so take
+                                // the leave path now rather than ending here
+                                // without one.
+                                if matches!(end, End::Left) && leave_deadline.is_none() {
+                                    let now = Instant::now();
+                                    leave_deadline = Some(now + LEAVE_WAIT);
+                                    out.extend(machine.handle(now, Input::Leave));
+                                    continue 'engine;
+                                }
                                 return end;
                             }
                         }
