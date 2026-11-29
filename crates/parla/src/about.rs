@@ -10,6 +10,21 @@ pub const TERMS_URL: &str = "https://oscarbc96.github.io/parla/docs/terms/";
 pub const SOURCE_URL: &str = "https://github.com/oscarbc96/parla";
 pub const NOTICE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/NOTICE";
 pub const SECURITY_URL: &str = "https://github.com/oscarbc96/parla/blob/main/SECURITY.md";
+pub const LICENCE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/LICENSE";
+
+/// The build this binary came from: "commit · commit date · target triple"
+/// (`build.rs`); a part the build could not tell is left out.
+pub fn build_info() -> String {
+    [
+        env!("PARLA_BUILD_COMMIT"),
+        env!("PARLA_BUILD_DATE"),
+        env!("PARLA_BUILD_TARGET"),
+    ]
+    .into_iter()
+    .filter(|p| !p.is_empty())
+    .collect::<Vec<_>>()
+    .join(" \u{b7} ")
+}
 
 /// URL for third-party licences: the bundled NOTICE file if present, else the
 /// repository NOTICE.
@@ -96,6 +111,76 @@ pub struct About {
     copied: bool,
     /// Focus of the copy button, made on first render.
     copy_focus: Option<gpui::FocusHandle>,
+    /// The Build row's value (fixed in visual tests).
+    build: gpui::SharedString,
+    /// Repaints the Updates row when the update manager changes.
+    _updates: Option<gpui::Subscription>,
+}
+
+/// The Updates row's value: what the last check found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UpdatesRow {
+    /// No check has finished this run (or there is no update manager).
+    Unknown,
+    Checking,
+    UpToDate,
+    Available(String),
+    Failed,
+}
+
+/// The Updates row for the app's update manager, if one is installed.
+pub fn updates_row(cx: &App) -> UpdatesRow {
+    use crate::updates::CheckOutcome;
+    let Some(h) = cx.try_global::<crate::updates::UpdateManagerHandle>() else {
+        return UpdatesRow::Unknown;
+    };
+    let m = h.0.read(cx);
+    if m.checking() {
+        return UpdatesRow::Checking;
+    }
+    match m.outcome() {
+        None => UpdatesRow::Unknown,
+        Some(CheckOutcome::UpToDate) => UpdatesRow::UpToDate,
+        Some(CheckOutcome::Available(v)) => UpdatesRow::Available(v.clone()),
+        Some(CheckOutcome::Failed) => UpdatesRow::Failed,
+    }
+}
+
+/// A text link: a tab stop with the focus ring that opens `url`.
+fn link(
+    id: gpui::SharedString,
+    label: String,
+    url: String,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    use themes::metrics::{RADIUS_SM, SPACE_1};
+    let colors = *colors;
+    div()
+        .id(id)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .rounded(RADIUS_SM)
+        .px(SPACE_1)
+        .text_color(colors.text_accent)
+        .hover(|s| s.underline())
+        .focus_visible(move |s| s.underline().shadow(components::controls::ring(&colors)))
+        .child(label)
+        .on_click(move |_, _, cx| cx.open_url(&url))
+}
+
+/// The brand signature under the tagline: the three logo accents in a row.
+fn signature(cx: &App) -> gpui::Div {
+    let logo = themes::parla_tokens(cx.theme()).logo;
+    div()
+        .flex()
+        .flex_none()
+        // As wide as the logo mark (the board's 72 px signature).
+        .w(themes::metrics::LAYOUT_LOGO_MARK)
+        .h(themes::metrics::LAYOUT_SIGNATURE_BAR)
+        .child(div().flex_1().bg(logo.accent_1))
+        .child(div().flex_1().bg(logo.accent_2))
+        .child(div().flex_1().bg(logo.accent_3))
 }
 
 /// One label and value row of the details card; rows after the first get a
@@ -121,16 +206,51 @@ fn row(
 
 impl Render for About {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use components::controls::{ButtonKind, button};
+        use components::controls::{ButtonKind, button_frame, on_activate_app};
+        use components::icon::{Icon, IconName};
         use themes::metrics::{
-            FONT_SIZE_SM, FONT_SIZE_XS, RADIUS_LG, RADIUS_SM, SPACE_1, SPACE_2, SPACE_4, SPACE_6,
-            SPACE_7, SPACE_8, SPACE_10, SPACE_11,
+            FONT_SIZE_SM, FONT_SIZE_XS, ICON_SIZE_BASE, RADIUS_LG, SPACE_2, SPACE_3, SPACE_4,
+            SPACE_6, SPACE_7, SPACE_8, SPACE_10, SPACE_11,
         };
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
+        let success = cx.theme().status().success;
         let l = i18n::gpui::localizer(cx);
         let mark =
             components::logo::logo(themes::metrics::LAYOUT_LOGO_ABOUT, cx).into_any_element();
+
+        let updates = updates_row(cx);
+        let updates_value = {
+            let (text, colour, done) = match &updates {
+                UpdatesRow::Unknown => (t!(l, "about-update-unknown"), colors.text_muted, false),
+                UpdatesRow::Checking => (t!(l, "about-update-checking"), colors.text_muted, false),
+                UpdatesRow::UpToDate => (t!(l, "about-up-to-date"), success, true),
+                UpdatesRow::Available(v) => (
+                    t!(l, "about-update-available", version = v.as_str()),
+                    colors.text_accent,
+                    false,
+                ),
+                UpdatesRow::Failed => (t!(l, "about-update-failed"), colors.text_muted, false),
+            };
+            div()
+                .debug_selector(|| "about-updates".into())
+                .flex()
+                .items_center()
+                .gap(SPACE_3)
+                .text_color(colour)
+                .when(
+                    !matches!(updates, UpdatesRow::Unknown | UpdatesRow::Checking),
+                    |d| d.font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD),
+                )
+                .when(done, |d| {
+                    d.child(
+                        Icon::new(IconName::CheckCircle)
+                            .size(ICON_SIZE_BASE)
+                            .color(success),
+                    )
+                })
+                .child(text.into_owned())
+        };
 
         let card = div()
             .flex()
@@ -152,12 +272,53 @@ impl Render for About {
                 tokens.border_subtle,
             ))
             .child(row(
+                t!(l, "about-build-label").into_owned(),
+                div()
+                    .debug_selector(|| "about-build".into())
+                    .min_w_0()
+                    .truncate()
+                    .font_family(components::live_settings::code_font(cx))
+                    .text_size(FONT_SIZE_SM)
+                    .child(self.build.clone()),
+                false,
+                &colors,
+                tokens.border_subtle,
+            ))
+            .child(row(
+                t!(l, "about-updates-label").into_owned(),
+                updates_value,
+                false,
+                &colors,
+                tokens.border_subtle,
+            ))
+            .child(row(
                 t!(l, "about-licence-label").into_owned(),
-                "MPL-2.0",
+                link(
+                    "about-licence-link".into(),
+                    "MPL-2.0".to_string(),
+                    LICENCE_URL.to_string(),
+                    &colors,
+                )
+                .debug_selector(|| "about-licence-link".into()),
                 false,
                 &colors,
                 tokens.border_subtle,
             ));
+
+        // Check for updates: the primary action; it runs the menu's check.
+        let checking = updates == UpdatesRow::Checking;
+        let check = on_activate_app(
+            button_frame("about-check", ButtonKind::Primary, !checking, &colors)
+                .debug_selector(|| "about-check".into())
+                .gap(SPACE_3)
+                .child(
+                    Icon::new(IconName::Refresh)
+                        .size(ICON_SIZE_BASE)
+                        .color(colors.text_on_accent),
+                )
+                .child(t!(l, "about-check-updates").into_owned()),
+            |window, cx| window.dispatch_action(Box::new(crate::actions::CheckForUpdates), cx),
+        );
 
         let text = about_text(&l, &self.catalogs, self.version);
         let copy_focus = self
@@ -170,26 +331,27 @@ impl Render for About {
             t!(l, "about-copy-version")
         }
         .into_owned();
-        let copy = button(
-            "about-copy",
-            copy_label,
-            ButtonKind::Secondary,
-            true,
-            &colors,
-        )
-        .debug_selector(|| "about-copy".into())
-        .hover(move |s| s.bg(colors.element_hover))
-        .track_focus(&copy_focus)
-        .on_click(cx.listener({
-            let text = text.clone();
-            move |this, _, _, cx| this.copy(&text, cx)
-        }))
-        .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, _, cx| {
-            if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                this.copy(&text, cx);
-                cx.stop_propagation();
-            }
-        }));
+        let copy = button_frame("about-copy", ButtonKind::Secondary, true, &colors)
+            .gap(SPACE_3)
+            .child(
+                Icon::new(IconName::Copy)
+                    .size(ICON_SIZE_BASE)
+                    .color(colors.text),
+            )
+            .child(copy_label)
+            .debug_selector(|| "about-copy".into())
+            .hover(move |s| s.bg(colors.element_hover))
+            .track_focus(&copy_focus)
+            .on_click(cx.listener({
+                let text = text.clone();
+                move |this, _, _, cx| this.copy(&text, cx)
+            }))
+            .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, _, cx| {
+                if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
+                    this.copy(&text, cx);
+                    cx.stop_propagation();
+                }
+            }));
 
         let mut links = div()
             .flex()
@@ -199,27 +361,13 @@ impl Render for About {
             .gap_y(SPACE_2)
             .mt(SPACE_7)
             .text_size(FONT_SIZE_SM);
-        for link in about_links(&l) {
-            let url = link.url.clone();
-            links = links.child(
-                div()
-                    .id(gpui::SharedString::from(format!(
-                        "about-link-{}",
-                        link.label
-                    )))
-                    .cursor_pointer()
-                    .tab_stop(true)
-                    .focusable()
-                    .rounded(RADIUS_SM)
-                    .px(SPACE_1)
-                    .text_color(colors.text_accent)
-                    .hover(|s| s.underline())
-                    .focus_visible(move |s| {
-                        s.underline().shadow(components::controls::ring(&colors))
-                    })
-                    .child(link.label)
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
-            );
+        for entry in about_links(&l) {
+            links = links.child(link(
+                gpui::SharedString::from(format!("about-link-{}", entry.label)),
+                entry.label,
+                entry.url,
+                &colors,
+            ));
         }
 
         // The independence line: the provider's exact notice when one is
@@ -271,7 +419,7 @@ impl Render for About {
                     .child(
                         div()
                             .mt(SPACE_6)
-                            .text_size(themes::metrics::FONT_SIZE_4XL)
+                            .text_size(themes::metrics::FONT_SIZE_TITLE)
                             .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                             .child(t!(l, "about-name").into_owned()),
                     )
@@ -282,8 +430,21 @@ impl Render for About {
                             .text_color(colors.text_muted)
                             .child(t!(l, "about-tagline").into_owned()),
                     )
+                    .child(
+                        div()
+                            .debug_selector(|| "about-signature".into())
+                            .mt(SPACE_6)
+                            .child(signature(cx)),
+                    )
                     .child(div().mt(SPACE_8).w_full().child(card))
-                    .child(div().flex().mt(SPACE_6).child(copy))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(SPACE_4)
+                            .mt(SPACE_6)
+                            .child(check)
+                            .child(copy),
+                    )
                     .child(links),
             )
             .child(footer)
@@ -312,11 +473,32 @@ impl About {
 
 /// The About view, for the window and for visual tests.
 pub fn view(catalogs: Vec<&'static i18n::Catalog>, version: &'static str) -> About {
+    view_with_build(catalogs, version, build_info())
+}
+
+/// [`view`] with a fixed Build row, for visual tests.
+pub fn view_with_build(
+    catalogs: Vec<&'static i18n::Catalog>,
+    version: &'static str,
+    build: impl Into<gpui::SharedString>,
+) -> About {
     About {
         catalogs,
         version,
         copied: false,
         copy_focus: None,
+        build: build.into(),
+        _updates: None,
+    }
+}
+
+impl About {
+    /// Repaints when the update manager's state changes (the Updates row).
+    pub fn watch_updates(&mut self, cx: &mut Context<Self>) {
+        let manager = cx
+            .try_global::<crate::updates::UpdateManagerHandle>()
+            .map(|h| h.0.clone());
+        self._updates = manager.map(|m| cx.observe(&m, |_, _, cx| cx.notify()));
     }
 }
 
@@ -331,7 +513,11 @@ pub fn open(cx: &mut App, catalogs: Vec<&'static i18n::Catalog>) {
         cx,
     );
     cx.open_window(crate::window_options::about(bounds), |_window, cx| {
-        cx.new(|_cx| view(catalogs, env!("CARGO_PKG_VERSION")))
+        cx.new(|cx| {
+            let mut v = view(catalogs, env!("CARGO_PKG_VERSION"));
+            v.watch_updates(cx);
+            v
+        })
     })
     .ok();
 }

@@ -233,11 +233,17 @@ impl TimelineSource for Tl {
     fn huddle_live(&self, _: &ConversationId) -> bool {
         self.live
     }
+    fn conversation(&self, id: &ConversationId) -> Option<&domain::Conversation> {
+        self.state.conversations.get(id)
+    }
 }
 
 fn tl(live: bool) -> Tl {
+    let mut state = state();
+    let general = conv("C1", "general");
+    state.conversations.insert(general.id.clone(), general);
     Tl {
-        state: state(),
+        state,
         caps: Capabilities::default(),
         live,
     }
@@ -278,28 +284,57 @@ fn live_and_ended_huddle_cards() {
     let Node::Call(c) = &live[0] else {
         panic!("{:?}", live[0])
     };
-    assert_eq!(c.heading, "Huddle");
-    assert_eq!(c.status, "Live");
+    // The board's live card: "Huddle in #general", a LIVE pill, who is here.
+    assert_eq!(c.heading, "Huddle in #general");
+    assert_eq!(c.pill.as_deref(), Some("LIVE"));
+    assert_eq!(c.detail, "2 here");
+    assert!(c.huddle && c.live);
     assert_eq!(c.people, ["Bob", "Carol"]);
+    assert_eq!(c.more, None);
     let (label, action) = c.join.clone().expect("join while live");
     assert_eq!(label, "Join");
     assert_eq!(action, CallAction::JoinHuddle(cid("C1")));
 
-    // Ended: duration shown, no Join.
+    // Ended: "Huddle ended", how long it lasted and how many joined, no Join.
     let ended = nodes(
         &tl(false),
         card(CallKind::Huddle, Some(NOW - 600 + 15 * 60)),
     );
     let Node::Call(c) = &ended[0] else { panic!() };
-    assert_eq!(c.status, "Ended after 15 min");
+    assert_eq!(c.heading, "Huddle ended");
+    assert_eq!(c.pill, None);
+    assert_eq!(c.detail, "Lasted 15 min \u{b7} 2 people joined");
     assert!(c.join.is_none());
 
     // A card that never recorded an end, for a huddle that is gone: no Join,
     // no claim that it is live.
     let stale = nodes(&tl(false), card(CallKind::Huddle, None));
     let Node::Call(c) = &stale[0] else { panic!() };
-    assert_eq!(c.status, "Ended");
+    assert_eq!(c.heading, "Huddle ended");
+    assert_eq!(c.detail, "2 people joined");
+    assert_eq!(c.pill, None);
     assert!(c.join.is_none());
+}
+
+#[test]
+fn a_huddle_card_shows_three_avatars_then_more() {
+    let mut c = card(CallKind::Huddle, Some(NOW));
+    c.participants = Arc::from([uid("u2"), uid("u3"), uid("u4"), uid("u5"), uid("u6")]);
+    let n = nodes(&tl(false), c);
+    let Node::Call(c) = &n[0] else { panic!() };
+    assert_eq!(c.people.len(), 5);
+    assert_eq!(components::call_card::MAX_CARD_AVATARS, 3);
+    assert_eq!(c.more.as_deref(), Some("+2"));
+    assert_eq!(c.detail, "Lasted 10 min \u{b7} 5 people joined");
+}
+
+#[test]
+fn a_direct_message_huddle_card_is_just_huddle() {
+    let mut s = tl(true);
+    s.state.conversations.clear();
+    let n = nodes(&s, card(CallKind::Huddle, None));
+    let Node::Call(c) = &n[0] else { panic!() };
+    assert_eq!(c.heading, "Huddle");
 }
 
 #[test]
@@ -309,10 +344,10 @@ fn huddle_card_names_the_creator_not_the_sender() {
     c.created_by = Some(uid("u2"));
     let n = nodes(&tl(true), c);
     let Node::Call(c) = &n[0] else { panic!() };
-    assert_eq!(c.starter.as_deref(), Some("Started by Bob"));
+    assert_eq!(c.detail, "Started by Bob \u{b7} 2 here");
     let n = nodes(&tl(true), card(CallKind::Huddle, None));
     let Node::Call(c) = &n[0] else { panic!() };
-    assert_eq!(c.starter, None);
+    assert_eq!(c.detail, "2 here");
 }
 
 #[test]
@@ -328,7 +363,9 @@ fn external_call_card_opens_externally() {
     let n = nodes(&tl(false), ext.clone());
     let Node::Call(c) = &n[0] else { panic!() };
     assert_eq!(c.heading, "Weekly sync");
-    assert_eq!(c.status, "Meetly");
+    assert_eq!(c.detail, "Meetly");
+    assert!(!c.huddle);
+    assert_eq!(c.pill, None);
     let (label, action) = c.join.clone().expect("join");
     assert_eq!(label, "Join");
     assert_eq!(
@@ -341,4 +378,64 @@ fn external_call_card_opens_externally() {
     let n = nodes(&tl(false), ext);
     let Node::Call(c) = &n[0] else { panic!() };
     assert!(c.join.is_none());
+}
+
+// incoming ring
+
+struct RingHost;
+
+impl gpui::Render for RingHost {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        let data = components::RingBannerData {
+            caller: "Ada Lovelace".into(),
+        };
+        components::ring_banner(&data, |_, _, _| {}, |_, _, _| {}, cx)
+    }
+}
+
+/// The board's ring: the caller's avatar with the presence rings, "… is
+/// calling you" over a "Huddle · ringing" line, a round icon-only Decline
+/// and Join.
+#[gpui::test]
+fn the_ring_banner_has_a_round_decline_and_a_detail_line(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (_v, vcx) = cx.add_window_view(|_, _| RingHost);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let decline = vcx.debug_bounds("ring-decline").expect("decline");
+    assert_eq!(decline.size.width, themes::metrics::SPACE_10);
+    assert_eq!(
+        decline.size.height,
+        themes::metrics::SPACE_10,
+        "a 40 px circle"
+    );
+    let avatar = vcx.debug_bounds("ring-avatar").expect("avatar");
+    assert_eq!(avatar.size.width, themes::metrics::LAYOUT_AVATAR_RING);
+    let title = vcx.debug_bounds("ring-title").expect("title");
+    let detail = vcx.debug_bounds("ring-detail").expect("detail line");
+    assert!(
+        detail.origin.y > title.origin.y,
+        "the detail sits under the title"
+    );
+    let join = vcx.debug_bounds("ring-join").expect("join");
+    assert_eq!(join.size.height, themes::metrics::SPACE_10);
+    assert!(decline.origin.x < join.origin.x);
+    let l = common::en();
+    assert_eq!(
+        t_en(&l, "ring-banner-text", "Ada Lovelace"),
+        "Ada Lovelace is calling you"
+    );
+}
+
+fn t_en(l: &i18n::Localizer, id: &str, caller: &str) -> String {
+    let mut args = i18n::FluentArgs::new();
+    args.set("caller", i18n::Arg::from(caller).to_value());
+    l.format("components", id, Some(&args)).into_owned()
 }

@@ -48,6 +48,9 @@ pub struct RichColors {
     pub success: Hsla,
     /// Readable text on a `success` fill (`text_on_accent`).
     pub on_success: Hsla,
+    /// The soft success ground of a live huddle card's tile, pill and glow
+    /// (`success.soft`).
+    pub success_soft: Hsla,
     /// Quiet text such as an ended call's status (`text_subtle`).
     pub subtle: Hsla,
     /// Syntax colours of code blocks (`code.keyword` ... `code.type`).
@@ -87,6 +90,7 @@ impl RichColors {
             code_number: t.code_number,
             code_type: t.code_type,
             accent: c.element_background,
+            success_soft: t.success_soft,
         }
     }
 
@@ -109,6 +113,7 @@ impl RichColors {
             raised: fade(self.raised),
             success: fade(self.success),
             on_success: fade(self.on_success),
+            success_soft: fade(self.success_soft),
             subtle: fade(self.subtle),
             code_keyword: fade(self.code_keyword),
             code_string: fade(self.code_string),

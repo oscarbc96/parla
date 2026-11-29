@@ -9,22 +9,28 @@
 //! packages themselves are downloaded and installed by the user. Without an
 //! index the catalog entries have no package and the app says the plugin is
 //! not available in this build.
+//!
+//! Also records the build the About window shows: the commit, its date and
+//! the target triple (`PARLA_BUILD_COMMIT`, `PARLA_BUILD_DATE`,
+//! `PARLA_BUILD_TARGET`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The official plugins, in the order the settings page lists them.
 const OFFICIALS: &[&str] = &["giphy", "klipy", "github-previewer"];
 
 fn main() {
     println!("cargo:rerun-if-changed=macos/Info.plist");
+    let dir = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        let dir = std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir");
         println!(
             "cargo:rustc-link-arg-bin=parla=-Wl,-sectcreate,__TEXT,__info_plist,{dir}/macos/Info.plist"
         );
     }
     embed_official_packages();
     embed_official_manifests();
+    build_info(Path::new(&dir));
 }
 
 /// Embeds the catalog plugins' `plugin.toml` as metadata. The manifest is the
@@ -119,4 +125,46 @@ fn parse_sha256(text: &str) -> Option<[u8; 32]> {
 fn bytes_literal(bytes: &[u8; 32]) -> String {
     let items: Vec<String> = bytes.iter().map(|b| format!("0x{b:02x}")).collect();
     format!("[{}]", items.join(", "))
+}
+
+/// The About window's Build row. A packaging job may pass the commit in
+/// `PARLA_BUILD_COMMIT`; outside a git checkout (a source tarball) the commit
+/// and date are empty and the row shows the target alone.
+fn build_info(dir: &Path) {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    println!("cargo:rerun-if-env-changed=PARLA_BUILD_COMMIT");
+    let commit = std::env::var("PARLA_BUILD_COMMIT")
+        .ok()
+        .filter(|c| !c.is_empty())
+        .or_else(|| git(&["rev-parse", "--short=7", "HEAD"]))
+        .unwrap_or_default();
+    let date = git(&["log", "-1", "--format=%cs"]).unwrap_or_default();
+    let target = std::env::var("TARGET").unwrap_or_default();
+    println!("cargo:rustc-env=PARLA_BUILD_COMMIT={commit}");
+    println!("cargo:rustc-env=PARLA_BUILD_DATE={date}");
+    println!("cargo:rustc-env=PARLA_BUILD_TARGET={target}");
+    // Run again when HEAD moves: HEAD itself (a checkout), its reflog (every
+    // commit) and the branch it names. Only existing files, or Cargo would
+    // rerun the script on every build.
+    let watch = |path: Option<String>| {
+        if let Some(p) = path.map(|p| dir.join(p)).filter(|p| p.exists()) {
+            println!("cargo:rerun-if-changed={}", p.display());
+        }
+    };
+    watch(git(&["rev-parse", "--git-path", "HEAD"]));
+    watch(git(&["rev-parse", "--git-path", "logs/HEAD"]));
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watch(git(&["rev-parse", "--git-path", branch.as_str()]));
+    }
 }

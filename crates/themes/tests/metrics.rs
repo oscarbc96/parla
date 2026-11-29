@@ -191,6 +191,7 @@ fn layout_matches_tokens() {
             ("avatar-card", LAYOUT_AVATAR_CARD),
             ("empty-tile", LAYOUT_EMPTY_TILE),
             ("suggestion-tile", LAYOUT_SUGGESTION_TILE),
+            ("avatar-ring", LAYOUT_AVATAR_RING),
             ("people-panel", LAYOUT_PEOPLE_PANEL),
             ("preset-row", LAYOUT_PRESET_ROW),
             ("icon-button-sm", LAYOUT_ICON_BUTTON_SM),

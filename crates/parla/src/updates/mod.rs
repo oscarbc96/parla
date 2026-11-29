@@ -274,12 +274,33 @@ use gpui::{App, AppContext as _, Context, Global, Task};
 
 use crate::toast::ConfigBanner;
 
+/// What the last check of this run found (the About window's Updates row).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckOutcome {
+    UpToDate,
+    /// A newer release, by its version.
+    Available(String),
+    Failed,
+}
+
+impl From<&UpdateStatus> for CheckOutcome {
+    fn from(s: &UpdateStatus) -> Self {
+        match s {
+            UpdateStatus::UpToDate => Self::UpToDate,
+            UpdateStatus::Available { version, .. } => Self::Available(version.to_string()),
+            UpdateStatus::Failed => Self::Failed,
+        }
+    }
+}
+
 /// Schedules and performs daily update checks.
 pub struct UpdateManager {
     checker: Arc<UpdateChecker>,
     timer: Option<Task<()>>,
     /// Set while a check is running, to avoid overlapping checks.
     checking: bool,
+    /// The last check's result this run; `None` before the first one ends.
+    outcome: Option<CheckOutcome>,
     /// What this build can install itself, when anything.
     self_update: Option<Arc<SelfUpdate>>,
     /// The offered release; its phase gates every transition.
@@ -293,6 +314,16 @@ pub struct UpdateManager {
 impl Global for UpdateManager {}
 
 impl UpdateManager {
+    /// A check is running.
+    pub fn checking(&self) -> bool {
+        self.checking
+    }
+
+    /// What the last check of this run found; `None` before one ends.
+    pub fn outcome(&self) -> Option<&CheckOutcome> {
+        self.outcome.as_ref()
+    }
+
     /// True when a one-shot wait timer is currently armed.
     pub fn has_timer(&self) -> bool {
         self.timer.is_some()
@@ -306,6 +337,7 @@ impl UpdateManager {
             checker,
             timer: None,
             checking: false,
+            outcome: None,
             self_update: SelfUpdate::detect(&current).map(Arc::new),
             offer: None,
             job: None,
@@ -376,6 +408,8 @@ impl UpdateManager {
         // Re-arm only after a check completes (no timer while checking).
         self.timer = None;
         self.checking = true;
+        // Observers (the About window) show "Checking...".
+        cx.notify();
         let checker = self.checker.clone();
         let now = Timestamp::from_second(components::now_secs(cx)).unwrap_or(Timestamp::UNIX_EPOCH);
         let rt = crate::runtime::handle(cx);
@@ -389,6 +423,8 @@ impl UpdateManager {
             };
             let _ = this.update(cx, |m, cx| {
                 m.checking = false;
+                m.outcome = Some(CheckOutcome::from(&status));
+                cx.notify();
                 m.apply_status(status, manual, cx);
                 m.schedule(cx);
             });

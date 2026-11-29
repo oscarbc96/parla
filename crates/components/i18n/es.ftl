@@ -746,11 +746,22 @@ call-video-screen-of = Pantalla de { $name }
 call-video-more = +{ $count } más
 huddle-card-heading = Huddle
 huddle-card-live = En directo
-huddle-card-ended = Terminó
-huddle-card-ended-after = Terminó tras { $minutes } min
+huddle-card-heading-in = Huddle en #{ $name }
+huddle-card-heading-ended = Huddle terminado
+huddle-card-lasted = Duró { $minutes } min
+huddle-card-here = { $count } aquí
+huddle-card-joined =
+    { $count ->
+        [one] Se unió 1 persona
+       *[other] Se unieron { $count } personas
+    }
+huddle-card-more = +{ $count }
+huddle-live-pill = Huddle en directo
+header-join-huddle = Unirse al huddle
 huddle-card-started-by = Lo empezó { $name }
 call-card-join = Unirse
-ring-banner-text = { $caller } te llama a un huddle
+ring-banner-text = { $caller } te está llamando
+ring-banner-detail = Huddle · sonando
 ring-banner-join = Unirse
 ring-banner-decline = Rechazar
 

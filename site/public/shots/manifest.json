@@ -46,15 +46,15 @@
       "scenario": "huddle_awareness",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-light.png",
-      "hash": "6fcb19caf0ff9b5ac9e33a5efd674ac79e09959c9c28c255442fb86771163311",
-      "bytes": 42978
+      "hash": "20a38c1614f0b9ed61a3bd90cc214717ca6ed465a42b997f3f1b28eb42071b31",
+      "bytes": 46634
     },
     "huddle-dark.webp": {
       "scenario": "huddle_awareness",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-dark.png",
-      "hash": "970c9ce2d16e4fc30e6ef8f473cc3a56a2451588fb8a00cd7d4fb186c771f7c6",
-      "bytes": 43350
+      "hash": "9ef8fd39df8614619a7a67ccc121c81979262800bf93aa4a1c8d5f58a2019762",
+      "bytes": 46288
     }
   }
 }

@@ -750,11 +750,22 @@ call-video-screen-of = { $name }'s screen
 call-video-more = +{ $count } more
 huddle-card-heading = Huddle
 huddle-card-live = Live
-huddle-card-ended = Ended
-huddle-card-ended-after = Ended after { $minutes } min
+huddle-card-heading-in = Huddle in #{ $name }
+huddle-card-heading-ended = Huddle ended
+huddle-card-lasted = Lasted { $minutes } min
+huddle-card-here = { $count } here
+huddle-card-joined =
+    { $count ->
+        [one] 1 person joined
+       *[other] { $count } people joined
+    }
+huddle-card-more = +{ $count }
+huddle-live-pill = Huddle live
+header-join-huddle = Join huddle
 huddle-card-started-by = Started by { $name }
 call-card-join = Join
-ring-banner-text = { $caller } is ringing you for a huddle
+ring-banner-text = { $caller } is calling you
+ring-banner-detail = Huddle · ringing
 ring-banner-join = Join
 ring-banner-decline = Decline
 
