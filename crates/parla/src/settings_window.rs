@@ -20,6 +20,7 @@ use components::text_input::{TextInput, TextInputEvent};
 
 use crate::app_confirm::{self, ConfirmPane};
 use crate::idle_lock::IdleInput as _;
+use crate::plugins::previews::LinkPreviews;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _, Global,
     IntoElement, KeyDownEvent, Render, SharedString, Subscription, Window, WindowHandle, div,
@@ -41,7 +42,10 @@ mod mcp_page;
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
-pub use gif_page::GifChange;
+pub use gif_page::{
+    GifChange, GithubExecState, PluginChange, github_exec_lines, github_exec_write_lines,
+    github_pattern_lines,
+};
 pub use mcp_page::{McpChange, McpWorkspaceField, mcp_client_config};
 
 /// A page of the Settings window, in the order of the navigation.
@@ -669,6 +673,15 @@ impl SettingsView {
         match change.write(&self.path) {
             Ok(true) => {
                 self.error = None;
+                // A plugin's own settings (including its exec path) change
+                // what its next render shows: drop cached previews so the
+                // next draw rebuilds the instance and renders again.
+                if path.first().map(String::as_str) == Some("plugins")
+                    && let Some(id) = path.get(1)
+                    && let Some(previews) = cx.try_global::<LinkPreviews>().cloned()
+                {
+                    previews.forget_plugin(id, cx);
+                }
                 self.pending
                     .retain(|p| p.generation == generation && p.path != path);
                 if Self::store_error(cx).is_none() {

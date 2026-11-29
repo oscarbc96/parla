@@ -462,7 +462,7 @@ pub fn class_color(t: &themes::ParlaTokens, c: Class) -> gpui::Hsla {
 }
 
 /// One code line: its text with the highlight spans coloured.
-fn code_line(
+pub(crate) fn code_line(
     text: &str,
     spans: &[(std::ops::Range<usize>, Class)],
     tokens: &themes::ParlaTokens,

@@ -91,6 +91,8 @@ struct RawCapabilities {
 struct RawExec {
     program: String,
     allow: Vec<Vec<String>>,
+    #[serde(default)]
+    write: Vec<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -430,10 +432,12 @@ fn bounds(r: &RawManifest, source: ManifestSource, sink: &mut Sink<'_>) {
         );
         count(c.exec.len(), MAX_EXEC_RULES, "capabilities.exec", sink);
         for (i, e) in c.exec.iter().enumerate() {
-            let key = format!("capabilities.exec[{i}].allow");
-            count(e.allow.len(), MAX_EXEC_SHAPES, &key, sink);
-            for (j, shape) in e.allow.iter().enumerate() {
-                count(shape.len(), MAX_SHAPE_ARGS, &format!("{key}[{j}]"), sink);
+            for (list, shapes) in [("allow", &e.allow), ("write", &e.write)] {
+                let key = format!("capabilities.exec[{i}].{list}");
+                count(shapes.len(), MAX_EXEC_SHAPES, &key, sink);
+                for (j, shape) in shapes.iter().enumerate() {
+                    count(shape.len(), MAX_SHAPE_ARGS, &format!("{key}[{j}]"), sink);
+                }
             }
         }
     }
@@ -876,49 +880,75 @@ fn exec_rule(i: usize, e: RawExec, sink: &mut Sink<'_>) -> ExecRule {
         );
     }
     let shell = shell_kind(&e.program);
-    let allow = e
-        .allow
+    let allow = exec_shapes(i, "allow", e.allow, shell, sink);
+    let write = exec_shapes(i, "write", e.write, shell, sink);
+    ExecRule {
+        program: e.program,
+        allow,
+        write,
+    }
+}
+
+/// The shapes of one list (`allow` or `write`) of an exec rule. `**` is free
+/// text and only a `write` shape may carry it, as the end of a `--flag=`
+/// element.
+fn exec_shapes(
+    i: usize,
+    list: &str,
+    shapes: Vec<Vec<String>>,
+    shell: Option<Shell>,
+    sink: &mut Sink<'_>,
+) -> Vec<ArgShape> {
+    shapes
         .into_iter()
         .enumerate()
         .map(|(j, shape)| {
+            let key = format!("capabilities.exec[{i}].{list}[{j}]");
+            let text = |a: &str| a.contains("**");
             let bad = shape.is_empty()
                 || shape.iter().any(|a| {
                     a.is_empty()
-                        || (a.starts_with('-') && a.contains('*'))
+                        || (!text(a) && a.starts_with('-') && a.contains('*'))
                         || (a.contains('*') && a.chars().any(char::is_whitespace))
                 });
             if bad {
                 sink.push(
-                    format!("capabilities.exec[{i}].allow[{j}]"),
+                    key.clone(),
                     ErrorKind::InvalidArgShape,
                     "a shape is a non-empty list of arguments; a flag must be literal",
                 );
             }
+            if shape.iter().any(|a| text(a)) {
+                if list != "write" {
+                    sink.push(
+                        key.clone(),
+                        ErrorKind::InvalidArgShape,
+                        "`**` (free text) is only allowed in a write shape",
+                    );
+                } else if shape
+                    .iter()
+                    .any(|a| text(a) && ArgPattern::text_prefix(a).is_none())
+                {
+                    sink.push(
+                        key.clone(),
+                        ErrorKind::InvalidArgShape,
+                        "`**` only ends an element spelled `--flag=**`, with no other `*`",
+                    );
+                }
+            }
             if shell.is_some_and(|k| shape.iter().any(|a| runs_command_string(k, a))) {
                 sink.push(
-                    format!("capabilities.exec[{i}].allow[{j}]"),
+                    key.clone(),
                     ErrorKind::ExecShell,
                     "a shape may not make a shell run a command string",
                 );
             }
-            ArgShape(
-                shape
-                    .into_iter()
-                    .map(|a| {
-                        if a.contains('*') {
-                            ArgPattern::Glob(a)
-                        } else {
-                            ArgPattern::Literal(a)
-                        }
-                    })
-                    .collect(),
-            )
+            if shell.is_some() && shape.iter().any(|a| text(a)) {
+                sink.push(key, ErrorKind::ExecShell, "a shell never takes free text");
+            }
+            ArgShape(shape.into_iter().map(ArgPattern::from_text).collect())
         })
-        .collect();
-    ExecRule {
-        program: e.program,
-        allow,
-    }
+        .collect()
 }
 
 #[derive(Clone, Copy)]

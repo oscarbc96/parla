@@ -805,6 +805,13 @@
           "description": "Values of the plugin's own `[[settings]]`. Settings of type `secret`\nlive in the keychain, never here.",
           "type": "object",
           "additionalProperties": true
+        },
+        "exec": {
+          "description": "Absolute path the user gave for a program a plugin declares in\n`[[capabilities.exec]]`, keyed by the bare program name. Programs a\nplugin does not declare are ignored by the resolver; paths that are\nnot absolute and executable files are treated as \"not found\".",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       }
     }

@@ -111,7 +111,12 @@ fn open_external(url: String, handler: &Option<OpenUrl>, window: &mut Window, ap
 }
 
 /// [`open_link`]s `url` and, when it may leave the app, [`open_external`]s it.
-fn open_link_external(url: &str, handler: &Option<OpenUrl>, window: &mut Window, app: &mut App) {
+pub(crate) fn open_link_external(
+    url: &str,
+    handler: &Option<OpenUrl>,
+    window: &mut Window,
+    app: &mut App,
+) {
     if let LinkAction::OpenExternal(u) = open_link(url) {
         open_external(u, handler, window, app);
     }

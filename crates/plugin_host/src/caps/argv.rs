@@ -1,16 +1,24 @@
 //! `exec` argument shapes: a literal must equal its
 //! argument; a `*` matches within that one argument, never `..`, `?`, `#`,
 //! `://`, `%` or a leading `-`, so `repos/*` cannot become another path, a
-//! query, a URL, a percent escape (`%2e%2e`) or a flag.
+//! query, a URL, a percent escape (`%2e%2e`) or a flag. A write shape may end
+//! a flag with `**` (`--body=**`): free text, any characters but NUL, 1 to
+//! [`MAX_TEXT_ARG_BYTES`] bytes, because the program receives it as the value
+//! of the flag the shape itself spells.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::manifest::{ArgPattern, ArgShape};
+use crate::manifest::{ArgPattern, ArgShape, MAX_TEXT_ARG_BYTES};
 
 /// What a `*` never matches.
 const FORBIDDEN: [&str; 5] = ["..", "?", "#", "://", "%"];
 
 impl ArgShape {
+    /// Whether the shape has a free-text element.
+    pub fn has_text(&self) -> bool {
+        self.0.iter().any(|p| matches!(p, ArgPattern::Text(_)))
+    }
+
     /// Whether `args` is this shape: same length, each argument matching
     /// its element.
     pub fn matches(&self, args: &[String]) -> bool {
@@ -31,6 +39,9 @@ impl ArgPattern {
                     && !FORBIDDEN.iter().any(|t| arg.contains(t) && !g.contains(t))
                     && glob(g, arg, &FORBIDDEN)
             }
+            Self::Text(prefix) => arg.strip_prefix(prefix.as_str()).is_some_and(|text| {
+                !text.is_empty() && text.len() <= MAX_TEXT_ARG_BYTES && !text.contains('\0')
+            }),
         }
     }
 }
@@ -83,7 +94,7 @@ pub(super) fn glob(pattern: &str, text: &str, forbidden: &[&str]) -> bool {
 /// Stored as the manifest's list of strings.
 impl Serialize for ArgShape {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(self.0.iter().map(ArgPattern::as_str))
+        s.collect_seq(self.0.iter().map(|p| p.as_str()))
     }
 }
 

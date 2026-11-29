@@ -55,7 +55,7 @@ fn incoming_huddle() -> BannerFn {
 }
 
 /// The update notice alone in a strip-sized window: the whole-window images
-/// would not fit the baseline folder budget (36 MB per platform).
+/// would not fit the baseline folder budget (40 MB per platform).
 struct UpdateStrip {
     phase: parla::updates::UpdatePhase,
     can_install: bool,
@@ -369,6 +369,9 @@ plain_tests!(
     timeline_bot_alert,
     timeline_states,
     timeline_selected,
+    plugin_link_previews,
+    plugin_panel,
+    plugin_panel_conversation,
     empty_conversation,
     timeline_loading,
     timeline_load_error,
@@ -1218,13 +1221,15 @@ fn settings_capture_with(
         });
     }
     h.app().update(setup);
-    let dir = tempfile::tempdir().unwrap();
-    if let Some(text) = seed {
+    // A scenario that pins every value it shows needs no settings file at all.
+    let _dir = seed.map(|text| {
+        let dir = tempfile::tempdir().unwrap();
         let paths = settings::ConfigPaths::at(dir.path());
         std::fs::write(&paths.settings, text).unwrap();
         h.app()
             .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
-    }
+        dir
+    });
     let w = h.open_sized(width.into(), height.into(), move |_, app| {
         app.new(|_| {
             parla::settings_window::view_on(
@@ -1236,6 +1241,55 @@ fn settings_capture_with(
     });
     let img = h.capture(w.into()).unwrap();
     assert_matches(SUITE, name, v, &img, Tolerance::default());
+}
+
+/// The Plugins page before install: `gh` is detected on the login PATH, no
+/// user override is set, so Install is enabled and the permission card is
+/// shown. The card state is pinned in a global: no real PATH or file decides
+/// what the golden shows.
+#[test]
+fn settings_github_previewer() {
+    for v in Variant::defaults() {
+        settings_capture_with(
+            &v,
+            "settings_github_previewer",
+            false,
+            parla::settings_window::Page::Plugins,
+            None,
+            |cx| {
+                cx.set_global(parla::settings_window::GithubExecState {
+                    detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                    user_path: String::new(),
+                    installed: false,
+                    enabled: false,
+                });
+            },
+        );
+    }
+}
+
+/// The same card after install: Uninstall, an enabled plugin, the user path in
+/// the field and in the status line, and the three settings at their manifest
+/// defaults. Pinned, so no package install, temp dir or real `gh` is involved.
+#[test]
+fn settings_github_previewer_installed() {
+    for v in Variant::defaults() {
+        settings_capture_with(
+            &v,
+            "settings_github_previewer_installed",
+            false,
+            parla::settings_window::Page::Plugins,
+            None,
+            |cx| {
+                cx.set_global(parla::settings_window::GithubExecState {
+                    detected: Some(std::path::PathBuf::from("/opt/tools/gh")),
+                    user_path: "/opt/tools/gh".into(),
+                    installed: true,
+                    enabled: true,
+                });
+            },
+        );
+    }
 }
 
 /// The Appearance page at the Settings window size (defaults: System mode,

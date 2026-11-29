@@ -9,6 +9,7 @@ members = [
   "examples/test-guests/*",
   "giphy",
   "klipy",
+  "github-previewer",
 ]
 
 [workspace.package]

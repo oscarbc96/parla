@@ -1,0 +1,23 @@
+diff --git a/assets/themes/parla.json b/assets/themes/parla.json
+index 1111111..2222222 100644
+--- a/assets/themes/parla.json
++++ b/assets/themes/parla.json
+@@ -3,8 +3,9 @@ "themes": [
+     {
+-      "name": "Paper",
++      "name": "Parla Light",
+       "appearance": "light",
+-        "background": "#f7f4ecff",
++        "background": "#f8f7f5ff",
++        "border.focused": "#e44a14ff",
+diff --git a/crates/settings/src/model.rs b/crates/settings/src/model.rs
+index 3333333..4444444 100644
+--- a/crates/settings/src/model.rs
++++ b/crates/settings/src/model.rs
+@@ -76,1 +76,1 @@ crates/settings/src/model.rs
+-pub const DEFAULT_LIGHT_THEME: &str = "Paper";
++pub const DEFAULT_LIGHT_THEME: &str = "Parla Light";
+\ No newline at end of file
+diff --git a/docs/design/logo.png b/docs/design/logo.png
+index 5555555..6666666 100644
+Binary files a/docs/design/logo.png and b/docs/design/logo.png differ

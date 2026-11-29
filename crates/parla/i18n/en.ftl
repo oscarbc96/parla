@@ -11,7 +11,7 @@
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
 # unused-ok: settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
-# unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc
+# unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved
 
 ## Actions (titles in the command palette and the keymap docs)
 action-app-quit = Quit Parla
@@ -649,10 +649,10 @@ code-viewer-lines =
        *[other] { $count } lines
     }
 
-# GIF search (the Plugins page)
-settings-gif-title = GIF search
-settings-gif-subtitle = Search and send GIFs from the official providers.
-settings-gif-providers-title = Providers
+# Plugins page
+settings-gif-title = Plugins
+settings-gif-subtitle = Manage the plugins that add GIF search and link previews.
+settings-gif-providers-title = GIF search
 settings-gif-providers-desc = Nothing leaves your computer until you add a key and turn a provider on. Keys are kept in your system keychain, never in settings.json.
 settings-gif-no-providers = No GIF provider is included in this build.
 settings-gif-enabled = Use this provider
@@ -679,3 +679,38 @@ settings-gif-uninstall = Uninstall
 settings-gif-install-first = Install { $title } to add a key.
 settings-gif-install-failed = Could not install the plugin. Check your connection and try again.
 settings-gif-uninstall-failed = Could not uninstall the plugin. Try again.
+
+# Link previews (the Plugins page)
+settings-plugin-renderer-heading = Link previews
+settings-plugin-renderer-desc = Plugins that add previews under messages. They read links locally through the programs you allow.
+settings-plugin-github-title = GitHub previewer
+settings-plugin-github-desc = Shows GitHub pull requests, issues, commits and files as previews under messages. It uses your local gh command, and can post a reply or a review when you ask.
+settings-plugin-enabled = Enable this plugin
+settings-plugin-install = Install
+settings-plugin-uninstall = Uninstall
+settings-plugin-install-failed = Could not install the plugin. Check your connection and try again.
+settings-plugin-uninstall-failed = Could not uninstall the plugin. Try again.
+settings-plugin-no-package = Not available in this build
+settings-plugin-exec-label = gh path
+settings-plugin-exec-help = The GitHub CLI Parla may run. Leave empty to use the one found on your login PATH.
+settings-plugin-exec-placeholder = /usr/local/bin/gh
+settings-plugin-exec-save = Save path
+settings-plugin-exec-clear = Use detected path
+settings-plugin-exec-saved = Path saved
+settings-plugin-exec-invalid = Give an absolute path to an executable file.
+settings-plugin-gh-status-found = gh found at
+settings-plugin-gh-status-missing = gh was not found. Install the GitHub CLI or give its path below.
+settings-plugin-path-regrant-failed = Saved, but the plugin could not use that path.
+settings-plugin-gh-permissions-heading = This plugin can run these commands as you
+settings-plugin-gh-gh-line = Talks to GitHub through gh, as you. Parla never sees or stores a GitHub token.
+settings-plugin-gh-writes-line = It can also post as you, only when you press a button in its panel:
+settings-plugin-gh-your-text = your text
+settings-plugin-gh-patterns-heading = Shows previews for
+settings-plugin-gh-panel = Opens a side panel
+settings-plugin-gh-clipboard = Copies to the clipboard when you press a copy button
+settings-plugin-auto-expand = Auto-expand previews
+settings-plugin-show-code = Show code for file links
+settings-plugin-max-lines = Max lines
+settings-plugin-max-lines-dec = Decrease max lines
+settings-plugin-max-lines-inc = Increase max lines
+plugin-toast = { $name }: { $text }

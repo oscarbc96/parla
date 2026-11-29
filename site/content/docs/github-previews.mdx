@@ -1,0 +1,194 @@
+---
+title: GitHub previews
+description: Preview GitHub pull requests, issues, commits, files and gists with your own local GitHub CLI, and reply to or review a pull request from its panel.
+---
+
+**GitHub previewer** turns GitHub links in messages into previews. It is an
+official plugin, but it is not bundled with Parla: the app carries only its
+catalog entry. It talks to GitHub through your own `gh`, with your own sign-in,
+and Parla never sees or stores a GitHub token.
+
+## Install it
+
+Open **Settings > Plugins**, find **GitHub previewer** in the **Link previews**
+section and choose **Install**. As with GIPHY and KLIPY, Parla downloads the
+plugin's package from the Parla GitHub release for the version you are running,
+verifies its SHA-256 checksum and only then installs it. A download that does
+not match installs nothing. If no `gh` can be found, **Install** stays disabled
+until you install the GitHub CLI or give its path on the card.
+
+The card shows the same permission block before and after installing:
+
+- **This plugin can run these commands as you** — every `gh` command it reads
+  with is listed in monospace, in the order the plugin declares it.
+- **It can also post as you, only when you press a button in its panel:** — the
+  four commands that write, in their own group after the reads.
+  `--body=<your text>` is the text you typed in the panel.
+- **Talks to GitHub through gh, as you. Parla never sees or stores a GitHub
+  token.** — previews use your local GitHub CLI and its sign-in, not a Parla
+  account.
+- **Shows previews for** — pull requests, issues, commits, file links, workflow
+  runs and gists, one pattern per line. Blob links of every depth are shown as
+  `github.com/*/*/blob/*`.
+- **Opens a side panel** — for pull requests, with four tabs.
+- **Copies to the clipboard when you press a copy button** — the sign-in and
+  checkout commands.
+
+The card also shows the absolute `gh` path Parla will ask to run. That exact
+path is what gets granted: if you later point the setting at another executable,
+Parla grants the new path before running it. **Use detected path** removes your
+override and goes back to the detected one.
+
+## Sign in with gh
+
+Install the [GitHub CLI](https://cli.github.com/) and run `gh auth login` in a
+terminal once, before using previews. Parla never asks for a GitHub token and
+never stores one. A token you only set in `GH_TOKEN` will not work: Parla scrubs
+the plugin process environment to `HOME`, `PATH`, `LANG`, `USER` and `XDG_*`
+before it starts `gh`.
+
+Parla looks for `gh` on `PATH` and, on macOS and Linux, in `/opt/homebrew/bin`,
+`/usr/local/bin`, `~/.local/bin` and `/home/linuxbrew/.linuxbrew/bin`. The
+resolved absolute path is shown with a **gh found at** label. A path you set in
+Settings wins over all of them: `plugins.github-previewer.exec.gh` must be an
+absolute path to an executable file; a relative path, a directory or a file that
+is not executable is rejected with an inline error and nothing is saved. After
+the GitHub CLI is upgraded or moved, Parla checks the executable's path on every
+run and asks you to confirm its new location in Settings before running it
+again; a Homebrew upgrade changes the real file behind `/opt/homebrew/bin/gh`.
+
+## Links it previews
+
+- `github.com/<owner>/<repo>/pull/<n>` — title, state, author, base branch,
+  checks, review decision, change counts and labels.
+- `github.com/<owner>/<repo>/issues/<n>` — title, state, who opened it and when,
+  comment count and assignees.
+- `github.com/<owner>/<repo>/commit/<sha>` — first line of the message, author,
+  when and change counts.
+- `github.com/<owner>/<repo>/blob/<ref>/<path>` — the linked lines with line
+  numbers. A fragment such as `#L40` or `#L40-L58` chooses the lines shown; up
+  to ten path segments after the ref are matched.
+- `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, run number, state,
+  branch, jobs and their durations.
+- `gist.github.com/<id>` or `gist.github.com/<owner>/<id>` — description, owner,
+  file names and the first file as code.
+
+Links opened by the plugin's buttons go only to github.com and gist.github.com.
+
+A link with no matching shape shows "Cannot preview this link" without running
+`gh`. If `gh` is missing or signed out, a card explains why and offers **Retry**.
+
+## Commands it runs
+
+Everything goes through your own `gh`; the plugin has no token or network grant
+of its own. Parla refuses anything outside the two lists below. The first one
+only reads, and may run whenever a preview or the panel is drawn:
+
+```text
+gh pr view <n> -R <owner>/<repo> --json <fields>
+gh pr diff <n> -R <owner>/<repo>
+gh issue view <n> -R <owner>/<repo> --json <fields>
+gh api repos/<owner>/<repo>/<rest>
+gh api gists/<id>
+gh api -X GET -H 'Accept: application/vnd.github.raw+json' repos/<owner>/<repo>/contents/<path> -f ref=<ref>
+gh auth status
+```
+
+`gh api` without `-X` is a GET. The one command with `-f ref` also pins the
+method to `GET`, so the ref is sent as a query field. Owners, repositories,
+numbers, refs, paths, fragments and gist ids are checked before they reach an
+argument; injected flags and path traversal are refused. None of these
+commands writes to GitHub.
+
+The second list writes. See [Reply and review](#reply-and-review) for when
+these four commands run:
+
+```text
+gh pr comment <n> -R <owner>/<repo> --body=<your text>
+gh pr review <n> -R <owner>/<repo> --approve
+gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
+gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+```
+
+## The pull request panel
+
+**Open PR panel** opens a side panel with four tabs: **Overview** (summary and
+body), **Files** (file tree and diff), **Checks** (one row per check) and
+**Conversation** (comments and reviews, and the reply form below them). Nothing
+in the panel merges or closes a pull request. Large diffs are cut to fit the
+view, with a note when files or lines were left out.
+
+**Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
+request on the clipboard. When `gh` is signed out, its card can also copy
+`gh auth login` for you.
+
+## Reply and review
+
+The **Conversation** tab ends with a **Reply** field and three buttons. They act
+as you, through your own `gh` and its sign-in: what they post appears on GitHub
+under your account, exactly as if you had run the command in a terminal.
+
+- **Reply** posts the text as a comment on the pull request. With an empty
+  field it does nothing.
+- **Approve** approves the pull request. The text in the field, if any, is sent
+  as the review's comment.
+- **Request changes** asks for changes. It needs a text: without one the panel
+  shows "Write what should change first." and runs nothing.
+
+A review is harder to take back than a comment, so **Approve** and **Request
+changes** ask first: the row becomes "Approve #385 as you?" (or "Request changes
+on #385 as you?") with **Confirm** and **Cancel**. Nothing runs until you press
+**Confirm**; **Cancel** goes back and keeps your text.
+
+When GitHub accepts it, a toast says "Reply posted", "Pull request approved" or
+"Changes requested", the panel loads the pull request again and the field is
+emptied. The preview of that pull request under the message is fetched again
+too. When it does not, the panel shows the reason above the field (that `gh` is
+not signed in, that there were too many requests, that the pull request was not
+found, or the first line of what `gh` said, such as that you cannot approve your
+own pull request) and keeps your text.
+
+These are the only four commands that write, and the text is always the value of
+`--body=`, passed as one argument:
+
+```text
+gh pr comment <n> -R <owner>/<repo> --body=<your text>
+gh pr review <n> -R <owner>/<repo> --approve
+gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
+gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+```
+
+Writes only run when you press a button. Parla runs one of these commands only
+while the plugin is handling something you just did in its panel (a click or a
+submit), never while a preview is drawn, when a card refreshes itself or in the
+background, and at most six times a minute. **Open on GitHub** opens the pull
+request in your browser instead.
+
+## Settings
+
+In **Settings > Plugins > Link previews**, the installed card has switches for
+**Auto-expand previews** and **Show code for file links** and a stepper for
+**Max lines**. The defaults and the 5–200 range come from the plugin's manifest:
+
+| Key                                           | What it does                                       |
+| --------------------------------------------- | -------------------------------------------------- |
+| `plugins.github-previewer.config.auto_expand` | On by default; when off, show a **Preview** button |
+| `plugins.github-previewer.config.show_code`   | On by default; when off, show metadata only        |
+| `plugins.github-previewer.config.max_lines`   | Lines shown at once, 5–200; 40 by default          |
+
+## Uninstall
+
+Choose **Uninstall** on the plugin in **Settings > Plugins**. That removes its
+files, its settings and the permission grant. Installing it again downloads the
+plugin again.
+
+## Limits
+
+- A blob link's first path segment is the ref: in `blob/feature/foo/README.md`
+  the ref is `feature`. Refs containing `/` are not supported.
+- File paths deeper than ten segments after the ref are not previewed.
+- A `GH_TOKEN`-only setup does not work. The plugin process receives only
+  `HOME`, `PATH`, `LANG`, `USER` and `XDG_*`; sign in with `gh auth login` in a
+  terminal instead.
+
+See [Settings](/parla/docs/settings/) for every plugin key.

@@ -637,9 +637,9 @@ code-viewer-lines =
     }
 
 # Cerca de GIF (la pàgina Connectors)
-settings-gif-title = Cerca de GIF
-settings-gif-subtitle = Cerca i envia GIF des dels proveïdors oficials.
-settings-gif-providers-title = Proveïdors
+settings-gif-title = Connectors
+settings-gif-subtitle = Gestiona els connectors que afegeixen cerca de GIF i previsualitzacions d'enllaços.
+settings-gif-providers-title = Cerca de GIF
 settings-gif-providers-desc = Res surt del teu ordinador fins que afegeixis una clau i activis un proveïdor. Les claus es guarden a la clau del sistema, mai a settings.json.
 settings-gif-no-providers = Aquesta compilació no inclou cap proveïdor de GIF.
 settings-gif-enabled = Utilitza aquest proveïdor
@@ -666,3 +666,38 @@ settings-gif-uninstall = Desinstal·la
 settings-gif-install-first = Instal·la { $title } per afegir una clau.
 settings-gif-install-failed = No s'ha pogut instal·lar el complement. Comprova la connexió i torna-ho a provar.
 settings-gif-uninstall-failed = No s'ha pogut desinstal·lar el complement. Torna-ho a provar.
+
+# Previsualitzacions d'enllaços (la pàgina Connectors)
+settings-plugin-renderer-heading = Previsualitzacions d'enllaços
+settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Llegeixen els enllaços localment mitjançant els programes que autoritzes.
+settings-plugin-github-title = Previsualització de GitHub
+settings-plugin-github-desc = Mostra pull requests, incidències, commits i fitxers de GitHub com a previsualitzacions sota els missatges. Fa servir la teva comanda local gh i pot publicar una resposta o una revisió quan ho demanes.
+settings-plugin-enabled = Activa aquest connector
+settings-plugin-install = Instal·la
+settings-plugin-uninstall = Desinstal·la
+settings-plugin-install-failed = No s'ha pogut instal·lar el connector. Comprova la connexió i torna-ho a provar.
+settings-plugin-uninstall-failed = No s'ha pogut desinstal·lar el connector. Torna-ho a provar.
+settings-plugin-no-package = No disponible en aquesta compilació
+settings-plugin-exec-label = Ruta de gh
+settings-plugin-exec-help = La CLI de GitHub que Parla pot executar. Deixa-la buida per fer servir la que es trobi al PATH d'inici de sessió.
+settings-plugin-exec-placeholder = /usr/local/bin/gh
+settings-plugin-exec-save = Desa la ruta
+settings-plugin-exec-clear = Fa servir la ruta detectada
+settings-plugin-exec-saved = Ruta desada
+settings-plugin-exec-invalid = Indica una ruta absoluta a un fitxer executable.
+settings-plugin-gh-status-found = gh trobat a
+settings-plugin-gh-status-missing = No s'ha trobat gh. Instal·la la CLI de GitHub o indica la seva ruta a continuació.
+settings-plugin-path-regrant-failed = Desat, però el connector no ha pogut fer servir aquesta ruta.
+settings-plugin-gh-permissions-heading = Aquest connector pot executar aquestes comandes com tu
+settings-plugin-gh-gh-line = Es comunica amb GitHub mitjançant gh, com tu. Parla mai no veu ni desa un testimó de GitHub.
+settings-plugin-gh-writes-line = També pot publicar en nom teu, només quan prems un botó del seu panell:
+settings-plugin-gh-your-text = el teu text
+settings-plugin-gh-patterns-heading = Mostra previsualitzacions de
+settings-plugin-gh-panel = Obre un panell lateral
+settings-plugin-gh-clipboard = Copia al porta-retalls quan premes un botó de copiar
+settings-plugin-auto-expand = Expandir les previsualitzacions automàticament
+settings-plugin-show-code = Mostrar el codi dels fitxers enllaçats
+settings-plugin-max-lines = Línies màximes
+settings-plugin-max-lines-dec = Reduir el nombre de línies
+settings-plugin-max-lines-inc = Augmentar el nombre de línies
+plugin-toast = { $name }: { $text }

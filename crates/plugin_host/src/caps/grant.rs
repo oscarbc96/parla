@@ -35,7 +35,36 @@ pub struct ExecGrant {
     /// Absolute path resolved on the login `PATH` at consent; a call that
     /// resolves elsewhere is refused. `None` until consent resolves it.
     pub path: Option<PathBuf>,
+    /// Shapes that run at any time.
     pub allow: Vec<ArgShape>,
+    /// Shapes that run only while the plugin handles a user action. A grant
+    /// stored before writes existed has none.
+    #[serde(default)]
+    pub write: Vec<ArgShape>,
+}
+
+/// How a granted program may be run with some arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecMatch<'a> {
+    /// An `allow` shape: at any time.
+    Read,
+    /// Only this `write` shape: while handling a user action.
+    Write(&'a ArgShape),
+}
+
+impl ExecGrant {
+    /// The shape list `args` falls under; an `allow` shape wins.
+    pub fn matching(&self, args: &[String]) -> Option<ExecMatch<'_>> {
+        // Free text never runs outside a user action, whatever list a stored
+        // grant holds it in.
+        if self.allow.iter().any(|s| !s.has_text() && s.matches(args)) {
+            return Some(ExecMatch::Read);
+        }
+        self.write
+            .iter()
+            .find(|s| s.matches(args))
+            .map(ExecMatch::Write)
+    }
 }
 
 /// Access a plugin has through what it contributes, not a capability.
@@ -87,9 +116,11 @@ impl Grant {
         for rule in &caps.exec {
             match exec.iter_mut().find(|e| e.program == rule.program) {
                 Some(e) => {
-                    for s in &rule.allow {
-                        if !e.allow.contains(s) {
-                            e.allow.push(s.clone());
+                    for (have, more) in [(&mut e.allow, &rule.allow), (&mut e.write, &rule.write)] {
+                        for s in more {
+                            if !have.contains(s) {
+                                have.push(s.clone());
+                            }
                         }
                     }
                 }
@@ -97,6 +128,7 @@ impl Grant {
                     program: rule.program.clone(),
                     path: None,
                     allow: rule.allow.clone(),
+                    write: rule.write.clone(),
                 }),
             }
         }
@@ -191,16 +223,19 @@ impl Grant {
             .iter()
             .filter_map(|e| {
                 let had = old.exec.iter().find(|o| o.program == e.program);
-                let allow: Vec<ArgShape> = e
-                    .allow
-                    .iter()
-                    .filter(|s| !had.is_some_and(|o| o.allow.contains(s)))
-                    .cloned()
-                    .collect();
-                (!allow.is_empty()).then(|| ExecGrant {
+                let new = |now: &[ArgShape], before: fn(&ExecGrant) -> &Vec<ArgShape>| {
+                    now.iter()
+                        .filter(|s| !had.is_some_and(|o| before(o).contains(s)))
+                        .cloned()
+                        .collect::<Vec<ArgShape>>()
+                };
+                let allow = new(&e.allow, |o| &o.allow);
+                let write = new(&e.write, |o| &o.write);
+                (!allow.is_empty() || !write.is_empty()).then(|| ExecGrant {
                     program: e.program.clone(),
                     path: e.path.clone(),
                     allow,
+                    write,
                 })
             })
             .collect();

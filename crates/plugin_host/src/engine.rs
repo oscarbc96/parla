@@ -14,7 +14,9 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use wasmtime::component::{Component, Func, Instance, Linker, Val};
+use wasmtime::component::{
+    Component, ComponentNamedList, Func, Instance, Lift, Linker, Lower, Val,
+};
 use wasmtime::{Config, Engine, Store, Strategy};
 
 use crate::cache::{CacheError, PrecompileCache};
@@ -271,6 +273,48 @@ impl PluginEngine {
         result
     }
 
+    /// [`call`](Self::call) with statically typed parameters and results:
+    /// the same deadline and the same rule that any failure inside the guest
+    /// marks the instance unusable. A `func` whose signature is not
+    /// `P -> R` fails with [`CallError::Host`] before the guest runs and
+    /// leaves the instance usable.
+    pub async fn call_typed<P, R>(
+        &self,
+        plugin: &mut PluginInstance,
+        func: Func,
+        params: P,
+        deadline: Duration,
+    ) -> Result<R, CallError>
+    where
+        P: ComponentNamedList + Lower + Send + Sync,
+        R: ComponentNamedList + Lift + Send + Sync + 'static,
+    {
+        if plugin.trapped {
+            return Err(CallError::Trap("the instance trapped earlier".into()));
+        }
+        let typed = func
+            .typed::<P, R>(&plugin.store)
+            .map_err(|e| CallError::Host(format!("{e:#}")))?;
+        let guard = self
+            .begin_call()
+            .map_err(|e| CallError::Host(e.to_string()))?;
+        plugin.store.set_epoch_deadline(ticks(deadline));
+        let result = tokio::time::timeout(
+            wall_deadline(deadline),
+            typed.call_async(&mut plugin.store, params),
+        )
+        .await;
+        plugin.store.set_epoch_deadline(IDLE_DEADLINE);
+        drop(guard);
+        let result = match result {
+            Ok(r) => r.map_err(|e| classify(plugin.store.data().limiter(), &e)),
+            // The call future was dropped mid-call: the store is unusable.
+            Err(_) => Err(CallError::Deadline),
+        };
+        plugin.trapped |= result.is_err();
+        result
+    }
+
     /// Guest calls in flight now.
     pub fn calls_in_flight(&self) -> usize {
         match self.parts.get() {
@@ -308,6 +352,27 @@ impl PluginInstance {
     /// The instance's grant.
     pub fn grant(&self) -> &std::sync::Arc<crate::caps::Grant> {
         self.store.data().grant()
+    }
+
+    /// The instance's manifest.
+    pub fn manifest(&self) -> &std::sync::Arc<crate::manifest::Manifest> {
+        self.store.data().manifest()
+    }
+
+    /// Records that the instance owns `view` (the app hands a view id to
+    /// the plugin outside [`renderer::render`](crate::renderer::render),
+    /// for example a slash note).
+    pub fn own_view(&mut self, view: &str) {
+        self.store.data_mut().own_view(view);
+    }
+
+    /// The view is gone: the instance may no longer update it.
+    pub fn forget_view(&mut self, view: &str) {
+        self.store.data_mut().forget_view(view);
+    }
+
+    pub fn owns_view(&self, view: &str) -> bool {
+        self.store.data().owns_view(view)
     }
 
     /// True after a trap: drop this instance and make a new one.

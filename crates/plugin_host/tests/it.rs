@@ -14,3 +14,4 @@ mod lifecycle;
 mod manifest;
 mod media;
 mod package;
+mod views;

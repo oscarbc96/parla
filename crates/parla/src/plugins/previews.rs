@@ -1,0 +1,547 @@
+//! Link previews under messages (spec 10.8).
+//!
+//! The timeline asks for the previews of a visible message on each frame;
+//! this service is the cache behind that call. It keeps at most 64 entries
+//! per plugin, one render per URL in flight, and shows an expired entry
+//! while it re-renders. Renders run off the UI thread and answer on it;
+//! nothing is polled.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use components::timeline::{LinkPreview, LinkPreviewState};
+use domain::{Block, ContentParser, ConversationId, Inline, Message};
+use gpui::{App, Global, SharedString, WeakEntity};
+use plugin_host::renderer::MIN_CACHE_SECONDS;
+use plugin_view::{ViewEvent, ViewId, ViewTree};
+use settings::PluginsSettings;
+
+use super::PluginManager;
+use crate::session::WorkspaceSession;
+
+/// Bounded cache per plugin, by URL.
+const MAX_PER_PLUGIN: usize = 64;
+
+/// The state kept for one URL.
+#[derive(Clone)]
+struct Entry {
+    view: ViewId,
+    state: State,
+    expires: Instant,
+    /// The conversation showing this card, woken when a refresh comes due.
+    session: Option<WeakEntity<WorkspaceSession>>,
+}
+
+#[derive(Clone)]
+enum State {
+    Loading,
+    Tree(Arc<ViewTree>),
+    /// The timeline shows its own localised "Failed" line for an empty why.
+    Failed(SharedString),
+}
+
+impl State {
+    fn public(&self) -> LinkPreviewState {
+        match self {
+            Self::Loading => LinkPreviewState::Loading,
+            Self::Tree(tree) => LinkPreviewState::Ready(tree.clone()),
+            Self::Failed(why) => LinkPreviewState::Failed(why.clone()),
+        }
+    }
+}
+
+#[derive(Default)]
+struct PluginCache {
+    entries: HashMap<String, Entry>,
+    /// Oldest first, so eviction is O(1).
+    order: VecDeque<String>,
+}
+
+impl PluginCache {
+    fn view(&self, plugin: &str) -> ViewId {
+        super::ui::next_view_id(plugin)
+    }
+
+    fn get(&self, url: &str) -> Option<&Entry> {
+        self.entries.get(url)
+    }
+
+    fn put(&mut self, url: &str, entry: Entry) {
+        if !self.entries.contains_key(url) {
+            self.order.push_back(url.to_owned());
+            while self.order.len() > MAX_PER_PLUGIN {
+                let Some(old) = self.order.pop_front() else {
+                    break;
+                };
+                self.entries.remove(&old);
+            }
+        }
+        self.entries.insert(url.to_owned(), entry);
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    plugins: HashMap<String, PluginCache>,
+    inflight: HashSet<(String, String)>,
+    /// One timer per view, at most four per plugin, panels included.
+    refresh_views: HashSet<ViewId>,
+    refresh_counts: HashMap<String, usize>,
+    /// Whether the installed set has been read once.
+    refreshed: bool,
+}
+
+/// A global cache. Cheap to clone; the mutable part is behind one short lock.
+#[derive(Clone, Default)]
+pub struct LinkPreviews(Arc<Mutex<Inner>>);
+
+impl Global for LinkPreviews {}
+
+impl LinkPreviews {
+    /// Installs the cache once. No plugin is loaded or called here.
+    pub fn install(cx: &mut App) {
+        if cx.try_global::<LinkPreviews>().is_none() {
+            cx.set_global(LinkPreviews::default());
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The previews of `m` to draw now, in link order, at most three.
+    /// Renders are started here; their answers notify the conversation, and
+    /// the next draw asks again while the row is visible.
+    #[allow(clippy::too_many_arguments)]
+    pub fn collect(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        m: &Message,
+        parser: &dyn ContentParser,
+        plugin: SharedString,
+        conversation: ConversationId,
+        this: WeakEntity<WorkspaceSession>,
+        cx: &mut App,
+    ) -> Vec<LinkPreview> {
+        let urls = links(&parser.parse(m));
+        if urls.is_empty() {
+            return Vec::new();
+        }
+        let renderers = manager.renderers(plugins);
+        let mut out = Vec::new();
+        for url in urls.iter().take(3) {
+            let Some((id, _)) = renderers.iter().find_map(|(id, manifest)| {
+                let parsed = url::Url::parse(url).ok()?;
+                plugin_host::renderer::renderer_for(manifest, &parsed)
+                    .map(|r| (id.clone(), r.id.clone()))
+            }) else {
+                continue;
+            };
+            let (state, view, expired) = {
+                let mut inner = self.lock();
+                let cache = inner.plugins.entry(id.clone()).or_default();
+                if let Some(entry) = cache.get(url) {
+                    let expired = Instant::now() >= entry.expires;
+                    (entry.state.clone(), entry.view.clone(), expired)
+                } else {
+                    let view = cache.view(&id);
+                    let entry = Entry {
+                        view: view.clone(),
+                        state: State::Loading,
+                        expires: Instant::now(),
+                        session: Some(this.clone()),
+                    };
+                    cache.put(url, entry);
+                    (State::Loading, view, true)
+                }
+            };
+            if expired {
+                self.start(
+                    id,
+                    url.clone(),
+                    view.clone(),
+                    conversation.clone(),
+                    this.clone(),
+                    cx,
+                );
+            }
+            out.push(LinkPreview {
+                view,
+                url: url.clone(),
+                plugin: plugin.clone(),
+                state: state.public(),
+            });
+        }
+        if out.is_empty() && !self.lock().refreshed {
+            // No installed renderer yet: load the installed set once. The
+            // next frame sees the manifests without polling.
+            self.lock().refreshed = true;
+            let manager = manager.clone();
+            let settings = plugins.clone();
+            cx.spawn(async move |_| manager.refresh(&settings).await)
+                .detach();
+        }
+        out
+    }
+
+    /// Starts one render unless that URL is already being rendered.
+    fn start(
+        &self,
+        id: String,
+        url: SharedString,
+        view: ViewId,
+        conversation: ConversationId,
+        this: WeakEntity<WorkspaceSession>,
+        cx: &mut App,
+    ) {
+        let key = (id.clone(), url.to_string());
+        if !self.lock().inflight.insert(key.clone()) {
+            return;
+        }
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            self.lock().inflight.remove(&key);
+            return;
+        };
+        let settings = cx
+            .try_global::<settings::SettingsStore>()
+            .map(|s| s.current().plugins.clone())
+            .unwrap_or_else(plugins_fallback);
+        let service = self.clone();
+        let context = plugin_host::view::InvokeContext {
+            conversation: Some(conversation.0.as_ref().to_owned()),
+            ..Default::default()
+        };
+        cx.spawn(async move |cx| {
+            let out = manager
+                .render(&settings, &url, &view, context)
+                .await
+                .map_err(|_| SharedString::default());
+            cx.update(move |cx| {
+                service.finish(&id, &url, &view, out, this, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Stores one render under the same view id, so the card stays put.
+    fn finish(
+        &self,
+        id: &str,
+        url: &str,
+        view: &ViewId,
+        out: Result<plugin_host::renderer::Rendered, SharedString>,
+        this: WeakEntity<WorkspaceSession>,
+        cx: &mut App,
+    ) {
+        let (state, ttl) = match out {
+            Ok(rendered) => (
+                State::Tree(Arc::new(rendered.tree)),
+                rendered.cache_seconds.max(MIN_CACHE_SECONDS),
+            ),
+            Err(why) => (State::Failed(why), MIN_CACHE_SECONDS),
+        };
+        {
+            let mut inner = self.lock();
+            inner.inflight.remove(&(id.to_owned(), url.to_owned()));
+            if let Some(cache) = inner.plugins.get_mut(id) {
+                cache.put(
+                    url,
+                    Entry {
+                        view: view.clone(),
+                        state,
+                        expires: Instant::now() + Duration::from_secs(u64::from(ttl)),
+                        session: Some(this.clone()),
+                    },
+                );
+            }
+        }
+        this.update(cx, |_, cx| cx.notify()).ok();
+    }
+
+    /// Drops a plugin's cached previews after its settings changed. The next
+    /// draw renders again with the new instance; the old view ids are gone, so
+    /// pending refreshes for them are dropped too.
+    pub fn forget_plugin(&self, id: &str, cx: &mut App) {
+        let sessions = {
+            let mut inner = self.lock();
+            inner.inflight.retain(|(plugin, _)| plugin != id);
+            inner.refresh_counts.remove(id);
+            let Some(cache) = inner.plugins.remove(id) else {
+                return;
+            };
+            let mut sessions = Vec::new();
+            for entry in cache.entries.values() {
+                inner.refresh_views.remove(&entry.view);
+                if let Some(session) = &entry.session {
+                    sessions.push(session.clone());
+                }
+            }
+            sessions
+        };
+        for session in sessions {
+            session.update(cx, |_, cx| cx.notify()).ok();
+        }
+    }
+
+    /// Delivers a click or input in a card to its plugin.
+    pub fn event(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        view: &ViewId,
+        event: ViewEvent,
+        this: WeakEntity<WorkspaceSession>,
+        cx: &mut App,
+    ) {
+        let Some(id) = view.split_once(':').map(|(p, _)| p.to_owned()) else {
+            return;
+        };
+        if !self.lock().plugins.contains_key(&id) {
+            return;
+        }
+        let manager = manager.clone();
+        let settings = plugins.clone();
+        let view = view.clone();
+        cx.spawn(async move |cx| {
+            let _ = manager.view_event(&settings, &view, event).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// Arms a one-shot refresh for a panel or a rendered link. At most one
+    /// per view, four per plugin across both; `seconds` is already validated
+    /// by the host (minimum five).
+    pub fn refresh_after(&self, view: &ViewId, seconds: u32, cx: &mut App) {
+        let Some(plugin) = view.split_once(':').map(|(p, _)| p.to_owned()) else {
+            return;
+        };
+        {
+            let mut inner = self.lock();
+            if inner.refresh_views.contains(view) {
+                return;
+            }
+            let used = *inner.refresh_counts.get(&plugin).unwrap_or(&0);
+            if used >= 4 {
+                return;
+            }
+            inner.refresh_views.insert(view.clone());
+            inner.refresh_counts.insert(plugin.clone(), used + 1);
+        }
+        let service = self.clone();
+        let view = view.clone();
+        let plugin = plugin.clone();
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(u64::from(seconds)))
+                .await;
+            cx.update(|cx| service.arm_next(&plugin, &view, cx));
+        })
+        .detach();
+    }
+
+    fn arm_next(&self, plugin: &str, view: &ViewId, cx: &mut App) {
+        let session = {
+            let mut inner = self.lock();
+            inner.refresh_views.remove(view);
+            if let Some(used) = inner.refresh_counts.get_mut(plugin) {
+                *used = used.saturating_sub(1);
+            }
+            inner
+                .plugins
+                .get_mut(plugin)
+                .and_then(|cache| cache.entries.values_mut().find(|e| &e.view == view))
+                .and_then(|entry| {
+                    entry.expires = Instant::now();
+                    entry.session.clone()
+                })
+        };
+        if let Some(session) = session {
+            session.update(cx, |_, cx| cx.notify()).ok();
+        }
+        // A panel needs a view event; a link preview re-renders on the next
+        // frame of the conversation we just notified.
+        let handle = cx.try_global::<super::ui::PluginUiHandle>().cloned();
+        if let Some(handle) = handle {
+            let is_panel = handle.0.read(cx).has_panel(view);
+            if is_panel {
+                handle.0.update(cx, |_, cx| {
+                    cx.emit(super::ui::PluginUiEvent::Refresh(view.clone()))
+                });
+            }
+        }
+    }
+}
+
+fn plugins_fallback() -> PluginsSettings {
+    PluginsSettings::default()
+}
+
+/// Links in parsed rich text, in document order and deduplicated.
+fn links(rt: &domain::RichText) -> Vec<SharedString> {
+    fn walk(inlines: &[Inline], out: &mut Vec<SharedString>) {
+        for i in inlines {
+            if let Inline::Link { url, .. } = i {
+                let url = url.as_ref();
+                if (url.starts_with("https://") || url.starts_with("http://"))
+                    && !out.iter().any(|u| u.as_ref() == url)
+                {
+                    out.push(SharedString::from(url.to_owned()));
+                }
+            }
+        }
+    }
+    fn block(b: &Block, out: &mut Vec<SharedString>) {
+        match b {
+            Block::Paragraph(i) | Block::Heading(i) => walk(i, out),
+            Block::Quote(items) => {
+                for b in items {
+                    block(b, out);
+                }
+            }
+            Block::List { items, .. } => {
+                for i in items {
+                    walk(i, out);
+                }
+            }
+            Block::Section { text, fields, .. } => {
+                for b in text {
+                    block(b, out);
+                }
+                for f in fields {
+                    walk(f, out);
+                }
+            }
+            Block::Table { rows, .. } => {
+                for row in rows {
+                    for cell in row {
+                        walk(cell, out);
+                    }
+                }
+            }
+            Block::Card(card) => {
+                if let Some(title) = &card.title {
+                    walk(std::slice::from_ref(title), out);
+                }
+                for b in &card.body {
+                    block(b, out);
+                }
+                for (_, f) in &card.fields {
+                    walk(f, out);
+                }
+                if let Some(f) = &card.footer {
+                    walk(f, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for b in rt.blocks.iter() {
+        block(b, &mut out);
+        if out.len() >= 3 {
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_http_links_are_deduplicated() {
+        use domain::{RichText, Style};
+        let inline = |url: &str| Inline::Link {
+            url: url.into(),
+            label: None,
+            style: Style::default(),
+        };
+        let rt = RichText {
+            blocks: Arc::from(vec![Block::Paragraph(vec![
+                inline("https://github.com/o/r/pull/1"),
+                inline("https://github.com/o/r/pull/1"),
+                inline("ftp://github.com/o/r/pull/2"),
+                inline("http://github.com/o/r/issues/3"),
+            ])]),
+        };
+        let out = links(&rt);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0], "https://github.com/o/r/pull/1");
+        assert_eq!(out[1], "http://github.com/o/r/issues/3");
+    }
+
+    #[test]
+    fn view_ids_are_host_assigned_and_bounded() {
+        let mut cache = PluginCache::default();
+        let first = cache.view("github-previewer");
+        assert!(first.starts_with("github-previewer:"), "{first}");
+        for i in 0..MAX_PER_PLUGIN + 5 {
+            let url = format!("https://example.test/{i}");
+            let view = cache.view("github-previewer");
+            cache.put(
+                &url,
+                Entry {
+                    view,
+                    state: State::Loading,
+                    expires: Instant::now(),
+                    session: None,
+                },
+            );
+        }
+        assert_eq!(cache.entries.len(), MAX_PER_PLUGIN);
+        assert!(cache.get("https://example.test/0").is_none());
+        assert!(cache.get("https://example.test/9").is_some());
+    }
+
+    fn seed(previews: &LinkPreviews, plugin: &str, url: &str) {
+        let mut inner = previews.lock();
+        let cache = inner.plugins.entry(plugin.to_owned()).or_default();
+        let view = cache.view(plugin);
+        cache.put(
+            url,
+            Entry {
+                view,
+                state: State::Tree(Arc::new(ViewTree { nodes: Vec::new() })),
+                // Still fresh for an hour: only a drop fetches it again.
+                expires: Instant::now() + Duration::from_secs(3_600),
+                session: None,
+            },
+        );
+    }
+
+    fn cached(previews: &LinkPreviews, plugin: &str, url: &str) -> bool {
+        previews
+            .lock()
+            .plugins
+            .get(plugin)
+            .is_some_and(|cache| cache.get(url).is_some())
+    }
+
+    #[gpui::test]
+    fn a_plugins_write_drops_its_cached_previews(cx: &mut gpui::TestAppContext) {
+        use crate::plugins::ui::{UiBridge, UiSink as _};
+
+        const PR: &str = "https://github.com/northwind/parla/pull/385";
+        cx.update(|cx| {
+            LinkPreviews::install(cx);
+            crate::plugins::ui::install(cx);
+        });
+        let previews = cx.update(|cx| cx.global::<LinkPreviews>().clone());
+        seed(&previews, "github-previewer", PR);
+        seed(&previews, "other-plugin", "https://example.test/1");
+        assert!(cached(&previews, "github-previewer", PR));
+
+        // What the backend calls after `gh pr comment` exits 0.
+        let bridge = cx.update(|cx| cx.global::<UiBridge>().clone());
+        bridge.wrote("github-previewer");
+        cx.run_until_parked();
+
+        // The next draw finds no entry and renders the card again.
+        assert!(!cached(&previews, "github-previewer", PR));
+        assert!(cached(&previews, "other-plugin", "https://example.test/1"));
+    }
+}

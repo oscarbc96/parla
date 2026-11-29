@@ -23,6 +23,7 @@ use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
 use crate::message_actions::{MessageAction, actions_for};
 use crate::message_row::{AuthorLink, MessageRow, author_name, continues, format_time, user_name};
+use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
 use crate::rich_text::{
@@ -95,7 +96,67 @@ fn clip_card_focus(
 pub type ClipDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
 
 /// What the timeline needs from the session, so `components` does not depend on `parla`.
+/// A link of a message that a plugin draws as a card under it.
+#[derive(Clone, Debug)]
+pub struct LinkPreview {
+    /// The host-assigned id of this card's view; events name it.
+    pub view: plugin_view::ViewId,
+    pub url: SharedString,
+    /// The display name of the plugin that draws it.
+    pub plugin: SharedString,
+    pub state: LinkPreviewState,
+}
+
+#[derive(Clone, Debug)]
+pub enum LinkPreviewState {
+    /// The plugin is still rendering it.
+    Loading,
+    Ready(Arc<plugin_view::ViewTree>),
+    /// It could not be rendered; the text says why in one line (may be empty).
+    Failed(SharedString),
+}
+
+/// What the timeline keeps for the link previews of one message.
+#[derive(Default)]
+struct PreviewRow {
+    /// See [`previews_signature`]; the row is laid out again when it changes.
+    sig: u64,
+    /// The host-kept state of each drawn view, by view id.
+    uis: Vec<(plugin_view::ViewId, ViewUi)>,
+}
+
+/// Hash of what the height of a message's previews depends on: which views
+/// there are and the state (and tree) of each.
+fn previews_signature(previews: &[LinkPreview]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    previews.len().hash(&mut h);
+    for p in previews {
+        p.view.hash(&mut h);
+        match &p.state {
+            LinkPreviewState::Loading => 0u8.hash(&mut h),
+            LinkPreviewState::Ready(tree) => (1u8, Arc::as_ptr(tree) as usize).hash(&mut h),
+            LinkPreviewState::Failed(why) => (2u8, why).hash(&mut h),
+        }
+    }
+    h.finish()
+}
+
 pub trait TimelineSource {
+    /// The link previews of `m`: what the source has now. It starts loading
+    /// the rest and notifies when one changes; the timeline asks again when
+    /// the row is drawn (rows are drawn only while visible). Never polled.
+    fn link_previews(&mut self, _m: &Message, _cx: &mut App) -> Vec<LinkPreview> {
+        Vec::new()
+    }
+    /// The user did something in the preview card `view`.
+    fn link_preview_event(
+        &mut self,
+        _view: &plugin_view::ViewId,
+        _event: plugin_view::ViewEvent,
+        _cx: &mut App,
+    ) {
+    }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
@@ -523,6 +584,10 @@ pub struct Timeline<S: TimelineSource + 'static> {
     show_avatars: bool,
     /// The host's actions for the empty-channel intro's suggestion cards.
     channel_intro: ChannelIntroActions,
+    /// Link previews drawn under messages, by message. Only messages of the
+    /// loaded window that have previews are kept ([`Self::sync`] drops the
+    /// rest), and per message only the views the source still returns.
+    previews: HashMap<MessageId, PreviewRow>,
 }
 
 /// Background of a message that mentions the user; the selected surface wins.
@@ -643,6 +708,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             density: crate::density::current(cx),
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
+            previews: HashMap::new(),
         };
         this.sync(cx);
         this.arm_status_wake(cx);
@@ -1824,6 +1890,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         let old = std::mem::replace(&mut self.ids, new);
         let old_keys = std::mem::replace(&mut self.keys, new_keys);
+        if !self.previews.is_empty() && old != self.ids {
+            // Preview state of messages that left the window goes with them.
+            let loaded: HashSet<&MessageId> = self.ids.iter().collect();
+            self.previews.retain(|id, _| loaded.contains(id));
+        }
         self.follow_confirmed(&old, &old_keys);
         let marker_was_none = self.open_marker.is_none();
         let remeasure = match id_splices(&old_keys, &self.keys) {
@@ -2147,6 +2218,91 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .into_any_element()
     }
 
+    /// Views with host-kept preview state (for tests: it stays bounded).
+    pub fn preview_views(&self) -> usize {
+        self.previews.values().map(|row| row.uis.len()).sum()
+    }
+
+    /// The link preview cards of row `ix`, asked from the source as the row
+    /// is drawn. A change since the row was last drawn (a card arrived, a
+    /// loading one became ready) lays the rows out again on the next frame.
+    fn render_link_previews(
+        &mut self,
+        ix: usize,
+        theme: &themes::Theme,
+        l: &i18n::Localizer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        // The source takes `&mut self`, so the message cannot stay borrowed
+        // from it: its fields are shared, the copy is a few counters.
+        let m = self
+            .session
+            .read(cx)
+            .window(&self.conversation)?
+            .messages()
+            .get(ix)?
+            .clone();
+        let previews = self.session.update(cx, |s, cx| s.link_previews(&m, cx));
+        let remeasure = |window: &mut Window, cx: &mut Context<Self>| {
+            cx.on_next_frame(window, |this, _, cx| {
+                this.list.remeasure();
+                cx.notify();
+            });
+        };
+        if previews.is_empty() {
+            // The cards this row had are gone: its state goes too.
+            if self.previews.remove(&m.id).is_some() {
+                remeasure(window, cx);
+            }
+            return None;
+        }
+        let sig = previews_signature(&previews);
+        let row = self.previews.entry(m.id.clone()).or_default();
+        if row.sig != sig {
+            row.sig = sig;
+            remeasure(window, cx);
+        }
+        row.uis
+            .retain(|(view, _)| previews.iter().any(|p| &p.view == view));
+        let mut cards = div()
+            .id(("link-previews", ix))
+            .pl(crate::message_row::body_indent())
+            .pr(themes::metrics::SPACE_7)
+            .pb(themes::metrics::SPACE_2)
+            .flex()
+            .flex_col()
+            // A click inside a card is the card's, not a selection of the row.
+            .on_click(|_, _, cx| cx.stop_propagation());
+        for p in &previews {
+            let ui = match row.uis.iter().find(|(view, _)| view == &p.view) {
+                Some((_, ui)) => ui.clone(),
+                None => {
+                    let ui = ViewUi::new();
+                    let this = cx.entity().downgrade();
+                    ui.set_on_change(move |_, cx| {
+                        this.update(cx, |t, cx| {
+                            t.list.remeasure();
+                            cx.notify();
+                        })
+                        .ok();
+                    });
+                    row.uis.push((p.view.clone(), ui.clone()));
+                    ui
+                }
+            };
+            ui.set_open_url(self.open_url.clone());
+            let (session, view) = (self.session.clone(), p.view.clone());
+            let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
+                session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
+            });
+            cards = cards.child(crate::plugin_view::link_preview_card(
+                p, &ui, on_event, theme, l, window, cx,
+            ));
+        }
+        Some(cards.into_any_element())
+    }
+
     fn render_item(
         &mut self,
         ix: usize,
@@ -2163,6 +2319,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         let theme = cx.theme().clone();
         let l = i18n::gpui::localizer(cx);
+        // Built first: drawing a plugin's tree needs the app, which the
+        // message borrowed below keeps for the rest of the row.
+        let link_previews = self.render_link_previews(ix, &theme, &l, window, cx);
         let session_entity = self.session.clone();
         // The hover bar and the actions menu need `cx` mutably, so they are
         // built before the row borrows the session for the rest of the render.
@@ -2520,6 +2679,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             el = el.child(cards);
         }
+        el = el.children(link_previews);
         if self.remind_menu.as_ref() == Some(&id_for_pills) {
             // "Remind me about this": the presets, each a tab stop.
             let mut strip = div()

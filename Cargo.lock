@@ -1219,6 +1219,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
+ "plugin_view",
  "settings",
  "store",
  "tempfile",
@@ -6674,6 +6675,7 @@ dependencies = [
  "objc2-user-notifications",
  "parla",
  "plugin_host",
+ "plugin_view",
  "png 0.18.1",
  "redact",
  "regex",
@@ -7065,6 +7067,7 @@ dependencies = [
  "libc",
  "parla_plugin_api",
  "plugin_host",
+ "plugin_view",
  "semver",
  "serde",
  "serde_json",
@@ -7084,6 +7087,13 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wasmtime-wasi-io",
+]
+
+[[package]]
+name = "plugin_view"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -10106,6 +10116,7 @@ dependencies = [
  "oxipng",
  "parla",
  "parley",
+ "plugin_view",
  "semver",
  "settings",
  "skrifa 0.44.0",

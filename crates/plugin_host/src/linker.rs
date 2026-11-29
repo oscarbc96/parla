@@ -17,7 +17,7 @@ use wasmtime_wasi_io::bytes::Bytes;
 use wasmtime_wasi_io::streams::{OutputStream, StreamResult};
 
 use crate::caps::Grant;
-use crate::context::{HttpLimiter, PluginContext};
+use crate::context::{Limiter, PluginContext};
 use crate::limits::MemoryLimiter;
 use crate::manifest::{Manifest, PluginId};
 
@@ -73,6 +73,24 @@ pub fn forbidden_import(engine: &Engine, component: &Component) -> Option<String
         .map(str::to_owned)
 }
 
+/// Views one instance may own at a time; past it the oldest is forgotten
+/// (the plugin can then no longer update it).
+pub const MAX_OWNED_VIEWS: usize = 256;
+
+/// What an instance is handling right now. The guest call entry points set
+/// it; `ui.copy`, `ui.open-url` and `ui.toast` read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Handling {
+    /// Nothing the user did: activation, a renderer, a hook.
+    #[default]
+    Background,
+    /// A `refresh-after` request that came due: a view is open, but the
+    /// user did nothing.
+    Refresh,
+    /// A view event, command or message action the user triggered.
+    UserAction,
+}
+
 /// Store data of one plugin instance.
 pub struct PluginState {
     wasi: WasiCtx,
@@ -80,6 +98,10 @@ pub struct PluginState {
     pub(crate) limiter: MemoryLimiter,
     log: LogPipe,
     ctx: PluginContext,
+    handling: Handling,
+    /// The views this instance owns, oldest first: the ones the host handed
+    /// to `render` or sent an event for, and the panels it opened.
+    views: VecDeque<String>,
 }
 
 impl PluginState {
@@ -110,6 +132,8 @@ impl PluginState {
             limiter,
             log,
             ctx,
+            handling: Handling::default(),
+            views: VecDeque::new(),
         }
     }
 
@@ -139,8 +163,52 @@ impl PluginState {
         self.limiter.cap_bytes()
     }
 
-    pub(crate) fn http(&self) -> &Arc<HttpLimiter> {
+    pub(crate) fn http(&self) -> &Arc<Limiter> {
         &self.ctx.http
+    }
+
+    pub(crate) fn exec(&self) -> &Arc<Limiter> {
+        &self.ctx.exec
+    }
+
+    pub(crate) fn exec_writes(&self) -> &Arc<Limiter> {
+        &self.ctx.exec_writes
+    }
+
+    /// What the instance is handling now.
+    pub fn handling(&self) -> Handling {
+        self.handling
+    }
+
+    /// Set by the guest call entry points around each call.
+    pub fn set_handling(&mut self, handling: Handling) {
+        self.handling = handling;
+    }
+
+    /// Records that the instance owns `view`: it may `update`, `patch`,
+    /// `close` and `refresh-after` it. At most [`MAX_OWNED_VIEWS`] are kept.
+    pub fn own_view(&mut self, view: &str) {
+        if self.owns_view(view) {
+            return;
+        }
+        if self.views.len() == MAX_OWNED_VIEWS {
+            self.views.pop_front();
+        }
+        self.views.push_back(view.to_owned());
+    }
+
+    /// The view is gone (closed, or its link left the screen for good).
+    pub fn forget_view(&mut self, view: &str) {
+        self.views.retain(|v| v != view);
+    }
+
+    pub fn owns_view(&self, view: &str) -> bool {
+        self.views.iter().any(|v| v == view)
+    }
+
+    /// The views the instance owns, oldest first.
+    pub fn owned_views(&self) -> impl Iterator<Item = &str> {
+        self.views.iter().map(String::as_str)
     }
 
     /// Appends one line to the instance log; `message` is already cut to
@@ -289,6 +357,22 @@ mod tests {
     fn resource_table_is_capped() {
         let state = PluginState::new(MemoryLimiter::new(None));
         assert_eq!(state.table.max_capacity(), MAX_RESOURCES);
+    }
+
+    #[test]
+    fn owned_views_are_bounded_and_unique() {
+        let mut state = PluginState::new(MemoryLimiter::new(None));
+        state.own_view("a");
+        state.own_view("a");
+        assert_eq!(state.owned_views().collect::<Vec<_>>(), ["a"]);
+        for i in 0..MAX_OWNED_VIEWS {
+            state.own_view(&format!("v{i}"));
+        }
+        assert_eq!(state.owned_views().count(), MAX_OWNED_VIEWS);
+        assert!(!state.owns_view("a"), "the oldest view is forgotten");
+        assert!(state.owns_view("v0"));
+        state.forget_view("v0");
+        assert!(!state.owns_view("v0"));
     }
 
     #[test]

@@ -4,21 +4,28 @@
 
 use crate::support;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
+    VisualTestContext, point, px,
+};
 use i18n::LocalePref;
 use parla::plugins::download::{DownloadError, Downloader};
+use parla::plugins::exec::ExecResolver;
 use parla::plugins::manager::{ManagerConfig, PluginManager};
+use parla::plugins::official;
 use parla::plugins::secrets::MemorySecrets;
 use parla::settings_window::{
-    AdvancedChange, CallsChange, McpChange, McpWorkspaceField, Page, PrivacyChange, SettingsView,
-    StorageChange, mcp_client_config, step,
+    AdvancedChange, CallsChange, GithubExecState, McpChange, McpWorkspaceField, Page, PluginChange,
+    PrivacyChange, SettingChange, SettingsView, StorageChange, github_exec_lines,
+    github_exec_write_lines, github_pattern_lines, mcp_client_config, step,
 };
 use settings::{ConfigPaths, JoinWith, SettingsStore, WorkspaceKey};
 use sha2::{Digest, Sha256};
+use store::{AppStore as _, MemoryAppStore};
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
     let dir = tempfile::tempdir().unwrap();
@@ -57,10 +64,47 @@ fn reload(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
+/// A manager with no installed packages, so the card's state comes from disk
+/// as it does in the app rather than from the mere presence of a plugin
+/// setting.
+fn empty_plugin_manager(cx: &mut TestAppContext, paths: &ConfigPaths) {
+    let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_plugins_dir(paths.plugins_dir.clone())
+        .with_store(Arc::new(MemoryAppStore::default()))
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_downloader(Arc::new(OnePackage(Vec::new())));
+    let secrets = Arc::new(MemorySecrets::new());
+    let manager = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    cx.update(|cx| cx.set_global(manager));
+}
+
 fn click(vcx: &mut VisualTestContext, id: &str) {
-    let b = vcx
-        .debug_bounds(Box::leak(id.to_string().into_boxed_str()))
+    let key = Box::leak(id.to_string().into_boxed_str());
+    let mut b = vcx
+        .debug_bounds(key)
         .unwrap_or_else(|| panic!("{id} is drawn"));
+    // The Plugins page is taller than the window now that it also lists the
+    // renderer plugins. Scroll a control into view before clicking it.
+    let win = vcx.update(|window, _| window.bounds());
+    let below = b.origin.y + b.size.height + px(12.0) - win.size.height;
+    if below > px(0.0) {
+        vcx.simulate_event(ScrollEvent {
+            position: point(win.size.width * 0.5, win.size.height * 0.5),
+            delta: ScrollDelta::Pixels(point(px(0.0), -below)),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        vcx.run_until_parked();
+        b = vcx
+            .debug_bounds(key)
+            .unwrap_or_else(|| panic!("{id} is drawn after scrolling"));
+    }
     vcx.simulate_click(b.center(), Modifiers::none());
     vcx.run_until_parked();
 }
@@ -896,4 +940,527 @@ fn privacy_rows_set_idle_lock_and_crash_reports(cx: &mut TestAppContext) {
     let s = live(vcx);
     assert_eq!(s.storage.lock_after_minutes, 0);
     assert_eq!(s.crash_reports, settings::CrashReports::Off);
+}
+
+#[test]
+fn github_gh_path_writes_the_plugin_exec_setting() {
+    let change = PluginChange::exec("github-previewer", "gh", "/example/tools/gh");
+    assert_eq!(
+        change.path(),
+        vec!["plugins", "github-previewer", "exec", "gh"]
+    );
+    assert_eq!(change.raw_json(), "\"/example/tools/gh\"");
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    std::fs::write(&file, "{}").unwrap();
+    assert!(change.write(&file).unwrap());
+    let text = std::fs::read_to_string(&file).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        value["plugins"]["github-previewer"]["exec"]["gh"],
+        "/example/tools/gh"
+    );
+
+    let clear = PluginChange::exec("github-previewer", "gh", "");
+    assert_eq!(clear.raw_json(), "\"\"");
+    assert!(clear.write(&file).unwrap());
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(value["plugins"]["github-previewer"]["exec"]["gh"], "");
+}
+
+#[test]
+fn github_plugin_settings_write_their_keys_and_bounds() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("settings.json");
+    std::fs::write(&file, "{}").unwrap();
+
+    let cases = [
+        (
+            PluginChange::config_bool("github-previewer", "auto_expand", false),
+            "plugins.github-previewer.config.auto_expand",
+            "false",
+        ),
+        (
+            PluginChange::config_bool("github-previewer", "show_code", true),
+            "plugins.github-previewer.config.show_code",
+            "true",
+        ),
+        (
+            PluginChange::config_int("github-previewer", "max_lines", 40, 5, 200).unwrap(),
+            "plugins.github-previewer.config.max_lines",
+            "40",
+        ),
+    ];
+    for (change, path, raw) in cases {
+        assert_eq!(change.path().join("."), path);
+        assert_eq!(change.raw_json(), raw);
+        assert!(change.write(&file).unwrap(), "{path}");
+    }
+    assert!(
+        PluginChange::config_int("github-previewer", "max_lines", 4, 5, 200).is_none(),
+        "below the manifest minimum is not written"
+    );
+    assert!(
+        PluginChange::config_int("github-previewer", "max_lines", 201, 5, 200).is_none(),
+        "above the manifest maximum is not written"
+    );
+    let value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(
+        value["plugins"]["github-previewer"]["config"]["auto_expand"],
+        false
+    );
+    assert_eq!(
+        value["plugins"]["github-previewer"]["config"]["show_code"],
+        true
+    );
+    assert_eq!(
+        value["plugins"]["github-previewer"]["config"]["max_lines"],
+        40
+    );
+}
+
+#[test]
+fn github_permission_block_comes_from_the_manifest() {
+    let manifest = official::manifest("github-previewer").expect("catalog manifest");
+    let exec = github_exec_lines(&manifest);
+    assert_eq!(exec.len(), 7, "one line per allowed argv shape: {exec:?}");
+    assert!(exec.contains(&"gh pr view * -R * --json *".to_owned()));
+    assert!(exec.contains(&"gh auth status".to_owned()));
+    assert!(
+        exec.iter().all(|line| line.starts_with("gh ")),
+        "no shape runs another program"
+    );
+
+    // What it can post is its own list, after the reads, with the free
+    // text spelled for a reader instead of `**`.
+    let writes = github_exec_write_lines(&manifest, "your text");
+    assert_eq!(
+        writes,
+        [
+            "gh pr comment * -R * --body=<your text>",
+            "gh pr review * -R * --approve",
+            "gh pr review * -R * --approve --body=<your text>",
+            "gh pr review * -R * --request-changes --body=<your text>",
+        ]
+    );
+    assert!(
+        exec.iter().all(|line| !writes.contains(line)),
+        "no command is listed as both a read and a write"
+    );
+    assert!(
+        exec.iter()
+            .all(|line| !line.contains("comment") && !line.contains("review")),
+        "the read list holds no write: {exec:?}"
+    );
+
+    let patterns = github_pattern_lines(&manifest);
+    assert_eq!(
+        patterns.len(),
+        6,
+        "16 declared patterns collapse to six lines"
+    );
+    assert!(patterns.contains(&"github.com/*/*/blob/*".to_owned()));
+    assert!(patterns.contains(&"gist.github.com/*".to_owned()));
+    assert!(
+        patterns
+            .iter()
+            .all(|p| !p.starts_with("github.com/*/*/blob/*/")),
+        "no deep blob pattern is printed"
+    );
+    assert!(
+        !patterns.contains(&"gist.github.com/*/*".to_owned()),
+        "the two gist shapes share one line"
+    );
+    assert!(manifest.capabilities.panel);
+    assert!(manifest.capabilities.clipboard_write);
+    assert!(manifest.capabilities.network.is_empty());
+
+    let settings: Vec<_> = manifest.settings.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(settings, ["auto_expand", "show_code", "max_lines"]);
+}
+
+#[gpui::test]
+fn github_card_layout_keeps_the_path_block_and_permission_card_readable(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    std::fs::write(
+        &paths.settings,
+        r#"{"plugins":{"github-previewer":{"enabled":true,"exec":{"gh":"/example/gh"}}}}"#,
+    )
+    .unwrap();
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+
+    let mut bounds = |id| {
+        vcx.debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"))
+    };
+    let card = bounds("settings-plugin-github-card");
+    let label = bounds("settings-plugin-gh-path-label");
+    let help = bounds("settings-plugin-gh-path-help");
+    let row = bounds("settings-plugin-gh-path-row");
+    let field = bounds("settings-plugin-gh-path");
+    let status = bounds("settings-plugin-gh-status");
+    let permissions = bounds("settings-plugin-gh-permissions");
+    let install = bounds("settings-plugin-github-install-disabled");
+    let writes = bounds("settings-plugin-gh-writes");
+
+    assert!(
+        writes.origin.y > permissions.origin.y && writes.bottom() <= permissions.bottom(),
+        "the write commands are a group inside the permission block"
+    );
+    assert!(
+        writes.size.height > px(60.0),
+        "the sentence and each of the four write commands get a line"
+    );
+    assert!(label.bottom() <= help.origin.y, "label is above its help");
+    assert!(help.bottom() <= row.origin.y, "both sit above the row");
+    assert!(
+        row.size.width > card.size.width * 0.8,
+        "the field, Save and Clear share a full-width row"
+    );
+    assert!(
+        field.size.width > row.size.width * 0.45,
+        "the text field is not squeezed by the buttons"
+    );
+    assert!(status.origin.y >= row.bottom(), "status follows the row");
+    assert!(
+        permissions.origin.y >= status.bottom(),
+        "the permission block follows the status"
+    );
+    assert!(
+        permissions.size.height > px(100.0),
+        "every command and pattern gets its own line"
+    );
+    assert!(
+        install.bottom() <= card.bottom(),
+        "Install stays in the card"
+    );
+}
+
+#[test]
+fn github_install_follows_the_resolved_gh_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths::at(dir.path());
+
+    // A relative override is invalid: it cannot fall back to a different gh.
+    std::fs::write(
+        &paths.settings,
+        r#"{"plugins":{"github-previewer":{"exec":{"gh":"relative/gh"}}}}"#,
+    )
+    .unwrap();
+    assert!(
+        ExecResolver::new(&paths.settings)
+            .resolve("github-previewer", "gh")
+            .is_none()
+    );
+
+    let gh = dir.path().join("gh");
+    std::fs::write(&gh, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let found = serde_json::json!({
+        "plugins": {
+            "github-previewer": { "exec": { "gh": gh.to_string_lossy() } }
+        }
+    });
+    std::fs::write(&paths.settings, found.to_string()).unwrap();
+    assert_eq!(
+        ExecResolver::new(&paths.settings).resolve("github-previewer", "gh"),
+        Some(gh.canonicalize().unwrap())
+    );
+
+    // The manager agrees with the disabled button: without gh it stages no
+    // package at all. Skip only when this build has no packaged plugin.
+    if official::get("github-previewer")
+        .and_then(|o| o.package)
+        .is_some()
+    {
+        let missing = dir.path().join("settings-missing.json");
+        std::fs::write(
+            &missing,
+            r#"{"plugins":{"github-previewer":{"exec":{"gh":"relative/gh"}}}}"#,
+        )
+        .unwrap();
+        let config = ManagerConfig::new(paths.root.join("cache"), missing)
+            .with_plugins_dir(paths.plugins_dir.clone())
+            .with_store(Arc::new(MemoryAppStore::default()))
+            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+            .with_downloader(Arc::new(OnePackage(Vec::new())));
+        let secrets = Arc::new(MemorySecrets::new());
+        let manager = PluginManager::with_parts(
+            config,
+            secrets.clone(),
+            secrets,
+            Arc::new(parla::plugins::backend::HttpTransport::new()),
+        );
+        let err = futures::executor::block_on(manager.install("github-previewer")).unwrap_err();
+        assert!(
+            format!("{err:?}").contains("gh was not found"),
+            "install refused before downloading: {err:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn github_install_state_follows_the_resolved_gh(cx: &mut TestAppContext) {
+    if official::get("github-previewer")
+        .and_then(|o| o.package)
+        .is_none()
+    {
+        return;
+    }
+    let (_dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    std::fs::write(
+        &paths.settings,
+        r#"{"plugins":{"github-previewer":{"exec":{"gh":"/example/gh"}}}}"#,
+    )
+    .unwrap();
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-disabled")
+            .is_some(),
+        "Install is disabled while gh cannot be resolved"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-enabled")
+            .is_none()
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    std::fs::write(&gh, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(
+        &paths.settings,
+        serde_json::json!({
+            "plugins": { "github-previewer": { "exec": { "gh": gh.to_string_lossy() } } }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    reload(vcx);
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-enabled")
+            .is_some(),
+        "Install is enabled once the path resolves"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-disabled")
+            .is_none()
+    );
+}
+
+#[gpui::test]
+fn invalid_gh_path_shows_an_error_and_writes_nothing(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-plugin-gh-path-row").is_some());
+
+    click(vcx, "settings-plugin-gh-path");
+    vcx.simulate_input("relative/gh");
+    click(vcx, "settings-plugin-gh-save");
+    let text = std::fs::read_to_string(&paths.settings).unwrap_or_default();
+    assert!(
+        !text.contains("github-previewer"),
+        "an invalid path is not saved: {text}"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-gh-path-error").is_some(),
+        "the error is shown next to the field"
+    );
+}
+
+/// Installs the packaged previewer into a memory store with a scripted gh.
+/// Returns the store so a test can read the grant after a UI edit.
+fn install_github(
+    cx: &mut TestAppContext,
+    paths: &ConfigPaths,
+    gh: &Path,
+) -> Option<Arc<MemoryAppStore>> {
+    let package = official::get("github-previewer").and_then(|o| o.package)?;
+    let bytes = std::fs::read(
+        repo_root()
+            .join("target/plugins/packages")
+            .join(package.file),
+    )
+    .ok()?;
+    let wasm = repo_root().join("target/plugins/github_previewer.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: github_previewer.wasm is missing; run `mise run plugins:build`");
+        return None;
+    }
+    let seed = serde_json::json!({
+        "plugins": {
+            "github-previewer": {
+                "enabled": true,
+                "exec": { "gh": gh.to_string_lossy() }
+            }
+        }
+    });
+    std::fs::write(&paths.settings, seed.to_string()).unwrap();
+    let store = Arc::new(MemoryAppStore::default());
+    let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_plugins_dir(paths.plugins_dir.clone())
+        .with_store(store.clone())
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_downloader(Arc::new(OnePackage(bytes)));
+    let secrets = Arc::new(MemorySecrets::new());
+    let manager = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    if let Err(e) = futures::executor::block_on(manager.install("github-previewer")) {
+        eprintln!("skipped: cannot install the previewer: {e:?}");
+        return None;
+    }
+    cx.update(|cx| {
+        cx.set_global(manager);
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    Some(store)
+}
+
+#[gpui::test]
+fn github_card_shows_a_pinned_state_without_a_resolver(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        cx.set_global(GithubExecState {
+            detected: Some(PathBuf::from("/usr/local/bin/gh")),
+            user_path: String::new(),
+            installed: false,
+            enabled: false,
+        })
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-enabled")
+            .is_some(),
+        "a pinned detected path enables Install"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-uninstall")
+            .is_none()
+    );
+    assert!(vcx.debug_bounds("settings-plugin-gh-status").is_some());
+    assert!(vcx.debug_bounds("settings-plugin-gh-permissions").is_some());
+    assert!(vcx.debug_bounds("settings-plugin-gh-auto_expand").is_none());
+}
+
+#[gpui::test]
+fn github_card_pinned_installed_state_keeps_the_path_field_on_one_line(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let long = "/opt/tools/custom/previewers/stable/bin/gh";
+    cx.update(|cx| {
+        cx.set_global(GithubExecState {
+            detected: Some(PathBuf::from(long)),
+            user_path: long.into(),
+            installed: true,
+            enabled: true,
+        })
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-uninstall")
+            .is_some()
+    );
+    for id in [
+        "settings-plugin-gh-auto_expand",
+        "settings-plugin-gh-show_code",
+        "settings-plugin-gh-max-lines-dec",
+        "settings-plugin-gh-max-lines-inc",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+    let field = vcx
+        .debug_bounds("settings-plugin-gh-path")
+        .expect("the path field is drawn");
+    assert!(
+        field.size.height <= themes::metrics::LAYOUT_INPUT_MIN + px(1.0),
+        "a long path clips instead of wrapping: {field:?}"
+    );
+}
+
+#[gpui::test]
+fn valid_gh_path_regrants_the_installed_plugin(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("gh");
+    std::fs::write(&first, "#!/bin/sh\nexit 0\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&first, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let Some(store) = install_github(cx, &paths, &first) else {
+        return;
+    };
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-uninstall")
+            .is_some(),
+        "installed: Uninstall is offered"
+    );
+    for id in [
+        "settings-plugin-gh-auto_expand",
+        "settings-plugin-gh-show_code",
+        "settings-plugin-gh-max-lines-dec",
+        "settings-plugin-gh-max-lines-inc",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+
+    let moved = dir.path().join("moved-gh");
+    std::fs::write(&moved, "#!/bin/sh\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let moved_text = moved.to_string_lossy().into_owned();
+    let wanted = moved.canonicalize().unwrap().to_string_lossy().into_owned();
+    click(vcx, "settings-plugin-gh-path");
+    vcx.simulate_input(&moved_text);
+    click(vcx, "settings-plugin-gh-save");
+    support::settle_visual_until(vcx, move |_| {
+        futures::executor::block_on(store.grants("github-previewer"))
+            .map(|rows| format!("{rows:?}").contains(&wanted))
+            .unwrap_or(false)
+    });
+    reload(vcx);
+    assert_eq!(
+        live(vcx)
+            .plugins
+            .entry("github-previewer")
+            .and_then(|e| e.exec.get("gh").cloned()),
+        Some(moved_text)
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-gh-status").is_some(),
+        "the resolved path is shown"
+    );
 }

@@ -4,12 +4,14 @@
 
 #[cfg(any(test, feature = "test-support"))]
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Mutex;
 
 use futures::future::BoxFuture;
 
 use crate::manifest::PluginId;
+use plugin_view::{NodeId, ViewId, ViewTree};
 
 /// One HTTP request, as a plugin asked for it and as the host passes it on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,84 @@ pub struct HttpResponse {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+}
+
+/// One program run, already checked against the grant: `path` is where
+/// `program` resolves now, the same place as at consent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecRequest {
+    /// The bare name the plugin asked for, for logs and the UI.
+    pub program: String,
+    /// The absolute path to run.
+    pub path: PathBuf,
+    pub args: Vec<String>,
+}
+
+/// What a finished program gave back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecOutput {
+    pub exit_code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+/// One `ui` call the host has checked: the capability, the ownership of the
+/// view, the gesture rule and every tree (converted and validated). The app
+/// decides how to draw it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiRequest {
+    /// Answered with [`UiReply::View`]: the id of the new panel view.
+    OpenPanel {
+        panel_id: String,
+        tree: ViewTree,
+    },
+    Update {
+        view: ViewId,
+        tree: ViewTree,
+    },
+    /// `tree` replaces the subtree rooted at `node`
+    /// ([`plugin_view::apply_patch`]).
+    Patch {
+        view: ViewId,
+        node: NodeId,
+        tree: ViewTree,
+    },
+    Close {
+        view: ViewId,
+    },
+    /// `seconds` is at least 5.
+    RefreshAfter {
+        view: ViewId,
+        seconds: u32,
+    },
+    /// Plain text of at most 200 bytes.
+    Toast {
+        text: String,
+        kind: ToastKind,
+    },
+    Copy {
+        text: String,
+    },
+    /// An https URL.
+    OpenUrl {
+        url: String,
+    },
+}
+
+/// The backend's answer to a [`UiRequest`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UiReply {
+    /// The view `open-panel` made.
+    View(ViewId),
+    Done,
 }
 
 /// What `host.get-app-info` reports.
@@ -148,6 +228,34 @@ pub trait HostBackend: Send + Sync + 'static {
         plugin: &PluginId,
         key: &str,
     ) -> BoxFuture<'_, Result<Option<SettingValue>, ApiError>>;
+
+    /// Where `program` (a bare name) is on the user's login `PATH` right
+    /// now, or `None` when it is not there. The host compares it with the
+    /// path stored in the grant at consent before every run. The default
+    /// finds nothing, so every run is refused.
+    fn exec_resolve(&self, _plugin: &PluginId, _program: &str) -> Option<PathBuf> {
+        None
+    }
+
+    /// Runs one program the host has already checked against the grant; the
+    /// app calls [`run_process`](crate::exec::run_process). The default
+    /// refuses.
+    fn exec_run(
+        &self,
+        _plugin: &PluginId,
+        _request: ExecRequest,
+    ) -> BoxFuture<'_, Result<ExecOutput, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
+
+    /// Carries out one checked `ui` call. The default refuses.
+    fn ui(
+        &self,
+        _plugin: &PluginId,
+        _request: UiRequest,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Unsupported) })
+    }
 }
 
 /// A backend that refuses every call, for instances made without the app
@@ -206,10 +314,31 @@ impl HostBackend for RefusingBackend {
     ) -> BoxFuture<'_, Result<Option<SettingValue>, ApiError>> {
         Box::pin(async { Err(ApiError::Failed("no plugin backend".to_owned())) })
     }
+
+    fn exec_resolve(&self, _plugin: &PluginId, _program: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn exec_run(
+        &self,
+        _plugin: &PluginId,
+        _request: ExecRequest,
+    ) -> BoxFuture<'_, Result<ExecOutput, ApiError>> {
+        Box::pin(async { Err(ApiError::Failed("no plugin backend".to_owned())) })
+    }
+
+    fn ui(
+        &self,
+        _plugin: &PluginId,
+        _request: UiRequest,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        Box::pin(async { Err(ApiError::Failed("no plugin backend".to_owned())) })
+    }
 }
 
 /// A scripted in-memory backend: HTTP answers come from a queue, secrets and
-/// settings from maps keyed by plugin.
+/// settings from maps keyed by plugin, programs from a map of resolved paths
+/// and a queue of outputs, and `ui` calls are recorded.
 #[cfg(any(test, feature = "test-support"))]
 pub struct MemoryBackend {
     state: Mutex<MemoryState>,
@@ -222,6 +351,12 @@ struct MemoryState {
     responses: std::collections::VecDeque<Result<HttpResponse, ApiError>>,
     secrets: BTreeMap<(String, String), String>,
     settings: BTreeMap<(String, String), SettingValue>,
+    programs: BTreeMap<String, PathBuf>,
+    exec_requests: Vec<ExecRequest>,
+    exec_outputs: std::collections::VecDeque<Result<ExecOutput, ApiError>>,
+    ui_requests: Vec<UiRequest>,
+    ui_replies: std::collections::VecDeque<Result<UiReply, ApiError>>,
+    panels_opened: u32,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -268,6 +403,40 @@ impl MemoryBackend {
         self.lock()
             .settings
             .insert((plugin.to_owned(), key.to_owned()), value);
+    }
+
+    /// Where `exec_resolve` finds `program` from now on.
+    pub fn set_program(&self, program: &str, path: impl Into<PathBuf>) {
+        self.lock().programs.insert(program.to_owned(), path.into());
+    }
+
+    /// `exec_resolve` no longer finds `program`.
+    pub fn remove_program(&self, program: &str) {
+        self.lock().programs.remove(program);
+    }
+
+    /// Queues the answer to one `exec_run`. With no answer left the backend
+    /// behaves like `echo`: exit code 0 and the arguments joined by spaces,
+    /// with a newline, on stdout.
+    pub fn script_exec(&self, answer: Result<ExecOutput, ApiError>) {
+        self.lock().exec_outputs.push_back(answer);
+    }
+
+    /// Every program run that reached the backend, in order.
+    pub fn exec_requests(&self) -> Vec<ExecRequest> {
+        self.lock().exec_requests.clone()
+    }
+
+    /// Queues the answer to one `ui` call. With no answer left `open-panel`
+    /// is answered with a new view id (`panel-1`, `panel-2`, ...) and every
+    /// other call with [`UiReply::Done`].
+    pub fn script_ui(&self, answer: Result<UiReply, ApiError>) {
+        self.lock().ui_replies.push_back(answer);
+    }
+
+    /// Every `ui` call that reached the backend, in order.
+    pub fn ui_requests(&self) -> Vec<UiRequest> {
+        self.lock().ui_requests.clone()
     }
 }
 
@@ -361,5 +530,44 @@ impl HostBackend for MemoryBackend {
             .get(&(plugin.as_str().to_owned(), key.to_owned()))
             .cloned();
         Box::pin(async move { Ok(value) })
+    }
+
+    fn exec_resolve(&self, _plugin: &PluginId, program: &str) -> Option<PathBuf> {
+        self.lock().programs.get(program).cloned()
+    }
+
+    fn exec_run(
+        &self,
+        _plugin: &PluginId,
+        request: ExecRequest,
+    ) -> BoxFuture<'_, Result<ExecOutput, ApiError>> {
+        let mut state = self.lock();
+        let answer = state.exec_outputs.pop_front().unwrap_or_else(|| {
+            Ok(ExecOutput {
+                exit_code: 0,
+                stdout: format!("{}\n", request.args.join(" ")).into_bytes(),
+                stderr: Vec::new(),
+            })
+        });
+        state.exec_requests.push(request);
+        Box::pin(async move { answer })
+    }
+
+    fn ui(
+        &self,
+        _plugin: &PluginId,
+        request: UiRequest,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let mut state = self.lock();
+        let answer = match state.ui_replies.pop_front() {
+            Some(answer) => answer,
+            None if matches!(request, UiRequest::OpenPanel { .. }) => {
+                state.panels_opened += 1;
+                Ok(UiReply::View(format!("panel-{}", state.panels_opened)))
+            }
+            None => Ok(UiReply::Done),
+        };
+        state.ui_requests.push(request);
+        Box::pin(async move { answer })
     }
 }

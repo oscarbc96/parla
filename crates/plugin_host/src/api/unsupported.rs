@@ -1,9 +1,9 @@
-//! The host interfaces that are not built yet: `storage`, `workspace`, `ui`,
-//! `composer` and `exec`. Each function returns `error.unsupported` until its
+//! The host interfaces that are not built yet: `storage`, `workspace` and
+//! `composer`. Each function returns `error.unsupported` until its
 //! plan task lands; linking them now lets any SDK plugin instantiate.
 
 use super::parla::plugin::types::*;
-use super::parla::plugin::{composer, exec, storage, ui, workspace};
+use super::parla::plugin::{composer, storage, workspace};
 use crate::linker::PluginState;
 
 /// Every method returns [`Error::Unsupported`].
@@ -83,35 +83,11 @@ impl workspace::Host for PluginState {
     }
 }
 
-// Not built yet: panels, windows, toasts and navigation.
-impl ui::Host for PluginState {
-    unsupported! {
-        fn open_panel(panel_id: String, tree: ui::ViewTree) -> ViewId;
-        fn open_window(spec: ui::WindowSpec, tree: ui::ViewTree) -> ViewId;
-        fn update(view: ViewId, tree: ui::ViewTree) -> ();
-        fn patch(view: ViewId, node: NodeId, tree: ui::ViewTree) -> ();
-        fn close(view: ViewId) -> ();
-        fn refresh_after(view: ViewId, seconds: u32) -> ();
-        fn toast(text: String, kind: ui::ToastKind) -> ();
-        fn notify(title: String, body: String, target: ui::NotifyTarget) -> ();
-        fn copy(text: String) -> ();
-        fn open_url(url: String) -> ();
-        fn open_conversation(ws: WorkspaceId, conversation: ConversationId, message: Option<MessageId>) -> ();
-    }
-}
-
 // Not built yet: the composer the plugin was invoked from.
 impl composer::Host for PluginState {
     unsupported! {
         fn draft() -> String;
         fn replace_draft(text: String) -> ();
         fn insert(text: String) -> ();
-    }
-}
-
-// Not built yet: local programs with fixed commands.
-impl exec::Host for PluginState {
-    unsupported! {
-        fn run(program: String, args: Vec<String>) -> exec::ExecOutput;
     }
 }
