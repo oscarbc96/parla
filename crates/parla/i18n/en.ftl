@@ -136,6 +136,7 @@ media-viewer-position-in = { $index } of { $count } in { $place }
 media-viewer-loading = Loading image
 media-viewer-failed = This image cannot be shown here. Open it in your default app instead.
 media-viewer-pdf = PDF · { $size }
+media-viewer-pdf-page = PDF · first page shown · { $size }
 media-viewer-pdf-note = Parla does not draw PDF pages. Open the file in your default app to read it.
 
 ## About
@@ -684,6 +685,11 @@ code-viewer-line-numbers = Line numbers
 code-viewer-copy = Copy
 code-viewer-copied = Copied
 code-viewer-download = Download
+code-viewer-encoding = UTF-8
+code-viewer-eol-lf = LF
+code-viewer-eol-crlf = CRLF
+code-viewer-indent-spaces = Spaces: { $count }
+code-viewer-indent-tabs = Tabs
 code-viewer-find-placeholder = Find in file
 code-viewer-find-count = { $index } of { $count }
 code-viewer-find-count-capped = { $index } of { $count }+

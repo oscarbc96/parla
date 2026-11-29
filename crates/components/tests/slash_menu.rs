@@ -411,3 +411,14 @@ fn the_source_badge_names_where_a_command_comes_from(cx: &mut TestAppContext) {
         assert_eq!(labels[2], "Plugin");
     });
 }
+
+#[gpui::test]
+fn menu_rows_are_the_board_height(cx: &mut TestAppContext) {
+    let (_v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/");
+    vcx.run_until_parked();
+    for sel in ["slash-row-0", "slash-row-1"] {
+        let row = vcx.debug_bounds(sel).expect("row drawn");
+        assert_eq!(row.size.height, themes::metrics::LAYOUT_SLASH_ROW, "{sel}");
+    }
+}

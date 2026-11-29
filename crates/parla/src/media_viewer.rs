@@ -185,13 +185,30 @@ impl MediaViewer {
             .map(|r| domain::ImageRef::Provider(r.url.clone()))
     }
 
+    /// The provider's picture of a PDF's first page, when it has one.
+    fn page_src(f: &FileRef) -> Option<domain::ImageRef> {
+        if f.kind != FileKind::Pdf {
+            return None;
+        }
+        f.best_thumb(m::LAYOUT_PDF_PAGE_WIDTH.as_f32() as u32 * 2)
+            .map(|r| domain::ImageRef::Provider(r.url.clone()))
+    }
+
     fn load(&mut self, cx: &mut Context<Self>) {
         let wanted = self.gallery.wanted();
         self.images.want(&wanted, cache, cx);
-        let thumbs: Vec<_> = self.gallery.items()[self.strip_range()]
+        let mut thumbs: Vec<_> = self.gallery.items()[self.strip_range()]
             .iter()
             .filter_map(|it| Self::thumb_src(&it.file))
             .collect();
+        // A PDF's first page goes first, so the thumbnail cap never drops it.
+        if let Some(page) = self
+            .gallery
+            .current()
+            .and_then(|it| Self::page_src(&it.file))
+        {
+            thumbs.insert(0, page);
+        }
         self.images.want_thumbs(&thumbs, cache, cx);
     }
 
@@ -289,12 +306,26 @@ impl MediaViewer {
         }
     }
 
-    /// The area the image is drawn in: the window less header and footer.
+    /// The margin kept around the image on each side: clear of the previous
+    /// and next buttons left and right, a gap above and below (the board's
+    /// centred image with room around it).
+    fn stage_inset() -> (f32, f32) {
+        (
+            (m::SPACE_8 * 2.0 + m::LAYOUT_MEDIA_VIEWER_NAV).as_f32(),
+            m::SPACE_8.as_f32(),
+        )
+    }
+
+    /// The area the image fits and pans in: the window less header, footer
+    /// and the [`Self::stage_inset`] margins.
     fn stage(window: &Window) -> (f32, f32) {
         let s = pair(window.viewport_size());
+        let (ix, iy) = Self::stage_inset();
         (
-            s.0,
-            (s.1 - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32() - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32())
+            (s.0 - 2.0 * ix).max(1.0),
+            (s.1 - m::LAYOUT_MEDIA_VIEWER_HEADER.as_f32()
+                - m::LAYOUT_MEDIA_VIEWER_FOOTER.as_f32()
+                - 2.0 * iy)
                 .max(1.0),
         )
     }
@@ -704,7 +735,7 @@ impl Render for MediaViewer {
         ))
         .child(text_button(
             "media-viewer-open-in-channel",
-            IconName::Message,
+            IconName::External,
             t!(l, "media-viewer-open-in-channel").into_owned(),
             true,
             |v, cx| v.open_in_channel(cx),
@@ -781,7 +812,76 @@ impl Render for MediaViewer {
             .as_ref()
             .map(|it| components::files::format_size(it.file.size, &l))
             .unwrap_or_default();
+        // A PDF with a picture of its first page shows the page beside its name.
+        let page = item
+            .as_ref()
+            .and_then(|it| Self::page_src(&it.file))
+            .and_then(|s| match self.images.thumb(&s) {
+                Some(ViewerState::Ready(t)) => Some(t.image),
+                _ => None,
+            });
         let body: AnyElement = match (&item, &state) {
+            (Some(_), _) if page.is_some() => div()
+                .debug_selector(|| "media-viewer-card".into())
+                .flex()
+                .gap(m::SPACE_5)
+                .w(m::LAYOUT_MEDIA_VIEWER_CARD)
+                .p(m::SPACE_5)
+                .rounded(m::RADIUS_LG)
+                .border_1()
+                .border_color(theme_colors.border)
+                .bg(theme_colors.elevated_surface_background)
+                .text_color(theme_colors.text)
+                .child(
+                    div()
+                        .debug_selector(|| "media-viewer-pdf-page".into())
+                        .flex_none()
+                        .w(m::LAYOUT_PDF_PAGE_WIDTH)
+                        .h(m::LAYOUT_PDF_PAGE_HEIGHT)
+                        .overflow_hidden()
+                        .rounded(m::RADIUS_SM)
+                        .border_1()
+                        .border_color(theme_colors.border)
+                        .children(page.map(|p| {
+                            img(p)
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover)
+                                .rounded(m::RADIUS_SM)
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(m::SPACE_2)
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(m::FONT_SIZE_SM)
+                                .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(m::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle)
+                                .child(
+                                    t!(l, "media-viewer-pdf-page", size = size_text.clone())
+                                        .into_owned(),
+                                ),
+                        )
+                        .child(div().flex_1())
+                        .child(div().flex().child(text_button(
+                            "media-viewer-card-open",
+                            IconName::External,
+                            t!(l, "media-viewer-open-external").into_owned(),
+                            false,
+                            |v, cx| v.open_external(cx),
+                        ))),
+                )
+                .into_any_element(),
             (Some(it), _) if it.file.kind == FileKind::Pdf || src.is_none() => card(
                 name.clone(),
                 t!(l, "media-viewer-pdf", size = size_text.clone()).into_owned(),
@@ -790,32 +890,30 @@ impl Render for MediaViewer {
             (_, Some(ViewerState::Ready(i))) => {
                 let n = (i.natural.0 as f32, i.natural.1 as f32);
                 let ((w, h), (x, y)) = self.view.layout(n, stage);
-                match anim {
-                    // The same box as the still, painted frame by frame.
-                    Some(anim) => div()
-                        .debug_selector(|| "media-viewer-image".into())
-                        .absolute()
-                        // design: allow intrinsic image size and pan offset
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(w))
-                        .h(px(h))
-                        .child(
-                            components::media::animation_canvas(anim, autoplay, n, false)
-                                .size_full(),
-                        )
+                let (ix, iy) = Self::stage_inset();
+                // The frame carries the shadow; the picture (still, or an
+                // animation painted frame by frame) fills it.
+                let picture = match anim {
+                    Some(anim) => components::media::animation_canvas(anim, autoplay, n, false)
+                        .size_full()
                         .into_any_element(),
                     None => img(i.image.clone())
-                        .debug_selector(|| "media-viewer-image".into())
-                        .absolute()
-                        // design: allow intrinsic image size and pan offset
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(w))
-                        .h(px(h))
+                        .size_full()
                         .rounded(m::RADIUS_SM)
                         .into_any_element(),
-                }
+                };
+                div()
+                    .debug_selector(|| "media-viewer-image".into())
+                    .absolute()
+                    // design: allow intrinsic image size and pan offset inside the margins
+                    .left(px(x + ix))
+                    .top(px(y + iy))
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded(m::RADIUS_SM)
+                    .shadow_2xl()
+                    .child(picture)
+                    .into_any_element()
             }
             (_, Some(ViewerState::Failed)) => card(
                 name.clone(),
@@ -835,7 +933,9 @@ impl Render for MediaViewer {
                 if prev { v.prev(cx) } else { v.next(cx) }
             })
             .absolute()
-            .top(px((stage.1 - m::LAYOUT_MEDIA_VIEWER_NAV.as_f32()) / 2.0)) // design: allow centred on the stage
+            .top(px(
+                (stage.1 - m::LAYOUT_MEDIA_VIEWER_NAV.as_f32()) / 2.0 + Self::stage_inset().1
+            )) // design: allow centred on the stage
             .size(m::LAYOUT_MEDIA_VIEWER_NAV)
             .rounded_full()
             .border_1()

@@ -363,3 +363,24 @@ fn clicking_a_code_file_card_opens_the_code_viewer_not_a_download(cx: &mut TestA
     vcx.run_until_parked();
     assert_eq!(*opened.borrow(), ["code theme_loader.rs from Bob"]);
 }
+
+#[test]
+fn line_ends_and_indentation_are_read_from_the_text() {
+    use components::code_viewer::{CodeDoc, Indent, LineEnding};
+    let lf = CodeDoc::new("fn a() {\n    b();\n        c();\n}\n", "a.rs");
+    assert_eq!(lf.line_ending(), LineEnding::Lf);
+    assert_eq!(lf.indent(), Some(Indent::Spaces(4)));
+    let crlf = CodeDoc::new("a:\r\n  b:\r\n    c\r\n", "a.yaml");
+    assert_eq!(crlf.line_ending(), LineEnding::Crlf);
+    assert_eq!(crlf.indent(), Some(Indent::Spaces(2)));
+    let tabs = CodeDoc::new("a {\n\tb;\n\tc;\n}\n", "a.c");
+    assert_eq!(tabs.indent(), Some(Indent::Tabs));
+    let flat = CodeDoc::new("one\ntwo\n", "a.txt");
+    assert_eq!(flat.indent(), None);
+    // A block comment's one-space continuation does not make the step 1.
+    let doc = CodeDoc::new(
+        "/*\n * a\n */\nfn a() {\n    b();\n    if c {\n        d();\n    }\n}\n",
+        "a.rs",
+    );
+    assert_eq!(doc.indent(), Some(Indent::Spaces(4)));
+}

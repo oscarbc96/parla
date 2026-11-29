@@ -69,6 +69,24 @@ impl std::ops::Deref for CodeText {
     }
 }
 
+/// How a document's lines end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnding {
+    Lf,
+    Crlf,
+}
+
+/// How a document's lines are indented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Indent {
+    /// Spaces, this many per level.
+    Spaces(u8),
+    Tabs,
+}
+
+/// Lines [`CodeDoc::indent`] reads to guess the indentation.
+const INDENT_SAMPLE_LINES: usize = 2_000;
+
 /// A text file split into lines.
 #[derive(Clone, Debug)]
 pub struct CodeDoc {
@@ -150,6 +168,54 @@ impl CodeDoc {
     /// The whole text, as fetched (Copy puts this on the clipboard).
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The line ending of the first line that has one (`LF` when none does).
+    pub fn line_ending(&self) -> LineEnding {
+        match self.text.find('\n') {
+            Some(i) if i > 0 && self.text.as_bytes()[i - 1] == b'\r' => LineEnding::Crlf,
+            _ => LineEnding::Lf,
+        }
+    }
+
+    /// The indentation the first [`INDENT_SAMPLE_LINES`] lines use: tabs when
+    /// more lines start with a tab than with spaces, else the most common
+    /// step from one line's space indent to a deeper next one (1 to 8).
+    /// `None` when no line is indented.
+    pub fn indent(&self) -> Option<Indent> {
+        let (mut tabs, mut spaced, mut prev) = (0usize, 0usize, 0usize);
+        let mut steps = [0usize; 9];
+        for i in 0..self.line_count().min(INDENT_SAMPLE_LINES) {
+            let line = self.line(i);
+            if line.trim().is_empty() {
+                continue;
+            }
+            if line.starts_with('\t') {
+                tabs += 1;
+                continue;
+            }
+            let n = line.bytes().take_while(|b| *b == b' ').count();
+            if n > 0 {
+                spaced += 1;
+            }
+            if let Some(step) = n.checked_sub(prev).filter(|d| (1..=8).contains(d)) {
+                steps[step] += 1;
+            }
+            prev = n;
+        }
+        if tabs == 0 && spaced == 0 {
+            return None;
+        }
+        if tabs > spaced {
+            return Some(Indent::Tabs);
+        }
+        // The most frequent step; a tie goes to the smaller one.
+        let step = (1..=8)
+            .rev()
+            .filter(|&d| steps[d] > 0)
+            .max_by_key(|&d| steps[d])
+            .unwrap_or(4);
+        Some(Indent::Spaces(step as u8))
     }
 
     /// The shared text (a reference count, no copy).

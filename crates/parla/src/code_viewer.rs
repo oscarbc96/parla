@@ -20,7 +20,9 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::code_viewer::{CodeDoc, Find, MAX_CODE_BYTES, merge_styles, whole_preview};
+use components::code_viewer::{
+    CodeDoc, Find, Indent, LineEnding, MAX_CODE_BYTES, merge_styles, whole_preview,
+};
 use components::controls::{on_activate_app, ring};
 use components::media::{MediaError, MediaFetcher};
 use components::media_viewer::{Gallery, ViewerItem};
@@ -166,6 +168,10 @@ struct Labels {
     copy: SharedString,
     download: SharedString,
     language: Option<SharedString>,
+    /// Status bar details of the text: encoding, line ends, indentation.
+    encoding: SharedString,
+    line_ending: Option<SharedString>,
+    indent: Option<SharedString>,
     find_count: SharedString,
     find_count_label: SharedString,
     find_prev: SharedString,
@@ -725,6 +731,15 @@ impl CodeViewer {
                 .as_ref()
                 .and_then(|d| d.language())
                 .map(|lang| lang.display(&l).into()),
+            encoding: s(t!(l, "code-viewer-encoding")),
+            line_ending: self.doc.as_ref().map(|d| match d.line_ending() {
+                LineEnding::Lf => s(t!(l, "code-viewer-eol-lf")),
+                LineEnding::Crlf => s(t!(l, "code-viewer-eol-crlf")),
+            }),
+            indent: self.doc.as_ref().and_then(|d| d.indent()).map(|i| match i {
+                Indent::Spaces(n) => s(t!(l, "code-viewer-indent-spaces", count = n as i64)),
+                Indent::Tabs => s(t!(l, "code-viewer-indent-tabs")),
+            }),
             find_count,
             find_count_label,
             find_prev: s(t!(l, "code-viewer-find-prev")),
@@ -980,18 +995,27 @@ impl Render for CodeViewer {
         .child(div().flex_1())
         .when(can_jump, |d| {
             let this = this.clone();
-            d.child(tool_button(
-                Tool {
-                    id: "code-viewer-jump",
-                    focus: &self.controls.jump,
-                    icon: Some(IconName::Message),
-                    label: lb.jump.clone(),
-                    on: None,
-                },
-                &colors,
-                &tokens,
-                move |_, cx| this.update(cx, |v, cx| v.jump(cx)),
-            ))
+            // A bordered small button (the board's `.btn.btn-sm`), not a ghost.
+            d.child(
+                tool_button(
+                    Tool {
+                        id: "code-viewer-jump",
+                        focus: &self.controls.jump,
+                        icon: Some(IconName::Message),
+                        label: lb.jump.clone(),
+                        on: None,
+                    },
+                    &colors,
+                    &tokens,
+                    move |_, cx| this.update(cx, |v, cx| v.jump(cx)),
+                )
+                .px(m::SPACE_4)
+                .rounded(m::RADIUS_SM)
+                .border_1()
+                .border_color(colors.border_strong)
+                .bg(colors.surface_background)
+                .text_color(colors.text),
+            )
         });
 
         // Toolbar: language (a static label), Wrap, Line numbers, Copy, Download.
@@ -1218,7 +1242,8 @@ impl Render for CodeViewer {
             .child(lines)
             .children(find_bar);
 
-        // Status bar: what is loading or failed, then size, lines, language.
+        // Status bar: what is loading or failed, then encoding, line ends,
+        // indentation, size, lines, language.
         let status = div()
             .flex()
             .flex_none()
@@ -1239,6 +1264,23 @@ impl Render for CodeViewer {
                     .child(text)
             }))
             .child(div().flex_1())
+            .when(has_doc, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "code-viewer-encoding".into())
+                        .child(lb.encoding.clone()),
+                )
+            })
+            .children(
+                lb.line_ending
+                    .clone()
+                    .map(|e| div().debug_selector(|| "code-viewer-eol".into()).child(e)),
+            )
+            .children(lb.indent.clone().map(|i| {
+                div()
+                    .debug_selector(|| "code-viewer-indent".into())
+                    .child(i)
+            }))
             .children(lb.size.clone())
             .when(has_doc, |d| {
                 d.child(

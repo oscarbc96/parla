@@ -130,8 +130,8 @@ pub use dnd_menu::{
 };
 pub use drafts_view::{DraftItem, DraftKind, DraftRow, DraftsEvent, DraftsSource, DraftsView};
 pub use emoji_picker::{
-    Confirm as PickerConfirm, Dismiss as PickerDismiss, EmojiPicked, EmojiPicker, PickerDismissed,
-    PickerTab, SelectLeft, SelectRight, fuzzy_score,
+    Confirm as PickerConfirm, Dismiss as PickerDismiss, EmojiPicked, EmojiPicker, PickerCategory,
+    PickerDismissed, PickerTab, SelectLeft, SelectRight, fuzzy_score,
 };
 pub use files::{FileNotice, StagedFile, StagedSnippet, StagedState};
 pub use files_tab::{FileOpen, FilesDone, FilesLoad, FilesSource, FilesTab};

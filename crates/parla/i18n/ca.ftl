@@ -123,6 +123,7 @@ media-viewer-position-in = { $index } de { $count } a { $place }
 media-viewer-loading = S'està carregant la imatge
 media-viewer-failed = Aquesta imatge no es pot mostrar aquí. Obre-la a l'app predeterminada.
 media-viewer-pdf = PDF · { $size }
+media-viewer-pdf-page = PDF · es mostra la primera pàgina · { $size }
 media-viewer-pdf-note = Parla no dibuixa les pàgines d'un PDF. Obre el fitxer a l'app predeterminada per llegir-lo.
 
 ## Quant a
@@ -671,6 +672,11 @@ code-viewer-line-numbers = Números de línia
 code-viewer-copy = Copia
 code-viewer-copied = Copiat
 code-viewer-download = Baixa
+code-viewer-encoding = UTF-8
+code-viewer-eol-lf = LF
+code-viewer-eol-crlf = CRLF
+code-viewer-indent-spaces = Espais: { $count }
+code-viewer-indent-tabs = Tabulacions
 code-viewer-find-placeholder = Cerca al fitxer
 code-viewer-find-count = { $index } de { $count }
 code-viewer-find-count-capped = { $index } de { $count }+

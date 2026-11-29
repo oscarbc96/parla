@@ -3306,12 +3306,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
             list = list.child(
                 div()
                     .id(("slash", i))
+                    .debug_selector(move || format!("slash-row-{i}"))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .h(themes::metrics::SPACE_9)
+                    .gap_3()
+                    .h(themes::metrics::LAYOUT_SLASH_ROW)
                     .px_3()
-                    .rounded_sm()
+                    .rounded(themes::metrics::RADIUS_CHROME)
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .text_color(colors.text)
                     .when(selected, |d| d.bg(colors.accent_soft))
@@ -3322,11 +3323,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .min_w(themes::metrics::LAYOUT_COMMAND_NAME)
                             .font_family(self.code_font.clone())
                             .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
-                            .text_color(if selected {
-                                tokens.accent_soft_text
-                            } else {
-                                colors.text
-                            })
+                            .text_color(colors.text)
                             .child(format!("/{}", e.name)),
                     )
                     .child(
@@ -3348,8 +3345,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .rounded_full()
                             .border_1()
                             .border_color(colors.border)
-                            .bg(colors.background)
-                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .bg(tokens.bg_sunken)
+                            .text_size(themes::metrics::FONT_SIZE_2XS)
                             .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_color(colors.text_muted)
                             .child(e.source.label(cx.localizer())),
@@ -3839,17 +3836,20 @@ impl<S: ComposerSource + 'static> Composer<S> {
             };
             let lead = match &f.thumb {
                 Some(path) => gpui::img(path.clone())
-                    .size(metrics::SPACE_9)
+                    .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
+                    .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
                     .flex_none()
                     .rounded(metrics::RADIUS_SM)
                     .object_fit(gpui::ObjectFit::Cover)
                     .into_any_element(),
                 None => div()
+                    .debug_selector(move || format!("composer-staged-badge-{id}"))
                     .flex()
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .size(metrics::SPACE_9)
+                    .w(metrics::LAYOUT_FILE_BADGE_WIDTH)
+                    .h(metrics::LAYOUT_FILE_BADGE_HEIGHT)
                     .rounded(metrics::RADIUS_SM)
                     .bg(badge_bg)
                     .text_color(badge_fg)
@@ -3889,13 +3889,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     tokens.text_subtle,
                 ),
                 StagedState::Uploading(Some(p)) => (
-                    t!(
-                        l,
-                        "composer-staged-uploading-pct",
-                        size = size.as_str(),
-                        percent = (p.clamp(0.0, 1.0) * 100.0).round() as i64
-                    )
-                    .into_owned(),
+                    crate::files::upload_progress(f.size, *p, &l),
                     tokens.text_subtle,
                 ),
                 StagedState::Failed(why) => (
@@ -3939,7 +3933,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_2XS)
+                .text_size(metrics::FONT_SIZE_XS)
                 .text_color(status_color)
                 .when(matches!(f.state, StagedState::Ready), |d| {
                     d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD).child(
@@ -3956,10 +3950,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex_none()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                // A failed chip is wider so the reason reads in full.
-                .w(metrics::SPACE_12 * if failed { 5.0 } else { 4.0 })
+                .w(metrics::LAYOUT_UPLOAD_CHIP)
                 .p(metrics::SPACE_4)
-                .rounded(metrics::RADIUS_MD)
+                .rounded(metrics::RADIUS_CONTROL_LG)
                 .border_1()
                 .border_color(if failed { error } else { colors.border })
                 .bg(if failed {
@@ -3998,13 +3991,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     .aria_numeric_value((p * 100.0).round() as f64)
                                     .w_full()
                                     .h(metrics::SPACE_2)
-                                    .rounded(metrics::RADIUS_SM)
-                                    .bg(tokens.border_subtle)
+                                    .rounded(metrics::RADIUS_XS)
+                                    .bg(tokens.bg_sunken)
                                     .child(
                                         div()
                                             .h_full()
                                             .w(gpui::relative(p))
-                                            .rounded(metrics::RADIUS_SM)
+                                            .rounded(metrics::RADIUS_XS)
                                             .bg(tokens.signal),
                                     ),
                             )

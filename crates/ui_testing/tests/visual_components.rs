@@ -1833,7 +1833,7 @@ fn viewer_gallery() -> components::media_viewer::Gallery {
             }
         })
         .collect();
-    components::media_viewer::Gallery::new(items, 2).with_place(Some("design-system".into()))
+    components::media_viewer::Gallery::new(items, 2).with_place(Some("#design-system".into()))
 }
 
 fn pdf_gallery() -> components::media_viewer::Gallery {
@@ -1841,10 +1841,10 @@ fn pdf_gallery() -> components::media_viewer::Gallery {
     let mut item = g.current().unwrap().clone();
     item.file.name = std::sync::Arc::from("brand-guide.pdf");
     item.file.mime = std::sync::Arc::from("application/pdf");
+    // The provider's picture of the first page, shown beside the name.
     item.file.kind = domain::FileKind::Pdf;
-    item.file.thumbs = std::sync::Arc::from([]);
     g = components::media_viewer::Gallery::new(vec![item], 0)
-        .with_place(Some("design-system".into()));
+        .with_place(Some("#design-system".into()));
     g
 }
 
@@ -2366,7 +2366,7 @@ fn code_viewer_capture(name: &str, narrow_pseudo: bool) {
                 item.file.size = CODE_VIEWER_TEXT.len() as u64;
                 item.file.preview = Some(std::sync::Arc::from(CODE_VIEWER_TEXT));
                 g = components::media_viewer::Gallery::new(vec![item], 0)
-                    .with_place(Some("eng-desktop".into()));
+                    .with_place(Some("#eng-desktop".into()));
                 parla::code_viewer::CodeViewer::new(g, None, std::rc::Rc::new(NoHost), window, cx)
             })
         });

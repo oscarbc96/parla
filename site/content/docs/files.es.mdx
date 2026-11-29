@@ -13,7 +13,9 @@ mensaje:
   páginas del PDF.
 - **Fragmentos**: muestran el nombre del archivo, el lenguaje, los números de
   línea y las primeras líneas.
-- **Clips**: son archivos de vídeo o audio con póster, nombre, tamaño y duración.
+- **Clips**: son archivos de vídeo o audio en un reproductor oscuro: el póster
+  con un botón de reproducir, la duración y, cuando el servicio proporciona
+  subtítulos, una marca **CC**.
 - **Otros archivos**: muestran un icono, el nombre y el tamaño.
 - Los archivos borrados muestran un marcador de posición.
 
@@ -34,12 +36,16 @@ nombre del archivo, quién lo envió, cuándo y su tamaño.
   que la ventana.
 - **Copiar imagen**, **Descargar**, **Abrir en la app predeterminada** y **Abrir
   en el canal** están en la barra de herramientas. Escape cierra el visor.
+- Un PDF muestra la imagen de su primera página que proporciona el servicio,
+  cuando la hay, con **Abrir en la app predeterminada** para leer el resto.
 
 Haz clic en un archivo de código o texto, o en **Abrir en el visor** de una
 tarjeta de fragmento, para abrir el visor de código. Muestra el nombre del
 archivo, quién lo envió, dónde y cuándo, con números de línea, ajuste de línea,
-copiar y descargar. `cmd-f` abre la búsqueda dentro del archivo; Escape cierra la
-búsqueda y un segundo Escape cierra la ventana.
+copiar y descargar. La barra de estado indica la codificación, los finales de
+línea (LF o CRLF), la sangría, el tamaño, las líneas y el lenguaje. `cmd-f` abre
+la búsqueda dentro del archivo; Escape cierra la búsqueda y un segundo Escape
+cierra la ventana.
 
 Los fragmentos muestran una vista previa de como mucho 400 líneas o 64 KB. Cuando
 la vista previa es solo una parte del archivo, la tarjeta lo indica, **Copiar
@@ -52,8 +58,10 @@ En macOS, **Reproducir** descarga el clip en la caché y lo reproduce con el
 decodificador del sistema. Parla nunca inicia un clip por sí solo. Haz clic otra
 vez en la tarjeta para pausar y reanudar sin quitar el teclado del compositor.
 
-La tarjeta muestra pausa y reanudación, una barra de búsqueda, velocidad (1x,
-1,5x y 2x), silencio y volumen, y subtítulos cuando el servicio los proporciona.
+Mientras se reproduce, los controles están sobre la parte inferior de la imagen:
+una barra de búsqueda, pausa y reanudación, silencio y volumen, el tiempo,
+subtítulos cuando el servicio los proporciona y velocidad (1x, 1,5x y 2x). Los
+subtítulos se muestran sobre la imagen.
 Con la tarjeta enfocada, Espacio reproduce o pausa, Izquierda y Derecha mueven 5
 segundos y `m` silencia. Un clip se pausa cuando sale de la vista o la ventana
 pierde el foco.
@@ -87,7 +95,8 @@ como fichas con una miniatura o una insignia de tipo, el nombre y el tamaño, y
 cada una tiene un botón para quitarla. Tu texto se convierte en el comentario de
 los archivos y puede estar vacío. El compositor del hilo funciona igual.
 
-Al enviar, cada ficha muestra **Subiendo** con su tamaño y un botón **Cancelar**.
+Al enviar, cada ficha muestra **Subiendo** con cuánto del archivo se ha enviado
+(por ejemplo, "1,2 MB de 1,9 MB · 64%") y un botón **Cancelar**.
 **Enviar** espera a que terminen las subidas. Si una subida falla, la ficha se
 pone roja con el motivo y ofrece **Reintentar** y **Quitar**. Las subidas
 necesitan conexión y no se ponen en cola: enviar sin conexión muestra un error y

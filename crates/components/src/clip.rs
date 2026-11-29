@@ -17,8 +17,8 @@ use gpui::{
 use i18n::{LanguageIdentifier, Localizer};
 use themes::{Theme, metrics};
 
-use crate::controls::{IconButtonSize, focus_style, icon_button_styled, on_activate_app};
-use crate::files::{Card, PREVIEW_W, format_size, shell};
+use crate::controls::{IconButtonSize, focus_style, icon_button_styled_hover, on_activate_app};
+use crate::files::{Card, format_size, shell};
 use crate::icon::IconName;
 use crate::media::{MediaImage, key_hash};
 use crate::platform::{ClipError, Frame, VideoPlayer};
@@ -797,9 +797,62 @@ pub fn failure_text(failure: &ClipFailure, l: &Localizer) -> String {
     .into_owned()
 }
 
+/// The dark 16:9 player box every clip state is drawn in (the VideoClip
+/// board's `.player`): the same ground in every theme, like the media viewer.
+fn player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui::Div> {
+    let tokens = themes::parla_tokens(theme);
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .my_1()
+        .w(metrics::LAYOUT_CLIP_WIDTH)
+        .max_w_full()
+        .h(metrics::LAYOUT_CLIP_HEIGHT)
+        .rounded(metrics::RADIUS_LG)
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.colors().border)
+        .bg(tokens.viewer_bg)
+        .text_xs()
+        .text_color(tokens.viewer_text)
+}
+
+/// A picture centred on the player ground.
+fn stage(picture: Option<AnyElement>) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .children(picture)
+}
+
+/// A dark pill over the picture: the duration, the captions mark.
+fn chip(theme: &Theme) -> gpui::Div {
+    let tokens = themes::parla_tokens(theme);
+    div()
+        .absolute()
+        .bottom(metrics::SPACE_4)
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_2)
+        .h(metrics::SPACE_8)
+        .px(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_FULL)
+        .bg(tokens.viewer_nav_bg)
+        .text_color(tokens.viewer_text)
+        .text_size(metrics::FONT_SIZE_2XS)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+}
+
 /// Draws a [`Card::Clip`] that has no open decoder (poster, downloading,
-/// fallback). The caller adds the click handler. An open clip is drawn by
-/// [`render_open_clip`].
+/// fallback): the poster with a centred signal play button, the duration and
+/// a captions chip. The caller adds the click handler. An open clip is drawn
+/// by [`render_open_clip`].
 pub fn render_clip(
     card: &Card,
     state: &ClipState,
@@ -807,12 +860,12 @@ pub fn render_clip(
     l: &Localizer,
     id: impl Into<gpui::ElementId>,
 ) -> Stateful<gpui::Div> {
-    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
     let Card::Clip {
         poster,
         name,
-        size,
         duration_ms,
+        captions,
         ..
     } = card
     else {
@@ -820,41 +873,101 @@ pub fn render_clip(
     };
     let picture = poster.as_ref().map(|t| {
         MediaImage::new(t.clone(), name.clone())
-            .max_size(PREVIEW_W as f32, 240.0)
+            .max_size(
+                metrics::LAYOUT_CLIP_WIDTH.as_f32(),
+                metrics::LAYOUT_CLIP_HEIGHT.as_f32(),
+            )
             .into_any_element()
     });
-    let progress = duration_ms.map(format_time).unwrap_or_default();
-    let mut el = shell(theme, id).children(picture).child(
+    let label = control_label(state, l);
+    let fallback = matches!(state, ClipState::Fallback(_));
+    let button = div()
+        .debug_selector(|| "clip-poster-play".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(metrics::SPACE_12)
+        .rounded_full()
+        .bg(tokens.signal)
+        .shadow_lg()
+        .child(
+            crate::icon::Icon::new(if fallback {
+                IconName::External
+            } else {
+                IconName::Play
+            })
+            .size(metrics::ICON_SIZE_XL)
+            .color(tokens.viewer_bg),
+        );
+    // Past the poster, the state reads under the button (downloading,
+    // opening, or why it opens in the browser).
+    let status = (*state != ClipState::Poster).then(|| {
         div()
             .flex()
-            .gap_2()
-            .child(div().child(name.clone()))
+            .flex_col()
+            .items_center()
+            .gap(metrics::SPACE_1)
+            .max_w_full()
+            .px(metrics::SPACE_6)
+            .text_center()
             .child(
                 div()
-                    .text_color(colors.text_muted)
-                    .child(format_size(*size, l)),
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(label.clone()),
             )
-            .child(div().text_color(colors.text_muted).child(progress)),
-    );
-    el = el.child(
-        div()
-            .text_color(colors.text_accent)
-            .child(control_label(state, l)),
-    );
-    if let ClipState::Fallback(why) = state {
-        el = el.child(
+            .children(match state {
+                ClipState::Fallback(why) => Some(
+                    div()
+                        .text_color(tokens.viewer_muted)
+                        .child(failure_text(why, l)),
+                ),
+                _ => None,
+            })
+    });
+    player(theme, id)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .child(stage(picture))
+        .child(
             div()
-                .text_color(colors.text_muted)
-                .child(failure_text(why, l)),
-        );
-    }
-    el
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(metrics::SPACE_4)
+                .child(button)
+                .children(status),
+        )
+        .children(duration_ms.map(|d| {
+            chip(theme)
+                .debug_selector(|| "clip-duration".into())
+                .right(metrics::SPACE_4)
+                .child(format_time(d))
+        }))
+        .children(captions.then(|| {
+            chip(theme)
+                .debug_selector(|| "clip-captions-chip".into())
+                .left(metrics::SPACE_4)
+                .child(
+                    crate::icon::Icon::new(IconName::Captions)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(tokens.viewer_text),
+                )
+                .child(t!(l, "clip-captions-chip").into_owned())
+        }))
 }
 
-/// Draws an open clip (playing or paused) with its controls: play and pause,
-/// seek bar, time, speed, mute and volume, and captions when the provider
-/// supplies them. Its texts and handler come from the controller, so a frame
-/// builds no strings. `None` when the clip is not open or has no handler.
+/// Draws an open clip (playing or paused) with its controls over the bottom
+/// of the picture on a dark fade: seek bar, then play and pause, mute and
+/// volume, time, captions and speed. Its texts and handler come from the
+/// controller, so a frame builds no strings. `None` when the clip is not open
+/// or has no handler.
 pub fn render_open_clip(
     ctl: &mut ClipController,
     seek_focus: &FocusHandle,
@@ -869,7 +982,11 @@ pub fn render_open_clip(
     ctl.labels(l);
     let ctl = &*ctl;
     let labels = &ctl.labels.as_ref()?.1;
-    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
+    let (max_w, max_h) = (
+        metrics::LAYOUT_CLIP_WIDTH.as_f32(),
+        metrics::LAYOUT_CLIP_HEIGHT.as_f32(),
+    );
     let picture: Option<AnyElement> = match ctl.last_frame() {
         #[cfg(target_os = "macos")]
         Some(Frame {
@@ -877,7 +994,7 @@ pub fn render_open_clip(
             height,
             data: crate::platform::FrameData::Surface(buf),
         }) if *width > 0 && *height > 0 => {
-            let scale = (PREVIEW_W as f32 / *width as f32).min(240.0 / *height as f32);
+            let scale = (max_w / *width as f32).min(max_h / *height as f32);
             Some(
                 gpui::surface(gpui_pixel_buffer(buf))
                     .w(px(*width as f32 * scale))
@@ -887,7 +1004,7 @@ pub fn render_open_clip(
         }
         _ => ctl.poster.as_ref().map(|t| {
             MediaImage::new(t.clone(), ctl.name.as_ref())
-                .max_size(PREVIEW_W as f32, 240.0)
+                .max_size(max_w, max_h)
                 .into_any_element()
         }),
     };
@@ -897,45 +1014,55 @@ pub fn render_open_clip(
     let error = ctl.captions_error().then(|| {
         div()
             .debug_selector(|| "clip-captions-error".into())
-            .text_color(colors.text_muted)
+            .absolute()
+            .top(metrics::SPACE_4)
+            .left(metrics::SPACE_4)
+            .px(metrics::SPACE_3)
+            .py(metrics::SPACE_1)
+            .rounded(metrics::RADIUS_SM)
+            .bg(tokens.viewer_nav_bg)
+            .text_color(tokens.viewer_text)
             .child(labels.captions_error.clone())
     });
     Some(
-        shell(theme, id)
-            .children(picture)
+        player(theme, id)
+            .aria_label(ctl.name.clone())
+            .child(stage(picture))
             .children(caption)
-            .child(controls(ctl, labels, &on, seek_focus, theme))
             .children(error)
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().child(ctl.name.clone()))
-                    .child(
-                        div()
-                            .text_color(colors.text_muted)
-                            .child(labels.size.clone()),
-                    ),
-            ),
+            .child(controls(ctl, labels, &on, seek_focus, theme)),
     )
 }
 
-/// The caption showing now, on the sunken ground; empty between cues.
+/// The caption showing now, white on a dark box over the picture, above the
+/// controls; nothing between cues.
 fn caption_box(text: Option<SharedString>, theme: &Theme) -> gpui::Div {
+    let tokens = themes::parla_tokens(theme);
     div()
-        .debug_selector(|| "clip-caption".into())
-        .min_h(metrics::SPACE_8)
-        .px(metrics::SPACE_4)
-        .py(metrics::SPACE_2)
-        .rounded(metrics::RADIUS_XS)
-        .bg(themes::parla_tokens(theme).bg_sunken)
-        .text_color(theme.colors().text)
-        .text_size(metrics::FONT_SIZE_SM)
-        .text_center()
-        .children(text)
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(metrics::SPACE_12)
+        .flex()
+        .justify_center()
+        .px(metrics::SPACE_6)
+        .child(
+            div()
+                .debug_selector(|| "clip-caption".into())
+                .min_h(metrics::SPACE_8)
+                .px(metrics::SPACE_4)
+                .py(metrics::SPACE_2)
+                .rounded(metrics::RADIUS_SM)
+                .bg(tokens.viewer_nav_bg)
+                .text_color(tokens.viewer_text)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_center()
+                .children(text),
+        )
 }
 
-/// Seek bar over a row of play and pause, time, speed, mute, volume and captions.
+/// Seek bar over a row of play and pause, mute, volume, time, captions and
+/// speed, on a dark fade over the bottom of the picture.
 fn controls(
     ctl: &ClipController,
     labels: &ClipLabels,
@@ -943,7 +1070,7 @@ fn controls(
     seek_focus: &FocusHandle,
     theme: &Theme,
 ) -> gpui::Div {
-    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
     let fraction = match ctl.duration_ms {
         Some(d) if d > 0 => (ctl.position_ms() as f32 / d as f32).clamp(0.0, 1.0),
         _ => 0.0,
@@ -974,7 +1101,7 @@ fn controls(
     let row = div()
         .flex()
         .items_center()
-        .gap_2()
+        .gap(metrics::SPACE_1)
         .child(icon_control(
             "clip-play-pause",
             play_icon,
@@ -984,13 +1111,6 @@ fn controls(
             on,
             ClipControl::PlayPause,
         ))
-        .child(
-            div()
-                .flex_1()
-                .text_color(colors.text_muted)
-                .child(labels.time.clone()),
-        )
-        .child(speed_control(labels, theme, on))
         .child(icon_control(
             "clip-mute",
             mute_icon,
@@ -1010,6 +1130,14 @@ fn controls(
             theme,
             on,
         ))
+        .child(
+            div()
+                .flex_1()
+                .ml(metrics::SPACE_4)
+                .text_size(metrics::FONT_SIZE_XS)
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .child(labels.time.clone()),
+        )
         .children(ctl.has_captions().then(|| {
             icon_control(
                 "clip-captions",
@@ -1020,8 +1148,27 @@ fn controls(
                 on,
                 ClipControl::Captions,
             )
-        }));
-    div().flex().flex_col().child(seek).child(row)
+        }))
+        .child(speed_control(labels, theme, on));
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .flex()
+        .flex_col()
+        .gap(metrics::SPACE_1)
+        .pt(metrics::SPACE_6)
+        .px(metrics::SPACE_4)
+        .pb(metrics::SPACE_4)
+        .text_color(tokens.viewer_text)
+        .bg(gpui::linear_gradient(
+            180.0,
+            gpui::linear_color_stop(tokens.viewer_nav_bg.opacity(0.0), 0.0),
+            gpui::linear_color_stop(tokens.viewer_nav_bg, 1.0),
+        ))
+        .child(seek)
+        .child(row)
 }
 
 /// Stops a press on a control from moving keyboard focus (the composer keeps
@@ -1030,8 +1177,8 @@ fn keep_focus(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
     el.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
-/// An icon button; `toggled` draws a toggle (muted, captions on) in the
-/// accent so its state reads at a glance.
+/// A white icon button over the picture; `toggled` draws a toggle (muted,
+/// captions on) on a light ground so its state reads at a glance.
 fn icon_control(
     id: &'static str,
     icon: IconName,
@@ -1042,19 +1189,18 @@ fn icon_control(
     control: ClipControl,
 ) -> Stateful<gpui::Div> {
     let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
     let pressed = toggled == Some(true);
+    let hover = tokens.viewer_control_hover;
     let on = on.clone();
-    let el = icon_button_styled(
+    let el = icon_button_styled_hover(
         id,
         icon,
         label.clone(),
         IconButtonSize::Small,
-        Some(if pressed {
-            colors.text_on_accent
-        } else {
-            colors.text_accent
-        }),
+        Some(tokens.viewer_text),
         false,
+        hover,
         colors,
         move |window, cx| {
             cx.stop_propagation();
@@ -1064,7 +1210,9 @@ fn icon_control(
     .debug_selector(move || id.into())
     .role(gpui::Role::Button)
     .aria_label(label)
-    .when(pressed, |d| d.bg(colors.element_background))
+    .size(metrics::LAYOUT_ICON_TILE)
+    .rounded(metrics::RADIUS_CHROME)
+    .when(pressed, |d| d.bg(tokens.viewer_control_hover))
     .when_some(toggled, |d, t| {
         d.aria_toggled(if t {
             gpui::Toggled::True
@@ -1078,6 +1226,8 @@ fn icon_control(
 /// The speed as text (`1.5x`); a click steps to the next speed.
 fn speed_control(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> Stateful<gpui::Div> {
     let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
+    let hover = tokens.viewer_control_hover;
     let on = on.clone();
     let el = on_activate_app(
         div()
@@ -1087,12 +1237,14 @@ fn speed_control(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> Stat
             .aria_label(labels.speed_aria.clone())
             .flex()
             .items_center()
-            .min_h(metrics::LAYOUT_ICON_BUTTON_SM)
-            .px(metrics::SPACE_3)
-            .rounded(metrics::RADIUS_XS)
+            .h(metrics::LAYOUT_ICON_TILE)
+            .px(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_CHROME)
             .cursor_pointer()
-            .text_color(colors.text_accent)
-            .hover(|s| s.bg(colors.element_hover))
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_BOLD)
+            .text_color(tokens.viewer_text)
+            .hover(move |s| s.bg(hover))
             .tab_stop(true)
             .focusable()
             .focus_visible(focus_style(colors))
@@ -1158,22 +1310,48 @@ fn bar(
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
     let record = state.bounds.clone();
+    // Seek: the played part in signal and a white thumb with a signal halo.
+    // Volume: filled in white, no thumb.
+    let fill = match kind {
+        BarKind::Seek => tokens.signal,
+        BarKind::Volume => tokens.viewer_text,
+    };
+    let thumb = (kind == BarKind::Seek).then(|| {
+        div()
+            .debug_selector(|| "clip-seek-thumb".into())
+            .absolute()
+            .top(-metrics::SPACE_2)
+            .left(relative(fraction))
+            .ml(-metrics::SPACE_3)
+            .size(metrics::SPACE_5)
+            .rounded_full()
+            .bg(tokens.viewer_text)
+            .shadow(vec![gpui::BoxShadow {
+                color: tokens.signal.opacity(0.4),
+                offset: gpui::point(px(0.0), px(0.0)),
+                blur_radius: px(0.0),
+                spread_radius: metrics::SPACE_1 + px(1.0),
+                inset: false,
+            }])
+    });
     let track = div()
         .relative()
         .w_full()
         .h(metrics::SPACE_2)
         .rounded(metrics::RADIUS_FULL)
-        .bg(tokens.border_control)
+        .bg(tokens.viewer_border)
         .child(
             div()
+                .debug_selector(move || format!("{}-fill", kind.id()))
                 .absolute()
                 .top_0()
                 .left_0()
                 .h_full()
                 .w(relative(fraction))
                 .rounded(metrics::RADIUS_FULL)
-                .bg(colors.text_accent),
+                .bg(fill),
         )
+        .children(thumb)
         .child(
             gpui::canvas(move |b, _, _| record.set(b), |_, _, _, _| {})
                 .absolute()

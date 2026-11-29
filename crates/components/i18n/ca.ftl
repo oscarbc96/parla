@@ -199,7 +199,7 @@ composer-link-placeholder = Enganxa un enllaç i prem Intro
 composer-link-invalid = Escriu una adreça web (http, https o mailto)
 composer-staged-ready = Llest · { $size }
 composer-staged-uploading = Pujant · { $size }
-composer-staged-uploading-pct = { $size } · { $percent }%
+composer-staged-uploading-pct = { $done } de { $size } · { $percent }%
 composer-staged-failed = La pujada ha fallat · { $reason }
 composer-staged-cancelled = Pujada cancel·lada
 composer-staged-retry = Torna-ho a provar
@@ -262,7 +262,14 @@ slash-unsupported = /{ $name } no és compatible amb Parla
 slash-unknown-name = No hi ha cap persona ni conversa anomenada { $name }
 
 ## Selector d'emojis
-picker-tab-emoji = Emojis
+picker-category-recent = Recents
+picker-category-smileys = Cares
+picker-category-people = Persones
+picker-category-objects = Objectes i natura
+picker-category-symbols = Símbols
+picker-category-flags = Banderes
+picker-skin-tone = To de pell
+picker-skin-tone-next = Següent to de pell
 picker-tab-custom = Personalitzats
 picker-search = Cerca un emoji
 picker-results = Resultats
@@ -348,6 +355,7 @@ clip-error-decoder-detail = Ha fallat el descodificador: { $detail }
 clip-mute = Silencia
 clip-unmute = Activa el so
 clip-captions = Subtítols
+clip-captions-chip = CC
 clip-speed-label = Velocitat de reproducció, { $speed }
 clip-speed-value = { $fraction ->
     [whole] { $whole }x

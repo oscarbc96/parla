@@ -11,8 +11,9 @@ use gpui::{
     KeyDownEvent, Render, SharedString, UniformListScrollHandle, Window, actions, div, prelude::*,
     uniform_list,
 };
-use themes::ActiveTheme;
+use themes::{ActiveTheme, metrics};
 
+use crate::icon::{Icon, IconName};
 use crate::reactions::{glyph, tooltip_shared};
 
 actions!(
@@ -33,7 +34,7 @@ pub const KEY_CONTEXT: &str = "Picker";
 /// Grid columns (arrow keys move by one, up/down by a row).
 pub const COLUMNS: usize = 8;
 /// Rows the grid shows before it scrolls; the rest are virtualised.
-const GRID_ROWS: usize = 6;
+const GRID_ROWS: usize = 4;
 const MAX_SHOWN: usize = 160;
 const MAX_RECENT: usize = 16;
 
@@ -61,6 +62,92 @@ pub struct PickerDismissed;
 pub enum PickerTab {
     Standard,
     Custom,
+}
+
+/// A category icon tab of the Standard emoji (the Popovers board's `.cat`).
+/// Recent is the opening view: the Recent row over every emoji; the others
+/// list one part of the set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickerCategory {
+    Recent,
+    Smileys,
+    People,
+    Objects,
+    Symbols,
+    Flags,
+}
+
+impl PickerCategory {
+    /// Every category, in tab order.
+    pub const ALL: [PickerCategory; 6] = [
+        PickerCategory::Recent,
+        PickerCategory::Smileys,
+        PickerCategory::People,
+        PickerCategory::Objects,
+        PickerCategory::Symbols,
+        PickerCategory::Flags,
+    ];
+
+    /// Whether `group` is listed under this category. Objects holds what the
+    /// board has no tab for: nature, food, travel and activities too.
+    pub fn holds(self, group: emojis::Group) -> bool {
+        use emojis::Group as G;
+        match self {
+            PickerCategory::Recent => true,
+            PickerCategory::Smileys => group == G::SmileysAndEmotion,
+            PickerCategory::People => group == G::PeopleAndBody,
+            PickerCategory::Objects => matches!(
+                group,
+                G::AnimalsAndNature
+                    | G::FoodAndDrink
+                    | G::TravelAndPlaces
+                    | G::Activities
+                    | G::Objects
+            ),
+            PickerCategory::Symbols => group == G::Symbols,
+            PickerCategory::Flags => group == G::Flags,
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            PickerCategory::Recent => IconName::Clock,
+            PickerCategory::Smileys => IconName::Smile,
+            PickerCategory::People => IconName::Users,
+            PickerCategory::Objects => IconName::Zap,
+            PickerCategory::Symbols => IconName::Star,
+            PickerCategory::Flags => IconName::Globe,
+        }
+    }
+
+    /// The tab's accessible name and tooltip.
+    pub fn label(self, cx: &App) -> String {
+        match self {
+            PickerCategory::Recent => t!(cx, "picker-category-recent"),
+            PickerCategory::Smileys => t!(cx, "picker-category-smileys"),
+            PickerCategory::People => t!(cx, "picker-category-people"),
+            PickerCategory::Objects => t!(cx, "picker-category-objects"),
+            PickerCategory::Symbols => t!(cx, "picker-category-symbols"),
+            PickerCategory::Flags => t!(cx, "picker-category-flags"),
+        }
+        .into_owned()
+    }
+}
+
+/// Swatch of skin tone 1..=5, `None` for the default yellow: the Unicode
+/// reference skin colours, content rather than chrome, the same in every theme.
+// design: allow the return type, not a colour literal
+fn tone_swatch(n: Option<u8>) -> gpui::Hsla {
+    let hex = match n {
+        Some(1) => 0xF7DECE,
+        Some(2) => 0xF3D2A2,
+        Some(3) => 0xD5AB88,
+        Some(4) => 0xAF7E57,
+        Some(5) => 0x7C533E,
+        _ => 0xF5C26B,
+    };
+    // design: allow Unicode skin tone reference colours, content and not chrome
+    gpui::rgb(hex).into()
 }
 
 /// Subsequence match score of `query` in `cand` (both compared lowercase); higher is better.
@@ -118,6 +205,8 @@ pub struct EmojiPicker {
     images: HashMap<Arc<str>, ImageRef>,
     custom_enabled: bool,
     tab: PickerTab,
+    /// Category of the Standard tab; only an empty query lists by category.
+    category: PickerCategory,
     skin_tone: Option<u8>,
     selected: usize,
     /// The keyboard selection is in the Recent row (at this index), not the grid.
@@ -149,6 +238,7 @@ impl EmojiPicker {
             images,
             custom_enabled,
             tab: PickerTab::Standard,
+            category: PickerCategory::Recent,
             skin_tone: None,
             selected: 0,
             recent_sel: None,
@@ -190,6 +280,36 @@ impl EmojiPicker {
             self.refresh();
             cx.notify();
         }
+    }
+
+    /// The Standard tab's category.
+    pub fn category(&self) -> PickerCategory {
+        self.category
+    }
+
+    /// Opens the Standard tab on `category`.
+    pub fn select_category(&mut self, category: PickerCategory, cx: &mut Context<Self>) {
+        self.tab = PickerTab::Standard;
+        self.category = category;
+        self.selected = 0;
+        self.recent_sel = None;
+        self.refresh();
+        self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
+        cx.notify();
+    }
+
+    /// The skin tone after the current one, wrapping back to the default.
+    pub fn next_skin_tone(&mut self, cx: &mut Context<Self>) {
+        let next = match self.skin_tone {
+            None => Some(1),
+            Some(n) if n < 5 => Some(n + 1),
+            Some(_) => None,
+        };
+        self.set_skin_tone(next, cx);
+    }
+
+    pub fn skin_tone(&self) -> Option<u8> {
+        self.skin_tone
     }
 
     /// Skin tone 1..=5 (light to dark); `None` for the default yellow.
@@ -256,8 +376,15 @@ impl EmojiPicker {
         match self.tab {
             PickerTab::Custom => self.custom_results().into_iter().map(|(_, e)| e).collect(),
             PickerTab::Standard => {
+                // Typing searches every category.
+                let category = if self.query.is_empty() {
+                    self.category
+                } else {
+                    PickerCategory::Recent
+                };
                 let mut v: Vec<(i32, &'static emojis::Emoji, &'static str)> = emojis::iter()
                     .filter(|e| e.skin_tone().is_none_or(|t| t == emojis::SkinTone::Default))
+                    .filter(|e| category.holds(e.group()))
                     .filter_map(|e| {
                         e.shortcodes()
                             .filter_map(|s| fuzzy_score(&self.query, s).map(|n| (n, s)))
@@ -270,7 +397,11 @@ impl EmojiPicker {
                     .map(|(s, e, code)| (s, code.to_string(), self.standard_ref(e, code)))
                     .collect();
                 if self.query.is_empty() {
-                    rows.truncate(MAX_SHOWN);
+                    // One category lists all of it (the grid is virtualised);
+                    // the opening view caps the whole set.
+                    if category == PickerCategory::Recent {
+                        rows.truncate(MAX_SHOWN);
+                    }
                 } else {
                     // The Emoji tab searches the workspace's custom emoji too.
                     if self.custom_enabled {
@@ -312,9 +443,20 @@ impl EmojiPicker {
         self.pick(e, cx);
     }
 
-    /// The Recent row is drawn: no query, Standard tab, something recent.
+    /// The Recent row is drawn: no query, Standard tab on Recent, something recent.
     fn recent_shown(&self) -> bool {
-        self.query.is_empty() && self.tab == PickerTab::Standard && !self.recent.is_empty()
+        self.query.is_empty()
+            && self.tab == PickerTab::Standard
+            && self.category == PickerCategory::Recent
+            && !self.recent.is_empty()
+    }
+
+    /// The emoji the keyboard selection is on, named in the preview footer.
+    pub fn highlighted(&self) -> Option<&EmojiRef> {
+        match self.recent_selected() {
+            Some(i) => self.recent.get(i),
+            None => self.cache.get(self.selected),
+        }
     }
 
     /// Index of the keyboard selection inside the Recent row, if it is there.
@@ -408,14 +550,13 @@ impl EmojiPicker {
         let recent_sel = self.recent_selected();
         let mut out = Vec::with_capacity(range.len());
         for row in range {
-            let mut line = div()
-                .id(("picker-row", row))
-                .flex()
-                .h(themes::metrics::SPACE_9);
+            let mut line = grid_line(div().id(("picker-row", row)));
             for col in 0..COLUMNS {
                 let i = row * COLUMNS + col;
                 let Some(e) = self.cache.get(i).cloned() else {
-                    break;
+                    // Empty cells keep the columns of a short last row.
+                    line = line.child(div().flex_1());
+                    continue;
                 };
                 let tooltip = self
                     .labels
@@ -423,19 +564,10 @@ impl EmojiPicker {
                     .cloned()
                     .unwrap_or_else(|| format!(":{}:", e.shortcode).into());
                 let e2 = e.clone();
+                let selected = i == self.selected && recent_sel.is_none();
                 line = line.child(
-                    div()
-                        .id(("picker-cell", i))
-                        .w(themes::metrics::SPACE_9)
-                        .h(themes::metrics::SPACE_9)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_md()
-                        .overflow_hidden()
-                        .when(i == self.selected && recent_sel.is_none(), |d| {
-                            d.bg(colors.accent_soft)
-                        })
+                    grid_cell(div().id(("picker-cell", i)), selected, &colors)
+                        .debug_selector(move || format!("picker-cell-{i}"))
                         .child(self.cell_content(&e, cx))
                         .tooltip(tooltip_shared(tooltip))
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(e2.clone(), cx))),
@@ -447,6 +579,54 @@ impl EmojiPicker {
     }
 }
 
+/// Height of one grid row: a cell and the gap under it.
+fn row_height() -> gpui::Pixels {
+    metrics::LAYOUT_EMOJI_CELL + metrics::SPACE_1
+}
+
+/// A row of grid cells with the board's 2 px gaps.
+fn grid_line(d: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
+    d.flex()
+        .w_full()
+        .h(row_height())
+        .pb(metrics::SPACE_1)
+        .gap(metrics::SPACE_1)
+}
+
+/// One emoji cell: 34 px tall, the selected one on the soft accent with an
+/// inset accent ring (the board's `.em-grid span.on`).
+fn grid_cell(
+    d: gpui::Stateful<gpui::Div>,
+    selected: bool,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
+    let (soft, ring, hover) = (
+        colors.accent_soft,
+        colors.element_background,
+        colors.element_hover,
+    );
+    d.flex_1()
+        .min_w_0()
+        .h(metrics::LAYOUT_EMOJI_CELL)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(metrics::RADIUS_CHROME)
+        .overflow_hidden()
+        .text_size(metrics::FONT_SIZE_2XL)
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover))
+        .when(selected, |d| {
+            d.bg(soft).shadow(vec![gpui::BoxShadow {
+                color: ring,
+                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                blur_radius: gpui::px(0.0),
+                spread_radius: metrics::LAYOUT_CELL_RING,
+                inset: true,
+            }])
+        })
+}
+
 impl Focusable for EmojiPicker {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -456,67 +636,131 @@ impl Focusable for EmojiPicker {
 impl Render for EmojiPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let colors = theme.colors();
+        let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
         let rows = self.cache.len().div_ceil(COLUMNS);
-        let grid_h = themes::metrics::SPACE_9 * rows.min(GRID_ROWS) as f32;
         let recent_sel = self.recent_selected();
-        let recent = if self.query.is_empty() && self.tab == PickerTab::Standard {
+        let recent = if self.recent_shown() {
             self.recent()
         } else {
             Vec::new()
         };
+        // The Recent rows take their height from the grid, so the picker keeps one size.
+        let grid_rows = GRID_ROWS
+            .saturating_sub(recent.len().div_ceil(COLUMNS))
+            .max(1);
+        let grid_h = row_height() * rows.min(grid_rows) as f32;
 
-        let mut tabs = div().flex().flex_none().gap_2();
-        for (i, t) in self.tabs().into_iter().enumerate() {
-            let active = t == self.tab;
-            tabs = tabs.child(
-                div()
-                    .id(("picker-tab", i))
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .text_xs()
-                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
-                    .text_color(if active {
-                        colors.text
-                    } else {
-                        colors.text_muted
-                    })
-                    .when(active, |d| d.bg(colors.accent_soft))
-                    .child(match t {
-                        PickerTab::Standard => t!(cx, "picker-tab-emoji").into_owned(),
-                        PickerTab::Custom => t!(cx, "picker-tab-custom").into_owned(),
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_tab(t, cx))),
-            );
+        // Category icon tabs; Custom sits last when the workspace has custom emoji.
+        let tab = |id: (&'static str, usize),
+                   icon: IconName,
+                   label: String,
+                   active: bool|
+         -> gpui::Stateful<gpui::Div> {
+            let hover = colors.element_hover;
+            div()
+                .id(id)
+                .role(gpui::Role::Tab)
+                .aria_label(label.clone())
+                .aria_selected(active)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::LAYOUT_ICON_TILE)
+                .rounded(metrics::RADIUS_CHROME)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(&colors))
+                .when(active, |d| d.bg(colors.accent_soft))
+                .when(!active, |d| d.hover(move |d| d.bg(hover)))
+                .tooltip(crate::reactions::tooltip_view(label))
+                .child(
+                    Icon::new(icon)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(if active {
+                            tokens.accent_soft_text
+                        } else {
+                            tokens.text_subtle
+                        }),
+                )
+        };
+        let mut tabs = div()
+            .id("picker-tabs")
+            .debug_selector(|| "picker-tabs".into())
+            .role(gpui::Role::TabList)
+            .flex()
+            .flex_none()
+            .gap(metrics::SPACE_1)
+            .mt(metrics::SPACE_1)
+            .pb(metrics::SPACE_4)
+            .border_b_1()
+            .border_color(tokens.border_subtle);
+        for (i, c) in PickerCategory::ALL.into_iter().enumerate() {
+            let active = self.tab == PickerTab::Standard && self.category == c;
+            tabs = tabs.child(crate::controls::on_activate(
+                tab(("picker-category", i), c.icon(), c.label(cx), active)
+                    .debug_selector(move || format!("picker-category-{i}")),
+                cx,
+                move |this, _, cx| this.select_category(c, cx),
+            ));
         }
-        let mut tones = div().flex().flex_none().gap_1().text_xs();
-        for (i, n) in [None, Some(1u8), Some(2), Some(3), Some(4), Some(5)]
-            .into_iter()
-            .enumerate()
-        {
-            let label = match n {
-                None => "\u{270B}".to_string(),
-                Some(n) => tone(n)
-                    .and_then(|t| emojis::get("\u{270B}").and_then(|e| e.with_skin_tone(t)))
-                    .map(|e| e.as_str().to_string())
-                    .unwrap_or_default(),
-            };
-            tones = tones.child(
-                div()
-                    .id(("picker-tone", i))
-                    .px_1()
-                    .when(self.skin_tone == n, |d| d.bg(colors.accent_soft))
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_skin_tone(n, cx))),
-            );
+        if self.custom_enabled {
+            let active = self.tab == PickerTab::Custom;
+            tabs = tabs.child(crate::controls::on_activate(
+                tab(
+                    ("picker-tab", 1),
+                    IconName::Image,
+                    t!(cx, "picker-tab-custom").into_owned(),
+                    active,
+                )
+                .debug_selector(|| "picker-tab-custom".into()),
+                cx,
+                |this, _, cx| this.select_tab(PickerTab::Custom, cx),
+            ));
         }
+
+        // The search field: always the typing target, so it wears the focus border.
+        let search = div()
+            .debug_selector(|| "picker-search".into())
+            .h(metrics::LAYOUT_INPUT_MIN)
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_4)
+            .px(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_MD)
+            .border_2()
+            .border_color(colors.border_focused)
+            .bg(colors.surface_background)
+            .text_size(metrics::FONT_SIZE_SM)
+            .child(
+                Icon::new(IconName::Search)
+                    .size(metrics::ICON_SIZE_BASE)
+                    .color(tokens.text_subtle),
+            )
+            .when(!self.query.is_empty(), |d| d.child(self.query.clone()))
+            .child(
+                div()
+                    .debug_selector(|| "picker-caret".into())
+                    .flex_none()
+                    .w(metrics::LAYOUT_CARET)
+                    .h(metrics::SPACE_6)
+                    .bg(tokens.signal),
+            )
+            .when(self.query.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(colors.text_muted)
+                        .child(t!(cx, "picker-search").into_owned()),
+                )
+            });
 
         let grid = div()
             .id("picker-grid")
             .debug_selector(|| "picker-grid".into())
-            .w(themes::metrics::SPACE_9 * COLUMNS as f32)
+            .w_full()
             .child(
                 uniform_list("picker-rows", rows, cx.processor(Self::render_rows))
                     .track_scroll(&self.scroll)
@@ -532,6 +776,111 @@ impl Render for EmojiPicker {
                 .text_color(tokens.text_subtle)
                 .child(label.to_uppercase())
         };
+
+        // Preview footer: the highlighted emoji, its shortcode and name, and the
+        // skin tone swatch (a click steps to the next tone).
+        let shown = self.highlighted().cloned();
+        let name = shown
+            .as_ref()
+            .and_then(|e| e.unicode.as_deref())
+            .and_then(emojis::get)
+            .map(|e| SharedString::new_static(e.name()));
+        let shortcode = match self.recent_selected() {
+            Some(_) => shown
+                .as_ref()
+                .map(|e| SharedString::from(format!(":{}:", e.shortcode))),
+            None => self.labels.get(self.selected).cloned(),
+        };
+        let raised = colors.elevated_surface_background;
+        let swatch_ring = colors.border_strong;
+        let tone_label = t!(cx, "picker-skin-tone").into_owned();
+        let footer = div()
+            .debug_selector(|| "picker-preview".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_4)
+            .mt(metrics::SPACE_1)
+            .pt(metrics::SPACE_4)
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(metrics::LAYOUT_EMOJI_PREVIEW)
+                    .text_size(metrics::LAYOUT_EMOJI_PREVIEW)
+                    .when_some(shown.as_ref(), |d, e| d.child(self.cell_content(e, cx))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .when_some(shortcode, |d, code| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_SM)
+                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                .child(code),
+                        )
+                    })
+                    .when_some(name, |d, name| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle)
+                                .child(name),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .child(tone_label.clone()),
+            )
+            .child(crate::controls::on_activate(
+                div()
+                    .id("picker-tone")
+                    .debug_selector(|| "picker-tone".into())
+                    .role(gpui::Role::Button)
+                    .aria_label(t!(cx, "picker-skin-tone-next").into_owned())
+                    .flex_none()
+                    .size(metrics::LAYOUT_SKIN_SWATCH)
+                    .rounded_full()
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .bg(tone_swatch(self.skin_tone))
+                    .shadow(vec![
+                        gpui::BoxShadow {
+                            color: raised,
+                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                            blur_radius: gpui::px(0.0),
+                            spread_radius: metrics::SPACE_1,
+                            inset: false,
+                        },
+                        gpui::BoxShadow {
+                            color: swatch_ring,
+                            offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                            blur_radius: gpui::px(0.0),
+                            spread_radius: metrics::SPACE_1 + gpui::px(1.0),
+                            inset: false,
+                        },
+                    ])
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .tooltip(crate::reactions::tooltip_view(tone_label)),
+                cx,
+                |this, _, cx| this.next_skin_tone(cx),
+            ));
+
         let mut root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -544,66 +893,59 @@ impl Render for EmojiPicker {
             .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.step(1, cx)))
             .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(PickerDismissed)))
             .on_key_down(cx.listener(Self::on_key_down))
+            .debug_selector(|| "picker".into())
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
-            // Capped: the grid scrolls, the search, tabs and skin tones stay in view.
-            .max_h(themes::metrics::LAYOUT_POPOVER_MAX_HEIGHT)
+            .gap(metrics::SPACE_3)
+            .w(metrics::LAYOUT_EMOJI_PICKER)
+            .p(metrics::SPACE_5)
+            // Capped: the grid scrolls, the search, tabs and preview stay in view.
+            .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
             .overflow_hidden()
-            .rounded(themes::metrics::RADIUS_LG)
+            .rounded(metrics::RADIUS_LG)
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
-            .text_color(colors.text)
             .shadow_lg()
-            .child(
-                div()
-                    .h(themes::metrics::LAYOUT_INPUT_MIN)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(colors.border)
-                    .text_size(themes::metrics::FONT_SIZE_SM)
-                    .child(if self.query.is_empty() {
-                        div()
-                            .text_color(colors.text_muted)
-                            .child(t!(cx, "picker-search").into_owned())
-                    } else {
-                        div().child(self.query.clone())
-                    }),
-            )
-            .child(tabs)
-            .child(caps(
-                t!(cx, "picker-results").into_owned(),
-                "picker-results",
-            ))
-            .child(grid);
+            .text_color(colors.text)
+            .child(search)
+            .child(tabs);
         if !recent.is_empty() {
-            let mut row = div().flex().flex_none().gap_1();
-            for (i, e) in recent.into_iter().enumerate() {
-                let e2 = e.clone();
-                row = row.child(
-                    div()
-                        .id(("picker-recent", i))
+            let mut rows = div().flex().flex_col().flex_none();
+            for (r, chunk) in recent.chunks(COLUMNS).enumerate() {
+                let mut line = grid_line(div().id(("picker-recent-row", r)));
+                for (c, e) in chunk.iter().enumerate() {
+                    let i = r * COLUMNS + c;
+                    let e2 = e.clone();
+                    line = line.child(
+                        grid_cell(
+                            div().id(("picker-recent", i)),
+                            recent_sel == Some(i),
+                            &colors,
+                        )
                         .debug_selector(move || format!("picker-recent-{i}"))
-                        .rounded_md()
-                        .when(recent_sel == Some(i), |d| d.bg(colors.accent_soft))
-                        .child(self.cell_content(&e, cx))
+                        .child(self.cell_content(e, cx))
                         .tooltip(tooltip_shared(format!(":{}:", e.shortcode).into()))
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(e2.clone(), cx))),
-                );
+                    );
+                }
+                for _ in chunk.len()..COLUMNS {
+                    line = line.child(div().flex_1());
+                }
+                rows = rows.child(line);
             }
             root = root
                 .child(caps(
                     t!(cx, "picker-frequent").into_owned(),
                     "picker-frequent",
                 ))
-                .child(row);
+                .child(rows);
         }
-        root.child(tones)
+        root.child(caps(
+            t!(cx, "picker-results").into_owned(),
+            "picker-results",
+        ))
+        .child(grid)
+        .child(footer)
     }
 }

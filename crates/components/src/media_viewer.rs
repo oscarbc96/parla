@@ -68,6 +68,19 @@ pub struct ViewerItem {
     pub sender: SharedString,
 }
 
+/// Where a gallery's files were posted, as the viewers name it: `#name` for a
+/// channel (public or private), the plain label for a direct or group message.
+pub fn place_label(kind: &domain::ConversationKind, label: &str) -> SharedString {
+    match kind {
+        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+            format!("#{label}").into()
+        }
+        domain::ConversationKind::Direct | domain::ConversationKind::Group => {
+            SharedString::from(label.to_string())
+        }
+    }
+}
+
 /// The files the viewer steps through, in timeline order, and the one shown.
 #[derive(Clone, Debug)]
 pub struct Gallery {
@@ -130,6 +143,7 @@ impl Gallery {
         at.map(|i| Self::new(items, i))
     }
 
+    /// `place` as the viewers' meta line names it: [`place_label`].
     pub fn with_place(mut self, place: Option<SharedString>) -> Self {
         self.place = place;
         self

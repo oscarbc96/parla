@@ -342,8 +342,8 @@ fn bars_take_arrow_keys(cx: &mut TestAppContext) {
     s.vcx.simulate_keystrokes("home");
     redraw(s.vcx);
     assert_eq!(s.log.borrow().1, 0);
-    // Play and pause, speed, mute, then the volume bar.
-    for _ in 0..4 {
+    // Play and pause, mute, then the volume bar (the board's order).
+    for _ in 0..3 {
         s.vcx.update(|w, cx| w.focus_next(cx));
     }
     s.vcx.simulate_keystrokes("down down");
@@ -432,4 +432,52 @@ fn captions_too_large_show_a_short_error(cx: &mut TestAppContext) {
     redraw(s.vcx);
     assert!(s.vcx.debug_bounds("clip-caption").is_none());
     assert!(s.vcx.debug_bounds("clip-captions-error").is_some());
+}
+
+#[gpui::test]
+fn open_controls_sit_over_the_picture_in_board_order(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    let card = s.vcx.debug_bounds("file-card-V1").expect("player drawn");
+    assert_eq!(card.size.width, themes::metrics::LAYOUT_CLIP_WIDTH);
+    assert_eq!(card.size.height, themes::metrics::LAYOUT_CLIP_HEIGHT);
+    let mut b = |sel: &'static str| s.vcx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel}"));
+    let (seek, play, mute, volume, captions, speed) = (
+        b("clip-seek"),
+        b("clip-play-pause"),
+        b("clip-mute"),
+        b("clip-volume"),
+        b("clip-captions"),
+        b("clip-speed"),
+    );
+    // Inside the player, over the bottom of the picture.
+    for c in [seek, play, speed] {
+        assert!(
+            c.top() >= card.top() && c.bottom() <= card.bottom(),
+            "{c:?} in {card:?}"
+        );
+    }
+    assert!(
+        seek.bottom() <= play.top(),
+        "the seek bar is above the buttons"
+    );
+    assert!(play.right() <= mute.left() && mute.right() <= volume.left());
+    assert!(volume.right() <= captions.left() && captions.right() <= speed.left());
+    assert_eq!(play.size.height, themes::metrics::LAYOUT_ICON_TILE);
+    // The played part has a thumb.
+    assert!(s.vcx.debug_bounds("clip-seek-thumb").is_some());
+}
+
+#[gpui::test]
+fn a_closed_clip_is_a_dark_player_with_a_play_button_and_chips(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, false);
+    let card = s.vcx.debug_bounds("file-card-V1").expect("player drawn");
+    assert_eq!(card.size.height, themes::metrics::LAYOUT_CLIP_HEIGHT);
+    let play = s.vcx.debug_bounds("clip-poster-play").expect("play button");
+    assert_eq!(play.size.width, themes::metrics::SPACE_12);
+    // Centred on the player.
+    let (pc, cc) = (play.center(), card.center());
+    assert!((pc.x - cc.x).abs() <= gpui::px(1.0) && (pc.y - cc.y).abs() <= gpui::px(1.0));
+    let duration = s.vcx.debug_bounds("clip-duration").expect("duration chip");
+    assert!(duration.right() <= card.right() && duration.bottom() <= card.bottom());
+    assert!(s.vcx.debug_bounds("clip-captions-chip").is_some());
 }

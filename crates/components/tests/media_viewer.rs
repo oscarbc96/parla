@@ -599,3 +599,22 @@ fn thumbnails_load_through_the_viewers_own_fetcher(cx: &mut TestAppContext) {
         assert!(matches!(v.cache.thumb(&thumb), Some(ViewerState::Ready(_))))
     });
 }
+
+#[test]
+fn the_place_of_a_channel_carries_its_hash() {
+    use components::media_viewer::place_label;
+    use domain::ConversationKind as K;
+    assert_eq!(
+        place_label(&K::Channel, "design-system").to_string(),
+        "#design-system"
+    );
+    assert_eq!(place_label(&K::PrivateChannel, "eng").to_string(), "#eng");
+    assert_eq!(
+        place_label(&K::Direct, "Aiko Tanaka").to_string(),
+        "Aiko Tanaka"
+    );
+    assert_eq!(
+        place_label(&K::Group, "Aiko, Jonas").to_string(),
+        "Aiko, Jonas"
+    );
+}
