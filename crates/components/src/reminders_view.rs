@@ -3,6 +3,7 @@
 use crate::controls::{
     ButtonKind, button as ui_button, check_box, field_frame, focus_style, on_activate,
 };
+use crate::icon::{Icon, IconName};
 use domain::{
     ConversationId, Member, MessageId, RemindPreset, Reminder, ReminderId, ReminderRepeat,
 };
@@ -13,8 +14,9 @@ use gpui::{
 use i18n::Translate as _;
 use themes::ActiveTheme;
 use themes::metrics::{
-    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, RADIUS_FULL, RADIUS_LG, RADIUS_SM,
-    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7, SPACE_8,
+    FONT_SIZE_2XS, FONT_SIZE_MD, FONT_SIZE_XL, FONT_SIZE_XS, ICON_SIZE_SM, LAYOUT_EDIT_BORDER,
+    LAYOUT_STATUS_PILL, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_SM, SPACE_0,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
 };
 
 use crate::send_later::SendLaterConfig;
@@ -23,11 +25,13 @@ use crate::text_input::TextInput;
 /// Key context of the view.
 pub const KEY_CONTEXT: &str = "RemindersView";
 
-/// Shrinks a shared button to a row action.
+/// Shrinks a shared button to the board's small size (`btn-sm`, 28pt).
 fn compact(b: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
-    b.min_h(SPACE_8)
+    b.min_h(LAYOUT_TITLEBAR_BUTTON)
         .px(SPACE_5)
-        .py(SPACE_1)
+        .py(SPACE_0)
+        .gap(SPACE_2)
+        .rounded(RADIUS_SM)
         .text_size(FONT_SIZE_XS)
 }
 
@@ -87,6 +91,8 @@ pub struct ReminderContext {
     /// The message's time of day.
     pub time: String,
     pub excerpt: String,
+    /// The author's picture; initials when there is none.
+    pub avatar: Option<domain::ImageRef>,
 }
 
 /// The label of a snooze or remind preset; the day presets name their time
@@ -138,6 +144,9 @@ pub struct ReminderRow {
     /// Open, not recurring and already past its due time (read when the view
     /// renders; no timer re-renders it).
     pub overdue: bool,
+    /// Open and due later today (the "soon" pill).
+    pub today: bool,
+    pub recurring: bool,
     /// The message the reminder is about.
     pub context: Option<ReminderContext>,
 }
@@ -158,9 +167,10 @@ pub enum RemindersEvent {
 
 pub struct RemindersView<S: RemindersSource + 'static> {
     session: Entity<S>,
+    /// The add row: what and when in one line ("Send the notes tomorrow").
     what: Entity<TextInput>,
-    when: Entity<TextInput>,
     invalid: bool,
+    /// The Completed segment is chosen (else Open).
     completed_open: bool,
     focus: FocusHandle,
     /// The Add button's focus, the last stop of the form's Tab order.
@@ -191,23 +201,22 @@ impl<S: RemindersSource + 'static> EventEmitter<RemindersEvent> for RemindersVie
 
 impl<S: RemindersSource + 'static> RemindersView<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
-        let (what, when) = (cx.new(TextInput::new), cx.new(TextInput::new));
+        let what = cx.new(TextInput::new);
         let (edit_what, edit_when) = (cx.new(TextInput::new), cx.new(TextInput::new));
-        let what_hint = t!(cx, "reminders-add-what").into_owned();
-        let when_hint = t!(cx, "reminders-add-when").into_owned();
-        what.update(cx, |i, _| i.set_placeholder(what_hint));
-        when.update(cx, |i, _| i.set_placeholder(when_hint));
+        let what_hint = t!(cx, "reminders-add-placeholder").into_owned();
+        what.update(cx, |i, _| {
+            i.set_placeholder(what_hint);
+            i.set_single_line(true);
+        });
         let subs = vec![
             cx.observe(&session, |_, _, cx| cx.notify()),
             cx.observe(&what, |_, _, cx| cx.notify()),
-            cx.observe(&when, |_, _, cx| cx.notify()),
             cx.observe(&edit_what, |_, _, cx| cx.notify()),
             cx.observe(&edit_when, |_, _, cx| cx.notify()),
         ];
         Self {
             session,
             what,
-            when,
             invalid: false,
             completed_open: false,
             focus: cx.focus_handle(),
@@ -237,6 +246,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         let hc = crate::message_row::hour_cycle(cfg.clock);
         let l = cx.localizer();
         let now = crate::now_secs(cx);
+        let today = crate::now(cx).to_zoned_datetime(cfg.zone.clone()).date();
         let row = |r: &Reminder| {
             // An open one shows when it alerts next (a snoozed occurrence).
             let due = if r.completed { r.due } else { r.next_at() };
@@ -261,6 +271,14 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                     .unwrap_or_default(),
                 due,
                 overdue: !r.completed && !r.recurring && due.is_some_and(|d| d < now),
+                today: !r.completed
+                    && due.is_some_and(|d| {
+                        d >= now
+                            && jiff::Timestamp::from_second(d).is_ok_and(|t| {
+                                t.to_zoned_datetime(cfg.zone.clone()).date() == today
+                            })
+                    }),
+                recurring: r.recurring,
                 context: r.link.as_ref().map(|k| ReminderContext {
                     message: k.message.clone(),
                     author: k
@@ -273,6 +291,10 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
                     place: s.conversation_label(&k.message.conversation, cx),
                     time: crate::message_row::format_time(&k.message.ts, cfg.clock, &cfg.zone, l),
                     excerpt: k.excerpt.to_string(),
+                    avatar: k.author.as_ref().and_then(|u| s.member(u)).and_then(|m| {
+                        m.avatar_for(themes::metrics::LAYOUT_AVATAR_SM.as_f32())
+                            .cloned()
+                    }),
                 }),
             }
         };
@@ -303,24 +325,30 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         self.session.update(cx, |s, cx| s.delete(id, cx));
     }
 
-    /// Fills the add row's fields.
-    pub fn set_add(&mut self, what: &str, when: &str, cx: &mut Context<Self>) {
-        self.what.update(cx, |i, cx| i.set_text(what, cx));
-        self.when.update(cx, |i, cx| i.set_text(when, cx));
+    /// Fills the add row ("Send the notes tomorrow at 09:00").
+    pub fn set_add(&mut self, phrase: &str, cx: &mut Context<Self>) {
+        self.what.update(cx, |i, cx| i.set_text(phrase, cx));
     }
 
-    /// Adds the reminder in the add row; false (and an error shown) when the
-    /// text is blank or `when` is not a time the source accepts.
+    /// The add row read as what to remember and when: the longest trailing
+    /// time the source accepts, with some text before it.
+    pub fn parsed_add(&self, cx: &App) -> Option<(String, String)> {
+        let s = self.session.read(cx);
+        let phrase = self.what.read(cx).text();
+        domain::split_when(phrase.trim(), |w| s.when_ok(w, cx))
+            .map(|(what, when)| (what.to_string(), when.to_string()))
+    }
+
+    /// Adds the reminder in the add row; false (and an error shown) when it
+    /// does not end in a time the source accepts, or has no text before it.
     pub fn submit(&mut self, cx: &mut Context<Self>) -> bool {
-        let what = self.what.read(cx).text().trim().to_string();
-        let when = self.when.read(cx).text().trim().to_string();
-        if what.is_empty() || !self.session.read(cx).when_ok(&when, cx) {
+        let Some((what, when)) = self.parsed_add(cx) else {
             self.invalid = true;
             cx.notify();
             return false;
-        }
+        };
         self.invalid = false;
-        self.set_add("", "", cx);
+        self.set_add("", cx);
         self.session.update(cx, |s, cx| s.add(what, when, cx));
         cx.notify();
         true
@@ -335,8 +363,34 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         self.completed_open
     }
 
+    /// Switches between the Open and Completed segments.
     pub fn toggle_completed(&mut self, cx: &mut Context<Self>) {
-        self.completed_open = !self.completed_open;
+        self.show_completed(!self.completed_open, cx);
+    }
+
+    pub fn show_completed(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.completed_open = on;
+        cx.notify();
+    }
+
+    /// Deletes every completed reminder ("Clear completed").
+    pub fn clear_completed(&mut self, cx: &mut Context<Self>) {
+        let done: Vec<ReminderId> = self
+            .session
+            .read(cx)
+            .reminders()
+            .map(|all| {
+                all.iter()
+                    .filter(|r| r.completed)
+                    .map(|r| r.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.session.update(cx, |s, cx| {
+            for id in done {
+                s.delete(id, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -607,18 +661,14 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
         }
     }
 
-    /// Tab order: the text, the time, Add, then the rows' stops; Shift-Tab
+    /// Tab order: the add row's text, Add, then the rows' stops; Shift-Tab
     /// from the text leaves the view backwards.
     fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let order = [
-            self.what.read(cx).focus_handle(cx),
-            self.when.read(cx).focus_handle(cx),
-            self.add_focus.clone(),
-        ];
+        let order = [self.what.read(cx).focus_handle(cx), self.add_focus.clone()];
         let Some(i) = order.iter().position(|h| h.is_focused(window)) else {
             if self.focus.is_focused(window) {
                 // Nothing inside has the focus yet: enter the form.
-                window.focus(&order[if back { 2 } else { 0 }], cx);
+                window.focus(&order[if back { 1 } else { 0 }], cx);
             } else if back {
                 window.focus_prev(cx);
             } else {
@@ -627,7 +677,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
             return;
         };
         match (i, back) {
-            (2, false) => window.focus_next(cx),
+            (1, false) => window.focus_next(cx),
             (0, true) => window.focus_prev(cx),
             (i, false) => window.focus(&order[i + 1], cx),
             (i, true) => window.focus(&order[i - 1], cx),
@@ -635,9 +685,12 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
     }
 }
 
-/// The linked message of a reminder: where and when it was posted, and the
-/// start of its text, on the sunken ground (the Reminders board). A tab stop
-/// with the focus ring; the caller makes it open the message.
+/// The linked message of a reminder on the sunken ground (the Reminders
+/// board's `.ctx`): in a row, the author's avatar and one line, the author in
+/// strong text then where and the start of the text; in the editor
+/// (`linked`, the InlineEditors board), a larger avatar beside "Linked
+/// message · where · when" over the text. A tab stop with the focus ring; the
+/// caller makes it open the message.
 fn context_box<V: 'static>(
     c: &ReminderContext,
     id: impl Into<gpui::ElementId>,
@@ -648,30 +701,26 @@ fn context_box<V: 'static>(
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
     let l = i18n::gpui::localizer(cx);
-    let head = if linked {
-        t!(l, "reminders-linked-message", place = c.place.clone())
-    } else if c.author.is_empty() {
-        std::borrow::Cow::Owned(c.place.clone())
-    } else {
-        t!(
-            l,
-            "reminders-context",
-            author = c.author.clone(),
-            place = c.place.clone()
-        )
-    };
-    let head = if c.time.is_empty() {
-        head.into_owned()
-    } else {
-        format!("{head} \u{b7} {}", c.time)
-    };
-    div()
+    let avatar = (!c.author.is_empty()).then(|| {
+        let size = if linked {
+            themes::metrics::LAYOUT_AVATAR_SM
+        } else {
+            themes::metrics::LAYOUT_AVATAR_2XS
+        };
+        div().flex_none().child(crate::message_row::avatar_sized(
+            &c.author,
+            theme,
+            size,
+            c.avatar.as_ref(),
+        ))
+    });
+    let frame = div()
         .id(id)
         .debug_selector(|| "reminders-context".to_string())
         .w_full()
+        .min_w_0()
         .flex()
-        .flex_col()
-        .gap(SPACE_1)
+        .gap(SPACE_4)
         .px(SPACE_5)
         .py(SPACE_4)
         .rounded(themes::metrics::RADIUS_MD)
@@ -685,21 +734,68 @@ fn context_box<V: 'static>(
         .tooltip(crate::reactions::tooltip_view(
             t!(l, "reminders-open-message").into_owned(),
         ))
+        .when_some(avatar, |d, a| d.child(a));
+    if linked {
+        let head = t!(l, "reminders-linked-message", place = c.place.clone());
+        let head = if c.time.is_empty() {
+            head.into_owned()
+        } else {
+            format!("{head} \u{b7} {}", c.time)
+        };
+        return frame.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(SPACE_1)
+                .child(
+                    div()
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(head),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_color(colors.text)
+                        .child(c.excerpt.clone()),
+                ),
+        );
+    }
+    // One line: the author strong, then "in #place: “text”" muted.
+    let rest = t!(
+        l,
+        "reminders-context-rest",
+        place = c.place.clone(),
+        excerpt = c.excerpt.clone()
+    )
+    .into_owned();
+    frame
+        .items_center()
+        .text_size(themes::metrics::FONT_SIZE_SM)
+        .when(!c.author.is_empty(), |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(c.author.clone()),
+            )
+        })
         .child(
             div()
-                .text_size(FONT_SIZE_XS)
-                .text_color(tokens.text_subtle)
-                .child(head),
-        )
-        .child(
-            div()
+                .flex_1()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_size(themes::metrics::FONT_SIZE_SM)
                 .text_color(colors.text_muted)
-                .child(c.excerpt.clone()),
+                .child(rest),
         )
 }
 
@@ -852,8 +948,11 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
             .flex_col()
             .gap(SPACE_5)
             .rounded(RADIUS_LG)
-            .border_1()
+            // The editor stands out (board `.edit`): a 1.5px focus border
+            // and the medium shadow.
+            .border(LAYOUT_EDIT_BORDER)
             .border_color(colors.border_focused)
+            .shadow_md()
             .bg(colors.surface_background)
             .child(
                 div()
@@ -973,9 +1072,9 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
     }
 }
 
-/// The row's "Snooze" button (clock, label, chevron, as on the Reminders
-/// board); a press or Enter opens its menu with the first preset focused, and
-/// closes it again.
+/// The row's Snooze button: a clock icon button (the Reminders board's
+/// upcoming rows), named by its tooltip; a press or Enter opens its menu with
+/// the first preset focused, and closes it again.
 fn snooze_button<S: RemindersSource + 'static>(
     n: usize,
     id: ReminderId,
@@ -984,48 +1083,54 @@ fn snooze_button<S: RemindersSource + 'static>(
     colors: &themes::ThemeColors,
     cx: &mut Context<RemindersView<S>>,
 ) -> gpui::Stateful<gpui::Div> {
-    let muted = colors.text_muted;
-    let icon = |name| {
-        crate::icon::Icon::new(name)
-            .size(themes::metrics::ICON_SIZE_SM)
-            .color(muted)
-    };
     let key_id = id.clone();
-    compact(crate::controls::button_frame(
-        ("reminders-snooze", n),
-        ButtonKind::Secondary,
-        true,
-        colors,
-    ))
-    .debug_selector(move || format!("reminders-snooze-{n}"))
-    .gap(SPACE_2)
-    .when(open, |d| d.bg(colors.element_selected))
-    .when_some(focus, |d, f| d.track_focus(f))
-    .child(icon(crate::icon::IconName::Clock))
-    .child(t!(cx, "reminders-snooze").into_owned())
-    .child(icon(crate::icon::IconName::ChevDown))
-    // On the press, as the composer's emoji button: the outside press that
-    // closed the menu must not open it again.
-    .on_mouse_down(
-        gpui::MouseButton::Left,
-        cx.listener(move |this, _, w, cx| {
-            if !std::mem::take(&mut this.snooze_just_closed) {
-                this.open_snooze(id.clone(), w, cx);
+    let hover = colors.element_hover;
+    div()
+        .id(("reminders-snooze", n))
+        .debug_selector(move || format!("reminders-snooze-{n}"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(LAYOUT_TITLEBAR_BUTTON)
+        .rounded(themes::metrics::RADIUS_MD)
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(focus_style(colors))
+        .hover(move |d| d.bg(hover))
+        .when(open, |d| d.bg(colors.element_selected))
+        .when_some(focus, |d, f| d.track_focus(f))
+        .tooltip(crate::reactions::tooltip_view(
+            t!(cx, "reminders-snooze").into_owned(),
+        ))
+        .child(
+            Icon::new(IconName::Clock)
+                .size(themes::metrics::ICON_SIZE_MD)
+                .color(colors.text_muted),
+        )
+        // On the press, as the composer's emoji button: the outside press that
+        // closed the menu must not open it again.
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _, w, cx| {
+                if !std::mem::take(&mut this.snooze_just_closed) {
+                    this.open_snooze(id.clone(), w, cx);
+                }
+            }),
+        )
+        .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, w, cx| {
+            let k = &ev.keystroke;
+            if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                return;
             }
-        }),
-    )
-    .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, w, cx| {
-        let k = &ev.keystroke;
-        if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
-            return;
-        }
-        if matches!(k.key.as_str(), "enter" | "space") {
-            if !k.modifiers.shift && !ev.is_held {
-                this.open_snooze(key_id.clone(), w, cx);
+            if matches!(k.key.as_str(), "enter" | "space") {
+                if !k.modifiers.shift && !ev.is_held {
+                    this.open_snooze(key_id.clone(), w, cx);
+                }
+                cx.stop_propagation();
             }
-            cx.stop_propagation();
-        }
-    }))
+        }))
 }
 
 /// The snooze presets of reminder `id`: a column menu on the elevated ground,
@@ -1108,11 +1213,13 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let groups = self.groups(cx);
         let local = self.session.read(cx).local();
         let editing = self.editing.clone();
         let snooze_open = self.snooze_open.clone();
         let snooze_first = self.snooze_first.clone();
+        let show_completed = self.completed_open;
         // One focus handle per open local reminder's Snooze button, held only
         // while the reminder is listed.
         if let Some(all) = self.session.read(cx).reminders() {
@@ -1129,6 +1236,9 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
         let snooze_buttons = self.snooze_buttons.clone();
         let cfg = self.session.read(cx).time_config(cx);
         let mut edit_card = self.edit_card(window, cx);
+        let open_count = groups
+            .as_ref()
+            .map(|g| g.upcoming.len() + g.recurring.len());
         let mut body = div()
             .id("reminders-list")
             .flex()
@@ -1143,6 +1253,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
             div()
                 .mt(SPACE_7)
                 .mb(SPACE_4)
+                .flex()
+                .items_center()
                 .text_size(FONT_SIZE_2XS)
                 .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(tone)
@@ -1160,16 +1272,25 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                 );
             }
             Some(g) => {
-                let empty =
-                    g.upcoming.is_empty() && g.recurring.is_empty() && g.completed.is_empty();
+                let empty = if show_completed {
+                    g.completed.is_empty()
+                } else {
+                    g.upcoming.is_empty() && g.recurring.is_empty()
+                };
                 if empty {
-                    body = body.child(
-                        crate::controls::empty_state(
+                    let (title, hint) = if show_completed {
+                        (
+                            t!(cx, "reminders-completed-empty").into_owned(),
+                            t!(cx, "reminders-completed-empty-hint").into_owned(),
+                        )
+                    } else {
+                        (
                             t!(cx, "reminders-empty").into_owned(),
                             t!(cx, "reminders-empty-hint").into_owned(),
-                            colors,
                         )
-                        .id("reminders-empty"),
+                    };
+                    body = body.child(
+                        crate::controls::empty_state(title, hint, colors).id("reminders-empty"),
                     );
                 }
                 let mut n = 0usize;
@@ -1188,10 +1309,10 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             continue;
                         }
                         let (i1, i2) = (r.id.clone(), r.id.clone());
-                        let mut actions = div().flex().flex_none().items_center().gap(SPACE_2);
+                        // Row actions (the Reminders board): Snooze, Done on an
+                        // overdue one, edit, then delete, as icon buttons.
+                        let mut actions = div().flex().flex_none().items_center().gap(SPACE_1);
                         if local && !done {
-                            let edit_id = r.id.clone();
-                            let this_e = cx.entity();
                             let open = snooze_open.as_ref() == Some(&r.id);
                             let snooze = snooze_button(
                                 n,
@@ -1206,42 +1327,76 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                             let popover = open.then(|| {
                                 snooze_menu(n, r.id.clone(), &snooze_first, &cfg, colors, cx)
                             });
-                            actions = actions
-                                .child(
-                                    // The menu hangs from the button's bottom right corner.
-                                    div().relative().child(snooze).when_some(popover, |d, p| {
-                                        d.child(div().absolute().right_0().top(SPACE_8).child(p))
-                                    }),
-                                )
-                                .child(
-                                    crate::controls::icon_button(
-                                        ("reminders-edit", n),
-                                        crate::icon::IconName::Pencil,
-                                        t!(cx, "reminders-edit").into_owned(),
-                                        colors,
-                                        move |w, cx| {
-                                            this_e.update(cx, |this, cx| {
-                                                this.begin_edit(edit_id.clone(), w, cx)
-                                            })
-                                        },
+                            actions = actions.child(
+                                // The menu hangs from the button's bottom right corner.
+                                div().relative().child(snooze).when_some(popover, |d, p| {
+                                    d.child(
+                                        div()
+                                            .absolute()
+                                            .right_0()
+                                            .top(LAYOUT_TITLEBAR_BUTTON)
+                                            .child(p),
                                     )
-                                    .debug_selector(move || format!("reminders-edit-{n}")),
-                                );
+                                }),
+                            );
                         }
-                        actions = actions.child(compact(on_activate(
-                            ui_button(
+                        if r.overdue && !done {
+                            let did = r.id.clone();
+                            actions = actions.child(on_activate(
+                                compact(crate::controls::button_frame(
+                                    ("reminders-done", n),
+                                    ButtonKind::Primary,
+                                    true,
+                                    colors,
+                                ))
+                                .debug_selector(move || format!("reminders-done-{n}"))
+                                .child(
+                                    Icon::new(IconName::Check)
+                                        .size(ICON_SIZE_SM)
+                                        .color(colors.text_on_accent),
+                                )
+                                .child(t!(cx, "reminders-done").into_owned()),
+                                cx,
+                                move |this, window, cx| {
+                                    this.complete(did.clone(), cx);
+                                    window.focus(&this.focus, cx);
+                                },
+                            ));
+                        }
+                        if local && !done {
+                            let edit_id = r.id.clone();
+                            let this_e = cx.entity();
+                            actions = actions.child(
+                                crate::controls::icon_button(
+                                    ("reminders-edit", n),
+                                    IconName::Pencil,
+                                    t!(cx, "reminders-edit").into_owned(),
+                                    colors,
+                                    move |w, cx| {
+                                        this_e.update(cx, |this, cx| {
+                                            this.begin_edit(edit_id.clone(), w, cx)
+                                        })
+                                    },
+                                )
+                                .debug_selector(move || format!("reminders-edit-{n}")),
+                            );
+                        }
+                        let this_d = cx.entity();
+                        actions = actions.child(
+                            crate::controls::icon_button(
                                 ("reminders-delete", n),
+                                IconName::Trash,
                                 t!(cx, "reminders-delete").into_owned(),
-                                ButtonKind::Secondary,
-                                true,
                                 colors,
-                            ),
-                            cx,
-                            move |this, window, cx| {
-                                this.delete(i2.clone(), cx);
-                                window.focus(&this.focus, cx);
-                            },
-                        )));
+                                move |w, cx| {
+                                    this_d.update(cx, |this, cx| {
+                                        this.delete(i2.clone(), cx);
+                                        w.focus(&this.focus, cx);
+                                    })
+                                },
+                            )
+                            .debug_selector(move || format!("reminders-delete-{n}")),
+                        );
                         // The message the reminder is about: a tab stop that opens it.
                         let context = r.context.clone().map(|c| {
                             let open = r.id.clone();
@@ -1273,39 +1428,54 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .tab_stop(true)
                                 .focusable()
                                 .focus_visible(focus_style(colors))
-                                .child(check_box(
-                                    false,
-                                    colors,
-                                    themes::parla_tokens(&theme).border_control,
-                                ));
+                                .child(check_box(false, colors, tokens.border_control));
                             div().child(on_activate(b, cx, move |this, window, cx| {
                                 this.complete(i1.clone(), cx);
                                 window.focus(&this.focus, cx);
                             }))
                         };
                         let id = r.id.0.to_string();
-                        let text_color = if done { colors.text_muted } else { colors.text };
-                        // The due-time pill: danger when overdue.
+                        let text_color = if done {
+                            tokens.text_subtle
+                        } else {
+                            colors.text
+                        };
+                        // The due pill: danger with an alert when overdue,
+                        // signal when due later today, a repeat icon when
+                        // recurring.
                         let pill = (!r.time.is_empty()).then(|| {
                             let (bg, fg) = if r.overdue {
-                                (
-                                    themes::parla_tokens(&theme).danger_soft,
-                                    theme.status().error,
-                                )
+                                (tokens.danger_soft, theme.status().error)
+                            } else if r.today {
+                                (tokens.signal_soft, tokens.signal_text)
                             } else {
-                                (colors.panel_background, colors.text_muted)
+                                (tokens.bg_sunken, colors.text_muted)
+                            };
+                            let icon = if r.overdue {
+                                Some(IconName::Alert)
+                            } else if r.recurring {
+                                Some(IconName::Refresh)
+                            } else {
+                                None
                             };
                             div()
+                                .flex()
                                 .flex_none()
+                                .items_center()
+                                .gap(SPACE_2)
+                                .h(LAYOUT_STATUS_PILL)
                                 .px(SPACE_4)
-                                .py(SPACE_1)
                                 .rounded(RADIUS_FULL)
                                 .bg(bg)
                                 .text_color(fg)
                                 .text_size(FONT_SIZE_XS)
                                 .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .when_some(icon, |d, i| {
+                                    d.child(Icon::new(i).size(ICON_SIZE_SM).color(fg))
+                                })
                                 .child(r.time.clone())
                         });
+                        let danger = theme.status().error;
                         body = body.child(
                             div()
                                 .id(("reminders-row", n))
@@ -1317,10 +1487,17 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                 .flex_col()
                                 .rounded(RADIUS_LG)
                                 .border_1()
-                                .border_color(if r.overdue {
-                                    theme.status().error
-                                } else {
-                                    colors.border
+                                .border_color(if r.overdue { danger } else { colors.border })
+                                // Overdue: the border plus an inset danger line
+                                // (board `.rm.over`, 2px in all).
+                                .when(r.overdue, |d| {
+                                    d.shadow(vec![gpui::BoxShadow {
+                                        color: danger,
+                                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                                        blur_radius: gpui::px(0.0),
+                                        spread_radius: gpui::px(1.0),
+                                        inset: true,
+                                    }])
                                 })
                                 .when(!done, |d| d.bg(colors.surface_background))
                                 .child(
@@ -1336,8 +1513,8 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                                                     .flex()
                                                     .flex_wrap()
                                                     .items_center()
-                                                    .gap_x(SPACE_5)
-                                                    .gap_y(SPACE_3)
+                                                    .gap_x(SPACE_4)
+                                                    .gap_y(SPACE_2)
                                                     .child(
                                                         div()
                                                             .min_w_0()
@@ -1363,108 +1540,211 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                     }
                     body
                 };
-                let (overdue, upcoming): (Vec<_>, Vec<_>) =
-                    g.upcoming.into_iter().partition(|r| r.overdue);
-                if !overdue.is_empty() {
-                    let h = caption(
-                        t!(cx, "reminders-overdue").into_owned(),
-                        overdue.len(),
-                        theme.status().error,
-                    );
-                    body = section(body, Some(h), overdue, false, cx);
-                }
-                if !upcoming.is_empty() {
-                    let h = caption(
-                        t!(cx, "reminders-upcoming").into_owned(),
-                        upcoming.len(),
-                        colors.text_muted,
-                    );
-                    body = section(body, Some(h), upcoming, false, cx);
-                }
-                if !g.recurring.is_empty() {
-                    let h = caption(
-                        t!(cx, "reminders-recurring").into_owned(),
-                        g.recurring.len(),
-                        colors.text_muted,
-                    );
-                    body = section(body, Some(h), g.recurring, false, cx);
-                }
-                if !g.completed.is_empty() {
-                    let count = g.completed.len();
-                    let open = self.completed_open;
-                    body = body.child(
-                        div()
-                            .mt(SPACE_7)
-                            .mb(SPACE_4)
-                            .flex()
-                            .child(compact(on_activate(
-                                ui_button(
-                                    "reminders-completed-toggle",
-                                    t!(cx, "reminders-completed", count = count).into_owned(),
-                                    ButtonKind::Secondary,
-                                    true,
-                                    colors,
-                                )
-                                .debug_selector(|| "reminders-completed-toggle".to_string()),
-                                cx,
-                                |this, _, cx| this.toggle_completed(cx),
-                            ))),
-                    );
-                    if open {
-                        body = section(body, None, g.completed, true, cx);
+                if show_completed {
+                    if !g.completed.is_empty() {
+                        let clear = on_activate(
+                            div()
+                                .id("reminders-clear-completed")
+                                .debug_selector(|| "reminders-clear-completed".to_string())
+                                .ml_auto()
+                                .px(SPACE_1)
+                                .rounded(RADIUS_SM)
+                                .border_1()
+                                .border_color(gpui::transparent_black())
+                                .text_size(FONT_SIZE_XS)
+                                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                                .text_color(colors.text_accent)
+                                .cursor_pointer()
+                                .tab_stop(true)
+                                .focusable()
+                                .focus_visible(focus_style(colors))
+                                .child(t!(cx, "reminders-clear-completed").into_owned()),
+                            cx,
+                            |this, window, cx| {
+                                this.clear_completed(cx);
+                                window.focus(&this.focus, cx);
+                            },
+                        );
+                        let h = caption(
+                            t!(cx, "reminders-completed").into_owned(),
+                            g.completed.len(),
+                            tokens.text_subtle,
+                        )
+                        .child(clear);
+                        body = section(body, Some(h), g.completed, true, cx);
+                    }
+                } else {
+                    let (overdue, upcoming): (Vec<_>, Vec<_>) =
+                        g.upcoming.into_iter().partition(|r| r.overdue);
+                    if !overdue.is_empty() {
+                        let h = caption(
+                            t!(cx, "reminders-overdue").into_owned(),
+                            overdue.len(),
+                            theme.status().error,
+                        );
+                        body = section(body, Some(h), overdue, false, cx);
+                    }
+                    if !upcoming.is_empty() {
+                        let h = caption(
+                            t!(cx, "reminders-upcoming").into_owned(),
+                            upcoming.len(),
+                            tokens.text_subtle,
+                        );
+                        body = section(body, Some(h), upcoming, false, cx);
+                    }
+                    if !g.recurring.is_empty() {
+                        let h = caption(
+                            t!(cx, "reminders-recurring").into_owned(),
+                            g.recurring.len(),
+                            tokens.text_subtle,
+                        );
+                        body = section(body, Some(h), g.recurring, false, cx);
                     }
                 }
             }
         }
-        let field = |input: Entity<TextInput>, id: &'static str| {
-            let focus = input.read(cx).focus_handle(cx);
-            let focused = focus.is_focused(window);
-            field_frame(focused, colors, themes::parla_tokens(&theme).border_control)
-                .id(id)
-                .w_full()
-                .cursor_text()
-                .on_click(move |_, window, cx| window.focus(&focus, cx))
-                .child(input)
-        };
-        // The add card sits above the list, as in the design.
+        // The add row (the Reminders board): one line read as what and when,
+        // the time it reads as in a signal chip, and Add.
+        let parsed = self.parsed_add(cx);
+        let chip = parsed.map(|(_, when)| {
+            let hc = crate::message_row::hour_cycle(cfg.clock);
+            let l = i18n::gpui::localizer(cx);
+            let label = self
+                .session
+                .read(cx)
+                .when_at(&when, cx)
+                .and_then(|at| jiff::Timestamp::from_second(at).ok())
+                .map(|t| {
+                    t!(
+                        l,
+                        "reminders-when",
+                        date = l.date(t, &cfg.zone),
+                        time = l.time(t, &cfg.zone, hc)
+                    )
+                    .into_owned()
+                })
+                .unwrap_or(when);
+            div()
+                .id("reminders-add-due")
+                .debug_selector(|| "reminders-add-due".to_string())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(SPACE_2)
+                .h(LAYOUT_STATUS_PILL)
+                .px(SPACE_4)
+                .rounded(RADIUS_FULL)
+                .bg(tokens.signal_soft)
+                .text_color(tokens.signal_text)
+                .text_size(FONT_SIZE_XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(
+                    Icon::new(IconName::Calendar)
+                        .size(ICON_SIZE_SM)
+                        .color(tokens.signal_text),
+                )
+                .child(label)
+        });
+        let what_focus = self.what.read(cx).focus_handle(cx);
+        let what_focused = what_focus.is_focused(window);
         let add = div()
             .id("reminders-add")
             .mx(SPACE_6)
-            .mb(SPACE_2)
-            .p(SPACE_5)
             .flex()
-            .flex_col()
-            .gap(SPACE_3)
+            .items_center()
+            .gap(SPACE_4)
+            .pl(SPACE_5)
+            .pr(SPACE_3)
+            .py(SPACE_3)
             .rounded(RADIUS_LG)
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
-            .child(field(self.what.clone(), "reminders-what"))
-            .child(field(self.when.clone(), "reminders-when"))
-            .when(self.invalid, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.status().error)
-                        .child(t!(cx, "reminders-add-error").into_owned()),
-                )
+            .shadow_sm()
+            // The field has no frame of its own: the card shows its focus.
+            .when(what_focused, |d| {
+                d.border_color(gpui::transparent_black())
+                    .shadow(crate::controls::ring(colors))
             })
             .child(
-                div().flex().justify_end().child(on_activate(
-                    ui_button(
-                        "reminders-add-button",
-                        t!(cx, "reminders-add").into_owned(),
-                        ButtonKind::Primary,
+                Icon::new(IconName::Plus)
+                    .size(themes::metrics::ICON_SIZE_LG)
+                    .color(tokens.text_subtle),
+            )
+            .child(
+                div()
+                    .id("reminders-what")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(LAYOUT_TITLEBAR_BUTTON)
+                    .flex()
+                    .items_center()
+                    .text_size(FONT_SIZE_MD)
+                    .cursor_text()
+                    .on_click(move |_, window, cx| window.focus(&what_focus, cx))
+                    .child(self.what.clone()),
+            )
+            .when_some(chip, |d, c| d.child(c))
+            .child(on_activate(
+                compact(ui_button(
+                    "reminders-add-button",
+                    t!(cx, "reminders-add").into_owned(),
+                    ButtonKind::Primary,
+                    true,
+                    colors,
+                ))
+                .track_focus(&self.add_focus),
+                cx,
+                |this, _, cx| {
+                    this.submit(cx);
+                },
+            ));
+        // Under the row: how to write it, or why it was refused.
+        let hint = div()
+            .id("reminders-add-hint")
+            .mx(SPACE_6)
+            .mt(SPACE_2)
+            .px(SPACE_2)
+            .text_xs()
+            .text_color(if self.invalid {
+                theme.status().error
+            } else {
+                tokens.text_subtle
+            })
+            .child(if self.invalid {
+                t!(cx, "reminders-add-error").into_owned()
+            } else {
+                t!(cx, "reminders-add-hint").into_owned()
+            });
+        // Open or Completed (board `.seg`).
+        let segment = |id: &'static str, label: String, completed: bool, cx: &mut Context<Self>| {
+            on_activate(
+                crate::settings_controls::segment(id, label, show_completed == completed, colors),
+                cx,
+                move |this, _, cx| this.show_completed(completed, cx),
+            )
+        };
+        let seg = open_count.map(|count| {
+            crate::settings_controls::segmented_group(
+                "reminders-filter",
+                t!(cx, "reminders-filter-label").into_owned(),
+                [
+                    segment(
+                        "reminders-filter-open",
+                        t!(cx, "reminders-filter-open", count = count).into_owned(),
+                        false,
+                        cx,
+                    ),
+                    segment(
+                        "reminders-filter-completed",
+                        t!(cx, "reminders-completed").into_owned(),
                         true,
-                        colors,
-                    )
-                    .track_focus(&self.add_focus),
-                    cx,
-                    |this, _, cx| {
-                        this.submit(cx);
-                    },
-                )),
-            );
+                        cx,
+                    ),
+                ],
+                colors,
+            )
+        });
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -1478,20 +1758,32 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(SPACE_4)
                     .px(SPACE_6)
                     .py(SPACE_5)
                     .border_b_1()
-                    .border_color(colors.border)
+                    .border_color(tokens.border_subtle)
+                    .bg(colors.surface_background)
+                    .child(
+                        Icon::new(IconName::Bell)
+                            .size(themes::metrics::ICON_SIZE_LG)
+                            .color(tokens.signal),
+                    )
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
                             .text_size(FONT_SIZE_XL)
                             .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                             .child(t!(cx, "reminders-title").into_owned()),
                     )
+                    .when_some(seg, |d, s| d.child(s))
                     .child(crate::controls::icon_button(
                         "reminders-close",
-                        crate::icon::IconName::X,
+                        IconName::X,
                         t!(cx, "close-label").into_owned(),
                         colors,
                         {
@@ -1515,7 +1807,7 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
                         .child(t!(cx, "reminders-local-note").into_owned()),
                 )
             })
-            .child(div().pt(SPACE_6).child(add))
+            .child(div().pt(SPACE_6).child(add).child(hint))
             .child(body)
     }
 }

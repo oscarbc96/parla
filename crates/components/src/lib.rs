@@ -180,7 +180,9 @@ pub use rich_text::{
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{CollectionEvent, CollectionsSource, Preview, SavedRow, SavedView, preview};
-pub use scheduled_view::{DayGroup, ScheduledEvent, ScheduledRow, ScheduledSource, ScheduledView};
+pub use scheduled_view::{
+    DayGroup, ScheduledEvent, ScheduledFilter, ScheduledRow, ScheduledSource, ScheduledView,
+};
 pub use search_panel::{
     CONTEXT_AROUND, Search, SearchPanel, SearchPanelEvent, SearchResults, SearchRow, SearchScope,
     SearchSource, SearchTarget, context_around, highlight_spans, query_filter, resolve_user_ids,

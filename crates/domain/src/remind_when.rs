@@ -64,6 +64,20 @@ pub fn is_repeating_when(phrase: &str) -> bool {
             .is_some_and(|w| w.eq_ignore_ascii_case("every"))
 }
 
+/// Splits a one-line reminder ("Send the notes tomorrow at 09:00") into what
+/// to remember and when: the longest trailing run of words that `accept`
+/// takes as a time, with at least one word left in front of it. `None` when
+/// no such split exists. Both parts are trimmed slices of `phrase`.
+pub fn split_when(phrase: &str, accept: impl Fn(&str) -> bool) -> Option<(&str, &str)> {
+    let base = phrase.as_ptr() as usize;
+    phrase
+        .split_whitespace()
+        .skip(1)
+        .map(|w| w.as_ptr() as usize - base)
+        .find(|&start| accept(&phrase[start..]))
+        .map(|start| (phrase[..start].trim_end(), phrase[start..].trim()))
+}
+
 /// The next time `phrase` names, after `now`; `None` when the phrase is not
 /// one Parla can keep (a time in the past, or an `every` it cannot place).
 pub fn parse_when(phrase: &str, now: &ZonedDateTime) -> Option<Due> {

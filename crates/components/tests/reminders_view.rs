@@ -167,19 +167,21 @@ fn complete_and_delete_dispatch(cx: &mut TestAppContext) {
 #[gpui::test]
 fn add_row_validates_when(cx: &mut TestAppContext) {
     let (s, v, vcx) = setup(cx, Some(vec![]), false);
-    // Blank text, or a time that is not one, keeps the row and shows the error.
-    for (what, when) in [
-        ("", "in 5 minutes"),
-        ("stretch", "whenever"),
-        ("stretch", ""),
-    ] {
-        v.update(vcx, |v, cx| v.set_add(what, when, cx));
-        assert!(!v.update(vcx, |v, cx| v.submit(cx)), "{what:?} {when:?}");
+    // A time alone, text with no time, or nothing keeps the row and shows
+    // the error.
+    for phrase in ["in 5 minutes", "stretch whenever", "stretch", ""] {
+        v.update(vcx, |v, cx| v.set_add(phrase, cx));
+        assert!(v.read_with(vcx, |v, cx| v.parsed_add(cx)).is_none());
+        assert!(!v.update(vcx, |v, cx| v.submit(cx)), "{phrase:?}");
         assert!(v.read_with(vcx, |v, _| v.add_invalid()));
     }
     s.read_with(vcx, |s, _| assert!(s.log.added.is_empty()));
-    // A valid one is handed to the source verbatim, trimmed, and clears the row.
-    v.update(vcx, |v, cx| v.set_add("  stretch  ", " in 20 minutes ", cx));
+    // A valid one is split into what and when, trimmed, and clears the row.
+    v.update(vcx, |v, cx| v.set_add("  stretch  in 20 minutes ", cx));
+    assert_eq!(
+        v.read_with(vcx, |v, cx| v.parsed_add(cx)),
+        Some(("stretch".to_string(), "in 20 minutes".to_string()))
+    );
     assert!(v.update(vcx, |v, cx| v.submit(cx)));
     assert!(!v.read_with(vcx, |v, _| v.add_invalid()));
     s.read_with(vcx, |s, _| {
@@ -227,11 +229,9 @@ fn focus_view(v: &Entity<RemindersView<Src>>, vcx: &mut VisualTestContext) {
 fn keyboard_tab_order_fills_the_form_and_enter_adds(cx: &mut TestAppContext) {
     let (s, v, vcx) = setup(cx, Some(vec![]), false);
     focus_view(&v, vcx);
-    // The first Tab lands on the text, the second on the time.
+    // The first Tab lands on the add row: what and when in one line.
     vcx.simulate_keystrokes("tab");
-    vcx.simulate_input("stretch");
-    vcx.simulate_keystrokes("tab");
-    vcx.simulate_input("in 20 minutes");
+    vcx.simulate_input("stretch in 20 minutes");
     vcx.simulate_keystrokes("enter");
     s.read_with(vcx, |s, _| {
         assert_eq!(
@@ -242,15 +242,15 @@ fn keyboard_tab_order_fills_the_form_and_enter_adds(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn add_button_is_the_third_stop_and_enter_activates_it(cx: &mut TestAppContext) {
+fn add_button_is_the_second_stop_and_enter_activates_it(cx: &mut TestAppContext) {
     let (s, v, vcx) = setup(cx, Some(vec![]), false);
-    v.update(vcx, |v, cx| v.set_add("stretch", "in 5 minutes", cx));
+    v.update(vcx, |v, cx| v.set_add("stretch in 5 minutes", cx));
     focus_view(&v, vcx);
-    vcx.simulate_keystrokes("tab tab tab enter");
+    vcx.simulate_keystrokes("tab tab enter");
     s.read_with(vcx, |s, _| assert_eq!(s.log.added.len(), 1));
     // Shift-Tab from the first field leaves it backwards (the window's
     // previous stop, not a wrap inside the view): typing then goes nowhere.
-    v.update(vcx, |v, cx| v.set_add("again", "in 5 minutes", cx));
+    v.update(vcx, |v, cx| v.set_add("again in 5 minutes", cx));
     focus_view(&v, vcx);
     vcx.simulate_keystrokes("tab shift-tab");
     vcx.simulate_input("zz");
@@ -270,10 +270,10 @@ fn shift_enter_on_a_button_or_check_box_does_not_add(cx: &mut TestAppContext) {
         Some(vec![rem("a", Some(NOW + 60), false, false)]),
         false,
     );
-    v.update(vcx, |v, cx| v.set_add("stretch", "in 5 minutes", cx));
+    v.update(vcx, |v, cx| v.set_add("stretch in 5 minutes", cx));
     focus_view(&v, vcx);
     // Add button, then the check box.
-    vcx.simulate_keystrokes("tab tab tab shift-enter");
+    vcx.simulate_keystrokes("tab tab shift-enter");
     s.read_with(vcx, |s, _| assert!(s.log.added.is_empty()));
     vcx.simulate_keystrokes("tab shift-enter");
     s.read_with(vcx, |s, _| {
@@ -300,8 +300,8 @@ fn check_box_completes_and_escape_closes(cx: &mut TestAppContext) {
             .detach();
     });
     focus_view(&v, vcx);
-    // text, time, Add, then the row's check box.
-    vcx.simulate_keystrokes("tab tab tab tab enter");
+    // The add row, Add, then the row's check box.
+    vcx.simulate_keystrokes("tab tab tab enter");
     s.read_with(vcx, |s, _| assert_eq!(s.log.completed, ["a"]));
     vcx.simulate_keystrokes("escape");
     assert!(closed.get());
@@ -415,9 +415,9 @@ fn a_linked_message_shows_and_opens(cx: &mut TestAppContext) {
 fn snooze_and_edit_are_tab_stops_after_the_check_box(cx: &mut TestAppContext) {
     let (s, v, vcx) = setup(cx, Some(vec![rem("a", Some(NOW + 60), false, false)]), true);
     focus_view(&v, vcx);
-    // text, time, Add, check box, then Snooze: Enter opens its menu with the
-    // focus on the first preset; Escape closes only the menu.
-    vcx.simulate_keystrokes("tab tab tab tab tab enter");
+    // The add row, Add, check box, then Snooze: Enter opens its menu with
+    // the focus on the first preset; Escape closes only the menu.
+    vcx.simulate_keystrokes("tab tab tab tab enter");
     assert_eq!(
         v.read_with(vcx, |v, _| v.snooze_open().cloned()),
         Some(rid("a"))
@@ -425,13 +425,13 @@ fn snooze_and_edit_are_tab_stops_after_the_check_box(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("escape");
     assert!(v.read_with(vcx, |v, _| v.snooze_open().is_none()));
     focus_view(&v, vcx);
-    vcx.simulate_keystrokes("tab tab tab tab tab enter enter");
+    vcx.simulate_keystrokes("tab tab tab tab enter enter");
     s.read_with(vcx, |s, _| {
         assert_eq!(s.log.snoozed, [("a".to_string(), NOW + 1_200)])
     });
     // Edit follows Snooze; Space opens the editor.
     focus_view(&v, vcx);
-    vcx.simulate_keystrokes("tab tab tab tab tab tab space");
+    vcx.simulate_keystrokes("tab tab tab tab tab space");
     assert_eq!(
         v.read_with(vcx, |v, _| v.editing().cloned()),
         Some(rid("a"))
@@ -442,7 +442,7 @@ fn snooze_and_edit_are_tab_stops_after_the_check_box(cx: &mut TestAppContext) {
 fn escape_in_the_snooze_menu_returns_to_the_snooze_button(cx: &mut TestAppContext) {
     let (_s, v, vcx) = setup(cx, Some(vec![rem("a", Some(NOW + 60), false, false)]), true);
     focus_view(&v, vcx);
-    vcx.simulate_keystrokes("tab tab tab tab tab enter");
+    vcx.simulate_keystrokes("tab tab tab tab enter");
     assert!(v.read_with(vcx, |v, _| v.snooze_open().is_some()));
     vcx.simulate_keystrokes("escape");
     assert!(v.read_with(vcx, |v, _| v.snooze_open().is_none()));
@@ -514,4 +514,71 @@ fn a_reminder_about_a_message_shows_the_label_and_its_snoozed_time(cx: &mut Test
     let g = vcx.update(|_, cx| v.read(cx).groups(cx)).expect("loaded");
     assert_eq!(g.recurring[0].text, "Follow up on this message");
     assert_eq!(g.recurring[0].due, Some(NOW + 1_200));
+}
+
+#[gpui::test]
+fn overdue_rows_offer_done_and_pills_mark_today_and_recurring(cx: &mut TestAppContext) {
+    let (s, v, vcx) = setup(
+        cx,
+        Some(vec![
+            rem("late", Some(NOW - 60), false, false),
+            rem("soon", Some(NOW + 3_600), false, false),
+            rem("later", Some(NOW + 3 * DAY), false, false),
+            rem("weekly", Some(NOW + 2 * DAY), true, false),
+        ]),
+        false,
+    );
+    let g = vcx.update(|_, cx| v.read(cx).groups(cx)).expect("loaded");
+    let today: Vec<&str> = g
+        .upcoming
+        .iter()
+        .filter(|r| r.today)
+        .map(|r| &*r.id.0)
+        .collect();
+    // Overdue is not "today"; the one due in an hour is.
+    assert_eq!(today, ["soon"]);
+    assert!(g.recurring[0].recurring && !g.upcoming[0].recurring);
+    // Done completes the overdue row.
+    vcx.run_until_parked();
+    let done = vcx
+        .debug_bounds("reminders-done-1")
+        .expect("Done on the overdue row");
+    vcx.simulate_click(done.center(), gpui::Modifiers::none());
+    s.read_with(vcx, |s, _| assert_eq!(s.log.completed, ["late"]));
+    // Only the overdue row has it.
+    assert!(vcx.debug_bounds("reminders-done-2").is_none());
+}
+
+#[gpui::test]
+fn the_completed_segment_lists_and_clears_completed_ones(cx: &mut TestAppContext) {
+    let (s, v, vcx) = setup(
+        cx,
+        Some(vec![
+            rem("open", Some(NOW + 60), false, false),
+            rem("done1", Some(NOW - DAY), false, true),
+            rem("done2", Some(NOW - 2 * DAY), false, true),
+        ]),
+        false,
+    );
+    vcx.run_until_parked();
+    // Open by default: the completed rows are not drawn.
+    assert!(vcx.debug_bounds("reminders-row-open").is_some());
+    assert!(vcx.debug_bounds("reminders-row-done1").is_none());
+    let seg = vcx
+        .debug_bounds("reminders-filter-completed")
+        .expect("Completed segment");
+    vcx.simulate_click(seg.center(), gpui::Modifiers::none());
+    assert!(v.read_with(vcx, |v, _| v.completed_open()));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("reminders-row-open").is_none());
+    assert!(vcx.debug_bounds("reminders-row-done1").is_some());
+    let clear = vcx
+        .debug_bounds("reminders-clear-completed")
+        .expect("Clear completed");
+    vcx.simulate_click(clear.center(), gpui::Modifiers::none());
+    s.read_with(vcx, |s, _| {
+        let mut d = s.log.deleted.clone();
+        d.sort();
+        assert_eq!(d, ["done1", "done2"]);
+    });
 }

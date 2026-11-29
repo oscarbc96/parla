@@ -126,3 +126,30 @@ fn snooze_and_remind_presets() {
     );
     assert_eq!(RemindPreset::ALL.len(), 5);
 }
+
+#[test]
+fn a_one_line_reminder_splits_into_what_and_when() {
+    use domain::split_when;
+    assert_eq!(
+        split_when("Send the notes tomorrow at 09:00", is_when),
+        Some(("Send the notes", "tomorrow at 09:00"))
+    );
+    assert_eq!(
+        split_when("Check in  in 2 hours ", is_when),
+        Some(("Check in", "in 2 hours"))
+    );
+    // "in at 09:00" is not a time, "at 09:00" is.
+    assert_eq!(
+        split_when("Log in at 09:00", is_when),
+        Some(("Log in", "at 09:00"))
+    );
+    assert_eq!(
+        split_when("Standup every monday", is_when),
+        Some(("Standup", "every monday"))
+    );
+    // A time alone, or no time, does not split.
+    assert_eq!(split_when("tomorrow", is_when), None);
+    assert_eq!(split_when("in 5 minutes", is_when), None);
+    assert_eq!(split_when("stretch whenever", is_when), None);
+    assert_eq!(split_when("", is_when), None);
+}

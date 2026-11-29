@@ -8,7 +8,7 @@ use fixed_decimal::{Decimal, FloatPrecision};
 use fluent_bundle::FluentValue;
 use icu_datetime::DateTimeFormatter;
 use icu_datetime::DateTimeFormatterPreferences;
-use icu_datetime::fieldsets::{T, YMD, YMDT};
+use icu_datetime::fieldsets::{MDE, T, YMD, YMDT};
 use icu_datetime::options::TimePrecision;
 use icu_decimal::DecimalFormatter;
 use icu_decimal::DecimalFormatterPreferences;
@@ -37,6 +37,7 @@ pub enum HourCycle {
 struct Cache {
     decimal: HashMap<Locale, Rc<Option<DecimalFormatter>>>,
     date: HashMap<Locale, Rc<Option<DateTimeFormatter<YMD>>>>,
+    weekday_date: HashMap<Locale, Rc<Option<DateTimeFormatter<MDE>>>>,
     time: HashMap<(Locale, usize), Rc<Option<DateTimeFormatter<T>>>>,
     date_time: HashMap<(Locale, usize), Rc<Option<DateTimeFormatter<YMDT>>>>,
 }
@@ -168,6 +169,21 @@ impl Localizer {
         match &*f {
             Some(f) => f.format(&local(t, tz).date).to_string(),
             None => t.to_string(),
+        }
+    }
+
+    /// Long weekday, month and day without the year ("Friday, November 20"),
+    /// for day headings.
+    pub fn weekday_date(&self, t: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {
+        let loc = self.icu();
+        let f = CACHE.with(|c| {
+            cached(&mut c.borrow_mut().weekday_date, loc.clone(), || {
+                DateTimeFormatter::try_new(prefs(&loc, HourCycle::Locale), MDE::long()).ok()
+            })
+        });
+        match &*f {
+            Some(f) => f.format(&local(t, tz).date).to_string(),
+            None => self.date(t, tz),
         }
     }
 

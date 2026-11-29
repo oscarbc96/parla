@@ -549,6 +549,12 @@ pub const LAYOUT_DENSITY_CARD_WIDTH: Pixels = px(200.0);
 /// Token `layout.time-field-width`.
 pub const LAYOUT_TIME_FIELD_WIDTH: Pixels = px(72.0);
 
+/// Token `layout.edit-border`.
+pub const LAYOUT_EDIT_BORDER: Pixels = px(1.5);
+
+/// Token `layout.scheduled-time`.
+pub const LAYOUT_SCHEDULED_TIME: Pixels = px(76.0);
+
 /// Token `layout.window-confirm-min-width`.
 pub const LAYOUT_WINDOW_CONFIRM_MIN_WIDTH: Pixels = px(480.0);
 

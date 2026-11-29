@@ -376,6 +376,8 @@ fn layout_matches_tokens() {
             ("theme-preview-sidebar", LAYOUT_THEME_PREVIEW_SIDEBAR),
             ("density-card-width", LAYOUT_DENSITY_CARD_WIDTH),
             ("time-field-width", LAYOUT_TIME_FIELD_WIDTH),
+            ("edit-border", LAYOUT_EDIT_BORDER),
+            ("scheduled-time", LAYOUT_SCHEDULED_TIME),
         ],
     );
 }
