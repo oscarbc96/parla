@@ -5,8 +5,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Pixels, Render, Window, div, prelude::*,
+    App, Bounds, Context, Div, EntityId, EventEmitter, FocusHandle, Focusable, Hsla, IntoElement,
+    KeyDownEvent, Pixels, Render, Window, div, point, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -266,7 +266,8 @@ impl Tour {
         }
     }
 
-    fn coach(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+    /// The coach card; `pointing` adds the caret aimed left at the spotlight.
+    fn coach(&self, pointing: bool, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let colors = *cx.theme().colors();
         let tokens = parla_tokens(cx.theme());
         let (title, body) = self.text(cx);
@@ -276,11 +277,11 @@ impl Tour {
             let on = i == self.tip;
             dots = dots.child(
                 div()
-                    .h(metrics::SPACE_3)
+                    .h(metrics::LAYOUT_TOUR_DOT)
                     .w(if on {
-                        metrics::SPACE_6
+                        metrics::LAYOUT_TOUR_DOT_ACTIVE
                     } else {
-                        metrics::SPACE_3
+                        metrics::LAYOUT_TOUR_DOT
                     })
                     .rounded_full()
                     .bg(if on {
@@ -361,15 +362,19 @@ impl Tour {
             .flex_col()
             .gap(metrics::SPACE_3)
             .w(metrics::LAYOUT_COACH_WIDTH)
-            .p(metrics::SPACE_7)
-            .pb(metrics::SPACE_6)
-            .rounded(metrics::RADIUS_XL)
+            .p(metrics::LAYOUT_COACH_PAD)
+            .pb(metrics::LAYOUT_COACH_PAD_BOTTOM)
+            .relative()
+            .rounded(metrics::LAYOUT_TOUR_RADIUS)
             .border_1()
             .border_color(colors.border)
             .bg(colors.elevated_surface_background)
             .text_color(colors.text)
             .shadow_lg()
             .occlude()
+            .when(pointing, |d| {
+                d.child(caret(colors.elevated_surface_background, colors.border))
+            })
             .child(
                 div()
                     .flex()
@@ -377,11 +382,13 @@ impl Tour {
                     .gap(metrics::SPACE_4)
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .h(metrics::LAYOUT_ICON_BUTTON_SM)
                             .px(metrics::SPACE_4)
-                            .py(metrics::SPACE_1)
                             .rounded_full()
-                            .bg(tokens.signal_soft)
-                            .text_color(tokens.signal_text)
+                            .bg(colors.accent_soft)
+                            .text_color(tokens.accent_soft_text)
                             .text_size(metrics::FONT_SIZE_XS)
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                             .child(
@@ -461,6 +468,47 @@ fn body_with_caps(body: &str, keys: &[&String], colors: &themes::ThemeColors, cx
     row
 }
 
+/// The coach mark's caret (board FirstRunTour `.coach::before`, a 14px square
+/// turned 45 degrees): a triangle out of the card's left edge, in the card's
+/// ground with its two outer edges in the border colour. GPUI cannot rotate a
+/// div, so it is painted as a path. It reaches one pixel into the card so it
+/// covers the card's border where they meet.
+fn caret(ground: Hsla, edge: Hsla) -> impl IntoElement {
+    // Half the square's diagonal: how far the turned square sticks out.
+    let reach = metrics::LAYOUT_TOUR_CARET * std::f32::consts::FRAC_1_SQRT_2;
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, _, window: &mut Window, _| {
+            let o = bounds.origin;
+            let base = o.x + bounds.size.width;
+            let top = point(base, o.y);
+            let tip = point(o.x, o.y + bounds.size.height / 2.0);
+            let bottom = point(base, o.y + bounds.size.height);
+            let mut fill = gpui::PathBuilder::fill();
+            fill.move_to(top);
+            fill.line_to(tip);
+            fill.line_to(bottom);
+            fill.close();
+            if let Ok(path) = fill.build() {
+                window.paint_path(path, ground);
+            }
+            let mut line = gpui::PathBuilder::stroke(gpui::px(1.0));
+            line.move_to(top);
+            line.line_to(tip);
+            line.line_to(bottom);
+            if let Ok(path) = line.build() {
+                window.paint_path(path, edge);
+            }
+        },
+    )
+    .absolute()
+    // The board's square sits 8px out and 40px down; its centre is 47px down.
+    .left(-reach)
+    .top(metrics::SPACE_10 + metrics::LAYOUT_TOUR_CARET / 2.0 - reach)
+    .w(reach + gpui::px(1.0))
+    .h(reach * 2.0)
+}
+
 /// Keeps a card of `size` starting at `at` inside `0..limit`, with a margin.
 fn clamp_axis(at: Pixels, size: Pixels, limit: Pixels) -> Pixels {
     let max = (limit - size - metrics::SPACE_6).max(metrics::SPACE_6);
@@ -476,6 +524,7 @@ impl Focusable for Tour {
 impl Render for Tour {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = parla_tokens(cx.theme());
+        let colors = *cx.theme().colors();
         let view = window.viewport_size();
         let spot = self.spotlight(view.height);
         let scrim = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| {
@@ -487,6 +536,34 @@ impl Render for Tour {
                 .h(h.max(metrics::SPACE_0))
                 .bg(tokens.bg_overlay)
         };
+        // Board FirstRunTour: the setup stepper floats at the top centre while
+        // the tour runs (step 6, the last one). It is painted under the coach
+        // card, so a card near the top keeps its text readable.
+        let pill = div()
+            .debug_selector(|| "tour-stepper".into())
+            .absolute()
+            .top(metrics::LAYOUT_HEADER)
+            .left_0()
+            .w(view.width)
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px(metrics::SPACE_6)
+                    .py(metrics::SPACE_3)
+                    .rounded_full()
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.elevated_surface_background)
+                    .shadow_sm()
+                    .child(crate::onboarding::stepper(
+                        crate::onboarding::STEPS,
+                        crate::onboarding::STEPS,
+                        cx,
+                    )),
+            );
         let mut root = div()
             .id("tour")
             .debug_selector(|| "tour".into())
@@ -494,10 +571,16 @@ impl Render for Tour {
             // A hint card, not a modal: clicks outside the card reach the app
             // underneath, so the user can click into an input and type.
             .inset_0();
-        let coach = self.coach(cx);
+        let coach = self.coach(spot.is_some(), cx);
         match spot {
             Some((x, y, w, h)) => {
                 let right = x + w;
+                // Board FirstRunTour: the rail tip rings the workspace stack only.
+                let h = if TIPS[self.tip] == Target::Rail {
+                    h.min(metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT)
+                } else {
+                    h
+                };
                 root = root
                     .child(scrim(metrics::SPACE_0, metrics::SPACE_0, view.width, y))
                     .child(scrim(metrics::SPACE_0, y, x, h))
@@ -516,9 +599,11 @@ impl Render for Tour {
                             .top(y)
                             .w(w)
                             .h(h)
-                            .border_2()
+                            .rounded(metrics::LAYOUT_TOUR_RADIUS)
+                            .border_4()
                             .border_color(tokens.signal),
                     )
+                    .child(pill)
                     .child(
                         div()
                             .absolute()
@@ -536,16 +621,18 @@ impl Render for Tour {
                     );
             }
             None => {
-                root = root.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(tokens.bg_overlay)
-                        .child(coach),
-                );
+                root = root
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(tokens.bg_overlay)
+                            .child(coach),
+                    )
+                    .child(pill);
             }
         }
         root

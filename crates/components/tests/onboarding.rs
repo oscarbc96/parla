@@ -89,6 +89,60 @@ impl SignIn for Waiting {
     }
 }
 
+/// A provider with a manual option whose browser sign-in never answers.
+struct WaitingManual;
+
+impl SignIn for WaitingManual {
+    fn provider_name(&self) -> String {
+        "Example".into()
+    }
+    fn notice(&self) -> Vec<SignInText> {
+        vec![]
+    }
+    fn options(&self) -> Vec<SignInOption> {
+        vec![
+            SignInOption {
+                id: "window".into(),
+                label: "Sign in".into(),
+                fields: vec![],
+                help: None,
+                copy: None,
+            },
+            SignInOption {
+                id: "paste".into(),
+                label: "Paste a token".into(),
+                fields: vec![components::sign_in::SignInField {
+                    id: "token".into(),
+                    label: "Token".into(),
+                    secret: true,
+                }],
+                help: None,
+                copy: None,
+            },
+        ]
+    }
+    fn manual_option(&self) -> Option<String> {
+        Some("paste".into())
+    }
+    fn run(
+        &self,
+        option: &str,
+        _: Vec<(String, String)>,
+        _: UnboundedSender<RefreshStep>,
+        _: &mut Window,
+        cx: &mut App,
+    ) -> Task<Result<SignInResult, SignInError>> {
+        if option == "window" {
+            cx.spawn(async move |_| futures::future::pending().await)
+        } else {
+            Task::ready(Ok(SignInResult::Workspaces(Vec::new())))
+        }
+    }
+    fn sign_out(&self, _: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
+        Task::ready(Ok(()))
+    }
+}
+
 fn setup_with(
     cx: &mut TestAppContext,
     signin: Rc<dyn SignIn>,
@@ -293,6 +347,18 @@ async fn tour_tip_draws_its_shortcuts_as_key_caps(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn tour_shows_the_stepper_and_a_capped_spotlight(cx: &mut TestAppContext) {
+    let (_, _, cx) = tour(cx);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("tour-stepper").is_some());
+    // The rail tip rings the workspace stack, not the whole rail.
+    click(cx, "tour-next");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let spot = cx.debug_bounds("tour-spotlight").expect("spotlight drawn");
+    assert!(spot.size.height <= themes::metrics::LAYOUT_TOUR_SPOTLIGHT_HEIGHT);
+}
+
+#[gpui::test]
 async fn tour_can_be_skipped(cx: &mut TestAppContext) {
     let (_, dismissed, cx) = tour(cx);
     click(cx, "tour-skip");
@@ -401,6 +467,51 @@ async fn escape_while_the_sign_in_runs_does_nothing(cx: &mut TestAppContext) {
         Step::Waiting
     ));
     cx.simulate_keystrokes("escape");
+    assert_eq!(step(&view, cx), OnboardingStep::SignIn);
+}
+
+#[gpui::test]
+async fn the_running_sign_in_keeps_the_stepper_and_the_side_panel(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(Waiting), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("onboarding-sign-in-header").is_some());
+    assert!(cx.debug_bounds("onboarding-stepper").is_some());
+    assert!(cx.debug_bounds("sign-in-aside").is_some());
+    assert!(cx.debug_bounds("sign-in-browser-bar").is_some());
+    assert!(cx.debug_bounds("sign-in-browser-note").is_some());
+}
+
+#[gpui::test]
+async fn back_from_the_provider_page_returns_to_the_provider(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(Waiting), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
+    click(cx, "sign-in-aside-back");
+    assert_eq!(step(&view, cx), OnboardingStep::Provider);
+    assert_eq!(screen.read_with(cx, |s, _| s.step().clone()), Step::Options);
+}
+
+#[gpui::test]
+async fn enter_manually_from_the_provider_page_opens_the_form(cx: &mut TestAppContext) {
+    let (view, _, cx) = setup_with(cx, Rc::new(WaitingManual), false);
+    cx.simulate_keystrokes("enter enter");
+    let screen = view.read_with(cx, |o, _| o.sign_in().clone());
+    screen.update_in(cx, |s, window, cx| s.choose("window", window, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let at = cx
+        .debug_bounds("sign-in-aside-manual")
+        .expect("manual button drawn")
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        screen.read_with(cx, |s, _| s.step().clone()),
+        Step::Form("paste".into())
+    );
     assert_eq!(step(&view, cx), OnboardingStep::SignIn);
 }
 

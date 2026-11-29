@@ -3,22 +3,23 @@
 //! renders it and reports the workspace the user ended up with. Values typed
 //! into fields are never logged or echoed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{
     App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
-    KeyDownEvent, Render, Subscription, Task, Window, div, prelude::*,
+    KeyDownEvent, Render, Subscription, Task, Window, div, prelude::*, relative,
 };
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
 use crate::code_sign_in::CodeSignIn;
 use crate::controls::{
-    ButtonKind, button, button_frame, card, check_box, error_banner, field_frame, focus_style,
-    on_activate,
+    ButtonKind, IconButtonSize, button, button_frame, card, check_box, error_banner, field_frame,
+    focus_style, icon_button_sized, no_focus_on_click, on_activate,
 };
+use crate::icon::{Icon, IconName};
 use crate::text_input::TextInput;
 use crate::workspace_picker::{
     RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice, WorkspacePicker,
@@ -27,12 +28,22 @@ use crate::workspace_picker::{
 
 mod code_view;
 
-/// Height of the strip kept for the Cancel button while a provider window covers
-/// the rest of the window.
+/// Height of the browser bar kept above a provider window (lock, waiting state,
+/// private-window chip and Cancel), while the provider covers the rest.
 pub const OVERLAY_TOP: gpui::Pixels = themes::metrics::LAYOUT_SIGN_IN_TOP;
 
+/// Extra space the host page keeps free around a provider window, beyond the
+/// browser bar: the first-run header above it, the side panel to its left and
+/// the note under it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SignInInsets {
+    pub top: f32,
+    pub left: f32,
+    pub bottom: f32,
+}
+
 /// Where a provider window starts, in window coordinates: below the host's
-/// top inset (for example a transparent titlebar strip) and the header row.
+/// top inset (for example a transparent titlebar strip) and the browser bar.
 pub fn overlay_top(top_inset: f32) -> f32 {
     top_inset.max(0.0) + OVERLAY_TOP.as_f32()
 }
@@ -169,9 +180,31 @@ pub trait SignIn: 'static {
     /// Tells the provider how tall the host's top strip is (titlebar inset), so
     /// a window it opens starts below that strip and the header row.
     fn set_top_inset(&self, _inset: f32) {}
+    /// Tells the provider where the host page leaves free space around its
+    /// window (a header, a side panel, a note). Called before every relayout.
+    fn set_window_insets(&self, _insets: SignInInsets) {}
     /// Called on every render while waiting, so a provider window can follow
     /// the window size.
     fn layout_window(&self, _window: &Window) {}
+    /// The option that takes pasted credentials ("Enter manually instead"),
+    /// when the provider offers one.
+    fn manual_option(&self) -> Option<String> {
+        None
+    }
+    /// Numbered steps shown beside an option's form, when the provider has
+    /// them (where to find the credentials).
+    fn option_steps(&self, _option: &str) -> Vec<SignInText> {
+        Vec::new()
+    }
+    /// A warning under an option's steps.
+    fn option_warning(&self, _option: &str) -> Option<SignInText> {
+        None
+    }
+    /// A short "looks right" line for a field, when the value has the shape the
+    /// provider expects. Never echoes the value.
+    fn field_status(&self, _option: &str, _field: &str, _value: &str) -> Option<SignInText> {
+        None
+    }
     /// The email-code sign-in, when the provider has one. `None` keeps the
     /// options screen as it is.
     fn email_code(&self) -> Option<Rc<dyn CodeSignIn>> {
@@ -229,6 +262,15 @@ pub struct SignInScreen {
     copy_focus: FocusHandle,
     /// The email-code steps, when the provider has a code sign-in.
     code: Option<code_view::CodeScreen>,
+    /// Height of the first-run header the host draws above this screen.
+    page_header: f32,
+    /// Width of the first-run side panel the host draws to its left (0 when
+    /// the screen is used alone).
+    page_aside: f32,
+    /// Secret fields the user chose to show in plain text.
+    revealed: HashSet<String>,
+    /// Reveal and paste tab stops of each secret field, by field id.
+    field_actions: HashMap<String, (FocusHandle, FocusHandle)>,
 }
 
 impl EventEmitter<SignInEvent> for SignInScreen {}
@@ -257,6 +299,10 @@ impl SignInScreen {
             submit_focus: cx.focus_handle().tab_stop(true),
             copy_focus: cx.focus_handle().tab_stop(true),
             code,
+            page_header: 0.0,
+            page_aside: 0.0,
+            revealed: HashSet::new(),
+            field_actions: HashMap::new(),
         };
         // No consent step: the email step is the first screen.
         if this.code.is_some() && this.consented {
@@ -290,6 +336,150 @@ impl SignInScreen {
 
     pub fn error(&self) -> Option<&SignInText> {
         self.error.as_ref()
+    }
+
+    /// Tells the screen about the first-run page around it: the height of the
+    /// header above it and the width of the side panel to its left. `0` for
+    /// either means the screen is used alone.
+    pub fn set_page_insets(&mut self, header: f32, aside: f32) {
+        self.page_header = header;
+        self.page_aside = aside;
+    }
+
+    /// Stops a running sign-in without reporting it, for a host that takes the
+    /// user somewhere else (Back, or the manual form).
+    pub fn abandon(&mut self, cx: &mut Context<Self>) {
+        self.forget_code();
+        self.running = None;
+        self.inputs.clear();
+        self.picker = None;
+        self.step = Step::Options;
+        self.error = None;
+        cx.notify();
+    }
+
+    /// Whether the provider has a manual entry option ("Enter manually instead").
+    pub fn has_manual_option(&self) -> bool {
+        self.signin.manual_option().is_some()
+    }
+
+    /// Stops the running sign-in and opens the provider's manual entry option.
+    pub fn enter_manually(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(option) = self.signin.manual_option() else {
+            return;
+        };
+        self.abandon(cx);
+        self.choose(&option, window, cx);
+    }
+
+    /// Shows or hides the text of a secret field.
+    fn toggle_secret(&mut self, field: &str, cx: &mut Context<Self>) {
+        let show = !self.revealed.contains(field);
+        if show {
+            self.revealed.insert(field.to_string());
+        } else {
+            self.revealed.remove(field);
+        }
+        if let Some(input) = self.inputs.get(field) {
+            input.update(cx, |i, _| i.set_masked(!show));
+        }
+        cx.notify();
+    }
+
+    /// Replaces a field's text with the clipboard's, trimmed.
+    fn paste_field(&mut self, field: &str, cx: &mut Context<Self>) {
+        let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
+            return;
+        };
+        if let Some(input) = self.inputs.get(field) {
+            input.update(cx, |i, cx| i.set_text(text.trim(), cx));
+        }
+        cx.notify();
+    }
+
+    /// The "Where to find them" panel beside a form, from the provider's steps
+    /// and warning.
+    fn form_aside(&self, option: &SignInOption, cx: &App) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let loc = i18n::gpui::localizer(cx);
+        let mut panel = div()
+            .debug_selector(|| "sign-in-form-aside".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(themes::metrics::LAYOUT_MANUAL_ASIDE)
+            .h_full()
+            .gap(themes::metrics::SPACE_6)
+            .px(themes::metrics::SPACE_8)
+            .py(themes::metrics::SPACE_9)
+            .border_l_1()
+            .border_color(tokens.border_subtle)
+            .bg(colors.surface_background)
+            .child(
+                div()
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(cx, "sign-in-where").into_owned()),
+            );
+        for (n, step) in self.signin.option_steps(&option.id).iter().enumerate() {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(themes::metrics::SPACE_4)
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(themes::metrics::SPACE_7)
+                            .rounded(themes::metrics::RADIUS_SM)
+                            .bg(colors.accent_soft)
+                            .text_color(tokens.accent_soft_text)
+                            .text_size(themes::metrics::FONT_SIZE_2XS)
+                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .child((n + 1).to_string()),
+                    )
+                    .child(div().flex_1().min_w_0().child(step.resolve(&loc))),
+            );
+        }
+        panel = panel.child(
+            div()
+                .flex_none()
+                .w_full()
+                .h(gpui::px(1.0))
+                .bg(colors.border),
+        );
+        if let Some(warning) = self.signin.option_warning(&option.id) {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap(themes::metrics::SPACE_4)
+                    .p(themes::metrics::SPACE_5)
+                    .rounded(themes::metrics::RADIUS_MD)
+                    .bg(tokens.warning_soft)
+                    .child(
+                        Icon::new(IconName::Alert)
+                            .size(themes::metrics::ICON_SIZE_LG)
+                            .color(cx.theme().status().warning),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .line_height(relative(1.5))
+                            .text_color(colors.text)
+                            .child(warning.resolve(&loc)),
+                    ),
+            );
+        }
+        panel
     }
 
     pub fn set_consent(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -330,6 +520,8 @@ impl SignInScreen {
     fn make_inputs(&mut self, option: &str, cx: &mut Context<Self>) {
         let fields = self.option(option).map(|o| o.fields.clone());
         self.inputs.clear();
+        self.field_actions.clear();
+        self.revealed.clear();
         for f in fields.unwrap_or_default() {
             let secret = f.secret;
             let input = cx.new(|cx| {
@@ -338,6 +530,15 @@ impl SignInScreen {
                 i.set_masked(secret);
                 i
             });
+            if secret {
+                self.field_actions.insert(
+                    f.id.clone(),
+                    (
+                        cx.focus_handle().tab_stop(true),
+                        cx.focus_handle().tab_stop(true),
+                    ),
+                );
+            }
             self.inputs.insert(f.id, input);
         }
         self.active = 0;
@@ -576,11 +777,8 @@ impl SignInScreen {
         }
         match k.key.as_str() {
             "tab" => {
-                if let Step::Form(option) = &self.step {
-                    let (n, copy) = self
-                        .option(option)
-                        .map_or((0, false), |o| (o.fields.len(), o.copy.is_some()));
-                    self.tab_in_form(n, copy, m.shift, window, cx);
+                if matches!(self.step, Step::Form(_)) {
+                    self.tab_in_form(m.shift, window, cx);
                 } else if m.shift {
                     window.focus_prev(cx);
                 } else {
@@ -599,45 +797,45 @@ impl SignInScreen {
         cx.notify();
     }
 
-    /// Tab order of a form: Copy (when it has one), its fields, Back, then
-    /// Submit, wrapping.
-    fn tab_in_form(
-        &mut self,
-        fields: usize,
-        copy: bool,
-        back: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let lead = usize::from(copy);
-        let total = lead + fields + 2;
-        let current = if copy && self.copy_focus.is_focused(window) {
-            Some(0)
-        } else if self.back_focus.is_focused(window) {
-            Some(lead + fields)
-        } else if self.submit_focus.is_focused(window) {
-            Some(lead + fields + 1)
-        } else if self.active_field().is_some() {
-            Some(lead + self.active.min(fields.saturating_sub(1)))
-        } else {
-            None
+    /// Tab order of a form: Copy (when it has one), then each field with its
+    /// reveal and paste buttons, then Back and Submit, wrapping.
+    fn tab_in_form(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Step::Form(option) = self.step.clone() else {
+            return;
         };
+        let Some(o) = self.option(&option).cloned() else {
+            return;
+        };
+        let mut stops: Vec<(FocusHandle, Option<usize>)> = Vec::new();
+        if o.copy.is_some() {
+            stops.push((self.copy_focus.clone(), None));
+        }
+        for (i, f) in o.fields.iter().enumerate() {
+            if let Some(input) = self.inputs.get(&f.id) {
+                stops.push((input.read(cx).focus_handle(cx), Some(i)));
+            }
+            if let Some((reveal, paste)) = self.field_actions.get(&f.id) {
+                stops.push((reveal.clone(), Some(i)));
+                stops.push((paste.clone(), Some(i)));
+            }
+        }
+        stops.push((self.back_focus.clone(), None));
+        stops.push((self.submit_focus.clone(), None));
+        if stops.is_empty() {
+            return;
+        }
+        let current = stops.iter().position(|(h, _)| h.is_focused(window));
         let next = match (current, back) {
             (None, false) => 0,
-            (None, true) => total - 1,
-            (Some(c), false) => (c + 1) % total,
-            (Some(c), true) => (c + total - 1) % total,
+            (None, true) => stops.len() - 1,
+            (Some(c), false) => (c + 1) % stops.len(),
+            (Some(c), true) => (c + stops.len() - 1) % stops.len(),
         };
-        if copy && next == 0 {
-            window.focus(&self.copy_focus, cx);
-        } else if next < lead + fields {
-            self.active = next - lead;
-            self.focus_active(window, cx);
-        } else if next == lead + fields {
-            window.focus(&self.back_focus, cx);
-        } else {
-            window.focus(&self.submit_focus, cx);
+        let (handle, field) = stops.remove(next);
+        if let Some(field) = field {
+            self.active = field;
         }
+        window.focus(&handle, cx);
     }
 }
 
@@ -655,11 +853,28 @@ impl Render for SignInScreen {
         let colors = *cx.theme().colors();
         let error_colour = cx.theme().status().error;
         let control_border = themes::parla_tokens(cx.theme()).border_control;
+        let tokens = themes::parla_tokens(cx.theme());
         let loc = i18n::gpui::localizer(cx);
         let primary = ButtonKind::Primary;
         let secondary = ButtonKind::Secondary;
         if self.step == Step::Waiting {
+            self.signin.set_window_insets(SignInInsets {
+                top: self.page_header,
+                left: self.page_aside,
+                bottom: themes::metrics::LAYOUT_SIGN_IN_NOTE.as_f32(),
+            });
             self.signin.layout_window(window);
+            let cancel = on_activate(
+                button(
+                    "cancel",
+                    t!(cx, "sign-in-cancel").into_owned(),
+                    secondary,
+                    true,
+                    &colors,
+                ),
+                cx,
+                |this, _, cx| this.cancel(cx),
+            );
             return div()
                 .flex()
                 .flex_col()
@@ -667,40 +882,105 @@ impl Render for SignInScreen {
                 .bg(colors.background)
                 .text_color(colors.text)
                 .child(
+                    // The browser bar: the page below belongs to the provider and
+                    // covers everything under it.
                     div()
+                        .debug_selector(|| "sign-in-browser-bar".into())
                         .flex()
+                        .flex_none()
                         .items_center()
-                        .gap(themes::metrics::SPACE_5)
-                        .px(themes::metrics::SPACE_6)
+                        .gap(themes::metrics::SPACE_4)
                         .h(OVERLAY_TOP)
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .bg(colors.surface_background)
+                        .px(themes::metrics::SPACE_5)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .gap(themes::metrics::SPACE_4)
+                                .h(themes::metrics::SPACE_10)
+                                .px(themes::metrics::SPACE_5)
+                                .rounded_full()
+                                .border_1()
+                                .border_color(colors.border)
+                                .bg(colors.surface_background)
+                                .text_size(themes::metrics::FONT_SIZE_SM)
+                                .child(
+                                    Icon::new(IconName::Lock)
+                                        .size(themes::metrics::ICON_SIZE_SM)
+                                        .color(cx.theme().status().success),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_color(colors.text_muted)
+                                        .child(t!(cx, "sign-in-waiting").into_owned()),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(themes::metrics::SPACE_2)
+                                .h(themes::metrics::LAYOUT_MENU_ROW)
+                                .px(themes::metrics::SPACE_5)
+                                .rounded_full()
+                                .border_1()
+                                .border_color(colors.border)
+                                .bg(tokens.bg_sunken)
+                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_color(colors.text_muted)
+                                .child(
+                                    Icon::new(IconName::Eye)
+                                        .size(themes::metrics::ICON_SIZE_SM)
+                                        .color(colors.text_muted),
+                                )
+                                .child(t!(cx, "sign-in-private").into_owned()),
+                        )
+                        .child(cancel),
+                )
+                .child(div().flex_1().min_h_0())
+                .child(
+                    div()
+                        .debug_selector(|| "sign-in-browser-note".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(themes::metrics::SPACE_3)
+                        .h(themes::metrics::LAYOUT_SIGN_IN_NOTE)
+                        .px(themes::metrics::SPACE_5)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(
+                            Icon::new(IconName::Info)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(tokens.text_subtle),
+                        )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(themes::metrics::FONT_SIZE_SM)
-                                .text_color(colors.text_muted)
-                                .child(t!(cx, "sign-in-waiting").into_owned()),
-                        )
-                        .child(on_activate(
-                            button(
-                                "cancel",
-                                t!(cx, "sign-in-cancel").into_owned(),
-                                secondary,
-                                true,
-                                &colors,
-                            ),
-                            cx,
-                            |this, _, cx| this.cancel(cx),
-                        )),
+                                .truncate()
+                                .child(t!(cx, "sign-in-browser-note").into_owned()),
+                        ),
                 );
         }
         if let Step::PickWorkspaces(picker) = &self.step {
+            self.signin.set_window_insets(SignInInsets {
+                top: self.page_header,
+                ..SignInInsets::default()
+            });
             self.signin.layout_window(window);
             return div().flex().size_full().child(picker.clone());
         }
+        let form_option = match &self.step {
+            Step::Form(option) => self.option(option).cloned(),
+            _ => None,
+        };
         let mut col = div()
             .key_context("SignIn")
             .track_focus(&self.focus)
@@ -710,8 +990,10 @@ impl Render for SignInScreen {
             .w_full()
             .gap(themes::metrics::SPACE_7)
             .p(themes::metrics::SPACE_9)
-            .max_w(themes::metrics::LAYOUT_SIGN_IN_CONTENT_MAX)
-            .child(
+            .max_w(themes::metrics::LAYOUT_SIGN_IN_CONTENT_MAX);
+        // A form names itself with its option; the welcome screens carry the wordmark.
+        if form_option.is_none() {
+            col = col.child(
                 div()
                     .flex()
                     .items_center()
@@ -723,18 +1005,29 @@ impl Render for SignInScreen {
                             .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
                             .child(t!(cx, "sign-in-wordmark").into_owned()),
                     ),
-            )
-            .child(
-                div()
-                    .text_size(themes::metrics::FONT_SIZE_3XL)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                    .child(match self.code_title(cx) {
-                        // The email and code steps name themselves.
-                        Some(title) => title,
-                        None => t!(cx, "sign-in-title", provider = self.signin.provider_name())
-                            .into_owned(),
-                    }),
             );
+        }
+        let manual = self.signin.manual_option();
+        let title = match &form_option {
+            // Board ManualEntry: the pasted-credentials form has its own title.
+            Some(o) if manual.as_deref() == Some(o.id.as_str()) => {
+                t!(cx, "sign-in-manual-title").into_owned()
+            }
+            Some(o) => o.label.resolve(&loc),
+            None => match self.code_title(cx) {
+                // The email and code steps name themselves.
+                Some(title) => title,
+                None => {
+                    t!(cx, "sign-in-title", provider = self.signin.provider_name()).into_owned()
+                }
+            },
+        };
+        col = col.child(
+            div()
+                .text_size(themes::metrics::FONT_SIZE_3XL)
+                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .child(title),
+        );
         if let Some(e) = &self.error {
             col = col.child(error_banner(e.resolve(&loc), error_colour, &colors));
         }
@@ -840,31 +1133,107 @@ impl Render for SignInScreen {
                         let focused = self.inputs.get(&f.id).is_some_and(|input| {
                             input.read(cx).focus_handle(cx).is_focused(window)
                         });
-                        col = col.child(
+                        let value = self.field_value(&f.id, cx);
+                        let status = self.signin.field_status(&option, &f.id, &value);
+                        let mut frame = field_frame(focused, &colors, control_border).child(
                             div()
-                                .id(gpui::SharedString::from(format!("field-{}", f.id)))
-                                .debug_selector(|| format!("sign-in-field-{}", f.id))
                                 .flex()
-                                .flex_col()
-                                .gap(themes::metrics::SPACE_3)
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.active = i;
-                                    this.focus_active(window, cx);
-                                    cx.notify();
-                                }))
-                                .child(
-                                    div()
-                                        .text_size(themes::metrics::FONT_SIZE_XS)
-                                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                                        .text_color(colors.text_muted)
-                                        .child(f.label.resolve(&loc)),
-                                )
-                                .child(
-                                    field_frame(focused, &colors, control_border)
-                                        .children(self.inputs.get(&f.id).cloned()),
-                                ),
+                                .flex_1()
+                                .min_w_0()
+                                .children(self.inputs.get(&f.id).cloned()),
                         );
+                        if f.secret
+                            && let Some((reveal, paste_handle)) = self.field_actions.get(&f.id)
+                        {
+                            let shown = self.revealed.contains(&f.id);
+                            let (icon, label) = if shown {
+                                (IconName::EyeOff, t!(cx, "sign-in-hide-secret").into_owned())
+                            } else {
+                                (IconName::Eye, t!(cx, "sign-in-show-secret").into_owned())
+                            };
+                            let this = cx.entity().downgrade();
+                            let id = f.id.clone();
+                            let toggle = icon_button_sized(
+                                gpui::SharedString::from(format!("reveal-{}", f.id)),
+                                icon,
+                                label,
+                                IconButtonSize::Small,
+                                &colors,
+                                move |_, cx| {
+                                    this.update(cx, |s, cx| s.toggle_secret(&id, cx)).ok();
+                                },
+                            )
+                            .debug_selector({
+                                let id = f.id.clone();
+                                move || format!("sign-in-reveal-{}", id)
+                            })
+                            .track_focus(reveal);
+                            let this = cx.entity().downgrade();
+                            let id = f.id.clone();
+                            let paste = icon_button_sized(
+                                gpui::SharedString::from(format!("paste-{}", f.id)),
+                                IconName::Copy,
+                                t!(cx, "sign-in-paste-secret").into_owned(),
+                                IconButtonSize::Small,
+                                &colors,
+                                move |_, cx| {
+                                    this.update(cx, |s, cx| s.paste_field(&id, cx)).ok();
+                                },
+                            )
+                            .debug_selector({
+                                let id = f.id.clone();
+                                move || format!("sign-in-paste-{}", id)
+                            })
+                            .track_focus(paste_handle);
+                            frame = frame
+                                .gap(themes::metrics::SPACE_2)
+                                .child(no_focus_on_click(toggle))
+                                .child(no_focus_on_click(paste));
+                        }
+                        let mut field = div()
+                            .id(gpui::SharedString::from(format!("field-{}", f.id)))
+                            .debug_selector({
+                                let id = f.id.clone();
+                                move || format!("sign-in-field-{}", id)
+                            })
+                            .flex()
+                            .flex_col()
+                            .gap(themes::metrics::SPACE_3)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.active = i;
+                                this.focus_active(window, cx);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_color(colors.text_muted)
+                                    .child(f.label.resolve(&loc)),
+                            )
+                            .child(frame);
+                        if let Some(status) = status {
+                            field = field.child(
+                                div()
+                                    .debug_selector({
+                                        let id = f.id.clone();
+                                        move || format!("sign-in-status-{}", id)
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_3)
+                                    .text_size(themes::metrics::FONT_SIZE_XS)
+                                    .text_color(cx.theme().status().success)
+                                    .child(
+                                        Icon::new(IconName::CheckCircle)
+                                            .size(themes::metrics::ICON_SIZE_SM)
+                                            .color(cx.theme().status().success),
+                                    )
+                                    .child(status.resolve(&loc)),
+                            );
+                        }
+                        col = col.child(field);
                     }
                     let back = on_activate(
                         button_frame("back", secondary, true, &colors)
@@ -895,6 +1264,18 @@ impl Render for SignInScreen {
                         cx,
                         |this, window, cx| this.submit(window, cx),
                     );
+                    let keychain = div()
+                        .flex()
+                        .items_center()
+                        .gap(themes::metrics::SPACE_3)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(
+                            Icon::new(IconName::Key)
+                                .size(themes::metrics::ICON_SIZE_SM)
+                                .color(tokens.text_subtle),
+                        )
+                        .child(t!(cx, "sign-in-keychain").into_owned());
                     col = col.child(
                         div()
                             .flex()
@@ -902,6 +1283,7 @@ impl Render for SignInScreen {
                             .gap(themes::metrics::SPACE_5)
                             .child(back)
                             .child(div().flex_1())
+                            .child(keychain)
                             .child(submit),
                     );
                 }
@@ -926,37 +1308,65 @@ impl Render for SignInScreen {
                 }
             }
         }
-        div()
+        let widescreen = form_option
+            .clone()
+            .filter(|o| self.page_aside > 0.0 && !self.signin.option_steps(&o.id).is_empty());
+        let mut page = div()
             .flex()
             .flex_col()
             .size_full()
             .bg(colors.background)
-            .text_color(colors.text)
-            .child(
-                // Scrolls when the card is taller than the window; `my_auto`
-                // centres it while it fits.
+            .text_color(colors.text);
+        if let Some(o) = &widescreen {
+            // Board ManualEntry: the form at the left, where to find the
+            // credentials at the right.
+            page = page.child(
                 div()
-                    .id("sign-in-scroll")
-                    .debug_selector(|| "sign-in-scroll".into())
                     .flex()
-                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .items_center()
-                    .overflow_y_scroll()
-                    .child(col.flex_none().my_auto()),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "sign-in-footer".into())
-                    .flex_none()
-                    .px(themes::metrics::SPACE_9)
-                    .py(themes::metrics::SPACE_5)
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .text_size(themes::metrics::FONT_SIZE_XS)
-                    .text_color(colors.text_muted)
-                    .child(t!(cx, "sign-in-independent").into_owned()),
-            )
+                    .child(
+                        div()
+                            .id("sign-in-scroll")
+                            .debug_selector(|| "sign-in-scroll".into())
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_y_scroll()
+                            .child(col),
+                    )
+                    .child(self.form_aside(o, cx)),
+            );
+        } else {
+            page = page
+                .child(
+                    // Scrolls when the card is taller than the window; `my_auto`
+                    // centres it while it fits.
+                    div()
+                        .id("sign-in-scroll")
+                        .debug_selector(|| "sign-in-scroll".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .overflow_y_scroll()
+                        .child(col.flex_none().my_auto()),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "sign-in-footer".into())
+                        .flex_none()
+                        .px(themes::metrics::SPACE_9)
+                        .py(themes::metrics::SPACE_5)
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(t!(cx, "sign-in-independent").into_owned()),
+                );
+        }
+        page
     }
 }

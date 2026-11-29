@@ -336,6 +336,27 @@ impl Onboarding {
         cx.emit(OnboardingEvent::Dismissed);
     }
 
+    /// Back from the provider page: stops the running sign-in without reporting
+    /// it and returns to the provider picker.
+    pub fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.step != OnboardingStep::SignIn {
+            return;
+        }
+        self.sign_in.update(cx, |screen, cx| screen.abandon(cx));
+        self.step = OnboardingStep::Provider;
+        crate::nav_stack::pop(&self.nav, cx);
+        self.focus_next_page = true;
+        cx.notify();
+    }
+
+    /// "Enter manually instead": stops the provider page and opens the
+    /// provider's manual entry option.
+    pub fn enter_manually(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sign_in
+            .update(cx, |screen, cx| screen.enter_manually(window, cx));
+        cx.notify();
+    }
+
     /// The sign-in added these workspaces: show their first sync.
     pub fn start_first_sync(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
         self.step = OnboardingStep::FirstSync;
@@ -1236,17 +1257,8 @@ impl Render for SignInPage {
         });
         let screen = sign_in.read(cx).step().clone();
         let n = match screen {
-            Step::Options | Step::Form(_) | Step::Email | Step::Code => 3,
+            Step::Options | Step::Form(_) | Step::Email | Step::Code | Step::Waiting => 3,
             Step::Pick(_) => 4,
-            Step::Waiting => {
-                return div()
-                    .id("onboarding-page-sign-in")
-                    .debug_selector(|| "onboarding-page-sign-in".into())
-                    .track_focus(&self.focus)
-                    .size_full()
-                    .bg(cx.theme().colors().background)
-                    .child(sign_in);
-            }
             // The native workspace list keeps the flow's header (board
             // WorkspacePicker: "Step 4 of 6, Pick workspaces", no language
             // select) and a rule under it.
@@ -1263,7 +1275,18 @@ impl Render for SignInPage {
                     .child(div().flex_1().min_h_0().child(sign_in));
             }
         };
+        // The first-run page draws the side panel and the header; the screen
+        // keeps the space free for the provider's window and draws its own
+        // side panel on the manual form.
+        let aside = matches!(screen, Step::Waiting).then(|| sign_in.read(cx).has_manual_option());
+        sign_in.update(cx, |screen, _| {
+            screen.set_page_insets(
+                metrics::LAYOUT_SIGN_IN_HEADER.as_f32(),
+                metrics::LAYOUT_SIGN_IN_ASIDE.as_f32(),
+            )
+        });
         let colors = *cx.theme().colors();
+        let tokens = parla_tokens(cx.theme());
         let back = (n == 3 && matches!(screen, Step::Options)).then(|| {
             on_activate(
                 arrow_button(
@@ -1281,6 +1304,38 @@ impl Render for SignInPage {
             .px(metrics::SPACE_5)
             .text_size(metrics::FONT_SIZE_XS)
         });
+        let manual = matches!(screen, Step::Form(_)).then(|| {
+            div()
+                .flex_none()
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(t!(cx, "onboarding-manual-label").into_owned())
+        });
+        let head = div()
+            .debug_selector(|| "onboarding-sign-in-header".into())
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(metrics::LAYOUT_SIGN_IN_HEADER)
+            .px(metrics::SPACE_6)
+            .border_b_1()
+            .border_color(tokens.border_subtle)
+            .child(div().flex_1().children(back))
+            .child(if matches!(screen, Step::Form(_)) {
+                stepper_manual(n, steps, cx)
+            } else {
+                stepper(n, steps, cx)
+            })
+            .child(div().flex_1().flex().justify_end().children(manual));
+        let body = match (&screen, aside) {
+            (Step::Waiting, Some(manual)) => div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(sign_in_aside(manual, cx))
+                .child(div().flex().flex_1().min_w_0().min_h_0().child(sign_in)),
+            _ => div().flex().flex_1().min_h_0().child(sign_in),
+        };
         div()
             .id("onboarding-page-sign-in")
             .debug_selector(|| "onboarding-page-sign-in".into())
@@ -1289,18 +1344,244 @@ impl Render for SignInPage {
             .flex_col()
             .size_full()
             .bg(colors.background)
+            .child(head)
+            .child(body)
+    }
+}
+
+/// The side panel beside the provider page (board SignInBrowser): what happens
+/// in three steps, what Parla keeps, and the way back or to manual entry.
+fn sign_in_aside(offers_manual: bool, cx: &mut Context<SignInPage>) -> Div {
+    let colors = *cx.theme().colors();
+    let tokens = parla_tokens(cx.theme());
+    let success = cx.theme().status().success;
+    let danger = cx.theme().status().error;
+    let step = |state: u8, number: &str, title: String, detail: Option<String>| {
+        let (ground, ink) = match state {
+            0 => (success, colors.text_on_accent),
+            1 => (colors.element_background, colors.text_on_accent),
+            _ => (tokens.bg_sunken, tokens.text_subtle),
+        };
+        let marker = if state == 0 {
+            Icon::new(IconName::Check)
+                .size(metrics::ICON_SIZE_SM)
+                .color(ink)
+                .into_any_element()
+        } else {
+            div()
+                .text_size(metrics::FONT_SIZE_XS)
+                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                .text_color(ink)
+                .child(number.to_string())
+                .into_any_element()
+        };
+        div()
+            .flex()
+            .items_start()
+            .gap(metrics::SPACE_5)
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
-                    .h(metrics::SPACE_10)
-                    .px(metrics::SPACE_6)
-                    .child(div().flex_1().children(back))
-                    .child(stepper(n, steps, cx))
-                    .child(div().flex_1()),
+                    .justify_center()
+                    .size(metrics::SPACE_8)
+                    .rounded_full()
+                    .bg(ground)
+                    .when(state == 2, |d| d.border_1().border_color(colors.border))
+                    .child(marker),
             )
-            .child(div().flex_1().min_h_0().child(sign_in))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .when(state == 2, |d| d.text_color(colors.text_muted))
+                            .child(title),
+                    )
+                    .children(detail.map(|detail| {
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(detail)
+                    })),
+            )
+    };
+    let keeps = |ok: bool, text: String| {
+        let (icon, ink) = if ok {
+            (IconName::Check, success)
+        } else {
+            (IconName::X, danger)
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_4)
+            .text_size(metrics::FONT_SIZE_SM)
+            .text_color(colors.text_muted)
+            .child(Icon::new(icon).size(metrics::ICON_SIZE_BASE).color(ink))
+            .child(text)
+    };
+    let back = on_activate(
+        button_frame("sign-in-aside-back", ButtonKind::Secondary, true, &colors)
+            .gap(metrics::SPACE_3)
+            .debug_selector(|| "sign-in-aside-back".into())
+            .child(
+                Icon::new(IconName::ArrowLeft)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(colors.text),
+            )
+            .child(t!(cx, "onboarding-back").into_owned()),
+        cx,
+        |page, _, cx| page.leave_sign_in(cx),
+    );
+    let manual = offers_manual.then(|| {
+        on_activate(
+            button_frame("sign-in-aside-manual", ButtonKind::Secondary, true, &colors)
+                .debug_selector(|| "sign-in-aside-manual".into())
+                .border_color(gpui::transparent_black())
+                .bg(gpui::transparent_black())
+                .text_color(colors.text_muted)
+                .child(t!(cx, "sign-in-aside-manual").into_owned()),
+            cx,
+            |page, window, cx| page.enter_manually(window, cx),
+        )
+    });
+    div()
+        .debug_selector(|| "sign-in-aside".into())
+        .flex()
+        .flex_none()
+        .flex_col()
+        .w(metrics::LAYOUT_SIGN_IN_ASIDE)
+        .h_full()
+        .gap(metrics::SPACE_7)
+        .px(metrics::SPACE_8)
+        .py(metrics::SPACE_7)
+        .border_r_1()
+        .border_color(tokens.border_subtle)
+        .bg(colors.surface_background)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_3)
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_2XL)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(t!(cx, "sign-in-aside-title").into_owned()),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_muted)
+                        .child(t!(cx, "sign-in-aside-body").into_owned()),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_6)
+                .child(step(
+                    0,
+                    "1",
+                    t!(cx, "sign-in-aside-step-address").into_owned(),
+                    None,
+                ))
+                .child(step(
+                    1,
+                    "2",
+                    t!(cx, "sign-in-aside-step-signin").into_owned(),
+                    Some(t!(cx, "sign-in-aside-step-signin-detail").into_owned()),
+                ))
+                .child(step(
+                    2,
+                    "3",
+                    t!(cx, "sign-in-aside-step-pick").into_owned(),
+                    None,
+                )),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w_full()
+                .h(gpui::px(1.0))
+                .bg(colors.border),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_5)
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_2XS)
+                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .text_color(tokens.text_subtle)
+                        .child(t!(cx, "sign-in-aside-keeps").into_owned()),
+                )
+                .child(keeps(
+                    true,
+                    t!(cx, "sign-in-aside-keeps-session").into_owned(),
+                ))
+                .child(keeps(true, t!(cx, "sign-in-aside-keeps-list").into_owned()))
+                .child(keeps(
+                    false,
+                    t!(cx, "sign-in-aside-keeps-password").into_owned(),
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(metrics::SPACE_5)
+                .p(metrics::SPACE_5)
+                .rounded(metrics::RADIUS_LG)
+                .bg(colors.accent_soft)
+                .child(
+                    Icon::new(IconName::Shield)
+                        .size(metrics::ICON_SIZE_LG)
+                        .color(colors.text_accent),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .line_height(relative(1.5))
+                        .text_color(colors.text)
+                        .child(t!(cx, "sign-in-aside-info").into_owned()),
+                ),
+        )
+        .child(div().flex_1())
+        .child(
+            div()
+                .flex()
+                .gap(metrics::SPACE_4)
+                .child(back)
+                .children(manual),
+        )
+}
+
+impl SignInPage {
+    fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
+        if let Some(onboarding) = self.onboarding.upgrade() {
+            onboarding.update(cx, |onboarding, cx| onboarding.leave_sign_in(cx));
+        }
+        cx.notify();
+    }
+
+    fn enter_manually(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(onboarding) = self.onboarding.upgrade() {
+            onboarding.update(cx, |onboarding, cx| onboarding.enter_manually(window, cx));
+        }
+        cx.notify();
     }
 }
 
@@ -1428,19 +1709,17 @@ impl Render for FirstSyncPage {
             _ => State::Todo,
         };
         let waiting = t!(cx, "onboarding-sync-waiting").into_owned();
-        let store_detail = if p.store_ready {
-            t!(cx, "onboarding-sync-store-ready").into_owned()
+        let encrypt_detail = if p.store_ready {
+            t!(cx, "onboarding-sync-encrypt-detail").into_owned()
         } else {
             t!(cx, "onboarding-sync-store-opening").into_owned()
         };
-        let directory_detail = match p.directory {
-            Some((c, m)) => t!(
-                cx,
-                "onboarding-sync-directory-count",
-                conversations = c,
-                people = m
-            )
-            .into_owned(),
+        let channels_detail = match p.directory {
+            Some((c, _)) => t!(cx, "onboarding-sync-channels-count", count = c).into_owned(),
+            None => waiting.clone(),
+        };
+        let people_detail = match p.directory {
+            Some((_, m)) => t!(cx, "onboarding-sync-people-count", count = m).into_owned(),
             None => waiting.clone(),
         };
         let messages_detail = match p.catch_up {
@@ -1464,17 +1743,17 @@ impl Render for FirstSyncPage {
             .bg(colors.surface_background)
             .text_size(metrics::FONT_SIZE_MD)
             .child(row(
-                store,
-                IconName::Lock,
-                t!(cx, "onboarding-sync-store").into_owned(),
-                store_detail,
+                directory,
+                IconName::Hash,
+                t!(cx, "onboarding-sync-channels").into_owned(),
+                channels_detail,
                 false,
             ))
             .child(row(
                 directory,
                 IconName::Users,
-                t!(cx, "onboarding-sync-directory").into_owned(),
-                directory_detail,
+                t!(cx, "onboarding-sync-people").into_owned(),
+                people_detail,
                 false,
             ))
             .child(row(
@@ -1482,6 +1761,13 @@ impl Render for FirstSyncPage {
                 IconName::Refresh,
                 t!(cx, "onboarding-sync-messages").into_owned(),
                 messages_detail,
+                false,
+            ))
+            .child(row(
+                store,
+                IconName::Lock,
+                t!(cx, "onboarding-sync-store").into_owned(),
+                encrypt_detail,
                 true,
             ));
         let bar = |fraction: f32, tall: bool| {
@@ -1516,7 +1802,7 @@ impl Render for FirstSyncPage {
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_6)
-                    .child(crate::logo::logo(metrics::SPACE_11, cx))
+                    .child(crate::logo::logo(metrics::LAYOUT_SYNC_LOGO, cx))
                     .child(
                         div()
                             .flex()
@@ -1555,6 +1841,7 @@ impl Render for FirstSyncPage {
                         div()
                             .debug_selector(|| "first-sync-percent".into())
                             .text_size(metrics::FONT_SIZE_3XL)
+                            .line_height(relative(1.2))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
                             .child(t!(cx, "onboarding-sync-percent", percent = pct).into_owned()),
                     )
@@ -1601,8 +1888,13 @@ impl Render for FirstSyncPage {
                         .items_center()
                         .gap(metrics::SPACE_5)
                         .child(
-                            mono(initials(&w.name), metrics::SPACE_8, cx)
-                                .text_size(metrics::FONT_SIZE_2XS),
+                            crate::badge::workspace_badge_sized(
+                                &w.name,
+                                None,
+                                metrics::SPACE_8,
+                                metrics::RADIUS_MD,
+                            )
+                            .into_any_element(),
                         )
                         .child(
                             div()
@@ -1689,9 +1981,21 @@ impl Render for FirstSyncPage {
 /// The setup stepper (board Stepper): "Step n of 6", the step's name and one
 /// segment per step, done ones in the accent, the current one in the signal.
 pub fn stepper(current: usize, total: usize, cx: &App) -> Div {
+    let current = current.clamp(1, total);
+    let label = t!(cx, "onboarding-step", step = current, total = total).into_owned();
+    stepper_with(current, total, label, cx)
+}
+
+/// [`stepper`] with the manual-entry sub-step: "Step 3b of 6".
+pub fn stepper_manual(current: usize, total: usize, cx: &App) -> Div {
+    let current = current.clamp(1, total);
+    let label = t!(cx, "onboarding-step-manual", step = current, total = total).into_owned();
+    stepper_with(current, total, label, cx)
+}
+
+fn stepper_with(current: usize, total: usize, label: String, cx: &App) -> Div {
     let colors = cx.theme().colors();
     let tokens = parla_tokens(cx.theme());
-    let current = current.clamp(1, total);
     let l = i18n::gpui::localizer(cx);
     let name = match current {
         1 => t!(l, "onboarding-step-welcome"),
@@ -1724,7 +2028,7 @@ pub fn stepper(current: usize, total: usize, cx: &App) -> Div {
             div()
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(colors.text_muted)
-                .child(t!(l, "onboarding-step", step = current, total = total).into_owned()),
+                .child(label),
         )
         .child(
             div()

@@ -276,7 +276,19 @@ pub const LAYOUT_WORKSPACE_BADGE: Pixels = px(36.0);
 pub const LAYOUT_ACCENT_SWATCH: Pixels = px(36.0);
 
 /// Token `layout.sign-in-top`.
-pub const LAYOUT_SIGN_IN_TOP: Pixels = px(56.0);
+pub const LAYOUT_SIGN_IN_TOP: Pixels = px(40.0);
+
+/// Token `layout.sign-in-header`.
+pub const LAYOUT_SIGN_IN_HEADER: Pixels = px(44.0);
+
+/// Token `layout.sign-in-aside`.
+pub const LAYOUT_SIGN_IN_ASIDE: Pixels = px(330.0);
+
+/// Token `layout.manual-aside`.
+pub const LAYOUT_MANUAL_ASIDE: Pixels = px(340.0);
+
+/// Token `layout.sign-in-note`.
+pub const LAYOUT_SIGN_IN_NOTE: Pixels = px(32.0);
 
 /// Token `layout.dialog-top`.
 pub const LAYOUT_DIALOG_TOP: Pixels = px(96.0);
@@ -557,6 +569,30 @@ pub const LAYOUT_FIRST_SYNC_WIDTH: Pixels = px(600.0);
 
 /// Token `layout.sync-step-icon`.
 pub const LAYOUT_SYNC_STEP_ICON: Pixels = px(28.0);
+
+/// Token `layout.sync-logo`.
+pub const LAYOUT_SYNC_LOGO: Pixels = px(52.0);
+
+/// Token `layout.tour-spotlight-height`.
+pub const LAYOUT_TOUR_SPOTLIGHT_HEIGHT: Pixels = px(240.0);
+
+/// Token `layout.tour-radius`.
+pub const LAYOUT_TOUR_RADIUS: Pixels = px(14.0);
+
+/// Token `layout.tour-caret`.
+pub const LAYOUT_TOUR_CARET: Pixels = px(14.0);
+
+/// Token `layout.tour-dot`.
+pub const LAYOUT_TOUR_DOT: Pixels = px(7.0);
+
+/// Token `layout.tour-dot-active`.
+pub const LAYOUT_TOUR_DOT_ACTIVE: Pixels = px(18.0);
+
+/// Token `layout.coach-pad`.
+pub const LAYOUT_COACH_PAD: Pixels = px(18.0);
+
+/// Token `layout.coach-pad-bottom`.
+pub const LAYOUT_COACH_PAD_BOTTOM: Pixels = px(14.0);
 
 /// Token `layout.coach-width`.
 pub const LAYOUT_COACH_WIDTH: Pixels = px(340.0);

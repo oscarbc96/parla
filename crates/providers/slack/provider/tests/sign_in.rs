@@ -191,6 +191,31 @@ fn notice_and_options() {
     );
 }
 
+#[test]
+fn manual_entry_help_and_field_checks() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let s = SlackSignIn::new(
+        rt.handle().clone(),
+        std::path::PathBuf::from("accounts.json"),
+        Arc::new(MemoryStore::default()),
+    );
+    assert_eq!(s.manual_option().as_deref(), Some("paste"));
+    assert_eq!(s.option_steps("paste").len(), 4);
+    assert!(s.option_steps("window").is_empty());
+    assert!(s.option_warning("paste").is_some());
+    assert!(s.option_warning("window").is_none());
+    assert!(s.field_status("paste", "cookie", COOKIE).is_some());
+    assert!(s.field_status("paste", "cookie", "nonsense").is_none());
+    assert!(
+        s.field_status("paste", "config", &config("https://example.invalid"))
+            .is_some()
+    );
+    assert!(s.field_status("paste", "config", "").is_none());
+    assert!(s.field_status("window", "cookie", COOKIE).is_none());
+}
+
 // The early session path: SessionReady lists workspaces and decides whether to
 // open the picker, refresh hidden, or save directly.
 

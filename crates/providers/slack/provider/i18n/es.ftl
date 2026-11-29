@@ -31,6 +31,13 @@ signin-error-config = No se ha podido leer la configuración local.
 signin-error-expired = La sesión ha caducado.
 signin-error-failed = No se ha podido iniciar sesión: { $detail }
 signin-provider-description = Espacios de trabajo y Enterprise Grid
+signin-step-open = Abre tu espacio de trabajo en un navegador de escritorio e inicia sesión.
+signin-step-cookies = Abre las herramientas de desarrollo y ve a Application › Cookies. Copia el valor de d.
+signin-step-console = En la consola, el token de sesión empieza por xoxc-. Cópialo entero.
+signin-step-paste = Pega ambos aquí. Parla los comprueba con una única llamada de solo lectura.
+signin-warning = Estos valores actúan como tu contraseña. No los pegues en chats, incidencias ni capturas. Cierra la sesión en el navegador para revocarlos.
+signin-field-ok-token = Parece un token de sesión web
+signin-field-ok-cookie = Parece una cookie de sesión web
 
 # Channel admin answers (2026-11-24)
 # unused-ok: error-name-taken error-name-invalid error-general-channel error-archived error-admin-not-allowed error-already-in-channel error-not-in-channel error-cant-invite-self error-user-restricted error-topic-too-long error-purpose-too-long

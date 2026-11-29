@@ -20,14 +20,18 @@ top shows where you are.
 2. **Choose provider** lists the chat services Parla can sign in to. Each card
    names the service, what it is for and what it supports. Pick one and choose
    **Continue**.
-3. **Sign in** shows the service's own sign-in options.
-4. **First sync** shows the new workspace being set up: the encrypted local store
-   opening, channels and people arriving, then recent messages. **Open Parla**
+3. **Sign in** shows the service's own sign-in options. The stepper stays at
+   the top while the service's page is open, and reads "Step 3b" on the form
+   where you paste a session by hand.
+4. **First sync** shows the new workspace being set up: channels and sections,
+   people and custom emoji, recent messages, then the encrypted local store.
+   **Open Parla**
    turns on when the workspace is ready, or when it failed and the main window
    offers **Retry**.
 5. **Tour** points at the sidebar and the workspace rail and names the shortcuts
    for the quick switcher and the shortcuts sheet. Choose **Skip tour**, the
-   close button or Escape to end it. It shows once.
+   close button or Escape to end it. It shows once, with the stepper at the top
+   of the window.
 
 A **Language** selector on Welcome and on the provider screen shows the language
 in use ("English") and changes the app language at once, with no restart. It is
@@ -47,6 +51,9 @@ This is the default flow.
 
 1. Choose **Sign in with browser window**. Parla opens a native login window at
    the service's sign-in page.
+   During first run a side panel to its left lists the steps and what Parla
+   keeps; **Back** returns to the provider list and **Enter manually instead**
+   opens the paste form.
 2. Sign in normally, including SSO if you use it. You can sign in to several
    workspaces in the same window.
 3. Parla lists the workspaces the session can open, each with its address.
@@ -87,7 +94,11 @@ embedded window is blocked. The exact steps depend on the service; for Slack:
    it verified, and uses the same keychain storage.
 
 The fields are normal text fields. The cookie and token fields show bullets and
-refuse copy and cut. Tab moves between fields and Enter signs in.
+refuse copy and cut; the eye button beside each shows or hides its text, and
+the paste button fills it from the clipboard. A green line under a field says
+when the value looks like what the service expects. During first run a **Where
+to find them** panel beside the form repeats these steps. Tab moves between
+fields and their buttons, and Enter signs in.
 
 ## Add, refresh and remove workspaces
 

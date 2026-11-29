@@ -374,6 +374,26 @@ sign-in-no-workspace = No se pudo verificar ningún espacio de trabajo.
 sign-in-wordmark = Parla
 sign-in-independent = Parla es independiente y no está afiliado a ningún servicio de chat.
 sign-in-consent = Lo entiendo y lo acepto
+sign-in-private = Ventana privada
+sign-in-browser-note = Esta es la página de inicio de sesión de tu espacio de trabajo, mostrada en una vista web aislada que se destruye después.
+sign-in-keychain = Solo se guarda en tu llavero
+sign-in-manual-title = Pega tu sesión
+sign-in-show-secret = Mostrar
+sign-in-hide-secret = Ocultar
+sign-in-paste-secret = Pegar
+sign-in-where = Dónde encontrarlos
+sign-in-aside-title = Inicia sesión como siempre
+sign-in-aside-body = Usa la página de la derecha igual que tu navegador. Cuando llegues a tu espacio de trabajo, Parla recogerá la sesión y cerrará esta ventana.
+sign-in-aside-step-address = Dirección del espacio de trabajo
+sign-in-aside-step-signin = Inicia sesión en la página
+sign-in-aside-step-signin-detail = El correo, el SSO o el enlace mágico funcionan
+sign-in-aside-step-pick = Elige espacios de trabajo
+sign-in-aside-keeps = Lo que guarda Parla
+sign-in-aside-keeps-session = Token de sesión y cookie
+sign-in-aside-keeps-list = Tu lista de espacios de trabajo
+sign-in-aside-keeps-password = Tu contraseña, nunca
+sign-in-aside-info = La contraseña se queda dentro de esta página. Las credenciales van directamente al llavero de tu sistema, nunca a un servidor nuestro.
+sign-in-aside-manual = Entrar manualmente
 sign-in-code-with-email = Continuar con el correo
 sign-in-code-email-title = Inicia sesión con tu correo
 sign-in-code-email-help = Te enviaremos un código por correo para iniciar sesión. Sin contraseña.
@@ -1038,6 +1058,8 @@ people-partial = Muestra las personas que Parla ha cargado. Un espacio de trabaj
 ## Primer inicio (bienvenida, selector de proveedor, primera sincronización) y la visita guiada
 
 onboarding-step = Paso { $step } de { $total }
+onboarding-step-manual = Paso { $step }b de { $total }
+onboarding-manual-label = Entrada manual
 onboarding-step-welcome = Bienvenida
 onboarding-step-provider = Elegir proveedor
 onboarding-step-sign-in = Iniciar sesión
@@ -1079,25 +1101,28 @@ onboarding-back = Atrás
 onboarding-sync-title = Preparando { $workspace }
 onboarding-sync-body = Solo se descarga lo necesario para empezar. El historial se carga al desplazarte.
 onboarding-sync-percent = { $percent } %
-onboarding-sync-store = Almacén local cifrado
-onboarding-sync-store-ready = Listo
+onboarding-sync-store = Cifrar el almacén local
 onboarding-sync-store-opening = Abriendo
-onboarding-sync-directory = Canales y personas
-onboarding-sync-directory-count =
-    { $conversations ->
-        [one] 1 conversación
-       *[other] { $conversations } conversaciones
-    } · { $people ->
-        [one] 1 persona
-       *[other] { $people } personas
+onboarding-sync-channels = Canales y secciones
+onboarding-sync-channels-count =
+    { $count ->
+        [one] 1 canal
+       *[other] { $count } canales
     }
+onboarding-sync-people = Personas y emoji personalizado
+onboarding-sync-people-count =
+    { $count ->
+        [one] 1 persona
+       *[other] { $count } personas
+    }
+onboarding-sync-encrypt-detail = SQLCipher, clave en el llavero
 onboarding-sync-messages = Mensajes recientes
 onboarding-sync-messages-count = { $done } de { $total } conversaciones
 onboarding-sync-waiting = En espera
 onboarding-sync-next = A CONTINUACIÓN
 onboarding-sync-done = Hecho
 onboarding-sync-failed = { $workspace } no terminó de prepararse. Abre Parla para reintentarlo desde la ventana principal.
-onboarding-sync-note = El historial anterior se carga al desplazarte. El tamaño de la caché está en Ajustes, Privacidad y almacenamiento.
+onboarding-sync-note = La caché tiene un límite por espacio de trabajo. Cambia su tamaño en Ajustes, Privacidad y almacenamiento.
 onboarding-open = Abrir Parla
 # The word the tour passes when a shortcut is not bound; the [ninguno] variants below match it.
 tour-keys-unbound = ninguno
