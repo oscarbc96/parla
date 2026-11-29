@@ -323,17 +323,29 @@ fn the_action_row_follows_the_board_order(cx: &mut TestAppContext) {
     let (_v, _e, _u, vcx) = setup(cx);
     vcx.run_until_parked();
     let mut b = |s: &'static str| vcx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn"));
-    let (attach, emoji, later, send) = (
+    let (attach, emoji, mention, commands, send, later) = (
         b("composer-attach"),
         b("composer-emoji"),
-        b("composer-send-later"),
+        b("composer-mention"),
+        b("composer-commands"),
         b("composer-send"),
+        b("composer-send-later"),
     );
-    assert!(attach.right() <= emoji.left() && emoji.right() <= later.left());
-    assert!(later.right() <= send.left());
+    // Tools on the left, in the board's order: attach, emoji, mention, rule,
+    // commands.
+    assert!(attach.right() <= emoji.left(), "{attach:?} {emoji:?}");
+    assert!(emoji.right() <= mention.left(), "{emoji:?} {mention:?}");
+    assert!(
+        mention.right() <= commands.left(),
+        "{mention:?} {commands:?}"
+    );
+    // The split send on the right: send, then the Send later half.
+    assert!(commands.right() <= send.left(), "{commands:?} {send:?}");
+    assert!(send.right() <= later.left(), "{send:?} {later:?}");
     // Same size, same line.
     assert_eq!(attach.size, emoji.size);
-    assert_eq!(emoji.size, later.size);
+    assert_eq!(emoji.size, mention.size);
+    assert_eq!(mention.size, commands.size);
     assert!((attach.center().y - send.center().y).abs() < gpui::px(4.));
 }
 
@@ -379,6 +391,18 @@ fn a_narrow_composer_keeps_the_toolbar_and_the_action_row_on_one_line(cx: &mut T
         "the action row wrapped under Send"
     );
     assert!(send.right() <= frame.right());
+}
+
+#[gpui::test]
+fn the_commands_tool_inserts_the_slash_trigger(cx: &mut TestAppContext) {
+    let (v, _e, _used, vcx) = setup(cx);
+    vcx.run_until_parked();
+    let b = vcx
+        .debug_bounds("composer-commands")
+        .expect("commands tool");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(text(&v, vcx), "/");
 }
 
 #[gpui::test]

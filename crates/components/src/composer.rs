@@ -6,8 +6,8 @@ use domain::{
     MessageTs, MessageWindow, SlashError, UserId, parse_slash,
 };
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyBinding, Render,
-    SharedString, Subscription, Window, actions, div, prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, KeyBinding, Pixels,
+    Render, SharedString, Subscription, Window, actions, div, prelude::*,
 };
 use std::rc::Rc;
 use themes::{ActiveTheme, metrics};
@@ -106,6 +106,8 @@ struct SendLaterState {
 struct CustomFields {
     date: Entity<TextInput>,
     time: Entity<TextInput>,
+    /// The month the calendar draws: the year and month of the picked day.
+    view: (i16, i8),
     _subs: Vec<Subscription>,
 }
 
@@ -358,6 +360,11 @@ pub trait ComposerSource {
     /// Display name of the provider, for "Open in ...".
     fn provider_name(&self) -> &str {
         "provider"
+    }
+    /// How the conversation is named in copy ("#design-system"); `None` uses
+    /// the generic wording.
+    fn conversation_label(&self, _c: &ConversationId) -> Option<String> {
+        None
     }
     /// Runs a built-in slash command; errors are shown under the composer.
     fn run_slash(
@@ -702,6 +709,31 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }
         })
         .detach();
+    }
+
+    /// Inserts a picker's trigger (`@` or `/`) at the caret, after a space when
+    /// the caret follows a word (a trigger only opens at a word start); the
+    /// next input change opens the matching menu.
+    fn insert_trigger(&mut self, trigger: &str, cx: &mut Context<Self>) {
+        let insertion = {
+            let i = self.input.read(cx);
+            let selection = i.selection();
+            let start = selection.anchor.min(selection.head);
+            let needs_space = i
+                .text()
+                .get(..start)
+                .and_then(|before| before.chars().next_back())
+                .is_some_and(|c| !c.is_whitespace());
+            if needs_space {
+                format!(" {trigger}")
+            } else {
+                trigger.to_string()
+            }
+        };
+        self.input
+            .update(cx, |i, cx| i.replace_selection(&insertion, cx));
+        self.refocus = true;
+        cx.notify();
     }
 
     /// The link or Send-later field holding focus, if any. Composer key
@@ -2256,7 +2288,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .choices
             .iter()
             .map(|c| SendLaterRow {
-                label: crate::send_later::time_label(c.at, cfg, l),
+                label: crate::send_later::preset_label(&c.preset),
+                icon: crate::send_later::preset_icon(&c.preset),
+                // A preset that names a time shows the date; one that only
+                // offsets from now ("in 2h") needs the time of day too.
+                detail: if crate::send_later::preset_names_time(&c.preset) {
+                    crate::send_later::date_label(c.at, cfg, l)
+                } else {
+                    Some(crate::send_later::time_label(c.at, cfg, l))
+                },
                 at: Some(c.at),
                 disabled: (c.at > now + domain::MAX_AHEAD_DAYS * 86_400).then(|| {
                     t!(l, "send-later-too-far", days = domain::MAX_AHEAD_DAYS).into_owned()
@@ -2265,6 +2305,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .collect();
         rows.push(SendLaterRow {
             label: t!(l, "send-later-custom").into_owned(),
+            icon: crate::icon::IconName::Calendar,
+            detail: None,
             at: None,
             disabled: None,
         });
@@ -2312,16 +2354,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let time = cx.new(TextInput::new);
         date.update(cx, |i, cx| i.set_text(&d, cx));
         time.update(cx, |i, cx| i.set_text(&t, cx));
+        let view = crate::datetime_picker::view_month(&d, now.date());
         // Typing in a field repaints the check line.
         let subs = vec![
             cx.observe(&date, |_, _, cx| cx.notify()),
             cx.observe(&time, |_, _, cx| cx.notify()),
         ];
-        let focus = date.read(cx).focus_handle(cx);
+        let focus = time.read(cx).focus_handle(cx);
         if let Some(st) = &mut self.send_later {
             st.custom = Some(CustomFields {
                 date,
                 time,
+                view,
                 _subs: subs,
             });
         }
@@ -2350,9 +2394,35 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     pub fn set_custom(&mut self, date: &str, time: &str, cx: &mut Context<Self>) {
-        if let Some(c) = self.send_later.as_ref().and_then(|s| s.custom.as_ref()) {
+        let view = crate::datetime_picker::parse_date(date).map(|d| (d.year(), d.month()));
+        if let Some(c) = self.send_later.as_mut().and_then(|s| s.custom.as_mut()) {
             c.date.update(cx, |i, cx| i.set_text(date, cx));
             c.time.update(cx, |i, cx| i.set_text(time, cx));
+            if let Some(v) = view {
+                c.view = v;
+            }
+        }
+    }
+
+    /// The month the custom calendar shows, while it is open.
+    pub fn custom_view(&self) -> Option<(i16, i8)> {
+        self.send_later.as_ref()?.custom.as_ref().map(|c| c.view)
+    }
+
+    /// Picks `date` on the custom calendar.
+    fn pick_day(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) {
+        if let Some(c) = self.send_later.as_mut().and_then(|s| s.custom.as_mut()) {
+            c.date.update(cx, |i, cx| i.set_text(&date.to_string(), cx));
+            c.view = (date.year(), date.month());
+            cx.notify();
+        }
+    }
+
+    /// Moves the custom calendar by `delta` months.
+    fn shift_calendar(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(c) = self.send_later.as_mut().and_then(|s| s.custom.as_mut()) {
+            c.view = crate::datetime_picker::shift_month(c.view.0, c.view.1, delta);
+            cx.notify();
         }
     }
 
@@ -2509,17 +2579,51 @@ impl<S: ComposerSource + 'static> Composer<S> {
     fn render_popup(&self, p: &Popup, cx: &mut Context<Self>) -> impl IntoElement + use<S> {
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = themes::parla_tokens(&theme);
+        let l = cx.localizer();
+        let header = if p.query.is_empty() {
+            match p.kind {
+                CompletionKind::Person => t!(l, "completion-people").into_owned(),
+                CompletionKind::Conversation => t!(l, "completion-channels").into_owned(),
+                CompletionKind::Emoji => t!(l, "completion-emoji").into_owned(),
+            }
+        } else {
+            t!(l, "completion-matching", query = p.query.as_str()).into_owned()
+        };
+        let key = |k: &str, cx: &App| {
+            crate::keycap::kbd(SharedString::from(k), colors.border, tokens.text_subtle, cx)
+                .bg(colors.surface_background)
+        };
+        let hint = |cap: gpui::Div, what: String| {
+            div()
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_1)
+                .child(cap)
+                .child(what)
+        };
         let mut list = div()
             .debug_selector(|| "completion-popup".into())
             .flex()
             .flex_col()
-            .w_full()
-            .mb_1()
-            .p_1p5()
+            .w(themes::metrics::LAYOUT_POPOVER_LG)
+            .p(themes::metrics::SPACE_3)
             .rounded(themes::metrics::RADIUS_LG)
             .border_1()
             .border_color(colors.border)
-            .bg(colors.elevated_surface_background);
+            .bg(colors.elevated_surface_background)
+            .shadow_lg()
+            .child(
+                div()
+                    .debug_selector(|| "completion-header".into())
+                    .px(themes::metrics::SPACE_3)
+                    .pt(themes::metrics::SPACE_1)
+                    .pb(themes::metrics::SPACE_2)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(header.to_uppercase()),
+            );
         for (i, item) in p.items.iter().enumerate() {
             let image = item
                 .image
@@ -2558,12 +2662,36 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     })),
             );
         }
-        list
+        list.child(
+            div()
+                .debug_selector(|| "completion-footer".into())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(themes::metrics::SPACE_3)
+                .mt(themes::metrics::SPACE_1)
+                .px(themes::metrics::SPACE_3)
+                .pt(themes::metrics::SPACE_2)
+                .border_t_1()
+                .border_color(tokens.border_subtle)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(hint(
+                    key(crate::keycap::UP_DOWN, cx),
+                    t!(l, "slash-hint-move").into_owned(),
+                ))
+                .child(hint(
+                    key(crate::keycap::TAB, cx),
+                    t!(l, "completion-hint-insert").into_owned(),
+                ))
+                .child(hint(key("esc", cx), t!(l, "slash-hint-close").into_owned())),
+        )
     }
 }
 
 impl<S: ComposerSource + 'static> Composer<S> {
-    /// The Send later menu (presets, then Custom...) or its date and time fields.
+    /// The Send later menu (presets, then Custom...) or its calendar, time and
+    /// Schedule button.
     fn render_send_later(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let st = self.send_later.as_ref()?;
         let cfg = self.session.read(cx).send_later(cx);
@@ -2572,109 +2700,270 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let check = self.custom_check_with(&cfg, cx);
         let theme = cx.theme().clone();
         let colors = theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let zone = cfg.zone.iana_name().unwrap_or("UTC").to_string();
         let l = cx.localizer();
-        let title = t!(l, "send-later-title", zone = zone).into_owned();
-        let mut list = div()
-            .debug_selector(|| "send-later-menu".into())
-            .flex()
-            .flex_col()
-            .w_full()
-            .mb_1()
-            .py(themes::metrics::SPACE_4)
-            .gap(themes::metrics::SPACE_2)
-            .rounded(themes::metrics::RADIUS_LG)
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.elevated_surface_background)
-            .child(
-                div()
-                    .px(themes::metrics::SPACE_5)
-                    .pb(themes::metrics::SPACE_2)
-                    .text_sm()
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                    .child(title),
-            )
-            .when_some(local, |d, label| {
-                d.child(
-                    div()
-                        .px(themes::metrics::SPACE_5)
-                        .pb(themes::metrics::SPACE_2)
-                        .text_xs()
-                        .text_color(colors.text_muted)
-                        .child(label),
-                )
-            });
         if let Some(c) = &st.custom {
-            let msg = check.and_then(|c| match c {
-                crate::CustomCheck::Past => Some(t!(l, "send-later-past").into_owned()),
-                crate::CustomCheck::TooFar => {
-                    Some(t!(l, "send-later-too-far", days = domain::MAX_AHEAD_DAYS).into_owned())
-                }
-                crate::CustomCheck::Invalid => Some(t!(l, "send-later-invalid").into_owned()),
-                _ => None,
-            });
+            // The date lives in a hidden field: the calendar writes it, so
+            // Set custom and the keyboard path keep one source of truth.
             let (dp, tp) = (
                 t!(l, "send-later-date-placeholder").into_owned(),
                 t!(l, "send-later-time-placeholder").into_owned(),
             );
             c.date.update(cx, |i, _| i.set_placeholder(dp));
             c.time.update(cx, |i, _| i.set_placeholder(tp));
-            let field = |input: &Entity<TextInput>, sel: &'static str| {
-                div()
-                    .debug_selector(move || sel.into())
-                    .px(themes::metrics::SPACE_4)
-                    .py(themes::metrics::SPACE_2)
-                    .rounded_md()
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.background)
-                    .w(themes::metrics::LAYOUT_FIELD_XS)
-                    .child(input.clone())
+            let l = cx.localizer();
+            let today = crate::now(cx).to_zoned_datetime(cfg.zone.clone()).date();
+            let selected = c.date.read(cx).text().parse::<jiff::civil::Date>().ok();
+            let (vy, vm) = c.view;
+            let message = match check {
+                Some(crate::CustomCheck::Past) => Some(t!(l, "send-later-past").into_owned()),
+                Some(crate::CustomCheck::TooFar) => {
+                    Some(t!(l, "send-later-too-far", days = domain::MAX_AHEAD_DAYS).into_owned())
+                }
+                Some(crate::CustomCheck::Invalid) => Some(t!(l, "send-later-invalid").into_owned()),
+                _ => None,
             };
-            list = list
+            let summary = check.and_then(|c| match c {
+                crate::CustomCheck::Ok(at) => {
+                    let when = crate::send_later::time_label(at, &cfg, l);
+                    Some(
+                        t!(
+                            l,
+                            "send-later-summary",
+                            when = when.as_str(),
+                            zone = zone.as_str()
+                        )
+                        .into_owned(),
+                    )
+                }
+                _ => None,
+            });
+            let month = month_name(vm, l);
+            let heading = t!(l, "send-later-month", month = month, year = vy as i64).into_owned();
+            let mut list = popover_frame(colors)
+                .debug_selector(|| "send-later-menu".into())
                 .child(
                     div()
                         .flex()
-                        .gap_2()
-                        .px(themes::metrics::SPACE_5)
-                        .py_1()
-                        .child(field(&c.date, "send-later-date"))
-                        .child(field(&c.time, "send-later-time")),
-                )
-                .when_some(msg, |d, m| {
-                    d.child(
-                        div()
-                            .debug_selector(|| "send-later-error".into())
-                            .px(themes::metrics::SPACE_5)
-                            .text_color(theme.status().error)
-                            .text_xs()
-                            .child(m),
-                    )
-                });
+                        .flex_col()
+                        .py(themes::metrics::SPACE_3)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px(themes::metrics::SPACE_4)
+                                .child(crate::controls::on_activate(
+                                    div()
+                                        .id("send-later-prev-month")
+                                        .debug_selector(|| "send-later-prev-month".into())
+                                        .flex()
+                                        .flex_none()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .cursor_pointer()
+                                        .tab_stop(true)
+                                        .focusable()
+                                        .focus_visible(crate::controls::focus_style(colors))
+                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                                            t!(cx, "send-later-prev-month").into_owned()
+                                        }))
+                                        .child(
+                                            crate::icon::Icon::new(crate::icon::IconName::ChevLeft)
+                                                .size(themes::metrics::ICON_SIZE_BASE)
+                                                .color(tokens.text_subtle),
+                                        ),
+                                    cx,
+                                    |this, _, cx| this.shift_calendar(-1, cx),
+                                ))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "send-later-month".into())
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_center()
+                                        .text_size(themes::metrics::FONT_SIZE_SM)
+                                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .child(heading),
+                                )
+                                .child(crate::controls::on_activate(
+                                    div()
+                                        .id("send-later-next-month")
+                                        .debug_selector(|| "send-later-next-month".into())
+                                        .flex()
+                                        .flex_none()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(themes::metrics::LAYOUT_ICON_BUTTON_SM)
+                                        .rounded(themes::metrics::RADIUS_SM)
+                                        .cursor_pointer()
+                                        .tab_stop(true)
+                                        .focusable()
+                                        .focus_visible(crate::controls::focus_style(colors))
+                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                                            t!(cx, "send-later-next-month").into_owned()
+                                        }))
+                                        .child(
+                                            crate::icon::Icon::new(
+                                                crate::icon::IconName::ChevRight,
+                                            )
+                                            .size(themes::metrics::ICON_SIZE_BASE)
+                                            .color(tokens.text_subtle),
+                                        ),
+                                    cx,
+                                    |this, _, cx| this.shift_calendar(1, cx),
+                                )),
+                        )
+                        .child(self.weekday_head(&tokens, cx))
+                        .child(self.calendar_grid(vy, vm, selected, today, colors, &tokens, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(themes::metrics::SPACE_3)
+                                .px(themes::metrics::SPACE_4)
+                                .pt(themes::metrics::SPACE_3)
+                                .child(
+                                    div()
+                                        .id("send-later-time")
+                                        .debug_selector(|| "send-later-time".into())
+                                        .flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .items_center()
+                                        .gap(themes::metrics::SPACE_2)
+                                        .h(themes::metrics::LAYOUT_INPUT_MIN)
+                                        .px(themes::metrics::SPACE_4)
+                                        .rounded(themes::metrics::RADIUS_MD)
+                                        .border_1()
+                                        .border_color(tokens.border_control)
+                                        .bg(colors.surface_background)
+                                        .child(
+                                            crate::icon::Icon::new(crate::icon::IconName::Clock)
+                                                .size(themes::metrics::ICON_SIZE_SM)
+                                                .color(tokens.text_subtle),
+                                        )
+                                        .child(div().flex_1().min_w_0().child(c.time.clone())),
+                                )
+                                .child(crate::controls::on_activate(
+                                    crate::controls::button(
+                                        "send-later-schedule",
+                                        t!(cx, "send-later-schedule").into_owned(),
+                                        crate::controls::ButtonKind::Primary,
+                                        matches!(check, Some(crate::CustomCheck::Ok(_))),
+                                        colors,
+                                    )
+                                    .debug_selector(|| "send-later-schedule".into())
+                                    .flex_none()
+                                    .min_h(themes::metrics::LAYOUT_INPUT_MIN)
+                                    .px(themes::metrics::SPACE_5)
+                                    .text_size(themes::metrics::FONT_SIZE_SM),
+                                    cx,
+                                    |this, _, cx| this.submit_custom(cx),
+                                )),
+                        )
+                        .when_some(summary, |d, line| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "send-later-summary".into())
+                                    .px(themes::metrics::SPACE_4)
+                                    .pt(themes::metrics::SPACE_2)
+                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .text_color(tokens.text_subtle)
+                                    .child(line),
+                            )
+                        })
+                        .when_some(message, |d, m| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "send-later-error".into())
+                                    .px(themes::metrics::SPACE_4)
+                                    .pt(themes::metrics::SPACE_2)
+                                    .text_color(theme.status().error)
+                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .child(m),
+                            )
+                        }),
+                );
+            if let Some(label) = local {
+                list = list.child(
+                    div()
+                        .px(themes::metrics::SPACE_4)
+                        .pt(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_color(tokens.text_subtle)
+                        .child(label),
+                );
+            }
             return Some(list.into_any_element());
         }
+        let mut list = popover_frame(colors)
+            .debug_selector(|| "send-later-menu".into())
+            .child(
+                div()
+                    .debug_selector(|| "send-later-heading".into())
+                    .px(themes::metrics::SPACE_5)
+                    .pb(themes::metrics::SPACE_2)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "send-later-title").into_owned().to_uppercase()),
+            )
+            .when_some(local, |d, label| {
+                d.child(
+                    div()
+                        .px(themes::metrics::SPACE_5)
+                        .pb(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .text_color(tokens.text_subtle)
+                        .child(label),
+                )
+            });
         for (i, r) in rows.into_iter().enumerate() {
             let disabled = r.disabled.clone();
             list = list.child(
                 div()
                     .id(("send-later", i))
                     .flex()
-                    .gap_2()
-                    .mx(themes::metrics::SPACE_3)
+                    .items_center()
+                    .gap(themes::metrics::SPACE_3)
+                    .mx(themes::metrics::SPACE_2)
                     .px(themes::metrics::SPACE_4)
-                    .py(themes::metrics::SPACE_2)
+                    .h(themes::metrics::SPACE_9)
                     .rounded(themes::metrics::RADIUS_SM)
-                    .text_sm()
+                    .text_size(themes::metrics::FONT_SIZE_SM)
                     .text_color(if disabled.is_some() {
                         colors.text_muted
                     } else {
                         colors.text
                     })
                     .when(i == st.selected, |d| d.bg(colors.accent_soft))
-                    .child(r.label)
+                    .child(
+                        crate::icon::Icon::new(r.icon)
+                            .size(themes::metrics::ICON_SIZE_MD)
+                            .color(tokens.text_subtle),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(r.label))
+                    .when_some(r.detail, |d, date| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle)
+                                .child(date),
+                        )
+                    })
                     .when_some(disabled, |d, why| {
-                        d.child(div().text_xs().text_color(colors.text_muted).child(why))
+                        d.child(
+                            div()
+                                .text_size(themes::metrics::FONT_SIZE_2XS)
+                                .text_color(colors.text_muted)
+                                .child(why),
+                        )
                     })
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if let Some(s) = &mut this.send_later {
@@ -2685,6 +2974,92 @@ impl<S: ComposerSource + 'static> Composer<S> {
             );
         }
         Some(list.into_any_element())
+    }
+
+    /// The calendar's weekday header, Monday first.
+    fn weekday_head(&self, tokens: &themes::ParlaTokens, cx: &App) -> gpui::Div {
+        let l = cx.localizer();
+        let mut row = div()
+            .debug_selector(|| "send-later-weekdays".into())
+            .flex()
+            .px(themes::metrics::SPACE_4)
+            .pb(themes::metrics::SPACE_1);
+        for i in 0..7 {
+            row = row.child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .h(themes::metrics::SPACE_7)
+                    .items_center()
+                    .justify_center()
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(weekday_short(i, l)),
+            );
+        }
+        row
+    }
+
+    /// Six weeks of the month, Monday first: the selected day on the accent,
+    /// today ringed.
+    #[allow(clippy::too_many_arguments)]
+    fn calendar_grid(
+        &self,
+        year: i16,
+        month: i8,
+        selected: Option<jiff::civil::Date>,
+        today: jiff::civil::Date,
+        colors: &themes::ThemeColors,
+        tokens: &themes::ParlaTokens,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut grid = div()
+            .debug_selector(|| "send-later-grid".into())
+            .flex()
+            .flex_col()
+            .px(themes::metrics::SPACE_4);
+        for (row_ix, week) in crate::datetime_picker::month_grid(year, month)
+            .chunks(7)
+            .enumerate()
+        {
+            let mut row = div().flex();
+            for (col_ix, (date, in_month)) in week.iter().enumerate() {
+                let date = *date;
+                let on = selected == Some(date);
+                let is_today = date == today;
+                row = row.child(
+                    div()
+                        .id(("send-later-day", row_ix * 7 + col_ix))
+                        .flex()
+                        .flex_1()
+                        .h(themes::metrics::LAYOUT_DAY_TILE)
+                        .items_center()
+                        .justify_center()
+                        .rounded(themes::metrics::RADIUS_SM)
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(if on {
+                            colors.text_on_accent
+                        } else if *in_month {
+                            colors.text
+                        } else {
+                            tokens.text_subtle
+                        })
+                        .when(on, |d| {
+                            d.bg(colors.element_background)
+                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        })
+                        .when(is_today && !on, |d| {
+                            d.border_1().border_color(colors.border_strong)
+                        })
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick_day(date, cx)))
+                        .child(date.day().to_string()),
+                );
+            }
+            grid = grid.child(row);
+        }
+        grid
     }
 
     fn render_slash_menu(
@@ -2708,15 +3083,13 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .items_center()
                 .gap_1()
                 .child(
-                    div()
-                        .px_1()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(colors.border)
-                        .child(
-                            crate::keycap::Glyphs::new(k.to_string(), cx)
-                                .row(themes::metrics::ICON_SIZE_SM, colors.text),
-                        ),
+                    crate::keycap::kbd(
+                        SharedString::from(k),
+                        colors.border,
+                        tokens.text_subtle,
+                        cx,
+                    )
+                    .bg(colors.surface_background),
                 )
                 .child(what)
         };
@@ -2854,16 +3227,22 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 div()
                     .id("composer-read-only")
                     .w_full()
-                    .min_h(themes::metrics::LAYOUT_COMPOSER_MIN)
+                    .h(themes::metrics::LAYOUT_COMPOSER_READ_ONLY)
                     .flex()
                     .items_center()
                     .justify_center()
+                    .gap(themes::metrics::SPACE_2)
                     .rounded(themes::metrics::RADIUS_LG)
                     .border_1()
                     .border_dashed()
                     .border_color(colors.border_strong)
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .text_color(tokens.text_subtle)
+                    .child(
+                        crate::icon::Icon::new(crate::icon::IconName::Lock)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    )
                     .child(t!(cx, "composer-read-only").into_owned()),
             )
     }
@@ -3653,7 +4032,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                 i.set_placeholder_str(&t!(cx, "composer-link-placeholder"))
             });
         }
-        let popup = self.popup.as_ref().map(|p| self.render_popup(p, cx));
+        let popup = self.popup.as_ref().map(|p| {
+            let card = self.render_popup(p, cx).into_any_element();
+            float_above(card)
+        });
         let typing = self.render_typing(cx);
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
@@ -3661,7 +4043,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let emoji_picker = self.emoji_picker.clone();
         let gif_picker = self.gif_picker.clone();
         let gif_button = self.gif_button_shown(cx);
-        let send_later_menu = self.render_send_later(cx);
+        let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
         let link_prompt = self.link.as_ref().map(|l| (l.input.clone(), l.invalid));
@@ -3683,6 +4065,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             || self.popup.is_some()
             || self.slash.is_some();
         let can_send_later = self.reply_root.is_none() && self.editing.is_none();
+        let later_enabled = can_send_later && !self.input.read(cx).text().trim().is_empty();
         let theme = cx.theme();
         let colors_v = *theme.colors();
         let error = theme.status().error;
@@ -3795,20 +4178,24 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .justify_end()
                             .gap(themes::metrics::SPACE_1)
                             .px_2()
                             .pt_1()
                             .pb_2()
                             .text_xs()
                             .text_color(colors.text_muted)
+                            // The board's tools: a round, sunken "+" for attach,
+                            // then the pickers, a rule and the commands.
                             .child(
                                 action_button(
                                     "composer-attach",
-                                    IconName::Paperclip,
+                                    IconName::Plus,
+                                    themes::metrics::ICON_SIZE_MD,
                                     |cx| t!(cx, "composer-attach").into_owned(),
                                     colors,
                                 )
+                                .rounded(themes::metrics::RADIUS_FULL)
+                                .bg(tokens.bg_sunken)
                                 .on_click(cx.listener(|this, _, _, cx| this.attach(cx))),
                             )
                             .child(
@@ -3818,6 +4205,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         action_button(
                                             "composer-emoji",
                                             IconName::Smile,
+                                            themes::metrics::ICON_SIZE_LG,
                                             |cx| t!(cx, "composer-emoji").into_owned(),
                                             colors,
                                         )
@@ -3870,6 +4258,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             action_button(
                                                 "composer-gif",
                                                 IconName::Gif,
+                                                themes::metrics::ICON_SIZE_LG,
                                                 |cx| t!(cx, "composer-gif").into_owned(),
                                                 colors,
                                             )
@@ -3917,19 +4306,38 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         }),
                                 )
                             })
-                            .when(can_send_later, |d| {
-                                d.child(
-                                    action_button(
-                                        "composer-send-later",
-                                        IconName::Clock,
-                                        |cx| t!(cx, "send-later-button").into_owned(),
-                                        colors,
-                                    )
-                                    .on_click(cx.listener(
-                                        |this, _, w, cx| this.send_later_action(&SendLater, w, cx),
-                                    )),
+                            .child(
+                                action_button(
+                                    "composer-mention",
+                                    IconName::At,
+                                    themes::metrics::ICON_SIZE_LG,
+                                    |cx| t!(cx, "composer-mention").into_owned(),
+                                    colors,
                                 )
-                            })
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.insert_trigger("@", cx)),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .debug_selector(|| "composer-tools-sep".into())
+                                    .w_px()
+                                    .h(themes::metrics::SPACE_6)
+                                    .mx(themes::metrics::SPACE_1)
+                                    .bg(colors.border),
+                            )
+                            .child(
+                                action_button(
+                                    "composer-commands",
+                                    IconName::Zap,
+                                    themes::metrics::ICON_SIZE_LG,
+                                    |cx| t!(cx, "composer-commands").into_owned(),
+                                    colors,
+                                )
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.insert_trigger("/", cx)),
+                                ),
+                            )
                             .child(
                                 div()
                                     .debug_selector(|| "composer-staged-hint".into())
@@ -3960,33 +4368,86 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         )
                                         .child(
                                             self.footer_glyphs()
-                                                .row(themes::metrics::ICON_SIZE_SM, subtle)
+                                                .capped_row(colors.border, subtle)
                                                 .flex_none()
                                                 .ml_auto(),
                                         )
                                     }),
                             )
-                            .child(crate::controls::on_activate(
-                                crate::controls::button(
-                                    "composer-send",
-                                    t!(cx, "composer-send").into_owned(),
-                                    crate::controls::ButtonKind::Primary,
-                                    send_enabled,
-                                    colors,
-                                )
-                                .debug_selector(|| "composer-send".into())
-                                .flex_none()
-                                .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
-                                .py_0()
-                                .px_3()
-                                .text_size(themes::metrics::FONT_SIZE_XS),
-                                cx,
-                                |this, w, cx| {
-                                    this.send(&Send, w, cx);
-                                    this.refocus = true;
-                                    cx.notify();
-                                },
-                            )),
+                            // The board's split send: the icon sends, the
+                            // chevron half opens Send later.
+                            .child(
+                                div()
+                                    .debug_selector(|| "composer-send-group".into())
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .rounded(themes::metrics::RADIUS_MD)
+                                    .overflow_hidden()
+                                    .child(crate::controls::on_activate(
+                                        crate::controls::button_frame(
+                                            "composer-send",
+                                            crate::controls::ButtonKind::Primary,
+                                            send_enabled,
+                                            colors,
+                                        )
+                                        .debug_selector(|| "composer-send".into())
+                                        .role(gpui::Role::Button)
+                                        .aria_label(t!(cx, "composer-send").into_owned())
+                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                                            t!(cx, "composer-send").into_owned()
+                                        }))
+                                        .rounded(themes::metrics::SPACE_0)
+                                        .border_color(gpui::transparent_black())
+                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                        .py_0()
+                                        .px(themes::metrics::SPACE_5)
+                                        .child(
+                                            crate::icon::Icon::new(IconName::Send)
+                                                .size(themes::metrics::ICON_SIZE_BASE)
+                                                .color(colors.text_on_accent),
+                                        ),
+                                        cx,
+                                        |this, w, cx| {
+                                            this.send(&Send, w, cx);
+                                            this.refocus = true;
+                                            cx.notify();
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "composer-send-split".into())
+                                            .w_px()
+                                            .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                            .bg(colors.text_on_accent.opacity(0.22)),
+                                    )
+                                    .child(crate::controls::on_activate(
+                                        crate::controls::button_frame(
+                                            "composer-send-later",
+                                            crate::controls::ButtonKind::Primary,
+                                            later_enabled,
+                                            colors,
+                                        )
+                                        .debug_selector(|| "composer-send-later".into())
+                                        .role(gpui::Role::Button)
+                                        .aria_label(t!(cx, "send-later-button").into_owned())
+                                        .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                                            t!(cx, "send-later-button").into_owned()
+                                        }))
+                                        .rounded(themes::metrics::SPACE_0)
+                                        .border_color(gpui::transparent_black())
+                                        .min_h(themes::metrics::LAYOUT_ROW_COMPACT)
+                                        .py_0()
+                                        .px(themes::metrics::SPACE_3)
+                                        .child(
+                                            crate::icon::Icon::new(IconName::ChevDown)
+                                                .size(themes::metrics::ICON_SIZE_SM)
+                                                .color(colors.text_on_accent),
+                                        ),
+                                        cx,
+                                        |this, w, cx| this.send_later_action(&SendLater, w, cx),
+                                    )),
+                            ),
                     ),
             )
             .when_some(
@@ -4042,12 +4503,19 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                 )
             })
             .when(self.reply_root.is_some(), |d| {
+                let label = self.session.read(cx).conversation_label(&self.conversation);
+                let aria = match &label {
+                    Some(name) => {
+                        t!(cx, "composer-broadcast-to", conversation = name.as_str()).into_owned()
+                    }
+                    None => t!(cx, "composer-broadcast").into_owned(),
+                };
                 d.child(crate::controls::on_activate(
                     div()
                         .id("composer-broadcast")
                         .debug_selector(|| "composer-broadcast".to_string())
                         .role(gpui::Role::CheckBox)
-                        .aria_label(t!(cx, "composer-broadcast").into_owned())
+                        .aria_label(aria)
                         .aria_toggled(if self.broadcast {
                             gpui::Toggled::True
                         } else {
@@ -4057,7 +4525,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .flex()
                         .items_center()
                         .gap(themes::metrics::SPACE_2)
-                        .text_xs()
+                        .text_size(themes::metrics::FONT_SIZE_SM)
                         .text_color(colors.text_muted)
                         .tab_stop(true)
                         .focusable()
@@ -4066,18 +4534,95 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                         .child(
                             div()
                                 .debug_selector(|| "composer-broadcast-checkbox".to_string())
-                                .child(crate::controls::check_box(
+                                .child(crate::controls::check_box_small(
                                     self.broadcast,
                                     colors,
                                     tokens.border_control,
                                 )),
                         )
-                        .child(t!(cx, "composer-broadcast").into_owned()),
+                        .children(match label {
+                            Some(name) => vec![
+                                div()
+                                    .child(t!(cx, "composer-broadcast-prefix").into_owned())
+                                    .into_any_element(),
+                                div()
+                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_color(colors.text)
+                                    .child(name)
+                                    .into_any_element(),
+                            ],
+                            None => vec![
+                                div()
+                                    .child(t!(cx, "composer-broadcast").into_owned())
+                                    .into_any_element(),
+                            ],
+                        }),
                     cx,
                     |this, w, cx| this.toggle_broadcast(&ToggleBroadcast, w, cx),
                 ))
             })
             .into_any_element()
+    }
+}
+
+/// Floats `card` above the composer (the board's anchored popovers): it takes
+/// no layout space, sits at the top of the composer and grows upward over the
+/// timeline. When there is no room above (a composer at the top of the
+/// window), it flips below its anchor instead.
+fn float_above(card: gpui::AnyElement) -> gpui::AnyElement {
+    gpui::deferred(
+        gpui::anchored()
+            .anchor(gpui::Anchor::BottomLeft)
+            .offset(gpui::point(gpui::px(0.0), -themes::metrics::SPACE_2))
+            .snap_to_window_with_margin(themes::metrics::SPACE_2)
+            .child(div().occlude().child(card)),
+    )
+    .into_any_element()
+}
+
+/// The raised card the composer's floating menus sit in (board `.popover`).
+fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .w(themes::metrics::LAYOUT_POPOVER_SEND_LATER)
+        .py(themes::metrics::SPACE_2)
+        .rounded(themes::metrics::RADIUS_LG)
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.elevated_surface_background)
+        .text_color(colors.text)
+        .shadow_lg()
+}
+
+/// The calendar's month name in the active language ("November").
+fn month_name(month: i8, l: &Localizer) -> String {
+    match month {
+        1 => t!(l, "calendar-month-1").into_owned(),
+        2 => t!(l, "calendar-month-2").into_owned(),
+        3 => t!(l, "calendar-month-3").into_owned(),
+        4 => t!(l, "calendar-month-4").into_owned(),
+        5 => t!(l, "calendar-month-5").into_owned(),
+        6 => t!(l, "calendar-month-6").into_owned(),
+        7 => t!(l, "calendar-month-7").into_owned(),
+        8 => t!(l, "calendar-month-8").into_owned(),
+        9 => t!(l, "calendar-month-9").into_owned(),
+        10 => t!(l, "calendar-month-10").into_owned(),
+        11 => t!(l, "calendar-month-11").into_owned(),
+        _ => t!(l, "calendar-month-12").into_owned(),
+    }
+}
+
+/// The calendar's weekday header name, Monday first (`0` is Monday).
+fn weekday_short(day: usize, l: &Localizer) -> String {
+    match day {
+        0 => t!(l, "calendar-weekday-mon").into_owned(),
+        1 => t!(l, "calendar-weekday-tue").into_owned(),
+        2 => t!(l, "calendar-weekday-wed").into_owned(),
+        3 => t!(l, "calendar-weekday-thu").into_owned(),
+        4 => t!(l, "calendar-weekday-fri").into_owned(),
+        5 => t!(l, "calendar-weekday-sat").into_owned(),
+        _ => t!(l, "calendar-weekday-sun").into_owned(),
     }
 }
 
@@ -4093,6 +4638,7 @@ fn icon_glyph(name: crate::icon::IconName) -> gpui::AnyElement {
 fn action_button(
     id: &'static str,
     icon: crate::icon::IconName,
+    icon_size: Pixels,
     tip: fn(&App) -> String,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
@@ -4110,5 +4656,5 @@ fn action_button(
         .cursor_pointer()
         .hover(move |d| d.bg(hover))
         .tooltip(crate::reactions::tooltip_lazy(tip))
-        .child(crate::icon::Icon::new(icon).size(themes::metrics::ICON_SIZE_LG))
+        .child(crate::icon::Icon::new(icon).size(icon_size))
 }

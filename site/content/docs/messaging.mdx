@@ -86,6 +86,11 @@ Click the composer and type. By default, Enter sends and Shift-Enter makes a new
 line. With **Send key** set to Command-Enter in Settings, Appearance, Enter
 makes a new line and `cmd-enter` sends.
 
+The footer under the box has the tools on the left: **+** attaches files, then
+the emoji picker, **@** for a mention, and **/** for commands. On the right are
+the send key hint and a split **Send** button: the arrow sends the message now
+and the chevron beside it opens **Send later**.
+
 | Key           | Action                                        |
 | ------------- | --------------------------------------------- |
 | `enter`       | Send                                          |
@@ -110,7 +115,8 @@ never shows.
 
 Type `@` to pick a person or user group, or `@here`, `@channel` or `@everyone`
 outside direct messages. Type `#` to pick a channel, or `:` and two letters to
-pick an emoji. Use the arrow keys to move, Enter or Tab to insert, and Escape to
+pick an emoji. The list names what you are matching and shows its keys at the
+bottom. Use the arrow keys to move, Enter or Tab to insert, and Escape to
 close the list.
 
 A picked mention or channel is one unit: Backspace deletes all of it, and it is
@@ -160,7 +166,8 @@ Escape to close the panel.
 The thread composer sends replies to the thread. The thread header has a bell:
 a highlighted bell means you follow the thread and get its new replies. You
 follow a thread you replied in. A reply can also be sent to the main
-conversation; bind `composer::ToggleBroadcast` if you want a key for that.
+conversation: tick **Also send to #channel** under the thread composer, or
+bind `composer::ToggleBroadcast` if you want a key for that.
 
 ## Search
 
@@ -186,10 +193,10 @@ closes the panel.
 
 Choose **Send later** under the composer, or press `cmd-shift-enter`, to send
 the text at a later time. The menu lists your presets, by default tomorrow 09:00
-and Monday 09:00, with their date and time. **Custom...** accepts a date
-(`YYYY-MM-DD`) and a 24-hour time (`HH:MM`). Times use your profile's time zone,
-or `send_later.timezone` when you set one. A time in the past, or more than 120
-days ahead, cannot be chosen.
+and Monday 09:00, with the date at the right of each. **Custom...** opens a
+month calendar and a 24-hour time field: pick a day, type the time and choose
+**Schedule**. Times use your profile's time zone, or `send_later.timezone` when
+you set one. A time in the past, or more than 120 days ahead, cannot be chosen.
 
 If the service can schedule messages, it sends them even when Parla is closed.
 Otherwise the message is kept on this device and Parla must be running.

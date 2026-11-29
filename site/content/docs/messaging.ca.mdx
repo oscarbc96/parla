@@ -94,6 +94,11 @@ Fes clic al compositor i escriu. Per defecte, Retorn envia i Majúscules-Retorn 
 una línia nova. Amb **Tecla d'enviament** a Comanda-Retorn a Paràmetres, Aparença,
 Retorn fa una línia nova i `cmd-enter` envia.
 
+El peu sota la caixa té les eines a l'esquerra: **+** adjunta fitxers, després el
+selector d'emoji, **@** per a una menció i **/** per a ordres. A la dreta hi ha la
+pista de la tecla d'enviament i un botó **Envia** dividit: la fletxa envia el
+missatge ara i el chevron del costat obre **Envia més tard**.
+
 | Tecla         | Acció                                             |
 | ------------- | ------------------------------------------------- |
 | `enter`       | Enviar                                            |
@@ -118,7 +123,8 @@ La teva pròpia escriptura no es mostra mai.
 
 Escriu `@` per triar una persona o un grup d'usuaris, o `@here`, `@channel` o
 `@everyone` fora dels missatges directes. Escriu `#` per triar un canal, o `:` i
-dues lletres per triar un emoji. Usa les fletxes per moure't, Retorn o Tab per
+dues lletres per triar un emoji. La llista diu què estàs buscant i mostra les
+seves tecles a baix. Usa les fletxes per moure't, Retorn o Tab per
 inserir, i Escape per tancar la llista.
 
 Una menció o un canal triat és una sola unitat: Retroés l'esborra sencer i s'envia
@@ -171,7 +177,8 @@ Escape per tancar el panell.
 El compositor del fil envia respostes al fil. La capçalera del fil té una campana:
 una campana ressaltada vol dir que segueixes el fil i en reps les respostes noves.
 Segueixes un fil on has respost. Una resposta també es pot enviar a la conversa
-principal; assigna `composer::ToggleBroadcast` si vols una tecla per a això.
+principal: marca **Envia també a #canal** sota el compositor del fil, o assigna
+`composer::ToggleBroadcast` si vols una tecla per a això.
 
 ## Cerca
 
@@ -197,8 +204,9 @@ Escape tanca el panell.
 
 Tria **Envia més tard** sota el compositor, o prem `cmd-shift-enter`, per enviar
 el text més endavant. El menú enumera els teus preajustos, per defecte demà a les
-09:00 i dilluns a les 09:00, amb la seva data i hora. **Personalitzat...** accepta
-una data (`AAAA-MM-DD`) i una hora de 24 hores (`HH:MM`). Les hores usen la zona
+09:00 i dilluns a les 09:00, amb la data a la dreta de cada un.
+**Personalitzat...** obre un calendari mensual i un camp d'hora de 24 hores: tria
+un dia, escriu l'hora i tria **Programa**. Les hores usen la zona
 horària del teu perfil, o `send_later.timezone` quan la defineixes. No es pot triar
 una hora passada ni a més de 120 dies.
 

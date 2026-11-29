@@ -154,10 +154,28 @@ fn presets_show_times_in_zone(cx: &mut TestAppContext) {
     // Two presets and Custom.
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].at, Some(NOW - 2 * 3600 + 86_400));
-    assert!(rows[0].label.contains("09:00"), "{}", rows[0].label);
+    assert_eq!(rows[0].label, "Tomorrow 09:00");
+    assert!(
+        rows[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("2026")),
+        "the date sits at the right of the row: {:?}",
+        rows[0].detail
+    );
+    assert_eq!(rows[0].icon, components::icon::IconName::Clock);
     assert_eq!(rows[1].at, Some(NOW + 2 * 3600));
-    assert!(rows[1].label.contains("13:00"), "{}", rows[1].label);
+    // A preset that only offsets from now has no time in its label, so the
+    // detail carries it.
+    assert_eq!(rows[1].label, "In 2h");
+    assert!(
+        rows[1].detail.as_deref().unwrap_or("").contains("13:00"),
+        "{:?}",
+        rows[1].detail
+    );
     assert_eq!(rows[2].at, None);
+    assert_eq!(rows[2].label, "Custom...");
+    assert_eq!(rows[2].icon, components::icon::IconName::Calendar);
     assert_eq!(v.read_with(vcx, |c, cx| c.send_later_local_label(cx)), None);
     v.update_in(vcx, |c, w, cx| c.choose_send_later(0, w, cx));
     assert_eq!(
@@ -217,6 +235,99 @@ fn files_force_local_with_label() {
     assert!(needs_local(true, true));
     assert!(needs_local(false, false));
     assert!(!needs_local(false, true));
+}
+
+#[test]
+fn preset_labels_keep_the_users_words_and_raise_the_first() {
+    use components::send_later::{preset_icon, preset_label, preset_names_time};
+    assert_eq!(preset_label("tomorrow 09:00"), "Tomorrow 09:00");
+    assert_eq!(preset_label("monday 09:00"), "Monday 09:00");
+    assert_eq!(preset_label("in 2h"), "In 2h");
+    assert_eq!(preset_label(""), "");
+    assert_eq!(preset_icon("monday 09:00"), components::IconName::Calendar);
+    assert_eq!(preset_icon("tomorrow 09:00"), components::IconName::Clock);
+    assert!(preset_names_time("tomorrow 09:00"));
+    assert!(!preset_names_time("in 2h"));
+}
+
+#[test]
+fn the_calendar_is_six_monday_first_weeks() {
+    use components::datetime_picker::{month_grid, parse_date, shift_month, view_month};
+    let cells = month_grid(2026, 11);
+    assert_eq!(cells.len(), 42);
+    // 2026-11-01 is a Sunday: the grid opens on Monday 26 October.
+    assert_eq!(cells[0].0.to_string(), "2026-10-26");
+    assert!(!cells[0].1);
+    assert_eq!(cells[6].0.to_string(), "2026-11-01");
+    assert!(cells[6].1);
+    assert_eq!(cells[35].0.to_string(), "2026-11-30");
+    assert!(cells[35].1);
+    // The weeks after the month are marked as another month.
+    assert!(!cells[36].1);
+    assert_eq!(shift_month(2026, 12, 1), (2027, 1));
+    assert_eq!(shift_month(2026, 1, -1), (2025, 12));
+    assert_eq!(shift_month(2026, 6, 14), (2027, 8));
+    assert_eq!(
+        parse_date("2026-11-16").map(|d| d.to_string()).as_deref(),
+        Some("2026-11-16")
+    );
+    let fallback = parse_date("2026-11-16").expect("date");
+    assert_eq!(view_month("2027-03-02", fallback), (2027, 3));
+    assert_eq!(view_month("nonsense", fallback), (2026, 11));
+}
+
+#[gpui::test]
+fn the_menu_floats_and_has_the_boards_heading_and_row_keys(cx: &mut TestAppContext) {
+    let (v, _ev, vcx) = setup(cx, true);
+    vcx.run_until_parked();
+    let before = vcx.debug_bounds("composer-frame").expect("frame");
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds("composer-frame").expect("frame");
+    assert_eq!(before, after, "the menu must not push the composer");
+    assert!(vcx.debug_bounds("send-later-heading").is_some());
+    let menu = vcx.debug_bounds("send-later-menu").expect("menu");
+    assert!(
+        (menu.size.width - themes::metrics::LAYOUT_POPOVER_SEND_LATER).abs() < gpui::px(1.),
+        "{menu:?}"
+    );
+}
+
+#[gpui::test]
+fn custom_is_a_calendar_with_a_time_and_a_schedule_button(cx: &mut TestAppContext) {
+    let (v, ev, vcx) = setup(cx, true);
+    vcx.simulate_input("later");
+    v.update(vcx, |c, cx| c.open_send_later(cx));
+    v.update_in(vcx, |c, w, cx| c.choose_send_later(usize::MAX, w, cx));
+    vcx.run_until_parked();
+    // The fields suggest tomorrow, so the calendar opens on November 2026.
+    assert_eq!(v.read_with(vcx, |c, _| c.custom_view()), Some((2026, 11)));
+    assert!(vcx.debug_bounds("send-later-grid").is_some());
+    assert!(vcx.debug_bounds("send-later-weekdays").is_some());
+    assert!(vcx.debug_bounds("send-later-time").is_some());
+    assert!(vcx.debug_bounds("send-later-schedule").is_some());
+    // The next-month arrow moves the calendar, it does not schedule.
+    let next = vcx
+        .debug_bounds("send-later-next-month")
+        .expect("next month");
+    vcx.simulate_click(next.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(v.read_with(vcx, |c, _| c.custom_view()), Some((2026, 12)));
+    assert!(ev.borrow().is_empty());
+    // Schedule sends at the picked time.
+    v.update(vcx, |c, cx| c.set_custom("2026-12-01", "09:30", cx));
+    vcx.run_until_parked();
+    let button = vcx
+        .debug_bounds("send-later-schedule")
+        .expect("schedule button");
+    vcx.simulate_click(button.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        ev.borrow()
+            .iter()
+            .any(|e| matches!(e, ComposerEvent::Schedule { .. }))
+    );
 }
 
 #[gpui::test]

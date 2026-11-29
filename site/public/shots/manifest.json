@@ -4,57 +4,57 @@
       "scenario": "thread_open",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-light.png",
-      "hash": "3cf2e11a31a30a0ed2b9910d47b483924f8f7bf0482993190d8424df9214398e",
-      "bytes": 54206
+      "hash": "a02d21243daf394c5a6aeeedaa171dddea47081030e67d5f691027f9077b8210",
+      "bytes": 53554
     },
     "thread-dark.webp": {
       "scenario": "thread_open",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-dark.png",
-      "hash": "27086d589e87f9f007fdc76c9c3646ceeaa48c0d3cb10f2cb4150d0094370983",
-      "bytes": 54270
+      "hash": "cd079f7c2f6f2b53789db70e18a4f95f5680f9ceffcff05f2ee5e64894a6f537",
+      "bytes": 53728
     },
     "search-light.webp": {
       "scenario": "search_results",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/search_results@2x-light.png",
-      "hash": "04bba5fc3e62d4f1869707411abf60d73ca249e7fdc259dd70d8e9ac38256b3b",
-      "bytes": 63004
+      "hash": "3f123837f2e21ef3588803a343ae88b3892906b283a2c1ca24f0ff0ddf8c5dc7",
+      "bytes": 62952
     },
     "search-dark.webp": {
       "scenario": "search_results",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/search_results@2x-dark.png",
-      "hash": "c2261ebb4160058aff9c846be387bbb5630075026832015b6a16b587ce112f5f",
-      "bytes": 63644
+      "hash": "87b536b3b066bd74006e92fc49c6e281d62ad3d31f0e0000e85cb33da21d232d",
+      "bytes": 63676
     },
     "switcher-light.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-light.png",
-      "hash": "daa10ed853607bbc955e76c4bcb1ad993e16d83dc5dddddf318d3c2b5008f367",
+      "hash": "c12206d712a62cfc238d9796152687d265a5615842ad97b63146ffd8b9e68daf",
       "bytes": 29556
     },
     "switcher-dark.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-dark.png",
-      "hash": "447e235efd32214c12be6dcd93c8f2b549458f183d48550e81f47951aab8a891",
+      "hash": "dbffedb1cb965c219cb58a412b48fe47dd513f0ecdf519c5e1191c9a760a11d1",
       "bytes": 29934
     },
     "huddle-light.webp": {
       "scenario": "huddle_awareness",
       "appearance": "light",
       "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-light.png",
-      "hash": "651b4597dc66ae0087853db8125b41d14ccca8b2a100e24980619e43596d7b02",
-      "bytes": 42596
+      "hash": "31fcbb7a46d937a2c0790b4408d890eabaabc48ae97643fd2f784fbdbdfaaf56",
+      "bytes": 42916
     },
     "huddle-dark.webp": {
       "scenario": "huddle_awareness",
       "appearance": "dark",
       "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-dark.png",
-      "hash": "ea041fe37b3c857f27d5c0d869e58a6848aab5f0d31113f8da92d96197109459",
-      "bytes": 43048
+      "hash": "d342531e65e48be8d18bd20746a7dbc4b7243d243241f881b6885aa3f3970caf",
+      "bytes": 43342
     }
   }
 }

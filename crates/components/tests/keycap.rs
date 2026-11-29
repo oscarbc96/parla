@@ -91,3 +91,28 @@ fn a_glyph_row_draws_and_has_no_text_symbols(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("keys").is_some());
 }
+
+struct CappedHost;
+
+impl Render for CappedHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text: SharedString = format!("{RETURN} send · {SHIFT_RETURN} new line").into();
+        let ink = gpui::hsla(0., 0., 0., 1.);
+        div().child(
+            Glyphs::new(text, cx)
+                .capped_row(ink, ink)
+                .debug_selector(|| "capped".into()),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_capped_row_draws_the_key_caps(cx: &mut TestAppContext) {
+    init(cx);
+    let window = cx.add_window(|_, _| CappedHost);
+    let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    cx.run_until_parked();
+    let bounds = cx.debug_bounds("capped").expect("capped row");
+    // The caps are 20 px tall (SPACE_7), so the row is at least that.
+    assert!(bounds.size.height >= metrics::SPACE_7, "{bounds:?}");
+}

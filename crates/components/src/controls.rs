@@ -301,6 +301,23 @@ pub fn on_activate_app(
 /// A check box: ticked shows a check mark on the accent fill. `border` is the
 /// theme's `border_control` colour (3:1 on every ground) for the unticked box.
 pub(crate) fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
+    check_box_sized(ticked, metrics::SPACE_7, metrics::RADIUS_SM, colors, border)
+}
+
+/// The 16 px check box of the composer's broadcast option (board: 16 px,
+/// radius 4).
+pub(crate) fn check_box_small(ticked: bool, colors: &ThemeColors, border: Colour) -> Div {
+    check_box_sized(ticked, metrics::SPACE_6, metrics::RADIUS_XS, colors, border)
+}
+
+/// A check box of `size` and `radius`.
+fn check_box_sized(
+    ticked: bool,
+    size: gpui::Pixels,
+    radius: gpui::Pixels,
+    colors: &ThemeColors,
+    border: Colour,
+) -> Div {
     let mark = if ticked {
         colors.element_background
     } else {
@@ -311,8 +328,8 @@ pub(crate) fn check_box(ticked: bool, colors: &ThemeColors, border: Colour) -> D
         .flex_none()
         .items_center()
         .justify_center()
-        .size(metrics::SPACE_7)
-        .rounded(metrics::RADIUS_SM)
+        .size(size)
+        .rounded(radius)
         .border_1()
         .border_color(if ticked {
             colors.element_background
