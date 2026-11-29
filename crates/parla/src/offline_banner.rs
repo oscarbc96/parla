@@ -22,7 +22,7 @@ pub fn offline_banner(
         .py(metrics::SPACE_5)
         .bg(soft)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::FONT_SIZE_SM)
         .child(
             components::icon::Icon::new(components::icon::IconName::WifiOff)
                 .size(metrics::ICON_SIZE_LG)

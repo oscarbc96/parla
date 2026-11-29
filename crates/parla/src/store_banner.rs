@@ -47,15 +47,20 @@ pub fn store_banner(
         )
 }
 
-/// The "Disk nearly full" strip with a Manage storage button
+/// The "Local store is nearly full" strip with a Manage storage button
 /// (`on_manage` opens the Settings storage page). Static text: no timer.
 pub fn store_full_banner(
     cx: &App,
     on_manage: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
-    use themes::{metrics, parla_tokens};
+    use themes::metrics;
     let colors = cx.theme().colors();
-    let soft = parla_tokens(cx.theme()).warning_soft;
+    let l = i18n::gpui::localizer(cx);
+    let free = components::files::format_size(
+        cx.try_global::<crate::store_usage::StoreUsage>()
+            .map_or(0, |u| u.free_bytes),
+        &l,
+    );
     div()
         .debug_selector(|| "store-full-banner".into())
         .flex()
@@ -63,11 +68,13 @@ pub fn store_full_banner(
         .gap(metrics::SPACE_5)
         .px(metrics::SPACE_6)
         .py(metrics::SPACE_5)
-        .bg(soft)
+        .bg(colors.surface_background)
         .text_color(colors.text)
-        .text_size(metrics::FONT_SIZE_MD)
+        .text_size(metrics::FONT_SIZE_SM)
+        .border_b_1()
+        .border_color(colors.border)
         .child(
-            components::icon::Icon::new(components::icon::IconName::Alert)
+            components::icon::Icon::new(components::icon::IconName::Server)
                 .size(metrics::ICON_SIZE_LG)
                 .color(cx.theme().status().warning),
         )
@@ -81,18 +88,18 @@ pub fn store_full_banner(
                 .child(
                     div()
                         .font_weight(metrics::FONT_WEIGHT_BOLD)
-                        .child(t!(cx, "store-full-message").to_string()),
+                        .child(t!(l, "store-full-message").to_string()),
                 )
                 .child(
                     div()
                         .min_w_0()
-                        .child(t!(cx, "store-full-detail").to_string()),
+                        .child(t!(l, "store-full-detail", free = free).to_string()),
                 ),
         )
         .child(components::controls::on_activate_app(
             components::controls::compact(components::controls::button(
                 "store-full-manage",
-                t!(cx, "store-full-manage").to_string(),
+                t!(l, "store-full-manage").to_string(),
                 components::controls::ButtonKind::Secondary,
                 true,
                 colors,

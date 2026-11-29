@@ -91,6 +91,10 @@ pub struct ParlaTokens {
     pub warning_soft: Hsla,
     /// Soft danger ground; `status.error` text reads on it.
     pub danger_soft: Hsla,
+    /// Informational text and icons (`status.info`).
+    pub info: Hsla,
+    /// Soft informational ground (`status.info-soft`).
+    pub info_soft: Hsla,
     /// Border of a text field or an unticked check box (3:1 on the grounds).
     pub border_control: Hsla,
     /// Sunken ground (`bg.sunken`): the head of a code block.
@@ -182,6 +186,8 @@ pub(crate) fn resolve(
         success_soft: o.success_soft.unwrap_or(status.success.opacity(0.14)),
         warning_soft: o.warning_soft.unwrap_or(status.warning.opacity(0.14)),
         danger_soft: o.danger_soft.unwrap_or(status.error.opacity(0.14)),
+        info: o.info.unwrap_or(colors.text_accent),
+        info_soft: o.info_soft.unwrap_or(colors.accent_soft),
         border_control: o.border_control.unwrap_or(colors.border_strong),
         bg_sunken: o.bg_sunken.unwrap_or(colors.background),
         bg_overlay: o.bg_overlay.unwrap_or(gpui::black().opacity(0.45)),

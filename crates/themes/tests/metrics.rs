@@ -99,6 +99,7 @@ fn radius_matches_tokens() {
             ("full", RADIUS_FULL),
             ("avatar", RADIUS_AVATAR),
             ("floating", RADIUS_FLOATING),
+            ("tile", RADIUS_TILE),
         ],
     );
 }
@@ -133,6 +134,7 @@ fn icon_size_matches_tokens() {
             ("md", ICON_SIZE_MD),
             ("lg", ICON_SIZE_LG),
             ("xl", ICON_SIZE_XL),
+            ("2xl", ICON_SIZE_2XL),
         ],
     );
 }
@@ -177,6 +179,8 @@ fn layout_matches_tokens() {
             ("context-pane-min", LAYOUT_CONTEXT_PANE_MIN),
             ("avatar-lg", LAYOUT_AVATAR_LG),
             ("avatar-card", LAYOUT_AVATAR_CARD),
+            ("empty-tile", LAYOUT_EMPTY_TILE),
+            ("suggestion-tile", LAYOUT_SUGGESTION_TILE),
             ("people-panel", LAYOUT_PEOPLE_PANEL),
             ("preset-row", LAYOUT_PRESET_ROW),
             ("icon-button-sm", LAYOUT_ICON_BUTTON_SM),

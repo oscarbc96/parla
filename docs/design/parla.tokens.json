@@ -76,6 +76,7 @@
     "$type": "dimension",
     "xs": { "$value": "4px" }, "2xs": { "$value": "5px", "$description": "Key caps and a conversation avatar in the sidebar." }, "sm": { "$value": "6px" }, "md": { "$value": "8px" }, "lg": { "$value": "12px" },
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },
+    "tile": { "$value": "14px", "$description": "The tile at the top of an empty channel's intro." },
     "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." },
     "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." }
   },
@@ -89,7 +90,8 @@
     "base": { "$value": "15px", "$description": "Icon in a header action." },
     "md": { "$value": "16px", "$description": "Default icon size." },
     "lg": { "$value": "18px", "$description": "Icon in a titlebar or panel button." },
-    "xl": { "$value": "20px", "$description": "Icon in a large control." }
+    "xl": { "$value": "20px", "$description": "Icon in a large control." },
+    "2xl": { "$value": "26px", "$description": "Icon inside an empty channel's intro tile." }
   },
   "layout": {
     "$type": "dimension",
@@ -119,6 +121,8 @@
     "context-pane-min": { "$value": "280px", "$description": "Narrowest search in-context pane; below it the pane hides." },
     "avatar-lg": { "$value": "72px", "$description": "Side of the large avatar on a direct message intro." },
     "avatar-card": { "$value": "56px", "$description": "Side of the avatar on a People directory card." },
+    "empty-tile": { "$value": "52px", "$description": "Side of the tile at the top of an empty channel's intro." },
+    "suggestion-tile": { "$value": "34px", "$description": "Side of the icon tile on an empty channel's suggestion card." },
     "people-panel": { "$value": "480px", "$description": "Width of the People directory beside the conversation (three cards a row)." },
     "preset-row": { "$value": "40px", "$description": "Height of a status preset row in the status dialog." },
     "icon-button-sm": { "$value": "22px", "$description": "Target of a small icon button inside a chip (shorter than the 26px chip)." },

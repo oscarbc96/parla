@@ -3,7 +3,8 @@
 //! and the subscriptions both windows need.
 
 use components::{
-    BookmarksBar, Composer, ComposerEvent, ComposerSource, OpenUrl, Timeline, TimelineEvent,
+    BookmarksBar, ChannelIntroActions, Composer, ComposerEvent, ComposerSource, OpenUrl, Timeline,
+    TimelineEvent,
 };
 use domain::{ConversationId, DraftKey, MessageId};
 use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
@@ -26,6 +27,7 @@ pub(crate) struct ChatPane {
 /// opens a thread the way the window shows it (a panel or a pop-out), and
 /// `open_window` opens a message's conversation in a window of its own.
 impl ChatPane {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: DeleteConfirmHost>(
         session: Entity<WorkspaceSession>,
         conversation: ConversationId,
@@ -34,9 +36,11 @@ impl ChatPane {
         open_url: Option<OpenUrl>,
         open_thread: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
         open_window: impl Fn(&mut H, MessageId, &mut Window, &mut Context<H>) + 'static,
+        channel_intro: ChannelIntroActions,
     ) -> ChatPane {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
         let timeline = cx.new(|cx| Timeline::new(session.clone(), conversation.clone(), clock, cx));
+        timeline.update(cx, |t, cx| t.set_channel_intro_actions(channel_intro, cx));
         if let Some(open_url) = open_url {
             timeline.update(cx, |t, _| t.set_open_url(open_url));
         }

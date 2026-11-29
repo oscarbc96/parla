@@ -421,6 +421,62 @@ async fn buttons_follow_the_phase(cx: &mut TestAppContext) {
     assert_eq!(buttons(vcx), ["update-restart"]);
 }
 
+/// The offer carries the board's Release notes link and X; the X closes it.
+#[gpui::test]
+async fn the_offer_has_release_notes_and_a_dismiss_button(cx: &mut TestAppContext) {
+    let server = MockServer::start().await;
+    let k = keys();
+    mount(&server, &sign(&k), None).await;
+    let _f = setup(cx, &k, Ok(()), true);
+    let mut app = cx.clone();
+    let (_host, vcx) = cx.add_window_view(|_, _| Host);
+
+    offer(&mut app, Some(package(&server)));
+    buttons(vcx);
+    assert!(vcx.debug_bounds("update-release-notes").is_some());
+    let dismiss = vcx.debug_bounds("update-dismiss").expect("dismiss button");
+    vcx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+    assert!(
+        cx.update(|cx| cx.global::<ConfigBanner>().update.is_none()),
+        "the offer is gone"
+    );
+}
+
+/// A finished install announces itself in the toast stack with Restart.
+#[gpui::test]
+async fn ready_pushes_a_toast_with_restart(cx: &mut TestAppContext) {
+    let server = MockServer::start().await;
+    let k = keys();
+    mount(&server, &sign(&k), None).await;
+    let _f = setup(cx, &k, Ok(()), true);
+    offer(cx, Some(package(&server)));
+    click_install(cx);
+    settle(cx, |p| matches!(p, UpdatePhase::Ready)).await;
+
+    let titles = cx.update(|cx| {
+        let stack = components::Toasts::target(cx).expect("a toast stack");
+        stack
+            .read(cx)
+            .visible()
+            .iter()
+            .map(|s| s.title.to_string())
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        titles.iter().any(|t| t.contains("0.6.0")),
+        "no update toast in {titles:?}"
+    );
+    let progress = cx.update(|cx| {
+        let stack = components::Toasts::target(cx).expect("a toast stack");
+        stack
+            .read(cx)
+            .visible()
+            .iter()
+            .any(|s| s.progress == Some(1.0))
+    });
+    assert!(progress, "the toast shows the completed bar");
+}
+
 #[gpui::test]
 async fn without_self_update_the_strip_has_download_and_skip_only(cx: &mut TestAppContext) {
     let server = MockServer::start().await;

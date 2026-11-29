@@ -12,20 +12,25 @@ Aplicacions; si no, baixa el nou dmg des de la pàgina de la versió.
 Amb les comprovacions activades, Parla consulta GitHub Releases com a màxim una
 vegada cada 24 hores. Les versions en esborrany i les preliminars s'ignoren.
 
-Si hi ha una versió més nova, Parla mostra un avís amb **Baixa**, que obre la
-pàgina de la versió al navegador, i **Omet aquesta versió**. Ometre amaga aquella
-versió; una de més nova es seguirà oferint més endavant.
+Si hi ha una versió més nova, Parla mostra un avís amb **Notes de la versió**,
+que obre la pàgina de la versió, un **Baixa** ple quan Parla no pot instal·lar
+l'actualització per si sol, i **Omet aquesta versió**. L'avís té un botó per
+tancar-lo que l'amaga durant aquesta sessió; ometre desa la versió i l'amaga fins
+que n'aparegui una de més nova.
 
 ## Actualitzar i reiniciar a macOS
 
 A macOS, quan Parla s'executa des d'un `Parla.app` que pot substituir, l'avís també
 ofereix **Actualitza**. Parla no baixa ni instal·la res fins que hi fas clic.
+**Baixa** queda com a alternativa amb contorn.
 
 **Actualitza** baixa la versió, verifica la seva signatura amb la clau inclosa a
-Parla i substitueix l'aplicació instal·lada. L'aplicació instal·lada no s'edita mai
+Parla i substitueix l'aplicació instal·lada. Mentre baixa, l'avís mostra una barra
+de progrés amb els bytes rebuts i el total. L'aplicació instal·lada no s'edita mai
 al lloc, així que una baixada o instal·lació fallida la deixa intacta. L'avís diu
 llavors que la nova versió està llesta, i Parla només es reinicia quan tries
-**Reinicia per actualitzar**.
+**Reinicia per actualitzar**. Un avís emergent a la cantonada anuncia la
+instal·lació acabada amb la mateixa acció **Reinicia**.
 
 Si un pas falla, l'avís diu quin i ofereix **Torna-ho a provar** i **Baixa**. Parla
 no instal·la mai un paquet la signatura del qual no coincideixi.

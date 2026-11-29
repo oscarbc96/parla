@@ -70,7 +70,15 @@ impl gpui::Render for UpdateStrip {
         let version = semver::Version::new(0, 6, 0);
         let url = url::Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
             .expect("release url");
-        let notice = parla::updates::notice_for(cx, &version, &url, self.phase, self.can_install);
+        let notice = parla::updates::notice_for(
+            cx,
+            &version,
+            &url,
+            self.phase,
+            self.can_install,
+            matches!(self.phase, parla::updates::UpdatePhase::Downloading { .. })
+                .then_some((14_200_000, 21_800_000)),
+        );
         gpui::div()
             .size_full()
             .bg(cx.theme().colors().background)
@@ -111,7 +119,7 @@ fn update_available_install() {
 fn update_downloading() {
     update_strip(
         "update_downloading",
-        parla::updates::UpdatePhase::Downloading { percent: 42 },
+        parla::updates::UpdatePhase::Downloading { percent: 65 },
         true,
     );
 }

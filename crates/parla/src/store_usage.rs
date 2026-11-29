@@ -1,4 +1,5 @@
-//! Free disk space on the store's volume, for the "Disk nearly full" banner.
+//! Free disk space on the store's volume, for the "Local store is nearly
+//! full" banner.
 //!
 //! The free space is read (a `statvfs` call, off the main thread) when a
 //! workspace store opens, after store writes and when the window is

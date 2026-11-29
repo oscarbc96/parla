@@ -392,6 +392,35 @@ impl app_confirm::ConfirmHost for RootView {
     }
 }
 
+/// The empty-channel intro's Add people and Set a topic cards for `c`. Both
+/// need channel admin; each opens its dialog over this window.
+fn channel_intro_actions(
+    can_admin: bool,
+    c: ConversationId,
+    cx: &mut Context<RootView>,
+) -> components::ChannelIntroActions {
+    if !can_admin {
+        return components::ChannelIntroActions::default();
+    }
+    let root = cx.entity().downgrade();
+    let add_people: components::ChannelIntroAction = {
+        let (root, c) = (root.clone(), c.clone());
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            root.update(cx, |this, cx| this.invite_people(c.clone(), window, cx))
+                .ok();
+        })
+    };
+    let set_topic: components::ChannelIntroAction =
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            root.update(cx, |this, cx| this.edit_channel(c.clone(), window, cx))
+                .ok();
+        });
+    components::ChannelIntroActions {
+        add_people: Some(add_people),
+        set_topic: Some(set_topic),
+    }
+}
+
 pub struct RootView {
     phase: Phase,
     ready: Option<Ready>,
@@ -1753,6 +1782,10 @@ impl RootView {
                 }
                 chat.timeline
                     .update(cx, |t, cx| t.set_conversation(selected.clone(), cx));
+                let can_admin = ready.session.read(cx).can_admin();
+                let intro = channel_intro_actions(can_admin, selected.clone(), cx);
+                chat.timeline
+                    .update(cx, |t, cx| t.set_channel_intro_actions(intro, cx));
                 chat.composer
                     .update(cx, |c, cx| c.set_conversation(selected.clone(), cx));
                 restore_draft(&ready.session, &chat.composer, &selected, cx);
@@ -1766,6 +1799,8 @@ impl RootView {
                         .ok();
                 })
             };
+            let can_admin = session.read(cx).can_admin();
+            let channel_intro = channel_intro_actions(can_admin, selected.clone(), cx);
             let pane = chat_pane::ChatPane::new(
                 session,
                 selected,
@@ -1778,6 +1813,7 @@ impl RootView {
                         crate::popout::open_conversation(ws, id.conversation, cx);
                     }
                 },
+                channel_intro,
             );
             let focus = pane.composer.read(cx).focus_handle(cx);
             window.focus(&focus, cx);

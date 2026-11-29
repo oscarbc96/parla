@@ -977,9 +977,9 @@ impl WorkspaceSession {
     }
 
     /// Reads the free space of the store's volume, off the main thread, for
-    /// the "Disk nearly full" banner. Called at startup, after writes and on
-    /// window activation; the store lets one read through per five minutes
-    /// over all workspaces. Never on a timer.
+    /// the "Local store is nearly full" banner. Called at startup, after
+    /// writes and on window activation; the store lets one read through per
+    /// five minutes over all workspaces. Never on a timer.
     pub(crate) fn check_store_usage(&self, cx: &mut Context<Self>) {
         let Some(sqlite) = self.sqlite.clone() else {
             return;

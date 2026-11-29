@@ -606,6 +606,7 @@ fn build_view(
                             cx,
                         );
                     },
+                    components::ChannelIntroActions::default(),
                 );
                 PopoutKind::Conversation {
                     conversation: pane.conversation,
