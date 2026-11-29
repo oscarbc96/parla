@@ -758,6 +758,18 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .is_some_and(|w| !w.is_live())
     }
 
+    /// After the user sends: back to the newest messages (leaving a detached
+    /// window) and following the tail again, so the sent row shows even when
+    /// the list was scrolled up or a row grew after it was laid out.
+    pub fn follow_latest(&mut self, cx: &mut Context<Self>) {
+        if self.is_detached(cx) {
+            self.jump_to_latest(cx);
+        }
+        self.list.set_follow_mode(gpui::FollowMode::Tail);
+        self.follow_mode = gpui::FollowMode::Tail;
+        cx.notify();
+    }
+
     /// Leaves a detached window for the newest messages.
     pub fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
         let c = self.conversation.clone();

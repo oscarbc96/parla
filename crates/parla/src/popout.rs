@@ -250,17 +250,20 @@ impl PopoutView {
         if let PopoutKind::Conversation {
             composer,
             conversation,
+            timeline,
             ..
         } = &self.kind
         {
             let body = composer.read(cx).composed(cx);
             let (session, c) = (self.session.clone(), conversation.clone());
+            let timeline = timeline.clone();
             crate::root_view::chat_pane::handle_composer_event(
                 &session,
                 &c,
                 &ComposerEvent::Submit { body },
                 cx,
             );
+            timeline.update(cx, |t, cx| t.follow_latest(cx));
         }
     }
 
