@@ -1900,8 +1900,15 @@ fn onboarding_capture_sized(
                     });
                     let providers = vec![ProviderCard {
                         name: "Example Chat".into(),
+                        description: Some("Chats and threads".into()),
+                        capabilities: &[
+                            components::sign_in::Capability::Messages,
+                            components::sign_in::Capability::Threads,
+                        ],
                     }];
                     let mut ob = Onboarding::new(providers, screen, cx);
+                    // A fixed version, so a release does not move the golden.
+                    ob.set_version("0.4.0", cx);
                     setup(&mut ob, window, cx);
                     ob
                 })
@@ -1988,8 +1995,15 @@ fn onboarding_transition() {
                     });
                     let providers = vec![ProviderCard {
                         name: "Example Chat".into(),
+                        description: Some("Chats and threads".into()),
+                        capabilities: &[
+                            components::sign_in::Capability::Messages,
+                            components::sign_in::Capability::Threads,
+                        ],
                     }];
-                    Onboarding::new(providers, screen, cx)
+                    let mut ob = Onboarding::new(providers, screen, cx);
+                    ob.set_version("0.4.0", cx);
+                    ob
                 });
                 *built_by_window.borrow_mut() = Some(ob.clone());
                 ob

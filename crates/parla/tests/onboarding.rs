@@ -649,6 +649,12 @@ async fn the_picker_advances_to_first_sync_when_the_sign_in_finishes(cx: &mut Te
     else {
         panic!("the picker is open");
     };
+    // Board WorkspacePicker: the flow's header stays above the native list.
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("onboarding-stepper").is_some(),
+        "the workspace list keeps the flow's stepper"
+    );
     picker.update_in(cx, |p, window, cx| {
         p.choose("w1", cx);
         p.add(window, cx);

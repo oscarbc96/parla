@@ -30,6 +30,7 @@ signin-error-accounts-update = No se ha podido actualizar la lista de cuentas.
 signin-error-config = No se ha podido leer la configuración local.
 signin-error-expired = La sesión ha caducado.
 signin-error-failed = No se ha podido iniciar sesión: { $detail }
+signin-provider-description = Espacios de trabajo y Enterprise Grid
 
 # Channel admin answers (2026-11-24)
 # unused-ok: error-name-taken error-name-invalid error-general-channel error-archived error-admin-not-allowed error-already-in-channel error-not-in-channel error-cant-invite-self error-user-restricted error-topic-too-long error-purpose-too-long

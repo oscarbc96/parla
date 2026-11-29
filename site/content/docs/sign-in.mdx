@@ -17,8 +17,9 @@ With no workspace yet, the main window walks you through setup. A stepper at the
 top shows where you are.
 
 1. **Welcome** explains what Parla is. Choose **Get started**.
-2. **Choose provider** lists the chat services Parla can sign in to. Pick one and
-   choose **Continue**.
+2. **Choose provider** lists the chat services Parla can sign in to. Each card
+   names the service, what it is for and what it supports. Pick one and choose
+   **Continue**.
 3. **Sign in** shows the service's own sign-in options.
 4. **First sync** shows the new workspace being set up: the encrypted local store
    opening, channels and people arriving, then recent messages. **Open Parla**
@@ -28,9 +29,12 @@ top shows where you are.
    for the quick switcher and the shortcuts sheet. Choose **Skip tour**, the
    close button or Escape to end it. It shows once.
 
-A **Language** selector on Welcome and on the provider screen changes the app
-language at once, with no restart. It is the same setting as **Interface
-language** in Settings, General.
+A **Language** selector on Welcome and on the provider screen shows the language
+in use ("English") and changes the app language at once, with no restart. It is
+the same setting as **Interface language** in Settings, General.
+
+The footer of both screens links to the privacy policy and the licence (the
+Welcome one also shows the version).
 
 Each step slides in horizontally over the one before it, using the theme's
 motion timing. With **Reduce motion** on in the system settings, steps switch
@@ -45,12 +49,16 @@ This is the default flow.
    the service's sign-in page.
 2. Sign in normally, including SSO if you use it. You can sign in to several
    workspaces in the same window.
-3. Parla lists the workspaces the session can open. Workspaces already in Parla
-   refresh in the background; new ones are ticked for you.
-4. Choose **Add N workspaces**. Parla adds them one at a time and shows each
-   row's progress. If a workspace needs you to sign in again, finish that step
-   or skip it.
+3. Parla lists the workspaces the session can open, each with its address.
+   Workspaces already in Parla refresh in the background, are dimmed and carry an
+   **Already added** chip; new ones are ticked for you.
+4. Choose **Add N workspaces**. The list shows how many are selected. Parla adds
+   them one at a time and shows each row's progress. If a workspace needs you to
+   sign in again, finish that step or skip it.
 5. When the workspaces are added, the window closes and Parla opens them.
+
+**Back** and **Use another account** leave the list and return to the sign-in
+options; in the add-workspace window they close it.
 
 Parla does not automate the login form. You type your own credentials. The
 window is used only for your interactive login to the real service.

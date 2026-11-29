@@ -10,7 +10,7 @@ error-upload-not-visible = The upload finished but the message is not visible ye
 # unused-ok: signin-field-cookie signin-field-console signin-help-paste signin-error-refused
 # unused-ok: signin-error-no-cookie signin-error-no-teams signin-error-closed signin-error-interrupted
 # unused-ok: signin-error-unknown-option signin-error-window-open signin-error-window-unavailable signin-error-accounts-update
-# unused-ok: signin-error-config signin-error-expired signin-error-failed
+# unused-ok: signin-error-config signin-error-expired signin-error-failed signin-provider-description
 # Sign-in screen (ids are built at run time, so the check cannot see their use)
 signin-notice-unofficial = Not created by, affiliated with, or supported by Slack Technologies, LLC. Parla is an unofficial client.
 signin-notice-session = Parla signs in with your own Slack web session.
@@ -37,6 +37,7 @@ signin-error-accounts-update = The account list could not be updated.
 signin-error-config = The local configuration could not be read.
 signin-error-expired = The session has expired.
 signin-error-failed = Sign-in failed: { $detail }
+signin-provider-description = Workspaces and Enterprise Grid
 
 # Channel admin answers (2026-11-24)
 # unused-ok: error-name-taken error-name-invalid error-general-channel error-archived error-admin-not-allowed error-already-in-channel error-not-in-channel error-cant-invite-self error-user-restricted error-topic-too-long error-purpose-too-long

@@ -80,6 +80,8 @@ pub const RADIUS_AVATAR: Pixels = px(8.0);
 pub const RADIUS_FLOATING: Pixels = px(9.0);
 /// Token `radius.tile`.
 pub const RADIUS_TILE: Pixels = px(14.0);
+/// Token `radius.control-lg`.
+pub const RADIUS_CONTROL_LG: Pixels = px(10.0);
 
 /// Token `font.size.3xs`.
 pub const FONT_SIZE_3XS: Pixels = px(10.0);
@@ -113,6 +115,15 @@ pub const FONT_SIZE_4XL: Pixels = px(32.0);
 
 /// Token `font.size.5xl`.
 pub const FONT_SIZE_5XL: Pixels = px(44.0);
+
+/// Token `font.size.title`.
+pub const FONT_SIZE_TITLE: Pixels = px(28.0);
+
+/// Token `font.size.wordmark`.
+pub const FONT_SIZE_WORDMARK: Pixels = px(30.0);
+
+/// Token `font.size.display`.
+pub const FONT_SIZE_DISPLAY: Pixels = px(40.0);
 
 /// Token `font.weight.regular`.
 pub const FONT_WEIGHT_REGULAR: FontWeight = FontWeight(400.0);
@@ -502,8 +513,44 @@ pub const LAYOUT_CODE_DASH_W: Pixels = px(8.0);
 /// Token `layout.code-dash-height`.
 pub const LAYOUT_CODE_DASH_H: Pixels = px(2.0);
 
-/// Token `layout.provider-card`.
-pub const LAYOUT_PROVIDER_CARD: Pixels = px(296.0);
+/// Token `layout.compact-pad`: padding of a compact surface (a provider card,
+/// a workspace row and the onboarding footer).
+pub const LAYOUT_COMPACT_PAD: Pixels = px(14.0);
+
+/// Token `layout.inline-gap`: between an icon or logo and its text, and between
+/// a workspace row's parts.
+pub const LAYOUT_INLINE_GAP: Pixels = px(14.0);
+
+/// Token `layout.tight-gap`: between a control and its hint, a card's head and
+/// its chips, or the rows of a short list.
+pub const LAYOUT_TIGHT_GAP: Pixels = px(10.0);
+
+/// Token `layout.welcome-inset`.
+pub const LAYOUT_WELCOME_INSET: Pixels = px(72.0);
+
+/// Token `layout.welcome-inset-end`.
+pub const LAYOUT_WELCOME_INSET_END: Pixels = px(56.0);
+
+/// Token `layout.welcome-gap`.
+pub const LAYOUT_WELCOME_GAP: Pixels = px(28.0);
+
+/// Token `layout.welcome-card-pad`.
+pub const LAYOUT_WELCOME_CARD_PAD: Pixels = px(28.0);
+
+/// Token `layout.welcome-card-gap`.
+pub const LAYOUT_WELCOME_CARD_GAP: Pixels = px(22.0);
+
+/// Token `layout.welcome-signature-width`.
+pub const LAYOUT_WELCOME_SIGNATURE_WIDTH: Pixels = px(96.0);
+
+/// Token `layout.button-lg`.
+pub const LAYOUT_BUTTON_LG: Pixels = px(44.0);
+
+/// Token `layout.workspace-logo`.
+pub const LAYOUT_WORKSPACE_LOGO: Pixels = px(44.0);
+
+/// Token `layout.selection-halo`.
+pub const LAYOUT_SELECTION_HALO: Pixels = px(3.0);
 
 /// Token `layout.first-sync-width`.
 pub const LAYOUT_FIRST_SYNC_WIDTH: Pixels = px(600.0);

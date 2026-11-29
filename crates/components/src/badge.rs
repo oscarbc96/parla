@@ -64,14 +64,27 @@ pub fn workspace_badge_dimmed(
     strength: f32,
     ground: gpui::Hsla,
 ) -> AnyElement {
-    workspace_badge_styled(
+    workspace_badge_dimmed_sized(
         name,
         icon,
         SIZE,
         themes::metrics::RADIUS_MD,
         strength,
-        Some(ground),
+        ground,
     )
+}
+
+/// [`workspace_badge_dimmed`] at another side and corner radius (the workspace
+/// picker's logo).
+pub fn workspace_badge_dimmed_sized(
+    name: &str,
+    icon: Option<ImageRef>,
+    side: gpui::Pixels,
+    radius: gpui::Pixels,
+    strength: f32,
+    ground: gpui::Hsla,
+) -> AnyElement {
+    workspace_badge_styled(name, icon, side, radius, strength, Some(ground))
 }
 
 /// [`workspace_badge`] at another side and corner radius (the rail's tile).

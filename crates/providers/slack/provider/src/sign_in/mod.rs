@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use components::sign_in::{
-    SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
+    Capability, SignIn, SignInError, SignInField, SignInOption, SignInResult, SignInText,
 };
 use components::workspace_picker::RefreshStep;
 use futures::channel::mpsc::UnboundedSender;
@@ -121,6 +121,19 @@ pub(crate) fn parse_cookie(header: &str) -> Result<slack_api::SessionCookie, Sig
 impl SignIn for SlackSignIn {
     fn provider_name(&self) -> String {
         "Slack".to_string()
+    }
+
+    fn provider_description(&self) -> Option<SignInText> {
+        Some(text("signin-provider-description"))
+    }
+
+    fn provider_capabilities(&self) -> &'static [Capability] {
+        &[
+            Capability::Messages,
+            Capability::Threads,
+            Capability::Huddles,
+            Capability::Files,
+        ]
     }
 
     fn notice(&self) -> Vec<SignInText> {
