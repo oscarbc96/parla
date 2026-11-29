@@ -17,6 +17,13 @@ describe("tooling pins", () => {
       expect(version, name).toMatch(/^\d+(\.\d+){1,3}$/);
     }
   });
+  test("rust is pinned to an exact patch version, so the CI caches keep their key", () => {
+    // A floating patch (`1.100`) lets mise install a new patch the day it is
+    // released: the mise tool cache then misses and Swatinem/rust-cache, which
+    // hashes the installed Rust versions, stops matching what main saved.
+    const rust = tools.rust as { version: string };
+    expect(rust.version).toMatch(/^\d+\.\d+\.\d+$/);
+  });
   test("nextest, cargo-deny and cargo-about come from release binaries, not cargo builds", () => {
     for (const n of ["nextest", "cargo-deny", "cargo-about"]) {
       const key = Object.keys(tools).find((k) => k.includes(n));
