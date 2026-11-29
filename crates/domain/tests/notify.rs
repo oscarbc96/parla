@@ -192,6 +192,7 @@ fn body_truncates_on_char_boundary() {
         size: 1,
         kind: domain::FileKind::Image,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: None,
         video: None,

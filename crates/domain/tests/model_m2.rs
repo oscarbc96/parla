@@ -21,6 +21,7 @@ fn file(thumbs: Vec<Rendition>) -> FileRef {
         size: 1,
         kind: FileKind::Image,
         thumbs: Arc::from(thumbs),
+        animated: [].into(),
         download: None,
         preview: None,
         video: None,
@@ -51,6 +52,17 @@ fn best_thumb_picks_smallest_wide_enough() {
     assert_eq!(f.best_thumb(300).unwrap().width, 360);
     assert_eq!(f.best_thumb(1000).unwrap().width, 720);
     assert!(file(vec![]).best_thumb(10).is_none());
+}
+
+#[test]
+fn best_animated_picks_like_best_thumb_and_is_none_without_one() {
+    let mut f = file(vec![rend(360)]);
+    assert!(f.best_animated(300).is_none());
+    f.animated = Arc::from(vec![rend(160), rend(360), rend(720)]);
+    assert_eq!(f.best_animated(300).unwrap().width, 360);
+    assert_eq!(f.best_animated(1000).unwrap().width, 720);
+    // The stills are untouched.
+    assert_eq!(f.best_thumb(300).unwrap().width, 360);
 }
 
 #[test]

@@ -60,8 +60,13 @@ them beyond the list the open picker shows.
   row returns to the search box, Tab switches provider tabs and Escape closes
   the picker.
 
-`gifs.send_as` chooses what sending does. With **link** the message is the
-GIF's URL, which services show inline. With **upload** Parla downloads the GIF
-and uploads it as a file, which also works where links do not unfurl.
-`gifs.autoplay_in_messages` decides whether GIFs in messages play always, when
-hovered or never.
+`gifs.send_as` chooses what sending does. With **upload**, the default, Parla
+downloads the GIF and uploads it as a file: the message is the GIF itself, with
+no link, and it plays in the conversation. With **link** the message is the
+GIF's URL, which services show inline where links unfurl. In upload mode Parla
+still sends the link when it cannot upload: you are offline, or the GIF's
+address is not on one of the enabled providers' hosts.
+
+A GIF file in a message plays in place and in the media viewer, whoever sent
+it. `gifs.autoplay_in_messages` decides whether GIFs play always, when hovered
+or never.

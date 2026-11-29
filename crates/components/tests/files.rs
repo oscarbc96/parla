@@ -40,6 +40,7 @@ fn file(kind: FileKind) -> FileRef {
                 height: 400,
             },
         ]),
+        animated: [].into(),
         download: Some(url("https://files.example/dl")),
         preview: None,
         video: None,
@@ -74,6 +75,84 @@ fn inline_images_setting_controls_preview() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// `cat.gif` with the stills of [`file`].
+fn gif_file() -> FileRef {
+    let mut f = file(FileKind::Image);
+    f.name = Arc::from("cat.gif");
+    f.mime = Arc::from("image/gif");
+    f
+}
+
+fn shown(f: &FileRef) -> ImageRef {
+    match card(f, InlineImages::Always, false) {
+        Card::Image { src, .. } => src,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_gif_card_shows_the_animated_rendition_so_it_plays() {
+    let mut f = gif_file();
+    f.animated = Arc::from([
+        Rendition {
+            url: url("https://files.example/a360.gif"),
+            width: 360,
+            height: 200,
+        },
+        Rendition {
+            url: url("https://files.example/a720.gif"),
+            width: 720,
+            height: 400,
+        },
+    ]);
+    assert_eq!(
+        shown(&f),
+        ImageRef::Provider(url("https://files.example/a360.gif")),
+        "the animated rendition of the preview's size, not the still"
+    );
+    assert_eq!(components::files::inline_source(&f), Some(shown(&f)));
+}
+
+#[test]
+fn a_still_image_card_keeps_the_still_thumbnail() {
+    let f = file(FileKind::Image);
+    assert_eq!(
+        shown(&f),
+        ImageRef::Provider(url("https://files.example/t360"))
+    );
+}
+
+#[test]
+fn a_gif_without_an_animated_rendition_plays_from_the_original() {
+    // A small GIF gets no animated rendition: the file itself is the animation.
+    let f = gif_file();
+    assert_eq!(
+        shown(&f),
+        ImageRef::Provider(url("https://files.example/dl"))
+    );
+
+    let mut no_thumbs = gif_file();
+    no_thumbs.thumbs = Arc::from([]);
+    assert_eq!(
+        shown(&no_thumbs),
+        ImageRef::Provider(url("https://files.example/dl"))
+    );
+
+    // Too large to fetch inline, or nothing to fetch: the still.
+    let mut big = gif_file();
+    big.size = components::media::MAX_IMAGE_BYTES + 1;
+    assert_eq!(
+        shown(&big),
+        ImageRef::Provider(url("https://files.example/t360"))
+    );
+    let mut no_download = gif_file();
+    no_download.download = None;
+    assert_eq!(
+        shown(&no_download),
+        ImageRef::Provider(url("https://files.example/t360"))
+    );
 }
 
 #[test]

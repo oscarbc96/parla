@@ -80,6 +80,7 @@ pub fn map_file(f: &File) -> FileRef {
         size: f.size.unwrap_or(0),
         kind,
         thumbs: thumbs.into(),
+        animated: f.thumbs_gif.iter().map(rendition).collect(),
         download: f
             .url_private_download
             .as_deref()

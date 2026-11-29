@@ -4,19 +4,24 @@
 //! at most [`VIEWER_MAX_PX`] a side, however many files the gallery steps
 //! through. A larger image is decoded once and downscaled to that size, one
 //! at a time and never as a preload; above [`VIEWER_DECODE_MAX_PIXELS`] it is
-//! refused from its header, before any pixel is decoded. The strip's thumbnails are decoded small, at most
-//! [`VIEWER_THUMBS`] of them. Bytes come through the viewer's own
+//! refused from its header, before any pixel is decoded. A GIF also keeps its
+//! bytes (at most [`MAX_IMAGE_BYTES`]) and, once shown, an [`Animation`] that
+//! holds a bounded set of frames; both go with the image. The strip's
+//! thumbnails are decoded small, at most [`VIEWER_THUMBS`] of them. Bytes come through the viewer's own
 //! [`MediaFetcher`] (the workspace it was opened from) into the shared disk
 //! cache, whose [`DiskBudget`] each write counts against.
 
+use std::cell::RefCell;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use domain::ImageRef;
 use gpui::{AsyncApp, Context, RenderImage, WeakEntity};
 use image::{DynamicImage, ImageDecoder, ImageError, ImageReader};
 
+use super::anim::Animation;
 use super::cache::{DiskBudget, key_hash, src_key};
 use super::decode::{decode, limits, render_frame};
 use super::{DISK_CAP_BYTES, MAX_IMAGE_BYTES, MediaError, MediaFetcher};
@@ -56,6 +61,9 @@ pub struct ViewerImage {
     pub image: Arc<RenderImage>,
     /// Pixel size of the original file.
     pub natural: (u32, u32),
+    /// The file's bytes when it is a GIF shown at full size, so the viewer
+    /// can play it ([`ViewerCache::animation`]); `image` is its first frame.
+    pub gif: Option<Arc<Vec<u8>>>,
 }
 
 #[derive(Clone)]
@@ -68,6 +76,8 @@ pub enum ViewerState {
 struct Slot {
     key: String,
     state: ViewerState,
+    /// The playing GIF of a ready slot, made on first use and dropped with it.
+    anim: Option<Rc<RefCell<Animation>>>,
 }
 
 /// What a slot decodes to.
@@ -130,6 +140,7 @@ fn decode_viewer_with(bytes: &[u8], large: bool) -> Result<Option<ViewerImage>, 
     Ok(Some(ViewerImage {
         image: Arc::new(image),
         natural,
+        gif: None,
     }))
 }
 
@@ -188,6 +199,26 @@ impl ViewerCache {
         Self::find(&self.thumbs, src)
     }
 
+    /// The animation of the ready GIF `src`, created on first use; `None` for
+    /// a still image. It decodes at the size the viewer shows (at most
+    /// [`VIEWER_MAX_PX`] a side) and keeps at most
+    /// [`super::anim::ANIM_CACHE_CAP`] of frames; it goes when the viewer
+    /// moves on from the image.
+    pub fn animation(&mut self, src: &ImageRef) -> Option<Rc<RefCell<Animation>>> {
+        let k = src_key(src);
+        let slot = self.slots.iter_mut().find(|s| s.key == k)?;
+        let ViewerState::Ready(img) = &slot.state else {
+            return None;
+        };
+        if slot.anim.is_none() {
+            let bytes = img.gif.as_ref()?;
+            slot.anim = Animation::new(bytes.clone(), VIEWER_MAX_PX, VIEWER_MAX_PX)
+                .ok()
+                .map(|a| Rc::new(RefCell::new(a)));
+        }
+        slot.anim.clone()
+    }
+
     /// The disk cache file of `src` (its original bytes once fetched).
     pub fn cached_path(&self, src: &ImageRef) -> PathBuf {
         self.disk.join(key_hash(src_key(src)))
@@ -242,6 +273,7 @@ impl ViewerCache {
             self.slots_mut(kind).push(Slot {
                 key: key.clone(),
                 state: ViewerState::Loading,
+                anim: None,
             });
             let (fetcher, budget) = (self.fetcher.clone(), self.budget.clone());
             let path = self.disk.join(key_hash(&key));
@@ -275,6 +307,7 @@ impl ViewerCache {
         self.slots.push(Slot {
             key: k,
             state: ViewerState::Ready(image),
+            anim: None,
         });
     }
 
@@ -286,6 +319,7 @@ impl ViewerCache {
         self.slots.push(Slot {
             key: k,
             state: ViewerState::Failed,
+            anim: None,
         });
     }
 }
@@ -323,13 +357,24 @@ async fn load(
                 Some(ViewerImage {
                     image: d.image,
                     natural: (s.width.0 as u32, s.height.0 as u32),
+                    gif: None,
                 })
             }),
         };
         if matches!(r, Err(MediaError::Decode)) && from_disk {
             let _ = std::fs::remove_file(&p);
         }
-        r
+        // A GIF shown at full size keeps its bytes: the viewer plays it.
+        let gif = matches!(kind, Kind::Full)
+            && image::guess_format(&bytes).is_ok_and(|f| f == image::ImageFormat::Gif);
+        r.map(|img| {
+            img.map(|mut img| {
+                if gif {
+                    img.gif = Some(Arc::new(bytes));
+                }
+                img
+            })
+        })
     })
     .await
 }
@@ -343,6 +388,7 @@ impl ViewerImage {
         Self {
             image: Arc::new(RenderImage::new(vec![image::Frame::new(img)])),
             natural,
+            gif: None,
         }
     }
 

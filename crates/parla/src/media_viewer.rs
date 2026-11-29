@@ -455,6 +455,15 @@ impl Render for MediaViewer {
         let item = self.gallery.current().cloned();
         let src = item.as_ref().and_then(|it| source(&it.file));
         let state = src.as_ref().and_then(|s| self.images.state(s));
+        // A GIF plays here as it does in a message (`gifs.autoplay_in_messages`).
+        let autoplay = components::media::autoplay_setting(cx);
+        let anim = src
+            .as_ref()
+            .filter(|_| {
+                autoplay != settings::GifAutoplay::Never
+                    && components::motion(cx) != components::Motion::Frozen
+            })
+            .and_then(|s| self.images.animation(s));
         let natural = self.natural();
         if let Some(n) = natural {
             // The window may have been resized since the last pan.
@@ -781,16 +790,32 @@ impl Render for MediaViewer {
             (_, Some(ViewerState::Ready(i))) => {
                 let n = (i.natural.0 as f32, i.natural.1 as f32);
                 let ((w, h), (x, y)) = self.view.layout(n, stage);
-                img(i.image.clone())
-                    .debug_selector(|| "media-viewer-image".into())
-                    .absolute()
-                    // design: allow intrinsic image size and pan offset
-                    .left(px(x))
-                    .top(px(y))
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(m::RADIUS_SM)
-                    .into_any_element()
+                match anim {
+                    // The same box as the still, painted frame by frame.
+                    Some(anim) => div()
+                        .debug_selector(|| "media-viewer-image".into())
+                        .absolute()
+                        // design: allow intrinsic image size and pan offset
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .child(
+                            components::media::animation_canvas(anim, autoplay, n, false)
+                                .size_full(),
+                        )
+                        .into_any_element(),
+                    None => img(i.image.clone())
+                        .debug_selector(|| "media-viewer-image".into())
+                        .absolute()
+                        // design: allow intrinsic image size and pan offset
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded(m::RADIUS_SM)
+                        .into_any_element(),
+                }
             }
             (_, Some(ViewerState::Failed)) => card(
                 name.clone(),

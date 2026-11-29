@@ -113,12 +113,16 @@ fn map_file_kinds_and_renditions() {
     assert_eq!(&*img.id.0, "F0000001");
     assert_eq!(img.thumbs.len(), 4);
     assert_eq!(img.best_thumb(400).unwrap().width, 480);
+    let anim = img.best_animated(360).expect("the animated rendition");
+    assert_eq!((anim.width, anim.height), (360, 240));
+    assert!(anim.url.0.ends_with("photo_360.gif"));
     assert!(img.download.as_ref().unwrap().0.contains("/download/"));
     assert!(img.video.is_none() && !img.tombstone);
 
     let pdf = map_file(&api_file("info_pdf.json"));
     assert_eq!(pdf.kind, FileKind::Pdf);
     assert_eq!(pdf.thumbs.len(), 1);
+    assert!(pdf.animated.is_empty());
 
     let snip = map_file(&api_file("info_snippet.json"));
     assert_eq!(snip.kind, FileKind::Snippet);

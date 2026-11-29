@@ -112,7 +112,7 @@
           "klipy"
         ],
         "rating": "pg-13",
-        "send_as": "link",
+        "send_as": "upload",
         "folder": null,
         "autoplay_in_messages": "visible"
       }
@@ -517,7 +517,7 @@
         },
         "send_as": {
           "$ref": "#/$defs/GifSendAs",
-          "default": "link"
+          "default": "upload"
         },
         "folder": {
           "type": [

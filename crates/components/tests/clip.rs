@@ -27,6 +27,7 @@ fn clip(low: bool, full: bool) -> FileRef {
         size: 4096,
         kind: FileKind::Video,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: Some(url("https://files.example/orig")),
         preview: None,
         video: Some(VideoInfo {

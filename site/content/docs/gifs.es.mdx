@@ -64,8 +64,16 @@ lista que muestra el selector abierto.
   Arriba desde la primera fila vuelve al cuadro de búsqueda, Tab cambia de
   pestaña de proveedor y Escape cierra el selector.
 
-`gifs.send_as` decide qué hace el envío. Con **link**, el mensaje es la URL del
-GIF, que los servicios muestran en línea. Con **upload**, Parla descarga el GIF
-y lo sube como archivo, lo que también funciona donde los enlaces no se
-despliegan. `gifs.autoplay_in_messages` decide si los GIF de los mensajes se
+`gifs.send_as` decide qué hace el envío. Con **upload**, el valor por defecto,
+Parla descarga el GIF y lo sube como archivo: el mensaje es el propio GIF, sin
+enlace, y se reproduce en la conversación. Con **link**, el mensaje es la URL
+del GIF, que los servicios muestran en línea donde los enlaces se despliegan.
+En modo upload Parla envía igualmente el enlace cuando no puede subir el
+archivo: no tienes conexión, o la dirección del GIF no está en los hosts de los
+proveedores activados.
+
+Un archivo GIF de un mensaje se reproduce en su sitio y en el visor de medios,
+lo envíe quien lo envíe.
+
+`gifs.autoplay_in_messages` decide si los GIF de los mensajes se
 reproducen siempre, al pasar el puntero o nunca.

@@ -60,6 +60,24 @@ fn display_name(f: &FileRef) -> String {
         .to_string()
 }
 
+/// What an image file shows inline. An animated image (a GIF) shows a source
+/// that plays: the provider's animated rendition of the preview's size, or,
+/// when it made none (a small GIF), the file itself while it is within the
+/// fetch limit. Everything else, and a GIF with neither, shows the still.
+pub fn inline_source(f: &FileRef) -> Option<ImageRef> {
+    if let Some(r) = f.best_animated(PREVIEW_W) {
+        return Some(ImageRef::Provider(r.url.clone()));
+    }
+    if &*f.mime == "image/gif"
+        && f.size <= crate::media::MAX_IMAGE_BYTES
+        && let Some(u) = &f.download
+    {
+        return Some(ImageRef::Provider(u.clone()));
+    }
+    f.best_thumb(PREVIEW_W)
+        .map(|r| ImageRef::Provider(r.url.clone()))
+}
+
 /// Builds the card of `f`. `revealed` is true once the user clicked a held-back image.
 pub fn card(f: &FileRef, inline: InlineImages, revealed: bool) -> Card {
     card_with(f, inline, revealed, false)
@@ -92,7 +110,7 @@ pub fn card_with(f: &FileRef, inline: InlineImages, revealed: bool, expanded: bo
         };
     }
     match f.kind {
-        FileKind::Image => match (thumb(), inline) {
+        FileKind::Image => match (inline_source(f), inline) {
             (Some(src), InlineImages::Always) => Card::Image { src, name, size },
             (Some(src), InlineImages::OnClick) if revealed => Card::Image { src, name, size },
             (Some(_), InlineImages::OnClick) => Card::ImagePlaceholder { name, size },

@@ -68,6 +68,13 @@ async fn info_collects_thumbs_and_renditions() {
     assert!(widths.contains(&360) && widths.contains(&480) && widths.contains(&64));
     let t = img.thumbs.iter().find(|t| t.width == 480).unwrap();
     assert_eq!((t.height, t.url.contains("photo_480")), (320, true));
+    // `thumb_<N>_gif` is the animated rendition of `thumb_<N>`: it is not a
+    // still, and it takes that thumbnail's size.
+    assert!(img.thumbs.iter().all(|t| !t.url.ends_with(".gif")));
+    assert_eq!(img.thumbs_gif.len(), 1);
+    let g = &img.thumbs_gif[0];
+    assert_eq!((g.width, g.height), (360, 240));
+    assert!(g.url.ends_with("photo_360.gif"));
     assert_eq!((img.original_w, img.original_h), (Some(1200), Some(800)));
     assert_eq!(
         img.share_ts("C0000001").as_deref(),

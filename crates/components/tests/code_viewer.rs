@@ -29,6 +29,7 @@ fn file(name: &str, mime: &str, kind: FileKind, size: u64) -> FileRef {
         size,
         kind,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: Some(RemoteUrl(Arc::from("https://files.example/F1/dl"))),
         preview: None,
         video: None,

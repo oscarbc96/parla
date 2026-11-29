@@ -479,6 +479,7 @@ fn file(id: &str, name: &str, mime: &str, size: u64, kind: FileKind) -> FileRef 
         size,
         kind,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: None,
         preview: None,
         video: None,

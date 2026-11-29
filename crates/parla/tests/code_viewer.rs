@@ -24,6 +24,7 @@ fn code_file(preview: Option<&str>, size: u64) -> FileRef {
         size,
         kind: FileKind::Snippet,
         thumbs: Arc::from([]),
+        animated: [].into(),
         download: Some(RemoteUrl(Arc::from("https://files.example/F1/dl"))),
         preview: preview.map(Arc::from),
         video: None,

@@ -42,6 +42,7 @@ fn file(id: &str, kind: FileKind) -> FileRef {
             width: 360,
             height: 200,
         }]),
+        animated: [].into(),
         download: Some(url(&format!("https://files.example/{id}/dl"))),
         preview: None,
         video: None,
@@ -148,6 +149,79 @@ fn the_viewer_shows_the_original_unless_it_is_too_large() {
         Some(ImageRef::Provider(url("https://files.example/A/t360"))),
         "too large to fetch: the largest rendition"
     );
+}
+
+#[test]
+fn a_gif_too_large_for_the_viewer_shows_its_animated_rendition() {
+    let mut f = file("A", FileKind::Image);
+    f.mime = Arc::from("image/gif");
+    f.size = 50 * 1024 * 1024;
+    f.animated = Arc::from([
+        Rendition {
+            url: url("https://files.example/A/a360.gif"),
+            width: 360,
+            height: 200,
+        },
+        Rendition {
+            url: url("https://files.example/A/a720.gif"),
+            width: 720,
+            height: 400,
+        },
+    ]);
+    assert_eq!(
+        source(&f),
+        Some(ImageRef::Provider(url("https://files.example/A/a720.gif"))),
+        "the largest animated rendition, not a still"
+    );
+}
+
+/// A GIF of `frames` 4x4 frames.
+fn gif(frames: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut enc = image::codecs::gif::GifEncoder::new(&mut out);
+        for i in 0..frames {
+            let img = RgbaImage::from_pixel(4, 4, Rgba([(i * 60) as u8, 0, 0, 255]));
+            enc.encode_frame(image::Frame::from_parts(
+                img,
+                0,
+                0,
+                image::Delay::from_saturating_duration(std::time::Duration::from_millis(100)),
+            ))
+            .unwrap();
+        }
+    }
+    out
+}
+
+#[gpui::test]
+fn the_viewer_plays_a_gif_and_not_a_still(cx: &mut TestAppContext) {
+    for (bytes, animated) in [(gif(3), true), (png(), false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let h: Entity<Holder> = cx.new(|_| Holder {
+            cache: ViewerCache::new(Arc::new(Fixed(bytes)), dir.path().to_path_buf()),
+        });
+        let src = ImageRef::Provider(url("https://files.example/A/dl"));
+        let want = vec![src.clone()];
+        h.update(cx, |v, cx| {
+            v.cache.want(&want, |v: &mut Holder| &mut v.cache, cx)
+        });
+        cx.run_until_parked();
+        h.update(cx, |v, _| {
+            assert!(matches!(v.cache.state(&src), Some(ViewerState::Ready(_))));
+            let anim = v.cache.animation(&src);
+            assert_eq!(anim.is_some(), animated);
+            let Some(anim) = anim else { return };
+            // Frames advance with the clock; the same animation is handed out again.
+            let t0 = std::time::Instant::now();
+            let mut a = anim.borrow_mut();
+            a.tick(t0, true);
+            a.tick(t0 + std::time::Duration::from_millis(150), true);
+            assert_eq!(a.frame_index(), 1);
+            drop(a);
+            assert!(Rc::ptr_eq(&anim, &v.cache.animation(&src).unwrap()));
+        });
+    }
 }
 
 const IMG: (f32, f32) = (2000.0, 1000.0);
