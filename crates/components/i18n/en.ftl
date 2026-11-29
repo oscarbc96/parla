@@ -859,15 +859,22 @@ audit-content-label = Recorded because log.include_content is on
 action-mcp-clear-audit-log = Clear the MCP audit log
 
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Workspaces in this session
-workspace-picker-subtitle = Choose the workspaces to add to Parla.
+workspace-picker-title = Choose workspaces
+workspace-picker-subtitle = This session can open { $total } workspaces. Each one syncs separately and you can add or remove them later in Settings.
 workspace-picker-add =
     { $count ->
         [one] Add one workspace
        *[other] Add { $count } workspaces
     }
+workspace-picker-back = Back
+workspace-picker-another-account = Use another account
+workspace-picker-selected =
+    { $count ->
+        [one] One selected
+       *[other] { $count } selected
+    }
 workspace-picker-cancel = Cancel
-workspace-picker-added = Added
+workspace-picker-added = Already added
 workspace-picker-sso = SSO
 workspace-picker-2fa = 2FA
 workspace-picker-signed-out = signed out
@@ -1043,7 +1050,8 @@ onboarding-step-sync = First sync
 onboarding-step-tour = Tour
 onboarding-language = Language
 onboarding-language-system = System default
-onboarding-welcome-title = Your team chat, light on your machine.
+onboarding-welcome-title-line-1 = Your team chat,
+onboarding-welcome-title-line-2 = light on your machine.
 onboarding-welcome-body = An independent, open-source desktop client for the chat services you already use. Next, choose your service and sign in with the session from your browser.
 onboarding-get-started = Get started
 onboarding-welcome-next = Next: choose your chat service. You can add more later.
@@ -1056,9 +1064,16 @@ onboarding-value-workspaces-body = Switch with one click, with unread badges for
 onboarding-value-yours-title = Make it yours
 onboarding-value-yours-body = Themes, accents, density and keymaps are plain JSON you can share.
 onboarding-footer = Parla is independent and not affiliated with any chat service. Your password never reaches Parla.
+onboarding-footer-privacy = Privacy
+onboarding-footer-licence = Licence MPL-2.0
 onboarding-provider-title = Choose where you chat
 onboarding-provider-body = Parla works with more than one chat service. Pick one to sign in to first.
 onboarding-provider-available = Available
+onboarding-capability-messages = Messages
+onboarding-capability-threads = Threads
+onboarding-capability-huddles = Huddles
+onboarding-capability-calls = Calls
+onboarding-capability-files = Files
 onboarding-provider-later = You can add more accounts from any provider later.
 onboarding-provider-move = move
 onboarding-provider-continue = continue

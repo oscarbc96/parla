@@ -101,6 +101,7 @@ fn radius_matches_tokens() {
             ("avatar", RADIUS_AVATAR),
             ("floating", RADIUS_FLOATING),
             ("tile", RADIUS_TILE),
+            ("control-lg", RADIUS_CONTROL_LG),
         ],
     );
 }
@@ -121,6 +122,9 @@ fn font_size_matches_tokens() {
             ("3xl", FONT_SIZE_3XL),
             ("4xl", FONT_SIZE_4XL),
             ("5xl", FONT_SIZE_5XL),
+            ("title", FONT_SIZE_TITLE),
+            ("wordmark", FONT_SIZE_WORDMARK),
+            ("display", FONT_SIZE_DISPLAY),
         ],
     );
 }
@@ -279,7 +283,18 @@ fn layout_matches_tokens() {
             ("code-cell-height", LAYOUT_CODE_CELL_H),
             ("code-dash-width", LAYOUT_CODE_DASH_W),
             ("code-dash-height", LAYOUT_CODE_DASH_H),
-            ("provider-card", LAYOUT_PROVIDER_CARD),
+            ("compact-pad", LAYOUT_COMPACT_PAD),
+            ("inline-gap", LAYOUT_INLINE_GAP),
+            ("tight-gap", LAYOUT_TIGHT_GAP),
+            ("welcome-inset", LAYOUT_WELCOME_INSET),
+            ("welcome-inset-end", LAYOUT_WELCOME_INSET_END),
+            ("welcome-gap", LAYOUT_WELCOME_GAP),
+            ("welcome-card-pad", LAYOUT_WELCOME_CARD_PAD),
+            ("welcome-card-gap", LAYOUT_WELCOME_CARD_GAP),
+            ("welcome-signature-width", LAYOUT_WELCOME_SIGNATURE_WIDTH),
+            ("button-lg", LAYOUT_BUTTON_LG),
+            ("workspace-logo", LAYOUT_WORKSPACE_LOGO),
+            ("selection-halo", LAYOUT_SELECTION_HALO),
             ("first-sync-width", LAYOUT_FIRST_SYNC_WIDTH),
             ("sync-step-icon", LAYOUT_SYNC_STEP_ICON),
             ("coach-width", LAYOUT_COACH_WIDTH),

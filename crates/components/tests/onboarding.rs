@@ -103,6 +103,8 @@ fn setup_with(
         let screen = cx.new(|cx| SignInScreen::new(signin, cx));
         let providers = vec![ProviderCard {
             name: "Example".into(),
+            description: None,
+            capabilities: &[],
         }];
         let mut ob = Onboarding::new(providers, screen, cx);
         if added {
@@ -450,4 +452,72 @@ async fn an_animated_push_settles_to_one_page(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.executor().now(), now, "no timer after the transition");
     assert_eq!(step(&view, cx), OnboardingStep::Provider);
+}
+
+#[gpui::test]
+async fn the_welcome_footer_links_open_privacy_and_the_licence(cx: &mut TestAppContext) {
+    let (_view, _, cx) = setup(cx);
+    click(cx, "onboarding-privacy");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(components::onboarding::PRIVACY_URL)
+    );
+    click(cx, "onboarding-licence");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(components::onboarding::LICENCE_URL)
+    );
+}
+
+#[gpui::test]
+async fn the_provider_footer_has_the_same_links(cx: &mut TestAppContext) {
+    let (_view, _, cx) = setup(cx);
+    click(cx, "onboarding-next");
+    click(cx, "onboarding-privacy");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(components::onboarding::PRIVACY_URL)
+    );
+}
+
+#[gpui::test]
+async fn provider_cards_fill_three_fluid_columns(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        components::set_motion(cx, components::Motion::Frozen);
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let screen = cx.new(|cx| SignInScreen::new(Rc::new(Fake), cx));
+        let card = |name: &str| ProviderCard {
+            name: name.into(),
+            description: Some("Chats and threads".into()),
+            capabilities: &[components::sign_in::Capability::Messages],
+        };
+        let providers = vec![card("One"), card("Two"), card("Three"), card("Four")];
+        let ob = Onboarding::new(providers, screen, cx);
+        window.focus(&ob.focus_handle_for(cx), cx);
+        ob
+    });
+    view.update(cx, |ob, cx| ob.next(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let grid = cx.debug_bounds("provider-cards").expect("the card grid");
+    let one = cx.debug_bounds("provider-card-0").expect("the first card");
+    let two = cx.debug_bounds("provider-card-1").expect("the second card");
+    let four = cx.debug_bounds("provider-card-3").expect("the fourth card");
+    let width = one.size.width.as_f32();
+    assert!(
+        (width - two.size.width.as_f32()).abs() < 1.0,
+        "every column is equal"
+    );
+    let expected = grid.size.width.as_f32() - 2.0 * themes::metrics::SPACE_5.as_f32();
+    assert!(
+        (width * 3.0 - expected).abs() < 3.0,
+        "three columns fill the grid: {width} each in {}",
+        grid.size.width.as_f32()
+    );
+    assert!(
+        four.origin.y > one.origin.y,
+        "the fourth card starts a second row"
+    );
 }

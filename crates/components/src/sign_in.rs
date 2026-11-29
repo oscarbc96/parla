@@ -130,9 +130,28 @@ pub enum SignInResult {
     Pick(WorkspacePickerSession),
 }
 
+/// What a provider can do, shown as chips on its card in the provider picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    Messages,
+    Threads,
+    Huddles,
+    Calls,
+    Files,
+}
+
 /// What a provider offers on the sign-in screen.
 pub trait SignIn: 'static {
     fn provider_name(&self) -> String;
+    /// One line about the provider, under its name on the picker (catalog
+    /// text, so it follows the interface language). `None` shows the name only.
+    fn provider_description(&self) -> Option<SignInText> {
+        None
+    }
+    /// What the provider can do, shown as chips on its picker card.
+    fn provider_capabilities(&self) -> &'static [Capability] {
+        &[]
+    }
     /// Consent statements shown verbatim; empty means no consent step.
     fn notice(&self) -> Vec<SignInText>;
     fn options(&self) -> Vec<SignInOption>;

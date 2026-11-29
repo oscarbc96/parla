@@ -15,10 +15,11 @@ use gpui::{
     prelude::*,
 };
 use settings::WorkspaceKey;
-use themes::ActiveTheme;
+use themes::{ActiveTheme, metrics};
 
-use crate::badge::workspace_badge;
-use crate::controls::{ButtonKind, button as ui_button, check_box, error_banner, on_activate};
+use crate::badge::{workspace_badge_dimmed_sized, workspace_badge_sized};
+use crate::controls::{ButtonKind, button_frame, check_box, error_banner, on_activate};
+use crate::icon::{Icon, IconName};
 use crate::sign_in::{Candidate, SignInError, SignInText};
 
 /// One workspace the signed-in session can add.
@@ -586,9 +587,8 @@ impl Render for WorkspacePicker {
                 Some(t!(cx, "workspace-picker-state-failed").into_owned())
             } else if w.updated {
                 Some(t!(cx, "workspace-picker-updated").into_owned())
-            } else if w.added {
-                Some(t!(cx, "workspace-picker-added").into_owned())
             } else {
+                // An added workspace shows the "Already added" chip below.
                 None
             };
             // An added workspace is dimmed, but its status text stays at full
@@ -596,10 +596,12 @@ impl Render for WorkspacePicker {
             // element opacity into every paint, so the badge's initials faded
             // over the already-faded fill (main faded the badge as one image
             // and kept the initials white on the pale fill).
-            const DIM: f32 = 0.55;
+            const DIM: f32 = 0.62;
             let dimmed = w.added && !w.needs_sign_in;
             let alpha = if dimmed { DIM } else { 1.0 };
-            let control_border = themes::parla_tokens(cx.theme()).border_control;
+            let tokens = themes::parla_tokens(cx.theme());
+            let control_border = tokens.border_control;
+            let ground = colors.surface_background;
             let mut row = div()
                 .id(gpui::SharedString::from(format!("workspace-picker-{id}")))
                 .debug_selector({
@@ -608,23 +610,24 @@ impl Render for WorkspacePicker {
                 })
                 .flex()
                 .items_center()
-                .gap(themes::metrics::SPACE_5)
-                .p(themes::metrics::SPACE_5)
-                .rounded(themes::metrics::RADIUS_LG)
+                .gap(metrics::LAYOUT_INLINE_GAP)
+                .px(metrics::SPACE_6)
+                .py(metrics::LAYOUT_COMPACT_PAD)
+                .rounded(metrics::RADIUS_LG)
                 .border_1()
                 .border_color(if ticked {
                     colors.element_background
                 } else {
                     colors.border
                 })
-                .bg(colors.surface_background)
+                .bg(ground)
                 .when(ticked, |d| {
-                    // The selected row's soft accent halo.
+                    // The selected row's soft accent halo (board .wsrow.on).
                     d.shadow(vec![gpui::BoxShadow {
                         color: colors.accent_soft,
                         offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
                         blur_radius: gpui::px(0.0),
-                        spread_radius: themes::metrics::SPACE_1,
+                        spread_radius: metrics::LAYOUT_SELECTION_HALO,
                         inset: false,
                     }])
                 })
@@ -640,7 +643,6 @@ impl Render for WorkspacePicker {
                             } else {
                                 colors.surface_background
                             };
-                            let ground = colors.surface_background;
                             // A ticked box's border is its fill: drop it, so
                             // the dimmed fill is not outlined. The tick keeps
                             // its own colour, close to main's (the row ground
@@ -655,14 +657,21 @@ impl Render for WorkspacePicker {
                         .into_any_element(),
                 )
                 .child(div().flex_none().child(if dimmed {
-                    crate::badge::workspace_badge_dimmed(
+                    workspace_badge_dimmed_sized(
                         &w.name,
                         w.icon.clone(),
+                        metrics::LAYOUT_WORKSPACE_LOGO,
+                        metrics::RADIUS_LG,
                         DIM,
-                        colors.surface_background,
+                        ground,
                     )
                 } else {
-                    workspace_badge(&w.name, w.icon.clone())
+                    workspace_badge_sized(
+                        &w.name,
+                        w.icon.clone(),
+                        metrics::LAYOUT_WORKSPACE_LOGO,
+                        metrics::RADIUS_LG,
+                    )
                 }))
                 .child(
                     div()
@@ -672,15 +681,18 @@ impl Render for WorkspacePicker {
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_LG)
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_size(metrics::FONT_SIZE_LG)
+                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                                 .text_color(colors.text.opacity(alpha))
                                 .child(w.name.clone()),
                         )
                         .child(
+                            // Board `.t-xs .t-subtle`: "host · members"; the
+                            // member count needs a per-workspace fetch the
+                            // picker does not make (see the deviations table).
                             div()
-                                .text_size(themes::metrics::FONT_SIZE_SM)
-                                .text_color(colors.text_muted.opacity(alpha))
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(tokens.text_subtle.opacity(alpha))
                                 .child(w.domain.clone()),
                         ),
                 )
@@ -689,7 +701,7 @@ impl Render for WorkspacePicker {
                 let error = state == AddState::Failed || (!adding && w.update_error);
                 row = row.child(
                     div()
-                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_size(metrics::FONT_SIZE_XS)
                         .text_color(if error {
                             error_colour
                         } else {
@@ -698,28 +710,68 @@ impl Render for WorkspacePicker {
                         .child(status),
                 );
             }
+            if dimmed {
+                let success = cx.theme().status().success;
+                row = row.child(
+                    div()
+                        .debug_selector(|| "workspace-picker-added-chip".into())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        // Board `.chip` in success-soft: 26px high, 10px
+                        // sides, 6px between the check and the label.
+                        .gap(metrics::SPACE_3)
+                        .px(metrics::LAYOUT_TIGHT_GAP)
+                        .py(metrics::SPACE_2)
+                        .rounded_full()
+                        .bg(themes::color::faded(tokens.success_soft, ground, DIM))
+                        .text_color(themes::color::faded(success, ground, DIM))
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .child(
+                            Icon::new(IconName::Check)
+                                .size(metrics::ICON_SIZE_SM)
+                                .color(themes::color::faded(success, ground, DIM)),
+                        )
+                        .child(t!(cx, "workspace-picker-added").into_owned()),
+                );
+            }
             rows.push(on_activate(row, cx, move |this, _, cx| {
                 this.choose(&id2, cx)
             }));
         }
 
-        let button = |id: &'static str,
-                      label: String,
-                      enabled: bool,
-                      accent: bool|
+        // A button with an optional arrow, its own id and debug selector.
+        let arrow = |id: &'static str,
+                     label: String,
+                     kind: ButtonKind,
+                     enabled: bool,
+                     glyph: Option<(IconName, bool)>|
          -> gpui::Stateful<gpui::Div> {
-            ui_button(
+            let colour = match kind {
+                ButtonKind::Primary => colors.text_on_accent,
+                ButtonKind::Secondary => colors.text,
+            };
+            // Board `.btn`: 8px between the label and its arrow; a leading
+            // arrow is 15px, a trailing one 16px.
+            let frame = button_frame(
                 gpui::SharedString::from(format!("workspace-picker-{id}")),
-                label,
-                if accent {
-                    ButtonKind::Primary
-                } else {
-                    ButtonKind::Secondary
-                },
+                kind,
                 enabled,
                 &colors,
             )
             .debug_selector(move || format!("workspace-picker-{id}"))
+            .gap(metrics::SPACE_4)
+            .aria_label(label.clone());
+            match glyph {
+                Some((icon, true)) => frame
+                    .child(Icon::new(icon).size(metrics::ICON_SIZE_BASE).color(colour))
+                    .child(label),
+                Some((icon, false)) => frame
+                    .child(label)
+                    .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(colour)),
+                None => frame.child(label),
+            }
         };
 
         if let Some(name) = self.model.needs_user() {
@@ -745,21 +797,23 @@ impl Render for WorkspacePicker {
                             ),
                         )
                         .child(on_activate(
-                            button(
+                            arrow(
                                 "skip",
                                 t!(cx, "workspace-picker-skip").into_owned(),
+                                ButtonKind::Secondary,
                                 true,
-                                false,
+                                None,
                             ),
                             cx,
                             |this, _, cx| this.skip(cx),
                         ))
                         .child(on_activate(
-                            button(
+                            arrow(
                                 "cancel",
                                 t!(cx, "workspace-picker-cancel").into_owned(),
+                                ButtonKind::Secondary,
                                 true,
-                                false,
+                                None,
                             ),
                             cx,
                             |this, _, cx| this.cancel(cx),
@@ -768,38 +822,84 @@ impl Render for WorkspacePicker {
                 .into_any_element();
         }
         let closing = self.pending.is_some();
+        let (hover, text) = (colors.element_hover, colors.text);
         let add_label = t!(cx, "workspace-picker-add", count = selected).into_owned();
-        let mut footer = div().flex().items_center().gap(themes::metrics::SPACE_5);
+        // Board footer: Back, a ghost "Use another account", the count, then the
+        // primary Add with a trailing arrow.
+        let mut footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(metrics::LAYOUT_TIGHT_GAP)
+            .mt(metrics::SPACE_2);
         if !closing {
-            footer = footer.child(on_activate(
-                button(
-                    "cancel",
-                    t!(cx, "workspace-picker-cancel").into_owned(),
-                    true,
-                    false,
-                ),
-                cx,
-                |this, _, cx| this.cancel(cx),
-            ));
+            footer = footer
+                .child(on_activate(
+                    arrow(
+                        "back",
+                        t!(cx, "workspace-picker-back").into_owned(),
+                        ButtonKind::Secondary,
+                        true,
+                        Some((IconName::ArrowLeft, true)),
+                    ),
+                    cx,
+                    |this, _, cx| this.cancel(cx),
+                ))
+                .child(on_activate(
+                    // The provider window is hidden once it lists the
+                    // workspaces: either way out restarts the sign-in.
+                    arrow(
+                        "another-account",
+                        t!(cx, "workspace-picker-another-account").into_owned(),
+                        ButtonKind::Secondary,
+                        true,
+                        None,
+                    )
+                    // Board `.btn-ghost`: no border or fill, muted label;
+                    // the hover fill and full-strength label.
+                    .border_color(gpui::transparent_black())
+                    .bg(gpui::transparent_black())
+                    .text_color(colors.text_muted)
+                    .hover(move |d| d.bg(hover).text_color(text)),
+                    cx,
+                    |this, _, cx| this.cancel(cx),
+                ));
         }
         footer = footer.child(div().flex_1());
         if closing {
             footer = footer.child(on_activate(
-                button(
+                arrow(
                     "close",
                     t!(cx, "workspace-picker-close").into_owned(),
+                    ButtonKind::Primary,
                     true,
-                    true,
+                    None,
                 ),
                 cx,
                 |this, _, cx| this.close(cx),
             ));
-        } else if selected > 0 {
-            footer = footer.child(on_activate(
-                button("add", add_label, !adding, true),
-                cx,
-                |this, window, cx| this.add(window, cx),
-            ));
+        } else {
+            footer = footer.child(
+                div()
+                    .debug_selector(|| "workspace-picker-selected".into())
+                    .flex_none()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(themes::parla_tokens(cx.theme()).text_subtle)
+                    .child(t!(cx, "workspace-picker-selected", count = selected).into_owned()),
+            );
+            if selected > 0 {
+                footer = footer.child(on_activate(
+                    arrow(
+                        "add",
+                        add_label,
+                        ButtonKind::Primary,
+                        !adding,
+                        Some((IconName::ArrowRight, false)),
+                    ),
+                    cx,
+                    |this, window, cx| this.add(window, cx),
+                ));
+            }
         }
 
         let mut col = div()
@@ -825,29 +925,50 @@ impl Render for WorkspacePicker {
             .flex()
             .flex_col()
             .w_full()
-            .gap(themes::metrics::SPACE_5)
-            .p(themes::metrics::SPACE_9)
-            .max_w(themes::metrics::LAYOUT_SIGN_IN_CONTENT_MAX)
+            .gap(metrics::SPACE_7)
+            .p(metrics::SPACE_9)
+            // Board WorkspacePicker: top-aligned, 40px from the top.
+            .pt(metrics::SPACE_10)
+            .max_w(metrics::LAYOUT_SIGN_IN_CONTENT_MAX)
             .child(
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_3XL)
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                    .child(t!(cx, "workspace-picker-title").into_owned()),
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_3)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_3XL)
+                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .child(t!(cx, "workspace-picker-title").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(colors.text_muted)
+                            .child(
+                                t!(
+                                    cx,
+                                    "workspace-picker-subtitle",
+                                    total = self.model.workspaces().len()
+                                )
+                                .into_owned(),
+                            ),
+                    ),
             )
             .child(
                 div()
-                    .text_size(themes::metrics::FONT_SIZE_MD)
-                    .text_color(colors.text_muted)
-                    .child(t!(cx, "workspace-picker-subtitle").into_owned()),
-            )
-            .children(rows);
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::LAYOUT_TIGHT_GAP)
+                    .children(rows),
+            );
         if let Some(e) = &self.error {
             col = col.child(error_banner(e.resolve(&loc), error_colour, &colors));
         }
         col = col.child(footer);
 
         // Scrolls when many workspaces make the card taller than the window;
-        // `my_auto` centres it while it fits.
+        // the column sits 40px below the header and grows downwards.
         div()
             .id("workspace-picker-scroll")
             .debug_selector(|| "workspace-picker".into())
@@ -858,7 +979,7 @@ impl Render for WorkspacePicker {
             .overflow_y_scroll()
             .bg(colors.background)
             .text_color(colors.text)
-            .child(col.flex_none().my_auto())
+            .child(col.flex_none())
             .into_any_element()
     }
 }

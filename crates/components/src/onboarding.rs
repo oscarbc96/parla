@@ -1,7 +1,8 @@
 //! First-run screens around a provider's sign-in: Welcome, the provider
 //! picker, the provider's own sign-in screen untouched, then the first-sync
 //! progress fed by the workspace sessions. Provider-neutral: providers are
-//! shown by the display name their sign-in reports.
+//! shown by the display name, one-line description and capabilities their
+//! sign-in reports.
 //!
 //! Each screen is an entity on a [`NavStack`]; [`Onboarding`] owns the flow,
 //! its keys and its events, and moves the focus to the page it pushes.
@@ -14,10 +15,16 @@ use gpui::{
 use gpui_base::NavStackState;
 use themes::{ActiveTheme, ThemeColors, metrics, parla_tokens};
 
-use crate::controls::{ButtonKind, button_frame, error_banner, on_activate};
+use crate::controls::{ButtonKind, button_frame, error_banner, on_activate, on_activate_app};
 use crate::icon::{Icon, IconName};
 use crate::nav_stack::NavStack;
-use crate::sign_in::{SignInScreen, Step};
+use crate::sign_in::{Capability, SignInScreen, SignInText, Step};
+
+/// Where the onboarding footer's Privacy link goes. Keep in step with
+/// `crates/parla/src/about.rs`.
+pub const PRIVACY_URL: &str = "https://oscarbc96.github.io/parla/docs/privacy/";
+/// The licence the product ships under (the footer's "Licence MPL-2.0").
+pub const LICENCE_URL: &str = "https://mozilla.org/MPL/2.0/";
 
 /// How many steps the stepper shows: Welcome, provider, sign in, pick
 /// workspaces, first sync, tour.
@@ -38,10 +45,15 @@ pub enum OnboardingStep {
 }
 
 /// A provider the picker offers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProviderCard {
     /// The display name the provider's sign-in reports.
     pub name: String,
+    /// One line about the provider, under its name (its catalog text, resolved
+    /// in the current language).
+    pub description: Option<SignInText>,
+    /// What the provider can do, shown as chips under its name.
+    pub capabilities: &'static [Capability],
 }
 
 /// How far one workspace's first sync got, from its session's own events: the
@@ -191,6 +203,16 @@ impl Onboarding {
 
     fn steps_for_added(&self, added: bool) -> usize {
         if added { ADDED_STEPS } else { STEPS }
+    }
+
+    /// Shows `version` in the Welcome footer instead of the crate version
+    /// (visual tests fix it so a release does not move the golden).
+    pub fn set_version(&mut self, version: &str, cx: &mut Context<Self>) {
+        let version: SharedString = format!("v{version}").into();
+        self.welcome.update(cx, |w, cx| {
+            w.version = version;
+            cx.notify();
+        });
     }
 
     /// The interface language the select shows.
@@ -442,10 +464,18 @@ impl Render for LanguagePicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use crate::settings_controls::{select, select_option, select_trigger_with};
         let colors = *cx.theme().colors();
+        let loc = i18n::gpui::localizer(cx);
         let locales = i18n::LocaleSet::embedded();
         let system = t!(cx, "onboarding-language-system").into_owned();
         let current = match &self.language {
-            settings::LocaleSetting::System => system.clone(),
+            // The board shows the language in use ("English"), not the word
+            // "system": the localizer's chain starts with what the OS picks.
+            settings::LocaleSetting::System => loc
+                .chain()
+                .first()
+                .and_then(|code| locales.locales.iter().find(|i| &i.code == code))
+                .map(|i| i.name.clone())
+                .unwrap_or_else(|| system.clone()),
             settings::LocaleSetting::Code(c) => locales
                 .locales
                 .iter()
@@ -460,7 +490,11 @@ impl Render for LanguagePicker {
                 current,
                 self.open,
                 &colors,
-            ),
+            )
+            // Board `.sel`: content width, 32px high, 10px side padding.
+            .h(metrics::SPACE_9)
+            .min_w(metrics::SPACE_0)
+            .px(metrics::LAYOUT_TIGHT_GAP),
             cx,
             |this, _, cx| this.toggle(cx),
         )
@@ -514,6 +548,8 @@ pub struct WelcomePage {
     onboarding: WeakEntity<Onboarding>,
     language: Entity<LanguagePicker>,
     focus: FocusHandle,
+    /// The footer's version ("v0.4.0"), built once.
+    version: SharedString,
 }
 
 impl WelcomePage {
@@ -526,6 +562,7 @@ impl WelcomePage {
             onboarding,
             language,
             focus: cx.focus_handle(),
+            version: format!("v{}", env!("CARGO_PKG_VERSION")).into(),
         }
     }
 
@@ -567,7 +604,7 @@ impl Render for WelcomePage {
             div()
                 .flex()
                 .items_start()
-                .gap(metrics::SPACE_5)
+                .gap(metrics::LAYOUT_INLINE_GAP)
                 .child(
                     div()
                         .flex()
@@ -575,7 +612,7 @@ impl Render for WelcomePage {
                         .items_center()
                         .justify_center()
                         .size(metrics::LAYOUT_WORKSPACE_BADGE)
-                        .rounded(metrics::RADIUS_LG)
+                        .rounded(metrics::RADIUS_CONTROL_LG)
                         .bg(colors.accent_soft)
                         .child(
                             Icon::new(icon)
@@ -607,9 +644,9 @@ impl Render for WelcomePage {
         let props = div()
             .flex()
             .flex_col()
-            .gap(metrics::SPACE_7)
-            .p(metrics::SPACE_8)
-            .rounded(metrics::RADIUS_XL)
+            .gap(metrics::LAYOUT_WELCOME_CARD_GAP)
+            .p(metrics::LAYOUT_WELCOME_CARD_PAD)
+            .rounded(metrics::RADIUS_LG)
             .border_1()
             .border_color(colors.border)
             .bg(colors.surface_background)
@@ -643,8 +680,11 @@ impl Render for WelcomePage {
                 false,
                 &colors,
             )
-            .min_h(metrics::SPACE_11)
-            .text_size(metrics::FONT_SIZE_LG),
+            // Board `.btn-lg`: 44px high, 14px text, 10px corners, 20px sides.
+            .min_h(metrics::LAYOUT_BUTTON_LG)
+            .px(metrics::SPACE_7)
+            .rounded(metrics::RADIUS_CONTROL_LG)
+            .text_size(metrics::FONT_SIZE_MD),
             cx,
             |this, _, cx| this.next(cx),
         );
@@ -666,18 +706,18 @@ impl Render for WelcomePage {
             .justify_center()
             .flex_1()
             .min_w_0()
-            .gap(metrics::SPACE_8)
-            .pl(metrics::SPACE_12)
-            .pr(metrics::SPACE_11)
+            .gap(metrics::LAYOUT_WELCOME_GAP)
+            .pl(metrics::LAYOUT_WELCOME_INSET)
+            .pr(metrics::LAYOUT_WELCOME_INSET_END)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(metrics::SPACE_5)
+                    .gap(metrics::LAYOUT_INLINE_GAP)
                     .child(crate::logo::logo(metrics::SPACE_12, cx))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_4XL)
+                            .text_size(metrics::FONT_SIZE_WORDMARK)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
                             .child(t!(cx, "sign-in-wordmark").into_owned()),
                     ),
@@ -688,10 +728,19 @@ impl Render for WelcomePage {
                     .flex_col()
                     .gap(metrics::SPACE_5)
                     .child(
+                        // The board breaks the headline after "Your team chat,":
+                        // two messages, so every language breaks where it reads
+                        // best (no letter spacing: GPUI has none).
                         div()
-                            .text_size(metrics::FONT_SIZE_4XL)
+                            .text_size(metrics::FONT_SIZE_DISPLAY)
+                            .line_height(relative(1.1))
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .child(t!(cx, "onboarding-welcome-title").into_owned()),
+                            .child(
+                                div().child(t!(cx, "onboarding-welcome-title-line-1").into_owned()),
+                            )
+                            .child(
+                                div().child(t!(cx, "onboarding-welcome-title-line-2").into_owned()),
+                            ),
                     )
                     .child(signature(cx))
                     .child(
@@ -706,7 +755,7 @@ impl Render for WelcomePage {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(metrics::SPACE_5)
+                    .gap(metrics::LAYOUT_TIGHT_GAP)
                     .max_w(metrics::LAYOUT_POPOVER_LG)
                     .child(start)
                     .children(cancel)
@@ -755,11 +804,16 @@ impl Render for WelcomePage {
                             .flex_1()
                             .min_w_0()
                             .pl(metrics::SPACE_8)
-                            .pr(metrics::SPACE_12)
+                            .pr(metrics::LAYOUT_WELCOME_INSET)
                             .child(props),
                     ),
             )
-            .child(footer(t!(cx, "onboarding-footer").into_owned(), cx))
+            .child(footer(
+                t!(cx, "onboarding-footer").into_owned(),
+                Some(self.version.clone()),
+                metrics::LAYOUT_WELCOME_INSET,
+                cx,
+            ))
     }
 }
 
@@ -833,101 +887,162 @@ impl Render for ProviderPage {
         let colors = *cx.theme().colors();
         let tokens = parla_tokens(cx.theme());
         let hover = colors.element_hover;
+        let loc = i18n::gpui::localizer(cx);
+        // Board `.pp-grid`: three fluid columns, so a row of one or two cards
+        // keeps its columns instead of stretching them.
+        const COLUMNS: usize = 3;
         let mut grid = div()
             .id("provider-cards")
             .role(gpui::Role::RadioGroup)
             .aria_label(t!(cx, "onboarding-provider-title").into_owned())
             .flex()
-            .flex_wrap()
+            .flex_col()
             .gap(metrics::SPACE_5)
             .debug_selector(|| "provider-cards".into());
-        for (i, p) in providers.iter().enumerate() {
-            let on = i == selected;
-            let card = div()
-                .id(SharedString::from(format!("provider-{i}")))
-                .debug_selector(move || format!("provider-card-{i}"))
-                .flex()
-                .flex_col()
-                .gap(metrics::SPACE_5)
-                .w(metrics::LAYOUT_PROVIDER_CARD)
-                .p(metrics::SPACE_6)
-                .rounded(metrics::RADIUS_LG)
-                .border_1()
-                .border_color(if on {
-                    gpui::transparent_black()
-                } else {
-                    colors.border
-                })
-                .when(on, |d| d.shadow(crate::controls::ring(&colors)))
-                .bg(colors.surface_background)
-                .hover(move |d| d.bg(hover))
-                .cursor_pointer()
-                .role(gpui::Role::RadioButton)
-                .aria_label(p.name.clone())
-                .aria_selected(on)
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(crate::controls::focus_style(&colors))
-                .child(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(metrics::SPACE_5)
-                        .child(mono(initials(&p.name), metrics::LAYOUT_WORKSPACE_BADGE, cx))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(metrics::FONT_SIZE_MD)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                .truncate()
-                                .child(p.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_none()
-                                .px(metrics::SPACE_4)
-                                .rounded_full()
-                                .bg(colors.accent_soft)
-                                .text_color(tokens.accent_soft_text)
-                                .text_size(metrics::FONT_SIZE_2XS)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                .child(t!(cx, "onboarding-provider-available").into_owned()),
-                        )
-                        .when(on, |d| {
-                            d.child(
+        for (row_index, chunk) in providers.chunks(COLUMNS).enumerate() {
+            let mut row = div().flex().items_stretch().gap(metrics::SPACE_5);
+            for (column, p) in chunk.iter().enumerate() {
+                let i = row_index * COLUMNS + column;
+                let on = i == selected;
+                let mut chips = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(metrics::SPACE_2);
+                for capability in p.capabilities {
+                    chips = chips.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(metrics::SPACE_7)
+                            .px(metrics::SPACE_4)
+                            .rounded_full()
+                            .bg(tokens.bg_sunken)
+                            .text_color(colors.text_muted)
+                            .text_size(metrics::FONT_SIZE_2XS)
+                            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                            .child(capability_label(*capability, &loc)),
+                    );
+                }
+                let card = div()
+                    .id(SharedString::from(format!("provider-{i}")))
+                    .debug_selector(move || format!("provider-card-{i}"))
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::LAYOUT_TIGHT_GAP)
+                    .p(metrics::LAYOUT_COMPACT_PAD)
+                    .rounded(metrics::RADIUS_LG)
+                    .border_1()
+                    .border_color(if on {
+                        gpui::transparent_black()
+                    } else {
+                        colors.border
+                    })
+                    .when(on, |d| d.shadow(crate::controls::ring(&colors)))
+                    .bg(colors.surface_background)
+                    .hover(move |d| d.bg(hover))
+                    .cursor_pointer()
+                    .role(gpui::Role::RadioButton)
+                    .aria_label(p.name.clone())
+                    .aria_selected(on)
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(metrics::SPACE_5)
+                            .child(mono(initials(&p.name), metrics::LAYOUT_WORKSPACE_BADGE, cx))
+                            .child(
                                 div()
-                                    .debug_selector(|| "provider-card-check".into())
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_size(metrics::FONT_SIZE_MD)
+                                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .truncate()
+                                            .child(p.name.clone()),
+                                    )
+                                    .children(p.description.as_ref().map(|d| {
+                                        div()
+                                            .text_size(metrics::FONT_SIZE_XS)
+                                            .line_height(relative(1.35))
+                                            .text_color(colors.text_muted)
+                                            .child(d.resolve(&loc))
+                                    })),
+                            )
+                            .child(
+                                div()
                                     .flex()
                                     .flex_none()
                                     .items_center()
-                                    .justify_center()
-                                    .size(metrics::SPACE_7)
-                                    .rounded_full()
-                                    .bg(colors.element_background)
+                                    .gap(metrics::SPACE_3)
                                     .child(
-                                        Icon::new(IconName::Check)
-                                            .size(metrics::ICON_SIZE_SM)
-                                            .color(colors.text_on_accent),
-                                    ),
-                            )
-                        }),
-                );
-            // Click or Space picks the card; Enter picks it and moves on.
-            let card = card
-                .on_click(cx.listener(move |this, _, _, cx| this.choose(i, cx)))
-                .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _window, cx| {
-                    let k = &ev.keystroke;
-                    if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
-                        return;
-                    }
-                    match k.key.as_str() {
-                        "space" => this.choose(i, cx),
-                        "enter" => this.choose_and_next(i, cx),
-                        _ => {}
-                    }
-                }));
-            grid = grid.child(card);
+                                        // Board `.pp-tag`: 20px high, the row's
+                                        // auto margin pushes it to the edge.
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .h(metrics::SPACE_7)
+                                            .px(metrics::SPACE_4)
+                                            .rounded_full()
+                                            .bg(colors.accent_soft)
+                                            .text_color(tokens.accent_soft_text)
+                                            .text_size(metrics::FONT_SIZE_2XS)
+                                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .child(
+                                                t!(cx, "onboarding-provider-available")
+                                                    .into_owned(),
+                                            ),
+                                    )
+                                    .when(on, |d| {
+                                        d.child(
+                                            div()
+                                                .debug_selector(|| "provider-card-check".into())
+                                                .flex()
+                                                .flex_none()
+                                                .items_center()
+                                                .justify_center()
+                                                .size(metrics::SPACE_7)
+                                                .rounded_full()
+                                                .bg(colors.element_background)
+                                                .child(
+                                                    Icon::new(IconName::Check)
+                                                        .size(metrics::ICON_SIZE_SM)
+                                                        .color(colors.text_on_accent),
+                                                ),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .children((!p.capabilities.is_empty()).then_some(chips));
+                // Click or Space picks the card; Enter picks it and moves on.
+                let card = card
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(i, cx)))
+                    .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _window, cx| {
+                        let k = &ev.keystroke;
+                        if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
+                            return;
+                        }
+                        match k.key.as_str() {
+                            "space" => this.choose(i, cx),
+                            "enter" => this.choose_and_next(i, cx),
+                            _ => {}
+                        }
+                    }));
+                row = row.child(card);
+            }
+            // Empty columns keep the grid fluid: a lone card is a third wide.
+            for _ in chunk.len()..COLUMNS {
+                row = row.child(div().flex_1().min_w_0());
+            }
+            grid = grid.child(row);
         }
         let name = providers
             .get(selected)
@@ -973,7 +1088,7 @@ impl Render for ProviderPage {
                     .child(crate::logo::logo(metrics::SPACE_9, cx))
                     .child(
                         div()
-                            .text_size(metrics::FONT_SIZE_3XL)
+                            .text_size(metrics::FONT_SIZE_TITLE)
                             .font_weight(metrics::FONT_WEIGHT_BOLD)
                             .child(t!(cx, "onboarding-provider-title").into_owned()),
                     )
@@ -1067,6 +1182,8 @@ impl Render for ProviderPage {
             .child(main)
             .child(footer(
                 t!(cx, "onboarding-provider-footer").into_owned(),
+                None,
+                metrics::SPACE_12,
                 cx,
             ))
     }
@@ -1121,7 +1238,7 @@ impl Render for SignInPage {
         let n = match screen {
             Step::Options | Step::Form(_) | Step::Email | Step::Code => 3,
             Step::Pick(_) => 4,
-            Step::Waiting | Step::PickWorkspaces(_) => {
+            Step::Waiting => {
                 return div()
                     .id("onboarding-page-sign-in")
                     .debug_selector(|| "onboarding-page-sign-in".into())
@@ -1129,6 +1246,21 @@ impl Render for SignInPage {
                     .size_full()
                     .bg(cx.theme().colors().background)
                     .child(sign_in);
+            }
+            // The native workspace list keeps the flow's header (board
+            // WorkspacePicker: "Step 4 of 6, Pick workspaces", no language
+            // select) and a rule under it.
+            Step::PickWorkspaces(_) => {
+                return div()
+                    .id("onboarding-page-sign-in")
+                    .debug_selector(|| "onboarding-page-sign-in".into())
+                    .track_focus(&self.focus)
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .bg(cx.theme().colors().background)
+                    .child(header_rule(4, steps, cx))
+                    .child(div().flex_1().min_h_0().child(sign_in));
             }
         };
         let colors = *cx.theme().colors();
@@ -1573,7 +1705,10 @@ pub fn stepper(current: usize, total: usize, cx: &App) -> Div {
     let mut segs = div().flex().items_center().gap(metrics::SPACE_2);
     for i in 1..=total {
         let (w, bg) = match i.cmp(&current) {
-            std::cmp::Ordering::Less => (metrics::LAYOUT_STEPPER_SEGMENT, colors.text_accent),
+            // Board `.stp-seg.done`: the accent fill, not the lighter link text.
+            std::cmp::Ordering::Less => {
+                (metrics::LAYOUT_STEPPER_SEGMENT, colors.element_background)
+            }
             std::cmp::Ordering::Equal => (metrics::LAYOUT_STEPPER_SEGMENT_ACTIVE, tokens.signal),
             std::cmp::Ordering::Greater => (metrics::LAYOUT_STEPPER_SEGMENT, colors.border_strong),
         };
@@ -1598,6 +1733,18 @@ pub fn stepper(current: usize, total: usize, cx: &App) -> Div {
                 .child(name),
         )
         .child(segs)
+}
+
+/// The chip label of a capability on a provider card.
+fn capability_label(capability: Capability, l: &i18n::Localizer) -> String {
+    match capability {
+        Capability::Messages => t!(l, "onboarding-capability-messages"),
+        Capability::Threads => t!(l, "onboarding-capability-threads"),
+        Capability::Huddles => t!(l, "onboarding-capability-huddles"),
+        Capability::Calls => t!(l, "onboarding-capability-calls"),
+        Capability::Files => t!(l, "onboarding-capability-files"),
+    }
+    .into_owned()
 }
 
 /// A button with a label and a trailing or leading arrow.
@@ -1631,16 +1778,51 @@ fn arrow_button(
     }
 }
 
-/// The footer line with an info glyph, along the bottom edge.
-fn footer(text: String, cx: &App) -> Div {
+/// A footer link: the label in `colour`, a tab stop with the focus ring,
+/// opening `url` on a click or Enter.
+fn footer_link(
+    id: &'static str,
+    label: String,
+    url: &'static str,
+    colour: gpui::Hsla,
+    colors: &ThemeColors,
+) -> gpui::Stateful<Div> {
+    on_activate_app(
+        div()
+            .id(id)
+            .debug_selector(move || id.into())
+            .flex_none()
+            .cursor_pointer()
+            .role(gpui::Role::Link)
+            .text_color(colour)
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(colors))
+            .hover(|d| d.underline())
+            .child(label),
+        move |_, cx| cx.open_url(url),
+    )
+}
+
+/// The footer line along the bottom edge: the info glyph and the sentence, then
+/// the Privacy and licence links, and on Welcome (`version` given) the version
+/// (board Welcome: links in the link colour; board ProviderPicker: muted
+/// `.pp-link`s).
+fn footer(text: String, version: Option<SharedString>, inset: gpui::Pixels, cx: &App) -> Div {
+    let colors = *cx.theme().colors();
     let tokens = parla_tokens(cx.theme());
+    let link = if version.is_some() {
+        colors.text_accent
+    } else {
+        colors.text_muted
+    };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(metrics::SPACE_4)
-        .px(metrics::SPACE_12)
-        .py(metrics::SPACE_5)
+        .gap(metrics::SPACE_6)
+        .px(inset)
+        .py(metrics::LAYOUT_COMPACT_PAD)
         .border_t_1()
         .border_color(tokens.border_subtle)
         .text_size(metrics::FONT_SIZE_XS)
@@ -1651,6 +1833,21 @@ fn footer(text: String, cx: &App) -> Div {
                 .color(tokens.text_subtle),
         )
         .child(div().flex_1().min_w_0().child(text))
+        .child(footer_link(
+            "onboarding-privacy",
+            t!(cx, "onboarding-footer-privacy").into_owned(),
+            PRIVACY_URL,
+            link,
+            &colors,
+        ))
+        .child(footer_link(
+            "onboarding-licence",
+            t!(cx, "onboarding-footer-licence").into_owned(),
+            LICENCE_URL,
+            link,
+            &colors,
+        ))
+        .children(version.map(|v| div().flex_none().child(v)))
 }
 
 /// The header row: the stepper centred, the language select (when given) at
@@ -1660,11 +1857,20 @@ fn header(step: usize, total: usize, language: Option<AnyElement>, cx: &App) -> 
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::SPACE_10)
+        .h(metrics::LAYOUT_TITLEBAR)
         .px(metrics::SPACE_6)
         .child(div().flex_1())
         .child(stepper(step, total, cx))
         .child(div().flex_1().flex().justify_end().children(language))
+}
+
+/// [`header`] with a rule under it and no language select (board
+/// WorkspacePicker).
+fn header_rule(step: usize, total: usize, cx: &App) -> Div {
+    let tokens = parla_tokens(cx.theme());
+    header(step, total, None, cx)
+        .border_b_1()
+        .border_color(tokens.border_subtle)
 }
 
 /// The brand signature: the three logo accents in a row.
@@ -1673,7 +1879,7 @@ fn signature(cx: &App) -> Div {
     div()
         .flex()
         .flex_none()
-        .w(metrics::SPACE_12)
+        .w(metrics::LAYOUT_WELCOME_SIGNATURE_WIDTH)
         .h(metrics::LAYOUT_SIGNATURE_BAR)
         .child(div().flex_1().bg(logo.accent_1))
         .child(div().flex_1().bg(logo.accent_2))

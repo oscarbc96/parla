@@ -855,15 +855,22 @@ audit-content-label = Registrat perquè log.include_content està activat
 action-mcp-clear-audit-log = Esborra el registre d'auditoria de MCP
 
 ## Workspace picker (several workspaces found after a sign-in)
-workspace-picker-title = Espais de treball d'aquesta sessió
-workspace-picker-subtitle = Tria els espais de treball que vols afegir a Parla.
+workspace-picker-title = Tria espais de treball
+workspace-picker-subtitle = Aquesta sessió pot obrir { $total } espais de treball. Cadascun se sincronitza per separat i pots afegir-los o treure'ls més tard a Configuració.
 workspace-picker-add =
     { $count ->
         [one] Afegir un espai de treball
        *[other] Afegir { $count } espais de treball
     }
+workspace-picker-back = Enrere
+workspace-picker-another-account = Usa un altre compte
+workspace-picker-selected =
+    { $count ->
+        [one] Un seleccionat
+       *[other] { $count } seleccionats
+    }
 workspace-picker-cancel = Cancel·la
-workspace-picker-added = Afegit
+workspace-picker-added = Ja afegit
 workspace-picker-sso = SSO
 workspace-picker-2fa = 2FA
 workspace-picker-signed-out = sessió tancada
@@ -1039,7 +1046,8 @@ onboarding-step-sync = Primera sincronització
 onboarding-step-tour = Visita guiada
 onboarding-language = Idioma
 onboarding-language-system = Predeterminat del sistema
-onboarding-welcome-title = El xat del teu equip, lleuger al teu ordinador.
+onboarding-welcome-title-line-1 = El xat del teu equip,
+onboarding-welcome-title-line-2 = lleuger al teu ordinador.
 onboarding-welcome-body = Un client d'escriptori independent i de codi obert per als serveis de xat que ja fas servir. Ara tria el teu servei i inicia la sessió amb la sessió del navegador.
 onboarding-get-started = Comença
 onboarding-welcome-next = Següent: tria el teu servei de xat. En pots afegir més després.
@@ -1052,9 +1060,16 @@ onboarding-value-workspaces-body = Canvia amb un clic, amb insígnies de no lleg
 onboarding-value-yours-title = Fes-lo teu
 onboarding-value-yours-body = Temes, accents, densitat i dreceres són JSON senzill que pots compartir.
 onboarding-footer = Parla és independent i no està afiliat a cap servei de xat. La teva contrasenya mai arriba a Parla.
+onboarding-footer-privacy = Privacitat
+onboarding-footer-licence = Llicència MPL-2.0
 onboarding-provider-title = Tria on xateges
 onboarding-provider-body = Parla funciona amb més d'un servei de xat. Tria'n un per iniciar la sessió primer.
 onboarding-provider-available = Disponible
+onboarding-capability-messages = Missatges
+onboarding-capability-threads = Fils
+onboarding-capability-huddles = Huddles
+onboarding-capability-calls = Trucades
+onboarding-capability-files = Fitxers
 onboarding-provider-later = Pots afegir més comptes de qualsevol proveïdor més endavant.
 onboarding-provider-move = moure
 onboarding-provider-continue = continuar

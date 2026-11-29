@@ -61,7 +61,10 @@
       "3xs": { "$value": "10px", "$description": "Badge counts and rail marks, one step under 2xs." },
       "2xs": { "$value": "11px" }, "xs": { "$value": "12px" }, "sm": { "$value": "13px" }, "md": { "$value": "14px", "$description": "settings.ui_font_size" },
       "lg": { "$value": "15px" }, "xl": { "$value": "17px" }, "2xl": { "$value": "20px" }, "3xl": { "$value": "24px" },
-      "4xl": { "$value": "32px" }, "5xl": { "$value": "44px" }
+      "4xl": { "$value": "32px" }, "5xl": { "$value": "44px" },
+      "title": { "$value": "28px", "$description": "A first-run page title (board ProviderPicker: 28px bold)." },
+      "wordmark": { "$value": "30px", "$description": "The Parla wordmark beside the logo on Welcome." },
+      "display": { "$value": "40px", "$description": "The Welcome headline (board Welcome: .t-display at 40px, 1.1 line height)." }
     },
     "line-height": { "$type": "number", "tight": { "$value": 1.2 }, "snug": { "$value": 1.35 }, "body": { "$value": 1.5 } },
     "tracking": { "$type": "dimension", "display": { "$value": "-0.02em" }, "heading": { "$value": "-0.01em" }, "caps": { "$value": "0.06em" } }
@@ -79,7 +82,8 @@
     "xl": { "$value": "16px" }, "2xl": { "$value": "20px" }, "full": { "$value": "999px" },
     "tile": { "$value": "14px", "$description": "The tile at the top of an empty channel's intro." },
     "avatar": { "$value": "8px", "$description": "Rounded square avatars; circles are reserved for presence." },
-    "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." }
+    "floating": { "$value": "9px", "$description": "Corner of a floating toolbar, such as the message hover bar." },
+    "control-lg": { "$value": "10px", "$description": "Corner of a large control: the Welcome primary button and a value row's icon tile (board .btn-lg, .vp-ic)." }
   },
   "motion": {
     "duration": { "$type": "duration", "fast": { "$value": "120ms" }, "base": { "$value": "180ms" }, "slow": { "$value": "260ms" } },
@@ -220,7 +224,18 @@
     "code-cell-height": { "$value": "48px", "$description": "Height of one cell of an emailed sign-in code." },
     "code-dash-width": { "$value": "8px", "$description": "Width of the dash between groups of sign-in code cells." },
     "code-dash-height": { "$value": "2px", "$description": "Height of the dash between groups of sign-in code cells." },
-    "provider-card": { "$value": "296px", "$description": "Width of a provider card on the provider picker (board ProviderPicker, three to a row)." },
+    "compact-pad": { "$value": "14px", "$description": "Padding of a compact surface: a provider card, a workspace row and the onboarding footer (boards ProviderPicker, WorkspacePicker, Welcome)." },
+    "inline-gap": { "$value": "14px", "$description": "Gap between an icon or logo and the text beside it, and between a workspace row's parts (boards Welcome, WorkspacePicker)." },
+    "tight-gap": { "$value": "10px", "$description": "Gap between a control and its hint, a card's head and its chips, or the rows of a short list (boards Welcome, ProviderPicker, WorkspacePicker)." },
+    "welcome-inset": { "$value": "72px", "$description": "Left inset of the Welcome intro column and the horizontal padding of the onboarding footer (board Welcome)." },
+    "welcome-inset-end": { "$value": "56px", "$description": "Right inset of the Welcome intro column." },
+    "welcome-gap": { "$value": "28px", "$description": "Gap between the wordmark, headline and action blocks of the Welcome intro." },
+    "welcome-card-pad": { "$value": "28px", "$description": "Padding of the value card on Welcome." },
+    "welcome-card-gap": { "$value": "22px", "$description": "Gap between the value rows on Welcome." },
+    "welcome-signature-width": { "$value": "96px", "$description": "Width of the brand signature bar under the Welcome headline." },
+    "button-lg": { "$value": "44px", "$description": "Height of a large primary button (board Welcome .btn-lg)." },
+    "workspace-logo": { "$value": "44px", "$description": "Side of a workspace's logo on the workspace picker (board .wslogo)." },
+    "selection-halo": { "$value": "3px", "$description": "Width of the soft accent halo around a selected row (board WorkspacePicker .wsrow.on)." },
     "first-sync-width": { "$value": "600px", "$description": "Width of the first-sync progress column (board FirstSync)." },
     "sync-step-icon": { "$value": "28px", "$description": "Diameter of a first-sync step's status circle." },
     "coach-width": { "$value": "340px", "$description": "Width of a first-run tour coach mark (board FirstRunTour)." },

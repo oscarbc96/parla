@@ -1007,6 +1007,8 @@ impl RootView {
                 .iter()
                 .map(|s| ProviderCard {
                     name: s.provider_name(),
+                    description: s.provider_description(),
+                    capabilities: s.provider_capabilities(),
                 })
                 .collect();
             let ob = cx.new(|cx| Onboarding::new(providers, screen, cx));
@@ -1362,6 +1364,8 @@ impl RootView {
             .iter()
             .map(|s| ProviderCard {
                 name: s.provider_name(),
+                description: s.provider_description(),
+                capabilities: s.provider_capabilities(),
             })
             .collect();
         let Some(handle) = crate::sign_in_window::open(cx, welcome, |_window, cx| {

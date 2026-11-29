@@ -390,3 +390,115 @@ fn escape_after_a_partial_add_closes_and_keeps_the_added_workspace(cx: &mut gpui
         "{events:?}"
     );
 }
+
+/// A picker whose rows never get added: the footer is all these tests need.
+struct NoAdd;
+
+impl components::workspace_picker::WorkspaceAdder for NoAdd {
+    fn add(
+        &self,
+        _ids: Vec<String>,
+        _progress: futures::channel::mpsc::UnboundedSender<components::workspace_picker::AddStep>,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::App,
+    ) -> gpui::Task<Result<Vec<components::sign_in::Candidate>, components::sign_in::SignInError>>
+    {
+        gpui::Task::ready(Ok(Vec::new()))
+    }
+}
+
+/// Draws a picker with `rows` and clicks `selector`, returning what it
+/// reported: the footer's way out, or the row's own click.
+fn click_in_picker(
+    rows: Vec<WorkspaceChoice>,
+    selector: &'static str,
+    cx: &mut gpui::TestAppContext,
+) -> Vec<components::workspace_picker::WorkspacePickerEvent> {
+    use components::workspace_picker::{WorkspacePicker, WorkspacePickerEvent};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| {
+        WorkspacePicker::new(
+            WorkspacePickerModel::new(rows),
+            Rc::new(NoAdd),
+            Vec::new(),
+            Vec::new(),
+            cx,
+        )
+    });
+    let events: Rc<RefCell<Vec<WorkspacePickerEvent>>> = Rc::default();
+    let sink = events.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &WorkspacePickerEvent, _| {
+            sink.borrow_mut().push(e.clone());
+        })
+        .detach();
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} painted"))
+        .center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    events.borrow().clone()
+}
+
+#[gpui::test]
+fn back_leaves_the_workspace_list(cx: &mut gpui::TestAppContext) {
+    let events = click_in_picker(
+        vec![choice("T1", false, false, false, false, false)],
+        "workspace-picker-back",
+        cx,
+    );
+    assert_eq!(
+        events,
+        vec![components::workspace_picker::WorkspacePickerEvent::Cancelled]
+    );
+}
+
+#[gpui::test]
+fn use_another_account_leaves_the_workspace_list(cx: &mut gpui::TestAppContext) {
+    let events = click_in_picker(
+        vec![choice("T1", false, false, false, false, false)],
+        "workspace-picker-another-account",
+        cx,
+    );
+    assert_eq!(
+        events,
+        vec![components::workspace_picker::WorkspacePickerEvent::Cancelled]
+    );
+}
+
+#[gpui::test]
+fn an_added_workspace_carries_the_already_added_chip(cx: &mut gpui::TestAppContext) {
+    use components::workspace_picker::WorkspacePicker;
+    use std::rc::Rc;
+
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let rows = vec![
+        choice("T1", true, false, false, false, false),
+        choice("T2", false, false, false, false, false),
+    ];
+    let (_view, cx) = cx.add_window_view(|_, cx| {
+        WorkspacePicker::new(
+            WorkspacePickerModel::new(rows),
+            Rc::new(NoAdd),
+            Vec::new(),
+            Vec::new(),
+            cx,
+        )
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        cx.debug_bounds("workspace-picker-added-chip").is_some(),
+        "the added workspace shows its chip"
+    );
+}
