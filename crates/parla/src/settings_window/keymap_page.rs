@@ -5,7 +5,7 @@
 //! another action in the same context, and writes `keymap.json` through
 //! [`settings::edit_keymap_file`]; the keymap is rebound at once.
 
-use components::controls::{ButtonKind, button, button_small, compact, on_activate_app};
+use components::controls::{ButtonKind, button_small};
 use components::icon::{Icon, IconName};
 use components::settings_controls::{segment, segmented};
 use components::shortcuts_sheet::key_caps;
@@ -14,12 +14,44 @@ use gpui::{
     Context, Entity, FocusHandle, Focusable as _, SharedString, Subscription, Window, div,
     prelude::*,
 };
-use themes::{ActiveTheme as _, metrics};
+use themes::{ActiveTheme as _, ThemeColors, metrics};
 
 use super::SettingsView;
 use std::rc::Rc;
 
 use crate::shortcuts::{self, Shortcut, Source};
+
+/// The readable name of a keymap context: the board's "Message (focused)" for
+/// the app's Timeline context and "Text input" for TextInput, in the mono
+/// context column. A context this build does not know stays as written.
+pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
+    match context {
+        None => t!(l, "settings-keymap-context-any"),
+        Some("Composer") => t!(l, "settings-keymap-context-composer"),
+        Some("Composer && send_cmd_enter") => t!(l, "settings-keymap-context-composer-send"),
+        Some("Timeline") => t!(l, "settings-keymap-context-message"),
+        Some("Sidebar") => t!(l, "settings-keymap-context-sidebar"),
+        Some("Workspace") => t!(l, "settings-keymap-context-workspace"),
+        Some("TextInput") => t!(l, "settings-keymap-context-text-input"),
+        Some("Picker") => t!(l, "settings-keymap-context-picker"),
+        Some("ConfirmWrite") => t!(l, "settings-keymap-context-confirm-write"),
+        Some(other) => return other.to_string(),
+    }
+    .into_owned()
+}
+
+/// A `keymap.json`-style code span inside a sentence.
+fn code_span(text: &'static str, font: SharedString, colors: &ThemeColors) -> gpui::Div {
+    div()
+        .debug_selector(|| "settings-keymap-subtitle-code".into())
+        .font_family(font)
+        .text_size(metrics::FONT_SIZE_XS)
+        .text_color(colors.text)
+        .px(metrics::SPACE_2)
+        .rounded(metrics::RADIUS_2XS)
+        .bg(colors.editor_background)
+        .child(text)
+}
 
 /// A binding being recorded: the row and the keys pressed so far.
 pub(super) struct Recording {
@@ -33,6 +65,10 @@ pub(super) struct KeymapUi {
     search: Entity<TextInput>,
     record_focus: FocusHandle,
     recording: Option<Recording>,
+    /// The "Search by keys" button's focus, and the keystroke interceptor
+    /// while it waits for keys.
+    key_focus: FocusHandle,
+    key_search: Option<Subscription>,
     filter: Filter,
     /// The rows of the user keymap text they were built from.
     rows: Option<(String, Rc<Vec<Shortcut>>)>,
@@ -87,6 +123,8 @@ impl SettingsView {
                 search,
                 record_focus: cx.focus_handle(),
                 recording: None,
+                key_focus: cx.focus_handle().tab_stop(true),
+                key_search: None,
                 filter: Filter::All,
                 rows: None,
                 _subs: subs,
@@ -107,6 +145,65 @@ impl SettingsView {
     pub fn keymap_recording(&self) -> Option<(String, Option<String>)> {
         let r = self.keymap.as_ref()?.recording.as_ref()?;
         Some((r.row.action.clone(), r.keys.clone()))
+    }
+
+    /// The Keymap search text, for tests.
+    pub fn keymap_query(&self, cx: &gpui::App) -> String {
+        self.keymap
+            .as_ref()
+            .map(|k| k.search.read(cx).text().to_string())
+            .unwrap_or_default()
+    }
+
+    /// "Search by keys": the next keystroke, written as keymap text
+    /// (`cmd-k`), becomes the search. Escape cancels; Tab moves on.
+    fn start_key_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        let focus = self.keymap_ui(&l, cx).key_focus.clone();
+        let window_id = window.window_handle().window_id();
+        let this = cx.entity().downgrade();
+        let watched = focus.clone();
+        // Runs before key bindings, so the pressed keys do not also run.
+        let intercept = cx.intercept_keystrokes(move |ev, window, cx| {
+            if window.window_handle().window_id() != window_id || !watched.is_focused(window) {
+                return;
+            }
+            let k = &ev.keystroke;
+            let plain = !k.modifiers.platform
+                && !k.modifiers.control
+                && !k.modifiers.alt
+                && !k.modifiers.shift;
+            if plain && k.key == "tab" {
+                this.update(cx, |v, cx| v.end_key_search(None, cx)).ok();
+                return;
+            }
+            let keys = (!(plain && k.key == "escape")).then(|| k.unparse(cx.platform_info().os));
+            this.update(cx, |v, cx| v.end_key_search(keys, cx)).ok();
+            cx.stop_propagation();
+        });
+        if let Some(ui) = self.keymap.as_mut() {
+            ui.key_search = Some(intercept);
+        }
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// Stops waiting for keys; `keys` (if any) replaces the search text.
+    fn end_key_search(&mut self, keys: Option<String>, cx: &mut Context<Self>) {
+        let Some(ui) = self.keymap.as_mut() else {
+            return;
+        };
+        ui.key_search = None;
+        let search = ui.search.clone();
+        if let Some(keys) = keys {
+            search.update(cx, |t, cx| t.set_text(&keys, cx));
+        }
+        cx.notify();
+    }
+
+    /// Whether "Search by keys" waits for keys, for tests.
+    pub fn keymap_key_search_active(&self) -> bool {
+        self.keymap.as_ref().is_some_and(|k| k.key_search.is_some())
     }
 
     fn start_recording(&mut self, row: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
@@ -265,6 +362,8 @@ impl SettingsView {
         let ui = self.keymap_ui(l, cx);
         let search = ui.search.clone();
         let record_focus = ui.record_focus.clone();
+        let key_focus = ui.key_focus.clone();
+        let key_search_active = ui.key_search.is_some();
         let filter = ui.filter;
         let recording = ui
             .recording
@@ -288,29 +387,64 @@ impl SettingsView {
             names.len()
         };
 
-        let open = {
-            let el = compact(button(
-                "settings-keymap-open-file",
-                t!(l, "settings-keymap-open-file").into_owned(),
-                ButtonKind::Secondary,
-                true,
-                &colors,
-            ))
-            .debug_selector(|| "settings-keymap-open-file".into());
-            on_activate_app(el, |window, cx| {
-                window.dispatch_action(Box::new(crate::actions::OpenKeymap), cx);
-            })
-        };
+        let open = Self::action_button(
+            "settings-keymap-open-file",
+            IconName::Code,
+            t!(l, "settings-keymap-open-file").into_owned(),
+            ButtonKind::Secondary,
+            &colors,
+            crate::actions::OpenKeymap,
+        );
+        let code_font = components::live_settings::code_font(cx);
+        let subtitle = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .text_size(metrics::FONT_SIZE_SM)
+            .text_color(colors.text_muted)
+            .child(t!(l, "settings-keymap-subtitle-before").into_owned())
+            .child(code_span("keymap.json", code_font.clone(), &colors))
+            .child(t!(l, "settings-keymap-subtitle-after").into_owned());
         let head = div()
             .flex()
             .items_start()
             .gap(metrics::SPACE_6)
-            .child(div().flex_1().min_w_0().child(Self::page_header(
-                t!(l, "settings-page-keymap").into_owned(),
-                Some(t!(l, "settings-keymap-subtitle").into_owned()),
-                &colors,
-            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_col()
+                    .gap(metrics::SPACE_2)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_3XL)
+                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .child(t!(l, "settings-page-keymap").into_owned()),
+                    )
+                    .child(subtitle),
+            )
             .child(open);
+
+        let shown_actions = {
+            let mut names: Vec<&str> = shown.iter().map(|r| r.action.as_str()).collect();
+            names.dedup();
+            names.len()
+        };
+        let count = div()
+            .debug_selector(|| "settings-keymap-count".into())
+            .flex_none()
+            .text_size(metrics::FONT_SIZE_XS)
+            .text_color(tokens.text_subtle)
+            .child(
+                t!(
+                    l,
+                    "settings-keymap-count",
+                    shown = shown_actions,
+                    total = total
+                )
+                .into_owned(),
+            );
 
         let focused = search.read(cx).focus_handle(cx).is_focused(window);
         let field = div()
@@ -336,7 +470,8 @@ impl SettingsView {
                     .size(metrics::ICON_SIZE_BASE)
                     .color(tokens.text_subtle),
             )
-            .child(div().flex_1().min_w_0().child(search));
+            .child(div().flex_1().min_w_0().child(search))
+            .child(count);
         let conflicts = rows
             .iter()
             .filter(|r| shortcuts::in_conflict(&rows, r))
@@ -371,34 +506,30 @@ impl SettingsView {
             }),
             &colors,
         );
+        let search_by_keys = {
+            let label = if key_search_active {
+                t!(l, "settings-keymap-press-keys")
+            } else {
+                t!(l, "settings-keymap-search-by-keys")
+            };
+            let el = Self::ghost_button(
+                "settings-keymap-search-by-keys",
+                Some(IconName::Keyboard),
+                label.into_owned(),
+                &colors,
+            )
+            .track_focus(&key_focus)
+            .when(key_search_active, |d| d.bg(colors.accent_soft));
+            self.wire(el, cx, |v, window, cx| v.start_key_search(window, cx))
+        };
         let toolbar = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(metrics::SPACE_5)
             .child(field)
-            .child(
-                div()
-                    .debug_selector(|| "settings-keymap-count".into())
-                    .flex_none()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(colors.text_muted)
-                    .child(
-                        t!(
-                            l,
-                            "settings-keymap-count",
-                            shown = {
-                                let mut names: Vec<&str> =
-                                    shown.iter().map(|r| r.action.as_str()).collect();
-                                names.dedup();
-                                names.len()
-                            },
-                            total = total
-                        )
-                        .into_owned(),
-                    ),
-            )
-            .child(filters);
+            .child(filters)
+            .child(search_by_keys);
 
         let cell_head = |label: String| {
             div()
@@ -431,26 +562,25 @@ impl SettingsView {
                 cell_head(t!(l, "settings-keymap-col-context").into_owned())
                     .w(metrics::LAYOUT_FIELD_XS)
                     .min_w_0()
-                    .overflow_hidden(),
+                    .overflow_hidden()
+                    // A narrow window truncates the label instead of
+                    // breaking it inside a word.
+                    .whitespace_nowrap()
+                    .text_ellipsis(),
             )
             .child(
                 cell_head(t!(l, "settings-keymap-col-source").into_owned())
                     .w(metrics::LAYOUT_FIELD_XS)
                     .min_w_0()
-                    .overflow_hidden(),
+                    .overflow_hidden()
+                    // A narrow window truncates the label instead of
+                    // breaking it inside a word.
+                    .whitespace_nowrap()
+                    .text_ellipsis(),
             )
             .child(div().w(metrics::LAYOUT_COLUMN_WIDE).min_w_0());
 
-        let mut table = div()
-            .debug_selector(|| "settings-keymap-table".into())
-            .flex()
-            .flex_col()
-            .rounded(metrics::RADIUS_LG)
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.surface_background)
-            .overflow_hidden()
-            .child(header);
+        let mut body = div().flex().flex_col();
         let mut seen: Vec<&str> = Vec::new();
         for r in shown {
             let first = !seen.contains(&r.action.as_str());
@@ -538,13 +668,20 @@ impl SettingsView {
                     v.start_recording(row.clone(), window, cx)
                 }))
             };
-            let source = match r.source {
-                Source::Default => div()
-                    .text_color(tokens.text_subtle)
-                    .child(t!(l, "settings-keymap-source-default").into_owned()),
-                Source::User => div()
+            let source = if is_recording {
+                div()
+                    .debug_selector(|| "settings-keymap-source-editing".into())
                     .text_color(tokens.signal_text)
-                    .child(t!(l, "settings-keymap-source-user").into_owned()),
+                    .child(t!(l, "settings-keymap-source-editing").into_owned())
+            } else {
+                match r.source {
+                    Source::Default => div()
+                        .text_color(tokens.text_subtle)
+                        .child(t!(l, "settings-keymap-source-default").into_owned()),
+                    Source::User => div()
+                        .text_color(tokens.signal_text)
+                        .child(t!(l, "settings-keymap-source-user").into_owned()),
+                }
             };
             let mut actions_cell = div()
                 .flex()
@@ -590,63 +727,62 @@ impl SettingsView {
                 actions_cell = actions_cell
                     .child(self.wire(reset, cx, move |v, _, cx| v.reset_row(row.clone(), cx)));
             }
-            let line =
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(metrics::SPACE_5)
-                    .min_h(metrics::LAYOUT_SETTING_ROW)
-                    .px(metrics::SPACE_5)
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .when(!is_recording && shortcuts::in_conflict(&rows, r), |d| {
-                        d.bg(tokens.warning_soft)
-                    })
-                    .when(is_recording, |d| d.bg(colors.accent_soft))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(metrics::LAYOUT_FIELD_XS)
-                            .py(metrics::SPACE_3)
-                            .child(title(r)),
-                    )
-                    .child(
-                        div()
-                            .w(metrics::LAYOUT_FIELD_SM)
-                            .min_w(metrics::LAYOUT_FIELD_XS)
-                            .overflow_hidden()
-                            .child(shortcut_cell),
-                    )
-                    .child(
-                        div()
-                            .w(metrics::LAYOUT_FIELD_XS)
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .text_color(colors.text_muted)
-                            .when(r.context.is_some(), |d| {
-                                d.font_family(components::rich_text::DEFAULT_CODE_FONT)
-                            })
-                            .child(r.context.clone().unwrap_or_else(|| {
-                                t!(l, "settings-keymap-context-any").into_owned()
-                            })),
-                    )
-                    .child(
-                        div()
-                            .w(metrics::LAYOUT_FIELD_XS)
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_size(metrics::FONT_SIZE_2XS)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(source),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .w(metrics::LAYOUT_COLUMN_WIDE)
-                            .min_w_0()
-                            .child(actions_cell),
-                    );
+            let line = div()
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_5)
+                .min_h(metrics::LAYOUT_SETTING_ROW)
+                .px(metrics::SPACE_5)
+                .text_size(metrics::FONT_SIZE_SM)
+                .when(!is_recording && shortcuts::in_conflict(&rows, r), |d| {
+                    d.bg(tokens.warning_soft)
+                })
+                .when(is_recording, |d| d.bg(colors.accent_soft))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(metrics::LAYOUT_FIELD_XS)
+                        .py(metrics::SPACE_3)
+                        .child(title(r)),
+                )
+                .child(
+                    div()
+                        .w(metrics::LAYOUT_FIELD_SM)
+                        .min_w(metrics::LAYOUT_FIELD_XS)
+                        .overflow_hidden()
+                        .child(shortcut_cell),
+                )
+                .child(
+                    div()
+                        .w(metrics::LAYOUT_FIELD_XS)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .font_family(code_font.clone())
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(context_label(l, r.context.as_deref())),
+                )
+                .child(
+                    div()
+                        .w(metrics::LAYOUT_FIELD_XS)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(metrics::FONT_SIZE_2XS)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(source),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .w(metrics::LAYOUT_COLUMN_WIDE)
+                        .min_w_0()
+                        .child(actions_cell),
+                );
             let recorded = if is_recording {
                 recording.as_ref().and_then(|(_, k)| k.as_deref())
             } else {
@@ -700,7 +836,7 @@ impl SettingsView {
                     banner("settings-keymap-conflict", text)
                 })
             };
-            table = table.child(
+            body = body.child(
                 div()
                     .flex()
                     .flex_col()
@@ -710,6 +846,28 @@ impl SettingsView {
                     .children(note),
             );
         }
+
+        let table = div()
+            .debug_selector(|| "settings-keymap-table".into())
+            .flex()
+            .flex_col()
+            .rounded(metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .overflow_hidden()
+            .child(header)
+            .child(
+                div()
+                    .id("settings-keymap-rows")
+                    .debug_selector(|| "settings-keymap-rows".into())
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .max_h(metrics::LAYOUT_SETTINGS_KEYMAP_TABLE_MAX)
+                    .overflow_y_scroll()
+                    .child(body),
+            );
 
         div()
             .flex()
@@ -721,6 +879,7 @@ impl SettingsView {
             .child(table)
             .child(
                 div()
+                    .debug_selector(|| "settings-keymap-footer".into())
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(tokens.text_subtle)
                     .child(t!(l, "settings-keymap-footer").into_owned()),

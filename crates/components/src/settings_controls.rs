@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Div, Entity, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::*, relative,
+    MouseButton, MouseDownEvent, ParentElement as _, Pixels, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, relative,
 };
 use themes::{ThemeColors, metrics};
 
@@ -30,17 +30,21 @@ fn focusable(id: &SharedString, colors: &ThemeColors) -> Stateful<Div> {
         .focus_visible(focus_style(colors))
 }
 
-/// An on/off switch: a 34 by 20 track, accent when on, with a thumb.
-pub fn switch(id: impl Into<SharedString>, on: bool, colors: &ThemeColors) -> Stateful<Div> {
+/// An on/off switch: a 34 by 20 track, accent when on, with a `thumb`
+/// coloured thumb (`switch.thumb`, white in the built-in themes) and a small
+/// shadow.
+pub fn switch(
+    id: impl Into<SharedString>,
+    on: bool,
+    colors: &ThemeColors,
+    thumb: gpui::Hsla,
+) -> Stateful<Div> {
     let id = id.into();
     let thumb = div()
         .size(metrics::SPACE_6)
         .rounded(metrics::RADIUS_FULL)
-        .bg(if on {
-            colors.text_on_accent
-        } else {
-            colors.surface_background
-        });
+        .shadow_sm()
+        .bg(thumb);
     focusable(&id, colors)
         .flex()
         .flex_none()
@@ -64,8 +68,8 @@ pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>, colors: &The
         .flex()
         .flex_none()
         .gap(metrics::SPACE_1)
-        .p(metrics::SPACE_1)
-        .rounded(metrics::RADIUS_MD)
+        .p(metrics::LAYOUT_SEGMENT_PAD)
+        .rounded(metrics::RADIUS_FLOATING)
         .border_1()
         .border_color(colors.border)
         .bg(colors.panel_background)
@@ -96,7 +100,8 @@ pub fn segment(
     segment_frame(id, selected, colors).child(label.into())
 }
 
-/// A [`segment`] whose label starts with an icon (the Calls page's Join with).
+/// A [`segment`] with an icon before its label (the Calls page's Join with,
+/// the theme mode's monitor, sun and moon).
 pub fn segment_icon(
     id: impl Into<SharedString>,
     icon: crate::icon::IconName,
@@ -153,7 +158,7 @@ fn segment_frame(
         } else {
             colors.text_muted
         })
-        .when(selected, |d| d.bg(colors.surface_background))
+        .when(selected, |d| d.bg(colors.surface_background).shadow_sm())
         .when(!selected, |d| d.hover(|h| h.bg(colors.element_hover)))
         .role(gpui::Role::RadioButton)
         .aria_selected(selected)
@@ -243,6 +248,20 @@ pub fn choice_card(
     colors: &ThemeColors,
     muted: gpui::Hsla,
 ) -> Stateful<Div> {
+    choice_card_with_art(id, title, description, None, selected, colors, muted)
+}
+
+/// [`choice_card`] with a piece of art above its title (the Dock cards'
+/// menu-bar strip).
+pub fn choice_card_with_art(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    art: Option<gpui::AnyElement>,
+    selected: bool,
+    colors: &ThemeColors,
+    muted: gpui::Hsla,
+) -> Stateful<Div> {
     let id = id.into();
     focusable(&id, colors)
         .flex()
@@ -270,6 +289,7 @@ pub fn choice_card(
         .text_size(metrics::FONT_SIZE_SM)
         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
         .text_color(colors.text)
+        .children(art)
         .child(title.into())
         .child(
             div()
@@ -372,6 +392,7 @@ pub fn select_list(options: impl IntoIterator<Item = Stateful<Div>>, colors: &Th
         .flex_col()
         .p(metrics::SPACE_2)
         .min_w(metrics::LAYOUT_FIELD_MD)
+        .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
         .rounded(metrics::RADIUS_MD)
         .border_1()
         .border_color(colors.border)
@@ -499,8 +520,10 @@ pub fn select(
             .on_click(move |_, window, cx| window.focus(&to_trigger, cx))
     });
     let back_on_pick = trigger_focus.clone();
+    // A long list (the installed fonts) scrolls inside its popover.
     let list = select_list(options, colors)
         .id(SharedString::from(format!("{id}-list")))
+        .overflow_y_scroll()
         .debug_selector({
             let selector = format!("{id}-list");
             move || selector.clone()
@@ -659,7 +682,7 @@ fn settings_section_with(
     div()
         .flex()
         .gap(metrics::SPACE_8)
-        .py(metrics::SPACE_7)
+        .py(metrics::LAYOUT_SETTINGS_SECTION_PAD)
         .when(!first, |d| d.border_t_1().border_color(hairline))
         .child(
             div()
@@ -695,20 +718,25 @@ fn settings_section_with(
 }
 
 /// One entry of the Settings navigation; the selected page is washed with the
-/// selection colour and set in semibold.
+/// selection colour and set in semibold, with its icon in the accent's soft
+/// text colour (subtle text when not selected).
 pub fn nav_item(
     id: impl Into<SharedString>,
+    icon: crate::icon::IconName,
     label: impl Into<SharedString>,
     selected: bool,
     colors: &ThemeColors,
+    subtle: gpui::Hsla,
+    accent_text: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
     focusable(&id, colors)
         .flex()
         .items_center()
+        .gap(metrics::LAYOUT_SETTINGS_INSET)
         .h(metrics::SPACE_9)
-        .px(metrics::SPACE_5)
-        .rounded(metrics::RADIUS_SM)
+        .px(metrics::LAYOUT_SETTINGS_INSET)
+        .rounded(metrics::RADIUS_CHROME)
         .text_size(metrics::FONT_SIZE_SM)
         .when(selected, |d| {
             d.bg(colors.element_selected)
@@ -720,6 +748,13 @@ pub fn nav_item(
                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .hover(|h| h.bg(colors.element_hover))
         })
+        .child(
+            div().flex_none().child(
+                crate::icon::Icon::new(icon)
+                    .size(metrics::ICON_SIZE_MD)
+                    .color(if selected { accent_text } else { subtle }),
+            ),
+        )
         .child(label.into())
 }
 
@@ -833,6 +868,161 @@ pub fn theme_card(
                         .child(kind.into()),
                 ),
         )
+}
+
+/// The "Import theme…" card after the theme cards: a theme card's size with
+/// a dashed outline, muted text and an upload icon.
+pub fn import_theme_card(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    let id = id.into();
+    focusable(&id, colors)
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(metrics::SPACE_3)
+        .w(metrics::LAYOUT_THEME_CARD_WIDTH)
+        .h(metrics::LAYOUT_THEME_CARD_HEIGHT)
+        .rounded(metrics::RADIUS_LG)
+        .border_1()
+        .border_dashed()
+        .border_color(colors.border)
+        .bg(colors.surface_background)
+        .text_size(metrics::FONT_SIZE_XS)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_color(colors.text_muted)
+        .hover(|h| h.bg(colors.element_hover))
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::Upload)
+                .size(metrics::ICON_SIZE_LG)
+                .color(colors.text_muted),
+        )
+        .child(label.into())
+}
+
+/// Called with a [`slider`]'s new, snapped value.
+pub type SliderChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
+/// A horizontal slider over `min..=max`: a press sets the value at the
+/// pointer, Left/Right (and Up/Down) step it, Home/End go to the ends. It is
+/// a tab stop with the focus ring and speaks its value; `on_change` gets the
+/// snapped value.
+#[allow(clippy::too_many_arguments)]
+pub fn slider(
+    id: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    value_text: impl Into<SharedString>,
+    min: f32,
+    max: f32,
+    step: f32,
+    value: f32,
+    colors: &ThemeColors,
+    accent: gpui::Hsla,
+    on_change: SliderChange,
+) -> Stateful<Div> {
+    let id = id.into();
+    let selector = id.to_string();
+    let range = (max - min).max(f32::EPSILON);
+    let fraction = ((value - min) / range).clamp(0.0, 1.0);
+    let bounds: Rc<Cell<Bounds<Pixels>>> = Rc::default();
+    let record = bounds.clone();
+    let track = div()
+        .relative()
+        .w_full()
+        .h(metrics::SPACE_2)
+        .rounded(metrics::RADIUS_FULL)
+        .bg(colors.border_strong)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .w(relative(fraction))
+                .rounded(metrics::RADIUS_FULL)
+                .bg(accent),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(relative(0.5))
+                .left(relative(fraction))
+                .mt(-metrics::SPACE_4)
+                .ml(-metrics::SPACE_4)
+                .size(metrics::SPACE_6)
+                .rounded(metrics::RADIUS_FULL)
+                .border_1()
+                .border_color(colors.border_strong)
+                .bg(colors.surface_background)
+                .shadow_md(),
+        );
+    let hit = div()
+        .relative()
+        .flex()
+        .items_center()
+        .w(metrics::LAYOUT_SETTINGS_SLIDER_WIDTH)
+        .h(metrics::SPACE_7)
+        .child(track)
+        .child(
+            gpui::canvas(move |b, _, _| record.set(b), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        );
+    let down = on_change.clone();
+    let down_bounds = bounds.clone();
+    let keys = on_change;
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .role(gpui::Role::Slider)
+        .aria_label(name)
+        .aria_value(value_text)
+        .aria_numeric_value(f64::from(value))
+        .aria_min_numeric_value(f64::from(min))
+        .aria_max_numeric_value(f64::from(max))
+        .flex()
+        .flex_none()
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(focus_style(colors))
+        .rounded(metrics::RADIUS_SM)
+        .child(hit)
+        .on_mouse_down(
+            MouseButton::Left,
+            move |ev: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                let b = down_bounds.get();
+                if b.size.width > gpui::px(0.0) {
+                    let f = ((ev.position.x - b.origin.x) / b.size.width).clamp(0.0, 1.0);
+                    down(snap_to(min + f * (max - min), min, max, step), window, cx);
+                }
+            },
+        )
+        .on_key_down(
+            move |ev: &KeyDownEvent, window: &mut Window, cx: &mut App| {
+                let next = match ev.keystroke.key.as_str() {
+                    "left" | "down" => snap_to(value - step, min, max, step),
+                    "right" | "up" => snap_to(value + step, min, max, step),
+                    "home" => min,
+                    "end" => max,
+                    _ => return,
+                };
+                keys(next, window, cx);
+                cx.stop_propagation();
+            },
+        )
+}
+
+/// `value` rounded to `step` between `min` and `max` (the slider's snap).
+pub fn snap_to(value: f32, min: f32, max: f32, step: f32) -> f32 {
+    let steps = ((value - min) / step).round();
+    (min + steps * step).clamp(min, max)
 }
 
 /// How much an unavailable control's colours are dimmed.
@@ -981,7 +1171,7 @@ pub fn density_card(
         .flex_none()
         .gap(metrics::SPACE_4)
         .w(metrics::LAYOUT_DENSITY_CARD_WIDTH)
-        .p(metrics::SPACE_5)
+        .p(metrics::LAYOUT_SETTINGS_INSET)
         .rounded(metrics::RADIUS_LG)
         .border_1()
         .border_color(if selected {

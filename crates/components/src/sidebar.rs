@@ -2686,14 +2686,19 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         };
         let title = t!(cx, "sidebar-settings").into_owned();
         let unreads = crate::controls::on_activate(
-            switch("sidebar-settings-unreads", self.show_unreads, &colors)
-                .role(gpui::Role::Switch)
-                .aria_toggled(if self.show_unreads {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
-                .aria_label(t!(cx, "sidebar-settings-unreads").into_owned()),
+            switch(
+                "sidebar-settings-unreads",
+                self.show_unreads,
+                &colors,
+                parla_tokens(cx.theme()).switch_thumb,
+            )
+            .role(gpui::Role::Switch)
+            .aria_toggled(if self.show_unreads {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .aria_label(t!(cx, "sidebar-settings-unreads").into_owned()),
             cx,
             |this, _, cx| this.set_option(SidebarOption::ShowUnreads(!this.show_unreads), cx),
         );

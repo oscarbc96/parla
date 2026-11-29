@@ -7,14 +7,17 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use components::controls::{ButtonKind, button, compact, on_activate_app};
+use components::controls::{ButtonKind, button_frame, compact, on_activate_app};
+use components::icon::{Icon, IconName};
 use components::keycap::Glyphs;
 use components::settings_controls::{
-    ThemePreview, add_keyword, choice_card, density_card, keyword_chip, keyword_field, nav_item,
-    notice, parse_time, radio_card, segment, segment_keys, segmented, select, select_option,
-    select_trigger, settings_danger_section, settings_row, settings_row_keys, settings_section,
-    stepper, stepper_button, switch, theme_card, time_field,
+    ThemePreview, add_keyword, choice_card_with_art, density_card, import_theme_card, keyword_chip,
+    keyword_field, nav_item, notice, parse_time, radio_card, segment, segment_icon, segment_keys,
+    segmented, select, select_option, select_trigger, settings_danger_section, settings_row,
+    settings_row_keys, settings_section, slider, stepper, stepper_button, switch, theme_card,
+    time_field,
 };
 use components::text_input::{TextInput, TextInputEvent};
 
@@ -28,9 +31,10 @@ use gpui::{
 };
 use settings::{
     AccentPreset, Clock, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
-    QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, Weekday,
+    QuietHours, SendKey, Settings, SettingsStore, SidebarSort, ThemeMode, UI_FONT_SIZE_RANGE,
+    Weekday,
 };
-use themes::{ActiveTheme as _, Appearance, ThemeRegistry, metrics};
+use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
 mod accounts_page;
 mod advanced_page;
@@ -46,6 +50,7 @@ pub use gif_page::{
     GifChange, GithubExecState, PluginChange, github_exec_lines, github_exec_write_lines,
     github_pattern_lines,
 };
+pub use keymap_page::context_label;
 pub use mcp_page::{McpChange, McpWorkspaceField, mcp_client_config};
 
 /// A page of the Settings window, in the order of the navigation.
@@ -111,6 +116,23 @@ impl Page {
             Page::Advanced => "settings-page-advanced",
         };
         l.format("parla", key, None).into_owned()
+    }
+
+    /// The board's icon for the page, drawn in the navigation.
+    pub fn icon(self) -> IconName {
+        match self {
+            Page::General => IconName::Sliders,
+            Page::Appearance => IconName::Palette,
+            Page::Notifications => IconName::Bell,
+            Page::Keymap => IconName::Keyboard,
+            Page::Workspaces => IconName::Layers,
+            Page::Privacy => IconName::Shield,
+            Page::Calls => IconName::Headphones,
+            Page::Ai => IconName::Zap,
+            Page::Plugins => IconName::Plug,
+            Page::Mcp => IconName::Server,
+            Page::Advanced => IconName::Command,
+        }
     }
 }
 
@@ -239,6 +261,10 @@ pub enum AppearanceChange {
     SendKey(SendKey),
     SidebarUnreads(bool),
     SidebarSort(SidebarSort),
+    ShowAvatars(bool),
+    UiFontFamily(String),
+    UiFontSize(f32),
+    BufferFontFamily(String),
 }
 
 impl AppearanceChange {
@@ -252,6 +278,10 @@ impl AppearanceChange {
             Self::SendKey(_) => &["send_key"],
             Self::SidebarUnreads(_) => &["sidebar", "show_unreads_section"],
             Self::SidebarSort(_) => &["sidebar", "sort"],
+            Self::ShowAvatars(_) => &["messages", "show_avatars"],
+            Self::UiFontFamily(_) => &["ui_font_family"],
+            Self::UiFontSize(_) => &["ui_font_size"],
+            Self::BufferFontFamily(_) => &["buffer_font_family"],
         }
     }
 
@@ -264,6 +294,10 @@ impl AppearanceChange {
             Self::SendKey(v) => json_text(v),
             Self::SidebarUnreads(v) => json_text(v),
             Self::SidebarSort(v) => json_text(v),
+            Self::ShowAvatars(v) => json_text(v),
+            Self::UiFontFamily(v) => json_text(v),
+            Self::UiFontSize(v) => json_text(v),
+            Self::BufferFontFamily(v) => json_text(v),
         }
     }
 
@@ -292,6 +326,10 @@ pub struct AppearanceModel {
     pub send_key: SendKey,
     pub show_unreads: bool,
     pub sort: SidebarSort,
+    pub show_avatars: bool,
+    pub ui_font_family: String,
+    pub ui_font_size: f32,
+    pub buffer_font_family: String,
 }
 
 impl AppearanceModel {
@@ -305,6 +343,10 @@ impl AppearanceModel {
             send_key: s.send_key,
             show_unreads: s.sidebar.show_unreads_section,
             sort: s.sidebar.sort,
+            show_avatars: s.messages.show_avatars,
+            ui_font_family: s.ui_font_family.clone(),
+            ui_font_size: s.ui_font_size,
+            buffer_font_family: s.buffer_font_family.clone(),
         }
     }
 
@@ -532,6 +574,14 @@ pub struct SettingsView {
     version: SharedString,
     page: Page,
     language_open: bool,
+    /// The Settings header's search field, made on first use.
+    search: Option<Entity<TextInput>>,
+    _search_subs: Vec<Subscription>,
+    /// The installed font families for the Appearance page, read once.
+    fonts: Option<Rc<Vec<SharedString>>>,
+    /// The Appearance page's Interface or Code font select is open.
+    ui_font_open: bool,
+    code_font_open: bool,
     /// The Calls page's microphone or speaker select is open.
     pub(crate) device_open: Option<calls_page::DeviceSide>,
     /// The Notifications page's huddle ringtone select is open.
@@ -594,6 +644,11 @@ impl SettingsView {
             version: version.into(),
             page: Page::General,
             language_open: false,
+            search: None,
+            _search_subs: Vec::new(),
+            fonts: None,
+            ui_font_open: false,
+            code_font_open: false,
             device_open: None,
             ringtone_open: false,
             device_names: (Vec::new(), Vec::new()),
@@ -710,6 +765,8 @@ impl SettingsView {
         self.language_open = false;
         self.device_open = None;
         self.ringtone_open = false;
+        self.ui_font_open = false;
+        self.code_font_open = false;
         cx.notify();
     }
 
@@ -718,6 +775,8 @@ impl SettingsView {
         self.language_open = false;
         self.device_open = None;
         self.ringtone_open = false;
+        self.ui_font_open = false;
+        self.code_font_open = false;
         self.error = None;
         self.copied = false;
         cx.notify();
@@ -736,6 +795,31 @@ impl SettingsView {
         })
     }
 
+    /// A small outlined button with `icon` before its label, which runs
+    /// `action` in this window.
+    pub(super) fn action_button<A: gpui::Action + 'static>(
+        id: &'static str,
+        icon: IconName,
+        label: String,
+        kind: ButtonKind,
+        colors: &themes::ThemeColors,
+        action: A,
+    ) -> gpui::Stateful<gpui::Div> {
+        let text = if kind == ButtonKind::Primary {
+            colors.text_on_accent
+        } else {
+            colors.text
+        };
+        let el = compact(button_frame(id, kind, true, colors))
+            .debug_selector(move || id.to_string())
+            .gap(metrics::SPACE_3)
+            .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(text))
+            .child(label);
+        on_activate_app(el, move |window, cx| {
+            window.dispatch_action(action.boxed_clone(), cx)
+        })
+    }
+
     fn open_file_button(
         &self,
         id: &'static str,
@@ -743,14 +827,88 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let colors = *cx.theme().colors();
-        let el = compact(button(id, label, ButtonKind::Secondary, true, &colors))
-            .debug_selector(|| id.to_string());
-        on_activate_app(el, |window, cx| {
-            window.dispatch_action(Box::new(crate::actions::OpenSettingsFile), cx);
-        })
+        Self::action_button(
+            id,
+            IconName::Code,
+            label,
+            ButtonKind::Secondary,
+            &colors,
+            crate::actions::OpenSettingsFile,
+        )
     }
 
-    fn header(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+    /// The header's search field: it filters the page navigation as you type.
+    /// Made on first use; Cmd-F (Ctrl-F elsewhere) focuses it.
+    fn search_field(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let placeholder = t!(l, "settings-search-placeholder").into_owned();
+        if self.search.is_none() {
+            let input = cx.new(TextInput::new);
+            let ph = placeholder.clone();
+            input.update(cx, |t, _| {
+                t.set_single_line(true);
+                t.set_placeholder(ph);
+                t.set_tab_stop(true);
+            });
+            let subs = vec![cx.subscribe(&input, |_, _, _: &TextInputEvent, cx| cx.notify())];
+            self.search = Some(input);
+            self._search_subs = subs;
+        }
+        let input = self.search.clone().expect("made above");
+        let focused = input.read(cx).focus_handle(cx).is_focused(window);
+        let mac = cfg!(target_os = "macos");
+        let binding = if mac { "cmd-f" } else { "ctrl-f" };
+        let caps = crate::shortcuts::key_caps(binding, mac);
+        let cap = if mac { caps.concat() } else { caps.join(" ") };
+        div()
+            .id("settings-search")
+            .debug_selector(|| "settings-search".into())
+            .role(gpui::Role::Search)
+            .aria_label(placeholder)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_4)
+            .w(metrics::LAYOUT_SETTINGS_SEARCH_WIDTH)
+            .h(metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT)
+            .px(metrics::LAYOUT_SETTINGS_INSET)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(if focused {
+                gpui::transparent_black()
+            } else {
+                colors.border
+            })
+            .bg(tokens.bg_sunken)
+            .text_size(metrics::FONT_SIZE_SM)
+            .text_color(tokens.text_subtle)
+            .when(focused, |d| d.shadow(components::controls::ring(&colors)))
+            .child(
+                Icon::new(IconName::Search)
+                    .size(metrics::ICON_SIZE_BASE)
+                    .color(tokens.text_subtle),
+            )
+            .child(div().flex_1().min_w_0().child(input))
+            .child(components::keycap::kbd(
+                SharedString::from(cap),
+                colors.border,
+                tokens.text_subtle,
+                cx,
+            ))
+    }
+
+    fn header(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let colors = *cx.theme().colors();
         let left = if cfg!(target_os = "macos") {
             metrics::LAYOUT_TITLEBAR_LIGHTS
@@ -762,6 +920,7 @@ impl SettingsView {
             t!(l, "settings-open-file").into_owned(),
             cx,
         );
+        let search = self.search_field(window, l, cx);
         crate::titlebar::draggable(
             div()
                 .flex()
@@ -777,10 +936,18 @@ impl SettingsView {
         )
         .child(
             div()
-                .flex_1()
+                .flex_none()
                 .text_size(metrics::FONT_SIZE_SM)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .child(t!(l, "settings-title").into_owned()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .justify_center()
+                .child(search),
         )
         .child(open)
     }
@@ -788,13 +955,25 @@ impl SettingsView {
     fn nav(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
+        let query = self
+            .search
+            .as_ref()
+            .map(|s| s.read(cx).text().trim().to_lowercase())
+            .unwrap_or_default();
         let mut items = div().flex().flex_col().gap(metrics::SPACE_1);
         for page in Page::ALL {
+            let label = page.label(l);
+            if !query.is_empty() && !label.to_lowercase().contains(&query) {
+                continue;
+            }
             let el = nav_item(
                 format!("settings-nav-{}", page.id()),
-                page.label(l),
+                page.icon(),
+                label,
                 self.page == page,
                 &colors,
+                tokens.text_subtle,
+                tokens.accent_soft_text,
             );
             items = items.child(self.wire(el, cx, move |v, _, cx| v.select_page(page, cx)));
         }
@@ -803,7 +982,7 @@ impl SettingsView {
             .flex_col()
             .flex_none()
             .w(metrics::LAYOUT_SETTINGS_NAV)
-            .px(metrics::SPACE_4)
+            .px(metrics::LAYOUT_SETTINGS_INSET)
             .py(metrics::SPACE_5)
             .gap(metrics::SPACE_1)
             .border_r_1()
@@ -815,7 +994,7 @@ impl SettingsView {
                 div()
                     .flex()
                     .flex_col()
-                    .px(metrics::SPACE_5)
+                    .px(metrics::LAYOUT_SETTINGS_INSET)
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(tokens.text_subtle)
                     .child(
@@ -841,6 +1020,17 @@ impl SettingsView {
                             ),
                     ),
             )
+    }
+
+    /// Replaces the header search text (tests and the page). The field is
+    /// made on first use, as the header does.
+    pub fn set_search_query(&mut self, q: &str, cx: &mut Context<Self>) {
+        if self.search.is_none() {
+            self.search = Some(cx.new(TextInput::new));
+        }
+        let search = self.search.clone().expect("made above");
+        search.update(cx, |t, cx| t.set_text(q, cx));
+        cx.notify();
     }
 
     fn page_header(
@@ -926,7 +1116,19 @@ impl SettingsView {
 
         // Language: the select with its open list.
         let current = match &m.locale {
-            LocaleSetting::System => t!(l, "settings-language-system").into_owned(),
+            LocaleSetting::System => {
+                let name = locales
+                    .locales
+                    .iter()
+                    .find(|i| i.code.language == l.locale().language)
+                    .map(|i| i.name.clone());
+                match name {
+                    Some(name) => {
+                        t!(l, "settings-language-system-named", language = name).into_owned()
+                    }
+                    None => t!(l, "settings-language-system").into_owned(),
+                }
+            }
             LocaleSetting::Code(c) => locales
                 .locales
                 .iter()
@@ -992,7 +1194,12 @@ impl SettingsView {
         );
 
         let login = self.wire(
-            switch("settings-login", m.launch_at_login, &colors),
+            switch(
+                "settings-login",
+                m.launch_at_login,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).launch_at_login;
@@ -1000,7 +1207,12 @@ impl SettingsView {
             },
         );
         let restore = self.wire(
-            switch("settings-restore-windows", m.restore_windows, &colors),
+            switch(
+                "settings-restore-windows",
+                m.restore_windows,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).windows.restore;
@@ -1026,17 +1238,57 @@ impl SettingsView {
                 subtle,
             ));
 
+        let menu_strip = |cx: &mut Context<Self>, dots: usize, app: bool| {
+            let mut strip = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_end()
+                .gap(metrics::SPACE_3)
+                .h(metrics::LAYOUT_SETTINGS_MENU_STRIP)
+                .px(metrics::SPACE_3)
+                .rounded(metrics::RADIUS_2XS)
+                .border_1()
+                .border_color(colors.border)
+                .bg(tokens.bg_sunken);
+            for _ in 0..dots {
+                strip = strip.child(
+                    div()
+                        .flex_none()
+                        .size(metrics::SPACE_4)
+                        .rounded(metrics::RADIUS_XS)
+                        .bg(tokens.text_subtle.opacity(0.5)),
+                );
+            }
+            if app {
+                strip = strip.child(components::logo::logo(metrics::ICON_SIZE_SM, cx));
+            }
+            strip.into_any_element()
+        };
         let dock_card = |this: &Self,
                          cx: &mut Context<Self>,
                          id: &'static str,
                          title: String,
                          desc: String,
+                         art: gpui::AnyElement,
                          value: DockIcon| {
-            let el = choice_card(id, title, desc, m.dock_icon == value, &colors, subtle).min_w_0();
+            let el = choice_card_with_art(
+                id,
+                title,
+                desc,
+                Some(art),
+                m.dock_icon == value,
+                &colors,
+                subtle,
+            )
+            .min_w_0();
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(GeneralChange::DockIcon(value), cx)
             })
         };
+        let art_always = menu_strip(cx, 2, true);
+        let art_window = menu_strip(cx, 2, true);
+        let art_never = menu_strip(cx, 3, false);
         let dock_body = div()
             .flex()
             .gap(metrics::SPACE_5)
@@ -1046,6 +1298,7 @@ impl SettingsView {
                 "settings-dock-always",
                 t!(l, "settings-dock-always").into_owned(),
                 t!(l, "settings-dock-always-desc").into_owned(),
+                art_always,
                 DockIcon::Always,
             ))
             .child(dock_card(
@@ -1054,6 +1307,7 @@ impl SettingsView {
                 "settings-dock-window",
                 t!(l, "settings-dock-window").into_owned(),
                 t!(l, "settings-dock-window-desc").into_owned(),
+                art_window,
                 DockIcon::WithWindow,
             ))
             .child(dock_card(
@@ -1062,6 +1316,7 @@ impl SettingsView {
                 "settings-dock-never",
                 t!(l, "settings-dock-never").into_owned(),
                 t!(l, "settings-dock-never-desc").into_owned(),
+                art_never,
                 DockIcon::Never,
             ));
 
@@ -1147,31 +1402,36 @@ impl SettingsView {
             ));
 
         let auto = self.wire(
-            switch("settings-updates-auto", m.updates_check, &colors),
+            switch(
+                "settings-updates-auto",
+                m.updates_check,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).updates.check;
                 v.apply(GeneralChange::UpdatesCheck(on), cx)
             },
         );
-        let check_now = {
-            let el = compact(button(
-                "settings-check-now",
-                t!(l, "settings-updates-check-now").into_owned(),
-                ButtonKind::Secondary,
-                true,
-                &colors,
-            ))
-            .debug_selector(|| "settings-check-now".into());
-            on_activate_app(el, |window, cx| {
-                window.dispatch_action(Box::new(crate::actions::CheckForUpdates), cx);
-            })
-        };
-        let mut status = t!(
-            l,
-            "settings-updates-status",
-            version = self.version.to_string()
-        )
+        let check_now = Self::action_button(
+            "settings-check-now",
+            IconName::Refresh,
+            t!(l, "settings-updates-check-now").into_owned(),
+            ButtonKind::Secondary,
+            &colors,
+            crate::actions::CheckForUpdates,
+        );
+        // "Latest" only while no newer release is on offer.
+        let offered = cx
+            .try_global::<crate::updates::UpdateManagerHandle>()
+            .is_some_and(|h| h.0.read(cx).offered());
+        let version = self.version.to_string();
+        let mut status = if offered {
+            t!(l, "settings-updates-current", version = version)
+        } else {
+            t!(l, "settings-updates-status", version = version)
+        }
         .into_owned();
         // The last check, from the update manager's in-memory timestamp (no
         // disk read); nothing is shown before a check has happened.
@@ -1180,16 +1440,47 @@ impl SettingsView {
             .and_then(|h| h.0.read(cx).checker().last_attempt())
             .and_then(|t| jiff::Timestamp::from_second(t).ok())
         {
-            let time = l.time(
-                ts,
-                &jiff::tz::TimeZone::system(),
-                components::message_row::hour_cycle(m.clock),
-            );
-            status = format!(
-                "{status} {}",
+            let tz = jiff::tz::TimeZone::system();
+            let time = l.time(ts, &tz, components::message_row::hour_cycle(m.clock));
+            let today = ts.to_zoned_datetime(tz.clone()).date()
+                == components::now(cx).to_zoned_datetime(tz).date();
+            let checked = if today {
+                t!(l, "settings-updates-checked-today", time = time)
+            } else {
                 t!(l, "settings-updates-checked", time = time)
-            );
+            };
+            status = t!(
+                l,
+                "settings-updates-status-checked",
+                status = status,
+                checked = checked.into_owned()
+            )
+            .into_owned();
         }
+        let status_row = div()
+            .debug_selector(|| "settings-updates-status-row".into())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .min_h(metrics::LAYOUT_ROW_COZY)
+            .child(if offered {
+                Icon::new(IconName::Info)
+                    .size(metrics::ICON_SIZE_MD)
+                    .color(colors.text_muted)
+            } else {
+                Icon::new(IconName::CheckCircle)
+                    .size(metrics::ICON_SIZE_MD)
+                    .color(cx.theme().status().success)
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(status),
+            )
+            .child(check_now);
         let updates_body = div()
             .flex()
             .flex_col()
@@ -1201,7 +1492,7 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
-            .child(settings_row(status, None, check_now, &colors, subtle));
+            .child(status_row);
 
         let section = |title: &str, desc: &str, body: gpui::Div, first: bool| {
             settings_section(
@@ -1302,25 +1593,35 @@ impl SettingsView {
         )
     }
 
-    fn appearance(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+    fn appearance(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
         let m = AppearanceModel::from_settings(&self.settings(cx));
 
-        let mode_seg =
-            |this: &Self, cx: &mut Context<Self>, id: &'static str, label: String, v: ThemeMode| {
-                let el = segment(id, label, m.mode == v, &colors);
-                this.wire(el, cx, move |v_, _, cx| {
-                    v_.apply(AppearanceChange::ThemeMode(v), cx)
-                })
-            };
+        let mode_seg = |this: &Self,
+                        cx: &mut Context<Self>,
+                        id: &'static str,
+                        icon: IconName,
+                        label: String,
+                        v: ThemeMode| {
+            let el = segment_icon(id, icon, label, m.mode == v, &colors);
+            this.wire(el, cx, move |v_, _, cx| {
+                v_.apply(AppearanceChange::ThemeMode(v), cx)
+            })
+        };
         let mode = segmented(
             [
                 mode_seg(
                     self,
                     cx,
                     "settings-theme-mode-system",
+                    IconName::Monitor,
                     t!(l, "settings-theme-system").into_owned(),
                     ThemeMode::System,
                 ),
@@ -1328,6 +1629,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-theme-mode-light",
+                    IconName::Sun,
                     t!(l, "settings-theme-light").into_owned(),
                     ThemeMode::Light,
                 ),
@@ -1335,6 +1637,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-theme-mode-dark",
+                    IconName::Moon,
                     t!(l, "settings-theme-dark").into_owned(),
                     ThemeMode::Dark,
                 ),
@@ -1361,10 +1664,11 @@ impl SettingsView {
                 text: theme.colors().text,
                 accent: theme.colors().element_background,
             };
-            let kind = if light {
-                t!(l, "settings-theme-light").into_owned()
-            } else {
-                t!(l, "settings-theme-dark").into_owned()
+            let kind = match theme.kind() {
+                ThemeKind::Brand | ThemeKind::HighContrast => {
+                    t!(l, "settings-theme-kind-built-in").into_owned()
+                }
+                ThemeKind::User => t!(l, "settings-theme-kind-yours").into_owned(),
             };
             let el = theme_card(
                 format!("settings-theme-{}", slug(&name)),
@@ -1379,6 +1683,16 @@ impl SettingsView {
                 v.pick_theme(&name, light, cx);
             }));
         }
+        let import = self.wire(
+            import_theme_card(
+                "settings-theme-import",
+                t!(l, "settings-theme-import").into_owned(),
+                &colors,
+            ),
+            cx,
+            |v, window, cx| v.import_theme(window, cx),
+        );
+        cards = cards.child(import);
         let theme_body = div()
             .flex()
             .flex_col()
@@ -1422,6 +1736,181 @@ impl SettingsView {
                 t!(l, "settings-density-cozy").into_owned(),
                 2,
                 Density::Cozy,
+            ));
+
+        // Typography: interface font, text size and code font.
+        let fonts = self.font_names(cx);
+        let ui_family = m.ui_font_family.clone();
+        let ui_trigger = self.wire(
+            select_trigger(
+                "settings-font-interface",
+                ui_family.clone(),
+                self.ui_font_open,
+                &colors,
+            ),
+            cx,
+            |v, _, cx| {
+                v.ui_font_open = !v.ui_font_open;
+                v.code_font_open = false;
+                cx.notify();
+            },
+        );
+        let ui_options = self.ui_font_open.then(|| {
+            fonts
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let family = name.to_string();
+                    let el = select_option(
+                        format!("settings-font-interface-{i}"),
+                        name.clone(),
+                        name.as_ref() == ui_family.as_str(),
+                        &colors,
+                    );
+                    self.wire(el, cx, move |v, _, cx| {
+                        v.apply(AppearanceChange::UiFontFamily(family.clone()), cx)
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        let this = cx.entity();
+        let ui_select = select(
+            "settings-font-interface",
+            ui_trigger,
+            ui_options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |v, cx| {
+                    v.ui_font_open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        );
+
+        let code_family = m.buffer_font_family.clone();
+        let code_trigger = self.wire(
+            select_trigger(
+                "settings-font-code",
+                code_family.clone(),
+                self.code_font_open,
+                &colors,
+            )
+            .font_family(code_family.clone()),
+            cx,
+            |v, _, cx| {
+                v.code_font_open = !v.code_font_open;
+                v.ui_font_open = false;
+                cx.notify();
+            },
+        );
+        let code_options = self.code_font_open.then(|| {
+            fonts
+                .iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    let family = name.to_string();
+                    let el = select_option(
+                        format!("settings-font-code-{i}"),
+                        name.clone(),
+                        name.as_ref() == code_family.as_str(),
+                        &colors,
+                    );
+                    self.wire(el, cx, move |v, _, cx| {
+                        v.apply(AppearanceChange::BufferFontFamily(family.clone()), cx)
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        let this = cx.entity();
+        let code_select = select(
+            "settings-font-code",
+            code_trigger,
+            code_options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |v, cx| {
+                    v.code_font_open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        );
+
+        let this = cx.entity();
+        let set_size = Rc::new(move |size: f32, _: &mut Window, cx: &mut App| {
+            this.update(cx, |v, cx| v.apply(AppearanceChange::UiFontSize(size), cx));
+        }) as Rc<dyn Fn(f32, &mut Window, &mut App)>;
+        let size = m.ui_font_size;
+        let (min_size, max_size) = UI_FONT_SIZE_RANGE;
+        let size_label = t!(l, "settings-typography-px", size = size).into_owned();
+        let text_size = slider(
+            "settings-text-size",
+            t!(l, "settings-text-size").into_owned(),
+            size_label.clone(),
+            min_size,
+            max_size,
+            1.0,
+            size,
+            &colors,
+            colors.element_background,
+            set_size,
+        );
+        let text_size_row = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .min_h(metrics::LAYOUT_ROW_COZY)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text)
+                    .child(t!(l, "settings-text-size").into_owned()),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child("A"),
+            )
+            .child(text_size)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XL)
+                    .text_color(subtle)
+                    .child("A"),
+            )
+            .child(
+                div()
+                    .min_w(metrics::SPACE_10)
+                    .text_center()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text)
+                    .child(size_label),
+            );
+        let typography_body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .max_w(metrics::LAYOUT_SETTINGS_CONTENT_MAX)
+            .child(settings_row(
+                t!(l, "settings-font-interface").into_owned(),
+                None,
+                ui_select,
+                &colors,
+                subtle,
+            ))
+            .child(text_size_row)
+            .child(settings_row(
+                t!(l, "settings-font-code").into_owned(),
+                None,
+                code_select,
+                &colors,
+                subtle,
             ));
 
         let current = self.settings(cx);
@@ -1471,11 +1960,29 @@ impl SettingsView {
         };
 
         let unreads = self.wire(
-            switch("settings-sidebar-unreads", m.show_unreads, &colors),
+            switch(
+                "settings-sidebar-unreads",
+                m.show_unreads,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).sidebar.show_unreads_section;
                 v.apply(AppearanceChange::SidebarUnreads(on), cx)
+            },
+        );
+        let avatars = self.wire(
+            switch(
+                "settings-messages-avatars",
+                m.show_avatars,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).messages.show_avatars;
+                v.apply(AppearanceChange::ShowAvatars(on), cx)
             },
         );
         let sort_seg = |this: &Self,
@@ -1562,6 +2069,13 @@ impl SettingsView {
                 subtle,
             ))
             .child(settings_row(
+                t!(l, "settings-messages-avatars").into_owned(),
+                None,
+                avatars,
+                &colors,
+                subtle,
+            ))
+            .child(settings_row(
                 t!(l, "settings-sidebar-sort").into_owned(),
                 None,
                 sort,
@@ -1604,6 +2118,14 @@ impl SettingsView {
             ))
             .child(Self::section(
                 l,
+                "settings-typography-title",
+                "settings-typography-desc",
+                typography_body,
+                false,
+                cx,
+            ))
+            .child(Self::section(
+                l,
                 "settings-sidebar-title",
                 "settings-sidebar-desc",
                 sidebar_body,
@@ -1618,16 +2140,420 @@ impl SettingsView {
                 false,
                 cx,
             ))
+            .pb(metrics::SPACE_7)
+    }
+
+    /// The pinned bar under the Appearance page: what the page writes, a way
+    /// back to the defaults and, once the theme editor exists, its shortcut.
+    fn appearance_footer(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let reset = self.wire(
+            Self::ghost_button(
+                "settings-appearance-reset",
+                None,
+                t!(l, "settings-appearance-reset").into_owned(),
+                &colors,
+            ),
+            cx,
+            |v, window, cx| v.reset_appearance(window, cx),
+        );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .px(metrics::SPACE_9)
+            .py(metrics::SPACE_5)
+            .border_t_1()
+            .border_color(colors.border)
+            .bg(colors.background)
+            .child(
+                div().flex_none().child(
+                    Icon::new(IconName::File)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(tokens.signal),
+                ),
+            )
             .child(
                 div()
-                    .pt(metrics::SPACE_5)
-                    .border_t_1()
-                    .border_color(tokens.border_subtle)
+                    .flex_1()
+                    .min_w_0()
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-appearance-footer").into_owned()),
             )
-            .pb(metrics::SPACE_8)
+            .child(reset)
+    }
+
+    /// A small button with no fill or border (the boards' `btn-ghost`), with
+    /// an optional icon before its label.
+    pub(super) fn ghost_button(
+        id: &'static str,
+        icon: Option<IconName>,
+        label: String,
+        colors: &themes::ThemeColors,
+    ) -> gpui::Stateful<gpui::Div> {
+        compact(button_frame(id, ButtonKind::Secondary, true, colors))
+            .debug_selector(move || id.to_string())
+            .gap(metrics::SPACE_3)
+            .bg(gpui::transparent_black())
+            .border_color(gpui::transparent_black())
+            .hover(|d| d.bg(colors.element_hover))
+            .children(icon.map(|i| Icon::new(i).size(metrics::ICON_SIZE_SM).color(colors.text)))
+            .child(label)
+    }
+
+    /// Puts every Appearance key back to its default, writing only the ones
+    /// that differ.
+    fn reset_appearance(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.settings(cx);
+        let d = Settings::default();
+        if now.theme.mode != d.theme.mode {
+            self.apply(AppearanceChange::ThemeMode(d.theme.mode), cx);
+        }
+        if now.theme.light != d.theme.light {
+            self.apply(AppearanceChange::ThemeLight(d.theme.light.clone()), cx);
+        }
+        if now.theme.dark != d.theme.dark {
+            self.apply(AppearanceChange::ThemeDark(d.theme.dark.clone()), cx);
+        }
+        if now.density != d.density {
+            self.apply(AppearanceChange::Density(d.density), cx);
+        }
+        if now.accent_preset != d.accent_preset {
+            self.apply(AppearanceChange::Accent(d.accent_preset), cx);
+        }
+        if now.send_key != d.send_key {
+            self.apply(AppearanceChange::SendKey(d.send_key), cx);
+        }
+        if now.sidebar.show_unreads_section != d.sidebar.show_unreads_section {
+            self.apply(
+                AppearanceChange::SidebarUnreads(d.sidebar.show_unreads_section),
+                cx,
+            );
+        }
+        if now.sidebar.sort != d.sidebar.sort {
+            self.apply(AppearanceChange::SidebarSort(d.sidebar.sort), cx);
+        }
+        if now.messages.show_avatars != d.messages.show_avatars {
+            self.apply(AppearanceChange::ShowAvatars(d.messages.show_avatars), cx);
+        }
+        if now.ui_font_family != d.ui_font_family {
+            self.apply(AppearanceChange::UiFontFamily(d.ui_font_family.clone()), cx);
+        }
+        if now.ui_font_size != d.ui_font_size {
+            self.apply(AppearanceChange::UiFontSize(d.ui_font_size), cx);
+        }
+        if now.buffer_font_family != d.buffer_font_family {
+            self.apply(
+                AppearanceChange::BufferFontFamily(d.buffer_font_family.clone()),
+                cx,
+            );
+        }
+    }
+
+    /// The installed font families, read once from the text system.
+    fn font_names(&mut self, cx: &mut Context<Self>) -> Rc<Vec<SharedString>> {
+        if self.fonts.is_none() {
+            let mut names = cx.text_system().all_font_names();
+            names.sort_by_key(|n| n.to_lowercase());
+            names.dedup();
+            self.fonts = Some(Rc::new(names.into_iter().map(SharedString::from).collect()));
+        }
+        self.fonts.clone().expect("made above")
+    }
+
+    /// Copies a chosen theme file into the themes folder under a free name and
+    /// reloads the themes, so its cards appear.
+    fn import_theme(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = self.path.parent().map(|p| p.join("themes")) else {
+            return;
+        };
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(src) = paths.into_iter().next() else {
+                return;
+            };
+            let stem = src
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "theme".to_string());
+            let mut dest = dir.join(format!("{stem}.json"));
+            let mut n = 1;
+            while dest.exists() {
+                dest = dir.join(format!("{stem}-{n}.json"));
+                n += 1;
+            }
+            let written =
+                std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&src, &dest).map(|_| ()));
+            match written {
+                Err(e) => {
+                    let reason = e.to_string();
+                    this.update(cx, |v, cx| {
+                        let l = i18n::gpui::localizer(cx);
+                        v.error = Some(
+                            t!(l, "settings-theme-import-error", reason = reason).into_owned(),
+                        );
+                        cx.notify();
+                    })
+                    .ok();
+                }
+                // Reload the themes now rather than waiting for the watcher,
+                // outside this view's update (the reload repaints every window).
+                Ok(()) => cx.update(|cx| {
+                    crate::app_state::handle_change(cx, settings::ChangedFile::Theme(dest))
+                }),
+            }
+        })
+        .detach();
+    }
+
+    /// The Appearance page's live preview column: a miniature window drawn in
+    /// the active theme's colours, above a caption naming theme, accent and
+    /// density.
+    fn preview_aside(&self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let m = AppearanceModel::from_settings(&self.settings(cx));
+        let subtle = tokens.text_subtle;
+        let accent_name = match m.accent {
+            AccentPreset::Brand => t!(l, "settings-accent-brand"),
+            AccentPreset::Ember => t!(l, "settings-accent-ember"),
+            AccentPreset::Amber => t!(l, "settings-accent-amber"),
+            AccentPreset::Coral => t!(l, "settings-accent-coral"),
+            AccentPreset::Ink => t!(l, "settings-accent-ink"),
+        }
+        .into_owned();
+        let density_name = match m.density {
+            Density::Compact => t!(l, "settings-density-compact"),
+            Density::Cozy => t!(l, "settings-density-cozy"),
+        }
+        .into_owned();
+        let caption = t!(
+            l,
+            "settings-preview-caption",
+            theme = cx.theme().name.to_string(),
+            accent = accent_name,
+            density = density_name
+        )
+        .into_owned();
+        let sb_row = |label: SharedString, selected: bool, strong: bool| {
+            div()
+                .flex()
+                .items_center()
+                .mx(metrics::SPACE_2)
+                .px(metrics::SPACE_3)
+                .h(metrics::SPACE_7)
+                .rounded(metrics::RADIUS_2XS)
+                .text_size(metrics::FONT_SIZE_3XS)
+                .text_color(if strong {
+                    tokens.sidebar_text_strong
+                } else {
+                    tokens.sidebar_muted
+                })
+                .when(selected, |d| d.bg(tokens.sidebar_active))
+                .child(label)
+        };
+        let avatar = |initials: &'static str, fill: gpui::Hsla, text: gpui::Hsla| {
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(metrics::SPACE_6)
+                .rounded(metrics::RADIUS_FULL)
+                .bg(fill)
+                .text_size(metrics::FONT_SIZE_3XS)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(text)
+                .child(initials)
+        };
+        let message = |initials: &'static str, name: &'static str, body: String| {
+            div()
+                .flex()
+                .items_start()
+                .gap(metrics::SPACE_2)
+                .child(avatar(initials, colors.element_selected, colors.text))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_3XS)
+                                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                .text_color(colors.text)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_3XS)
+                                .text_color(colors.text_muted)
+                                .child(body),
+                        ),
+                )
+        };
+        let sidebar = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(metrics::LAYOUT_SETTINGS_PREVIEW_SIDEBAR)
+            .gap(metrics::SPACE_1)
+            .py(metrics::LAYOUT_SETTINGS_INSET)
+            .bg(tokens.sidebar_background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .px(metrics::SPACE_2)
+                    .pb(metrics::SPACE_2)
+                    .child(components::logo::logo(metrics::SPACE_6, cx))
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_3XS)
+                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_color(tokens.sidebar_text_strong)
+                            .child("Parla"),
+                    ),
+            )
+            .child(sb_row(
+                SharedString::from(t!(l, "settings-preview-unreads").into_owned()),
+                false,
+                false,
+            ))
+            .child(sb_row(SharedString::from("# design"), true, true))
+            .child(sb_row(SharedString::from("# eng"), false, true))
+            .child(sb_row(SharedString::from("# random"), false, false));
+        let main = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(metrics::SPACE_4)
+            .p(metrics::SPACE_4)
+            .bg(colors.background)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_color(colors.text)
+                    .child("# design"),
+            )
+            .child(message(
+                "AT",
+                "Aiko",
+                t!(l, "settings-preview-message").into_owned(),
+            ))
+            .child(
+                div()
+                    .mx(-metrics::SPACE_4)
+                    .px(metrics::SPACE_4)
+                    .py(metrics::SPACE_1)
+                    .bg(tokens.message_mention_background)
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(metrics::SPACE_2)
+                            .child(avatar("JW", colors.element_selected, colors.text))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_size(metrics::FONT_SIZE_3XS)
+                                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                            .text_color(colors.text)
+                                            .child("Jonas"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(metrics::SPACE_1)
+                                            .text_size(metrics::FONT_SIZE_3XS)
+                                            .text_color(colors.text_muted)
+                                            .child(
+                                                div()
+                                                    .text_color(tokens.mention_text)
+                                                    .child("@Marta"),
+                                            )
+                                            .child(t!(l, "settings-preview-mention").into_owned()),
+                                    ),
+                            ),
+                    ),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .h(metrics::LAYOUT_SETTINGS_SEARCH_HEIGHT)
+                    .px(metrics::SPACE_1)
+                    .rounded(metrics::RADIUS_SM)
+                    .border_1()
+                    .border_color(colors.border_strong)
+                    .bg(colors.surface_background)
+                    .child(
+                        div()
+                            .w(metrics::SPACE_7)
+                            .h(metrics::SPACE_6)
+                            .rounded(metrics::RADIUS_XS)
+                            .bg(colors.element_background),
+                    ),
+            );
+        let mini = div()
+            .flex()
+            .flex_none()
+            .h(metrics::LAYOUT_SETTINGS_PREVIEW_WINDOW)
+            .rounded(metrics::RADIUS_LG)
+            .overflow_hidden()
+            .border_1()
+            .border_color(colors.border)
+            .shadow_md()
+            .bg(colors.background)
+            .child(sidebar)
+            .child(main);
+        div()
+            .debug_selector(|| "settings-appearance-preview".into())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(metrics::LAYOUT_SETTINGS_PREVIEW)
+            .gap(metrics::SPACE_4)
+            .py(metrics::SPACE_8)
+            .px(metrics::SPACE_6)
+            .border_l_1()
+            .border_color(colors.border)
+            .bg(tokens.bg_sunken)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-preview-title").to_uppercase()),
+            )
+            .child(mini)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(caption),
+            )
     }
 
     /// Picks `name` as the theme of its appearance. With a fixed mode of the
@@ -1772,7 +2698,12 @@ impl SettingsView {
             ));
 
         let preview = self.wire(
-            switch("settings-preview", m.show_preview, &colors),
+            switch(
+                "settings-preview",
+                m.show_preview,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).notifications.show_preview;
@@ -1824,7 +2755,12 @@ impl SettingsView {
         }));
 
         let sound = self.wire(
-            switch("settings-sound", m.sound_on, &colors),
+            switch(
+                "settings-sound",
+                m.sound_on,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let on = v.settings(cx).notifications.sound == SOUND_OFF;
@@ -1841,7 +2777,12 @@ impl SettingsView {
         );
 
         let quiet = self.wire(
-            switch("settings-quiet", m.quiet_hours.is_some(), &colors),
+            switch(
+                "settings-quiet",
+                m.quiet_hours.is_some(),
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
             cx,
             |v, _, cx| {
                 let next = match v.settings(cx).notifications.quiet_hours {
@@ -1957,8 +2898,13 @@ impl SettingsView {
         }
 
         let ring = self.wire(
-            switch("settings-huddle-ring", m.huddle_ring, &colors)
-                .aria_label(t!(l, "settings-huddles-ring").into_owned()),
+            switch(
+                "settings-huddle-ring",
+                m.huddle_ring,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            )
+            .aria_label(t!(l, "settings-huddles-ring").into_owned()),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
@@ -2359,7 +3305,7 @@ impl Render for SettingsView {
         let l = i18n::gpui::localizer(cx);
         let page = match self.page {
             Page::General => self.general(window, &l, cx),
-            Page::Appearance => self.appearance(&l, cx),
+            Page::Appearance => self.appearance(window, &l, cx),
             Page::Notifications => self.notifications(window, &l, cx),
             Page::Keymap => self.keymap_page(window, &l, cx),
             Page::Workspaces | Page::Privacy => self.accounts_page(&l, cx),
@@ -2369,7 +3315,7 @@ impl Render for SettingsView {
             Page::Advanced => self.advanced_page(&l, cx),
             other => self.placeholder(other, &l, cx),
         };
-        let header = self.header(&l, cx);
+        let header = self.header(window, &l, cx);
         let nav = self.nav(&l, cx);
         if Self::store_error(cx).is_some() {
             self.pending.clear();
@@ -2383,6 +3329,33 @@ impl Render for SettingsView {
             )
         });
         let page = div().flex().flex_col().children(notice).child(page);
+        let mut page_column = div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
+            div()
+                .id("settings-page")
+                .debug_selector(|| "settings-page".into())
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(metrics::SPACE_9)
+                .pt(metrics::SPACE_8)
+                .child(page),
+        );
+        if self.page == Page::Appearance {
+            page_column = page_column.child(self.appearance_footer(&l, cx));
+        }
+        let content = if self.page == Page::Appearance {
+            let preview = self.preview_aside(&l, cx);
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(page_column)
+                .child(preview)
+        } else {
+            div().flex().flex_1().min_w_0().min_h_0().child(page_column)
+        };
         let ui_font = components::live_settings::ui_font(cx);
         div()
             .id("settings-window")
@@ -2394,7 +3367,23 @@ impl Render for SettingsView {
             .text_color(colors.text)
             .font_family(ui_font.0)
             .text_size(ui_font.1)
-            .on_key_down(cx.listener(|_, ev: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                // Cmd-F on macOS (where Ctrl-F moves the caret), Ctrl-F elsewhere.
+                let m = &ev.keystroke.modifiers;
+                let primary = if cfg!(target_os = "macos") {
+                    m.platform && !m.control
+                } else {
+                    m.control && !m.platform
+                };
+                let cmd_f = primary && !m.alt && !m.shift && ev.keystroke.key == "f";
+                if cmd_f {
+                    if let Some(input) = this.search.clone() {
+                        let focus = input.read(cx).focus_handle(cx);
+                        window.focus(&focus, cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
                 if ev.keystroke.key == "tab" {
                     if ev.keystroke.modifiers.shift {
                         window.focus_prev(cx);
@@ -2405,18 +3394,7 @@ impl Render for SettingsView {
                 }
             }))
             .child(header)
-            .child(
-                div().flex().flex_1().min_h_0().child(nav).child(
-                    div()
-                        .id("settings-page")
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_y_scroll()
-                        .px(metrics::SPACE_9)
-                        .pt(metrics::SPACE_8)
-                        .child(page),
-                ),
-            )
+            .child(div().flex().flex_1().min_h_0().child(nav).child(content))
             .children(
                 self.app_confirm
                     .as_ref()

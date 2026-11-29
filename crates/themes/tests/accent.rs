@@ -174,3 +174,17 @@ fn presets_recolour_focus_and_selection(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn the_brand_swatch_follows_the_active_theme_not_the_os(cx: &mut TestAppContext) {
+    // The test platform reports a light OS appearance; a pinned dark theme
+    // still shows its own (orange) accent on the Brand swatch.
+    cx.update(|cx| {
+        init(cx, &Settings::default());
+        let s = settings(ThemeMode::Dark, AccentPreset::Brand);
+        themes::apply(cx, &s);
+        assert_eq!(cx.theme().appearance, Appearance::Dark);
+        let swatch = themes::accent_swatch(cx, &s, AccentPreset::Brand);
+        assert_eq!(swatch, cx.theme().colors().element_background);
+    });
+}

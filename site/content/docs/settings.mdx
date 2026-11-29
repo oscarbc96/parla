@@ -13,10 +13,14 @@ Press `cmd-,` (`ctrl-,` on Linux and Windows), choose Settings from the app menu
 or click the Settings button at the bottom of the workspace rail. Parla has one
 Settings window; the shortcut brings it to the front if it is already open.
 
-The pages are General, Appearance, Notifications, Keymap, Workspaces, Privacy and
+The pages are General, Appearance, Notifications, Keymap, Workspaces, Privacy &
 storage, Calls, AI, Plugins, MCP and Advanced. AI does not have controls yet; it
-points you to `settings.json`. Workspaces and Privacy and storage show the same
+points you to `settings.json`. Workspaces and Privacy & storage show the same
 page.
+
+Type in **Search settings** at the top of the window to narrow the page list to
+the pages whose name matches. `cmd-f` (`ctrl-f` on Linux and Windows) puts the
+cursor in it.
 
 Every control writes its key into `settings.json` with a comment-preserving edit,
 so the running app applies it like a hand edit. If the file is rejected, for
@@ -25,17 +29,18 @@ good settings until you fix the file.
 
 ## General
 
-| Control                           | What it does                                                               |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| Interface language                | System default, English, Spanish or Catalan. Applies at once               |
-| Open Parla at login               | Starts Parla when you sign in. With the menu-bar icon on, it starts hidden |
-| Restore windows from last session | Reopens the main and pop-out windows at their last size and position       |
-| Dock and menu bar                 | macOS: both, Dock only while a window is open, or menu bar only            |
-| Clock                             | 24-hour or 12-hour in messages                                             |
-| Inline images                     | Always, On click or Never                                                  |
-| Check for updates automatically   | Checks GitHub Releases at most once a day                                  |
+| Control                           | What it does                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| Interface language                | System (shows the language in use), English, Spanish or Catalan. Applies at once |
+| Open Parla at login               | Starts Parla when you sign in. With the menu-bar icon on, it starts hidden       |
+| Restore windows from last session | Reopens the main and pop-out windows at their last size and position             |
+| Dock and menu bar                 | macOS: both, Dock only while a window is open, or menu bar only                  |
+| Clock                             | 24-hour or 12-hour in messages                                                   |
+| Inline images                     | Always, On click or Never                                                        |
+| Check for updates automatically   | Checks GitHub Releases at most once a day                                        |
 
-**Check now** runs an update check immediately.
+**Check now** runs an update check immediately. The line beside it says whether
+you are on the latest version and when Parla last checked.
 
 The About window shows the version, the build (commit, date and platform),
 whether you are up to date and the licence. **Check for updates** there runs the
@@ -43,17 +48,24 @@ same check, and **Copy version info** copies the details.
 
 ## Appearance
 
-| Control              | What it does                                         |
-| -------------------- | ---------------------------------------------------- |
-| Theme mode           | System, Light or Dark                                |
-| Theme cards          | Choose the light theme and the dark theme separately |
-| Accent               | Brand, Ember, Amber, Coral or Ink                    |
-| Density              | Compact or Cozy                                      |
-| Send key             | Enter sends, or Command-Enter sends                  |
-| Show Unreads section | Adds the Unreads section to the sidebar              |
-| Sort conversations   | A to Z or Recent                                     |
+| Control                  | What it does                                         |
+| ------------------------ | ---------------------------------------------------- |
+| Theme mode               | System, Light or Dark                                |
+| Theme cards              | Choose the light theme and the dark theme separately |
+| Accent                   | Brand, Ember, Amber, Coral or Ink                    |
+| Density                  | Compact or Cozy                                      |
+| Send key                 | Enter sends, or Command-Enter sends                  |
+| Interface font           | Any installed font family                            |
+| Text size                | 10 to 24 px, with the slider or the arrow keys       |
+| Code font                | Any installed font family, for code and key names    |
+| Show Unreads section     | Adds the Unreads section to the sidebar              |
+| Show avatars in messages | Shows or hides avatars beside messages               |
+| Sort conversations       | A to Z or Recent                                     |
 
-Theme, accent, density, send key and sidebar changes apply at once. The accent
+Theme, accent, density, font, send key and sidebar changes apply at once. The
+live preview beside the page shows a small window in the current theme, accent
+and density. **Reset to defaults**, at the bottom of the page, puts every
+Appearance setting back to its default. The accent
 changes buttons, focus and selection in both themes. High contrast themes ignore
 the accent.
 
@@ -71,12 +83,13 @@ object with colour keys. Comments and trailing commas are allowed.
 
 To make one, copy a theme from the built-in `parla.json`, change its name and
 colours, and save it in `themes/`. User themes load at startup and reload when
-you save. Choose them in Settings, Appearance, or set `theme.light` and
-`theme.dark` in `settings.json` to the theme's `name`.
+you save. **Import theme…** after the theme cards copies a theme file you choose
+into `themes/` and loads it. Theme cards say **Built-in** or **Yours**. Choose
+them in Settings, Appearance, or set `theme.light` and `theme.dark` in
+`settings.json` to the theme's `name`.
 
-Fonts and message avatars are not in the Settings window yet. Set
-`ui_font_family`, `ui_font_size`, `buffer_font_family` and `messages.show_avatars`
-in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) ships
+The font and avatar controls write `ui_font_family`, `ui_font_size`,
+`buffer_font_family` and `messages.show_avatars` in `settings.json`. Inter (Regular, Italic, Medium, SemiBold and Bold) ships
 with Parla, so the default interface font looks the same on a machine without
 Inter installed.
 

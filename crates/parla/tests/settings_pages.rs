@@ -607,8 +607,8 @@ fn device_select_tab_past_the_last_option_closes_it(cx: &mut TestAppContext) {
 fn keyboard_reaches_a_calls_switch(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Calls);
-    // Header button, the nav (11 pages), then the ring switch.
-    vcx.simulate_keystrokes(&"tab ".repeat(13));
+    // Header search, header button, the nav (11 pages), then the ring switch.
+    vcx.simulate_keystrokes(&"tab ".repeat(14));
     vcx.simulate_keystrokes("space");
     reload(vcx);
     assert!(!live(vcx).calls.ring);

@@ -27,12 +27,20 @@ impl Render for Host {
         let this = cx.entity();
         let toggle = {
             let this = this.clone();
-            on_activate_app(switch("sw", self.on, &colors), move |_, cx| {
-                this.update(cx, |h, cx| {
-                    h.on = !h.on;
-                    cx.notify();
-                })
-            })
+            on_activate_app(
+                switch(
+                    "sw",
+                    self.on,
+                    &colors,
+                    themes::parla_tokens(cx.theme()).switch_thumb,
+                ),
+                move |_, cx| {
+                    this.update(cx, |h, cx| {
+                        h.on = !h.on;
+                        cx.notify();
+                    })
+                },
+            )
         };
         let segs = (0..3).map(|i| {
             let this = this.clone();

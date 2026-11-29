@@ -18,6 +18,10 @@ Privadesa i emmagatzematge, Trucades, IA, Connectors, MCP i Avançat. IA encara 
 té controls; et remet a `settings.json`. Espais de treball i Privadesa i
 emmagatzematge mostren la mateixa pàgina.
 
+Escriu a **Cerca als paràmetres**, a dalt de la finestra, per deixar a la llista
+només les pàgines amb un nom que coincideix. `cmd-f` (`ctrl-f` a Linux i
+Windows) hi posa el cursor.
+
 Cada control escriu la seva clau a `settings.json` amb una edició que conserva els
 comentaris, així que l'aplicació en marxa ho aplica com una edició manual. Si el
 fitxer es rebutja, per exemple perquè un valor té el tipus equivocat, la pàgina diu
@@ -27,7 +31,7 @@ per què i manté els últims paràmetres vàlids fins que ho arreglis.
 
 | Control                                          | Què fa                                                                                   |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Idioma de la interfície                          | Predeterminat del sistema, anglès, espanyol o català. S'aplica a l'instant               |
+| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant         |
 | Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat        |
 | Restaura les finestres de l'última sessió        | Reobre la finestra principal i les finestres emergents amb la seva última mida i posició |
 | Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús              |
@@ -35,7 +39,9 @@ per què i manté els últims paràmetres vàlids fins que ho arreglis.
 | Imatges en línia                                 | Sempre, En fer clic o Mai                                                                |
 | Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                   |
 
-**Comprova ara** executa una comprovació d'actualitzacions a l'instant.
+**Comprova ara** executa una comprovació d'actualitzacions a l'instant. La línia
+del costat diu si tens la darrera versió i quan va comprovar Parla per última
+vegada.
 
 La finestra Quant a mostra la versió, la compilació (commit, data i plataforma),
 si estàs al dia i la llicència. **Comprova si hi ha actualitzacions** hi executa
@@ -44,18 +50,25 @@ detalls.
 
 ## Aparença
 
-| Control                     | Què fa                                          |
-| --------------------------- | ----------------------------------------------- |
-| Mode de tema                | Sistema, Clar o Fosc                            |
-| Targetes de tema            | Tria el tema clar i el fosc per separat         |
-| Accent                      | Brand, Ember, Amber, Coral o Ink                |
-| Densitat                    | Compacta o Còmoda                               |
-| Tecla d'enviament           | Retorn envia, o Comanda-Retorn envia            |
-| Mostra la secció No llegits | Afegeix la secció No llegits a la barra lateral |
-| Ordena les converses        | D'A a Z o Recents                               |
+| Control                      | Què fa                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| Mode de tema                 | Sistema, Clar o Fosc                                                     |
+| Targetes de tema             | Tria el tema clar i el fosc per separat                                  |
+| Accent                       | Brand, Ember, Amber, Coral o Ink                                         |
+| Densitat                     | Compacta o Còmoda                                                        |
+| Tecla d'enviament            | Retorn envia, o Comanda-Retorn envia                                     |
+| Font de la interfície        | Qualsevol família de fonts instal·lada                                   |
+| Mida del text                | De 10 a 24 px, amb el control lliscant o les fletxes                     |
+| Font del codi                | Qualsevol família de fonts instal·lada, per al codi i els noms de tecles |
+| Mostra la secció No llegits  | Afegeix la secció No llegits a la barra lateral                          |
+| Mostra avatars als missatges | Mostra o amaga els avatars al costat dels missatges                      |
+| Ordena les converses         | D'A a Z o Recents                                                        |
 
-El tema, l'accent, la densitat, la tecla d'enviament i els canvis de la barra
-lateral s'apliquen a l'instant. L'accent canvia botons, focus i selecció als dos
+El tema, l'accent, la densitat, la font, la tecla d'enviament i els canvis de la
+barra lateral s'apliquen a l'instant. La vista prèvia al costat de la pàgina
+mostra una finestra petita amb el tema, l'accent i la densitat actuals.
+**Restableix els valors predeterminats**, al peu de la pàgina, torna cada
+paràmetre d'Aparença al seu valor predeterminat. L'accent canvia botons, focus i selecció als dos
 temes. Els temes d'alt contrast ignoren l'accent.
 
 Parla inclou **Parla Light**, **Parla Dark**, **Parla High Contrast Light** i
@@ -72,12 +85,13 @@ un objecte `style` amb claus de color. Es permeten comentaris i comes finals.
 
 Per crear-ne un, copia un tema del `parla.json` inclòs, canvia'n el nom i els
 colors, i desa'l a `themes/`. Els temes d'usuari es carreguen en iniciar i es
-recarreguen quan deses. Tria'ls a Paràmetres, Aparença, o defineix `theme.light` i
-`theme.dark` a `settings.json` amb el `name` del tema.
+recarreguen quan deses. **Importa un tema…**, després de les targetes de tema,
+copia a `themes/` el fitxer de tema que triïs i el carrega. Les targetes diuen
+**Integrat** o **Teu**. Tria'ls a Paràmetres, Aparença, o defineix `theme.light`
+i `theme.dark` a `settings.json` amb el `name` del tema.
 
-Les fonts i els avatars dels missatges encara no són a la finestra de paràmetres.
-Defineix `ui_font_family`, `ui_font_size`, `buffer_font_family` i
-`messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
+Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
+`buffer_font_family` i `messages.show_avatars` a `settings.json`. Inter (Regular, Italic, Medium,
 SemiBold i Bold) ve amb Parla, així que la font d'interfície predeterminada es
 veu igual en un equip sense Inter instal·lada.
 

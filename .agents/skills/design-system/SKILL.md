@@ -85,6 +85,7 @@ Parla has one design system. Its source of truth is
 | `status.info` / `info-soft` (READ tags, info banners) | `theme.status().info` / `info_soft` |
 | logo colours | `parla_tokens(theme).logo.*` |
 | `avatar.text` | `parla_tokens(theme).avatar_text` |
+| `switch.thumb` (white in every built-in theme) | `parla_tokens(theme).switch_thumb` |
 | `status.danger-text` / `warning-text` | `parla_tokens(theme).danger_text` / `warning_text` |
 
 Anything not in this table does not exist in Rust yet: apply rule 3.

@@ -428,7 +428,12 @@ impl SettingsView {
         for r in rows {
             let id = r.id.clone();
             let toggle_id = id.clone();
-            let toggle = switch(format!("settings-gif-{id}-enabled"), r.enabled, &colors);
+            let toggle = switch(
+                format!("settings-gif-{id}-enabled"),
+                r.enabled,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            );
             let enabled = if r.installed {
                 self.wire(toggle, cx, move |v, _, cx| {
                     let now = v
@@ -819,7 +824,12 @@ impl SettingsView {
             .or_else(|| official::manifest(GH_PLUGIN));
 
         let toggle_id = GH_PLUGIN.to_owned();
-        let toggle = switch("settings-plugin-github-enabled", enabled, &colors);
+        let toggle = switch(
+            "settings-plugin-github-enabled",
+            enabled,
+            &colors,
+            themes::parla_tokens(cx.theme()).switch_thumb,
+        );
         let enabled_control = if installed {
             self.wire(toggle, cx, move |v, _, cx| {
                 let now = v
@@ -917,7 +927,9 @@ impl SettingsView {
             .flex()
             .items_center()
             .flex_1()
-            .min_w_0()
+            // A narrow window wraps the buttons under the field instead of
+            // squeezing it to nothing.
+            .min_w(metrics::LAYOUT_FIELD_MD)
             .h(metrics::LAYOUT_INPUT_MIN)
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_1)
@@ -960,6 +972,7 @@ impl SettingsView {
         let path_controls = div()
             .debug_selector(|| "settings-plugin-gh-path-row".into())
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(metrics::SPACE_3)
             .w_full()
@@ -1049,7 +1062,12 @@ impl SettingsView {
                         let default = manifest_default_bool(spec);
                         let on = config_bool(s, &key, default);
                         let el = self.wire(
-                            switch(format!("settings-plugin-gh-{key}"), on, &colors),
+                            switch(
+                                format!("settings-plugin-gh-{key}"),
+                                on,
+                                &colors,
+                                tokens.switch_thumb,
+                            ),
                             cx,
                             move |v, _, cx| {
                                 let now = config_bool(&v.settings(cx), &key, default);

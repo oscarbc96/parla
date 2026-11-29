@@ -56,6 +56,8 @@ pub struct ParlaTokens {
     pub presence_away: Hsla,
     /// Text on a workspace avatar whose colour is computed from its name.
     pub avatar_text: Hsla,
+    /// Thumb of a switch, on and off (`switch.thumb`).
+    pub switch_thumb: Hsla,
     /// Text on a danger-coloured badge.
     pub danger_text: Hsla,
     /// Text on a warning-coloured badge.
@@ -163,6 +165,7 @@ pub(crate) fn resolve(
         presence_active: o.presence_active.unwrap_or(status.success),
         presence_away: o.presence_away.unwrap_or(status.warning),
         avatar_text: o.avatar_text.unwrap_or_else(gpui::white),
+        switch_thumb: o.switch_thumb.unwrap_or_else(gpui::white),
         danger_text: o.danger_text.unwrap_or_else(gpui::white),
         warning_text: o.warning_text.unwrap_or_else(gpui::black),
         logo: LogoTokens {

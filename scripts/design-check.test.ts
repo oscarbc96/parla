@@ -62,6 +62,10 @@ describe("design-check", () => {
   });
   test("hint maps a near value to its const", () => {
     expect(checkLine(".h(px(7.5))", "", scale)[0].message).toContain("SPACE_4");
+    const r = checkLine(".h(px(27.0))", "", scale);
+    expect(r).toHaveLength(1);
+    expect(r[0].message).toContain("nearest is");
+    expect(r[0].message).toContain("themes::metrics::");
   });
   test("escape hatch needs a reason, on the line or the one above", () => {
     expect(rules(".h(px(29.0)) // design: allow icon grid")).toEqual([]);
