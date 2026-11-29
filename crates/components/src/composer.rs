@@ -2096,6 +2096,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 cx,
                 "composer-key-hint",
                 send = send.as_str(),
+                // A placeable, so the en-XA pseudo-locale keeps the separator
+                // between the two padded fragments, not inside the first.
+                dot = "·",
                 newline = newline
             )
             .into_owned(),

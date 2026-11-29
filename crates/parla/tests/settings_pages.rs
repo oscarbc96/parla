@@ -65,6 +65,27 @@ fn click(vcx: &mut VisualTestContext, id: &str) {
     vcx.run_until_parked();
 }
 
+/// Draws the frame the confirmation was created in, then answers it. The
+/// destructive confirmations are the app's own dialog, not a system prompt.
+fn answer(vcx: &mut VisualTestContext, confirm: bool) {
+    draw(vcx);
+    click(
+        vcx,
+        if confirm {
+            "confirm-ok"
+        } else {
+            "confirm-cancel"
+        },
+    );
+    draw(vcx);
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+}
+
 /// The settings the app reads now (the store after the watcher's reload).
 fn live(vcx: &mut VisualTestContext) -> settings::Settings {
     vcx.update(|_, cx| cx.global::<SettingsStore>().current().clone())
@@ -556,10 +577,13 @@ fn clear_cache_asks_first(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Workspaces);
     click(vcx, "settings-clear-cache");
-    assert!(vcx.has_pending_prompt(), "a confirmation is shown");
-    vcx.simulate_prompt_answer("Cancel");
-    vcx.run_until_parked();
-    assert!(!vcx.has_pending_prompt());
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("confirm-ok").is_some(),
+        "a confirmation is shown"
+    );
+    answer(vcx, false);
+    assert!(vcx.debug_bounds("confirm-ok").is_none(), "cancel closes it");
 }
 
 #[gpui::test]
@@ -598,9 +622,9 @@ fn reset_settings_asks_then_restores_the_template(cx: &mut TestAppContext) {
     let (_view, vcx) = open_on(cx, &paths, Page::Advanced);
     reload(vcx);
     click(vcx, "settings-reset-settings");
-    assert!(vcx.has_pending_prompt());
-    vcx.simulate_prompt_answer("Cancel");
-    vcx.run_until_parked();
+    draw(vcx);
+    assert!(vcx.debug_bounds("confirm-ok").is_some());
+    answer(vcx, false);
     reload(vcx);
     assert_eq!(
         live(vcx).density,
@@ -609,8 +633,7 @@ fn reset_settings_asks_then_restores_the_template(cx: &mut TestAppContext) {
     );
 
     click(vcx, "settings-reset-settings");
-    vcx.simulate_prompt_answer("Reset settings");
-    vcx.run_until_parked();
+    answer(vcx, true);
     reload(vcx);
     assert_eq!(live(vcx).density, settings::Density::Compact);
     let text = std::fs::read_to_string(&paths.settings).unwrap();
@@ -717,7 +740,7 @@ async fn sign_out_signs_that_workspace_out_after_a_confirm(cx: &mut TestAppConte
     let ((_e, _root), outs) = accounts_env_with(cx);
     let vcx = open_accounts(cx, &_e);
     click(vcx, "settings-account-1-signout");
-    vcx.simulate_prompt_answer("Sign out");
+    answer(vcx, true);
     settle(vcx);
     assert_eq!(*outs.borrow(), vec![WorkspaceKey::new("fake", "w2")]);
 }
@@ -749,7 +772,7 @@ async fn clear_cache_rebuilds_every_session_after_a_confirm(cx: &mut TestAppCont
         });
     }
     click(vcx, "settings-clear-cache");
-    vcx.simulate_prompt_answer("Clear cache");
+    answer(vcx, true);
     // Each rebuild drops a database and recreates it on the store's threads.
     support::settle_visual_until(vcx, |_| {
         let mut got = rebuilt.borrow().clone();
@@ -801,19 +824,25 @@ async fn workspaces_list_signs_out_and_deletes_only_after_a_confirm(cx: &mut Tes
         );
     }
     click(vcx, "settings-account-1-signout");
-    assert!(vcx.has_pending_prompt(), "sign out asks first");
-    vcx.simulate_prompt_answer("Cancel");
-    vcx.run_until_parked();
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("confirm-ok").is_some(),
+        "sign out asks first"
+    );
+    answer(vcx, false);
     assert_eq!(e.registry.accounts().len(), 3);
 
     click(vcx, "settings-delete-all");
-    assert!(vcx.has_pending_prompt(), "delete asks first");
-    vcx.simulate_prompt_answer("Cancel");
-    vcx.run_until_parked();
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("confirm-ok").is_some(),
+        "delete asks first"
+    );
+    answer(vcx, false);
     assert!(e.data.exists());
 
     click(vcx, "settings-delete-all");
-    vcx.simulate_prompt_answer("Delete all data");
+    answer(vcx, true);
     // The removal runs on the background executor: wait for the data dir.
     let data = e.data.clone();
     support::settle_visual_until(vcx, move |_| !data.exists());

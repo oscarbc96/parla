@@ -50,7 +50,6 @@ shell-start-failed = Could not start the workspace.
 shell-load-failed = Could not load the workspace: { $reason }
 shell-unknown-provider = This account belongs to an unknown provider ({ $provider }).
 shell-bootstrap-timeout = the server did not answer in time
-shell-cancel = Cancel
 shell-remove-title = Remove { $name } from Parla?
 shell-remove-detail = This signs you out and deletes this workspace's data from this device: cached messages, drafts and queued messages that were not sent are lost. Nothing is deleted on the server.
 shell-remove-confirm = Remove workspace

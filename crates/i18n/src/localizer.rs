@@ -193,9 +193,20 @@ fn pseudo(s: &str) -> Cow<'_, str> {
             _ => c,
         })
         .collect();
-    // fluent-pseudo elongates short words more than long ones; guarantee 30%.
-    let want = s.chars().count() * 13 / 10 + 1;
+    // fluent-pseudo elongates short words more than long ones; guarantee 40%
+    // (the Localised board's en-XA). The dots go inside the closing bracket,
+    // so truncation shows one padded string, not a bracket with dots after it.
+    let want = s.chars().count() * 14 / 10 + 1;
     let have = out.chars().count();
-    out.extend(std::iter::repeat_n('·', want.saturating_sub(have)));
+    let pad = want.saturating_sub(have);
+    if pad > 0 {
+        if out.ends_with(']') {
+            let _ = out.pop();
+            out.extend(std::iter::repeat_n('·', pad));
+            out.push(']');
+        } else {
+            out.extend(std::iter::repeat_n('·', pad));
+        }
+    }
     Cow::Owned(out)
 }

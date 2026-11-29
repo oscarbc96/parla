@@ -35,6 +35,7 @@ use crate::actions::{
     DeleteAllData, PauseNotifications, PopOutConversation, PopOutThread, RebuildCache,
     RemoveWorkspace, SetStatus, SignInAgain, SignOut,
 };
+use crate::app_confirm::{self, ConfirmPane};
 use crate::expiry_banner::expiry_banner;
 use crate::idle_lock::IdleInput as _;
 use crate::nav_history::{NavEntry, NavHistory};
@@ -381,6 +382,16 @@ impl crate::delete_confirm::DeleteConfirmHost for RootView {
     }
 }
 
+impl app_confirm::ConfirmHost for RootView {
+    fn confirm_slot(&mut self) -> &mut Option<ConfirmPane<Self>> {
+        &mut self.app_confirm
+    }
+
+    fn focus_after_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_chat_or_root(window, cx);
+    }
+}
+
 pub struct RootView {
     phase: Phase,
     ready: Option<Ready>,
@@ -395,6 +406,9 @@ pub struct RootView {
     status: Option<StatusPane>,
     /// The open delete-message confirmation, if any.
     delete_confirm: Option<crate::delete_confirm::DeleteConfirm>,
+    /// The open confirmation for a destructive action (remove a workspace,
+    /// delete all data), if any.
+    app_confirm: Option<ConfirmPane<Self>>,
     /// The open channel admin dialog (create, browse, edit, invite, confirm).
     admin: Option<channel_admin::AdminPane>,
     /// The open cross-workspace view (All unreads, mentions or scheduled).
@@ -511,6 +525,7 @@ impl RootView {
             switcher: None,
             status: None,
             delete_confirm: None,
+            app_confirm: None,
             admin: None,
             aggregate: None,
             menu: None,
@@ -1442,7 +1457,8 @@ impl RootView {
     }
 
     /// Asks `title` with Cancel (the default) and `confirm`; runs `then` only
-    /// on `confirm`.
+    /// on `confirm`. Every caller is a step that cannot be undone, so the
+    /// confirm button is filled in the danger colour.
     fn confirm(
         &mut self,
         title: String,
@@ -1452,20 +1468,16 @@ impl RootView {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
     ) {
-        let cancel = t!(cx, "shell-cancel").into_owned();
-        let answer = window.prompt(
-            gpui::PromptLevel::Warning,
-            &title,
-            Some(&detail),
-            &[cancel.as_str(), confirm.as_str()],
+        app_confirm::open(
+            self,
+            title,
+            detail,
+            confirm,
+            true,
+            window,
             cx,
+            move |this, _window, cx| then(this, cx),
         );
-        cx.spawn(async move |this, cx| {
-            if answer.await == Ok(1) {
-                this.update(cx, |this, cx| then(this, cx)).ok();
-            }
-        })
-        .detach();
     }
 
     /// Shows a removal that failed part way (it is safe to run again).
@@ -1898,6 +1910,11 @@ impl RootView {
     /// The open delete confirmation, if any.
     pub fn delete_confirm(&self) -> Option<&crate::delete_confirm::DeleteConfirm> {
         self.delete_confirm.as_ref()
+    }
+
+    /// The open app confirmation (remove a workspace, delete all data), if any.
+    pub fn app_confirm_dialog(&self) -> Option<&Entity<components::ConfirmDialog>> {
+        self.app_confirm.as_ref().map(|pane| pane.dialog())
     }
 
     /// The timeline of the shown conversation, once there is one.
@@ -2699,16 +2716,21 @@ impl RootView {
             &panel,
             window,
             |this, _, ev: &ChannelDetailsEvent, window, cx| match ev {
-                ChannelDetailsEvent::Edit | ChannelDetailsEvent::Invite => {
+                ChannelDetailsEvent::Edit
+                | ChannelDetailsEvent::Invite
+                | ChannelDetailsEvent::Leave
+                | ChannelDetailsEvent::Archive => {
                     let open = this
                         .ready
                         .as_ref()
                         .and_then(|r| r.session.read(cx).selected().cloned());
                     if let Some(c) = open {
-                        if *ev == ChannelDetailsEvent::Edit {
-                            this.edit_channel(c, window, cx);
-                        } else {
-                            this.invite_people(c, window, cx);
+                        match ev {
+                            ChannelDetailsEvent::Edit => this.edit_channel(c, window, cx),
+                            ChannelDetailsEvent::Invite => this.invite_people(c, window, cx),
+                            ChannelDetailsEvent::Leave => this.confirm_admin(c, false, window, cx),
+                            ChannelDetailsEvent::Archive => this.confirm_admin(c, true, window, cx),
+                            ChannelDetailsEvent::Close => {}
                         }
                     }
                 }
@@ -5065,6 +5087,11 @@ impl Render for RootView {
                 self.delete_confirm
                     .as_ref()
                     .map(|p| crate::delete_confirm::render_scrim(p, cx)),
+            )
+            .children(
+                self.app_confirm
+                    .as_ref()
+                    .map(|pane| app_confirm::render(pane, cx)),
             )
             .children(self.switcher.as_ref().map(|s| {
                 scrim("switcher-scrim")

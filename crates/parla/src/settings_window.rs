@@ -13,11 +13,12 @@ use components::keycap::Glyphs;
 use components::settings_controls::{
     ThemePreview, add_keyword, choice_card, density_card, keyword_chip, keyword_field, nav_item,
     notice, parse_time, radio_card, segment, segment_keys, segmented, select, select_option,
-    select_trigger, settings_row, settings_row_keys, settings_section, stepper, stepper_button,
-    switch, theme_card, time_field,
+    select_trigger, settings_danger_section, settings_row, settings_row_keys, settings_section,
+    stepper, stepper_button, switch, theme_card, time_field,
 };
 use components::text_input::{TextInput, TextInputEvent};
 
+use crate::app_confirm::{self, ConfirmPane};
 use crate::idle_lock::IdleInput as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _, Global,
@@ -553,6 +554,8 @@ pub struct SettingsView {
     /// The idle lock: the page is covered while it is on.
     lock_sub: Option<Subscription>,
     lock_focus: Option<FocusHandle>,
+    /// The open confirmation for a destructive action, if any.
+    app_confirm: Option<ConfirmPane<Self>>,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -600,6 +603,7 @@ impl SettingsView {
             session_subs: Vec::new(),
             lock_sub: None,
             lock_focus: None,
+            app_confirm: None,
         }
     }
 
@@ -1255,6 +1259,28 @@ impl SettingsView {
             &colors,
             tokens.text_subtle,
             tokens.border_subtle,
+        )
+    }
+
+    /// [`Self::section`] for a destructive area: the title and the box around
+    /// its rows in the danger colour (the SettingsAdvanced board's danger zone).
+    fn danger_section(
+        l: &i18n::Localizer,
+        title: &str,
+        desc: &str,
+        body: impl IntoElement,
+        first: bool,
+        cx: &App,
+    ) -> gpui::Div {
+        let tokens = themes::parla_tokens(cx.theme());
+        settings_danger_section(
+            l.format("parla", title, None).into_owned(),
+            l.format("parla", desc, None).into_owned(),
+            body,
+            first,
+            tokens.text_subtle,
+            tokens.border_subtle,
+            cx.theme().status().error,
         )
     }
 
@@ -2053,30 +2079,20 @@ impl SettingsView {
     }
 
     /// Asks `title` in this window with Cancel (the default) and `confirm`;
-    /// runs `then` only on `confirm`.
+    /// runs `then` only on `confirm`. `danger` fills the confirm button in the
+    /// danger colour, for a step that cannot be undone.
+    #[allow(clippy::too_many_arguments)]
     fn confirm(
         &mut self,
         title: String,
         detail: String,
         confirm: String,
+        danger: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let cancel = t!(cx, "shell-cancel").into_owned();
-        let answer = window.prompt(
-            gpui::PromptLevel::Warning,
-            &title,
-            Some(&detail),
-            &[cancel.as_str(), confirm.as_str()],
-            cx,
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            if answer.await == Ok(1) {
-                this.update_in(cx, |v, window, cx| then(v, window, cx)).ok();
-            }
-        })
-        .detach();
+        app_confirm::open(self, title, detail, confirm, danger, window, cx, then);
     }
 
     /// A number between `-` and `+` that steps `ladder`; `read` is the key's
@@ -2121,7 +2137,8 @@ impl SettingsView {
         stepper(dec, value.to_string(), unit, inc, &colors, subtle)
     }
 
-    /// A button for an action that cannot be undone: the danger text colour.
+    /// A button for an action that cannot be undone: filled in the danger
+    /// colour with its text colour (board `btn-danger btn-sm`).
     fn danger_button(
         &self,
         id: &'static str,
@@ -2129,12 +2146,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
         f: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> gpui::Stateful<gpui::Div> {
-        let colors = *cx.theme().colors();
-        // The error colour as text on the surface (`danger_text` is the text
-        // on a danger fill).
-        let danger = cx.theme().status().error;
-        let el = compact(button(id, label, ButtonKind::Secondary, true, &colors))
-            .text_color(danger)
+        let theme = cx.theme().clone();
+        let el = components::controls::danger_button_small(id, label, true, &theme)
             .debug_selector(|| id.to_string());
         self.wire(el, cx, f)
     }
@@ -2157,6 +2170,7 @@ impl SettingsView {
                     t!(l, "shell-delete-all-title").into_owned(),
                     t!(l, "shell-delete-all-detail").into_owned(),
                     t!(l, "shell-delete-all-confirm").into_owned(),
+                    true,
                     window,
                     cx,
                     |_, _, cx| {
@@ -2211,6 +2225,18 @@ fn config_dir_text(file: &Path) -> String {
         return format!("~/{}", rest.display());
     }
     dir.display().to_string()
+}
+
+impl app_confirm::ConfirmHost for SettingsView {
+    fn confirm_slot(&mut self) -> &mut Option<ConfirmPane<Self>> {
+        &mut self.app_confirm
+    }
+
+    fn focus_after_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(focus) = self.focus.clone() {
+            window.focus(&focus, cx);
+        }
+    }
 }
 
 impl Render for SettingsView {
@@ -2316,6 +2342,11 @@ impl Render for SettingsView {
                         .pt(metrics::SPACE_8)
                         .child(page),
                 ),
+            )
+            .children(
+                self.app_confirm
+                    .as_ref()
+                    .map(|pane| app_confirm::render(pane, cx)),
             )
             .idle_input()
             .into_any_element()

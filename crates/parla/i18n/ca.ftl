@@ -37,7 +37,6 @@ shell-start-failed = No s'ha pogut iniciar l'espai de treball.
 shell-load-failed = No s'ha pogut carregar l'espai de treball: { $reason }
 shell-unknown-provider = Aquest compte pertany a un proveïdor desconegut ({ $provider }).
 shell-bootstrap-timeout = el servidor no ha respost a temps
-shell-cancel = Cancel·la
 shell-remove-title = Vols treure { $name } de Parla?
 shell-remove-detail = Es tancarà la sessió i s'esborraran les dades d'aquest espai de treball en aquest dispositiu: els missatges a la memòria cau, els esborranys i els missatges en cua sense enviar es perdran. No s'esborra res al servidor.
 shell-remove-confirm = Treu l'espai de treball

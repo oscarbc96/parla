@@ -51,6 +51,23 @@ fn shown(view: &gpui::Entity<RootView>, cx: &mut gpui::VisualTestContext) -> Str
     })
 }
 
+/// Draws the frame the confirmation was created in, then clicks its button.
+fn answer(cx: &mut gpui::VisualTestContext, confirm: bool) {
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    let id = if confirm {
+        "confirm-ok"
+    } else {
+        "confirm-cancel"
+    };
+    let b = cx
+        .debug_bounds(id)
+        .unwrap_or_else(|| panic!("{id} is drawn"));
+    cx.simulate_click(b.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 async fn window_follows_the_active_workspace(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
@@ -68,8 +85,15 @@ async fn remove_asks_first_and_cancel_removes_nothing(cx: &mut TestAppContext) {
     let (view, cx) = view(cx, &e);
     view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
     cx.run_until_parked();
-    assert!(cx.has_pending_prompt(), "a confirmation is shown");
-    cx.simulate_prompt_answer("Cancel");
+    let dialog = view
+        .read_with(cx, |v, cx| {
+            v.app_confirm_dialog()
+                .map(|d| (d.read(cx).is_danger(), d.read(cx).title().to_string()))
+        })
+        .expect("a confirmation is shown");
+    assert!(dialog.0, "the confirm button is the danger one");
+    assert!(dialog.1.contains("Remove"), "asks about the workspace");
+    answer(cx, false);
     settle_visual(cx);
     assert_eq!(e.registry.accounts().len(), 3);
     assert!(e.sqlite.path(&key("w1")).exists());
@@ -81,7 +105,7 @@ async fn confirmed_remove_deletes_and_shows_the_next_workspace(cx: &mut TestAppC
     let (view, cx) = view(cx, &e);
     view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
     cx.run_until_parked();
-    cx.simulate_prompt_answer("Remove workspace");
+    answer(cx, true);
     // The database, its key and the media cache go on the store's threads.
     let (v, gone) = (view.clone(), e.sqlite.path(&key("w1")));
     settle_visual_until(cx, move |cx| {
@@ -102,7 +126,7 @@ async fn delete_all_returns_to_sign_in(cx: &mut TestAppContext) {
     let (view, cx) = view(cx, &e);
     view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
     cx.run_until_parked();
-    cx.simulate_prompt_answer("Delete all data");
+    answer(cx, true);
     // The data dir goes on the store's threads; the window follows at once.
     let (v, data) = (view.clone(), e.data.clone());
     settle_visual_until(cx, move |cx| {

@@ -113,10 +113,17 @@ pub fn accent_swatch(cx: &gpui::App, settings: &settings::Settings, preset: Acce
         Some(rgb) => opaque(rgb),
         None => {
             let registry = crate::ThemeRegistry::global(cx);
+            // Resolve for the appearance on screen, not the OS's: a pinned
+            // mode (or a visual test's forced theme) can differ from it, and
+            // the swatch must be the fill the app is using.
+            let system = match appearance {
+                Appearance::Light => gpui::WindowAppearance::Light,
+                Appearance::Dark => gpui::WindowAppearance::Dark,
+            };
             let (base, _) = crate::resolve_with_contrast(
                 &registry,
                 &settings.theme,
-                cx.window_appearance(),
+                system,
                 crate::increase_contrast(cx),
                 crate::explicit_themes(cx),
             );

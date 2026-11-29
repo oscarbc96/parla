@@ -53,6 +53,18 @@ fn active(cx: &mut TestAppContext, mode: ThemeMode, preset: AccentPreset) -> (Th
 }
 
 #[gpui::test]
+fn the_brand_swatch_is_the_accent_of_the_theme_on_screen(cx: &mut TestAppContext) {
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        let (colors, _) = active(cx, mode, AccentPreset::Brand);
+        // The Settings window reads the store (System by default) while the
+        // app shows the pinned mode; the swatch follows the app.
+        let store = Settings::default();
+        let swatch = cx.update(|cx| themes::accent_swatch(cx, &store, AccentPreset::Brand));
+        assert_eq!(swatch, colors.element_background, "{mode:?}");
+    }
+}
+
+#[gpui::test]
 fn brand_keeps_the_theme_accent_and_other_presets_change_it(cx: &mut TestAppContext) {
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         let (brand, _) = active(cx, mode, AccentPreset::Brand);
