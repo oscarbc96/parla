@@ -1,12 +1,12 @@
 //! The Workspaces and privacy page of the Settings window (the
-//! SettingsAccounts board): each signed-in workspace with its state, Sign in
-//! again and Sign out; the local store's limits and Clear cache; and Delete
-//! all data in a danger zone. Sign out, Clear cache and Delete all data ask
-//! first. The store limits are read when Parla starts, so they say so. The
-//! Privacy section sets Lock store when idle and the crash report mode;
-//! both apply at once.
+//! SettingsAccounts board): the signed-in workspaces in one card, then the
+//! local store and the credentials next to each other; Delete all data stays
+//! in a danger strip below. Each workspace has its state, Sign in again and
+//! Sign out. Sign out, Clear cache and Delete all data ask first. The store
+//! limits are read when Parla starts, so they say so. Lock store when idle
+//! and the crash report mode apply at once.
 
-use components::controls::{ButtonKind, button, compact};
+use components::controls::{ButtonKind, button, compact, small_button_with_icon};
 use components::settings_controls::{segment, segmented_group, settings_row, status_pill};
 use domain::Session;
 use gpui::{Context, div, prelude::*};
@@ -92,6 +92,17 @@ enum State {
     Stopped,
 }
 
+/// Where the saved sign-ins live on this build and platform.
+fn credentials_location(l: &i18n::Localizer) -> String {
+    if cfg!(debug_assertions) {
+        t!(l, "settings-accounts-credentials-dev").into_owned()
+    } else if cfg!(target_os = "macos") {
+        t!(l, "settings-accounts-credentials-macos").into_owned()
+    } else {
+        t!(l, "settings-accounts-credentials-system").into_owned()
+    }
+}
+
 impl SettingsView {
     pub(super) fn accounts_page(
         &mut self,
@@ -101,33 +112,49 @@ impl SettingsView {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
-        let (success, warning) = (cx.theme().status().success, cx.theme().status().warning);
+        let status_colors = *cx.theme().status();
+        let (success, warning, error) = (
+            status_colors.success,
+            status_colors.warning,
+            status_colors.error,
+        );
         let s = self.settings(cx);
 
         let workspaces = cx
             .try_global::<crate::workspaces::WorkspacesHandle>()
             .map(|h| h.0.clone());
-        let mut list = div().flex().flex_col().gap(metrics::SPACE_4);
+
+        // One card of workspace rows, as on the board.
+        let mut rows = div().flex().flex_col();
         let accounts = super::accounts(cx);
         if accounts.is_empty() {
-            list = list.child(
+            rows = rows.child(
                 div()
+                    .p(metrics::SPACE_5)
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-accounts-none").into_owned()),
             );
         }
         for (i, account) in accounts.into_iter().enumerate() {
-            let state = match workspaces
+            let session = workspaces
                 .as_ref()
-                .and_then(|w| w.read(cx).session(&account.key))
-            {
+                .and_then(|w| w.read(cx).session(&account.key));
+            let state = match &session {
                 Some(session) if session.read(cx).state().session == Session::Expired => {
                     State::Expired
                 }
                 Some(_) => State::Connected,
                 None => State::Stopped,
             };
+            // The signed-in person, when the session has loaded the directory.
+            let user = session.as_ref().and_then(|session| {
+                let st = session.read(cx).state();
+                st.self_user
+                    .as_ref()
+                    .and_then(|u| st.members.get(u))
+                    .map(|m| m.display_name.to_string())
+            });
             let (label, soft, text) = match state {
                 State::Connected => (
                     t!(l, "settings-accounts-connected").into_owned(),
@@ -145,18 +172,22 @@ impl SettingsView {
                     colors.text_muted,
                 ),
             };
-            let mut actions = div().flex().flex_none().gap(metrics::SPACE_3);
+            let mut actions = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_3);
             if state != State::Connected {
                 let key = account.key.clone();
                 let id = format!("settings-account-{i}-signin");
                 let sel = id.clone();
-                let el = compact(button(
+                let el = small_button_with_icon(
                     id,
+                    components::icon::IconName::Refresh,
                     t!(l, "settings-accounts-sign-in").into_owned(),
                     ButtonKind::Primary,
-                    true,
                     &colors,
-                ))
+                )
                 .debug_selector(move || sel.clone());
                 actions = actions.child(self.wire(el, cx, move |_, _, cx| {
                     let key = key.clone();
@@ -167,13 +198,13 @@ impl SettingsView {
             let name = account.name.to_string();
             let id = format!("settings-account-{i}-signout");
             let sel = id.clone();
-            let el = compact(button(
+            let el = small_button_with_icon(
                 id,
+                components::icon::IconName::Logout,
                 t!(l, "settings-accounts-sign-out").into_owned(),
                 ButtonKind::Secondary,
-                true,
                 &colors,
-            ))
+            )
             .debug_selector(move || sel.clone());
             actions = actions.child(self.wire(el, cx, move |v, window, cx| {
                 let l = i18n::gpui::localizer(cx);
@@ -192,45 +223,95 @@ impl SettingsView {
                     },
                 );
             }));
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(metrics::SPACE_5)
-                    .p(metrics::SPACE_5)
-                    .rounded(metrics::RADIUS_MD)
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.surface_background)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap(metrics::SPACE_4)
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(metrics::FONT_SIZE_SM)
-                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                    .child(account.name.to_string()),
-                            )
-                            .child({
-                                let sel = format!(
-                                    "settings-account-{i}-{}",
-                                    match state {
-                                        State::Connected => "connected",
-                                        State::Expired => "expired",
-                                        State::Stopped => "stopped",
-                                    }
-                                );
-                                status_pill(label, soft, text).debug_selector(move || sel.clone())
-                            }),
-                    )
-                    .child(actions),
-            );
+
+            // `organisation · person`, from what is known; the session age and
+            // the cached message count are not exposed to this window.
+            let org = account.org.as_ref().map(|o| o.name.to_string());
+            let meta = match (org, user) {
+                (Some(org), Some(user)) => {
+                    Some(t!(l, "settings-accounts-meta", org = org, user = user).into_owned())
+                }
+                (org, user) => org.or(user),
+            };
+            let row = div()
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_5)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_5)
+                .when(i > 0, |d| d.border_t_1().border_color(tokens.border_subtle))
+                .child(components::workspace_badge_sized(
+                    &account.name,
+                    account.icon.clone(),
+                    metrics::SPACE_10,
+                    metrics::RADIUS_LG,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .flex_col()
+                        .gap(metrics::SPACE_1)
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(metrics::SPACE_4)
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(metrics::FONT_SIZE_MD)
+                                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                                        .child(account.name.to_string()),
+                                )
+                                .child({
+                                    let sel = format!(
+                                        "settings-account-{i}-{}",
+                                        match state {
+                                            State::Connected => "connected",
+                                            State::Expired => "expired",
+                                            State::Stopped => "stopped",
+                                        }
+                                    );
+                                    status_pill(label, soft, text)
+                                        .debug_selector(move || sel.clone())
+                                }),
+                        )
+                        .children(meta.map(|meta| {
+                            div()
+                                .truncate()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(subtle)
+                                .child(meta)
+                        })),
+                )
+                .child(actions);
+            rows = rows.child(row);
         }
+
+        let workspaces_card = div()
+            .flex()
+            .flex_col()
+            .rounded(metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .overflow_hidden()
+            .child(
+                div()
+                    .px(metrics::SPACE_5)
+                    .py(metrics::SPACE_4)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(subtle)
+                    .child(
+                        t!(l, "settings-accounts-list-title")
+                            .into_owned()
+                            .to_uppercase(),
+                    ),
+            )
+            .child(rows);
 
         let cache = self.stepper_control(
             cx,
@@ -285,7 +366,6 @@ impl SettingsView {
         let store_body = div()
             .flex()
             .flex_col()
-            .gap(metrics::SPACE_3)
             .child(settings_row(
                 t!(l, "settings-store-cache").into_owned(),
                 restart.clone(),
@@ -307,59 +387,224 @@ impl SettingsView {
                 &colors,
                 subtle,
             ));
+        let store_card = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .p(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        components::icon::Icon::new(components::icon::IconName::Shield)
+                            .size(metrics::ICON_SIZE_LG)
+                            .color(success),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(metrics::FONT_SIZE_MD)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "settings-store-title").into_owned()),
+                    )
+                    .child(status_pill(
+                        t!(l, "settings-accounts-encrypted").into_owned(),
+                        tokens.success_soft,
+                        success,
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-store-desc").into_owned()),
+            )
+            .child(store_body);
 
         let privacy_body = self.privacy_body(l, cx);
+        let export = self.wire(
+            small_button_with_icon(
+                "settings-accounts-export",
+                components::icon::IconName::Download,
+                t!(l, "settings-accounts-export").into_owned(),
+                ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "settings-accounts-export".into()),
+            cx,
+            |v, _, cx| v.export_diagnostics(cx),
+        );
+        let export_box = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .p(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_dashed()
+            .border_color(colors.border_strong)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_col()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "settings-accounts-export-title").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(subtle)
+                            .child(t!(l, "settings-accounts-export-help").into_owned()),
+                    ),
+            )
+            .child(export);
+        let credentials_card = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .p(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        components::icon::Icon::new(components::icon::IconName::Key)
+                            .size(metrics::ICON_SIZE_LG)
+                            .color(tokens.accent_soft_text),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(metrics::FONT_SIZE_MD)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "settings-accounts-credentials-title").into_owned()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(metrics::SPACE_4)
+                    .p(metrics::SPACE_5)
+                    .rounded(metrics::RADIUS_MD)
+                    .bg(status_colors.info_soft)
+                    .child(
+                        div().flex_none().mt(metrics::SPACE_1).child(
+                            components::icon::Icon::new(components::icon::IconName::Info)
+                                .size(metrics::ICON_SIZE_BASE)
+                                .color(status_colors.info),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(colors.text)
+                            .child(t!(l, "settings-accounts-credentials-banner").into_owned()),
+                    ),
+            )
+            .child(settings_row(
+                t!(l, "settings-accounts-credentials-in").into_owned(),
+                None,
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(credentials_location(l)),
+                &colors,
+                subtle,
+            ))
+            .child(privacy_body)
+            .child(export_box);
+
+        let cards = div()
+            .flex()
+            .items_stretch()
+            .gap(metrics::SPACE_6)
+            .child(store_card)
+            .child(credentials_card);
 
         let delete = self.delete_all_button("settings-delete-all", l, cx);
-        let danger_body = settings_row(
-            t!(l, "settings-danger-delete").into_owned(),
-            Some(t!(l, "settings-danger-delete-help").into_owned().into()),
-            delete,
-            &colors,
-            subtle,
+        let danger = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(error)
+                    .child(t!(l, "settings-danger-title").into_owned()),
+            )
+            .child(
+                div()
+                    .p(metrics::SPACE_5)
+                    .rounded(metrics::RADIUS_MD)
+                    .border_1()
+                    .border_color(error)
+                    .child(settings_row(
+                        t!(l, "settings-danger-delete").into_owned(),
+                        Some(t!(l, "settings-danger-delete-help").into_owned().into()),
+                        delete,
+                        &colors,
+                        subtle,
+                    )),
+            );
+
+        let add = self.wire(
+            small_button_with_icon(
+                "settings-add-workspace",
+                components::icon::IconName::Plus,
+                t!(l, "settings-accounts-add").into_owned(),
+                ButtonKind::Primary,
+                &colors,
+            )
+            .debug_selector(|| "settings-add-workspace".into()),
+            cx,
+            |_, _, cx| {
+                super::with_root(cx, |root, window, cx| root.add_workspace(window, cx));
+            },
         );
 
         div()
             .flex()
             .flex_col()
-            .child(Self::page_header(
-                t!(l, "settings-accounts-title").into_owned(),
-                Some(t!(l, "settings-accounts-subtitle").into_owned()),
-                &colors,
-            ))
-            .child(div().h(metrics::SPACE_4))
-            .child(Self::section(
-                l,
-                "settings-accounts-list-title",
-                "settings-accounts-list-desc",
-                list,
-                true,
-                cx,
-            ))
-            .child(Self::section(
-                l,
-                "settings-store-title",
-                "settings-store-desc",
-                store_body,
-                false,
-                cx,
-            ))
-            .child(Self::section(
-                l,
-                "settings-privacy-title",
-                "settings-privacy-desc",
-                privacy_body,
-                false,
-                cx,
-            ))
-            .child(Self::danger_section(
-                l,
-                "settings-danger-title",
-                "settings-danger-desc",
-                danger_body,
-                false,
-                cx,
-            ))
+            .gap(metrics::SPACE_5)
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(metrics::SPACE_5)
+                    .child(div().flex_1().min_w_0().child(Self::page_header(
+                        t!(l, "settings-accounts-title").into_owned(),
+                        Some(t!(l, "settings-accounts-subtitle").into_owned()),
+                        &colors,
+                    )))
+                    .child(div().flex_none().child(add)),
+            )
+            .child(workspaces_card)
+            .child(cards)
+            .child(danger)
             .pb(metrics::SPACE_8)
     }
 
@@ -415,30 +660,60 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .gap(metrics::SPACE_4)
-            .child(settings_row(
-                t!(l, "settings-lock-idle").into_owned(),
-                Some(t!(l, "settings-lock-idle-help").into_owned().into()),
-                segmented_group(
-                    "settings-lock-group",
-                    t!(l, "settings-lock-idle").into_owned(),
-                    lock_segments,
-                    &colors,
-                ),
-                &colors,
-                subtle,
-            ))
-            .child(settings_row(
-                t!(l, "settings-crash").into_owned(),
-                Some(t!(l, "settings-crash-help").into_owned().into()),
-                segmented_group(
-                    "settings-crash-group",
-                    t!(l, "settings-crash").into_owned(),
-                    crash_segments,
-                    &colors,
-                ),
-                &colors,
-                subtle,
-            ))
+            .gap(metrics::SPACE_5)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_2)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(colors.text)
+                            .child(t!(l, "settings-lock-idle").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(subtle)
+                            .child(t!(l, "settings-lock-idle-help").into_owned()),
+                    )
+                    .child(
+                        segmented_group(
+                            "settings-lock-group",
+                            t!(l, "settings-lock-idle").into_owned(),
+                            lock_segments,
+                            &colors,
+                        )
+                        .self_start(),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(metrics::SPACE_2)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(colors.text)
+                            .child(t!(l, "settings-crash").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(subtle)
+                            .child(t!(l, "settings-crash-help").into_owned()),
+                    )
+                    .child(
+                        segmented_group(
+                            "settings-crash-group",
+                            t!(l, "settings-crash").into_owned(),
+                            crash_segments,
+                            &colors,
+                        )
+                        .self_start(),
+                    ),
+            )
     }
 }

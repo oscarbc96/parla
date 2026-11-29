@@ -1196,9 +1196,24 @@ fn settings_capture_with(
     seed: Option<&str>,
     setup: impl FnOnce(&mut gpui::App),
 ) {
+    settings_capture_sized(v, name, pseudo, pseudo, page, seed, setup);
+}
+
+/// [`settings_capture_with`] with the window size chosen apart from the
+/// locale: `min_size` renders at the window's minimum size.
+fn settings_capture_sized(
+    v: &Variant,
+    name: &str,
+    pseudo: bool,
+    min_size: bool,
+    page: parla::settings_window::Page,
+    seed: Option<&str>,
+    setup: impl FnOnce(&mut gpui::App),
+) {
     // The pseudo-locale golden uses the window's minimum size: it is the case
-    // that clips, and it keeps the PNG under the 200 KB baseline limit.
-    let (width, height) = if pseudo {
+    // that clips, and it keeps the PNG under the 200 KB baseline limit. So do
+    // pages dense enough to pass that limit at the default size.
+    let (width, height) = if min_size {
         (
             themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH,
             themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT,
@@ -1446,10 +1461,13 @@ fn settings_calls_select_open() {
 #[test]
 fn settings_accounts() {
     for v in Variant::defaults() {
-        settings_capture_with(
+        // The two cards and the workspace list pass the 200 KB baseline limit
+        // at the default size, so this page renders at the minimum size.
+        settings_capture_sized(
             &v,
             "settings_accounts",
             false,
+            true,
             parla::settings_window::Page::Workspaces,
             None,
             |cx| {

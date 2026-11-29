@@ -53,6 +53,10 @@ pub struct StatusColors {
     pub success: Hsla,
     pub warning: Hsla,
     pub error: Hsla,
+    /// Informational text (`status.info`): the MCP READ tag, a notice.
+    pub info: Hsla,
+    /// Ground behind `info` text (`status.info-soft`).
+    pub info_soft: Hsla,
 }
 
 /// Chat colours from a theme's optional `parla` object; `None` means "derive from

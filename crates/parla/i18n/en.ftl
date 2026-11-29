@@ -9,7 +9,7 @@
 # unused-ok: shortcuts-area-navigation shortcuts-area-messages shortcuts-area-composer shortcuts-area-calls shortcuts-area-app shortcuts-area-text
 # unused-ok: call-window-title call-window-title-empty
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
-# unused-ok: settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
+# unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
 # unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved
 
@@ -416,11 +416,13 @@ settings-unit-days = days
 settings-unit-messages = msgs
 settings-unit-minutes = min
 settings-applies-on-restart = Applies the next time Parla starts.
-settings-mcp-title = MCP
+settings-mcp-title = Local MCP server
 settings-mcp-subtitle = Let AI tools on this computer read and, if you allow it, act in your workspaces. Off by default.
 settings-mcp-server-title = Local MCP server
 settings-mcp-server-desc = Clients reach Parla only through it, on this computer.
 settings-mcp-enabled = Run the MCP server
+settings-mcp-running = Running
+settings-mcp-off = Off
 settings-mcp-connect-title = Connect a client
 settings-mcp-connect-desc = How clients talk to Parla.
 settings-mcp-config = Client config
@@ -443,7 +445,7 @@ settings-mcp-audit = Agent activity
 settings-mcp-audit-help = Calls, decisions and results.
 settings-mcp-audit-open = Open audit log
 settings-calls-title = Calls and huddles
-settings-calls-subtitle = Ringing and how you join.
+settings-calls-subtitle = Ringing, devices and how you join.
 settings-calls-ringing-title = Ringing
 settings-calls-ringing-desc = When someone starts a huddle with you in a DM.
 settings-calls-ring = Ring for incoming DM huddles
@@ -464,9 +466,12 @@ settings-calls-input = Microphone
 settings-calls-output = Speaker
 settings-calls-device-default = System default
 settings-accounts-title = Workspaces and privacy
-settings-accounts-subtitle = Your sessions and what Parla keeps on this computer.
+settings-accounts-subtitle = Your sessions, what Parla keeps on this computer and how it is protected.
 settings-accounts-list-title = Workspaces
 settings-accounts-list-desc = Each workspace keeps its own session.
+settings-accounts-meta = { $org } · { $user }
+settings-accounts-add = Add workspace
+settings-accounts-encrypted = Encrypted
 settings-accounts-none = No workspaces signed in.
 settings-accounts-connected = Connected
 settings-accounts-expired = Session expired
@@ -475,6 +480,15 @@ settings-accounts-sign-in = Sign in again
 settings-accounts-sign-out = Sign out
 settings-accounts-sign-out-title = Sign out of { $name }?
 settings-accounts-sign-out-detail = Parla deletes this workspace's saved sign-in. Sign in again to use it.
+settings-accounts-credentials-title = Credentials and diagnostics
+settings-accounts-credentials-banner = Parla signs in with your own web session. It only talks to your workspaces and never to a Parla server.
+settings-accounts-credentials-in = Credentials stored in
+settings-accounts-credentials-macos = macOS Keychain
+settings-accounts-credentials-system = System keychain
+settings-accounts-credentials-dev = Development credentials file
+settings-accounts-export-title = Export diagnostics
+settings-accounts-export-help = Logs and timings. Tokens, names and message text are redacted.
+settings-accounts-export = Export
 settings-store-title = Local store
 settings-store-desc = Messages are cached in an encrypted database per workspace.
 settings-store-cache = Cache limit

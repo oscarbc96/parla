@@ -96,6 +96,29 @@ pub fn segment(
     segment_frame(id, selected, colors).child(label.into())
 }
 
+/// A [`segment`] whose label starts with an icon (the Calls page's Join with).
+pub fn segment_icon(
+    id: impl Into<SharedString>,
+    icon: crate::icon::IconName,
+    label: impl Into<SharedString>,
+    selected: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    let color = if selected {
+        colors.text
+    } else {
+        colors.text_muted
+    };
+    segment_frame(id, selected, colors)
+        .gap(metrics::SPACE_3)
+        .child(
+            crate::icon::Icon::new(icon)
+                .size(metrics::ICON_SIZE_SM)
+                .color(color),
+        )
+        .child(label.into())
+}
+
 /// A [`segment`] whose label holds key symbols (drawn as icons, spoken by name).
 pub fn segment_keys(
     id: impl Into<SharedString>,
@@ -196,7 +219,7 @@ pub fn day_tile(
         .rounded(metrics::RADIUS_MD)
         .border_1()
         .text_size(metrics::FONT_SIZE_XS)
-        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
         .when(on, |d| {
             d.bg(colors.element_background)
                 .text_color(colors.text_on_accent)
@@ -986,28 +1009,33 @@ pub fn radio_card(
     muted: gpui::Hsla,
 ) -> Stateful<Div> {
     let id = id.into();
-    let radio = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .mt(metrics::SPACE_1)
-        .size(metrics::SPACE_6)
-        .rounded(metrics::RADIUS_FULL)
-        .border_1()
-        .border_color(if selected {
-            colors.element_background
-        } else {
-            colors.border_strong
-        })
-        .when(selected, |d| {
-            d.child(
+    // The board's radio: a ring with a hollow centre, 5 pt of accent when
+    // selected (a 16 pt circle with a 6 pt well).
+    let radio = if selected {
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .mt(metrics::SPACE_1)
+            .size(metrics::SPACE_6)
+            .rounded(metrics::RADIUS_FULL)
+            .bg(colors.element_background)
+            .child(
                 div()
-                    .size(metrics::SPACE_4)
+                    .size(metrics::SPACE_3)
                     .rounded(metrics::RADIUS_FULL)
-                    .bg(colors.element_background),
+                    .bg(colors.surface_background),
             )
-        });
+    } else {
+        div()
+            .flex_none()
+            .mt(metrics::SPACE_1)
+            .size(metrics::SPACE_6)
+            .rounded(metrics::RADIUS_FULL)
+            .border_1()
+            .border_color(colors.border_strong)
+    };
     focusable(&id, colors)
         .flex()
         .flex_1()
@@ -1021,7 +1049,16 @@ pub fn radio_card(
             colors.border
         })
         .bg(colors.surface_background)
-        .when(selected, |d| d.shadow(accent_ring(colors)))
+        .when(selected, |d| {
+            // A 1 px accent ring outside the border, not the cards' 2 px one.
+            d.shadow(vec![gpui::BoxShadow {
+                color: colors.element_background,
+                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                blur_radius: gpui::px(0.0),
+                spread_radius: gpui::px(1.0),
+                inset: false,
+            }])
+        })
         .child(radio)
         .child(
             div()
@@ -1042,14 +1079,34 @@ pub fn radio_card(
         )
 }
 
-/// A keyword chip: the word and a cross; activating it removes the word.
+/// A keyword chip: the word and a 12 pt cross; activating it removes the word.
 pub fn keyword_chip(
     id: impl Into<SharedString>,
     word: &str,
     colors: &ThemeColors,
     accent_text: gpui::Hsla,
 ) -> Stateful<Div> {
-    chip(id, format!("{word} \u{d7}"), true, colors, accent_text)
+    let id = id.into();
+    let word: SharedString = word.to_string().into();
+    focusable(&id, colors)
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_2)
+        .h(metrics::LAYOUT_ROW_COMPACT)
+        .px(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_FULL)
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .bg(colors.accent_soft)
+        .text_color(accent_text)
+        .text_size(metrics::FONT_SIZE_XS)
+        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .child(word)
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::X)
+                .size(metrics::FONT_SIZE_XS)
+                .color(accent_text),
+        )
 }
 
 /// The keyword box: the chips, then the field that adds the next one.
@@ -1087,7 +1144,8 @@ pub fn keyword_field(
 }
 
 /// An HH:MM field around a text input; `border` is `border_control`, or the
-/// error colour while the text is not a time.
+/// error colour while the text is not a time. The board's `.time`: 32 pt tall
+/// in the code face.
 pub fn time_field(
     id: impl Into<SharedString>,
     input: Entity<TextInput>,
@@ -1099,7 +1157,12 @@ pub fn time_field(
     crate::controls::field_frame(focused, colors, border)
         .debug_selector(move || selector.clone())
         .flex_none()
+        .h(metrics::SPACE_9)
+        .min_h(metrics::SPACE_9)
+        .py_0()
         .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
+        .font_family("JetBrains Mono")
+        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
         .text_size(metrics::FONT_SIZE_SM)
         .child(input)
 }
@@ -1188,9 +1251,11 @@ pub fn stepper_button(
         .child(label.into())
 }
 
-/// A number with its unit between a decrease and an increase button (the
-/// boards' `.num`): `dec` and `inc` come from [`stepper_button`]. The number
-/// is set in the mono face in a fixed minimum width so stacked steppers line up.
+/// A number with its unit between a decrease and an increase button, in the
+/// boards' `.num` frame: 32 pt tall with the `border.strong` edge, the number
+/// in the mono face in a fixed minimum width so stacked steppers line up, and
+/// the unit in a cell on `sunken` behind a divider. `dec` and `inc` come from
+/// [`stepper_button`].
 pub fn stepper(
     dec: Stateful<Div>,
     value: impl Into<SharedString>,
@@ -1198,58 +1263,77 @@ pub fn stepper(
     inc: Stateful<Div>,
     colors: &ThemeColors,
     subtle: gpui::Hsla,
+    sunken: gpui::Hsla,
 ) -> Div {
+    let unit: SharedString = unit.into();
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(metrics::SPACE_2)
-        .p(metrics::SPACE_1)
+        .h(metrics::SPACE_9)
         .rounded(metrics::RADIUS_MD)
         .border_1()
-        .border_color(colors.border)
+        .border_color(colors.border_strong)
         .bg(colors.surface_background)
-        .child(dec)
+        .overflow_hidden()
+        .child(div().flex_none().px(metrics::SPACE_1).child(dec))
         .child(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .justify_center()
                 .min_w(metrics::LAYOUT_STEPPER_VALUE)
-                .gap(metrics::SPACE_2)
-                .px(metrics::SPACE_2)
-                .child(
-                    div()
-                        .font_family("JetBrains Mono")
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                        .text_color(colors.text)
-                        .child(value.into()),
-                )
-                .child(
-                    div()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .text_color(subtle)
-                        .child(unit.into()),
-                ),
+                .font_family("JetBrains Mono")
+                .text_size(metrics::FONT_SIZE_XS)
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .text_color(colors.text)
+                .child(value.into()),
         )
-        .child(inc)
+        // A unitless count (an empty `unit`) draws no unit cell.
+        .when(!unit.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h_full()
+                    .px(metrics::SPACE_4)
+                    .border_l_1()
+                    .border_color(colors.border)
+                    .bg(sunken)
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(unit),
+            )
+        })
+        .child(
+            div()
+                .flex_none()
+                .h_full()
+                .flex()
+                .items_center()
+                .px(metrics::SPACE_1)
+                .border_l_1()
+                .border_color(colors.border)
+                .child(inc),
+        )
 }
 
 /// A small uppercase tag on a soft ground (the MCP tool list's READ and
-/// WRITE).
+/// WRITE): 20 pt tall in bold. GPUI has no letter spacing, so the board's
+/// 0.04em tracking is not applied.
 pub fn tag(label: impl Into<SharedString>, soft: gpui::Hsla, text: gpui::Hsla) -> Div {
     div()
         .flex()
         .flex_none()
         .items_center()
-        .h(metrics::LAYOUT_STATUS_PILL)
+        .h(metrics::SPACE_5)
         .px(metrics::SPACE_4)
         .rounded(metrics::RADIUS_FULL)
         .bg(soft)
         .text_color(text)
         .text_size(metrics::FONT_SIZE_2XS)
-        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .font_weight(metrics::FONT_WEIGHT_BOLD)
         .child(label.into())
 }
 

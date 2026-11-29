@@ -1,12 +1,12 @@
 //! The MCP page of the Settings window (the SettingsMCP board): the local
-//! server switch, Copy client config, each workspace's
-//! policy (shared, writes allowed, ask before each write), the tool list and a
-//! link to the audit log. The policy keys are read by the MCP host on every
+//! server switch and its state in the header, then cards for Copy client
+//! config, each workspace's policy (shared, writes allowed, ask before each
+//! write), the tool list and a link to the audit log. The policy keys are read by the MCP host on every
 //! reload, so a change applies at once.
 
 use std::path::Path;
 
-use components::controls::{ButtonKind, button, compact, on_activate_app};
+use components::controls::{ButtonKind, button, compact, on_activate_app, small_button_with_icon};
 use components::settings_controls::{settings_row, switch, tag};
 use gpui::{Context, div, prelude::*};
 use settings::Settings;
@@ -97,29 +97,83 @@ fn workspace_rows(s: &Settings, cx: &gpui::App) -> Vec<(String, String)> {
     rows
 }
 
+/// A card of the MCP page: the board's caps title over `body`.
+fn card(
+    colors: &themes::ThemeColors,
+    subtle: gpui::Hsla,
+    title: String,
+    body: gpui::Div,
+) -> gpui::Div {
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .flex_col()
+        .gap(metrics::SPACE_4)
+        .p(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_LG)
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.surface_background)
+        .child(
+            div()
+                .text_size(metrics::FONT_SIZE_2XS)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(subtle)
+                .child(title.to_uppercase()),
+        )
+        .child(body)
+}
+
 impl SettingsView {
     pub(super) fn mcp_page(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
+        let status_colors = *cx.theme().status();
         let s = self.settings(cx);
 
         let enabled = self.wire(
-            switch("settings-mcp-enabled", s.mcp.enabled, &colors),
+            switch("settings-mcp-enabled", s.mcp.enabled, &colors)
+                .aria_label(t!(l, "settings-mcp-enabled").into_owned()),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).mcp.enabled;
                 v.apply(McpChange::Enabled(on), cx)
             },
         );
-        let status = crate::mcp_status::McpStatus::text(cx);
-        let server_body = settings_row(
-            t!(l, "settings-mcp-enabled").into_owned(),
-            status.map(Into::into),
-            enabled,
-            &colors,
-            subtle,
-        );
+        let (status_label, status_color) = if s.mcp.enabled {
+            (
+                t!(l, "settings-mcp-running").into_owned(),
+                status_colors.success,
+            )
+        } else {
+            (t!(l, "settings-mcp-off").into_owned(), colors.text_muted)
+        };
+        let status_selector = if s.mcp.enabled {
+            "settings-mcp-running"
+        } else {
+            "settings-mcp-off"
+        };
+        let status = div()
+            .debug_selector(move || status_selector.to_string())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_3)
+            .child(
+                div()
+                    .flex_none()
+                    .size(metrics::SPACE_3)
+                    .rounded(metrics::RADIUS_FULL)
+                    .bg(status_color),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(status_label),
+            );
 
         let copy_label = if self.copied {
             t!(l, "settings-mcp-copied").into_owned()
@@ -127,13 +181,13 @@ impl SettingsView {
             t!(l, "settings-mcp-copy-config").into_owned()
         };
         let copy = self.wire(
-            compact(button(
+            small_button_with_icon(
                 "settings-mcp-copy-config",
+                components::icon::IconName::Copy,
                 copy_label,
                 ButtonKind::Secondary,
-                true,
                 &colors,
-            ))
+            )
             .debug_selector(|| "settings-mcp-copy-config".into()),
             cx,
             |v, _, cx| {
@@ -143,22 +197,27 @@ impl SettingsView {
                 cx.notify();
             },
         );
-        let transport_body = div()
-            .flex()
-            .flex_col()
-            .gap(metrics::SPACE_3)
-            .child(settings_row(
-                t!(l, "settings-mcp-config").into_owned(),
-                Some(t!(l, "settings-mcp-config-help").into_owned().into()),
-                copy,
-                &colors,
-                subtle,
-            ));
+        let transport_card = card(
+            &colors,
+            subtle,
+            t!(l, "settings-mcp-config").into_owned(),
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(subtle)
+                        .child(t!(l, "settings-mcp-config-help").into_owned()),
+                )
+                .child(div().self_start().child(copy)),
+        );
 
         let rows = workspace_rows(&s, cx);
-        let mut workspaces_body = div().flex().flex_col().gap(metrics::SPACE_4);
+        let mut workspace_list = div().flex().flex_col();
         if rows.is_empty() {
-            workspaces_body = workspaces_body.child(
+            workspace_list = workspace_list.child(
                 div()
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text_muted)
@@ -167,21 +226,12 @@ impl SettingsView {
         }
         for (i, (key, name)) in rows.into_iter().enumerate() {
             let policy = s.mcp.workspaces.get(&key).cloned().unwrap_or_default();
-            let mut row = div()
+            let mut block = div()
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_2)
-                .p(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_MD)
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.surface_background)
-                .child(
-                    div()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                        .child(name),
-                );
+                .py(metrics::SPACE_3)
+                .when(i > 0, |d| d.border_t_1().border_color(tokens.border_subtle));
             for (suffix, label, field, on) in [
                 (
                     "enabled",
@@ -204,7 +254,8 @@ impl SettingsView {
             ] {
                 let key = key.clone();
                 let el = self.wire(
-                    switch(format!("settings-mcp-ws-{i}-{suffix}"), on, &colors),
+                    switch(format!("settings-mcp-ws-{i}-{suffix}"), on, &colors)
+                        .aria_label(l.format("parla", label, None).into_owned()),
                     cx,
                     move |v, _, cx| {
                         let now = v
@@ -222,32 +273,56 @@ impl SettingsView {
                         v.apply(McpChange::Workspace(key.clone(), field, !current), cx)
                     },
                 );
-                row = row.child(settings_row(
-                    l.format("parla", label, None).into_owned(),
-                    None,
-                    el,
-                    &colors,
-                    subtle,
-                ));
+                if suffix == "enabled" {
+                    block = block.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(metrics::SPACE_4)
+                            .child(components::workspace_badge_sized(
+                                &name,
+                                None,
+                                metrics::LAYOUT_AVATAR_SM,
+                                metrics::RADIUS_FULL,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .child(name.clone()),
+                            )
+                            .child(el),
+                    );
+                } else {
+                    block = block.child(settings_row(
+                        l.format("parla", label, None).into_owned(),
+                        None,
+                        el,
+                        &colors,
+                        subtle,
+                    ));
+                }
             }
-            workspaces_body = workspaces_body.child(row);
+            workspace_list = workspace_list.child(block);
         }
+        let workspaces_card = card(
+            &colors,
+            subtle,
+            t!(l, "settings-mcp-workspaces-title").into_owned(),
+            workspace_list,
+        );
 
         let kinds = mcp::server::tool_kinds();
+        let read_tag = (status_colors.info_soft, status_colors.info);
+        let write_tag = (tokens.signal_soft, tokens.signal_text);
         let mut tools_body = div().flex().flex_col();
         for (name, write) in kinds {
-            let (label, soft, text) = if *write {
-                (
-                    t!(l, "settings-mcp-tool-write").into_owned(),
-                    tokens.signal_soft,
-                    tokens.signal_text,
-                )
+            let (label, (soft, text)) = if *write {
+                (t!(l, "settings-mcp-tool-write").into_owned(), write_tag)
             } else {
-                (
-                    t!(l, "settings-mcp-tool-read").into_owned(),
-                    colors.accent_soft,
-                    tokens.accent_soft_text,
-                )
+                (t!(l, "settings-mcp-tool-read").into_owned(), read_tag)
             };
             let selector = format!("settings-mcp-tool-{name}");
             tools_body = tools_body.child(
@@ -260,6 +335,8 @@ impl SettingsView {
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .font_family("JetBrains Mono")
                             .text_size(metrics::FONT_SIZE_XS)
                             .child(name.clone()),
@@ -267,6 +344,8 @@ impl SettingsView {
                     .child(tag(label, soft, text)),
             );
         }
+        let tools_title = t!(l, "settings-mcp-tools-title", count = kinds.len()).into_owned();
+        let tools_card = card(&colors, subtle, tools_title, tools_body);
 
         let audit = {
             let el = compact(button(
@@ -281,63 +360,56 @@ impl SettingsView {
                 window.dispatch_action(Box::new(crate::actions::OpenAuditLog), cx);
             })
         };
-        let audit_body = settings_row(
-            t!(l, "settings-mcp-audit").into_owned(),
-            Some(t!(l, "settings-mcp-audit-help").into_owned().into()),
-            audit,
+        let audit_card = card(
             &colors,
             subtle,
+            t!(l, "settings-mcp-audit-title").into_owned(),
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(subtle)
+                        .child(t!(l, "settings-mcp-audit-desc").into_owned()),
+                )
+                .child(div().self_start().child(audit)),
         );
 
-        let tools_title = t!(l, "settings-mcp-tools-title", count = kinds.len()).into_owned();
         div()
             .flex()
             .flex_col()
-            .child(Self::page_header(
-                t!(l, "settings-mcp-title").into_owned(),
-                Some(t!(l, "settings-mcp-subtitle").into_owned()),
-                &colors,
-            ))
-            .child(div().h(metrics::SPACE_4))
-            .child(Self::section(
-                l,
-                "settings-mcp-server-title",
-                "settings-mcp-server-desc",
-                server_body,
-                true,
-                cx,
-            ))
-            .child(Self::section(
-                l,
-                "settings-mcp-connect-title",
-                "settings-mcp-connect-desc",
-                transport_body,
-                false,
-                cx,
-            ))
-            .child(Self::section(
-                l,
-                "settings-mcp-workspaces-title",
-                "settings-mcp-workspaces-desc",
-                workspaces_body,
-                false,
-                cx,
-            ))
-            .child(Self::section_titled(
-                l,
-                tools_title,
-                "settings-mcp-tools-desc",
-                tools_body,
-                cx,
-            ))
-            .child(Self::section(
-                l,
-                "settings-mcp-audit-title",
-                "settings-mcp-audit-desc",
-                audit_body,
-                false,
-                cx,
-            ))
+            .gap(metrics::SPACE_5)
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(metrics::SPACE_6)
+                    .child(div().flex_1().child(Self::page_header(
+                        t!(l, "settings-mcp-title").into_owned(),
+                        Some(t!(l, "settings-mcp-subtitle").into_owned()),
+                        &colors,
+                    )))
+                    .child(status)
+                    .child(enabled),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_stretch()
+                    .gap(metrics::SPACE_5)
+                    .child(transport_card)
+                    .child(workspaces_card),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_stretch()
+                    .gap(metrics::SPACE_5)
+                    .child(tools_card)
+                    .child(audit_card),
+            )
             .pb(metrics::SPACE_8)
     }
 }

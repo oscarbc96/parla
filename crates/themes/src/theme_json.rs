@@ -126,6 +126,8 @@ fn build_theme(raw: RawTheme) -> Theme {
         success: c("success", base.1.success),
         warning: c("warning", base.1.warning),
         error: c("error", base.1.error),
+        info: c("info", base.1.info),
+        info_soft: c("info.background", base.1.info_soft),
     };
     let parla = raw
         .style
@@ -250,6 +252,8 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 success: hex(0x2e8b57ff),
                 warning: hex(0xb7791fff),
                 error: hex(0xc0392bff),
+                info: hex(0x4f4c99ff),
+                info_soft: hex(0xe8e7f5ff),
             },
         ),
         Appearance::Dark => (
@@ -278,6 +282,8 @@ fn defaults(appearance: Appearance) -> (ThemeColors, StatusColors) {
                 success: hex(0x6fc08aff),
                 warning: hex(0xe0b04aff),
                 error: hex(0xe5655aff),
+                info: hex(0xa9a6e8ff),
+                info_soft: hex(0x4f4c9940),
             },
         ),
     }

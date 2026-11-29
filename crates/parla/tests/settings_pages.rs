@@ -213,7 +213,17 @@ fn mcp_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     let (_view, vcx) = open_on(cx, &paths, Page::Mcp);
     reload(vcx);
     assert!(vcx.debug_bounds("settings-mcp-tool-send_message").is_some());
+    // The header shows the server state beside its switch.
+    assert!(
+        vcx.debug_bounds("settings-mcp-off").is_some(),
+        "off by default"
+    );
     click(vcx, "settings-mcp-enabled");
+    reload(vcx);
+    assert!(
+        vcx.debug_bounds("settings-mcp-running").is_some(),
+        "running"
+    );
     click(vcx, "settings-mcp-ws-0-enabled");
     click(vcx, "settings-mcp-ws-0-writes");
     click(vcx, "settings-mcp-ws-0-confirm");
@@ -861,6 +871,8 @@ async fn a_workspace_status_follows_its_session(cx: &mut TestAppContext) {
 async fn workspaces_list_signs_out_and_deletes_only_after_a_confirm(cx: &mut TestAppContext) {
     let (e, _root) = accounts_env(cx);
     let vcx = open_accounts(cx, &e);
+    assert!(drawn(vcx, "settings-add-workspace"), "Add workspace");
+    assert!(drawn(vcx, "settings-accounts-export"), "Export diagnostics");
     for i in 0..3 {
         assert!(
             drawn(vcx, &format!("settings-account-{i}-signout")),

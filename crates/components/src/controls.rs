@@ -159,6 +159,34 @@ pub fn danger_button_small(
         .text_size(metrics::FONT_SIZE_XS)
 }
 
+/// [`button_small`] with a leading icon (the board's `btn-sm` with an icon):
+/// the glyph takes the label's colour.
+pub fn small_button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    icon: crate::icon::IconName,
+    label: impl Into<gpui::SharedString>,
+    kind: ButtonKind,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    let glyph = match kind {
+        ButtonKind::Primary => colors.text_on_accent,
+        ButtonKind::Secondary => colors.text,
+    };
+    button_frame(id, kind, true, colors)
+        .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py_0()
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+        .gap(metrics::SPACE_4)
+        .child(
+            crate::icon::Icon::new(icon)
+                .size(metrics::ICON_SIZE_SM)
+                .color(glyph),
+        )
+        .child(label.into())
+}
+
 /// An icon-only button: a titlebar-button sized hit target with `icon` in muted
 /// text, the hover ground and the focus ring, a tab stop that Enter and Space
 /// activate. `label` is required: it names the control (tooltip) since the icon

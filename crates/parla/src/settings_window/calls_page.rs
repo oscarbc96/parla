@@ -5,14 +5,19 @@
 //! applies to the running call at once. There is no camera control until
 //! Parla carries video.
 
+use components::icon::IconName;
 use components::settings_controls::{
-    segment, segmented, select, select_option, select_trigger, settings_row, switch,
+    segment, segment_icon, segmented, select, select_option, select_trigger_with, settings_row,
+    switch,
 };
 use gpui::{Context, Window, div, prelude::*};
 use settings::JoinWith;
 use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text, owned};
+
+/// Builds the settings change for a chosen device.
+type DeviceChange = fn(Option<String>) -> CallsChange;
 
 /// The ringtones Parla ships: its chime, or none (the banner only).
 pub const RINGTONE_CHIME: &str = "parla-chime";
@@ -142,9 +147,10 @@ impl SettingsView {
         let join = |this: &Self,
                     cx: &mut Context<Self>,
                     id: &'static str,
+                    icon: IconName,
                     label: String,
                     value: JoinWith| {
-            let el = segment(id, label, calls.join_with == value, &colors);
+            let el = segment_icon(id, icon, label, calls.join_with == value, &colors);
             this.wire(el, cx, move |v, _, cx| {
                 v.apply(CallsChange::JoinWith(value), cx)
             })
@@ -155,6 +161,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-calls-join-native",
+                    IconName::Headphones,
                     t!(l, "settings-calls-join-native").into_owned(),
                     JoinWith::Native,
                 ),
@@ -162,6 +169,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-calls-join-window",
+                    IconName::Monitor,
                     t!(l, "settings-calls-join-window").into_owned(),
                     JoinWith::Window,
                 ),
@@ -169,6 +177,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-calls-join-browser",
+                    IconName::Globe,
                     t!(l, "settings-calls-join-browser").into_owned(),
                     JoinWith::Browser,
                 ),
@@ -176,6 +185,7 @@ impl SettingsView {
                     self,
                     cx,
                     "settings-calls-join-provider",
+                    IconName::External,
                     t!(l, "settings-calls-join-provider").into_owned(),
                     JoinWith::ProviderApp,
                 ),
@@ -286,15 +296,24 @@ impl SettingsView {
         chosen: Option<String>,
     ) -> gpui::Div {
         let colors = *cx.theme().colors();
-        let (id, change): (&'static str, fn(Option<String>) -> CallsChange) = match side {
-            DeviceSide::Input => ("settings-calls-input", CallsChange::InputDevice),
-            DeviceSide::Output => ("settings-calls-output", CallsChange::OutputDevice),
+        // The board leads each device select with its kind's icon.
+        let (id, icon, change): (&'static str, IconName, DeviceChange) = match side {
+            DeviceSide::Input => (
+                "settings-calls-input",
+                IconName::Mic,
+                CallsChange::InputDevice,
+            ),
+            DeviceSide::Output => (
+                "settings-calls-output",
+                IconName::Headphones,
+                CallsChange::OutputDevice,
+            ),
         };
         let default = t!(l, "settings-calls-device-default").into_owned();
         let open = self.device_open == Some(side);
         let shown = chosen.clone().unwrap_or_else(|| default.clone());
         let trigger = self.wire(
-            select_trigger(id, shown, open, &colors),
+            select_trigger_with(id, Some(icon), shown, open, &colors),
             cx,
             move |v, _, cx| v.toggle_device_select(side, cx),
         );
