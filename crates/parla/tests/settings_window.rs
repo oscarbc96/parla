@@ -420,6 +420,25 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn huddle_ringtone_pill_picks_the_ringtone(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
+    // Closed: the pill shows the stored ringtone, not the list.
+    assert!(vcx.debug_bounds("settings-huddles-ringtone-none").is_none());
+    click(vcx, "settings-huddles-ringtone");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("settings-huddles-ringtone-none").is_some());
+    click(vcx, "settings-huddles-ringtone-none");
+    vcx.run_until_parked();
+    reload(vcx);
+    assert_eq!(stored(&paths).calls.ringtone, "none");
+    assert!(
+        vcx.debug_bounds("settings-huddles-ringtone-none").is_none(),
+        "a pick closes the list"
+    );
+}
+
+#[gpui::test]
 fn keywords_are_added_with_enter_and_removed_with_their_chip(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     std::fs::write(
@@ -862,6 +881,17 @@ fn preview_switch_and_quiet_weekdays_write_their_keys(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("settings-quiet-day-fri").is_none());
     click(vcx, "settings-quiet");
     assert!(vcx.debug_bounds("settings-quiet-day-fri").is_some());
+    // The seven tiles are one group on one line, 32 pt time fields.
+    let mon = vcx.debug_bounds("settings-quiet-day-mon").expect("monday");
+    let sun = vcx.debug_bounds("settings-quiet-day-sun").expect("sunday");
+    assert_eq!(mon.center().y, sun.center().y, "the day tiles share a line");
+    assert_eq!(
+        vcx.debug_bounds("settings-quiet-from")
+            .expect("from field")
+            .size
+            .height,
+        themes::metrics::SPACE_9
+    );
     click(vcx, "settings-quiet-day-sat");
     click(vcx, "settings-quiet-day-sun");
     let q = stored(&paths).notifications.quiet_hours.expect("on");

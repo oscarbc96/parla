@@ -409,6 +409,12 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
         ] {
             assert_eq!(got, t(path), "{name} {path}");
         }
+        assert_eq!(theme.status().info, t("status.info"), "{name} info");
+        assert_eq!(
+            theme.status().info_soft,
+            t("status.info-soft"),
+            "{name} info ground"
+        );
         assert_eq!(theme.colors().text, t("text.default"), "{name} text");
         assert_eq!(theme.colors().background, t("bg.app"), "{name} background");
         assert_eq!(

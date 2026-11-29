@@ -6,7 +6,7 @@
 //! lean delay and the log level apply at once; the image cache the next time
 //! Parla starts.
 
-use components::controls::{ButtonKind, button, button_small, compact, on_activate_app};
+use components::controls::{ButtonKind, button_small, on_activate_app, small_button_with_icon};
 use components::settings_controls::{segment, segmented, settings_row};
 use gpui::{Context, div, prelude::*};
 use settings::LogLevel;
@@ -173,28 +173,49 @@ impl SettingsView {
             &colors,
         );
         let open_logs = on_activate_app(
-            compact(button(
+            small_button_with_icon(
                 "settings-open-logs",
+                components::icon::IconName::Folder,
                 t!(l, "settings-open-logs").into_owned(),
                 ButtonKind::Secondary,
-                true,
                 &colors,
-            ))
+            )
             .debug_selector(|| "settings-open-logs".into()),
             |_, cx| cx.reveal_path(&crate::log::path_in(&settings::paths::data_dir())),
         );
         let export = self.wire(
-            compact(button(
+            small_button_with_icon(
                 "settings-export-diagnostics",
+                components::icon::IconName::Download,
                 t!(l, "settings-export-diagnostics").into_owned(),
                 ButtonKind::Secondary,
-                true,
                 &colors,
-            ))
+            )
             .debug_selector(|| "settings-export-diagnostics".into()),
             cx,
             |v, _, cx| v.export_diagnostics(cx),
         );
+        // The board's row: the log folder itself (home as `~`) at the left,
+        // the button at the right.
+        let log_dir = super::config_dir_text(&crate::log::path_in(&settings::paths::data_dir()));
+        let logs_row = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .min_h(metrics::LAYOUT_ROW_COZY)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family("JetBrains Mono")
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(log_dir),
+            )
+            .child(open_logs);
         let logs_body = div()
             .flex()
             .flex_col()
@@ -206,13 +227,7 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
-            .child(settings_row(
-                t!(l, "settings-open-logs-label").into_owned(),
-                Some(t!(l, "settings-open-logs-help").into_owned().into()),
-                open_logs,
-                &colors,
-                subtle,
-            ))
+            .child(logs_row)
             .child(settings_row(
                 t!(l, "settings-export-label").into_owned(),
                 Some(t!(l, "settings-export-help").into_owned().into()),
@@ -301,7 +316,7 @@ impl SettingsView {
 
     /// Writes the redacted diagnostics file next to the log on the background
     /// executor, then shows it.
-    fn export_diagnostics(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn export_diagnostics(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings(cx);
         let now = components::now_secs(cx);
         let dir = settings::paths::data_dir();

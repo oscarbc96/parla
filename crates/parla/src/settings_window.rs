@@ -534,6 +534,8 @@ pub struct SettingsView {
     language_open: bool,
     /// The Calls page's microphone or speaker select is open.
     pub(crate) device_open: Option<calls_page::DeviceSide>,
+    /// The Notifications page's huddle ringtone select is open.
+    ringtone_open: bool,
     /// The devices listed when a device select last opened.
     pub(crate) device_names: (Vec<String>, Vec<String>),
     focus: Option<FocusHandle>,
@@ -593,6 +595,7 @@ impl SettingsView {
             page: Page::General,
             language_open: false,
             device_open: None,
+            ringtone_open: false,
             device_names: (Vec::new(), Vec::new()),
             focus: None,
             focused: false,
@@ -706,6 +709,7 @@ impl SettingsView {
         }
         self.language_open = false;
         self.device_open = None;
+        self.ringtone_open = false;
         cx.notify();
     }
 
@@ -713,6 +717,7 @@ impl SettingsView {
         self.page = page;
         self.language_open = false;
         self.device_open = None;
+        self.ringtone_open = false;
         self.error = None;
         self.copied = false;
         cx.notify();
@@ -1920,8 +1925,14 @@ impl SettingsView {
                 .children(hint("settings-quiet-to-hint", to_bad));
         }
         // The days a window starts on, inline after the times: all lit when
-        // none are picked.
+        // none are picked. One tight group, 4 pt apart, so the seven tiles
+        // stay on one line.
         if let Some(q) = &m.quiet_hours {
+            let mut days = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_2);
             for (day, id, letter, name) in QUIET_DAYS {
                 let on = q.days.is_empty() || q.days.contains(&day);
                 let el = components::settings_controls::day_tile(
@@ -1931,7 +1942,7 @@ impl SettingsView {
                     on,
                     &colors,
                 );
-                quiet_row = quiet_row.child(self.wire(el, cx, move |v, _, cx| {
+                days = days.child(self.wire(el, cx, move |v, _, cx| {
                     let Some(mut q) = v.settings(cx).notifications.quiet_hours else {
                         return;
                     };
@@ -1942,23 +1953,93 @@ impl SettingsView {
                     }
                 }));
             }
+            quiet_row = quiet_row.child(days);
         }
 
         let ring = self.wire(
-            switch("settings-huddle-ring", m.huddle_ring, &colors),
+            switch("settings-huddle-ring", m.huddle_ring, &colors)
+                .aria_label(t!(l, "settings-huddles-ring").into_owned()),
             cx,
             |v, _, cx| {
                 let on = !v.settings(cx).calls.ring;
                 v.apply(NotificationsChange::HuddleRing(on), cx)
             },
         );
-        let huddles_body = settings_row(
-            t!(l, "settings-huddles-ring").into_owned(),
-            None,
-            ring,
-            &colors,
-            subtle,
+        // The board's row: the switch, its label, then the ringtone pill.
+        let ringtone = self.settings(cx).calls.ringtone;
+        let chime = ringtone != calls_page::RINGTONE_NONE;
+        let shown = if chime {
+            t!(l, "settings-calls-ringtone-chime").into_owned()
+        } else {
+            t!(l, "settings-calls-ringtone-none").into_owned()
+        };
+        let open = self.ringtone_open;
+        let trigger = self.wire(
+            select_trigger("settings-huddles-ringtone", shown, open, &colors),
+            cx,
+            |v, _, cx| {
+                v.ringtone_open = !v.ringtone_open;
+                cx.notify();
+            },
         );
+        let options = open.then(|| {
+            let mut options = Vec::with_capacity(2);
+            for (suffix, label, value, selected) in [
+                (
+                    "chime",
+                    t!(l, "settings-calls-ringtone-chime").into_owned(),
+                    calls_page::RINGTONE_CHIME,
+                    chime,
+                ),
+                (
+                    "none",
+                    t!(l, "settings-calls-ringtone-none").into_owned(),
+                    calls_page::RINGTONE_NONE,
+                    !chime,
+                ),
+            ] {
+                let el = select_option(
+                    format!("settings-huddles-ringtone-{suffix}"),
+                    label,
+                    selected,
+                    &colors,
+                );
+                options.push(self.wire(el, cx, move |v, _, cx| {
+                    v.apply(CallsChange::Ringtone(value.into()), cx)
+                }));
+            }
+            options
+        });
+        let this = cx.entity();
+        let picker = select(
+            "settings-huddles-ringtone",
+            trigger,
+            options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |v, cx| {
+                    v.ringtone_open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        );
+        let huddles_body = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .min_h(metrics::LAYOUT_ROW_COZY)
+            .child(ring)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text)
+                    .child(t!(l, "settings-huddles-ring").into_owned()),
+            )
+            .child(picker);
 
         div()
             .flex()
@@ -2123,7 +2204,8 @@ impl SettingsView {
         make: fn(u32) -> C,
     ) -> gpui::Div {
         let colors = *cx.theme().colors();
-        let subtle = themes::parla_tokens(cx.theme()).text_subtle;
+        let tokens = themes::parla_tokens(cx.theme());
+        let (subtle, sunken) = (tokens.text_subtle, tokens.bg_sunken);
         let (dec_name, inc_name) = names;
         let end = |this: &Self, cx: &mut Context<Self>, up: bool, name: String| {
             let (suffix, label) = if up {
@@ -2147,7 +2229,7 @@ impl SettingsView {
         };
         let dec = end(self, cx, false, dec_name);
         let inc = end(self, cx, true, inc_name);
-        stepper(dec, value.to_string(), unit, inc, &colors, subtle)
+        stepper(dec, value.to_string(), unit, inc, &colors, subtle, sunken)
     }
 
     /// A button for an action that cannot be undone: filled in the danger
@@ -2191,27 +2273,6 @@ impl SettingsView {
                     },
                 );
             },
-        )
-    }
-
-    /// [`Self::section`] with a title already formatted (one with a count).
-    fn section_titled(
-        l: &i18n::Localizer,
-        title: String,
-        desc: &str,
-        body: impl IntoElement,
-        cx: &App,
-    ) -> gpui::Div {
-        let colors = *cx.theme().colors();
-        let tokens = themes::parla_tokens(cx.theme());
-        settings_section(
-            title,
-            l.format("parla", desc, None).into_owned(),
-            body,
-            false,
-            &colors,
-            tokens.text_subtle,
-            tokens.border_subtle,
         )
     }
 }

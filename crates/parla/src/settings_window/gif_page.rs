@@ -1120,6 +1120,7 @@ impl SettingsView {
                                     inc,
                                     &colors,
                                     subtle,
+                                    tokens.bg_sunken,
                                 ),
                                 &colors,
                                 subtle,

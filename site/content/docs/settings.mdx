@@ -78,14 +78,15 @@ Inter installed.
 
 ## Notifications
 
-| Control                        | What it does                                               |
-| ------------------------------ | ---------------------------------------------------------- |
-| Desktop notifications          | All messages, Mentions and DMs, or Nothing                 |
-| Show message previews          | Off shows only who wrote and where                         |
-| Keywords                       | Words that notify like a mention. Type one and press Enter |
-| Play a sound for notifications | Uses Parla's own subtle sound                              |
-| Quiet hours                    | From and to times, plus the days a quiet window starts on  |
-| Ring for incoming DM huddles   | Plays the ringtone and shows Join and Decline              |
+| Control                        | What it does                                                  |
+| ------------------------------ | ------------------------------------------------------------- |
+| Desktop notifications          | All messages, Mentions and DMs, or Nothing                    |
+| Show message previews          | Off shows only who wrote and where                            |
+| Keywords                       | Words that notify like a mention. Type one and press Enter    |
+| Play a sound for notifications | Uses Parla's own subtle sound                                 |
+| Quiet hours                    | From and to times, plus the days a quiet window starts on     |
+| Ring for incoming DM huddles   | Plays the ringtone and shows Join and Decline                 |
+| Ringtone pill                  | Picks the huddle ringtone; the Calls page sets the same value |
 
 See [Notifications](/parla/docs/notifications/) for when Parla notifies and how
 per-conversation levels work.
@@ -108,8 +109,8 @@ in [Calls and huddles](/parla/docs/calls/).
 ## Workspaces and privacy
 
 The top of the page lists every signed-in workspace with its state: connected,
-session expired or not connected. **Sign in again** opens the sign-in flow, and
-**Sign out** asks first.
+session expired or not connected. **Add workspace** opens the sign-in flow.
+**Sign in again** signs a workspace back in, and **Sign out** asks first.
 
 | Control              | What it does                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -118,6 +119,7 @@ session expired or not connected. **Sign in again** opens the sign-in flow, and
 | Clear cache          | Deletes cached messages and drafts in every workspace; they load again from the service                           |
 | Lock store when idle | After 5, 15, 30 or 60 minutes without input, closes the encrypted store and covers the windows with a lock screen |
 | Crash reports        | Off, Ask every time, or Keep locally. Reports never leave your device                                             |
+| Export diagnostics   | Saves the same redacted logs and timings as Advanced, to read before sharing                                      |
 
 **Delete...** in the danger zone signs you out everywhere and removes the
 encrypted store and saved sign-ins. Your settings stay. The zone is outlined in
@@ -156,9 +158,9 @@ and so is every workspace. It never listens on the network.
 
 ### Turn it on
 
-1. Open Settings, MCP and turn on **Run the MCP server**.
-2. Under **Workspaces**, turn on **Share with MCP clients** for each workspace
-   you want to share.
+1. Open Settings, MCP and turn on the switch beside **Local MCP server**.
+2. Under **Workspaces**, turn on the switch beside each workspace you want to
+   share (**Share with MCP clients**).
 3. Turn on **Allow write actions** if the client may send messages, schedule
    messages, add reactions or set your status. Leave it off for read-only access.
 4. Keep **Ask before each write** on unless you want writes to go through
