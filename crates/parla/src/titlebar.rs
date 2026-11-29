@@ -113,6 +113,8 @@ pub fn pause_icon(paused: bool) -> components::icon::IconName {
 /// the left, back and forward, a search pill and the pause-notifications bell.
 pub fn bar(actions: BarActions, cx: &App) -> Div {
     let t = parla_tokens(cx.theme());
+    // The board's titlebar controls sit on a white-8% wash, rounder than 6 px.
+    let control_ground = t.sidebar_text_strong.opacity(0.08);
     let button = |id: &'static str,
                   icon: components::icon::IconName,
                   label: SharedString,
@@ -126,13 +128,13 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
             .items_center()
             .justify_center()
             .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
-            .rounded_md()
+            .rounded(themes::metrics::RADIUS_CHROME)
             .text_size(themes::metrics::FONT_SIZE_XL)
             .text_color(t.sidebar_muted)
             .when(!enabled, |d| d.opacity(0.45))
             .when(enabled, |d| {
                 d.cursor_pointer()
-                    .hover(|h| h.bg(t.sidebar_hover).text_color(t.sidebar_text_strong))
+                    .hover(move |h| h.bg(control_ground).text_color(t.sidebar_text_strong))
             })
             .tooltip(components::reactions::tooltip_view(label.to_string()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -200,10 +202,10 @@ pub fn bar(actions: BarActions, cx: &App) -> Div {
                     .max_w(themes::metrics::LAYOUT_TITLEBAR_SEARCH)
                     .h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
                     .px(themes::metrics::SPACE_4)
-                    .rounded_md()
+                    .rounded(themes::metrics::RADIUS_CHROME)
                     .border_1()
                     .border_color(t.sidebar_border)
-                    .bg(t.sidebar_hover)
+                    .bg(control_ground)
                     .text_size(themes::metrics::FONT_SIZE_SM)
                     .text_color(t.sidebar_muted)
                     .cursor_pointer()

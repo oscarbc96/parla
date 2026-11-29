@@ -402,6 +402,11 @@ pub trait ComposerSource {
     fn custom_emoji_image(&self, _shortcode: &str) -> Option<domain::ImageRef> {
         None
     }
+    /// The conversation's name for the draft placeholder ("Message
+    /// #design-system"), when the host knows it.
+    fn conversation_placeholder(&self, _c: &ConversationId) -> Option<SharedString> {
+        None
+    }
     /// Presets, zone and capability for the Send later menu.
     fn send_later(&self, _cx: &App) -> crate::send_later::SendLaterConfig {
         crate::send_later::SendLaterConfig {
@@ -1103,10 +1108,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_4)
-                // The dots start where the draft text does: past the frame's
-                // hairline border and the input's own inset.
-                .pl(gpui::px(1.0) + INPUT_INSET_X)
-                .pb(metrics::SPACE_2)
+                // The dots line up with the message text column, as on the
+                // board (68 px from the pane edge, past this frame's 20 px).
+                .pl(crate::message_row::body_indent() - metrics::SPACE_7)
+                .pr(metrics::SPACE_7)
+                .pt(metrics::SPACE_4)
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(subtle)
                 .child(
@@ -4086,6 +4092,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
             .gap_0p5()
             .px_2()
             .pt_1p5();
+        // The board's groups: emphasis | links and blocks | code, split by a
+        // short 1 px rule.
+        let separator = || {
+            div()
+                .flex_none()
+                .w(gpui::px(1.0))
+                .h(metrics::SPACE_6)
+                .mx_1()
+                .bg(colors.border)
+        };
         for (f, id, icon, tip) in [
             (
                 Format::Bold,
@@ -4099,33 +4115,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
             (Format::Strike, "fmt-strike", Some(IconName::Strike), |cx| {
                 t!(cx, "format-strike").into_owned()
             }),
-            (Format::Code, "fmt-code", Some(IconName::Code), |cx| {
-                t!(cx, "format-code").into_owned()
-            }),
-            // The icon set has no code block mark: braces at the icons' visual weight.
-            (Format::CodeBlock, "fmt-code-block", None, |cx| {
-                t!(cx, "format-code-block").into_owned()
-            }),
-            (Format::Quote, "fmt-quote", Some(IconName::Quote), |cx| {
-                t!(cx, "format-quote").into_owned()
-            }),
-            (
-                Format::BulletList,
-                "fmt-bullets",
-                Some(IconName::List),
-                |cx| t!(cx, "format-bullet-list").into_owned(),
-            ),
-            (
-                Format::NumberedList,
-                "fmt-numbered",
-                Some(IconName::ListOrdered),
-                |cx| t!(cx, "format-numbered-list").into_owned(),
-            ),
         ] {
             let glyph = match icon {
                 Some(n) => icon_glyph(n),
                 None => div()
-                    .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                     .child("{}")
                     .into_any_element(),
             };
@@ -4134,18 +4128,111 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
-        row.child(
+        row = row.child(separator()).child(
             button("fmt-link", icon_glyph(IconName::Link), |cx| {
                 t!(cx, "format-link").into_owned()
             })
             .on_click(cx.listener(|this, _, w, cx| this.begin_link(w, cx))),
-        )
+        );
+        for (f, id, icon, tip) in [
+            (
+                Format::BulletList,
+                "fmt-bullets",
+                Some(IconName::List),
+                (|cx: &App| t!(cx, "format-bullet-list").into_owned()) as fn(&App) -> String,
+            ),
+            (
+                Format::NumberedList,
+                "fmt-numbered",
+                Some(IconName::ListOrdered),
+                |cx| t!(cx, "format-numbered-list").into_owned(),
+            ),
+            (Format::Quote, "fmt-quote", Some(IconName::Quote), |cx| {
+                t!(cx, "format-quote").into_owned()
+            }),
+        ] {
+            let glyph = match icon {
+                Some(n) => icon_glyph(n),
+                None => div()
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .child("{}")
+                    .into_any_element(),
+            };
+            row = row.child(
+                button(id, glyph, tip)
+                    .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
+            );
+        }
+        row = row.child(separator());
+        for (f, id, icon, tip) in [
+            (
+                Format::Code,
+                "fmt-code",
+                Some(IconName::Code),
+                (|cx: &App| t!(cx, "format-code").into_owned()) as fn(&App) -> String,
+            ),
+            // The icon set has no code block mark: braces at the icons' visual weight.
+            (Format::CodeBlock, "fmt-code-block", None, |cx| {
+                t!(cx, "format-code-block").into_owned()
+            }),
+        ] {
+            let glyph = match icon {
+                Some(n) => icon_glyph(n),
+                None => div()
+                    .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                    .child("{}")
+                    .into_any_element(),
+            };
+            row = row.child(
+                button(id, glyph, tip)
+                    .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
+            );
+        }
+        row
     }
 }
 
 /// Horizontal inset of the draft text inside the composer frame; the "is
 /// typing" line lines up with it.
 const INPUT_INSET_X: gpui::Pixels = metrics::SPACE_5;
+
+/// The name the draft placeholder shows for a conversation: `#name` for a
+/// channel (public or private), the plain name otherwise.
+pub fn placeholder_conversation(kind: domain::ConversationKind, name: &str) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    Some(match kind {
+        domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel => {
+            format!("#{name}")
+        }
+        _ => name.to_string(),
+    })
+}
+
+/// The draft placeholder: the conversation's name when the host knows it (the
+/// Main board's "Message #design-system"), the generic copy otherwise, and the
+/// edit copy while a message is being edited. Thread replies keep the generic
+/// copy (the thread board has its own).
+pub(crate) fn placeholder_text(
+    editing: bool,
+    reply: bool,
+    conversation: Option<SharedString>,
+    l: &Localizer,
+) -> String {
+    if editing {
+        return t!(l, "composer-edit-placeholder").into_owned();
+    }
+    match conversation.filter(|_| !reply) {
+        Some(c) => t!(
+            l,
+            "composer-placeholder-conversation",
+            conversation = c.to_string()
+        )
+        .into_owned(),
+        None => t!(l, "composer-placeholder").into_owned(),
+    }
+}
 
 impl<S: ComposerSource + 'static> Render for Composer<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -4169,14 +4256,16 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             self.refocus = true;
         }
         let editing = self.editing.is_some();
-        self.input.update(cx, |i, cx| {
-            let placeholder = if editing {
-                t!(cx, "composer-edit-placeholder")
-            } else {
-                t!(cx, "composer-placeholder")
-            };
-            i.set_placeholder_str(&placeholder);
-        });
+        let placeholder = placeholder_text(
+            editing,
+            self.reply_root.is_some(),
+            self.session
+                .read(cx)
+                .conversation_placeholder(&self.conversation),
+            cx.localizer(),
+        );
+        self.input
+            .update(cx, |i, _| i.set_placeholder_str(&placeholder));
         if std::mem::take(&mut self.refocus) {
             let h = self.input.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&h, cx));
@@ -4273,8 +4362,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .on_action(cx.listener(Self::send_later_action))
             .relative()
             .w_full()
-            .px_3()
-            .py_2()
+            .px(metrics::SPACE_7)
+            .pt(metrics::SPACE_2)
+            .pb(metrics::SPACE_6)
             .bg(self.ground(colors))
             .children(popup)
             .children(slash_menu)
@@ -4293,6 +4383,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                     .border_color(border)
                     .bg(colors.surface_background)
                     .when(focused, |d| d.shadow(crate::controls::ring(colors)))
+                    .when(!focused, |d| d.shadow_sm())
                     .child(toolbar)
                     .when_some(link_prompt, |d, (input, invalid)| {
                         d.child(
@@ -4497,7 +4588,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .debug_selector(|| "composer-staged-hint".into())
                                     .flex_1()
                                     .min_w_0()
-                                    .px_2()
+                                    // Narrow padding: with the board's 20 px gutter a
+                                    // 270 px thread composer still keeps Send on the row.
+                                    .px(themes::metrics::SPACE_2)
                                     .text_color(subtle)
                                     // One line always: a long hint ends in an ellipsis.
                                     .truncate()
@@ -4811,4 +4904,49 @@ fn action_button(
         .hover(move |d| d.bg(hover))
         .tooltip(crate::reactions::tooltip_lazy(tip))
         .child(crate::icon::Icon::new(icon).size(icon_size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn en() -> Localizer {
+        let pref = i18n::LocalePref::Code("en".parse().unwrap());
+        i18n::Localizer::new(
+            i18n::chain(&pref, &[], i18n::LocaleSet::embedded()),
+            &[crate::catalog()],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn the_draft_names_the_open_conversation() {
+        let l = en();
+        assert_eq!(
+            placeholder_conversation(domain::ConversationKind::Channel, "design-system").as_deref(),
+            Some("#design-system")
+        );
+        assert_eq!(
+            placeholder_conversation(domain::ConversationKind::Direct, "Aiko").as_deref(),
+            Some("Aiko")
+        );
+        assert_eq!(
+            placeholder_conversation(domain::ConversationKind::Channel, ""),
+            None
+        );
+        assert_eq!(
+            placeholder_text(false, false, Some("#design-system".into()), &l),
+            "Message #design-system"
+        );
+        assert_eq!(placeholder_text(false, false, None, &l), "Write a message");
+        // A reply and an edit keep their own copy.
+        assert_eq!(
+            placeholder_text(false, true, Some("#design-system".into()), &l),
+            "Write a message"
+        );
+        assert_eq!(
+            placeholder_text(true, false, Some("#design-system".into()), &l),
+            "Edit message"
+        );
+    }
 }

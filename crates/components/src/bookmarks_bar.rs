@@ -8,7 +8,7 @@ use gpui::{
     App, Context, Entity, IntoElement, KeyDownEvent, Render, SharedString, Subscription, Window,
     div, prelude::*,
 };
-use themes::{ActiveTheme, parla_tokens};
+use themes::ActiveTheme;
 
 use crate::links::{LinkAction, open_link};
 use crate::saved_view::CollectionsSource;
@@ -180,49 +180,55 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
         let theme = cx.theme().clone();
         let colors = theme.colors();
         let hover = colors.element_hover;
+        let muted = colors.text_muted;
+        let strong = colors.text;
+        // The board's `.bm`: a plain link in the tab row, not a bordered chip.
+        let link = |id: gpui::ElementId, icon: crate::icon::IconName, label: SharedString| {
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_3)
+                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .cursor_pointer()
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(muted)
+                .hover(move |d| d.bg(hover).text_color(strong))
+                .child(
+                    crate::icon::Icon::new(icon)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(muted),
+                )
+                .child(label)
+        };
         let mut row = div()
             .debug_selector(|| "bookmarks-bar".into())
             .flex()
-            .flex_none()
             .flex_wrap()
             .items_center()
-            .gap(themes::metrics::SPACE_4)
-            .w_full()
-            .px(themes::metrics::SPACE_7)
-            .py(themes::metrics::SPACE_3)
-            .bg(colors.surface_background)
-            .border_b_1()
-            .border_color(parla_tokens(&theme).border_subtle)
-            .text_size(themes::metrics::FONT_SIZE_XS)
+            .gap(themes::metrics::SPACE_2)
             .on_key_down(cx.listener(Self::on_key_down));
         for (ix, chip) in self.chips(cx).unwrap_or_default().into_iter().enumerate() {
             let (open_id, remove_id) = (chip.id.clone(), chip.id.clone());
             row = row.child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .gap(themes::metrics::SPACE_2)
-                    .h(themes::metrics::LAYOUT_AVATAR_SM)
-                    .px(themes::metrics::SPACE_4)
-                    .rounded(themes::metrics::RADIUS_FULL)
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.background)
-                    .hover(move |d| d.bg(hover))
                     .child(
-                        div()
-                            .id(("bookmark", ix))
-                            .debug_selector(move || format!("bookmark-{ix}"))
-                            .text_color(if chip.safe {
-                                colors.text_accent
-                            } else {
-                                colors.text_muted
-                            })
-                            .when(chip.safe, |d| d.cursor_pointer())
-                            .child(chip.title)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.open(&open_id, cx);
-                            })),
+                        link(
+                            gpui::ElementId::Name(format!("bookmark-{ix}").into()),
+                            crate::icon::IconName::Link,
+                            chip.title.clone(),
+                        )
+                        .debug_selector(move || format!("bookmark-{ix}"))
+                        .when(chip.safe, |d| d.cursor_pointer())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open(&open_id, cx);
+                        })),
                     )
                     .child(
                         crate::controls::icon_button_sized(
@@ -246,12 +252,12 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
             row = row
                 .child(
                     div()
-                        .w(themes::metrics::LAYOUT_FIELD_SM)
+                        .w(themes::metrics::LAYOUT_FIELD_XS)
                         .child(self.title.clone()),
                 )
                 .child(
                     div()
-                        .w(themes::metrics::LAYOUT_FIELD_MD)
+                        .w(themes::metrics::LAYOUT_FIELD_SM)
                         .child(self.link.clone()),
                 )
                 .when(self.invalid, |d| {
@@ -273,13 +279,13 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
                 );
         } else {
             row = row.child(
-                div()
-                    .id("bookmarks-add")
-                    .debug_selector(|| "bookmarks-add".into())
-                    .cursor_pointer()
-                    .text_color(colors.text_muted)
-                    .child(t!(cx, "bookmarks-add").into_owned())
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_add(cx))),
+                link(
+                    gpui::ElementId::Name("bookmarks-add".into()),
+                    crate::icon::IconName::Plus,
+                    t!(cx, "bookmarks-add").into_owned().into(),
+                )
+                .debug_selector(|| "bookmarks-add".into())
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_add(cx))),
             );
         }
         row

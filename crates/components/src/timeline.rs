@@ -2219,6 +2219,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let msg_files = m.files.clone();
         let parser = session.content();
         let rich = self.cache.get_or_parse(m, parser.as_ref());
+        // The "(edited)" mark is appended inline to the body's last text run.
+        let edited_mark = m
+            .edited
+            .is_some()
+            .then(|| t!(l, "message-edited").into_owned());
         // A pending row dims through the inherited text colour, which does not
         // reach the colours the rich text sets itself; fade them over the row's
         // ground instead (main's group opacity, one paint each).
@@ -2236,6 +2241,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.code_font = self.code_font.clone();
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.on_open_url = self.open_url.clone();
+        rcx.suffix = edited_mark.as_deref();
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.
         let dimmed_image =
@@ -2310,7 +2316,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             time: format_time(&m.id.ts, self.clock, &self.tz, &l).into(),
             // `rich` is set, so the plain text is never shown.
             text: SharedString::default(),
-            edited: m.edited.is_some(),
             state: m.state.clone(),
             queued,
             failed_actions,

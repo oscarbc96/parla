@@ -89,6 +89,7 @@ pub struct ParlaOverrides {
     pub border_control: Option<Hsla>,
     pub bg_sunken: Option<Hsla>,
     pub bg_overlay: Option<Hsla>,
+    pub code_text: Option<Hsla>,
     pub code_border: Option<Hsla>,
     pub viewer_bg: Option<Hsla>,
     pub viewer_stage: Option<Hsla>,

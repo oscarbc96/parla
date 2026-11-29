@@ -52,6 +52,9 @@ pub const RADIUS_XS: Pixels = px(4.0);
 /// Token `radius.2xs`.
 pub const RADIUS_2XS: Pixels = px(5.0);
 
+/// Token `radius.chrome`.
+pub const RADIUS_CHROME: Pixels = px(7.0);
+
 /// Token `radius.sm`.
 pub const RADIUS_SM: Pixels = px(6.0);
 
@@ -201,6 +204,9 @@ pub const LAYOUT_LOGO_ABOUT: Pixels = px(104.0);
 /// Token `layout.header`.
 pub const LAYOUT_HEADER: Pixels = px(56.0);
 
+/// Token `layout.header-action`.
+pub const LAYOUT_HEADER_ACTION: Pixels = px(30.0);
+
 /// Token `layout.mac-top-inset`.
 pub const LAYOUT_MAC_TOP_INSET: Pixels = px(32.0);
 
@@ -291,9 +297,10 @@ pub const LAYOUT_TEXT_AREA_MIN: Pixels = px(80.0);
 /// Token `layout.header-info-max`.
 pub const LAYOUT_HEADER_INFO_MAX: Pixels = px(280.0);
 /// Height of the tab row under the channel header.
-pub const LAYOUT_TAB_HEIGHT: Pixels = px(36.0);
+/// Token `layout.tab-height`.
+pub const LAYOUT_TAB_HEIGHT: Pixels = px(38.0);
 /// The channel header strip plus its tab row (`LAYOUT_HEADER` + `LAYOUT_TAB_HEIGHT`).
-pub const LAYOUT_HEADER_TOTAL: Pixels = px(92.0);
+pub const LAYOUT_HEADER_TOTAL: Pixels = px(94.0);
 /// Height of the tabs of the channel details panel.
 pub const LAYOUT_DETAILS_TAB_HEIGHT: Pixels = px(40.0);
 /// Height of a person row in the channel details members tab.
@@ -470,6 +477,9 @@ pub const LAYOUT_CONFIRM_LABEL: Pixels = px(110.0);
 
 /// Token `layout.signature-bar`.
 pub const LAYOUT_SIGNATURE_BAR: Pixels = px(3.0);
+
+/// Token `layout.card-stripe`.
+pub const LAYOUT_CARD_STRIPE: Pixels = px(3.0);
 
 /// Token `layout.load-state-height`.
 pub const LAYOUT_LOAD_STATE_HEIGHT: Pixels = px(240.0);

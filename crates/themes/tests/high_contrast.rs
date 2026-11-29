@@ -227,6 +227,7 @@ fn high_contrast_themes_meet_their_ratios_on_every_ground(cx: &mut TestAppContex
             &[("editor", c.editor_background), ("sunken", t.bg_sunken)],
             7.0,
         );
+        k.need(("code text", t.code_text), ("sunken", t.bg_sunken), 7.0);
         k.each(
             &[
                 ("viewer text", t.viewer_text),

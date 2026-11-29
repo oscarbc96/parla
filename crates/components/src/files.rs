@@ -187,11 +187,13 @@ pub(crate) fn shell(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<g
         .flex_col()
         .gap_1()
         .my_1()
-        .p_2()
-        .max_w(px(PREVIEW_W as f32) + themes::metrics::SPACE_6)
+        .py(themes::metrics::SPACE_4)
+        .px(themes::metrics::SPACE_5)
+        .max_w(px(PREVIEW_W as f32) + themes::metrics::SPACE_8)
         .rounded_md()
         .border_1()
         .border_color(colors.border)
+        .bg(colors.surface_background)
         .text_xs()
         .text_color(colors.text)
 }
@@ -227,36 +229,66 @@ pub fn render_card(
             )
             .into_any_element()
     };
-    let badge = |text: String| -> AnyElement {
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .h(themes::metrics::SPACE_7)
-            .min_w(themes::metrics::SPACE_7)
-            .px(themes::metrics::SPACE_1)
-            .rounded(themes::metrics::RADIUS_SM)
-            .bg(tokens.signal_soft)
-            .text_color(tokens.signal_text)
-            .text_size(themes::metrics::FONT_SIZE_3XS)
-            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-            .child(text)
-            .into_any_element()
-    };
     let download_label: SharedString = t!(l, "file-download").into_owned().into();
     // One download button per card, selected as `file-download-<file id>`.
+    // The board's `.attach`: a 36×40 type tile, a 600 name over a quiet
+    // "size · type" line, and the download control.
     let download_row = |name: &str, size: u64| -> gpui::Div {
         let cb = on_download.clone();
         let lbl = download_label.clone();
         let id = file_id.clone();
+        let kind = type_badge_text(name);
+        let meta = match &kind {
+            Some(k) => format!("{} \u{b7} {k}", format_size(size, l)),
+            None => format_size(size, l),
+        };
         div()
             .flex()
             .items_center()
-            .gap(themes::metrics::SPACE_2)
-            .children(type_badge_text(name).map(badge))
-            .child(label(name, size))
-            .child(div().flex_1())
+            .gap(themes::metrics::SPACE_5)
+            .w(themes::metrics::LAYOUT_MEDIA_WIDTH)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .w(themes::metrics::LAYOUT_MSG_AVATAR)
+                    .h(themes::metrics::SPACE_10)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .bg(tokens.signal_soft)
+                    .text_color(tokens.signal_text)
+                    .text_size(themes::metrics::FONT_SIZE_3XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                    .child(match kind {
+                        Some(k) => div().child(k).into_any_element(),
+                        None => crate::icon::Icon::new(crate::icon::IconName::File)
+                            .size(themes::metrics::ICON_SIZE_MD)
+                            .color(tokens.signal_text)
+                            .into_any_element(),
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(name.to_string()),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(meta),
+                    ),
+            )
             .child(
                 crate::controls::icon_button_sized(
                     "file-download",

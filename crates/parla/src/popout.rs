@@ -372,7 +372,18 @@ impl Render for PopoutView {
                     col = col.child(h.clone());
                 }
                 if let Some(b) = bookmarks {
-                    col = col.child(b.clone());
+                    // The bookmarks bar is a bare row of links; the pop-out
+                    // gives it the strip under the titlebar.
+                    col = col.child(
+                        div()
+                            .flex_none()
+                            .px(themes::metrics::SPACE_7)
+                            .py(themes::metrics::SPACE_3)
+                            .bg(colors.surface_background)
+                            .border_b_1()
+                            .border_color(themes::parla_tokens(cx.theme()).border_subtle)
+                            .child(b.clone()),
+                    );
                 }
                 col.child(div().flex_1().min_h_0().child(timeline.clone()))
                     .child(composer.clone())

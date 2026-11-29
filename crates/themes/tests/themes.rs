@@ -390,6 +390,7 @@ fn brand_themes_match_design_tokens(cx: &mut TestAppContext) {
             (tt.border_control, "border.control"),
             (tt.bg_sunken, "bg.sunken"),
             (tt.bg_overlay, "bg.overlay"),
+            (tt.code_text, "code.text"),
             (tt.code_border, "code.border"),
             (tt.viewer_bg, "viewer.bg"),
             (tt.viewer_stage, "viewer.stage"),

@@ -165,6 +165,7 @@ thread-summary-open = Obre al tauler
 
 ## Editor
 composer-placeholder = Escriu un missatge
+composer-placeholder-conversation = Missatge a { $conversation }
 composer-typing =
     { $count ->
         [1] { $first } està escrivint

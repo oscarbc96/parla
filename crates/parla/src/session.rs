@@ -3719,6 +3719,12 @@ impl ComposerSource for WorkspaceSession {
             .map(|e| e.image.clone())
     }
 
+    fn conversation_placeholder(&self, c: &ConversationId) -> Option<gpui::SharedString> {
+        let conv = self.state.conversations.get(c)?;
+        components::composer::placeholder_conversation(conv.kind, &conv.name)
+            .map(gpui::SharedString::from)
+    }
+
     fn provider_name(&self) -> &str {
         &self.provider_name
     }

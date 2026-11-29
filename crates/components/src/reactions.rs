@@ -130,18 +130,23 @@ pub fn tooltip_view(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView +
 }
 
 /// Colours of a pill (background, edge, text): highlighted, with the soft
-/// accent text, when the current user reacted; otherwise the inherited text.
+/// accent text, when the current user reacted; otherwise the surface ground
+/// with muted text (the Main board's `.react`).
 pub(crate) fn pill_colors(cx: &App, me: bool) -> (gpui::Hsla, gpui::Hsla, Option<gpui::Hsla>) {
     let theme = cx.theme();
     let colors = theme.colors();
     if me {
         (
             colors.accent_soft,
-            colors.text_accent,
+            colors.element_background,
             Some(parla_tokens(theme).accent_soft_text),
         )
     } else {
-        (colors.background, colors.border, None)
+        (
+            colors.surface_background,
+            colors.border,
+            Some(colors.text_muted),
+        )
     }
 }
 
@@ -184,6 +189,7 @@ pub(crate) fn pills_row<V: 'static>(
                 .bg(bg)
                 .when_some(text, |d, c| d.text_color(c))
                 .text_size(themes::metrics::FONT_SIZE_XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                 .child(
                     match (&p.image, cx.has_global::<crate::media::ImageCache>()) {
                         (Some(image), true) => div()
@@ -204,6 +210,7 @@ pub(crate) fn pills_row<V: 'static>(
     }
     if let Some(add) = add {
         let mid = id.clone();
+        let label = t!(cx, "action-timeline-add-reaction").into_owned();
         row = row.child(
             div()
                 .id(("reaction-add", key))
@@ -215,8 +222,16 @@ pub(crate) fn pills_row<V: 'static>(
                 .rounded_full()
                 .border_1()
                 .border_color(border)
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .child("+")
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .tooltip(crate::reactions::tooltip_lazy(|cx| {
+                    t!(cx, "action-timeline-add-reaction").into_owned()
+                }))
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::Smile)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(cx.theme().colors().text_muted),
+                )
                 .on_click(
                     cx.listener(move |this, _, window, cx| add(this, mid.clone(), window, cx)),
                 ),
