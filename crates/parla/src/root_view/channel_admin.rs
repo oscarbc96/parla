@@ -603,12 +603,18 @@ impl RootView {
                 .items_start()
                 .px(themes::metrics::SPACE_6)
                 .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                .pb(themes::metrics::SPACE_6)
                 .bg(themes::parla_tokens(themes::ActiveTheme::theme(&**cx)).bg_overlay)
                 .occlude()
                 .child(
+                    // Never taller than the window: a dialog that can shrink
+                    // (the channel browser) scrolls inside instead.
                     div()
                         .w_full()
                         .max_w(width)
+                        .max_h_full()
+                        .flex()
+                        .flex_col()
                         .on_mouse_down_out(
                             cx.listener(|this, _, window, cx| this.close_admin(window, cx)),
                         )

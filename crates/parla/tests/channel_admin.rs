@@ -524,3 +524,28 @@ async fn switching_workspace_closes_the_admin_dialog(cx: &mut TestAppContext) {
     settle(cx);
     assert!(view.read_with(cx, |v, _| v.create_channel_dialog().is_none()));
 }
+
+/// With many channels in a small window, the browser stays inside the window:
+/// its list scrolls and Close remains on screen.
+#[gpui::test]
+async fn the_browser_fits_the_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = fake();
+    for i in 0..30 {
+        let mut c = conv(&format!("X{i:02}"), &format!("channel-{i:02}"));
+        c.is_member = false;
+        c.purpose = "A channel with a purpose line".into();
+        p.add_conversation(c);
+    }
+    let (view, cx) = start(cx, p.clone()).await;
+    cx.simulate_resize(gpui::size(gpui::px(800.0), gpui::px(600.0)));
+    view.update_in(cx, |v, window, cx| v.browse_channels(window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let close = cx.debug_bounds("browse-close").expect("Close is drawn");
+    let win = cx.update(|window, _| window.viewport_size());
+    assert!(
+        close.bottom() <= win.height,
+        "Close {close:?} is inside the window {win:?}"
+    );
+}
