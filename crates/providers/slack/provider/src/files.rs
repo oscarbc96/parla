@@ -62,6 +62,8 @@ pub fn map_file(f: &File) -> FileRef {
         poster: f.thumb_video.as_ref().map(rendition),
         duration_ms: f.duration_ms,
         vtt: f.vtt.as_deref().map(url),
+        uploaded: f.subtype.as_deref() != Some("slack_video"),
+        height: f.original_h,
     });
     let video = video.or_else(|| {
         (kind == FileKind::Video && f.duration_ms.is_some()).then_some(VideoInfo {
@@ -70,6 +72,8 @@ pub fn map_file(f: &File) -> FileRef {
             poster: None,
             duration_ms: f.duration_ms,
             vtt: None,
+            uploaded: f.subtype.as_deref() != Some("slack_video"),
+            height: f.original_h,
         })
     });
     FileRef {

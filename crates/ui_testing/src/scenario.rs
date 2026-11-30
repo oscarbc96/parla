@@ -3593,6 +3593,7 @@ fn clip_controls() -> Scenario {
         vtt: Some(domain::RemoteUrl(Arc::from(
             "https://files.example/clip.vtt",
         ))),
+        ..Default::default()
     });
     m.files = Arc::from([f]);
     let mut s = general("clip_controls", vec![m]);
@@ -3608,6 +3609,30 @@ fn clip_controls() -> Scenario {
         speed_menu: false,
     });
     s
+}
+
+/// An uploaded video (not a recorded clip) as its compact row: poster with
+/// the length, "48 MB · MP4 · 1080p", Play inline and Download.
+fn video_upload() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u3", "Recording from the third session.");
+    let mut f = file(
+        "F8",
+        "usability-session-3.mp4",
+        "video/mp4",
+        48 * 1024 * 1024,
+        FileKind::Video,
+    );
+    f.video = Some(domain::VideoInfo {
+        mp4: Some(domain::RemoteUrl(Arc::from(
+            "https://files.example/session.mp4",
+        ))),
+        duration_ms: Some(125_000),
+        uploaded: true,
+        height: Some(1080),
+        ..Default::default()
+    });
+    m.files = Arc::from([f]);
+    general("video_upload", vec![m])
 }
 
 /// The same clip with its speed menu open (0.75x to 2x, 1.5x checked).
@@ -4423,6 +4448,7 @@ pub fn all() -> Vec<Scenario> {
         code_file_card(),
         clip_controls(),
         clip_speed_menu(),
+        video_upload(),
         composer_snippet_offer(),
         composer_snippet_languages(),
         files("files", Vec::new()),

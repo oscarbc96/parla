@@ -497,6 +497,16 @@ impl TimelineSource for DlSrc {
     fn download(&mut self, f: &FileRef, _: &mut gpui::App) {
         self.downloads.borrow_mut().push(f.id.clone());
     }
+    /// A clip fetch that never finishes (a real one answers later, never
+    /// while the timeline is updating).
+    fn download_clip(
+        &mut self,
+        _: RemoteUrl,
+        _: PathBuf,
+        _: components::timeline::ClipDone,
+        _: &mut gpui::App,
+    ) {
+    }
 }
 
 fn timeline_with(
@@ -582,4 +592,71 @@ fn download_button_is_reachable_and_activated_from_the_keyboard(cx: &mut TestApp
     vcx.simulate_keystrokes("enter");
     vcx.run_until_parked();
     assert_eq!(ids(&downloads), ["Z"], "exactly one download");
+}
+
+fn video(uploaded: bool) -> FileRef {
+    let mut f = file(FileKind::Video);
+    f.name = Arc::from("usability-session-3.mp4");
+    f.mime = Arc::from("video/mp4");
+    f.size = 48 * 1024 * 1024;
+    f.video = Some(domain::VideoInfo {
+        mp4: Some(url("https://files.example/full.mp4")),
+        duration_ms: Some(125_000),
+        uploaded,
+        height: Some(1080),
+        ..Default::default()
+    });
+    f
+}
+
+/// An uploaded video is a compact row: its poster with the length, and
+/// "48 MB · MP4 · 1080p" under the name (board VideoClip).
+#[test]
+fn an_uploaded_video_is_a_compact_row() {
+    let l = common::en();
+    let row = components::files::video_row(&video(true)).expect("a row");
+    assert_eq!(row.name, "usability-session-3.mp4");
+    assert_eq!(row.duration_ms, Some(125_000));
+    assert_eq!(
+        components::files::video_row_meta(&row, &l),
+        "48.0 MB \u{b7} MP4 \u{b7} 1080p"
+    );
+}
+
+/// A recorded clip keeps the player; so does a video that cannot play.
+#[test]
+fn a_recorded_clip_is_not_a_compact_row() {
+    assert!(components::files::video_row(&video(false)).is_none());
+    let mut no_source = video(true);
+    no_source.video.as_mut().unwrap().mp4 = None;
+    no_source.download = None;
+    assert!(components::files::video_row(&no_source).is_none());
+}
+
+/// The row's Download fetches the file; Play inline swaps the row for the
+/// clip player.
+#[gpui::test]
+fn play_inline_swaps_the_row_for_the_player(cx: &mut TestAppContext) {
+    let (downloads, mut vcx) = timeline_with(cx, vec![video(true)]);
+    assert!(vcx.debug_bounds("file-play-inline-F1").is_some(), "the row");
+    assert!(
+        vcx.debug_bounds("clip-poster-play").is_none(),
+        "no player yet"
+    );
+    click(&mut vcx, "file-download-F1");
+    assert_eq!(ids(&downloads), ["F1"]);
+    click(&mut vcx, "file-play-inline-F1");
+    assert!(
+        vcx.debug_bounds("file-play-inline-F1").is_none(),
+        "row gone"
+    );
+    assert_eq!(ids(&downloads), ["F1"], "playing is not a download");
+}
+
+/// A recorded clip keeps the player.
+#[gpui::test]
+fn a_recorded_clip_shows_the_player(cx: &mut TestAppContext) {
+    let (_d, mut vcx) = timeline_with(cx, vec![video(false)]);
+    assert!(vcx.debug_bounds("file-play-inline-F1").is_none());
+    assert!(vcx.debug_bounds("clip-poster-play").is_some());
 }

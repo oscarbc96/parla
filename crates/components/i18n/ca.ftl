@@ -334,6 +334,7 @@ file-saved = { $name } desat
 file-show-in-folder = Mostra a la carpeta
 file-dismiss = Descarta
 file-download = Baixa
+file-play-inline = Reprodueix aquí
 toast-dismiss = Tanca la notificació
 toast-link-copied = Enllaç copiat
 size-bytes = { $value } B

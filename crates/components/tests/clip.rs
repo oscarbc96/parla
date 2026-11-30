@@ -36,6 +36,7 @@ fn clip(low: bool, full: bool) -> FileRef {
             poster: None,
             duration_ms: Some(1000),
             vtt: Some(url("https://files.example/clip.vtt")),
+            ..Default::default()
         }),
         tombstone: false,
         lines: None,

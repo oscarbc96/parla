@@ -331,6 +331,7 @@ search-results =
 file-deleted = Archivo eliminado
 file-click-to-show = Haz clic para mostrar
 file-download = Descargar
+file-play-inline = Reproducir aquí
 file-saved = { $name } guardado
 file-show-in-folder = Mostrar en la carpeta
 file-dismiss = Descartar

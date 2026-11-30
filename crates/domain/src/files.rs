@@ -21,7 +21,7 @@ pub struct Rendition {
     pub height: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VideoInfo {
     pub mp4_low: Option<RemoteUrl>,
     pub mp4: Option<RemoteUrl>,
@@ -29,6 +29,11 @@ pub struct VideoInfo {
     pub duration_ms: Option<u64>,
     /// WebVTT captions, when the provider supplies them.
     pub vtt: Option<RemoteUrl>,
+    /// A video file someone uploaded, not a clip recorded in the client: the
+    /// timeline shows it as a compact row that plays inline on request.
+    pub uploaded: bool,
+    /// The picture's height in pixels (`1080` for 1080p), when known.
+    pub height: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
