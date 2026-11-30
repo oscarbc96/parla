@@ -119,6 +119,7 @@ pub const KNOWN: &[&str] = &[
     "mcp::DeclineWrite",
     "timeline::EditMessage",
     "timeline::DeleteMessage",
+    "timeline::OpenActions",
     "composer::Send",
     "composer::Newline",
     "composer::PlainEnter",

@@ -188,7 +188,8 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
         composer.read_with(cx, |c, _| c.editing().is_none()),
         "not in the composer"
     );
-    // An "e" is typed, not taken as the timeline's Edit key.
+    // An "e" is typed, not taken as the timeline's Edit key, and Enter
+    // saves rather than opening the message's actions.
     cx.simulate_input(" edited again");
     assert_eq!(
         editor.read_with(cx, |e, cx| e.text(cx).to_string()),

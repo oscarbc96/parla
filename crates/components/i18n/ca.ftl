@@ -1,7 +1,7 @@
 # Catàleg de components (català).
 # unused-ok: action-sidebar-select-next action-sidebar-select-prev action-sidebar-open action-sidebar-next-unread
 # unused-ok: action-timeline-jump-to-latest action-timeline-toggle-pin action-timeline-toggle-saved action-timeline-copy-link
-# unused-ok: action-timeline-edit-message action-timeline-delete-message action-timeline-add-reaction action-timeline-open-thread action-timeline-mark-unread
+# unused-ok: action-timeline-edit-message action-timeline-open-actions action-timeline-delete-message action-timeline-add-reaction action-timeline-open-thread action-timeline-mark-unread
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-bold action-composer-italic action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later
 # unused-ok: action-text-input-left action-text-input-right action-text-input-up action-text-input-down action-text-input-word-left action-text-input-word-right action-text-input-line-start action-text-input-line-end action-text-input-doc-start action-text-input-doc-end action-text-input-select-left action-text-input-select-right action-text-input-select-up action-text-input-select-down action-text-input-select-word-left action-text-input-select-word-right action-text-input-select-line-start action-text-input-select-line-end action-text-input-select-doc-start action-text-input-select-doc-end action-text-input-select-all action-text-input-backspace action-text-input-delete action-text-input-delete-word-left action-text-input-delete-word-right action-text-input-delete-to-line-start action-text-input-delete-to-line-end action-text-input-cut action-text-input-copy action-text-input-paste action-text-input-undo action-text-input-redo
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
@@ -16,6 +16,7 @@ action-sidebar-select-prev = Selecciona la conversa anterior
 action-sidebar-open = Obre la conversa
 action-sidebar-next-unread = Ves a la conversa següent sense llegir
 action-timeline-edit-message = Edita el missatge
+action-timeline-open-actions = Obre les accions del missatge
 action-timeline-delete-message = Elimina el missatge
 action-timeline-add-reaction = Afegeix una reacció
 action-timeline-open-thread = Obre el fil
@@ -140,6 +141,7 @@ header-members =
 author-unknown = Desconegut
 message-edited = (editat)
 message-editing = Editant
+timeline-enter-actions = Prem Retorn per veure les accions
 inline-edit-save = Desa
 message-app-tag = APP
 message-not-sent = No enviat.
