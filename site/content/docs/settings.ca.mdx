@@ -95,6 +95,24 @@ Els controls de font i d'avatars escriuen `ui_font_family`, `ui_font_size`,
 SemiBold i Bold) ve amb Parla, així que la font d'interfície predeterminada es
 veu igual en un equip sense Inter instal·lada.
 
+### Editor de temes
+
+**Personalitza**, al costat del mode del tema, obre l'editor amb el tema que
+veus ara. Tria un grup a l'esquerra (Superfícies, Text, Accent, Barra lateral,
+Mencions, Presència, Estat, Logotip) i escriu un color hexadecimal (`#2e2a66`,
+amb `#` o sense) al camp d'un token. Cada token mostra la seva clau, un punt si
+l'has canviat i el seu contrast amb el fons del grup: **AA** quan compleix WCAG
+AA (4.5:1 per al text, 3:1 per als farciments i les marques), **Falla** quan no.
+Un camp que no és un color hexadecimal es marca en vermell i no s'aplica.
+**Previsualització** dibuixa una finestra petita amb els colors nous; **JSON**
+mostra el fitxer que escriu Desa, amb els teus canvis ressaltats.
+
+**Desa** escriu el tema a `themes/<nom>.json`, amb totes les claus de color, i
+el fa el teu tema per a aquella aparença. Un tema integrat es desa com una còpia
+anomenada `<nom> (personalitzat)`; una còpia que ja has desat s'actualitza.
+**Restableix** descarta els canvis sense desar. La fletxa de dalt torna a
+Aparença.
+
 ## Notificacions
 
 | Control                                  | Què fa                                                                |

@@ -1770,6 +1770,61 @@ fn settings_notifications() {
     }
 }
 
+/// The theme editor over Appearance (the ThemeEditor board): the Sidebar
+/// group of a fork of the built-in theme with three tokens edited, so the
+/// header shows Unsaved and the count, the rows their changed dots and the
+/// preview and JSON the new colours.
+#[test]
+fn settings_theme_editor() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Appearance,
+                    )
+                })
+            },
+        );
+        let edits: [(&str, &str); 3] = match v.appearance {
+            ui_testing::Appearance::Light => [
+                ("parla.sidebar_background", "#2E2A66"),
+                ("parla.sidebar_active", "#4F4C99"),
+                ("parla.sidebar_text", "#E4E2F7"),
+            ],
+            ui_testing::Appearance::Dark => [
+                ("parla.sidebar_background", "#1B1940"),
+                ("parla.sidebar_active", "#3A3778"),
+                ("parla.sidebar_text", "#C9C6EA"),
+            ],
+        };
+        h.app()
+            .update(|cx| {
+                w.update(cx, |v, _, cx| {
+                    v.open_theme_editor(cx);
+                    v.theme_editor_select_group("sidebar", cx);
+                    for (key, hex) in edits {
+                        v.set_theme_editor_hex(key, hex, cx);
+                    }
+                })
+            })
+            .unwrap();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_theme_editor",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// The MCP page with the server on and one workspace shared with writes.
 #[test]
 fn settings_mcp() {

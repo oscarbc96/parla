@@ -152,11 +152,11 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
 
 [[map]]
 glob = "crates/parla/src/settings_window.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
 
 [[map]]
 glob = "crates/parla/src/settings_window/gif_page.rs"
@@ -185,6 +185,10 @@ scenarios = ["media_viewer_*"]
 [[map]]
 glob = "crates/{parla/src/code_viewer,components/src/code_viewer,components/src/snippet_highlight}.rs"
 scenarios = ["code_viewer", "code_viewer_en_xa"]
+
+[[map]]
+glob = "crates/parla/src/settings_window/theme_editor*.rs"
+scenarios = ["settings_theme_editor"]
 
 [[map]]
 glob = "crates/parla/src/settings_window/mcp_page.rs"
