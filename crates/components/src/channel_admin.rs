@@ -906,6 +906,9 @@ impl Render for ChannelBrowser {
             .flex()
             .flex_col()
             .max_h(metrics::LAYOUT_POPOVER_MAX_HEIGHT)
+            // In a short window the list gives up height first, so the
+            // footer stays on screen.
+            .min_h_0()
             .overflow_y_scroll();
         for (ix, (r, text)) in self.rows.iter().zip(&self.texts).enumerate() {
             let busy = self.joining.as_ref() == Some(&r.id);
@@ -1065,6 +1068,8 @@ impl Render for ChannelBrowser {
             &colors,
         )
         .debug_selector(|| "channel-browser".into())
+        // Shrinks to the host's height (the window); the list scrolls.
+        .min_h_0()
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
             if ev.keystroke.key == "escape" {
                 this.cancel(cx);
