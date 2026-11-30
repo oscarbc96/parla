@@ -685,6 +685,7 @@ action-app-open-docs = Parla documentation
 action-app-open-keyboard-shortcuts = Keyboard shortcuts
 action-app-report-issue = Report an issue
 menu-settings = Settings…
+menu-file = File
 menu-edit = Edit
 menu-view = View
 menu-go = Go

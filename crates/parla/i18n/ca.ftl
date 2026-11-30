@@ -671,6 +671,7 @@ action-app-open-docs = Documentació de Parla
 action-app-open-keyboard-shortcuts = Dreceres de teclat
 action-app-report-issue = Informa d'un problema
 menu-settings = Paràmetres…
+menu-file = Fitxer
 menu-edit = Edita
 menu-view = Visualitza
 menu-go = Vés

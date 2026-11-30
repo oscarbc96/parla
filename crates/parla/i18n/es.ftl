@@ -671,6 +671,7 @@ action-app-open-docs = Documentación de Parla
 action-app-open-keyboard-shortcuts = Atajos de teclado
 action-app-report-issue = Informar de un problema
 menu-settings = Ajustes…
+menu-file = Archivo
 menu-edit = Edición
 menu-view = Visualización
 menu-go = Ir
