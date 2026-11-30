@@ -466,6 +466,7 @@ switcher-group-channels = Canals
 switcher-group-people = Persones
 switcher-group-recent = Recents
 switcher-hint-people = persones
+switcher-hint-commands = ordres
 switcher-unread = Sense llegir
 switcher-unread-count = { $count } sense llegir
 

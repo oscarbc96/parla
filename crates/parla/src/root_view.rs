@@ -349,6 +349,8 @@ struct SwitcherPane {
     loading: Option<futures::future::AbortHandle>,
     _sub: Subscription,
     _observe: Option<Subscription>,
+    /// Watches for ">" to hand over to the command palette.
+    _commands: Subscription,
 }
 
 struct ShortcutsSheetPane {
@@ -3405,6 +3407,22 @@ impl RootView {
                 .as_ref()
                 .is_some_and(|r| r.session.read(cx).can_admin());
         let observe = browse.then(|| cx.observe(&picker, Self::switcher_changed));
+        // ">" first hands over to the command palette with the rest typed.
+        let commands = cx.observe_in(&picker, window, |this, picker, window, cx| {
+            let Some(rest) = picker
+                .read(cx)
+                .query()
+                .strip_prefix('>')
+                .map(str::to_string)
+            else {
+                return;
+            };
+            this.close_quick_switcher(window, cx);
+            this.open_command_palette(window, cx);
+            if let Some(p) = this.command_palette.as_ref().map(|p| p.picker.clone()) {
+                p.update(cx, |p, cx| p.set_query(rest.trim_start(), cx));
+            }
+        });
         self.switcher = Some(SwitcherPane {
             picker,
             found: Vec::new(),
@@ -3413,6 +3431,7 @@ impl RootView {
             loading: None,
             _sub: sub,
             _observe: observe,
+            _commands: commands,
         });
         cx.notify();
     }

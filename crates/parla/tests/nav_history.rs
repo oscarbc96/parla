@@ -400,3 +400,26 @@ fn buttons_are_enabled_only_when_a_valid_entry_is_reachable() {
         "only a gone entry behind"
     );
 }
+
+/// ">" first turns the switcher into the command palette, with what follows
+/// it as the palette's search (board QuickSwitcher).
+#[gpui::test]
+async fn gt_opens_the_command_palette(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let (view, cx) = view(cx, &e);
+    wait_channels_loaded(cx);
+    open_switcher_when_ready(&view, cx);
+    cx.simulate_input(">");
+    settle_visual_until(cx, |cx| {
+        view.read_with(cx, |v, _| v.command_palette().is_some())
+    });
+    view.read_with(cx, |v, _| {
+        assert!(v.quick_switcher().is_none(), "the switcher closed");
+    });
+    cx.simulate_input("theme");
+    let palette = view
+        .read_with(cx, |v, _| v.command_palette().cloned())
+        .expect("palette open");
+    assert_eq!(palette.read_with(cx, |p, _| p.query().to_string()), "theme");
+}
