@@ -641,6 +641,16 @@ pub fn view(path: PathBuf, version: String) -> SettingsView {
 }
 
 /// [`view`] opened on `page`.
+/// The plugins folder beside `settings_file`, made when missing.
+pub fn plugins_folder(settings_file: &std::path::Path) -> std::io::Result<PathBuf> {
+    let root = settings_file
+        .parent()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let dir = settings::ConfigPaths::at(root).plugins_dir;
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
 pub fn view_on(path: PathBuf, version: String, page: Page) -> SettingsView {
     let mut v = SettingsView::new(path, version);
     v.page = page;

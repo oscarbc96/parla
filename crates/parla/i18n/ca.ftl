@@ -799,6 +799,7 @@ code-viewer-lines =
 # Cerca de GIF (la pàgina Connectors)
 settings-gif-title = Connectors
 settings-gif-subtitle = Gestiona els connectors que afegeixen cerca de GIF i previsualitzacions d'enllaços.
+settings-open-plugins-folder = Obre la carpeta de connectors
 settings-gif-providers-title = Cerca de GIF
 settings-gif-providers-desc = Res surt del teu ordinador fins que afegeixis una clau i activis un proveïdor. Les claus es guarden a la clau del sistema, mai a settings.json.
 settings-gif-no-providers = Aquesta compilació no inclou cap proveïdor de GIF.

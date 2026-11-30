@@ -1476,3 +1476,20 @@ fn valid_gh_path_regrants_the_installed_plugin(cx: &mut TestAppContext) {
         "the resolved path is shown"
     );
 }
+
+/// The Plugins page's "Open plugins folder" (board SettingsPlugins) is drawn;
+/// the folder it shows is made beside settings.json when missing.
+#[gpui::test]
+fn plugins_page_opens_the_plugins_folder(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("settings-open-plugins-folder").is_some(),
+        "the button is drawn"
+    );
+    assert!(!paths.plugins_dir.exists());
+    let dir = parla::settings_window::plugins_folder(&paths.settings).unwrap();
+    assert_eq!(dir, paths.plugins_dir);
+    assert!(dir.is_dir(), "the folder is made");
+}

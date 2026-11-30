@@ -726,11 +726,18 @@ impl SettingsView {
         div()
             .flex()
             .flex_col()
-            .child(Self::page_header(
-                t!(l, "settings-gif-title").into_owned(),
-                Some(t!(l, "settings-gif-subtitle").into_owned()),
-                &colors,
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(metrics::SPACE_5)
+                    .child(div().flex_1().min_w_0().child(Self::page_header(
+                        t!(l, "settings-gif-title").into_owned(),
+                        Some(t!(l, "settings-gif-subtitle").into_owned()),
+                        &colors,
+                    )))
+                    .child(self.open_plugins_folder_button(l, cx)),
+            )
             .child(div().h(metrics::SPACE_4))
             .child(Self::section(
                 l,
@@ -768,6 +775,32 @@ impl SettingsView {
                 cx,
             ))
             .pb(metrics::SPACE_8)
+    }
+
+    /// "Open plugins folder": the folder beside settings.json where plugins
+    /// are installed, made when missing (board SettingsPlugins).
+    fn open_plugins_folder_button(
+        &self,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let colors = *cx.theme().colors();
+        let settings_file = self.path.clone();
+        components::controls::on_activate_app(
+            components::controls::small_button_with_icon(
+                "settings-open-plugins-folder",
+                components::icon::IconName::Folder,
+                t!(l, "settings-open-plugins-folder").into_owned(),
+                components::controls::ButtonKind::Secondary,
+                &colors,
+            )
+            .flex_none()
+            .debug_selector(|| "settings-open-plugins-folder".into()),
+            move |_, cx| match super::plugins_folder(&settings_file) {
+                Ok(dir) => cx.reveal_path(&dir),
+                Err(e) => crate::log::warn(&format!("plugins folder: {e}")),
+            },
+        )
     }
 
     /// The key field of provider `id`, made once.
