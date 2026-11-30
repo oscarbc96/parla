@@ -36,8 +36,9 @@ Parla makes network requests only for features you use:
   `log.include_content` adds message text to the MCP audit log only.
 - **Crash reports.** If Parla quits unexpectedly, it can save a redacted report
   on your device. Crash reports are never sent. The `crash_reports` setting turns
-  them off, keeps them without asking, or asks at the next start whether to show
-  or delete them.
+  them off, keeps them without asking, or asks at the next start: a dialog shows
+  the start of the report and offers **Open report folder**, **Delete report**
+  and **Keep**.
 - **Idle lock.** With `storage.lock_after_minutes` on, Parla closes its encrypted
   store, drops the store keys from memory after that long without input, and
   covers its windows until you unlock it.

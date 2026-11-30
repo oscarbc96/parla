@@ -262,9 +262,12 @@ mcp-status-on =
     }
 
 ## Informes de fallos
-crash-notice = Parla se cerró inesperadamente. Informe guardado localmente.
-crash-show = Mostrar
-crash-delete = Eliminar
+crash-title = Parla se cerró de forma inesperada
+crash-detail = Se guardó en este dispositivo un informe de lo que falló.
+crash-privacy = Los informes nunca salen de este dispositivo. Los nombres, el texto de los mensajes y las rutas se quitan antes de guardar.
+crash-open-folder = Abrir la carpeta de informes
+crash-delete = Borrar el informe
+crash-keep = Conservar
 action-app-show-crash-reports = Mostrar informes de fallos
 
 ## Actualizaciones

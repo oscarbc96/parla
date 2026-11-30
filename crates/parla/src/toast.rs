@@ -15,13 +15,12 @@ pub(crate) enum WarningSource {
     Disk,
 }
 
-/// A crash notice with a folder to show.
+/// A crash report from the previous run: its folder and the newest report's
+/// opening lines, for the crash dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CrashNotice {
-    pub text: String,
-    pub show_label: String,
-    pub delete_label: String,
     pub dir: PathBuf,
+    pub preview: Option<String>,
 }
 
 use crate::updates::UpdateNotice;
@@ -57,10 +56,7 @@ impl ConfigBanner {
         if let Some(m) = self.message_line() {
             return Some(m);
         }
-        if let Some(u) = &self.update {
-            return Some(u.text.clone().into());
-        }
-        self.crash.as_ref().map(|c| c.text.clone().into())
+        self.update.as_ref().map(|u| u.text.clone().into())
     }
 
     /// The text of an error, warning or standing notice (no update, no crash).
@@ -83,21 +79,9 @@ impl ConfigBanner {
         }
     }
 
-    /// Shows the crash notice with "Show" and "Delete" actions.
-    pub fn set_crash_notice(
-        &mut self,
-        text: String,
-        show_label: String,
-        delete_label: String,
-        dir: PathBuf,
-    ) {
-        self.crash = Some(CrashNotice {
-            text,
-            show_label,
-            delete_label,
-            dir,
-        });
-        self.dismissed = false;
+    /// Asks about the previous run's crash report (the crash dialog).
+    pub fn set_crash_notice(&mut self, dir: PathBuf, preview: Option<String>) {
+        self.crash = Some(CrashNotice { dir, preview });
     }
 
     /// Shows an available update with "Download" and "Skip this version" actions.
@@ -142,12 +126,7 @@ mod tests {
     #[test]
     fn dismissed_crash_yields_to_error() {
         let mut b = ConfigBanner::default();
-        b.set_crash_notice(
-            "crashed".into(),
-            "Show".into(),
-            "Delete".into(),
-            PathBuf::from("/tmp/crashes"),
-        );
+        b.set_crash_notice(PathBuf::from("/tmp/crashes"), None);
         b.dismissed = true;
         b.set_error(Some(SettingsError::Type {
             path: PathBuf::from("settings.json"),
