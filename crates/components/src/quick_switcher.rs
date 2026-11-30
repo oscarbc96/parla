@@ -476,6 +476,24 @@ impl PickerDelegate for SwitchDelegate {
         if !it.joined {
             side = side.debug_selector(move || format!("switcher-not-joined-{i}"));
         }
+        // The selected row ends with the key that opens it (board `.kbd` ⏎).
+        let side = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(SPACE_4)
+            .child(side.child(it.meta.clone()))
+            .when(selected, |d| {
+                d.child(
+                    crate::keycap::kbd(
+                        crate::keycap::RETURN.into(),
+                        colors.border,
+                        colors.text_muted,
+                        cx,
+                    )
+                    .debug_selector(move || format!("switcher-enter-{i}")),
+                )
+            });
         div()
             .flex()
             .items_center()
@@ -483,7 +501,7 @@ impl PickerDelegate for SwitchDelegate {
             .gap(SPACE_5)
             .h(SPACE_9)
             .child(name)
-            .child(side.child(it.meta.clone()))
+            .child(side)
             .into_any_element()
     }
 

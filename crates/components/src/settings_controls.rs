@@ -1095,11 +1095,7 @@ pub fn accent_swatch(
         .child(
             div()
                 .text_size(metrics::FONT_SIZE_XS)
-                .font_weight(if selected {
-                    metrics::FONT_WEIGHT_SEMIBOLD
-                } else {
-                    metrics::FONT_WEIGHT_MEDIUM
-                })
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                 .text_color(fade(colors.text_muted))
                 .child(name.into()),
         )

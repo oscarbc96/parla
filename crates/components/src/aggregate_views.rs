@@ -1386,10 +1386,17 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
         let (t_yes, t_no) = (this.clone(), this);
         let mark =
             (self.kind == AggregateKind::Unreads && count > 0 && !self.confirming).then(|| {
-                button(
-                    "aggregate-mark-all",
-                    t!(cx, "aggregate-mark-all-read").into_owned(),
-                    colors.text_accent,
+                // Board `.btn.btn-sm` with a check icon. The board's ⇧Esc key
+                // cap is left out: no key is bound to it.
+                crate::controls::on_activate_app(
+                    crate::controls::small_button_with_icon(
+                        "aggregate-mark-all",
+                        crate::icon::IconName::Check,
+                        t!(cx, "aggregate-mark-all-read").into_owned(),
+                        crate::controls::ButtonKind::Secondary,
+                        colors,
+                    )
+                    .debug_selector(|| "aggregate-mark-all".into()),
                     move |_, cx| this_req.update(cx, |v, cx| v.request_mark_all_read(cx)),
                 )
             });

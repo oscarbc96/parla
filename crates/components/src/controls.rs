@@ -187,6 +187,32 @@ pub fn small_button_with_icon(
         .child(label.into())
 }
 
+/// [`small_button_with_icon`] for a destructive action that is not the
+/// screen's main one (board `btn-sm` with `danger` text): the outlined frame
+/// with the label and glyph in `danger` (`status.error`).
+pub fn danger_small_button_with_icon(
+    id: impl Into<gpui::ElementId>,
+    icon: crate::icon::IconName,
+    label: impl Into<gpui::SharedString>,
+    colors: &ThemeColors,
+    danger: gpui::Hsla,
+) -> Stateful<Div> {
+    button_frame(id, ButtonKind::Secondary, true, colors)
+        .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py_0()
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+        .text_color(danger)
+        .gap(metrics::SPACE_4)
+        .child(
+            crate::icon::Icon::new(icon)
+                .size(metrics::ICON_SIZE_SM)
+                .color(danger),
+        )
+        .child(label.into())
+}
+
 /// An icon-only button: a titlebar-button sized hit target with `icon` in muted
 /// text, the hover ground and the focus ring, a tab stop that Enter and Space
 /// activate. `label` is required: it names the control (tooltip) since the icon

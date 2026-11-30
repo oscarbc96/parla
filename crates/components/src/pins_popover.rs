@@ -132,20 +132,24 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                                 colors,
                                 tokens.text_subtle,
                             )))
-                            .child(
-                                div()
-                                    .id(("pins-unpin", ix))
-                                    .debug_selector(move || format!("pins-unpin-{ix}"))
-                                    .flex_none()
-                                    .text_size(themes::metrics::FONT_SIZE_XS)
-                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                                    .text_color(colors.text_accent)
-                                    .child(t!(cx, "pins-unpin").into_owned())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                            .child({
+                                // An icon button, not an accent link (board
+                                // `.pin` ends with an icon-btn).
+                                let this = cx.entity().downgrade();
+                                crate::controls::icon_button_sized(
+                                    ("pins-unpin", ix),
+                                    crate::icon::IconName::Pin,
+                                    t!(cx, "pins-unpin").into_owned(),
+                                    crate::controls::IconButtonSize::Small,
+                                    colors,
+                                    move |_, cx| {
                                         cx.stop_propagation();
-                                        this.unpin(unpin_id.clone(), cx)
-                                    })),
-                            )
+                                        let id = unpin_id.clone();
+                                        this.update(cx, |this, cx| this.unpin(id, cx)).ok();
+                                    },
+                                )
+                                .debug_selector(move || format!("pins-unpin-{ix}"))
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| this.jump(id.clone(), cx))),
                     );
                 }
