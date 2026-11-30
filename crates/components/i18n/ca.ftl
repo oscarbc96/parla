@@ -607,7 +607,6 @@ notify-paused-tomorrow = Notificacions en pausa fins demà a les { $time }
 notify-paused-date = Notificacions en pausa fins al { $when }
 notify-resume = Reprèn les notificacions
 notify-menu-notifications = Notificacions
-notify-back = Enrere
 notify-level-title = Notifica sobre
 notify-level-default = Per defecte
 notify-level-all = Tots els missatges nous

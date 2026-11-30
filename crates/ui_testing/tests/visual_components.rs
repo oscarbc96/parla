@@ -611,6 +611,16 @@ fn quick_switcher_open() {
 
 /// A notification menu over a scenario at a point.
 fn menu_test(name: &str, scenario_name: &str, kind: components::MenuKind, at: (f32, f32)) {
+    menu_test_with(name, scenario_name, kind, at, false);
+}
+
+fn menu_test_with(
+    name: &str,
+    scenario_name: &str,
+    kind: components::MenuKind,
+    at: (f32, f32),
+    levels: bool,
+) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(scenario_name).unwrap();
@@ -619,6 +629,7 @@ fn menu_test(name: &str, scenario_name: &str, kind: components::MenuKind, at: (f
             s,
             StageOptions {
                 menu: Some((kind.clone(), at)),
+                menu_levels: levels,
                 ..Default::default()
             },
         )
@@ -677,6 +688,18 @@ fn conversation_menu_open() {
         "sidebar_starred",
         components::MenuKind::Row(domain::test_support::cid("C4")),
         (150.0, 120.0),
+    );
+}
+
+/// The same menu with Notifications open: the levels in a second popover.
+#[test]
+fn conversation_menu_levels() {
+    menu_test_with(
+        "conversation_menu_levels",
+        "sidebar_starred",
+        components::MenuKind::Row(domain::test_support::cid("C4")),
+        (150.0, 120.0),
+        true,
     );
 }
 

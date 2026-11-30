@@ -54,6 +54,8 @@ pub struct StageOptions {
     pub command_palette: Option<(Vec<components::CommandItem>, String)>,
     /// Open a notification menu at a point (logical pixels from the top left).
     pub menu: Option<(components::MenuKind, (f32, f32))>,
+    /// Open the menu's notification levels (a row menu's submenu).
+    pub menu_levels: bool,
     /// Show the scenario's thread as the pop-out window does: `banner` is the
     /// window header, the panel's own header is off.
     pub popout: bool,
@@ -1044,10 +1046,11 @@ impl Stage {
                 ],
                 _ => Vec::new(),
             };
-            (
-                cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx)),
-                at,
-            )
+            let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
+            if opts.menu_levels {
+                m.update(cx, |m, cx| m.show_levels(true, cx));
+            }
+            (m, at)
         });
         Self {
             rail_scroll: Default::default(),
