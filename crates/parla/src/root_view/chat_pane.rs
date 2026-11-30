@@ -2,12 +2,13 @@
 //! and in a pop-out: the bookmarks and huddle bars when the provider has them,
 //! and the subscriptions both windows need.
 
+use components::inline_editor::{InlineEditEvent, InlineEditor};
 use components::{
     BookmarksBar, ChannelIntroActions, Composer, ComposerEvent, ComposerSource, OpenUrl, Timeline,
     TimelineEvent,
 };
 use domain::{ConversationId, DraftKey, MessageId};
-use gpui::{App, AppContext as _, Context, Entity, Subscription, Window};
+use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
 use settings::SettingsStore;
 
 use crate::delete_confirm::DeleteConfirmHost;
@@ -50,7 +51,12 @@ impl ChatPane {
             .messages
             .inline_images;
         timeline.update(cx, |t, cx| t.set_inline_images(inline, cx));
-        let composer = cx.new(|cx| Composer::new(session.clone(), conversation.clone(), cx));
+        let composer = cx.new(|cx| {
+            let mut c = Composer::new(session.clone(), conversation.clone(), cx);
+            // Edits happen in the timeline row (board MessageStates).
+            c.set_inline_edits(true);
+            c
+        });
         crate::root_view::restore_draft(&session, &composer, &conversation, cx);
         let bookmarks = session
             .read(cx)
@@ -64,11 +70,15 @@ impl ChatPane {
         let mut subs = Vec::new();
         let c = composer.clone();
         let t = timeline.clone();
+        let edit_s = session.clone();
         subs.push(cx.subscribe_in(
             &timeline,
             window,
             move |this, _, ev: &TimelineEvent, window, cx| {
-                c.update(cx, |c, cx| c.handle_timeline_event(ev, cx));
+                // An edit opens in the row, not in the composer.
+                if !matches!(ev, TimelineEvent::EditRequested { .. }) {
+                    c.update(cx, |c, cx| c.handle_timeline_event(ev, cx));
+                }
                 match ev {
                     TimelineEvent::DeleteRequested { id, text } => crate::delete_confirm::open(
                         this,
@@ -83,28 +93,34 @@ impl ChatPane {
                     }
                     TimelineEvent::OpenThread(root) => open_thread(this, root.clone(), window, cx),
                     TimelineEvent::OpenInNewWindow(id) => open_window(this, id.clone(), window, cx),
-                    TimelineEvent::EditRequested { .. } => {}
+                    TimelineEvent::EditRequested { id, text } => {
+                        start_inline_edit(&edit_s, &t, &c, id.clone(), text, window, cx)
+                    }
                 }
             },
         ));
-        // The message being edited is marked in the timeline.
-        let marked = timeline.clone();
-        subs.push(cx.observe(&composer, move |_, c, cx| {
-            let id = c.read(cx).editing().cloned();
-            marked.update(cx, |t, cx| t.set_editing(id, cx));
-        }));
         let s = session.clone();
         let sent = conversation.clone();
         let followed = timeline.clone();
-        subs.push(
-            cx.subscribe(&composer, move |_, _, ev: &ComposerEvent, cx| {
+        let (edit_s, edit_c) = (session.clone(), composer.clone());
+        subs.push(cx.subscribe_in(
+            &composer,
+            window,
+            move |_, _, ev: &ComposerEvent, window, cx| {
                 handle_composer_event(&s, &sent, ev, cx);
-                // The user's own message scrolls the timeline to it.
-                if matches!(ev, ComposerEvent::Submit { .. }) {
-                    followed.update(cx, |t, cx| t.follow_latest(cx));
+                match ev {
+                    // The user's own message scrolls the timeline to it.
+                    ComposerEvent::Submit { .. } => {
+                        followed.update(cx, |t, cx| t.follow_latest(cx));
+                    }
+                    // Up on an empty composer edits the last message in place.
+                    ComposerEvent::EditRequested { id, text } => {
+                        start_inline_edit(&edit_s, &followed, &edit_c, id.clone(), text, window, cx)
+                    }
+                    _ => {}
                 }
-            }),
-        );
+            },
+        ));
         ChatPane {
             conversation,
             bookmarks,
@@ -161,6 +177,45 @@ pub(crate) fn handle_composer_event(
                 s.schedule(conversation.clone(), None, text, Vec::new(), post_at, cx)
             });
         }
-        ComposerEvent::Cancel => {}
+        ComposerEvent::Cancel | ComposerEvent::EditRequested { .. } => {}
     }
+}
+
+/// Opens message `id` for editing in its timeline row: the inline editor
+/// takes the body's place and the focus; Save sends the edit in the
+/// provider's markup, and Save or Cancel gives the focus back to `composer`.
+#[allow(clippy::too_many_arguments)]
+fn start_inline_edit<H: 'static>(
+    session: &Entity<WorkspaceSession>,
+    timeline: &Entity<Timeline<WorkspaceSession>>,
+    composer: &Entity<Composer<WorkspaceSession>>,
+    id: MessageId,
+    text: &str,
+    window: &mut Window,
+    cx: &mut Context<H>,
+) {
+    let composed = ComposerSource::decode(session.read(cx), text);
+    let editor = cx.new(|cx| InlineEditor::new(id, &composed, cx));
+    let (s, t, c) = (session.clone(), timeline.clone(), composer.clone());
+    cx.subscribe_in(
+        &editor,
+        window,
+        move |_, _, ev: &InlineEditEvent, window, cx| {
+            if let InlineEditEvent::Save { id, body } = ev {
+                s.update(cx, |s, cx| {
+                    let text = ComposerSource::encode(s, body);
+                    s.edit(id.clone(), text, cx)
+                });
+            }
+            if matches!(ev, InlineEditEvent::Save { .. } | InlineEditEvent::Cancel) {
+                t.update(cx, |t, cx| t.set_inline_editor(None, cx));
+                let h = c.read(cx).focus_handle(cx);
+                window.focus(&h, cx);
+            }
+        },
+    )
+    .detach();
+    timeline.update(cx, |t, cx| t.set_inline_editor(Some(editor.clone()), cx));
+    let h = editor.read(cx).focus_handle(cx);
+    window.focus(&h, cx);
 }

@@ -141,6 +141,7 @@ header-members =
 author-unknown = Unknown
 message-edited = (edited)
 message-editing = Editing
+inline-edit-save = Save
 message-app-tag = APP
 message-not-sent = Not sent.
 message-failed-maybe-sent = May have been sent. Check before retrying.

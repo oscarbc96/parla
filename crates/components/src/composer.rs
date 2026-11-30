@@ -439,6 +439,13 @@ pub enum ComposerEvent {
         post_at: i64,
     },
     Cancel,
+    /// Up on an empty composer asks to edit the user's last message; sent
+    /// instead of entering edit mode when the host edits inline
+    /// ([`Composer::set_inline_edits`]).
+    EditRequested {
+        id: MessageId,
+        text: String,
+    },
 }
 
 pub struct Composer<S: ComposerSource + 'static> {
@@ -446,6 +453,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     conversation: ConversationId,
     input: Entity<TextInput>,
     editing: Option<MessageId>,
+    /// The host edits messages inline in the timeline: Up asks it to.
+    inline_edits: bool,
     /// Set in reply mode: the thread root replies go to.
     reply_root: Option<MessageId>,
     /// The composer sits on `bg.app` (the main pane) rather than on the panel
@@ -604,6 +613,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             conversation,
             input,
             editing: None,
+            inline_edits: false,
             reply_root: None,
             app_ground: true,
             placeholder: None,
@@ -2045,6 +2055,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         cx.notify();
     }
 
+    /// Edits happen inline in the host's timeline: Up on an empty composer
+    /// emits [`ComposerEvent::EditRequested`] instead of entering edit mode.
+    pub fn set_inline_edits(&mut self, on: bool) {
+        self.inline_edits = on;
+    }
+
     /// Wires a timeline's `EditRequested` into edit mode (subscribe from the host view).
     pub fn handle_timeline_event(&mut self, ev: &TimelineEvent, cx: &mut Context<Self>) {
         match ev {
@@ -2559,7 +2575,11 @@ impl<S: ComposerSource + 'static> Composer<S> {
         });
         if let Some(m) = last {
             let (id, text) = (m.id.clone(), m.text.to_string());
-            self.begin_edit(id, text, cx);
+            if self.inline_edits {
+                cx.emit(ComposerEvent::EditRequested { id, text });
+            } else {
+                self.begin_edit(id, text, cx);
+            }
         }
     }
 
@@ -2588,7 +2608,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 }
 
 /// `t` without leading and trailing whitespace (spans shifted), `None` when nothing is left.
-fn trimmed_body(t: &ComposedText) -> Option<ComposedText> {
+pub(crate) fn trimmed_body(t: &ComposedText) -> Option<ComposedText> {
     let text: &str = &t.text;
     let trimmed = text.trim();
     if trimmed.is_empty() {

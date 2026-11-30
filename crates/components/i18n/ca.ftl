@@ -140,6 +140,7 @@ header-members =
 author-unknown = Desconegut
 message-edited = (editat)
 message-editing = Editant
+inline-edit-save = Desa
 message-app-tag = APP
 message-not-sent = No enviat.
 message-failed-maybe-sent = Pot ser que s'hagi enviat. Comprova-ho abans de tornar-ho a provar.
