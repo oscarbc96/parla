@@ -518,6 +518,7 @@ plain_tests!(
     composer_composing,
     composer_attachments,
     composer_snippet_offer,
+    composer_snippet_languages,
     snippet_card,
     snippet_card_expanded,
     clip_controls,

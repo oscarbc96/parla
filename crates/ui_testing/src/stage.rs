@@ -759,6 +759,9 @@ impl Stage {
             }
             if let Some(text) = &d.snippet_paste {
                 composer.update(cx, |c, cx| c.offer_snippet(text.clone(), window, cx));
+                if d.snippet_languages {
+                    composer.update(cx, |c, cx| c.toggle_language_menu(window, cx));
+                }
             }
             if let Some(stage) = d.send_later {
                 composer.update(cx, |c, cx| {

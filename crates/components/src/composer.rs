@@ -958,7 +958,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Opens the language list (focus in its filter) or closes it (focus back on the title).
-    fn toggle_language_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn toggle_language_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(o) = &mut self.snippet_offer else {
             return;
         };
@@ -3618,12 +3618,18 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 )
             });
             div()
+                .id("composer-snippet-languages")
                 .debug_selector(|| "composer-snippet-languages".into())
                 .absolute()
                 .top_full()
                 .left_0()
                 .right_0()
                 .mt(metrics::SPACE_2)
+                // A bounded, scrolling list: the full list is taller than
+                // the dialog.
+                .max_h(metrics::LAYOUT_POPOVER_SM)
+                .overflow_y_scroll()
+                .occlude()
                 .flex()
                 .flex_col()
                 .gap(metrics::SPACE_1)
@@ -3830,7 +3836,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .flex_1()
                             .child(label(t!(l, "snippet-offer-language").into_owned()))
                             .child(lang_button)
-                            .children(menu),
+                            // Painted last, so the preview and the buttons
+                            // below never cover the list.
+                            .children(menu.map(|m| gpui::deferred(m).priority(2))),
                     ),
             )
             .child(preview)

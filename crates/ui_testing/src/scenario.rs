@@ -54,6 +54,8 @@ pub struct Draft {
     pub gif_picker: Option<GifPickerOpen>,
     /// This long text was just pasted: the snippet offer is open on it.
     pub snippet_paste: Option<String>,
+    /// With `snippet_paste`, its language list is open too.
+    pub snippet_languages: bool,
 }
 
 /// A GIF picker open over the composer: the source's tabs and its first page.
@@ -3581,6 +3583,18 @@ fn composer_snippet_offer() -> Scenario {
     )
 }
 
+/// The snippet dialog with its language list open (focus in its filter).
+fn composer_snippet_languages() -> Scenario {
+    composer(
+        "composer_snippet_languages",
+        Some(Draft {
+            snippet_paste: Some(rust_source(42)),
+            snippet_languages: true,
+            ..Default::default()
+        }),
+    )
+}
+
 fn banner(name: &'static str, kind: Banner) -> Scenario {
     let mut s = general(name, vec![from("C1", &at(T0, 1), "u2", "Anyone there?")]);
     s.banner = Some(kind);
@@ -4353,6 +4367,7 @@ pub fn all() -> Vec<Scenario> {
         clip_controls(),
         clip_speed_menu(),
         composer_snippet_offer(),
+        composer_snippet_languages(),
         files("files", Vec::new()),
         files_tab("files_tab", true),
         files_tab("files_tab_empty", false),
