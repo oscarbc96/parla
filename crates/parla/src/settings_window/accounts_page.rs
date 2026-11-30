@@ -215,7 +215,7 @@ impl SettingsView {
                     t!(l, "settings-accounts-sign-out").into_owned(),
                     false,
                     Some(components::icon::IconName::Logout),
-                    Vec::new(),
+                    Default::default(),
                     window,
                     cx,
                     move |_, _, cx| {
@@ -359,7 +359,7 @@ impl SettingsView {
                     t!(l, "settings-store-clear").into_owned(),
                     true,
                     Some(components::icon::IconName::Trash),
-                    Vec::new(),
+                    Default::default(),
                     window,
                     cx,
                     |_, _, cx| super::clear_cache(cx),

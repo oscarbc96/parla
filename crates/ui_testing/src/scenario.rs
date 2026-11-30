@@ -256,6 +256,8 @@ pub enum AdminStage {
         icon: Option<components::icon::IconName>,
         /// What the step removes, with ticked boxes.
         checklist: &'static [&'static str],
+        /// A name to type before the confirm button wakes.
+        typed: Option<&'static str>,
     },
 }
 
@@ -4246,6 +4248,7 @@ pub fn all() -> Vec<Scenario> {
                 danger: false,
                 icon: None,
                 checklist: &[],
+                typed: None,
             },
         ),
         channel_admin(
@@ -4257,6 +4260,7 @@ pub fn all() -> Vec<Scenario> {
                 danger: true,
                 icon: None,
                 checklist: &[],
+                typed: None,
             },
         ),
         channel_admin(
@@ -4272,6 +4276,7 @@ pub fn all() -> Vec<Scenario> {
                     "Its drafts and queued messages that were not sent",
                     "Its saved sign-in",
                 ],
+                typed: Some("Example Workspace"),
             },
         ),
         channel_admin(
@@ -4287,6 +4292,7 @@ pub fn all() -> Vec<Scenario> {
                     "Drafts and queued messages that were not sent",
                     "Saved sign-ins for every workspace",
                 ],
+                typed: None,
             },
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),

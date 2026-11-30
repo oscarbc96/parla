@@ -3129,13 +3129,13 @@ impl SettingsView {
         confirm: String,
         danger: bool,
         icon: Option<components::icon::IconName>,
-        checklist: Vec<String>,
+        extras: app_confirm::Extras,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         app_confirm::open(
-            self, title, detail, confirm, danger, icon, checklist, window, cx, then,
+            self, title, detail, confirm, danger, icon, extras, window, cx, then,
         );
     }
 
@@ -3217,7 +3217,10 @@ impl SettingsView {
                     t!(l, "shell-delete-all-confirm").into_owned(),
                     true,
                     Some(components::icon::IconName::Refresh),
-                    crate::root_view::delete_all_checklist(&l),
+                    app_confirm::Extras {
+                        checklist: crate::root_view::delete_all_checklist(&l),
+                        ..Default::default()
+                    },
                     window,
                     cx,
                     |_, _, cx| {

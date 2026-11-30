@@ -105,6 +105,21 @@ async fn confirmed_remove_deletes_and_shows_the_next_workspace(cx: &mut TestAppC
     let (view, cx) = view(cx, &e);
     view.update_in(cx, |v, window, cx| v.remove_workspace(window, cx));
     cx.run_until_parked();
+    // Remove stays off until the workspace's name is typed (it opens in
+    // the field).
+    answer(cx, true);
+    assert!(e.sqlite.path(&key("w1")).exists(), "nothing removed yet");
+    let name = cx.update(|_, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.read(cx);
+        w.accounts()
+            .iter()
+            .find(|a| a.key.id.0 == "w1")
+            .map(|a| a.name.to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "w1".into())
+    });
+    cx.simulate_input(&name);
+    cx.run_until_parked();
     answer(cx, true);
     // The database, its key and the media cache go on the store's threads.
     let (v, gone) = (view.clone(), e.sqlite.path(&key("w1")));
