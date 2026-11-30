@@ -260,10 +260,11 @@ fn arrow_keys_move_in_the_grid(cx: &mut TestAppContext) {
     assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 0);
     press(vcx, "right");
     assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 1);
+    // Four columns (board ComposerExtras): Down moves one row of four.
     press(vcx, "down");
-    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 4);
+    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 5);
     press(vcx, "left");
-    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 3);
+    assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 4);
     press(vcx, "up");
     assert_eq!(picker(&v, vcx).read_with(vcx, |p, _| p.selected()), 0);
     // Up from the first row returns to the search box.
