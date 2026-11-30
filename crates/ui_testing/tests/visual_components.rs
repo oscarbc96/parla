@@ -550,6 +550,7 @@ plain_tests!(
     composer_snippet_languages,
     snippet_card,
     snippet_card_expanded,
+    snippet_diff,
     clip_controls,
     clip_speed_menu,
     files,

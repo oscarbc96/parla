@@ -392,6 +392,32 @@ pub struct SnippetCard {
     /// text was cut at [`MAX_LINES`] or [`MAX_BYTES`]. Copy then copies the preview.
     pub partial: bool,
     pub expanded: bool,
+    /// A diff or patch: lines added and removed, for the header's counts.
+    pub diff: Option<(usize, usize)>,
+}
+
+/// How a line of a diff reads (board CodeFiles: added and removed lines on
+/// the soft success and danger grounds, hunk headers muted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffLine {
+    Added,
+    Removed,
+    Hunk,
+    Context,
+}
+
+/// The kind of diff line `line` is; the `+++` and `---` file headers are
+/// context, not changes.
+pub fn diff_line(line: &str) -> DiffLine {
+    if line.starts_with("@@") {
+        DiffLine::Hunk
+    } else if line.starts_with('+') && !line.starts_with("+++") {
+        DiffLine::Added
+    } else if line.starts_with('-') && !line.starts_with("---") {
+        DiffLine::Removed
+    } else {
+        DiffLine::Context
+    }
 }
 
 impl SnippetCard {
@@ -413,7 +439,15 @@ impl SnippetCard {
             .collect();
         let total_lines = total_lines.map(|t| t as usize);
         let partial = cut || total_lines.map_or(size > preview.len() as u64, |t| t > lines.len());
+        let diff = language.filter(|l| l.id == "diff").map(|_| {
+            lines.iter().fold((0, 0), |(a, r), l| match diff_line(l) {
+                DiffLine::Added => (a + 1, r),
+                DiffLine::Removed => (a, r + 1),
+                _ => (a, r),
+            })
+        });
         Self {
+            diff,
             language,
             lines: lines.into(),
             spans: spans.into(),
@@ -612,6 +646,25 @@ pub fn render_snippet(
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "snippet-lines", count = c.line_count() as i64).into_owned()),
         )
+        // A diff's counts (board CodeFiles: "+3 −2").
+        .children(c.diff.map(|(added, removed)| {
+            div()
+                .debug_selector(|| "snippet-diff-counts".into())
+                .flex()
+                .flex_none()
+                .gap(metrics::SPACE_3)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .child(
+                    div()
+                        .text_color(theme.status().success)
+                        .child(format!("+{added}")),
+                )
+                .child(
+                    div()
+                        .text_color(theme.status().error)
+                        .child(format!("\u{2212}{removed}")),
+                )
+        }))
         .child(div().flex_1())
         .child(
             crate::controls::icon_button(
@@ -646,11 +699,24 @@ pub fn render_snippet(
             .debug_selector(|| "snippet-open".into()),
         );
     let gutter = metrics::LAYOUT_CODE_GUTTER;
+    let is_diff = c.diff.is_some();
     let rows = c.shown().iter().enumerate().map(|(i, line)| {
         let n = i + 1;
+        let kind = if is_diff {
+            diff_line(line)
+        } else {
+            DiffLine::Context
+        };
         div()
             .debug_selector(move || format!("snippet-line-{n}"))
             .flex()
+            .min_w_full()
+            .map(|d| match kind {
+                DiffLine::Added => d.bg(tokens.success_soft),
+                DiffLine::Removed => d.bg(tokens.danger_soft),
+                DiffLine::Hunk => d.text_color(tokens.text_subtle),
+                DiffLine::Context => d,
+            })
             .child(
                 div()
                     .flex_none()

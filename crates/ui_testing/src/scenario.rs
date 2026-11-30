@@ -3501,6 +3501,37 @@ fn snippet_card(name: &'static str, expanded: bool) -> Scenario {
     s
 }
 
+/// A shared patch: the header counts its changes, added and removed lines
+/// sit on the soft success and danger grounds (board CodeFiles).
+fn snippet_diff() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u2", "the fix for the sidebar order");
+    let mut f = file(
+        "F1",
+        "sidebar-order.patch",
+        "text/plain",
+        620,
+        FileKind::Snippet,
+    );
+    let patch = r#"diff --git a/src/sidebar.rs b/src/sidebar.rs
+--- a/src/sidebar.rs
++++ b/src/sidebar.rs
+@@ -40,7 +40,8 @@ fn sort(rows: &mut [Row]) {
+     rows.sort_by(|a, b| {
+-        a.name.cmp(&b.name)
+-            .then(a.id.cmp(&b.id))
++        a.starred.cmp(&b.starred).reverse()
++            .then(a.name.cmp(&b.name))
++            .then(a.id.cmp(&b.id))
+     });
+ }"#;
+    f.preview = Some(Arc::from(patch));
+    f.lines = Some(12);
+    m.files = Arc::from([f]);
+    let mut s = general("snippet_diff", vec![m]);
+    s.expanded_snippets = vec!["F1"];
+    s
+}
+
 /// A clip open in the timeline, paused with its controls showing.
 #[derive(Clone, Debug)]
 pub struct StagedClip {
@@ -4364,6 +4395,7 @@ pub fn all() -> Vec<Scenario> {
         emoji_picker_custom(),
         snippet_card("snippet_card", false),
         snippet_card("snippet_card_expanded", true),
+        snippet_diff(),
         clip_controls(),
         clip_speed_menu(),
         composer_snippet_offer(),
