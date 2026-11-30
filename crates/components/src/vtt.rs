@@ -137,6 +137,11 @@ impl Captions {
             .find(|&i| ms < self.cues[i].end_ms)
     }
 
+    /// Every cue, sorted by start (the transcript).
+    pub fn cues(&self) -> &[Cue] {
+        &self.cues
+    }
+
     /// The cue showing at `ms`.
     pub fn at(&self, ms: u64) -> Option<&Cue> {
         self.index_at(ms).map(|i| &self.cues[i])

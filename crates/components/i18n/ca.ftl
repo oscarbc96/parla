@@ -372,6 +372,7 @@ clip-speed-value = { $fraction ->
 clip-seek-value = { $position } de { $total }
 clip-volume-value = { $percent } %
 clip-captions-error = No s'han pogut carregar els subtítols.
+clip-transcript = Transcripció
 clip-seek = Posició
 clip-volume = Volum
 
