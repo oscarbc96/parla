@@ -1383,6 +1383,7 @@ a11y-unavailable = No disponible
 plugin-tag-label = Connector: { $name }
 plugin-preview-loading = S'està carregant la previsualització
 plugin-preview-failed = Aquesta previsualització no està disponible
+plugin-panel-permissions = Permisos
 plugin-panel-refresh = Actualitza
 plugin-panel-footer = Dibuixat per Parla a partir de l'arbre de vista del connector
 plugin-view-loading = S'està carregant

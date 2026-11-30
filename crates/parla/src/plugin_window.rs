@@ -55,6 +55,9 @@ impl PluginWindow {
                 }
                 // It is already in its window.
                 PluginPanelEvent::PopOut => {}
+                PluginPanelEvent::Permissions => {
+                    crate::app_state::open_settings_page(cx, crate::settings_window::Page::Plugins)
+                }
             },
         ));
         if let Some(ui) = cx.try_global::<PluginUiHandle>().map(|h| h.0.clone()) {

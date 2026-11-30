@@ -27,6 +27,9 @@ pub enum PluginPanelEvent {
     /// The user asked for the view in a window of its own; the host moves
     /// it there.
     PopOut,
+    /// The user asked what the plugin may do; the host shows its permissions
+    /// (Settings, Plugins).
+    Permissions,
     /// What the user did in the view (a click, a tab, Refresh from the header).
     View(ViewEvent),
 }
@@ -267,6 +270,20 @@ impl Render for PluginPanel {
                                 )
                             }),
                     ),
+            )
+            .child(
+                crate::controls::icon_button(
+                    "plugin-panel-permissions",
+                    IconName::Shield,
+                    t!(l, "plugin-panel-permissions").into_owned(),
+                    &colors,
+                    {
+                        let this = this.clone();
+                        move |_, cx| this.update(cx, |_, cx| cx.emit(PluginPanelEvent::Permissions))
+                    },
+                )
+                .debug_selector(|| "plugin-panel-permissions".into())
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
             .child(
                 crate::controls::icon_button(

@@ -1383,6 +1383,7 @@ a11y-unavailable = No disponible
 plugin-tag-label = Plugin: { $name }
 plugin-preview-loading = Cargando la vista previa
 plugin-preview-failed = Esta vista previa no está disponible
+plugin-panel-permissions = Permisos
 plugin-panel-refresh = Actualizar
 plugin-panel-footer = Dibujado por Parla a partir del árbol de vista del plugin
 plugin-view-loading = Cargando
