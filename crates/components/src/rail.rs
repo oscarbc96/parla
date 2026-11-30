@@ -194,8 +194,19 @@ pub struct RailActions {
     pub settings: Option<AddFn>,
     /// The signed-in user's avatar under Settings.
     pub me: Option<RailSelf>,
+    /// A call in progress: its tile sits above Settings and opens the call's
+    /// conversation (board Rail).
+    pub huddle: Option<RailHuddle>,
     /// The workspace list's scroll position, kept across frames.
     pub scroll: RailScroll,
+}
+
+/// The rail's "huddle in progress" tile.
+#[derive(Clone)]
+pub struct RailHuddle {
+    /// Where the call is ("#design-crit"), for the tooltip and label.
+    pub place: SharedString,
+    pub open: AddFn,
 }
 
 /// Scroll state of the workspace list: the handle, and the active workspace
@@ -581,8 +592,48 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
         )
         .into_any_element(),
     );
-    if actions.settings.is_none() && actions.me.is_none() {
+    if actions.settings.is_none() && actions.me.is_none() && actions.huddle.is_none() {
         return out;
+    }
+    // A call in progress sits above Settings; it takes the auto margin that
+    // pushes the bottom group down.
+    if let Some(h) = actions.huddle.as_ref() {
+        let open = h.open.clone();
+        let place = h.place.clone();
+        let label = {
+            let l = i18n::gpui::localizer(cx);
+            t!(l, "rail-huddle", place = place.to_string()).into_owned()
+        };
+        out.push(
+            crate::controls::on_activate_app(
+                div()
+                    .id("rail-huddle")
+                    .debug_selector(|| "rail-huddle".into())
+                    .flex_none()
+                    .mt_auto()
+                    .size(themes::metrics::SPACE_10)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(themes::metrics::RADIUS_LG)
+                    .bg(tokens.success_soft)
+                    .cursor_pointer()
+                    .hover(|h| h.bg(tokens.sidebar_hover))
+                    .role(gpui::Role::Button)
+                    .aria_label(label.clone())
+                    .tooltip(crate::reactions::tooltip_lazy(move |_| label.clone()))
+                    .child(
+                        crate::icon::Icon::new(crate::icon::IconName::Headphones)
+                            .size(themes::metrics::ICON_SIZE_XL)
+                            .color(cx.theme().status().success),
+                    )
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(cx.theme().colors())),
+                move |window, cx| open(window, cx),
+            )
+            .into_any_element(),
+        );
     }
     // Settings and the own avatar sit at the bottom of the rail.
     if let Some(open) = actions.settings.clone() {
@@ -592,8 +643,9 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                     .id("rail-settings")
                     .debug_selector(|| "rail-settings".into())
                     .flex_none()
-                    // An auto top margin pushes it (and the avatar) to the bottom.
-                    .mt_auto()
+                    // An auto top margin pushes it (and the avatar) to the
+                    // bottom, unless the huddle tile above it already does.
+                    .when(actions.huddle.is_none(), |d| d.mt_auto())
                     .size(themes::metrics::SPACE_10)
                     .flex()
                     .items_center()
@@ -634,7 +686,10 @@ pub fn render_rail(items: &[RailItem], actions: &RailActions, cx: &App) -> Vec<A
                 )
                 .id("rail-self")
                 .debug_selector(|| "rail-self".into())
-                .when(actions.settings.is_none(), |d| d.mt_auto())
+                .when(
+                    actions.settings.is_none() && actions.huddle.is_none(),
+                    |d| d.mt_auto(),
+                )
                 .cursor_pointer()
                 .tooltip(crate::reactions::tooltip_lazy(move |cx| {
                     let l = i18n::gpui::localizer(cx);

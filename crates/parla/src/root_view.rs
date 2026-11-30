@@ -5028,11 +5028,26 @@ impl Render for RootView {
                         crate::app_state::open_settings(cx)
                     })),
                     me: None,
+                    huddle: None,
                 }
             })
             .clone();
         actions.aggregate_open = self.aggregate_kind();
         actions.me = rail_me;
+        actions.huddle = cx
+            .try_global::<crate::call_manager::CallManagerHandle>()
+            .and_then(|h| h.0.read(cx).active(cx))
+            .map(|(key, title)| {
+                let root = cx.entity().downgrade();
+                components::rail::RailHuddle {
+                    place: format!("#{title}").into(),
+                    open: std::rc::Rc::new(move |window, cx| {
+                        let (ws, c) = (key.workspace.clone(), key.conversation.clone());
+                        root.update(cx, |this, cx| this.navigate(ws, c, None, window, cx))
+                            .ok();
+                    }),
+                }
+            });
         let rail_children = components::rail::render_rail(&items, &actions, cx);
         if actions.scroll.pending() {
             // The list is measured after its first frame; draw once more to

@@ -432,6 +432,8 @@ enum Body {
         huddle: Option<Entity<components::HuddleBar<ScenarioSession>>>,
         /// The call bar of a running call.
         call_bar: Option<Entity<components::CallBar>>,
+        /// The running call's conversation, for the rail's huddle tile.
+        call_title: Option<gpui::SharedString>,
         /// The call's video stage and each tile's test image.
         video: Option<StageVideo>,
         profile: Option<Entity<components::ProfilePanel<ScenarioSession>>>,
@@ -884,6 +886,7 @@ impl Stage {
             .call
             .clone()
             .map(|m| cx.new(|cx| components::CallBar::new(m, cx)));
+        let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
             StageVideo::new(m, cx)
@@ -1094,6 +1097,7 @@ impl Stage {
                 bookmarks,
                 huddle,
                 call_bar,
+                call_title,
                 video,
                 profile,
                 details,
@@ -1145,6 +1149,7 @@ impl Render for Stage {
                 bookmarks,
                 huddle,
                 call_bar,
+                call_title,
                 video,
                 profile,
                 details,
@@ -1234,6 +1239,12 @@ impl Render for Stage {
                                 ))
                             })
                             .flatten(),
+                        huddle: call_title
+                            .clone()
+                            .map(|title| components::rail::RailHuddle {
+                                place: format!("#{title}").into(),
+                                open: std::rc::Rc::new(|_, _| {}),
+                            }),
                     };
                     div()
                         .flex()

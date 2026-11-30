@@ -1291,6 +1291,22 @@ impl CallManager {
 
     /// The running call is the huddle of `c` in `ws` (the call bar shows it,
     /// so the conversation offers no Start or Join).
+    /// The call in progress (joining or live), with the name of its
+    /// conversation; `None` when idle.
+    pub fn active(&self, cx: &App) -> Option<(CallKey, String)> {
+        let key = match &self.native {
+            Some(n) => n.key.clone(),
+            None => self.controller.as_ref().and_then(|ctl| {
+                let st = ctl.read(cx).state();
+                (st.phase != CallPhase::Idle)
+                    .then(|| st.key.clone())
+                    .flatten()
+            })?,
+        };
+        let title = self.title(&key, cx);
+        Some((key, title))
+    }
+
     pub fn in_call_for(&self, ws: &WorkspaceKey, c: &ConversationId, cx: &App) -> bool {
         if let Some(n) = &self.native {
             return n.key.workspace == *ws && n.key.conversation == *c;
