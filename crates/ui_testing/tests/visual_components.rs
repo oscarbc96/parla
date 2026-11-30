@@ -242,6 +242,42 @@ fn pseudo(name: &str) {
     }
 }
 
+/// The scenario in a shipped translation (`es`, `ca`), so each language has
+/// a baseline to compare with the boards; its golden is `<scenario>_<code>`.
+/// One screen per language: the baselines folder is capped at 40 MB.
+fn localized(name: &str, code: &str) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            let lang: i18n::LanguageIdentifier = code.parse().unwrap();
+            assert!(i18n::gpui::set_pref_with_os(
+                cx,
+                i18n::LocalePref::Code(lang),
+                &[]
+            ));
+        });
+        let s = scenario::by_name(name).unwrap_or_else(|| panic!("no scenario {name}"));
+        let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
+        assert_matches(
+            SUITE,
+            &format!("{name}_{code}"),
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+#[test]
+fn rail_and_header_es() {
+    localized("rail_and_header", "es");
+}
+
+#[test]
+fn rail_and_header_ca() {
+    localized("rail_and_header", "ca");
+}
+
 #[test]
 fn sign_in_email_en_xa() {
     pseudo("sign_in_email");
