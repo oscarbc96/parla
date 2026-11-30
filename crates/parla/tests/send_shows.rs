@@ -119,3 +119,37 @@ async fn sending_scrolls_back_down_after_scrolling_up(cx: &mut TestAppContext) {
         "sending brings the list back to the newest message"
     );
 }
+
+/// Editing a message from the composer marks its row (an "Editing" chip on
+/// the accent-soft ground); cancelling the edit clears the mark.
+#[gpui::test]
+async fn editing_marks_the_row_until_cancelled(cx: &mut TestAppContext) {
+    let (view, cx) = start(cx, 3).await;
+    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
+    let id = MessageId {
+        conversation: cid("C1"),
+        ts: MessageTs(Arc::from(format!("{}.000100", 1_700_000_000 + 2 * 60))),
+    };
+    assert!(cx.debug_bounds("message-editing-chip").is_none());
+    composer.update(cx, |c, cx| {
+        c.begin_edit(id.clone(), "History message 2".into(), cx)
+    });
+    frames(cx);
+    let chip = cx.debug_bounds("message-editing-chip").expect("chip drawn");
+    let sel: &'static str = Box::leak(format!("timeline-row-{}", id.ts.0).into_boxed_str());
+    let row = cx.debug_bounds(sel).expect("row drawn");
+    assert!(
+        row.contains(&chip.center()),
+        "the chip sits in the edited row"
+    );
+    cx.update(|window, cx| {
+        let h = composer.read(cx).focus_handle(cx);
+        window.focus(&h, cx);
+    });
+    cx.simulate_keystrokes("escape");
+    frames(cx);
+    assert!(
+        cx.debug_bounds("message-editing-chip").is_none(),
+        "cancel clears it"
+    );
+}

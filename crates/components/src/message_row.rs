@@ -230,6 +230,9 @@ pub struct MessageRow {
     pub failed_actions: Option<FailedActions>,
     pub grouped: bool,
     pub selected: bool,
+    /// The composer is editing this message: an "Editing" chip by the name
+    /// (board MessageStates; the host paints the row's accent-soft ground).
+    pub editing: bool,
     /// The ground under the row, for compositing a dimmed pending avatar.
     pub ground: Hsla,
     pub density: Density,
@@ -658,6 +661,7 @@ impl MessageRow {
                     })
                     .children(self.status.take().map(|e| status_glyph(e, alpha, colors)))
                     .when(self.is_bot, |d| d.child(app_tag(theme, l)))
+                    .when(self.editing, |d| d.child(editing_chip(theme, l)))
                     .child(if queued {
                         queued_label(theme, l).into_any_element()
                     } else {
@@ -676,6 +680,9 @@ impl MessageRow {
         // A grouped row has no header, so its "Queued" label sits above the text.
         if queued && self.grouped {
             body = body.child(queued_label(theme, l));
+        }
+        if self.editing && self.grouped {
+            body = body.child(div().flex().child(editing_chip(theme, l)));
         }
         body = body.child(body_el);
         if let DeliveryState::Failed(_) = &self.state {
@@ -840,6 +847,22 @@ fn failed_strip(
             ));
     }
     strip.into_any_element()
+}
+
+/// The "Editing" chip by the author's name while the composer edits the
+/// message (board MessageStates): accent-soft text on the accent-soft ground.
+fn editing_chip(theme: &Theme, l: &i18n::Localizer) -> gpui::Div {
+    let tokens = parla_tokens(theme);
+    div()
+        .debug_selector(|| "message-editing-chip".into())
+        .flex_none()
+        .px(themes::metrics::SPACE_3)
+        .rounded(themes::metrics::RADIUS_XS)
+        .bg(theme.colors().accent_soft)
+        .text_color(tokens.accent_soft_text)
+        .text_size(themes::metrics::FONT_SIZE_2XS)
+        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        .child(t!(l, "message-editing").into_owned())
 }
 
 #[cfg(test)]

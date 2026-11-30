@@ -43,6 +43,7 @@ impl Render for Host {
                 bot: false,
                 inset: themes::metrics::SPACE_7,
                 pad_y: None,
+                editing: false,
             }
             .render(&theme, &common::en()),
         )
@@ -113,6 +114,7 @@ impl Render for FailedHost {
                 bot: false,
                 inset: themes::metrics::SPACE_7,
                 pad_y: None,
+                editing: false,
             }
             .render(&theme, &common::en()),
         )

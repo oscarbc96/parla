@@ -140,6 +140,7 @@ header-members =
 ## Messages
 author-unknown = Unknown
 message-edited = (edited)
+message-editing = Editing
 message-app-tag = APP
 message-not-sent = Not sent.
 message-failed-maybe-sent = May have been sent. Check before retrying.

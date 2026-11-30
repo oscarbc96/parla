@@ -484,6 +484,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             },
             grouped,
             selected: false,
+            editing: false,
             ground: theme.colors().editor_background,
             density: self.density,
             show_avatar: self.show_avatars,

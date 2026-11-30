@@ -87,6 +87,12 @@ impl ChatPane {
                 }
             },
         ));
+        // The message being edited is marked in the timeline.
+        let marked = timeline.clone();
+        subs.push(cx.observe(&composer, move |_, c, cx| {
+            let id = c.read(cx).editing().cloned();
+            marked.update(cx, |t, cx| t.set_editing(id, cx));
+        }));
         let s = session.clone();
         let sent = conversation.clone();
         let followed = timeline.clone();

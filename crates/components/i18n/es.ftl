@@ -139,6 +139,7 @@ header-members =
 ## Mensajes
 author-unknown = Desconocido
 message-edited = (editado)
+message-editing = Editando
 message-app-tag = APP
 message-not-sent = No enviado.
 message-failed-maybe-sent = Puede que se haya enviado. Compruébalo antes de reintentar.
