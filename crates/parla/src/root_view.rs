@@ -5236,7 +5236,27 @@ impl Render for RootView {
                 .child(line)
                 .into_any_element()
         };
-        if let Some(update) = update_notice {
+        // An installed update floats as the board's card, bottom right; the
+        // other phases keep the strip.
+        let mut update_card = None;
+        if let Some(update) = update_notice
+            .as_ref()
+            .filter(|u| u.phase == crate::updates::UpdatePhase::Ready)
+        {
+            let size = window.viewport_size();
+            update_card = Some(
+                gpui::deferred(
+                    gpui::anchored()
+                        .anchor(gpui::Anchor::BottomRight)
+                        .position(gpui::point(
+                            size.width - themes::metrics::SPACE_6,
+                            size.height - themes::metrics::SPACE_6,
+                        ))
+                        .child(crate::update_banner::update_ready_card(cx, update)),
+                )
+                .priority(1),
+            );
+        } else if let Some(update) = update_notice {
             banner_el = Some(crate::update_banner::update_banner(cx, &update).into_any_element());
         } else if let Some(line) = message_line {
             banner_el = Some(dismissable(line));
@@ -5433,6 +5453,7 @@ impl Render for RootView {
                     .map(|pane| app_confirm::render(pane, cx)),
             )
             .children(crash_dialog)
+            .children(update_card)
             .children(self.switcher.as_ref().map(|s| {
                 scrim("switcher-scrim")
                     .debug_selector(|| "quick-switcher".into())

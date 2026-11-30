@@ -381,9 +381,14 @@ struct Host;
 impl Render for Host {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notice = cx.global::<ConfigBanner>().update.clone();
-        div().children(
-            notice.map(|n| parla::update_banner::update_banner(cx, &n).into_any_element()),
-        )
+        // As the window does: an installed update is the card, the rest the strip.
+        div().children(notice.map(|n| {
+            if n.phase == UpdatePhase::Ready {
+                parla::update_banner::update_ready_card(cx, &n).into_any_element()
+            } else {
+                parla::update_banner::update_banner(cx, &n).into_any_element()
+            }
+        }))
     }
 }
 
@@ -419,6 +424,11 @@ async fn buttons_follow_the_phase(cx: &mut TestAppContext) {
     click_install(&mut app);
     settle(&mut app, |p| matches!(p, UpdatePhase::Ready)).await;
     assert_eq!(buttons(vcx), ["update-restart"]);
+    assert!(vcx.debug_bounds("update-ready-card").is_some(), "the card");
+    // Later puts the card away; the update stays installed.
+    let b = vcx.debug_bounds("update-later").unwrap();
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert!(buttons(vcx).is_empty());
 }
 
 /// The offer carries the board's Release notes link and X; the X closes it.
