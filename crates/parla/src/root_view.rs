@@ -4658,11 +4658,36 @@ impl RootView {
                         )
                     }));
                 }
+                // Offline: a strip above the composer when one shows (the
+                // MessageStates board), else at the top of the pane.
+                let composer_shown =
+                    r.collection.is_none() && r.chat.as_ref().is_some_and(|c| c.files.is_none());
+                let mut offline = None;
                 if self.offline_banner_visible(cx) {
                     let session = r.session.clone();
-                    col = col.child(crate::offline_banner::offline_banner(cx, move |_, cx| {
+                    let queued = {
+                        let state = r.session.read(cx).state();
+                        let here = r.chat.as_ref().map(|c| &c.conversation);
+                        state
+                            .outbox()
+                            .iter()
+                            .filter(|i| !matches!(i.state, domain::OutboxState::Failed(_)))
+                            .filter(|i| here.is_none_or(|c| &i.conversation == c))
+                            .count()
+                    };
+                    let strip = crate::offline_banner::offline_banner(cx, queued, move |_, cx| {
                         session.read(cx).retry_connection()
-                    }));
+                    });
+                    if composer_shown {
+                        offline = Some(
+                            div()
+                                .px(themes::metrics::SPACE_7)
+                                .pt(themes::metrics::SPACE_4)
+                                .child(strip),
+                        );
+                    } else {
+                        col = col.child(strip);
+                    }
                 }
                 if let Some(c) = &r.collection {
                     let view = match &c.kind {
@@ -4731,6 +4756,7 @@ impl RootView {
                             Some(files) => col.child(div().flex_1().min_h_0().child(files.clone())),
                             None => col
                                 .child(div().flex_1().min_h_0().child(chat.timeline.clone()))
+                                .children(offline)
                                 .child(chat.composer.clone()),
                         })
                         .children(r.pins.as_ref().map(|p| {

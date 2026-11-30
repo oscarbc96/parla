@@ -43,6 +43,9 @@ pub struct StageOptions {
     pub picker: bool,
     /// Strip drawn above the timeline.
     pub banner: Option<BannerFn>,
+    /// Draw `banner` between the timeline and the composer instead, inset
+    /// to the composer's margins (the offline strip).
+    pub banner_above_composer: bool,
     /// Toasts in the stack, bottom left of the main pane.
     pub toasts: Option<ToastsFn>,
     /// Open the quick switcher over the window with these items, typed with the query.
@@ -566,6 +569,7 @@ type StageMenu = (Entity<components::NotifyMenu<ScenarioSession>>, (f32, f32));
 pub struct Stage {
     body: Body,
     banner: Option<BannerFn>,
+    banner_above_composer: bool,
     switcher: Option<Entity<components::QuickSwitcher>>,
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
@@ -622,6 +626,7 @@ impl Stage {
                 body: Body::SignIn(screen),
                 call_window,
                 banner: None,
+                banner_above_composer: false,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -648,6 +653,7 @@ impl Stage {
                 body: Body::WorkspacePicker(picker),
                 call_window,
                 banner: None,
+                banner_above_composer: false,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -934,6 +940,7 @@ impl Stage {
                 body: Body::Popout(panel),
                 call_window,
                 banner: opts.banner,
+                banner_above_composer: opts.banner_above_composer,
                 switcher: None,
                 command_palette: None,
                 menu: None,
@@ -1076,6 +1083,7 @@ impl Stage {
                 open,
             },
             banner: opts.banner,
+            banner_above_composer: opts.banner_above_composer,
         }
     }
 }
@@ -1144,6 +1152,20 @@ impl Render for Stage {
                 }
                 let tokens = parla_tokens(&theme);
                 let banner = self.banner.as_ref().map(|b| b(window, cx));
+                let (banner, above_composer) = if self.banner_above_composer {
+                    (
+                        None,
+                        banner.map(|b| {
+                            div()
+                                .px(themes::metrics::SPACE_7)
+                                .pt(themes::metrics::SPACE_4)
+                                .child(b)
+                                .into_any_element()
+                        }),
+                    )
+                } else {
+                    (banner, None)
+                };
                 let rail = chrome.as_ref().map(|c| {
                     let items = c.rail.clone().unwrap_or_else(|| {
                         std::sync::Arc::from([components::rail::RailItem::Workspace(
@@ -1323,8 +1345,11 @@ impl Render for Stage {
                                                 .flex_1()
                                                 .child(timeline.clone())
                                                 .into_any_element(),
-                                            composer.clone().into_any_element(),
-                                        ],
+                                        ]
+                                        .into_iter()
+                                        .chain(above_composer)
+                                        .chain([composer.clone().into_any_element()])
+                                        .collect::<Vec<_>>(),
                                     })
                                     .chain(pins.clone().map(|p| {
                                         div()

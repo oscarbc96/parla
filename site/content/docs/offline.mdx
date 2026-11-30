@@ -47,10 +47,13 @@ service.
 
 ## Offline banner
 
-When the connection to a workspace drops, **You are offline.** appears above the
-conversation. Parla keeps retrying by itself with a growing pause, so there is no
-countdown. **Retry now** tries at once. The banner goes away when the connection
-returns.
+When the connection to a workspace drops, a strip that starts with **You are
+offline.** appears just above the message box. It says how many of the
+conversation's messages are queued and will send when you are back online.
+Views without a message box show the strip at the top instead, with the count for
+the whole workspace. Parla keeps retrying by itself with a growing pause, so there
+is no countdown. **Retry now** tries at once. The strip goes away when the
+connection returns.
 
 ## Rebuild a cache
 
