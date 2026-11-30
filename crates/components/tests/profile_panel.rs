@@ -929,3 +929,38 @@ fn status_dialog_pauses_until_the_status_clears(cx: &mut TestAppContext) {
     d2.update(vcx, |d, cx| d.set_pause(true, cx));
     assert_eq!(d2.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), None);
 }
+
+/// "Custom…" pauses for the typed minutes, with or without an expiry; an
+/// empty or zero field pauses nothing (board Profile).
+#[gpui::test]
+fn status_dialog_pauses_for_custom_minutes(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| StatusDialog::new(None, cx).with_pause(true));
+    d.update(vcx, |d, cx| d.set_text("Heads down", cx));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let now = vcx.update(|_, cx| components::now_secs(cx));
+    let b = vcx
+        .debug_bounds("status-pause-custom")
+        .expect("Custom… row");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("status-pause-minutes").is_some(),
+        "minutes field"
+    );
+    assert_eq!(
+        d.read_with(vcx, |d, cx| d.pause_minutes(now, cx)),
+        None,
+        "nothing typed yet"
+    );
+    d.update(vcx, |d, cx| d.set_pause_custom_minutes("90", cx));
+    assert_eq!(d.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), Some(90));
+    d.update(vcx, |d, cx| d.set_pause_custom_minutes("0", cx));
+    assert_eq!(d.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), None);
+    // Off again stops it.
+    d.update(vcx, |d, cx| {
+        d.set_pause_custom_minutes("30", cx);
+        d.set_pause(false, cx);
+    });
+    assert_eq!(d.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), None);
+}

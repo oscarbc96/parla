@@ -167,8 +167,20 @@ pub struct StatusDialog {
     /// The workspace can pause notifications: the "Pause notifications"
     /// choice shows (board ProfileStatus).
     can_pause: bool,
-    /// Pause notifications until the status clears.
-    pause: bool,
+    /// Whether saving also pauses notifications, and for how long.
+    pause: PauseChoice,
+    /// Minutes typed for a "Custom…" pause.
+    pause_custom: Entity<TextInput>,
+}
+
+/// The "Pause notifications" choice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PauseChoice {
+    Off,
+    /// From now to the status's expiry.
+    UntilClears,
+    /// For the minutes typed in the field.
+    Custom,
 }
 
 impl EventEmitter<StatusDialogEvent> for StatusDialog {}
@@ -184,11 +196,14 @@ impl StatusDialog {
     pub fn new(current: Option<&Status>, cx: &mut Context<Self>) -> Self {
         let text = cx.new(TextInput::new);
         let custom = cx.new(TextInput::new);
+        let pause_custom = cx.new(TextInput::new);
         let l = i18n::gpui::localizer(cx);
         let ph = t!(l, "status-custom-placeholder").into_owned();
         custom.update(cx, |t, _| t.set_placeholder(ph));
         let ph = t!(l, "status-text-placeholder").into_owned();
         text.update(cx, |t, _| t.set_placeholder(ph));
+        let ph = t!(l, "status-custom-placeholder").into_owned();
+        pause_custom.update(cx, |t, _| t.set_placeholder(ph));
         let mut choice = ExpiryChoice::Never;
         if let Some(s) = current {
             text.update(cx, |t, cx| t.set_text(&s.text, cx));
@@ -215,7 +230,8 @@ impl StatusDialog {
             focus: cx.focus_handle(),
             workspace: None,
             can_pause: false,
-            pause: false,
+            pause: PauseChoice::Off,
+            pause_custom,
         }
     }
 
@@ -229,15 +245,49 @@ impl StatusDialog {
     /// Chooses whether saving also pauses notifications until the status
     /// clears; only with an expiry to clear at.
     pub fn set_pause(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.pause = on && self.choice != ExpiryChoice::Never;
+        self.pause = if on && self.choice != ExpiryChoice::Never {
+            PauseChoice::UntilClears
+        } else {
+            PauseChoice::Off
+        };
         cx.notify();
     }
 
     /// Minutes to pause notifications for, when the user chose to pause
     /// until the status clears: from now to the status's expiry.
+    /// Types `minutes` into the "Custom…" pause field and chooses it.
+    pub fn set_pause_custom_minutes(&mut self, minutes: &str, cx: &mut Context<Self>) {
+        self.pause = PauseChoice::Custom;
+        self.pause_custom
+            .update(cx, |t, cx| t.set_text(minutes, cx));
+        cx.notify();
+    }
+
+    /// Chooses "Custom…" and puts the caret in its minutes field.
+    fn choose_pause_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pause = PauseChoice::Custom;
+        let focus = self.pause_custom.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
     pub fn pause_minutes(&self, now: i64, cx: &App) -> Option<u32> {
-        if !self.pause || !self.can_pause {
+        if !self.can_pause {
             return None;
+        }
+        match self.pause {
+            PauseChoice::Off => return None,
+            PauseChoice::Custom => {
+                return self
+                    .pause_custom
+                    .read(cx)
+                    .text()
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|m| *m > 0);
+            }
+            PauseChoice::UntilClears => {}
         }
         let until = self.status(cx)?.expires?;
         u32::try_from((until - now).max(60) / 60).ok()
@@ -258,8 +308,8 @@ impl StatusDialog {
     }
 
     pub fn choose(&mut self, c: ExpiryChoice, cx: &mut Context<Self>) {
-        if c == ExpiryChoice::Never {
-            self.pause = false;
+        if c == ExpiryChoice::Never && self.pause == PauseChoice::UntilClears {
+            self.pause = PauseChoice::Off;
         }
         self.choice = c;
         self.expiry_open = false;
@@ -680,7 +730,7 @@ impl Render for StatusDialog {
                 crate::notify_menu::radio_item(
                     "status-pause-off",
                     t!(l, "status-pause-off").into_owned(),
-                    !self.pause,
+                    self.pause == PauseChoice::Off,
                     None,
                     cx,
                 ),
@@ -691,7 +741,7 @@ impl Render for StatusDialog {
                 crate::notify_menu::radio_item(
                     "status-pause-until",
                     t!(l, "status-pause-until-clears").into_owned(),
-                    self.pause,
+                    self.pause == PauseChoice::UntilClears,
                     (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
                     cx,
                 )
@@ -699,6 +749,30 @@ impl Render for StatusDialog {
                 cx,
                 |d: &mut Self, _, cx| d.set_pause(true, cx),
             );
+            let custom_pause = crate::controls::on_activate(
+                crate::notify_menu::radio_item(
+                    "status-pause-custom",
+                    t!(l, "status-pause-custom").into_owned(),
+                    self.pause == PauseChoice::Custom,
+                    None,
+                    cx,
+                ),
+                cx,
+                |d: &mut Self, window, cx| d.choose_pause_custom(window, cx),
+            );
+            let pause_field = (self.pause == PauseChoice::Custom).then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_2)
+                    .pl(themes::metrics::SPACE_9)
+                    .child(field_label(t!(l, "status-pause-minutes").into_owned()))
+                    .child(
+                        crate::controls::field_frame(false, &colors, tokens.border_control)
+                            .debug_selector(|| "status-pause-minutes".into())
+                            .child(self.pause_custom.clone()),
+                    )
+            });
             div()
                 .debug_selector(|| "status-pause".into())
                 .flex()
@@ -709,6 +783,8 @@ impl Render for StatusDialog {
                 .child(field_label(t!(l, "status-pause-label").into_owned()))
                 .child(off)
                 .child(until)
+                .child(custom_pause)
+                .children(pause_field)
         });
         let button = |id: &'static str, label: String, accent: bool| {
             let kind = if accent {
