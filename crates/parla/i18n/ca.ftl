@@ -877,3 +877,54 @@ plugin-denied = { $name } ha intentat fer servir { $capability }: { $detail } (n
 plugin-denied-bare = { $name } ha intentat fer servir { $capability } (no permès)
 plugin-denied-review = Revisa
 plugin-window-title = { $title } - { $plugin }
+
+# Plugin install dialog: one row per capability (plugin_host card rows)
+plugin-cap-workspace-read = Veure el nom de l'espai de treball i el teu compte
+plugin-cap-conversations-read = Veure els teus canals i converses
+plugin-cap-messages-read = Llegir els missatges de les converses que obris
+plugin-cap-history-read = Llegir l'historial dels canals
+plugin-cap-dms-read = Llegir els teus missatges directes
+plugin-cap-people-read = Veure els noms i perfils de les persones
+plugin-cap-search-read = Cercar missatges
+plugin-cap-files-read = Llegir els fitxers compartits
+plugin-cap-reminders-read = Llegir els teus recordatoris
+plugin-cap-scheduled-read = Llegir els teus missatges programats
+plugin-cap-saved-read = Llegir els teus elements desats
+plugin-cap-pins-read = Llegir els missatges fixats
+plugin-cap-status-read = Veure el teu estat
+plugin-cap-messages-write = Enviar missatges en el teu nom
+plugin-cap-messages-edit = Editar i suprimir els teus missatges
+plugin-cap-reactions-write = Afegir i treure reaccions
+plugin-cap-reminders-write = Crear i completar recordatoris
+plugin-cap-scheduled-write = Programar missatges
+plugin-cap-files-write = Pujar fitxers
+plugin-cap-status-write = Canviar el teu estat
+plugin-cap-saved-write = Desar i treure elements desats
+plugin-cap-pins-write = Fixar i desfixar missatges
+plugin-cap-read-state-write = Marcar converses com a llegides
+plugin-cap-writes-detail = Les escriptures actuen en el teu nom. Parla pregunta abans de la primera.
+plugin-cap-network = { $count ->
+    [one] Connectar-se a un servidor
+   *[other] Connectar-se a { $count } servidors
+}
+plugin-cap-storage = Tenir el seu propi emmagatzematge
+plugin-cap-windows = Obrir la seva pròpia finestra
+plugin-cap-panel = Mostrar un tauler lateral
+plugin-cap-notifications = Mostrar notificacions
+plugin-cap-clipboard-write = Copiar text al porta-retalls
+plugin-cap-exec = Executar { $program } en aquest ordinador
+plugin-cap-exec-detail = Només les ordres que apareixen a plugin.toml.
+plugin-cap-composer-check = Llegir el teu esborrany abans d'enviar-lo
+plugin-cap-notification-filter = Llegir totes les notificacions
+plugin-cap-renderer = { $count ->
+    [one] Previsualitzar enllaços d'un tipus
+   *[other] Previsualitzar enllaços de { $count } tipus
+}
+plugin-cap-hooks = Respondre a esdeveniments de Parla
+plugin-cap-adds-commands = Afegir ordres
+plugin-cap-adds-slash-commands = Afegir ordres de barra
+plugin-cap-adds-message-actions = Afegir accions de missatge
+plugin-cap-adds-media-providers = Afegir una cerca de GIF al selector multimèdia
+plugin-cap-adds-mcp-tools = Afegir eines per a clients MCP
+plugin-cap-can-send-what-it-reads = Pot enviar el que llegeix a aquests destins
+plugin-cap-memory = Fer servir fins a { $mb } MB de memòria

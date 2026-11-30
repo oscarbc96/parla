@@ -339,7 +339,10 @@
     "density-card-width": { "$value": "200px", "$description": "Width of a density card on the Appearance page." },
     "time-field-width": { "$value": "72px", "$description": "Width of an HH:MM field on a Settings page." },
     "edit-border": { "$value": "1.5px", "$description": "Border of an inline editor card (a scheduled message or reminder being edited)." },
-    "scheduled-time": { "$value": "76px", "$description": "Width of the time column of a scheduled message row." }
+    "scheduled-time": { "$value": "76px", "$description": "Width of the time column of a scheduled message row." },
+    "dialog-plugin-install": { "$value": "600px", "$description": "Width of the plugin install consent dialog (board PluginInstall)." },
+    "plugin-manifest": { "$value": "380px", "$description": "Width of the read-only plugin.toml card beside the install dialog (board PluginInstall)." },
+    "plugin-install-icon": { "$value": "52px", "$description": "Side of the plugin's icon tile in the install dialog header (board PluginInstall)." }
   },
   "theme": {
     "light": {

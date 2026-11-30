@@ -877,3 +877,54 @@ plugin-denied = { $name } intentó usar { $capability }: { $detail } (no permiti
 plugin-denied-bare = { $name } intentó usar { $capability } (no permitido)
 plugin-denied-review = Revisar
 plugin-window-title = { $title } - { $plugin }
+
+# Plugin install dialog: one row per capability (plugin_host card rows)
+plugin-cap-workspace-read = Ver el nombre del espacio de trabajo y tu cuenta
+plugin-cap-conversations-read = Ver tus canales y conversaciones
+plugin-cap-messages-read = Leer los mensajes de las conversaciones que abras
+plugin-cap-history-read = Leer el historial de los canales
+plugin-cap-dms-read = Leer tus mensajes directos
+plugin-cap-people-read = Ver los nombres y perfiles de las personas
+plugin-cap-search-read = Buscar mensajes
+plugin-cap-files-read = Leer los archivos compartidos
+plugin-cap-reminders-read = Leer tus recordatorios
+plugin-cap-scheduled-read = Leer tus mensajes programados
+plugin-cap-saved-read = Leer tus elementos guardados
+plugin-cap-pins-read = Leer los mensajes fijados
+plugin-cap-status-read = Ver tu estado
+plugin-cap-messages-write = Enviar mensajes en tu nombre
+plugin-cap-messages-edit = Editar y eliminar tus mensajes
+plugin-cap-reactions-write = Añadir y quitar reacciones
+plugin-cap-reminders-write = Crear y completar recordatorios
+plugin-cap-scheduled-write = Programar mensajes
+plugin-cap-files-write = Subir archivos
+plugin-cap-status-write = Cambiar tu estado
+plugin-cap-saved-write = Guardar y quitar elementos guardados
+plugin-cap-pins-write = Fijar y desfijar mensajes
+plugin-cap-read-state-write = Marcar conversaciones como leídas
+plugin-cap-writes-detail = Las escrituras actúan en tu nombre. Parla pregunta antes de la primera.
+plugin-cap-network = { $count ->
+    [one] Conectarse a un servidor
+   *[other] Conectarse a { $count } servidores
+}
+plugin-cap-storage = Tener su propio almacenamiento
+plugin-cap-windows = Abrir su propia ventana
+plugin-cap-panel = Mostrar un panel lateral
+plugin-cap-notifications = Mostrar notificaciones
+plugin-cap-clipboard-write = Copiar texto al portapapeles
+plugin-cap-exec = Ejecutar { $program } en este ordenador
+plugin-cap-exec-detail = Solo las órdenes que aparecen en plugin.toml.
+plugin-cap-composer-check = Leer tu borrador antes de enviarlo
+plugin-cap-notification-filter = Leer todas las notificaciones
+plugin-cap-renderer = { $count ->
+    [one] Mostrar vistas previas de un tipo de enlace
+   *[other] Mostrar vistas previas de { $count } tipos de enlace
+}
+plugin-cap-hooks = Responder a eventos de Parla
+plugin-cap-adds-commands = Añadir comandos
+plugin-cap-adds-slash-commands = Añadir comandos de barra
+plugin-cap-adds-message-actions = Añadir acciones de mensaje
+plugin-cap-adds-media-providers = Añadir una búsqueda de GIF al selector multimedia
+plugin-cap-adds-mcp-tools = Añadir herramientas para clientes MCP
+plugin-cap-can-send-what-it-reads = Puede enviar lo que lee a estos destinos
+plugin-cap-memory = Usar hasta { $mb } MB de memoria

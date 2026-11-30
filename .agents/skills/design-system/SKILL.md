@@ -109,7 +109,7 @@ the baselines, and say so in the PR.
 | Reminders and scheduled | Reminders, Scheduled, InlineEditors | `reminders_view.rs`, `scheduled_view.rs`, `send_later.rs` |
 | Huddles and calls | HuddleInChannel, Huddle, CallWindows, ScreenShare | `huddle_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/calls` |
 | Windows | MultiWindow, PopoutThread, MediaViewer, CodeViewer, About | `crates/parla/src/popout.rs`, `media.rs`, `about.rs`, `titlebar.rs`, `workspaces.rs` |
-| Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | not built yet (spec plugin milestone) |
+| Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | `plugin_install.rs` (PluginInstall); the rest not built yet (spec plugin milestone) |
 | Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/settings` (model), `crates/parla/src/write_confirm_window.rs` |
 | States and accessibility | States, ErrorStates, A11yFocus, Localised | every view |
 

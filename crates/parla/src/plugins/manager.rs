@@ -38,8 +38,8 @@ use plugin_host::caps::Grant;
 use plugin_host::context::PluginContext;
 use plugin_host::engine::{PluginEngine, PluginInstance};
 use plugin_host::install::{
-    Blocklist, Installer, InstallerConfig, NoBlocklist, PluginSecrets, PrecompileQueue,
-    SettingsFile, grant_from_rows, grant_rows,
+    Blocklist, ConsentRequest, Installer, InstallerConfig, NoBlocklist, PluginSecrets,
+    PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
 };
 use plugin_host::lifecycle::FailureReason;
 use plugin_host::manifest::{Manifest, PluginId};
@@ -365,6 +365,10 @@ struct State {
     installer: AsyncMutex<Option<Installer>>,
     /// The installed packages, from the last load or install.
     installed: Mutex<HashMap<String, InstalledPlugin>>,
+    /// Staged packages waiting for the install dialog's answer, with the
+    /// grant it shows. At most one per catalog plugin; a cancel drops it,
+    /// which removes the staging folder.
+    pending: Mutex<HashMap<&'static str, (Staged, Grant)>>,
     /// The last stop of each catalog plugin (keyed by the static catalog
     /// id, so at most one entry per plugin).
     stops: Mutex<HashMap<&'static str, PluginStop>>,
@@ -459,6 +463,7 @@ impl PluginManager {
                 keys: Mutex::new(HashMap::new()),
                 installer: AsyncMutex::new(None),
                 installed: Mutex::new(HashMap::new()),
+                pending: Mutex::new(HashMap::new()),
                 stops: Mutex::new(HashMap::new()),
                 loaded: AtomicBool::new(false),
             }),
@@ -568,9 +573,19 @@ impl PluginManager {
         Ok(())
     }
 
-    /// Installs official plugin `id`: download, verify, stage, consent (the
-    /// manifest's own capabilities) and commit.
+    /// Installs official plugin `id` without asking: [`Self::prepare_install`]
+    /// then [`Self::commit_install`] with the manifest's own capabilities.
+    /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
+        self.prepare_install(id).await?;
+        self.commit_install(id, true).await
+    }
+
+    /// Downloads, verifies and stages official plugin `id`, and returns what
+    /// the install dialog shows. Nothing is installed: the staged package
+    /// waits for [`Self::commit_install`]. A second prepare for the same
+    /// plugin replaces the first.
+    pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, GifError> {
         let official = official::get(id).ok_or(GifError::NeedsSetup)?;
         let Some(package) = official.package.filter(|_| self.state.config.packages) else {
             return Err(GifError::Failed(
@@ -592,6 +607,8 @@ impl PluginManager {
                 }
             }
         }
+        // An earlier staged package for this plugin goes first.
+        self.drop_pending(official.id);
         let bytes = self.download(official.id, package).await?;
         self.ensure_installer().await?;
         std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
@@ -600,8 +617,8 @@ impl PluginManager {
             ));
             GifError::Failed("the plugins folder could not be created".to_owned())
         })?;
-        let mut guard = self.state.installer.lock().await;
-        let Some(installer) = guard.as_mut() else {
+        let guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_ref() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
         let staged = installer
@@ -611,13 +628,65 @@ impl PluginManager {
             .consent_request(&staged)
             .await
             .map_err(install_error)?;
+        drop(guard);
+        let previous = self
+            .state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(official.id, (staged, consent.grant.clone()));
+        drop(previous);
+        Ok(consent)
+    }
+
+    /// Whether a staged package of `id` waits for the install dialog.
+    pub fn install_pending(&self, id: &str) -> bool {
+        self.state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(id)
+    }
+
+    /// Answers the install dialog for `id`: `accepted` commits the staged
+    /// package with the grant the dialog showed; otherwise the staged
+    /// package is dropped and nothing is written.
+    pub async fn commit_install(&self, id: &str, accepted: bool) -> Result<(), GifError> {
+        let pending = self
+            .state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        let Some((staged, grant)) = pending else {
+            return Err(GifError::Failed("no-pending-install".to_owned()));
+        };
+        if !accepted {
+            drop(staged);
+            return Ok(());
+        }
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+        };
         installer
-            .commit(staged, consent.grant)
+            .commit(staged, grant)
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Drops `id`'s staged package, if any (its folder goes with it).
+    fn drop_pending(&self, id: &str) {
+        let previous = self
+            .state
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        drop(previous);
     }
 
     /// Removes `id`: folder, `app.db` rows, grants and its keychain secrets.

@@ -893,3 +893,12 @@ pub const LAYOUT_CODE_FADE: Pixels = px(56.0);
 
 /// Token `layout.paste-preview-h`.
 pub const LAYOUT_PASTE_PREVIEW_H: Pixels = px(128.0);
+
+/// Token `layout.dialog-plugin-install`.
+pub const LAYOUT_DIALOG_PLUGIN_INSTALL: Pixels = px(600.0);
+
+/// Token `layout.plugin-manifest`.
+pub const LAYOUT_PLUGIN_MANIFEST: Pixels = px(380.0);
+
+/// Token `layout.plugin-install-icon`.
+pub const LAYOUT_PLUGIN_INSTALL_ICON: Pixels = px(52.0);

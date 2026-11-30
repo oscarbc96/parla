@@ -1404,3 +1404,24 @@ welcome-synced = { $workspace } està sincronitzat: { $channels ->
        *[other] { $direct } missatges directes.
     }
 welcome-pick = Tria una conversa a la barra lateral o salta a una amb el camp de cerca.
+
+# Plugin install consent dialog (board PluginInstall)
+plugin-install-title = Instal·la { $name }
+plugin-install-version = Versió { $version }
+plugin-install-version-by = Versió { $version } · de { $authors }
+plugin-install-official = Oficial
+plugin-install-verified = Suma de verificació comprovada
+plugin-install-unverified = Fitxer sense verificar
+plugin-install-close = Tanca
+plugin-install-heading = Aquest connector podrà
+plugin-install-no-code = No executa codi: només afegeix temes o icones.
+plugin-install-risk-low = Baix
+plugin-install-risk-medium = Mitjà
+plugin-install-risk-writes = Escriu
+plugin-install-sandbox-title = Mai no veu el teu testimoni de sessió.
+plugin-install-sandbox = Les crides passen per Parla, que només permet el que apareix a dalt. S'executa aïllat amb un límit de memòria de { $mb } MB.
+plugin-install-reuses-data = Es conserven les dades que havia desat abans.
+plugin-install-cancel = Cancel·la
+plugin-install-confirm = Instal·la
+plugin-install-read-only = només lectura
+plugin-install-manifest-note = Els permisos són el límit del mateix connector; l'amfitrió els aplica a cada crida.

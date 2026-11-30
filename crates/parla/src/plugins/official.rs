@@ -126,6 +126,14 @@ pub fn manifest(id: &str) -> Option<Arc<Manifest>> {
         .map(|(_, m)| m.clone())
 }
 
+/// The catalog copy of `id`'s `plugin.toml`, verbatim.
+pub fn manifest_source(id: &str) -> Option<&'static str> {
+    OFFICIAL_MANIFESTS
+        .iter()
+        .find(|(candidate, _)| *candidate == id)
+        .map(|(_, toml)| *toml)
+}
+
 fn package_for(id: &str) -> Option<PackageMeta> {
     BUILD_PACKAGES
         .iter()

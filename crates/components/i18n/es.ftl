@@ -1404,3 +1404,24 @@ welcome-synced = { $workspace } está sincronizado: { $channels ->
        *[other] { $direct } mensajes directos.
     }
 welcome-pick = Elige una conversación en la barra lateral o salta a una con el campo de búsqueda.
+
+# Plugin install consent dialog (board PluginInstall)
+plugin-install-title = Instalar { $name }
+plugin-install-version = Versión { $version }
+plugin-install-version-by = Versión { $version } · de { $authors }
+plugin-install-official = Oficial
+plugin-install-verified = Suma de comprobación verificada
+plugin-install-unverified = Archivo sin verificar
+plugin-install-close = Cerrar
+plugin-install-heading = Este complemento podrá
+plugin-install-no-code = No ejecuta código: solo añade temas o iconos.
+plugin-install-risk-low = Bajo
+plugin-install-risk-medium = Medio
+plugin-install-risk-writes = Escribe
+plugin-install-sandbox-title = Nunca ve tu token de sesión.
+plugin-install-sandbox = Las llamadas pasan por Parla, que solo permite lo que aparece arriba. Se ejecuta aislado con un límite de memoria de { $mb } MB.
+plugin-install-reuses-data = Se conservan sus datos guardados de antes.
+plugin-install-cancel = Cancelar
+plugin-install-confirm = Instalar
+plugin-install-read-only = solo lectura
+plugin-install-manifest-note = Los permisos son el límite del propio complemento; el anfitrión los aplica en cada llamada.
