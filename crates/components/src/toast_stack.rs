@@ -232,6 +232,11 @@ impl ToastStack {
         &self.shown
     }
 
+    /// Whether toast `id` is still shown or waiting (not yet dismissed).
+    pub fn contains(&self, id: ToastId) -> bool {
+        self.shown.iter().any(|s| s.id == id) || self.waiting.iter().any(|(w, _)| *w == id)
+    }
+
     /// How many toasts wait for a slot.
     pub fn queued(&self) -> usize {
         self.waiting.len()

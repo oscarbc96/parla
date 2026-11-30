@@ -314,6 +314,10 @@ impl HostBackend for AppBackend {
         self.info.clone()
     }
 
+    fn denied(&self, plugin: &PluginId, what: &str) {
+        self.ui.denied(plugin.as_str(), what);
+    }
+
     fn http_fetch(
         &self,
         _plugin: &PluginId,

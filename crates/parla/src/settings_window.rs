@@ -49,8 +49,8 @@ pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageC
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use gif_page::{
-    GifChange, GithubExecState, PluginChange, github_exec_lines, github_exec_write_lines,
-    github_pattern_lines,
+    GifChange, GithubExecState, PinnedPluginStops, PluginChange, github_exec_lines,
+    github_exec_write_lines, github_pattern_lines,
 };
 pub use keymap_page::context_label;
 pub use mcp_page::{McpChange, McpWorkspaceField, mcp_client_config};

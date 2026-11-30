@@ -285,6 +285,11 @@ pub trait HostBackend: Send + Sync + 'static {
         })
     }
 
+    /// A host call of `plugin` was refused with [`ApiError::Denied`]; `what`
+    /// is the denial text (`network: <host>`), never a URL or a path. The
+    /// app tells the user; the default does nothing.
+    fn denied(&self, _plugin: &PluginId, _what: &str) {}
+
     /// Carries out one checked `ui` call. The default refuses.
     fn ui(
         &self,
@@ -396,6 +401,7 @@ struct MemoryState {
     ui_requests: Vec<UiRequest>,
     ui_replies: std::collections::VecDeque<Result<UiReply, ApiError>>,
     panels_opened: u32,
+    denials: Vec<(String, String)>,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -488,6 +494,12 @@ impl MemoryBackend {
     pub fn ui_requests(&self) -> Vec<UiRequest> {
         self.lock().ui_requests.clone()
     }
+
+    /// Every refusal reported through [`HostBackend::denied`], as
+    /// `(plugin, what)`, in order.
+    pub fn denials(&self) -> Vec<(String, String)> {
+        self.lock().denials.clone()
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -499,6 +511,12 @@ impl Default for MemoryBackend {
 
 #[cfg(any(test, feature = "test-support"))]
 impl HostBackend for MemoryBackend {
+    fn denied(&self, plugin: &PluginId, what: &str) {
+        self.lock()
+            .denials
+            .push((plugin.as_str().to_owned(), what.to_owned()));
+    }
+
     fn app_info(&self) -> AppInfo {
         AppInfo {
             app_version: "0.0.0-test".to_owned(),

@@ -55,7 +55,22 @@ impl Host for PluginState {
     }
 }
 
+/// [`fetch_checked`], reporting a refusal to the backend so the app can tell
+/// the user which host the plugin tried.
 pub(crate) async fn fetch(
+    ctx: FetchContext,
+    limiter: Arc<Limiter>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (backend, plugin) = (ctx.backend.clone(), ctx.plugin.clone());
+    let result = fetch_checked(ctx, limiter, request).await;
+    if let Err(ApiError::Denied(what)) = &result {
+        backend.denied(&plugin, what);
+    }
+    result
+}
+
+async fn fetch_checked(
     ctx: FetchContext,
     limiter: Arc<Limiter>,
     request: Request,
@@ -284,6 +299,21 @@ mod tests {
             ApiError::Denied("network: evil.example.test".to_owned())
         );
         assert!(backend.requests().is_empty());
+        // The app hears of the refusal, so it can tell the user.
+        assert_eq!(
+            backend.denials(),
+            vec![(
+                "test-plugin".to_owned(),
+                "network: evil.example.test".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn an_allowed_request_reports_no_denial() {
+        let backend = Arc::new(MemoryBackend::new());
+        run(&ctx(backend.clone()), request("https://api.example.test/x")).unwrap();
+        assert!(backend.denials().is_empty());
     }
 
     #[test]

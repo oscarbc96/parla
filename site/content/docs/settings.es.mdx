@@ -178,6 +178,15 @@ carpeta donde se instalan, junto a `settings.json`. Los complementos se ejecutan
 como WebAssembly aislado con un límite de memoria y de tiempo, y cada uno recibe
 solo los permisos que indica su tarjeta.
 
+Si un complemento supera su límite de memoria, tarda demasiado o falla, Parla
+sigue funcionando y la tarjeta del complemento dice que se ha detenido y por qué.
+**Ver registro** muestra la carpeta de registros, **Desactivar** apaga el
+complemento y **Reiniciar** lo carga de nuevo la próxima vez que se use. Cuando
+un complemento intenta algo que sus permisos no permiten, como un host que no
+declaró, un aviso indica el complemento y lo que intentó; **Revisar** abre
+Ajustes, Complementos. Se muestra un aviso por complemento y permiso hasta que lo
+cierras.
+
 Ajustes, Complementos tiene los proveedores oficiales de GIF, GIPHY y KLIPY. No
 forman parte de la aplicación: instala uno desde esta página o desde su pestaña
 en el selector. Parla descarga el paquete de ese complemento del lanzamiento de

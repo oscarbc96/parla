@@ -22,6 +22,7 @@ use wasmtime::{Config, Engine, Store, Strategy};
 use crate::cache::{CacheError, PrecompileCache};
 use crate::context::PluginContext;
 use crate::epoch::{EpochTicker, InFlight, TICK};
+use crate::lifecycle::FailureReason;
 use crate::limits::MemoryLimiter;
 use crate::linker::{self, PluginState};
 
@@ -96,6 +97,17 @@ pub enum CallError {
 }
 
 impl CallError {
+    /// Why the plugin's store ended, for the stopped card; `None` for a host
+    /// error, which is not the plugin's doing.
+    pub fn failure_reason(&self) -> Option<FailureReason> {
+        match self {
+            CallError::MemoryLimit => Some(FailureReason::MemoryLimit),
+            CallError::Deadline => Some(FailureReason::Deadline),
+            CallError::Trap(_) | CallError::Exit(_) => Some(FailureReason::Crashed),
+            CallError::Host(_) => None,
+        }
+    }
+
     /// A trap leaves the instance unusable; its store must be dropped.
     pub fn is_trap(&self) -> bool {
         matches!(
@@ -236,6 +248,7 @@ impl PluginEngine {
             store,
             instance: instance?,
             trapped: false,
+            failure: None,
         })
     }
 
@@ -280,6 +293,9 @@ impl PluginEngine {
             None => Err(CallError::Deadline),
         };
         plugin.trapped |= result.is_err();
+        if let Err(e) = &result {
+            plugin.failure = plugin.failure.or(e.failure_reason());
+        }
         result
     }
 
@@ -322,6 +338,9 @@ impl PluginEngine {
             None => Err(CallError::Deadline),
         };
         plugin.trapped |= result.is_err();
+        if let Err(e) = &result {
+            plugin.failure = plugin.failure.or(e.failure_reason());
+        }
         result
     }
 
@@ -344,6 +363,9 @@ pub struct PluginInstance {
     store: Store<PluginState>,
     instance: Instance,
     trapped: bool,
+    /// Why the first failed call ended the store, when it was the plugin's
+    /// doing.
+    failure: Option<FailureReason>,
 }
 
 impl PluginInstance {
@@ -388,6 +410,16 @@ impl PluginInstance {
     /// True after a trap: drop this instance and make a new one.
     pub fn trapped(&self) -> bool {
         self.trapped
+    }
+
+    /// Why the store ended (memory cap, deadline, crash), once a call failed.
+    pub fn failure(&self) -> Option<FailureReason> {
+        self.failure
+    }
+
+    /// The store's memory cap in MiB, as the stopped card names it.
+    pub fn memory_mb(&self) -> u32 {
+        u32::try_from(self.store.data().cap_bytes() >> 20).unwrap_or(u32::MAX)
     }
 
     /// The instance's stdout and stderr (bounded).

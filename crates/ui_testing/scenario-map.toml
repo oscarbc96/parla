@@ -48,7 +48,11 @@ scenarios = ["search_*"]
 
 [[map]]
 glob = "crates/components/src/toast_stack.rs"
-scenarios = ["toast_stack"]
+scenarios = ["toast_stack", "plugin_denied_toast"]
+
+[[map]]
+glob = "crates/parla/src/plugins/denied.rs"
+scenarios = ["plugin_denied_toast"]
 
 [[map]]
 glob = "crates/components/src/quick_switcher.rs"

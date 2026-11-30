@@ -1493,3 +1493,81 @@ fn plugins_page_opens_the_plugins_folder(cx: &mut TestAppContext) {
     assert_eq!(dir, paths.plugins_dir);
     assert!(dir.is_dir(), "the folder is made");
 }
+
+/// A plugin that stopped shows the board's stopped block on its card: the
+/// reason with its memory cap and View log, Disable and Restart. Disable
+/// writes the same `enabled` key as the switch; Restart clears the stop.
+#[gpui::test]
+fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppContext) {
+    use plugin_host::lifecycle::FailureReason;
+
+    let (_dir, paths) = setup(cx);
+    std::fs::write(
+        &paths.settings,
+        serde_json::json!({ "plugins": { "github-previewer": { "enabled": true } } }).to_string(),
+    )
+    .unwrap();
+    empty_plugin_manager(cx, &paths);
+    cx.update(|cx| {
+        cx.global_mut::<SettingsStore>().reload();
+        cx.set_global(GithubExecState {
+            detected: Some(PathBuf::from("/usr/local/bin/gh")),
+            user_path: String::new(),
+            installed: true,
+            enabled: true,
+        });
+        cx.global::<PluginManager>().record_stop(
+            "github-previewer",
+            FailureReason::MemoryLimit,
+            16,
+        );
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    draw(vcx);
+    for id in [
+        "settings-plugin-github-previewer-stopped",
+        "settings-plugin-github-previewer-view-log",
+        "settings-plugin-github-previewer-disable",
+        "settings-plugin-github-previewer-restart",
+    ] {
+        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
+    }
+
+    click(vcx, "settings-plugin-github-previewer-disable");
+    reload(vcx);
+    assert_eq!(
+        live(vcx)
+            .plugins
+            .entry("github-previewer")
+            .map(|e| e.enabled),
+        Some(false),
+        "Disable turns the plugin's setting off"
+    );
+    assert_eq!(
+        vcx.update(|_, cx| cx.global::<PluginManager>().last_stop("github-previewer")),
+        None
+    );
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-previewer-stopped")
+            .is_none()
+    );
+
+    // Restart forgets the stop, so the block goes.
+    vcx.update(|_, cx| {
+        cx.global::<PluginManager>()
+            .record_stop("github-previewer", FailureReason::Crashed, 16)
+    });
+    vcx.update(|_, cx| cx.refresh_windows());
+    draw(vcx);
+    click(vcx, "settings-plugin-github-previewer-restart");
+    assert_eq!(
+        vcx.update(|_, cx| cx.global::<PluginManager>().last_stop("github-previewer")),
+        None
+    );
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-previewer-stopped")
+            .is_none()
+    );
+}

@@ -26,7 +26,8 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text};
 use crate::plugins::exec::{ExecResolver, UserPath};
-use crate::plugins::{PluginManager, ProviderInfo, ProviderState, official};
+use crate::plugins::{PluginManager, PluginStop, ProviderInfo, ProviderState, official};
+use plugin_host::lifecycle::FailureReason;
 
 const GH_PLUGIN: &str = "github-previewer";
 const GH_PROGRAM: &str = "gh";
@@ -48,6 +49,44 @@ pub struct GithubExecState {
 }
 
 impl gpui::Global for GithubExecState {}
+
+/// Plugin stops a scenario pins, ahead of the manager's record: the stopped
+/// card then shows without running a plugin until it fails.
+#[derive(Clone, Debug, Default)]
+pub struct PinnedPluginStops(pub Vec<(String, PluginStop)>);
+
+impl gpui::Global for PinnedPluginStops {}
+
+/// The last stop of plugin `id`: a pinned one, else the manager's.
+fn plugin_stop(id: &str, cx: &gpui::App) -> Option<PluginStop> {
+    if let Some(pinned) = cx.try_global::<PinnedPluginStops>() {
+        return pinned.0.iter().find(|(p, _)| p == id).map(|(_, s)| *s);
+    }
+    cx.try_global::<PluginManager>()?.last_stop(id)
+}
+
+/// Clears plugin `id`'s stop, pinned or recorded.
+fn forget_stop(id: &str, cx: &mut gpui::App) {
+    if let Some(manager) = cx.try_global::<PluginManager>().cloned() {
+        manager.forget_stop(id);
+    }
+    if cx.has_global::<PinnedPluginStops>() {
+        cx.global_mut::<PinnedPluginStops>()
+            .0
+            .retain(|(p, _)| p != id);
+    }
+}
+
+/// The stopped card's reason line, in the active language.
+fn stop_reason(stop: &PluginStop, l: &i18n::Localizer) -> String {
+    match stop.reason {
+        FailureReason::MemoryLimit => {
+            t!(l, "plugin-stopped-memory", mb = stop.memory_mb).into_owned()
+        }
+        FailureReason::Deadline => t!(l, "plugin-stopped-deadline").into_owned(),
+        FailureReason::Crashed => t!(l, "plugin-stopped-crashed").into_owned(),
+    }
+}
 
 /// One edit the page's settings controls make.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -570,6 +609,9 @@ impl SettingsView {
                 .into_any_element()
             };
 
+            let stopped = plugin_stop(&id, cx)
+                .filter(|_| r.installed)
+                .map(|stop| self.stopped_block(&id, &r.title, &stop, l, cx));
             let mut card = div()
                 .flex()
                 .flex_col()
@@ -600,6 +642,7 @@ impl SettingsView {
                         }))
                         .child(manage),
                 )
+                .children(stopped)
                 .child(settings_row(
                     t!(l, "settings-gif-enabled").into_owned(),
                     None,
@@ -801,6 +844,143 @@ impl SettingsView {
                 Err(e) => crate::log::warn(&format!("plugins folder: {e}")),
             },
         )
+    }
+
+    /// The stopped block of plugin `id` (board ErrorStates, "Plugin crashed"):
+    /// "<Name> stopped", why, and View log, Disable and Restart.
+    fn stopped_block(
+        &self,
+        id: &str,
+        name: &str,
+        stop: &PluginStop,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
+        let view_log = components::controls::on_activate_app(
+            compact(button(
+                format!("settings-plugin-{id}-view-log"),
+                t!(l, "plugin-stopped-view-log").into_owned(),
+                ButtonKind::Secondary,
+                true,
+                &colors,
+            ))
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("settings-plugin-{id}-view-log")
+            }),
+            |_, cx| cx.reveal_path(&crate::log::path_in(&settings::paths::data_dir())),
+        );
+        let disable_id = id.to_owned();
+        let disable = self.wire(
+            compact(button(
+                format!("settings-plugin-{id}-disable"),
+                t!(l, "plugin-stopped-disable").into_owned(),
+                ButtonKind::Secondary,
+                true,
+                &colors,
+            ))
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("settings-plugin-{id}-disable")
+            }),
+            cx,
+            move |v, _, cx| {
+                // The same write as the card's switch; the stop is then moot.
+                v.apply(GifChange::Enabled(disable_id.clone(), false), cx);
+                forget_stop(&disable_id, cx);
+                cx.notify();
+            },
+        );
+        let restart_id = id.to_owned();
+        let restart = self.wire(
+            compact(button(
+                format!("settings-plugin-{id}-restart"),
+                t!(l, "plugin-stopped-restart").into_owned(),
+                ButtonKind::Primary,
+                true,
+                &colors,
+            ))
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("settings-plugin-{id}-restart")
+            }),
+            cx,
+            move |_, _, cx| {
+                if let Some(manager) = cx.try_global::<PluginManager>().cloned() {
+                    manager.restart(&restart_id);
+                }
+                forget_stop(&restart_id, cx);
+                cx.notify();
+            },
+        );
+        let selector = id.to_owned();
+        div()
+            .id(format!("settings-plugin-{id}-stopped"))
+            .debug_selector(move || format!("settings-plugin-{selector}-stopped"))
+            .role(gpui::Role::Alert)
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .pt(metrics::SPACE_5)
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(metrics::SPACE_5)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(metrics::LAYOUT_ICON_TILE)
+                            .rounded(metrics::RADIUS_MD)
+                            .bg(tokens.warning_soft)
+                            .child(
+                                components::icon::Icon::new(components::icon::IconName::Alert)
+                                    .size(metrics::ICON_SIZE_MD)
+                                    .color(theme.status().warning),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(metrics::SPACE_1)
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_SM)
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(
+                                        t!(l, "plugin-stopped-title", name = name.to_owned())
+                                            .into_owned(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_XS)
+                                    .text_color(colors.text_muted)
+                                    .child(stop_reason(stop, l)),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap(metrics::SPACE_3)
+                    .child(view_log)
+                    .child(disable)
+                    .child(restart),
+            )
     }
 
     /// The key field of provider `id`, made once.
@@ -1298,6 +1478,12 @@ impl SettingsView {
                 )
             });
 
+        let stopped = plugin_stop(GH_PLUGIN, cx)
+            .filter(|_| installed)
+            .map(|stop| {
+                let name = t!(l, "settings-plugin-github-title").into_owned();
+                self.stopped_block(GH_PLUGIN, &name, &stop, l, cx)
+            });
         let mut card = div()
             .debug_selector(|| "settings-plugin-github-card".into())
             .flex()
@@ -1328,6 +1514,7 @@ impl SettingsView {
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-plugin-github-desc").into_owned()),
             )
+            .children(stopped)
             .child(settings_row(
                 t!(l, "settings-plugin-enabled").into_owned(),
                 None,
