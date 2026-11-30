@@ -3,6 +3,7 @@
 use crate::common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use components::{
     CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, DeviceMenu, HuddleAction,
@@ -26,6 +27,9 @@ fn model() -> CallBarModel {
         people: Vec::new(),
         devices: None,
         video: None,
+        started: None,
+        channel: true,
+        in_window: false,
     }
 }
 
@@ -527,6 +531,222 @@ fn the_title_truncates_and_leave_stays_visible_at_the_narrow_width(cx: &mut Test
     assert!(
         title.size.width >= themes::metrics::LAYOUT_CALL_TITLE_MIN,
         "the title keeps its minimum: {title:?}"
+    );
+}
+
+/// A clock the test moves.
+struct Clock(std::sync::Mutex<jiff::Timestamp>);
+
+impl domain::Now for Clock {
+    fn now(&self) -> jiff::Timestamp {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// A whole second, so the bar's tick is 1 s and 10 ms away.
+const T: i64 = 1_800_000_000;
+
+fn clock(cx: &mut TestAppContext) -> Arc<Clock> {
+    let c = Arc::new(Clock(std::sync::Mutex::new(
+        jiff::Timestamp::from_second(T).unwrap(),
+    )));
+    let shared: Arc<dyn domain::Now> = c.clone();
+    cx.update(|cx| components::set_now(cx, shared));
+    c
+}
+
+fn live_since(secs: i64) -> CallBarModel {
+    let mut m = model();
+    m.started = Some(T - secs);
+    m
+}
+
+#[test]
+fn the_elapsed_time_reads_minutes_and_seconds_then_hours() {
+    assert_eq!(components::elapsed_label(0), "00:00");
+    assert_eq!(components::elapsed_label(372), "06:12");
+    assert_eq!(components::elapsed_label(3599), "59:59");
+    assert_eq!(components::elapsed_label(3723), "1:02:03");
+    // A start slightly ahead of this machine's clock.
+    assert_eq!(components::elapsed_label(-4), "00:00");
+}
+
+#[gpui::test]
+fn the_title_says_whose_huddle_it_is(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    assert_eq!(
+        vcx.update(|_, cx| b.read(cx).layout(cx)).title,
+        "#general huddle"
+    );
+    let mut m = model();
+    m.title = "Bob Reyes".into();
+    m.channel = false;
+    b.update(vcx, |b, cx| b.set_model(m, cx));
+    assert_eq!(
+        vcx.update(|_, cx| b.read(cx).layout(cx)).title,
+        "Huddle with Bob Reyes"
+    );
+    let mut m = model();
+    m.title = "".into();
+    b.update(vcx, |b, cx| b.set_model(m, cx));
+    assert_eq!(vcx.update(|_, cx| b.read(cx).layout(cx)).title, "Huddle");
+}
+
+#[gpui::test]
+fn the_elapsed_time_shows_only_while_live_with_a_start(cx: &mut TestAppContext) {
+    setup(cx);
+    clock(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| CallBar::new(live_since(372), cx));
+    let v = vcx.update(|_, cx| b.read(cx).layout(cx));
+    assert_eq!(v.elapsed.as_deref(), Some("06:12"));
+    // The status line leads with it.
+    assert!(vcx.debug_bounds("call-bar-status").is_some());
+    let mut m = live_since(372);
+    m.phase = CallBarPhase::Loading;
+    b.update(vcx, |b, cx| b.set_model(m, cx));
+    assert_eq!(vcx.update(|_, cx| b.read(cx).layout(cx)).elapsed, None);
+    b.update(vcx, |b, cx| b.set_model(model(), cx));
+    assert_eq!(vcx.update(|_, cx| b.read(cx).layout(cx)).elapsed, None);
+}
+
+#[gpui::test]
+fn the_elapsed_time_repaints_once_a_second_only_while_live(cx: &mut TestAppContext) {
+    setup(cx);
+    let c = clock(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| CallBar::new(live_since(372), cx));
+    vcx.run_until_parked();
+    assert!(b.read_with(vcx, |b, _| b.timer_armed()), "armed while live");
+    let painted = b.read_with(vcx, |b, _| b.renders());
+
+    // Half a second: no repaint.
+    vcx.executor().advance_clock(Duration::from_millis(500));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), painted);
+
+    // The second turns: one repaint, and the next tick is armed.
+    *c.0.lock().unwrap() = jiff::Timestamp::from_second(T + 1).unwrap();
+    vcx.executor().advance_clock(Duration::from_millis(600));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), painted + 1);
+    assert!(b.read_with(vcx, |b, _| b.timer_armed()));
+    assert_eq!(
+        vcx.update(|_, cx| b.read(cx).layout(cx)).elapsed.as_deref(),
+        Some("06:13")
+    );
+
+    // Leaving: the timer goes and nothing repaints any more.
+    let mut m = live_since(372);
+    m.phase = CallBarPhase::Leaving;
+    b.update(vcx, |b, cx| b.set_model(m, cx));
+    vcx.run_until_parked();
+    assert!(
+        !b.read_with(vcx, |b, _| b.timer_armed()),
+        "no timer outside a live call"
+    );
+    let painted = b.read_with(vcx, |b, _| b.renders());
+    vcx.executor().advance_clock(Duration::from_secs(60));
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.renders()), painted);
+}
+
+#[gpui::test]
+fn no_timer_without_a_start_or_with_frozen_motion(cx: &mut TestAppContext) {
+    let (b, vcx) = bar(cx, model());
+    vcx.run_until_parked();
+    assert!(!b.read_with(vcx, |b, _| b.timer_armed()), "no start time");
+    vcx.update(|_, cx| components::set_motion(cx, components::Motion::Frozen));
+    b.update(vcx, |b, cx| b.set_model(live_since(10), cx));
+    vcx.run_until_parked();
+    assert!(
+        !b.read_with(vcx, |b, _| b.timer_armed()),
+        "screenshots hold still"
+    );
+}
+
+#[gpui::test]
+fn the_controls_are_icon_buttons_and_leave_matches_their_height(cx: &mut TestAppContext) {
+    let mut m = picker_model(false);
+    m.mic = MediaState::Muted;
+    m.load_slow = true;
+    let (_b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    let size = themes::metrics::LAYOUT_CALL_BUTTON;
+    for id in [
+        "call-bar-mute",
+        "call-bar-devices",
+        "call-bar-show",
+        "call-bar-browser",
+    ] {
+        let b = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("{id} is drawn"));
+        assert_eq!(
+            b.size,
+            gpui::size(size, size),
+            "{id} is a square icon button"
+        );
+    }
+    let leave = vcx.debug_bounds("call-bar-leave").expect("Leave");
+    assert_eq!(leave.size.height, size);
+    let tile = vcx.debug_bounds("call-bar-tile").expect("the leading tile");
+    assert_eq!(tile.size.width, themes::metrics::LAYOUT_CALL_TILE);
+}
+
+#[gpui::test]
+fn the_avatars_overlap(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.people = vec![person("Ada Lovelace", false), person("Bob Reyes", true)];
+    let (_b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    let a = vcx.debug_bounds("call-bar-avatar-0").expect("first avatar");
+    let b = vcx
+        .debug_bounds("call-bar-avatar-1")
+        .expect("second avatar");
+    assert_eq!(
+        a.right() - b.left(),
+        themes::metrics::SPACE_3,
+        "the second avatar overlaps the first"
+    );
+}
+
+#[gpui::test]
+fn in_the_call_window_the_bar_is_a_row_of_larger_controls(cx: &mut TestAppContext) {
+    let mut m = picker_model(false);
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    let size = themes::metrics::LAYOUT_CALL_CONTROL;
+    let mute = vcx.debug_bounds("call-bar-mute").expect("Mute");
+    assert_eq!(mute.size, gpui::size(size, size));
+    let leave = vcx.debug_bounds("call-bar-leave").expect("Leave");
+    assert_eq!(leave.size.height, size);
+    let row = vcx.debug_bounds("call-bar").expect("the row");
+    assert_eq!(row.size.height, themes::metrics::LAYOUT_CALL_BAR_HEIGHT);
+    // No tile; the title is in the window's top strip, not the row.
+    assert!(vcx.debug_bounds("call-bar-tile").is_none());
+    // The controls are centred in the row.
+    let controls = vcx.debug_bounds("call-bar-controls").expect("the controls");
+    let row_mid = row.left() + row.size.width / 2.0;
+    let mid = controls.left() + controls.size.width / 2.0;
+    assert!(
+        (f32::from(row_mid) - f32::from(mid)).abs() <= f32::from(themes::metrics::SPACE_5),
+        "centred: row {row:?}, controls {controls:?}"
+    );
+    // At the window's foot the picker opens above Devices.
+    b.update(vcx, |b, cx| {
+        let mut m = picker_model(true);
+        m.in_window = true;
+        b.set_model(m, cx)
+    });
+    vcx.run_until_parked();
+    let devices = vcx.debug_bounds("call-bar-devices").expect("Devices");
+    let menu = vcx
+        .debug_bounds("call-bar-device-menu")
+        .expect("the picker");
+    assert!(
+        menu.bottom() <= devices.top(),
+        "above: {menu:?} {devices:?}"
     );
 }
 

@@ -1,15 +1,26 @@
-//! The call bar: the running huddle's title, whether it is connecting or
-//! live, who is in it (avatars, the speaker ringed and named), Mute, the
-//! camera and screen share buttons (calls with video), the audio device
-//! picker (native calls), Show call window, Leave and (when
-//! Parla cannot show what is happening) Open in browser. It is a plain view
-//! over a [`CallBarModel`]; the host maps its call state into the model and
-//! acts on [`CallBarEvent`]. No timers: it repaints only when the model
-//! changes, so a speaking change repaints once, never per audio frame.
+//! The call bar: a headphones tile, the running huddle's title ("#general
+//! huddle"), whether it is connecting or live with the time since the huddle
+//! started, who is in it (overlapping avatars, the speaker ringed and named),
+//! and icon buttons for Mute, the camera and screen share (calls with video),
+//! the audio device picker (native calls), Show call window and (when Parla
+//! cannot show what is happening) Open in browser, then Leave (boards
+//! HuddleInChannel and CallWindows). In the call window the same view is the
+//! control row under the video ([`CallBarModel::in_window`]).
+//!
+//! It is a plain view over a [`CallBarModel`]; the host maps its call state
+//! into the model and acts on [`CallBarEvent`]. It repaints when the model
+//! changes, so a speaking change repaints once, never per audio frame. The
+//! one timer is the elapsed time's: a one-shot to the next whole second, armed
+//! by a paint only while the call is live and has a start time, so the bar
+//! repaints at most once a second during a call and never outside one (a
+//! hidden window does not paint, so it does not re-arm either).
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString,
-    Stateful, Window, div, prelude::*,
+    App, Context, EventEmitter, FocusHandle, FontFeatures, IntoElement, KeyDownEvent, Render,
+    SharedString, Stateful, Task, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics, parla_tokens};
 
@@ -83,6 +94,15 @@ pub struct CallBarModel {
     /// The camera and screen share buttons; `None` where Parla sends no
     /// video (no buttons at all).
     pub video: Option<VideoControls>,
+    /// When the huddle started (Unix seconds); while live the status starts
+    /// with the time since ("06:12"). `None`: no time is shown.
+    pub started: Option<i64>,
+    /// The call is a channel's huddle: the title reads "#general huddle"
+    /// rather than "Huddle with Bob Reyes".
+    pub channel: bool,
+    /// The bar is the call window's control row: full width under the video,
+    /// larger controls centred, no title (the window's top strip has it).
+    pub in_window: bool,
 }
 
 /// A camera or screen share as the host knows it.
@@ -221,6 +241,11 @@ pub enum MuteControl {
 /// The bar's content, for painting and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallBarLayout {
+    /// "#general huddle", "Huddle with Bob Reyes" or "Huddle".
+    pub title: String,
+    /// The time since the huddle started ("06:12", "1:02:03"); only while
+    /// live and with a start time.
+    pub elapsed: Option<String>,
     /// "Connecting..." until live, then the participant count.
     pub status: String,
     pub mute: MuteControl,
@@ -249,6 +274,58 @@ pub struct CallBar {
     first_row: FocusHandle,
     /// Move the focus into the picker on the next paint.
     focus_picker: bool,
+    /// The one-shot that repaints the elapsed time at the next whole second.
+    tick: Option<Task<()>>,
+    /// Tabular numerals, so the running time does not jitter (built once).
+    tabular: FontFeatures,
+    /// How many times the bar has rendered (a test hook).
+    renders: usize,
+}
+
+/// The time since a call started as the bar shows it: "06:12" under an hour,
+/// "1:02:03" from an hour on. A clock skew before the start reads "00:00".
+pub fn elapsed_label(secs: i64) -> String {
+    let secs = secs.max(0);
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
+/// The call's title: "#general huddle" for a channel, "Huddle with Bob Reyes"
+/// otherwise, "Huddle" when the conversation has no name. The call window's
+/// top strip shows the same text.
+pub fn call_title(model: &CallBarModel, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    if model.title.is_empty() {
+        t!(l, "call-bar-title-empty").into_owned()
+    } else if model.channel {
+        t!(l, "call-bar-title-channel", name = model.title.to_string()).into_owned()
+    } else {
+        t!(l, "call-bar-title", name = model.title.to_string()).into_owned()
+    }
+}
+
+/// The call window's top strip: the call's title, centred, over the strip
+/// that drags the window (board CallWindows). The host makes it draggable.
+pub fn call_title_strip(title: SharedString, cx: &App) -> gpui::Div {
+    let colors = *cx.theme().colors();
+    div()
+        .debug_selector(|| "call-window-title".to_string())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(metrics::LAYOUT_MAC_TOP_INSET)
+        // Clear of the traffic lights on both sides, so the title stays centred.
+        .px(metrics::LAYOUT_TITLEBAR_LIGHTS)
+        .text_size(metrics::FONT_SIZE_SM)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_color(colors.text)
+        .child(div().min_w_0().truncate().child(title))
 }
 
 impl EventEmitter<CallBarEvent> for CallBar {}
@@ -260,6 +337,48 @@ impl CallBar {
             open_at_down: false,
             first_row: cx.focus_handle().tab_stop(true),
             focus_picker: false,
+            tick: None,
+            tabular: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
+            renders: 0,
+        }
+    }
+
+    /// What the bar shows now.
+    pub fn model(&self) -> &CallBarModel {
+        &self.model
+    }
+
+    /// The elapsed-time timer is armed (tests).
+    pub fn timer_armed(&self) -> bool {
+        self.tick.is_some()
+    }
+
+    /// How many times the bar has rendered (tests).
+    pub fn renders(&self) -> usize {
+        self.renders
+    }
+
+    /// Arms the one-shot that repaints the elapsed time at the next whole
+    /// second while a live call with a start time is painted; drops it
+    /// otherwise (and when motion is frozen, for screenshots).
+    fn sync_tick(&mut self, cx: &mut Context<Self>) {
+        let counting = self.model.phase == CallBarPhase::Live && self.model.started.is_some();
+        if !counting || crate::motion(cx) == crate::Motion::Frozen {
+            self.tick = None;
+        } else if self.tick.is_none() {
+            // To the next turn of the second, plus a little so the label has
+            // turned when it paints: one repaint per second, never two.
+            let into = crate::now(cx).subsec_millisecond().clamp(0, 999) as u64;
+            let wait = Duration::from_millis(1000 - into + 10);
+            self.tick = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |b, cx| {
+                    // Cleared first: the repaint arms the next one if still live.
+                    b.tick = None;
+                    cx.notify();
+                })
+                .ok();
+            }));
         }
     }
 
@@ -371,6 +490,11 @@ impl CallBar {
             latest: v.latest,
         });
         CallBarLayout {
+            title: call_title(m, cx),
+            elapsed: m
+                .started
+                .filter(|_| m.phase == CallBarPhase::Live)
+                .map(|start| elapsed_label(crate::now_secs(cx) - start)),
             video,
             status,
             mute,
@@ -482,6 +606,9 @@ impl CallBar {
                 .text_color(colors.text_muted)
                 .child(text)
         };
+        // The call window's row sits at the window's foot: the picker opens
+        // above its button there.
+        let above = self.model.in_window;
         let first = self.first_row.clone();
         let row = |id: (&'static str, usize), r: &DeviceRow| {
             let el = div()
@@ -526,7 +653,8 @@ impl CallBar {
             .flex()
             .flex_col()
             .w(metrics::LAYOUT_POPOVER_SM)
-            .mt(metrics::SPACE_2)
+            .when(above, |d| d.mb(metrics::SPACE_2))
+            .when(!above, |d| d.mt(metrics::SPACE_2))
             .p(metrics::SPACE_2)
             .rounded(metrics::RADIUS_MD)
             .border_1()
@@ -557,24 +685,31 @@ impl CallBar {
                 move |this, _, cx| this.pick_output(device.clone(), cx),
             ));
         }
-        // Under the Devices button, right-aligned with it, painted above the
-        // views below the bar.
-        gpui::deferred(div().absolute().top_full().right_0().child(list))
+        // Under the Devices button (above it in the call window), right-aligned
+        // with it, painted above the views around the bar.
+        let anchor = div().absolute().right_0();
+        let anchor = if above {
+            anchor.bottom_full()
+        } else {
+            anchor.top_full()
+        };
+        gpui::deferred(anchor.child(list))
     }
 }
 
 /// How a call bar button is filled.
 #[derive(Clone, Copy)]
 enum Look {
+    /// The bar's raised ground (`sidebar.hover`); `sidebar.active` when on.
     Neutral,
-    /// Leave: solid error fill.
-    Danger,
-    /// Muted state: error tint with error text.
+    /// Muted state: error tint with the error colour.
     Soft,
 }
 
 impl Render for CallBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        self.sync_tick(cx);
         let v = self.layout(cx);
         if std::mem::take(&mut self.focus_picker) && self.picker_open() {
             window.focus(&self.first_row, cx);
@@ -584,15 +719,34 @@ impl Render for CallBar {
             .as_ref()
             .filter(|m| m.open)
             .map(|m| self.device_menu(m, cx).into_any_element());
+        let in_window = self.model.in_window;
+        let tabular = self.tabular.clone();
         let theme = cx.theme().clone();
         let tokens = parla_tokens(&theme);
         let error = theme.status().error;
         let theme_colors = *theme.colors();
         let l = i18n::Translate::localizer(&**cx);
-        let dot = if self.model.phase == CallBarPhase::Live {
+        // The tile is green once live, the away colour while connecting (the
+        // status line says which in words).
+        let mark = if self.model.phase == CallBarPhase::Live {
             tokens.presence_active
         } else {
             tokens.presence_away
+        };
+        // The call window's controls are larger (board CallWindows `.cw-ctl`),
+        // the bar's are the board HuddleInChannel `.hb-btn`.
+        let (control, radius, icon_size) = if in_window {
+            (
+                metrics::LAYOUT_CALL_CONTROL,
+                metrics::RADIUS_LG,
+                metrics::ICON_SIZE_XL,
+            )
+        } else {
+            (
+                metrics::LAYOUT_CALL_BUTTON,
+                metrics::RADIUS_MD,
+                metrics::ICON_SIZE_LG,
+            )
         };
         // A refused camera or screen says why where the status goes. When both
         // have a note, the one that was refused last wins.
@@ -619,43 +773,24 @@ impl Render for CallBar {
                 (None, s) => s,
             }
         });
-        // Neutral controls sit on the sidebar ground; Leave takes the solid
-        // error fill with its readable text, a muted Mute the soft error tint.
-        let button = |id: &'static str, label: String, look: Look| {
-            let d = div()
-                .id(id)
-                .debug_selector(|| id.to_string())
-                .flex_none()
-                .px(metrics::SPACE_5)
-                .py(metrics::SPACE_2)
-                .rounded(metrics::RADIUS_MD)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                .cursor_pointer()
-                .tab_stop(true)
-                .focusable()
-                .focus_visible(focus_style(&theme_colors));
-            match look {
-                Look::Danger => d
-                    .bg(error)
-                    .text_color(tokens.danger_text)
-                    .hover(|s| s.opacity(0.9)),
-                Look::Soft => d
-                    .bg(tokens.danger_soft)
-                    .text_color(error)
-                    .hover(move |s| s.bg(error.opacity(0.24))),
-                Look::Neutral => d
-                    .bg(tokens.sidebar_hover)
-                    .text_color(tokens.sidebar_text_strong)
-                    .hover(|s| s.bg(tokens.sidebar_active)),
-            }
-            .child(label)
+        // "06:12 · Bob Reyes is speaking": the time first, while live.
+        let status = match &v.elapsed {
+            Some(e) => format!("{e} \u{b7} {}", v.status),
+            None => v.status.clone(),
         };
-        // The camera, screen share and window controls are icon-only, so the
-        // bar keeps room for the title and Leave at narrow widths. The icon
-        // carries the state, the tooltip and the accessible name the words.
+        // Every control is an icon button, so the bar keeps room for the title
+        // at narrow widths. The icon carries the state, the tooltip and the
+        // accessible name the words.
         let icon_control =
-            |id: &'static str, icon: IconName, label: String, toggled: Option<bool>| {
+            |id: &'static str, icon: IconName, label: String, toggled: Option<bool>, look: Look| {
                 let colors = theme_colors;
+                let (bg, fg) = match look {
+                    Look::Soft => (tokens.danger_soft, error),
+                    Look::Neutral if toggled == Some(true) => {
+                        (tokens.sidebar_active, tokens.sidebar_text_strong)
+                    }
+                    Look::Neutral => (tokens.sidebar_hover, tokens.sidebar_text_strong),
+                };
                 div()
                     .id(id)
                     .debug_selector(|| id.to_string())
@@ -663,8 +798,8 @@ impl Render for CallBar {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(metrics::LAYOUT_TITLEBAR_BUTTON)
-                    .rounded(metrics::RADIUS_MD)
+                    .size(control)
+                    .rounded(radius)
                     .cursor_pointer()
                     .tab_stop(true)
                     .focusable()
@@ -679,92 +814,103 @@ impl Render for CallBar {
                             gpui::Toggled::False
                         })
                     })
-                    .when(toggled == Some(true), |d| d.bg(tokens.sidebar_active))
-                    .hover(move |s| s.bg(tokens.sidebar_hover))
-                    .child(
-                        Icon::new(icon)
-                            .size(metrics::ICON_SIZE_LG)
-                            .color(tokens.sidebar_text_strong),
-                    )
+                    .bg(bg)
+                    .hover(move |s| match look {
+                        Look::Soft => s.bg(error.opacity(0.24)),
+                        Look::Neutral => s.bg(tokens.sidebar_active),
+                    })
+                    .child(Icon::new(icon).size(icon_size).color(fg))
             };
-        let mut bar = div()
-            .debug_selector(|| "call-bar".to_string())
+        // The status line: the time and who speaks, or a refused video's
+        // reason (in the error colour, so the bar keeps its width).
+        let status_line = match &note {
+            Some((id, text)) => {
+                let id = *id;
+                div()
+                    .debug_selector(move || id.to_string())
+                    .truncate()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(error)
+                    .child(text.clone())
+            }
+            None => div()
+                .debug_selector(|| "call-bar-status".to_string())
+                .truncate()
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.sidebar_muted)
+                .font_features(tabular)
+                .child(status.clone()),
+        };
+        let heading = div()
+            .id("call-bar-title")
+            .debug_selector(|| "call-bar-title".to_string())
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .overflow_hidden()
+            // The status may be cut short; the tooltip has all of it.
+            .tooltip(tooltip_shared(
+                format!(
+                    "{} \u{b7} {}",
+                    v.title,
+                    note.as_ref().map_or(&status, |n| &n.1)
+                )
+                .into(),
+            ))
+            // The call window's top strip has the title already.
+            .when(!in_window, |d| {
+                d.child(
+                    div()
+                        .truncate()
+                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .text_color(tokens.sidebar_text_strong)
+                        .child(v.title.clone()),
+                )
+            })
+            .child(status_line);
+        // The leading tile (board `.hb`): headphones on a tint of the phase
+        // colour. The call window's row has none.
+        let tile = (!in_window).then(|| {
+            div()
+                .debug_selector(|| "call-bar-tile".to_string())
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(metrics::LAYOUT_CALL_TILE)
+                .rounded(metrics::RADIUS_MD)
+                .bg(mark.opacity(0.16))
+                .child(
+                    Icon::new(IconName::Headphones)
+                        .size(metrics::ICON_SIZE_LG)
+                        .color(mark),
+                )
+        });
+        let mut lead = div()
             .flex()
             .items_center()
             .gap(metrics::SPACE_5)
-            .px(metrics::SPACE_5)
-            .py(metrics::SPACE_4)
-            .text_size(metrics::FONT_SIZE_SM)
-            .text_color(tokens.sidebar_text)
-            .bg(tokens.sidebar_background)
-            .rounded(metrics::RADIUS_LG)
-            .child(
-                div()
-                    .debug_selector(|| "call-bar-dot".to_string())
-                    .flex_none()
-                    .size(metrics::SPACE_4)
-                    .rounded_full()
-                    .bg(dot),
-            )
-            .child(
-                div()
-                    .id("call-bar-title")
-                    .debug_selector(|| "call-bar-title".to_string())
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    // The title never disappears: it keeps this much and
-                    // truncates, so Leave, which is fixed, stays visible.
-                    .min_w(metrics::LAYOUT_CALL_TITLE_MIN)
-                    .overflow_hidden()
-                    // The status may be cut short; the tooltip has all of it.
-                    .tooltip(tooltip_shared(
-                        format!(
-                            "{} \u{b7} {}",
-                            self.model.title,
-                            note.as_ref().map_or(&v.status, |n| &n.1)
-                        )
-                        .into(),
-                    ))
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(metrics::FONT_WEIGHT_BOLD)
-                            .text_color(tokens.sidebar_text_strong)
-                            .child(self.model.title.clone()),
-                    )
-                    .child(match &note {
-                        // A refused camera or screen says why where the
-                        // status goes, so the bar keeps its width.
-                        Some((id, text)) => {
-                            let id = *id;
-                            div()
-                                .debug_selector(move || id.to_string())
-                                .truncate()
-                                .text_size(metrics::FONT_SIZE_XS)
-                                .text_color(error)
-                                .child(text.clone())
-                        }
-                        None => div()
-                            .debug_selector(|| "call-bar-status".to_string())
-                            .truncate()
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .text_color(tokens.sidebar_muted)
-                            .child(v.status.clone()),
-                    }),
-            );
+            .min_w_0()
+            .children(tile);
+        lead = if in_window {
+            // The status takes what the centred controls leave.
+            lead.flex_1().child(heading)
+        } else {
+            // The title never disappears: it keeps this much and truncates, so
+            // Leave, which is fixed, stays visible.
+            lead.child(heading.min_w(metrics::LAYOUT_CALL_TITLE_MIN))
+        };
         if !v.avatars.is_empty() {
-            // Avatars side by side (no overlap, so a speaker's ring is never
-            // covered by a neighbour); the speaker is ringed in signal, the
-            // others in the bar's ground. The status line names the speaker
-            // and each avatar's tooltip says who and whether muted, so the
-            // ring is never the only cue.
+            // Avatars overlap (board `.stack`), each ringed in the bar's
+            // ground; the speaker's ring is signal. The status line names the
+            // speaker and each avatar's tooltip says who and whether muted,
+            // so the ring is never the only cue.
             let mut stack = div()
                 .debug_selector(|| "call-bar-people".to_string())
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(metrics::SPACE_1);
+                .ml(metrics::SPACE_4);
             for (i, a) in v.avatars.iter().enumerate() {
                 let muted = a.muted.then(|| {
                     div()
@@ -790,11 +936,12 @@ impl Render for CallBar {
                         .debug_selector(move || format!("call-bar-avatar-{i}"))
                         .tooltip(tooltip_shared(a.label.clone().into()))
                         .relative()
+                        .when(i > 0, |d| d.ml(-metrics::SPACE_3))
                         .size(metrics::LAYOUT_AVATAR_SM)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded_full()
+                        .rounded(metrics::RADIUS_SM)
                         .border_2()
                         .border_color(if a.speaking {
                             tokens.signal
@@ -818,14 +965,36 @@ impl Render for CallBar {
                         .child(t!(l, "call-bar-more", count = v.more).into_owned()),
                 );
             }
-            bar = bar.child(stack);
+            lead = lead.child(stack);
         }
+        let mut controls = div()
+            .debug_selector(|| "call-bar-controls".to_string())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(if in_window {
+                metrics::SPACE_4
+            } else {
+                metrics::SPACE_3
+            });
+        // Passive words where the call window owns the devices: they shrink
+        // and truncate before the title does.
+        let mut hints = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .min_w_0()
+            .overflow_hidden()
+            .text_size(metrics::FONT_SIZE_XS)
+            .text_color(tokens.sidebar_muted);
+        let mut has_hints = false;
         if let Some(on) = v.camera_on {
-            bar = bar.child(
+            has_hints = true;
+            hints = hints.child(
                 div()
                     .debug_selector(|| "call-bar-camera".to_string())
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(tokens.sidebar_muted)
+                    .min_w_0()
+                    .truncate()
                     .child(if on {
                         t!(l, "call-bar-camera-on").into_owned()
                     } else {
@@ -834,26 +1003,34 @@ impl Render for CallBar {
             );
         }
         if v.controls {
-            bar = match v.mute.clone() {
-                MuteControl::Button { label, muted } => bar.child(
-                    button(
-                        "call-bar-mute",
-                        label,
-                        if muted { Look::Soft } else { Look::Neutral },
+            match v.mute.clone() {
+                MuteControl::Button { label, muted } => {
+                    controls = controls.child(
+                        icon_control(
+                            "call-bar-mute",
+                            if muted {
+                                IconName::MicOff
+                            } else {
+                                IconName::Mic
+                            },
+                            label,
+                            None,
+                            if muted { Look::Soft } else { Look::Neutral },
+                        )
+                        .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx)),
                     )
-                    .pipe_activate(cx, |this, _, cx| this.toggle_mute(cx)),
-                ),
-                MuteControl::InCallWindow(text) => bar.child(
-                    div()
-                        .debug_selector(|| "call-bar-mute-hint".to_string())
-                        // The hint shrinks before the title and status do.
-                        .min_w_0()
-                        .truncate()
-                        .text_size(metrics::FONT_SIZE_XS)
-                        .text_color(tokens.sidebar_muted)
-                        .child(text),
-                ),
-            };
+                }
+                MuteControl::InCallWindow(text) => {
+                    has_hints = true;
+                    hints = hints.child(
+                        div()
+                            .debug_selector(|| "call-bar-mute-hint".to_string())
+                            .min_w_0()
+                            .truncate()
+                            .child(text),
+                    );
+                }
+            }
             if let Some(video) = &v.video {
                 for (id, b, camera) in [
                     ("call-bar-camera-toggle", &video.camera, true),
@@ -869,7 +1046,7 @@ impl Render for CallBar {
                         (false, false) => IconName::Monitor,
                         (false, true) => IconName::Screen,
                     };
-                    let el = icon_control(id, icon, b.label.clone(), Some(b.on))
+                    let el = icon_control(id, icon, b.label.clone(), Some(b.on), Look::Neutral)
                         .when_some(b.note.clone(), |d, n| d.aria_description(n))
                         .pipe_activate(cx, move |this, _, cx| {
                             if camera {
@@ -878,15 +1055,17 @@ impl Render for CallBar {
                                 this.toggle_screen(cx)
                             }
                         });
-                    bar = bar.child(el);
+                    controls = controls.child(el);
                 }
             }
             if v.devices.is_some() {
                 // A press while the picker is open already closed it (a press
                 // outside the picker): its click must not open it again.
-                let toggle = button(
+                let toggle = icon_control(
                     "call-bar-devices",
+                    IconName::Sliders,
                     t!(l, "call-bar-devices").into_owned(),
+                    None,
                     Look::Neutral,
                 )
                 .on_mouse_down(
@@ -919,38 +1098,109 @@ impl Render for CallBar {
                 if let Some(menu) = device_menu.take() {
                     wrap = wrap.child(menu);
                 }
-                bar = bar.child(wrap);
+                controls = controls.child(wrap);
             }
             if v.show_window {
-                bar = bar.child(
+                controls = controls.child(
                     icon_control(
                         "call-bar-show",
-                        IconName::Maximize,
+                        IconName::External,
                         t!(l, "call-bar-show-window").into_owned(),
                         None,
+                        Look::Neutral,
                     )
                     .pipe_activate(cx, |this, _, cx| this.show_window(cx)),
                 );
             }
             if v.open_in_browser {
-                bar = bar.child(
-                    button(
+                controls = controls.child(
+                    icon_control(
                         "call-bar-browser",
+                        IconName::Globe,
                         t!(l, "call-bar-open-in-browser").into_owned(),
+                        None,
                         Look::Neutral,
                     )
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
-            bar = bar.child(
-                button(
-                    "call-bar-leave",
-                    t!(l, "call-bar-leave").into_owned(),
-                    Look::Danger,
-                )
-                .pipe_activate(cx, |this, _, cx| this.leave(cx)),
+            // Leave: the danger button with the hang-up icon and its word
+            // (board `btn-danger`), as tall as the controls.
+            controls = controls.child(
+                div()
+                    .id("call-bar-leave")
+                    .debug_selector(|| "call-bar-leave".to_string())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .h(control)
+                    .px(if in_window {
+                        metrics::SPACE_6
+                    } else {
+                        metrics::SPACE_5
+                    })
+                    .rounded(radius)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(focus_style(&theme_colors))
+                    .bg(error)
+                    .text_color(tokens.danger_text)
+                    .hover(|s| s.opacity(0.9))
+                    .child(
+                        Icon::new(IconName::PhoneOff)
+                            .size(metrics::ICON_SIZE_BASE)
+                            .color(tokens.danger_text),
+                    )
+                    .child(t!(l, "call-bar-leave").into_owned())
+                    .pipe_activate(cx, |this, _, cx| this.leave(cx)),
             );
         }
+        let bar = div()
+            .debug_selector(|| "call-bar".to_string())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .text_size(metrics::FONT_SIZE_SM)
+            .text_color(tokens.sidebar_text)
+            .bg(tokens.sidebar_background);
+        if in_window {
+            // The call window's control row: the status at the left, the
+            // controls centred, the same space at the right.
+            return bar
+                .flex_none()
+                .w_full()
+                .h(metrics::LAYOUT_CALL_BAR_HEIGHT)
+                .px(metrics::SPACE_5)
+                .border_t_1()
+                .border_color(tokens.sidebar_border)
+                // The status and its hints share the left half, so the
+                // controls stay centred whatever the hints take.
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap(metrics::SPACE_5)
+                        .child(lead)
+                        .when(has_hints, |d| d.child(hints)),
+                )
+                .child(controls)
+                .child(div().flex_1())
+                .into_any_element();
+        }
+        let bar = bar
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_LG)
+            .shadow_md()
+            .child(lead)
+            .child(div().flex_1())
+            .when(has_hints, |d| d.child(hints))
+            .child(controls);
         div()
             .flex()
             .flex_none()
@@ -959,5 +1209,6 @@ impl Render for CallBar {
             .px(metrics::SPACE_5)
             .py(metrics::SPACE_3)
             .child(bar)
+            .into_any_element()
     }
 }

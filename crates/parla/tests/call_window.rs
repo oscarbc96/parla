@@ -277,6 +277,30 @@ async fn leaving_from_the_call_windows_own_dispatch_removes_it(cx: &mut TestAppC
 }
 
 #[gpui::test]
+async fn the_call_windows_bar_is_its_control_row(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let m = cx
+        .update(|cx| {
+            cx.global::<CallManagerHandle>()
+                .0
+                .read(cx)
+                .call_window_model(cx)
+        })
+        .expect("the call window's model during a call");
+    // Larger centred controls, no title (the top strip has it) and no button
+    // to open the window it is in; the huddle's start for the elapsed time.
+    assert!(m.in_window);
+    assert!(!m.show_window);
+    assert!(m.channel);
+    assert_eq!(m.started, Some(0));
+    let main = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).bar_model(cx))
+        .expect("the bar's model during a call");
+    assert!(!main.in_window);
+}
+
+#[gpui::test]
 async fn a_speaking_update_repaints_the_stage_not_the_call_window_shell(cx: &mut TestAppContext) {
     let r = setup(cx);
     join(&r, cx);
