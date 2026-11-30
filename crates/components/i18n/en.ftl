@@ -1066,6 +1066,8 @@ details-members-recent = Showing people who wrote here recently. The full member
 details-members-none = No members to show yet.
 details-members-no-match = Nobody matches that search.
 details-members-more = { $count } more. Search to find them.
+details-members-online = Online · { $count }
+details-members-away = Away · { $count }
 header-members-recent = { $members }. The avatars show people who wrote here recently.
 
 ## Snippets

@@ -1062,6 +1062,8 @@ details-members-recent = Se muestran las personas que han escrito aquí hace poc
 details-members-none = Aún no hay miembros que mostrar.
 details-members-no-match = Nadie coincide con esa búsqueda.
 details-members-more = { $count } más. Busca para encontrarlos.
+details-members-online = En línea · { $count }
+details-members-away = Ausentes · { $count }
 header-members-recent = { $members }. Los avatares muestran a quienes han escrito aquí hace poco.
 
 ## Snippets

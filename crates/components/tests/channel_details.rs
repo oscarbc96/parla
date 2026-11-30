@@ -366,3 +366,18 @@ fn with_admin_about_shows_the_description_and_offers_edit_and_add_people(cx: &mu
         ]
     );
 }
+
+/// With presence known, the people online sit under an "Online · N" caption;
+/// there is no "Away" caption when nobody is known to be away.
+#[gpui::test]
+fn members_online_come_first_under_a_caption(cx: &mut TestAppContext) {
+    let (_s, panel, vcx) = setup(cx);
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let caption = vcx
+        .debug_bounds("details-members-online")
+        .expect("the online caption");
+    assert!(vcx.debug_bounds("details-members-away").is_none());
+    let first = vcx.debug_bounds("details-member").expect("a member row");
+    assert!(caption.top() <= first.top());
+}

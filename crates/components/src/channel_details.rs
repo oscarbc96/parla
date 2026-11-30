@@ -919,34 +919,43 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .flex_col()
             .gap(themes::metrics::SPACE_4)
             .p(themes::metrics::SPACE_7)
-            .child(
-                field_frame(focused, &colors, tokens.border_control)
+            // The search, with the primary invite beside it (board Members:
+            // `.btn-primary` "+ Invite" next to the field).
+            .child({
+                let search = field_frame(focused, &colors, tokens.border_control)
                     .id("details-members-search")
                     .debug_selector(|| "details-members-search".into())
+                    .flex_1()
+                    .min_w_0()
                     .gap(themes::metrics::SPACE_4)
                     .child(
                         Icon::new(IconName::Search)
                             .size(themes::metrics::ICON_SIZE_MD)
                             .color(tokens.text_subtle),
                     )
-                    .child(div().flex_1().min_w_0().child(self.input.clone())),
-            );
-        if self.session.read(cx).details_can_admin() {
-            body = body.child(
-                div().flex().child(crate::controls::on_activate(
-                    crate::controls::button(
-                        "details-add-people",
-                        t!(&l, "details-add-people").into_owned(),
-                        crate::controls::ButtonKind::Secondary,
-                        true,
-                        &colors,
+                    .child(div().flex_1().min_w_0().child(self.input.clone()));
+                let invite = self.session.read(cx).details_can_admin().then(|| {
+                    crate::controls::on_activate(
+                        crate::controls::small_button_with_icon(
+                            "details-add-people",
+                            IconName::Plus,
+                            t!(&l, "details-add-people").into_owned(),
+                            crate::controls::ButtonKind::Primary,
+                            &colors,
+                        )
+                        .flex_none()
+                        .debug_selector(|| "details-add-people".into()),
+                        cx,
+                        |_, _, cx| cx.emit(ChannelDetailsEvent::Invite),
                     )
-                    .debug_selector(|| "details-add-people".into()),
-                    cx,
-                    |_, _, cx| cx.emit(ChannelDetailsEvent::Invite),
-                )),
-            );
-        }
+                });
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .child(search)
+                    .children(invite)
+            });
         if list.recent && list.total > 0 {
             body = body.child(
                 div()
@@ -970,9 +979,65 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .child(text),
             );
         }
+        // With presence known, the people online come first under their own
+        // caps caption, then everyone else (board `.t-caps` "Online · 5").
+        let rows: Vec<&MemberRow> = shown.iter().take(MEMBER_ROWS_MAX).collect();
         let mut col = div().flex().flex_col();
-        for r in shown.iter().take(MEMBER_ROWS_MAX) {
-            col = col.child(self.member_row(r, theme, &l));
+        if rows.iter().any(|r| r.active.is_some()) {
+            let online: Vec<&MemberRow> = rows
+                .iter()
+                .copied()
+                .filter(|r| r.active == Some(true))
+                .collect();
+            let away: Vec<&MemberRow> = rows
+                .iter()
+                .copied()
+                .filter(|r| r.active == Some(false))
+                .collect();
+            // Presence not known yet: listed last, under no caption.
+            let unknown: Vec<&MemberRow> = rows
+                .iter()
+                .copied()
+                .filter(|r| r.active.is_none())
+                .collect();
+            let caption = |text: String, sel: &'static str| {
+                div()
+                    .debug_selector(move || sel.into())
+                    .pt(themes::metrics::SPACE_4)
+                    .pb(themes::metrics::SPACE_2)
+                    .px(themes::metrics::SPACE_4)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(text.to_uppercase())
+            };
+            if !online.is_empty() {
+                let n = online.len();
+                col = col.child(caption(
+                    t!(&l, "details-members-online", count = n).into_owned(),
+                    "details-members-online",
+                ));
+                for r in online {
+                    col = col.child(self.member_row(r, theme, &l));
+                }
+            }
+            if !away.is_empty() {
+                let n = away.len();
+                col = col.child(caption(
+                    t!(&l, "details-members-away", count = n).into_owned(),
+                    "details-members-away",
+                ));
+                for r in away {
+                    col = col.child(self.member_row(r, theme, &l));
+                }
+            }
+            for r in unknown {
+                col = col.child(self.member_row(r, theme, &l));
+            }
+        } else {
+            for r in rows {
+                col = col.child(self.member_row(r, theme, &l));
+            }
         }
         body = body.child(col);
         if hidden > 0 {
