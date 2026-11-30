@@ -891,3 +891,41 @@ fn status_preset_activates_from_the_keyboard(cx: &mut TestAppContext) {
     }
     assert!(filled, "no preset row is reachable with Tab");
 }
+
+/// "Pause notifications" shows only where the workspace can pause; "Until
+/// status clears" pauses from now to the expiry, and needs one.
+#[gpui::test]
+fn status_dialog_pauses_until_the_status_clears(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| StatusDialog::new(None, cx));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("status-pause").is_none(),
+        "no pause without the capability"
+    );
+
+    let (d2, vcx) = cx.add_window_view(|_, cx| StatusDialog::new(None, cx).with_pause(true));
+    let _ = d;
+    d2.update(vcx, |d, cx| {
+        d.set_text("Focusing", cx);
+        d.choose(ExpiryChoice::Minutes(60), cx);
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("status-pause").is_some());
+    let now = vcx.update(|_, cx| components::now_secs(cx));
+    assert_eq!(
+        d2.read_with(vcx, |d, cx| d.pause_minutes(now, cx)),
+        None,
+        "Off by default"
+    );
+    let b = vcx.debug_bounds("status-pause-until").unwrap();
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    let minutes = d2
+        .read_with(vcx, |d, cx| d.pause_minutes(now, cx))
+        .expect("paused");
+    assert!((59..=60).contains(&minutes), "{minutes}");
+    // "Don't clear" has no end: the pause turns off and cannot be chosen.
+    d2.update(vcx, |d, cx| d.choose(ExpiryChoice::Never, cx));
+    d2.update(vcx, |d, cx| d.set_pause(true, cx));
+    assert_eq!(d2.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), None);
+}

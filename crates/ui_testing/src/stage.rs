@@ -921,7 +921,9 @@ impl Stage {
             let preset = p.dialog_preset;
             let workspace = session.read(cx).state().name.to_string();
             cx.new(move |cx| {
-                let mut d = components::StatusDialog::new(None, cx).with_workspace(workspace);
+                let mut d = components::StatusDialog::new(None, cx)
+                    .with_workspace(workspace)
+                    .with_pause(true);
                 if custom {
                     d.choose(components::ExpiryChoice::Custom, cx);
                 }

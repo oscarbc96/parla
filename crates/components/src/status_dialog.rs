@@ -164,6 +164,11 @@ pub struct StatusDialog {
     focus: FocusHandle,
     /// The workspace whose presets the dialog lists, for the caps heading.
     workspace: Option<gpui::SharedString>,
+    /// The workspace can pause notifications: the "Pause notifications"
+    /// choice shows (board ProfileStatus).
+    can_pause: bool,
+    /// Pause notifications until the status clears.
+    pause: bool,
 }
 
 impl EventEmitter<StatusDialogEvent> for StatusDialog {}
@@ -209,10 +214,35 @@ impl StatusDialog {
             expiry_just_closed: false,
             focus: cx.focus_handle(),
             workspace: None,
+            can_pause: false,
+            pause: false,
         }
     }
 
     /// Names the workspace above the presets ("For Northwind Studio").
+    /// Offers "Pause notifications ... until status clears".
+    pub fn with_pause(mut self, can_pause: bool) -> Self {
+        self.can_pause = can_pause;
+        self
+    }
+
+    /// Chooses whether saving also pauses notifications until the status
+    /// clears; only with an expiry to clear at.
+    pub fn set_pause(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.pause = on && self.choice != ExpiryChoice::Never;
+        cx.notify();
+    }
+
+    /// Minutes to pause notifications for, when the user chose to pause
+    /// until the status clears: from now to the status's expiry.
+    pub fn pause_minutes(&self, now: i64, cx: &App) -> Option<u32> {
+        if !self.pause || !self.can_pause {
+            return None;
+        }
+        let until = self.status(cx)?.expires?;
+        u32::try_from((until - now).max(60) / 60).ok()
+    }
+
     pub fn with_workspace(mut self, name: impl Into<gpui::SharedString>) -> Self {
         self.workspace = Some(name.into());
         self
@@ -228,6 +258,9 @@ impl StatusDialog {
     }
 
     pub fn choose(&mut self, c: ExpiryChoice, cx: &mut Context<Self>) {
+        if c == ExpiryChoice::Never {
+            self.pause = false;
+        }
         self.choice = c;
         self.expiry_open = false;
         cx.notify();
@@ -639,6 +672,44 @@ impl Render for StatusDialog {
                     )
                 })
         });
+        // "Pause notifications": Off, or until the status clears (only with
+        // an expiry to clear at).
+        let pause_section = self.can_pause.then(|| {
+            let clears = self.choice != ExpiryChoice::Never;
+            let off = crate::controls::on_activate(
+                crate::notify_menu::radio_item(
+                    "status-pause-off",
+                    t!(l, "status-pause-off").into_owned(),
+                    !self.pause,
+                    None,
+                    cx,
+                ),
+                cx,
+                |d: &mut Self, _, cx| d.set_pause(false, cx),
+            );
+            let until = crate::controls::on_activate(
+                crate::notify_menu::radio_item(
+                    "status-pause-until",
+                    t!(l, "status-pause-until-clears").into_owned(),
+                    self.pause,
+                    (!clears).then(|| t!(l, "status-pause-needs-expiry").into_owned()),
+                    cx,
+                )
+                .when(!clears, |d| d.opacity(0.5).cursor_default()),
+                cx,
+                |d: &mut Self, _, cx| d.set_pause(true, cx),
+            );
+            div()
+                .debug_selector(|| "status-pause".into())
+                .flex()
+                .flex_col()
+                .gap(themes::metrics::SPACE_2)
+                .px(themes::metrics::SPACE_7)
+                .pb(themes::metrics::SPACE_6)
+                .child(field_label(t!(l, "status-pause-label").into_owned()))
+                .child(off)
+                .child(until)
+        });
         let button = |id: &'static str, label: String, accent: bool| {
             let kind = if accent {
                 ButtonKind::Primary
@@ -747,7 +818,8 @@ impl Render for StatusDialog {
                             // The second column holds the custom minutes, or
                             // keeps the dropdown at half the width.
                             .child(custom.unwrap_or_else(|| div().flex_1())),
-                    ),
+                    )
+                    .children(pause_section),
             )
             .child(
                 div()
