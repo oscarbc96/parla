@@ -915,7 +915,7 @@ impl gpui::Render for StatusPause {
 fn status_dialog_pause() {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(540.0, 670.0, |_, app| {
+        let w = h.open_sized(540.0, 900.0, |_, app| {
             let dialog = app.new(|cx| {
                 let mut d = components::StatusDialog::new(None, cx)
                     .with_workspace("Example Workspace")
