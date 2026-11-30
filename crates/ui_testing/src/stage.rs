@@ -1489,8 +1489,9 @@ impl Render for Stage {
                             .justify_center()
                             .items_start()
                             .pt(themes::metrics::LAYOUT_DIALOG_TOP)
+                            .pb(themes::metrics::SPACE_6)
                             .bg(themes::parla_tokens(cx.theme()).bg_overlay)
-                            .child(div().w(*w).child(v.clone())),
+                            .child(div().w(*w).max_h_full().flex().flex_col().child(v.clone())),
                     );
                 }
                 if let Some(t) = search {
