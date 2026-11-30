@@ -1410,7 +1410,6 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                             .font_weight(FONT_WEIGHT_BOLD)
                             .child(t!(l, "scheduled-title").into_owned()),
                     )
-                    .when(total > 0, |d| d.child(seg))
                     .child(crate::controls::icon_button(
                         "scheduled-close",
                         IconName::X,
@@ -1422,6 +1421,20 @@ impl<S: ScheduledSource + 'static> Render for ScheduledView<S> {
                         },
                     )),
             )
+            // The All / Failed tabs get their own row: beside the title they
+            // cut "Scheduled messages" (and longer translations) short.
+            .when(total > 0, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .px(SPACE_6)
+                        .py(SPACE_3)
+                        .border_b_1()
+                        .border_color(tokens.border_subtle)
+                        .bg(colors.surface_background)
+                        .child(seg),
+                )
+            })
             .child(body)
     }
 }
