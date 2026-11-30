@@ -280,15 +280,28 @@ impl Render for ShortcutsSheet {
                                 .child(g.title.to_uppercase()),
                         )
                         .children(g.items.into_iter().map(|i| {
+                            // A long label keeps whole words: when its
+                            // longest word and the keys do not fit side by
+                            // side, the keys wrap under it, at the right.
                             div()
                                 .flex()
+                                .flex_wrap()
                                 .items_center()
                                 .justify_between()
-                                .gap(metrics::SPACE_5)
+                                .gap_x(metrics::SPACE_5)
                                 .min_h(metrics::LAYOUT_ROW_COMPACT)
                                 .text_size(metrics::FONT_SIZE_SM)
-                                .child(div().flex_1().min_w_0().py(metrics::SPACE_2).child(i.label))
-                                .child(key_caps(&i.keys, &colors, cx))
+                                // No `min_w_0`: the label never shrinks
+                                // below its longest word, so it wraps between
+                                // words, never inside one.
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .max_w_full()
+                                        .py(metrics::SPACE_2)
+                                        .child(i.label),
+                                )
+                                .child(div().ml_auto().child(key_caps(&i.keys, &colors, cx)))
                         }))
                 }))
         };
