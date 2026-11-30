@@ -707,12 +707,15 @@ impl Stage {
                 .windows
                 .get(&open)
                 .and_then(|w| w.messages().last().map(|m| m.id.clone()));
-            if d.editing {
-                // The app marks the edited row as the chat pane does.
-                timeline.update(cx, |t, cx| t.set_editing(last.clone(), cx));
-            }
             composer.update(cx, |c, cx| match (d.editing, last) {
-                (true, Some(id)) => c.begin_edit(id, d.text.clone(), cx),
+                // The main pane edits in the row (the chat pane's inline
+                // editor); the composer stays as it was.
+                (true, Some(id)) => {
+                    let text = domain::ComposedText::plain(&d.text);
+                    let editor =
+                        cx.new(|cx| components::inline_editor::InlineEditor::new(id, &text, cx));
+                    timeline.update(cx, |t, cx| t.set_inline_editor(Some(editor), cx));
+                }
                 _ if d.typed => c
                     .input()
                     .clone()

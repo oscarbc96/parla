@@ -570,6 +570,11 @@ pub struct Timeline<S: TimelineSource + 'static> {
     highlighted: Option<MessageId>,
     /// The message the composer is editing: its row is marked.
     editing: Option<MessageId>,
+    /// The inline editor drawn in place of the edited message's body.
+    inline: Option<(
+        Entity<crate::inline_editor::InlineEditor>,
+        gpui::Subscription,
+    )>,
     /// Last jump this view acted on, so each jump is shown once.
     handled_jump: Option<MessageId>,
     highlight_timer: Option<gpui::Task<()>>,
@@ -704,6 +709,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             reveal: None,
             highlighted: None,
             editing: None,
+            inline: None,
             handled_jump: None,
             highlight_timer: None,
             status_wake: None,
@@ -750,13 +756,30 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.selected.as_ref()
     }
 
-    /// Marks the row of the message the composer edits (`None`: no edit).
-    pub fn set_editing(&mut self, id: Option<MessageId>, cx: &mut Context<Self>) {
-        if self.editing != id {
-            self.editing = id;
-            self.list.remeasure();
-            cx.notify();
-        }
+    /// Edits a message inline: `editor` takes the place of its body (and the
+    /// row is marked) until it is replaced or cleared with `None`.
+    pub fn set_inline_editor(
+        &mut self,
+        editor: Option<Entity<crate::inline_editor::InlineEditor>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing = editor.as_ref().map(|e| e.read(cx).message().clone());
+        self.inline = editor.map(|e| {
+            let sub = cx.subscribe(&e, |this, _, ev, cx| {
+                if matches!(ev, crate::inline_editor::InlineEditEvent::Resized) {
+                    this.list.remeasure();
+                    cx.notify();
+                }
+            });
+            (e, sub)
+        });
+        self.list.remeasure();
+        cx.notify();
+    }
+
+    /// The open inline editor, if a message is being edited in place.
+    pub fn inline_editor(&self) -> Option<&Entity<crate::inline_editor::InlineEditor>> {
+        self.inline.as_ref().map(|(e, _)| e)
     }
 
     /// The jump target currently highlighted, if any.
@@ -2542,8 +2565,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let time: SharedString = format_time(&m.id.ts, self.clock, &self.tz, &l).into();
         // The accessible name and description share the row's strings (no copy).
         let (a11y_name, a11y_time) = (author.clone(), time.clone());
+        let inline = self
+            .inline
+            .as_ref()
+            .filter(|_| self.editing.as_ref() == Some(&m.id))
+            .map(|(e, _)| e.clone().into_any_element());
         let row = MessageRow {
-            rich: Some(render_rich_text(&rich, &rcx)),
+            rich: Some(inline.unwrap_or_else(|| render_rich_text(&rich, &rcx))),
             author,
             status,
             is_bot,

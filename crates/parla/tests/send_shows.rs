@@ -120,36 +120,113 @@ async fn sending_scrolls_back_down_after_scrolling_up(cx: &mut TestAppContext) {
     );
 }
 
-/// Editing a message from the composer marks its row (an "Editing" chip on
-/// the accent-soft ground); cancelling the edit clears the mark.
-#[gpui::test]
-async fn editing_marks_the_row_until_cancelled(cx: &mut TestAppContext) {
-    let (view, cx) = start(cx, 3).await;
-    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
-    let id = MessageId {
-        conversation: cid("C1"),
-        ts: MessageTs(Arc::from(format!("{}.000100", 1_700_000_000 + 2 * 60))),
-    };
-    assert!(cx.debug_bounds("message-editing-chip").is_none());
-    composer.update(cx, |c, cx| {
-        c.begin_edit(id.clone(), "History message 2".into(), cx)
+/// The window on #general with one message of the user's own, on a provider
+/// that lets them edit it.
+async fn start_editable(
+    cx: &mut TestAppContext,
+) -> (Entity<RootView>, Arc<FakeProvider>, &mut VisualTestContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, ConfigPaths::at(dir.path()));
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
     });
-    frames(cx);
-    let chip = cx.debug_bounds("message-editing-chip").expect("chip drawn");
-    let sel: &'static str = Box::leak(format!("timeline-row-{}", id.ts.0).into_boxed_str());
-    let row = cx.debug_bounds(sel).expect("row drawn");
-    assert!(
-        row.contains(&chip.center()),
-        "the chip sits in the edited row"
+    std::mem::forget(dir);
+    let p = Arc::new(
+        FakeProvider::new("w1", uid("u1")).with_capabilities(domain::Capabilities {
+            edit: true,
+            ..Default::default()
+        }),
     );
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    let mut m = Message::new(
+        MessageId {
+            conversation: cid("C1"),
+            ts: MessageTs(Arc::from("1700000000.000100")),
+        },
+        Some(uid("u1")),
+        Arc::from("hello there"),
+    );
+    m.plain = m.text.clone();
+    p.add_messages(&cid("C1"), vec![m]);
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(p.clone()));
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store, window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    frames(cx);
+    (view, p, cx)
+}
+
+/// Up on an empty composer opens the user's last message for editing in its
+/// row (the board's inline editor, marked "Editing"); Enter saves the new
+/// text, and Escape leaves the message as it was.
+#[gpui::test]
+async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
+    let (view, p, cx) = start_editable(cx).await;
+    let composer = view.read_with(cx, |v, _| v.composer().cloned().expect("composer"));
+    let timeline = view.read_with(cx, |v, _| v.timeline().cloned().expect("timeline"));
     cx.update(|window, cx| {
         let h = composer.read(cx).focus_handle(cx);
         window.focus(&h, cx);
     });
-    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes("up");
+    frames(cx);
+    let editor = timeline
+        .read_with(cx, |t, _| t.inline_editor().cloned())
+        .expect("the editor opens in the row");
+    assert!(cx.debug_bounds("inline-editor").is_some());
+    assert!(cx.debug_bounds("message-editing-chip").is_some());
+    assert_eq!(
+        editor.read_with(cx, |e, cx| e.text(cx).to_string()),
+        "hello there"
+    );
+    assert!(
+        composer.read_with(cx, |c, _| c.editing().is_none()),
+        "not in the composer"
+    );
+    cx.simulate_input(" again");
+    assert_eq!(
+        editor.read_with(cx, |e, cx| e.text(cx).to_string()),
+        "hello there again",
+        "typing goes to the editor"
+    );
+    cx.simulate_keystrokes("enter");
     frames(cx);
     assert!(
-        cx.debug_bounds("message-editing-chip").is_none(),
-        "cancel clears it"
+        timeline.read_with(cx, |t, _| t.inline_editor().is_none()),
+        "closed"
     );
+    let edits: Vec<String> = p
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::Edit { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(edits, ["hello there again"], "Enter saves the new text");
+
+    // Escape leaves it alone.
+    cx.update(|window, cx| {
+        let h = composer.read(cx).focus_handle(cx);
+        window.focus(&h, cx);
+    });
+    cx.simulate_keystrokes("up");
+    frames(cx);
+    assert!(timeline.read_with(cx, |t, _| t.inline_editor().is_some()));
+    cx.simulate_input(" not kept");
+    cx.simulate_keystrokes("escape");
+    frames(cx);
+    assert!(timeline.read_with(cx, |t, _| t.inline_editor().is_none()));
+    let edits = p
+        .calls()
+        .into_iter()
+        .filter(|c| matches!(c, domain::test_support::Call::Edit { .. }))
+        .count();
+    assert_eq!(edits, 1, "Escape sends nothing");
+    assert!(cx.debug_bounds("message-editing-chip").is_none());
 }
