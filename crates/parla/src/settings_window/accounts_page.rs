@@ -214,6 +214,7 @@ impl SettingsView {
                     t!(l, "settings-accounts-sign-out-detail").into_owned(),
                     t!(l, "settings-accounts-sign-out").into_owned(),
                     false,
+                    Some(components::icon::IconName::Logout),
                     window,
                     cx,
                     move |_, _, cx| {
@@ -356,6 +357,7 @@ impl SettingsView {
                     t!(l, "settings-store-clear-detail").into_owned(),
                     t!(l, "settings-store-clear").into_owned(),
                     true,
+                    Some(components::icon::IconName::Trash),
                     window,
                     cx,
                     |_, _, cx| super::clear_cache(cx),

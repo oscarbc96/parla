@@ -34,8 +34,8 @@ impl<V: ConfirmHost> ConfirmPane<V> {
 }
 
 /// Asks `title` with `detail`, Cancel (the default) and `ok`; runs `then` only
-/// on `ok`. `danger` fills the confirm button in the danger colour. One at a
-/// time.
+/// on `ok`. `danger` fills the confirm button in the danger colour; `icon`
+/// leads the title in a tile. One at a time.
 #[allow(clippy::too_many_arguments)]
 pub fn open<V: ConfirmHost>(
     host: &mut V,
@@ -43,6 +43,7 @@ pub fn open<V: ConfirmHost>(
     detail: String,
     ok: String,
     danger: bool,
+    icon: Option<components::icon::IconName>,
     window: &mut Window,
     cx: &mut Context<V>,
     then: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static,
@@ -50,7 +51,11 @@ pub fn open<V: ConfirmHost>(
     if host.confirm_slot().is_some() {
         return;
     }
-    let dialog = cx.new(|cx| ConfirmDialog::new(title, detail, ok, cx).danger(danger));
+    let dialog = cx.new(|cx| {
+        ConfirmDialog::new(title, detail, ok, cx)
+            .danger(danger)
+            .icon(icon)
+    });
     let focus = dialog.read(cx).focus_handle(cx);
     let sub = cx.subscribe_in(
         &dialog,
