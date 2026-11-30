@@ -1,4 +1,4 @@
-//! The GIF picker popover: provider tabs, a search box, a three-column grid of
+//! The GIF picker popover: provider tabs, a search box, a four-column grid of
 //! results and the set-up card of a provider that has no key yet.
 
 use std::time::Duration;
@@ -35,7 +35,7 @@ actions!(
 pub const KEY_CONTEXT: &str = "GifPicker";
 
 /// Tiles per row.
-pub const COLUMNS: usize = 3;
+pub const COLUMNS: usize = 4;
 
 /// Wait after the last keystroke before the search runs.
 pub const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -939,13 +939,13 @@ fn placeholder_item(i: usize) -> GifItem {
     }
 }
 
-/// Width of one tile: three fit in the popover's inner width, minus its two
-/// 1px borders and a hair of rounding room so the third never wraps.
+/// Width of one tile: [`COLUMNS`] fit in the popover's inner width, less the
+/// gaps between them, its two 1px borders and a hair of rounding room so the
+/// last never wraps.
 fn tile_width() -> gpui::Pixels {
-    (metrics::LAYOUT_POPOVER_LG
-        - metrics::SPACE_5 * 2.0
-        - metrics::SPACE_2 * 2.0
-        - metrics::SPACE_1 * 2.0)
+    // The gaps between tiles: one fewer than the columns.
+    let gaps = metrics::SPACE_2 * (COLUMNS as f32 - 1.0);
+    (metrics::LAYOUT_POPOVER_LG - metrics::SPACE_5 * 2.0 - gaps - metrics::SPACE_1 * 2.0)
         * (1.0 / COLUMNS as f32)
 }
 
