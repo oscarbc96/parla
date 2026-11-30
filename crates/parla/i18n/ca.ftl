@@ -262,9 +262,12 @@ mcp-status-on =
     }
 
 ## Informes d'errors
-crash-notice = Parla s'ha tancat inesperadament. Informe desat localment.
-crash-show = Mostra
-crash-delete = Elimina
+crash-title = Parla s'ha tancat de manera inesperada
+crash-detail = S'ha desat en aquest dispositiu un informe del que ha fallat.
+crash-privacy = Els informes no surten mai d'aquest dispositiu. Els noms, el text dels missatges i els camins s'eliminen abans de desar.
+crash-open-folder = Obre la carpeta d'informes
+crash-delete = Esborra l'informe
+crash-keep = Conserva
 action-app-show-crash-reports = Mostra els informes d'errors
 
 ## Actualitzacions

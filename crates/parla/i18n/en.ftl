@@ -275,9 +275,12 @@ mcp-status-on =
     }
 
 ## Crash reports
-crash-notice = Parla quit unexpectedly. Report saved locally.
-crash-show = Show
-crash-delete = Delete
+crash-title = Parla quit unexpectedly
+crash-detail = A report of what went wrong was saved on this device.
+crash-privacy = Reports never leave this device. Names, message text and paths are removed before saving.
+crash-open-folder = Open report folder
+crash-delete = Delete report
+crash-keep = Keep
 action-app-show-crash-reports = Show crash reports
 
 ## Updates

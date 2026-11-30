@@ -231,12 +231,11 @@ pub fn show_pending_notice(dir: &Path, cx: &mut App) {
     if MODE.load(Ordering::Relaxed) == MODE_OFF {
         return;
     }
-    let l = i18n::gpui::localizer(cx);
-    let text = t!(l, "crash-notice").into_owned();
-    let show = t!(l, "crash-show").into_owned();
-    let delete = t!(l, "crash-delete").into_owned();
+    let preview = newest_report(dir)
+        .1
+        .map(|r| crate::crash_dialog::preview_of(&r));
     let banner = cx.global_mut::<crate::toast::ConfigBanner>();
-    banner.set_crash_notice(text, show, delete, dir.to_path_buf());
+    banner.set_crash_notice(dir.to_path_buf(), preview);
 }
 
 /// The `.txt` reports in `dir`, oldest first (names sort by time).

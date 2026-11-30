@@ -5179,12 +5179,38 @@ impl Render for RootView {
             .text_size(ui_size);
         let (crash_notice, update_notice, message_line) = {
             let b = cx.global::<ConfigBanner>();
+            // The crash dialog is not a banner: dismissing banners keeps it.
+            let crash = b.crash.clone();
             if b.dismissed {
-                (None, None, None)
+                (crash, None, None)
             } else {
-                (b.crash.clone(), b.update.clone(), b.message_line())
+                (crash, b.update.clone(), b.message_line())
             }
         };
+        let crash_dialog = crash_notice.map(|crash| {
+            let (open_dir, delete_dir) = (crash.dir.clone(), crash.dir.clone());
+            crate::crash_dialog::render(
+                crash.preview.map(Into::into),
+                crate::crash_dialog::CrashActions {
+                    open_folder: Box::new(move |window, cx| {
+                        crate::crash::open_dir(&open_dir);
+                        cx.global_mut::<ConfigBanner>().crash = None;
+                        window.refresh();
+                    }),
+                    delete: Box::new(move |window, cx| {
+                        crate::crash::delete_reports(&delete_dir);
+                        cx.global_mut::<ConfigBanner>().crash = None;
+                        window.refresh();
+                    }),
+                    keep: Box::new(|window, cx| {
+                        cx.global_mut::<ConfigBanner>().crash = None;
+                        window.refresh();
+                    }),
+                },
+                window,
+                cx,
+            )
+        });
         let mut banner_el = None;
         let bar = || {
             div()
@@ -5214,59 +5240,6 @@ impl Render for RootView {
             banner_el = Some(crate::update_banner::update_banner(cx, &update).into_any_element());
         } else if let Some(line) = message_line {
             banner_el = Some(dismissable(line));
-        } else if let Some(crash) = crash_notice {
-            banner_el = Some(
-                bar()
-                    .child(
-                        div()
-                            .id("config-banner-dismiss")
-                            .flex_1()
-                            .min_w_0()
-                            .cursor_pointer()
-                            .on_click(|_, window, cx| {
-                                let banner = cx.global_mut::<ConfigBanner>();
-                                banner.dismissed = true;
-                                banner.crash = None;
-                                window.refresh();
-                            })
-                            .child(crash.text.clone()),
-                    )
-                    .child({
-                        let dir = crash.dir.clone();
-                        div()
-                            .id("crash-show")
-                            .flex_none()
-                            .px_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(colors.text_on_accent)
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| {
-                                crate::crash::open_dir(&dir);
-                                cx.global_mut::<ConfigBanner>().crash = None;
-                                window.refresh();
-                            })
-                            .child(crash.show_label.clone())
-                    })
-                    .child(
-                        div()
-                            .id("crash-delete")
-                            .debug_selector(|| "crash-delete".into())
-                            .flex_none()
-                            .px_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(colors.text_on_accent)
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| {
-                                crate::crash::delete_reports(&crash.dir);
-                                cx.global_mut::<ConfigBanner>().crash = None;
-                                window.refresh();
-                            })
-                            .child(crash.delete_label.clone()),
-                    )
-                    .into_any_element(),
-            );
         } else if let Some(line) = banner_line {
             banner_el = Some(dismissable(line));
         }
@@ -5459,6 +5432,7 @@ impl Render for RootView {
                     .as_ref()
                     .map(|pane| app_confirm::render(pane, cx)),
             )
+            .children(crash_dialog)
             .children(self.switcher.as_ref().map(|s| {
                 scrim("switcher-scrim")
                     .debug_selector(|| "quick-switcher".into())

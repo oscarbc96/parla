@@ -12,6 +12,7 @@ pub mod call_video;
 pub mod call_window;
 pub mod code_viewer;
 pub mod crash;
+pub mod crash_dialog;
 pub mod delete_confirm;
 pub mod dev_credentials;
 pub mod diagnostics;

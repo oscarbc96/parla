@@ -139,7 +139,7 @@ async fn next_launch_offers_to_show(cx: &mut TestAppContext) {
     assert!(!crashes.join(".pending").exists());
     cx.update(|cx| {
         let b = cx.global::<parla::ConfigBanner>();
-        assert!(b.line().is_some() || !b.notices.is_empty());
+        assert!(b.crash.is_some(), "the crash dialog is asked for");
     });
 }
 
@@ -193,7 +193,10 @@ async fn ask_mode_offers_show_and_delete(cx: &mut TestAppContext) {
         cx.set_global(parla::ConfigBanner::default());
         parla::crash::show_pending_notice(&crashes, cx);
         let notice = cx.global::<parla::ConfigBanner>().crash.clone().unwrap();
-        assert_eq!(notice.delete_label, "Delete");
+        // The dialog previews the start of the (redacted) report.
+        let preview = notice.preview.expect("preview");
+        assert!(preview.lines().count() <= parla::crash_dialog::PREVIEW_LINES);
+        assert!(!preview.is_empty());
     });
     parla::crash::delete_reports(&crashes);
     assert_eq!(reports(&crashes), 0, "Delete removes the saved reports");

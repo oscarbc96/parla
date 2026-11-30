@@ -741,6 +741,49 @@ fn conversation_menu_levels() {
     );
 }
 
+/// The launch after a crash: the dialog over the window, previewing the
+/// redacted report (board States). Light only: the baselines folder is
+/// capped at 40 MB.
+#[test]
+fn crash_dialog() {
+    for v in Variant::defaults()
+        .into_iter()
+        .filter(|v| v.appearance == ui_testing::Appearance::Light)
+    {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        // A quiet window behind the dialog keeps the golden small.
+        let s = scenario::by_name("empty_conversation").unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                banner: Some(Box::new(|window, cx| -> AnyElement {
+                    parla::crash_dialog::render(
+                        Some(
+                            "Parla 0.4.0 (macOS 15.2, aarch64)\n\
+                             panic: index out of bounds: the len is … but the index is …\n\
+                             at components::timeline::Timeline::render_row\n\
+                             at gpui::elements::list::List::layout\n\
+                             at gpui::window::Window::draw"
+                                .into(),
+                        ),
+                        parla::crash_dialog::CrashActions {
+                            open_folder: Box::new(|_, _| {}),
+                            delete: Box::new(|_, _| {}),
+                            keep: Box::new(|_, _| {}),
+                        },
+                        window,
+                        cx,
+                    )
+                })),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(SUITE, "crash_dialog", &v, &img, Tolerance::default());
+    }
+}
+
 #[test]
 fn every_scenario_has_a_test() {
     let src = include_str!("visual_components.rs");
