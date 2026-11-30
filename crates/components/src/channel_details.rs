@@ -1094,11 +1094,63 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             |this, _, cx| this.set_prefs(crate::conversation_menu::toggled_mute, cx),
         ));
         let can_archive = self.session.read(cx).details_can_admin();
+        // Board ChannelDetails: the channel's name with Rename, for admins.
+        let name_card = can_archive
+            .then(|| {
+                let s = self.session.read(cx);
+                let name = s
+                    .details_conversation()
+                    .and_then(|c| s.details_state().conversations.get(c))
+                    .map(|c| format!("#{}", c.name))?;
+                Some(
+                    card(theme).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(themes::metrics::SPACE_5)
+                            .px(themes::metrics::SPACE_6)
+                            .py(themes::metrics::SPACE_5)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap(themes::metrics::SPACE_1)
+                                    .child(
+                                        div()
+                                            .text_size(themes::metrics::FONT_SIZE_XS)
+                                            .text_color(tokens.text_subtle)
+                                            .child(t!(&l, "details-channel-name").into_owned()),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                            .child(name),
+                                    ),
+                            )
+                            .child(crate::controls::on_activate(
+                                crate::controls::button_small(
+                                    "details-rename",
+                                    t!(&l, "details-rename").into_owned(),
+                                    crate::controls::ButtonKind::Secondary,
+                                    &colors,
+                                )
+                                .debug_selector(|| "details-rename".into()),
+                                cx,
+                                |_, _, cx| cx.emit(ChannelDetailsEvent::Edit),
+                            )),
+                    ),
+                )
+            })
+            .flatten();
         let mut body = div()
             .flex()
             .flex_col()
             .gap(themes::metrics::SPACE_6)
             .p(themes::metrics::SPACE_7)
+            .children(name_card)
             .child(
                 div()
                     .text_size(themes::metrics::FONT_SIZE_XS)

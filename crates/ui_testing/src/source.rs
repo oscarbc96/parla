@@ -412,6 +412,21 @@ impl components::ChannelDetailsSource for ScenarioSession {
     fn details_conversation(&self) -> Option<&ConversationId> {
         self.selected.as_ref()
     }
+    /// As the app does: channel admin on a channel the user is in.
+    fn details_can_admin(&self) -> bool {
+        self.state.caps.channel_admin
+            && self
+                .selected
+                .as_ref()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    )
+                })
+    }
 }
 
 impl components::ProfileSource for ScenarioSession {
