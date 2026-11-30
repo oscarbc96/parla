@@ -798,7 +798,7 @@ code-viewer-lines =
 
 # Cerca de GIF (la pàgina Connectors)
 settings-gif-title = Connectors
-settings-gif-subtitle = Gestiona els connectors que afegeixen cerca de GIF i previsualitzacions d'enllaços.
+settings-gif-subtitle = Connectors WebAssembly aïllats per cercar GIF i previsualitzar enllaços. Cadascun rep només els permisos que indica la seva targeta.
 settings-open-plugins-folder = Obre la carpeta de connectors
 settings-gif-providers-title = Cerca de GIF
 settings-gif-providers-desc = Res surt del teu ordinador fins que afegeixis una clau i activis un proveïdor. Les claus es guarden a la clau del sistema, mai a settings.json.

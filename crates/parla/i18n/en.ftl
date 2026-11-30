@@ -812,7 +812,7 @@ code-viewer-lines =
 
 # Plugins page
 settings-gif-title = Plugins
-settings-gif-subtitle = Manage the plugins that add GIF search and link previews.
+settings-gif-subtitle = Sandboxed WebAssembly plugins for GIF search and link previews. Each one gets only the permissions listed on its card.
 settings-open-plugins-folder = Open plugins folder
 settings-gif-providers-title = GIF search
 settings-gif-providers-desc = Nothing leaves your computer until you add a key and turn a provider on. Keys are kept in your system keychain, never in settings.json.
