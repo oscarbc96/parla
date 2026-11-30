@@ -32,8 +32,9 @@ enum RawAppearance {
     Dark,
 }
 
-/// Parses a colour string, `None` when it is not a hex colour.
-pub(crate) fn parse_color(text: &str) -> Option<Hsla> {
+/// Parses a colour string (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `None`
+/// when it is not a hex colour.
+pub fn parse_color(text: &str) -> Option<Hsla> {
     let digits = text.strip_prefix('#')?;
     if !digits.is_ascii() {
         return None;
@@ -192,6 +193,158 @@ fn build_theme(raw: RawTheme) -> Theme {
     Theme::new(raw.name.into(), appearance, colors, status, parla)
 }
 
+/// Every colour key a theme file can set, with `theme`'s value: the interface
+/// keys (`surface.background`), the status keys (`success`), the resolved chat
+/// tokens (`parla.sidebar_text`, `parla.logo.bubble`) and the syntax classes
+/// (`syntax.keyword`). [`to_family_json`] writes exactly these keys.
+pub fn color_entries(theme: &Theme) -> Vec<(&'static str, Hsla)> {
+    let c = theme.colors();
+    let s = theme.status();
+    let t = theme.tokens();
+    vec![
+        ("background", c.background),
+        ("surface.background", c.surface_background),
+        ("elevated_surface.background", c.elevated_surface_background),
+        ("panel.background", c.panel_background),
+        ("title_bar.background", c.title_bar_background),
+        ("editor.background", c.editor_background),
+        ("border", c.border),
+        ("border.focused", c.border_focused),
+        ("border.strong", c.border_strong),
+        ("text.on_accent", c.text_on_accent),
+        ("accent.soft", c.accent_soft),
+        ("element.hover", c.element_hover),
+        ("element.background", c.element_background),
+        ("element.selected", c.element_selected),
+        ("element.active", c.element_active),
+        ("text", c.text),
+        ("text.muted", c.text_muted),
+        ("text.accent", c.text_accent),
+        (
+            "editor.document_highlight.read_background",
+            c.editor_document_highlight_read_background,
+        ),
+        ("success", s.success),
+        ("warning", s.warning),
+        ("error", s.error),
+        ("info", s.info),
+        ("info.background", s.info_soft),
+        ("parla.sidebar_background", t.sidebar_background),
+        ("parla.sidebar_text", t.sidebar_text),
+        ("parla.sidebar_active", t.sidebar_active),
+        (
+            "parla.message_mention_background",
+            t.message_mention_background,
+        ),
+        ("parla.mention_background", t.mention_background),
+        ("parla.presence_active", t.presence_active),
+        ("parla.presence_away", t.presence_away),
+        ("parla.avatar_text", t.avatar_text),
+        ("parla.switch_thumb", t.switch_thumb),
+        ("parla.danger_text", t.danger_text),
+        ("parla.warning_text", t.warning_text),
+        ("parla.sidebar_rail", t.sidebar_rail),
+        ("parla.sidebar_border", t.sidebar_border),
+        ("parla.sidebar_hover", t.sidebar_hover),
+        ("parla.sidebar_muted", t.sidebar_muted),
+        ("parla.sidebar_text_strong", t.sidebar_text_strong),
+        ("parla.signal", t.signal),
+        ("parla.signal_text", t.signal_text),
+        ("parla.signal_soft", t.signal_soft),
+        ("parla.text_subtle", t.text_subtle),
+        ("parla.mention_text", t.mention_text),
+        ("parla.accent_soft_text", t.accent_soft_text),
+        ("parla.border_subtle", t.border_subtle),
+        ("parla.success_soft", t.success_soft),
+        ("parla.warning_soft", t.warning_soft),
+        ("parla.danger_soft", t.danger_soft),
+        ("parla.info", t.info),
+        ("parla.info_soft", t.info_soft),
+        ("parla.border_control", t.border_control),
+        ("parla.bg_sunken", t.bg_sunken),
+        ("parla.bg_overlay", t.bg_overlay),
+        ("parla.code_text", t.code_text),
+        ("parla.code_border", t.code_border),
+        ("parla.viewer_bg", t.viewer_bg),
+        ("parla.viewer_stage", t.viewer_stage),
+        ("parla.viewer_text", t.viewer_text),
+        ("parla.viewer_muted", t.viewer_muted),
+        ("parla.viewer_border", t.viewer_border),
+        ("parla.viewer_control_hover", t.viewer_control_hover),
+        ("parla.viewer_nav_bg", t.viewer_nav_bg),
+        ("parla.viewer_focus", t.viewer_focus),
+        ("parla.logo.background", t.logo.background),
+        ("parla.logo.bubble", t.logo.bubble),
+        ("parla.logo.rim", t.logo.rim),
+        ("parla.logo.accent_1", t.logo.accent_1),
+        ("parla.logo.accent_2", t.logo.accent_2),
+        ("parla.logo.accent_3", t.logo.accent_3),
+        ("syntax.keyword", t.code_keyword),
+        ("syntax.string", t.code_string),
+        ("syntax.function", t.code_function),
+        ("syntax.comment", t.code_comment),
+        ("syntax.number", t.code_number),
+        ("syntax.type", t.code_type),
+    ]
+}
+
+/// `c` as `#rrggbb`, or `#rrggbbaa` when it is not opaque.
+pub fn to_hex(c: Hsla) -> String {
+    let c = hsla_to_rgba(c);
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let a = b(c.a);
+    if a == 255 {
+        format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b))
+    } else {
+        format!("#{:02x}{:02x}{:02x}{a:02x}", b(c.r), b(c.g), b(c.b))
+    }
+}
+
+/// A theme-family file holding one theme named `name`: every key of
+/// [`color_entries`] with `theme`'s value, or the value in `edits` for that key,
+/// so the file needs no fallback. One key per line, in [`color_entries`] order.
+pub fn to_family_json(theme: &Theme, name: &str, edits: &[(&str, Hsla)]) -> String {
+    let quoted = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".into());
+    let appearance = match theme.appearance {
+        Appearance::Light => "light",
+        Appearance::Dark => "dark",
+    };
+    let value = |key: &str, v: Hsla| {
+        let v = edits
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == key)
+            .map_or(v, |(_, e)| *e);
+        to_hex(v)
+    };
+    let entries = color_entries(theme);
+    let mut style = Vec::new();
+    let mut parla = Vec::new();
+    let mut syntax = Vec::new();
+    for (key, v) in &entries {
+        let hex = value(key, *v);
+        if let Some(rest) = key.strip_prefix("parla.") {
+            parla.push(format!("          \"{rest}\": \"{hex}\""));
+        } else if let Some(rest) = key.strip_prefix("syntax.") {
+            syntax.push(format!("          \"{rest}\": {{ \"color\": \"{hex}\" }}"));
+        } else {
+            style.push(format!("        \"{key}\": \"{hex}\""));
+        }
+    }
+    style.push(format!(
+        "        \"parla\": {{\n{}\n        }}",
+        parla.join(",\n")
+    ));
+    style.push(format!(
+        "        \"syntax\": {{\n{}\n        }}",
+        syntax.join(",\n")
+    ));
+    format!(
+        "{{\n  \"name\": {quoted},\n  \"themes\": [\n    {{\n      \"name\": {quoted},\n      \"appearance\": \"{appearance}\",\n      \"style\": {{\n{}\n      }}\n    }}\n  ]\n}}\n",
+        style.join(",\n")
+    )
+}
+
 /// WCAG relative luminance of `c` (alpha ignored).
 fn luminance(c: Hsla) -> f32 {
     let c = hsla_to_rgba(c);
@@ -205,8 +358,8 @@ fn luminance(c: Hsla) -> f32 {
     0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
 }
 
-/// WCAG contrast ratio between two colours.
-pub(crate) fn contrast(a: Hsla, b: Hsla) -> f32 {
+/// WCAG contrast ratio between two colours (1 to 21), alpha ignored.
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
@@ -376,6 +529,65 @@ mod tests {
             "dark",
         );
         assert_eq!(t.colors().background, hex(0x102030ff));
+    }
+
+    fn builtins() -> Vec<Theme> {
+        let mut all = parse_family(include_bytes!("../../../assets/themes/parla.json")).unwrap();
+        all.extend(
+            parse_family(include_bytes!(
+                "../../../assets/themes/parla-high-contrast.json"
+            ))
+            .unwrap(),
+        );
+        all
+    }
+
+    #[test]
+    fn a_fork_of_every_built_in_reads_back_the_same_colours() {
+        for theme in builtins() {
+            let json = to_family_json(&theme, "Fork", &[]);
+            let back = parse_family(json.as_bytes()).unwrap().remove(0);
+            assert_eq!(back.name.as_ref(), "Fork");
+            assert_eq!(back.appearance, theme.appearance);
+            let want = color_entries(&theme);
+            let got = color_entries(&back);
+            assert_eq!(want.len(), got.len());
+            for ((key, a), (key_b, b)) in want.iter().zip(&got) {
+                assert_eq!(key, key_b);
+                assert_eq!(to_hex(*a), to_hex(*b), "{} {key}", theme.name);
+            }
+            // Every key is written, so nothing is left to the fallbacks.
+            for (key, _) in &want {
+                let leaf = key.rsplit_once('.').map_or(*key, |(_, l)| l);
+                assert!(json.contains(leaf), "{key} missing");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fork_applies_its_edits() {
+        let theme = builtins().remove(0);
+        let red = hex(0xff0000ff);
+        let json = to_family_json(
+            &theme,
+            "Mine",
+            &[("parla.sidebar_background", red), ("text.muted", red)],
+        );
+        let back = parse_family(json.as_bytes()).unwrap().remove(0);
+        assert_eq!(back.tokens().sidebar_background, red);
+        assert_eq!(back.colors().text_muted, red);
+        assert_eq!(back.colors().text, theme.colors().text);
+    }
+
+    #[test]
+    fn hex_text_is_rrggbb_or_rrggbbaa() {
+        assert_eq!(to_hex(hex(0x2e2a66ff)), "#2e2a66");
+        assert_eq!(to_hex(hex(0x2e2a6680)), "#2e2a6680");
+    }
+
+    #[test]
+    fn contrast_of_black_on_white_is_21() {
+        assert!((contrast(hex(0x000000ff), hex(0xffffffff)) - 21.0).abs() < 0.01);
     }
 
     #[test]

@@ -12,6 +12,7 @@
 # unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
 # unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved
+# unused-ok: theme-editor-group-surfaces theme-editor-group-text theme-editor-group-accent theme-editor-group-sidebar theme-editor-group-mentions theme-editor-group-presence theme-editor-group-status theme-editor-group-logo theme-editor-against-text theme-editor-against-background theme-editor-against-sidebar theme-editor-against-mention theme-editor-against-logo theme-editor-token-app-background theme-editor-token-surface theme-editor-token-raised theme-editor-token-panel theme-editor-token-sunken theme-editor-token-text theme-editor-token-muted theme-editor-token-subtle theme-editor-token-link theme-editor-token-code theme-editor-token-accent theme-editor-token-on-accent theme-editor-token-soft-accent theme-editor-token-on-soft-accent theme-editor-token-focus-ring theme-editor-token-signal theme-editor-token-background theme-editor-token-text-strong theme-editor-token-active-row theme-editor-token-rail theme-editor-token-chip theme-editor-token-chip-text theme-editor-token-mentioned-row theme-editor-token-active theme-editor-token-away theme-editor-token-success theme-editor-token-warning theme-editor-token-danger theme-editor-token-info theme-editor-token-bubble theme-editor-token-accent-1 theme-editor-token-accent-2 theme-editor-token-accent-3 theme-editor-preview-channel-1 theme-editor-preview-channel-2 theme-editor-preview-channel-3
 
 ## Actions (titles in the command palette and the keymap docs)
 action-app-quit = Quit Parla
@@ -387,6 +388,79 @@ settings-theme-kind-built-in = Built-in
 settings-theme-kind-yours = Yours
 settings-theme-import = Import theme…
 settings-theme-import-error = Could not import the theme: { $reason }
+settings-theme-edit = Customize
+theme-editor-fork-name = { $base } (custom)
+theme-editor-back = Back to Appearance
+theme-editor-unsaved = Unsaved
+theme-editor-meta = Forked from { $base } · themes/{ $file } · { $count ->
+    [one] 1 token changed
+   *[other] { $count } tokens changed
+}
+theme-editor-reset = Reset
+theme-editor-save = Save
+theme-editor-save-error = Could not save the theme: { $reason }
+theme-editor-groups = Token groups
+theme-editor-preview = Preview
+theme-editor-json = JSON
+theme-editor-contrast-base = Base
+theme-editor-contrast-pass = AA { $ratio }:1
+theme-editor-contrast-fail = Fails { $ratio }:1
+theme-editor-invalid = Not a hex colour
+theme-editor-changed = Changed
+theme-editor-preview-workspace = Northwind
+theme-editor-preview-unreads = Unreads
+theme-editor-preview-channel-1 = design
+theme-editor-preview-channel-2 = eng-desktop
+theme-editor-preview-channel-3 = news
+theme-editor-preview-message = The sidebar has new colours.
+theme-editor-preview-mention = @Ada
+theme-editor-preview-reply = looks great
+theme-editor-group-surfaces = Surfaces
+theme-editor-group-text = Text
+theme-editor-group-accent = Accent
+theme-editor-group-sidebar = Sidebar
+theme-editor-group-mentions = Mentions
+theme-editor-group-presence = Presence
+theme-editor-group-status = Status
+theme-editor-group-logo = Logo
+theme-editor-against-text = Contrast is checked against the text colour
+theme-editor-against-background = Contrast is checked against the app background
+theme-editor-against-sidebar = Contrast is checked against the sidebar background
+theme-editor-against-mention = Contrast is checked against the mention chip
+theme-editor-against-logo = Contrast is checked against the logo background
+theme-editor-token-app-background = App background
+theme-editor-token-surface = Surface
+theme-editor-token-raised = Raised surface
+theme-editor-token-panel = Panel
+theme-editor-token-sunken = Sunken
+theme-editor-token-text = Text
+theme-editor-token-muted = Muted
+theme-editor-token-subtle = Subtle
+theme-editor-token-link = Link
+theme-editor-token-code = Code
+theme-editor-token-accent = Accent
+theme-editor-token-on-accent = Text on accent
+theme-editor-token-soft-accent = Soft accent
+theme-editor-token-on-soft-accent = Text on soft accent
+theme-editor-token-focus-ring = Focus ring
+theme-editor-token-signal = Signal
+theme-editor-token-background = Background
+theme-editor-token-text-strong = Text, strong
+theme-editor-token-active-row = Active row
+theme-editor-token-rail = Rail
+theme-editor-token-chip = Chip
+theme-editor-token-chip-text = Chip text
+theme-editor-token-mentioned-row = Mentioned row
+theme-editor-token-active = Active
+theme-editor-token-away = Away
+theme-editor-token-success = Success
+theme-editor-token-warning = Warning
+theme-editor-token-danger = Danger
+theme-editor-token-info = Info
+theme-editor-token-bubble = Bubble
+theme-editor-token-accent-1 = Accent 1
+theme-editor-token-accent-2 = Accent 2
+theme-editor-token-accent-3 = Accent 3
 settings-accent-title = Accent
 settings-accent-desc = Buttons, focus and selection. Every preset passes AA in light and dark.
 settings-accent-brand = Brand

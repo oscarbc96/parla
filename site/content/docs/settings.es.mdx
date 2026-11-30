@@ -97,6 +97,24 @@ Los controles de fuente y de avatares escriben `ui_font_family`, `ui_font_size`,
 SemiBold y Bold) viene con Parla, así que la fuente de interfaz predeterminada
 se ve igual en un equipo sin Inter instalada.
 
+### Editor de temas
+
+**Personalizar**, junto al modo del tema, abre el editor con el tema que ves
+ahora. Elige un grupo a la izquierda (Superficies, Texto, Acento, Barra lateral,
+Menciones, Presencia, Estado, Logotipo) y escribe un color hexadecimal
+(`#2e2a66`, con o sin `#`) en el campo de un token. Cada token muestra su clave,
+un punto si lo cambiaste y su contraste con el fondo del grupo: **AA** cuando
+cumple WCAG AA (4.5:1 para texto, 3:1 para rellenos y marcas), **Falla** cuando
+no. Un campo que no es un color hexadecimal se marca en rojo y no se aplica.
+**Vista previa** dibuja una ventana pequeña con los colores nuevos; **JSON**
+muestra el archivo que escribe Guardar, con tus cambios resaltados.
+
+**Guardar** escribe el tema en `themes/<nombre>.json`, con todas las claves de
+color, y lo convierte en tu tema para esa apariencia. Un tema integrado se guarda
+como una copia llamada `<nombre> (personalizado)`; una copia que ya guardaste se
+actualiza. **Restablecer** descarta los cambios sin guardar. La flecha de arriba
+vuelve a Apariencia.
+
 ## Notificaciones
 
 | Control                                      | Qué hace                                                                 |

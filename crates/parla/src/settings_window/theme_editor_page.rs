@@ -1,0 +1,948 @@
+//! The theme editor page (the ThemeEditor board), opened from Appearance:
+//! a header with the theme's name, Reset and Save, then three columns: the
+//! token groups, the selected group's tokens with a hex field and a contrast
+//! pill each, and a live preview or the JSON that Save writes.
+
+use std::collections::{HashMap, HashSet};
+
+use components::controls::{ButtonKind, icon_button, small_button_with_icon};
+use components::icon::IconName;
+use components::settings_controls::{segment_icon, segmented};
+use components::text_input::{TextInput, TextInputEvent};
+use gpui::{
+    App, Context, Entity, Focusable as _, Hsla, SharedString, Subscription, Window, div, prelude::*,
+};
+use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
+
+use super::SettingsView;
+use super::theme_editor::{Contrast, GROUPS, GroupDef, ThemeDraft, TokenDef, parse_hex_input};
+
+/// The editor's state while it is open.
+pub(super) struct EditorUi {
+    draft: ThemeDraft,
+    /// Index into [`GROUPS`].
+    group: usize,
+    /// The JSON tab is shown instead of the preview.
+    json: bool,
+    inputs: HashMap<&'static str, Entity<TextInput>>,
+    /// Fields whose text is not a hex colour (not applied).
+    invalid: HashSet<&'static str>,
+    _subs: Vec<Subscription>,
+}
+
+/// A colour as the hex field shows it.
+fn hex_text(c: Hsla) -> String {
+    themes::to_hex(c).to_uppercase()
+}
+
+impl SettingsView {
+    /// Whether the theme editor is open (over the Appearance page).
+    pub fn theme_editor_open(&self) -> bool {
+        self.theme_editor.is_some()
+    }
+
+    /// Opens the editor on the active theme: a built-in one is forked as
+    /// "<name> (custom)"; a fork saved before keeps its name.
+    pub fn open_theme_editor(&mut self, cx: &mut Context<Self>) {
+        let active = cx.theme().clone();
+        let base = ThemeRegistry::global(cx)
+            .get(&active.name)
+            .unwrap_or(active);
+        let l = i18n::gpui::localizer(cx);
+        let suffix_of =
+            |name: &str| t!(l, "theme-editor-fork-name", base = name.to_string()).into_owned();
+        let name = base.name.to_string();
+        // A theme this editor saved is edited in place, not forked again.
+        let forked = base.kind() == ThemeKind::User && {
+            let probe = suffix_of("");
+            let tail = probe.trim();
+            !tail.is_empty() && name.ends_with(tail)
+        };
+        let name = if forked { name } else { suffix_of(&name) };
+        self.theme_editor = Some(EditorUi {
+            draft: ThemeDraft::new((*base).clone(), name),
+            group: GROUPS.iter().position(|g| g.id == "sidebar").unwrap_or(0),
+            json: false,
+            inputs: HashMap::new(),
+            invalid: HashSet::new(),
+            _subs: Vec::new(),
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_theme_editor(&mut self, cx: &mut Context<Self>) {
+        self.theme_editor = None;
+        cx.notify();
+    }
+
+    /// Shows group `id` (the visual tests; the list's rows call this too).
+    pub fn theme_editor_select_group(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(ui) = self.theme_editor.as_mut()
+            && let Some(i) = GROUPS.iter().position(|g| g.id == id)
+        {
+            ui.group = i;
+            cx.notify();
+        }
+    }
+
+    /// Types `text` into the hex field of `key`, as the user would.
+    pub fn set_theme_editor_hex(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
+        let Some(input) = self.hex_input(key, cx) else {
+            return;
+        };
+        input.update(cx, |t, cx| t.set_text(text, cx));
+        let key = GROUPS
+            .iter()
+            .flat_map(|g| g.tokens)
+            .find(|t| t.key == key)
+            .map(|t| t.key);
+        if let Some(key) = key {
+            self.hex_typed(key, cx);
+        }
+    }
+
+    /// The line under the title: base theme, file and the number of edits.
+    pub fn theme_editor_meta(&self, cx: &App) -> String {
+        let Some(ui) = &self.theme_editor else {
+            return String::new();
+        };
+        let l = i18n::gpui::localizer(cx);
+        t!(
+            l,
+            "theme-editor-meta",
+            base = ui.draft.forked_from().to_string(),
+            file = ui.draft.file_name(),
+            count = ui.draft.changed_count()
+        )
+        .into_owned()
+    }
+
+    /// The hex field of `key`, made on first use with the drafted value.
+    fn hex_input(&mut self, key: &str, cx: &mut Context<Self>) -> Option<Entity<TextInput>> {
+        let key = GROUPS
+            .iter()
+            .flat_map(|g| g.tokens)
+            .find(|t| t.key == key)?
+            .key;
+        let ui = self.theme_editor.as_mut()?;
+        if let Some(input) = ui.inputs.get(key) {
+            return Some(input.clone());
+        }
+        let text = hex_text(ui.draft.value(key));
+        let input = cx.new(|cx| {
+            let mut t = TextInput::new(cx);
+            t.set_single_line(true);
+            t.set_tab_stop(true);
+            t.set_text(&text, cx);
+            t
+        });
+        let sub = cx.subscribe(&input, move |v, _, _: &TextInputEvent, cx| {
+            v.hex_typed(key, cx);
+        });
+        let ui = self.theme_editor.as_mut()?;
+        ui.inputs.insert(key, input.clone());
+        ui._subs.push(sub);
+        Some(input)
+    }
+
+    /// A hex field changed: a colour is drafted; anything else marks the field.
+    fn hex_typed(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let Some(ui) = self.theme_editor.as_mut() else {
+            return;
+        };
+        let Some(input) = ui.inputs.get(key) else {
+            return;
+        };
+        match parse_hex_input(input.read(cx).text()) {
+            Some(c) => {
+                ui.invalid.remove(key);
+                ui.draft.set(key, c);
+            }
+            None => {
+                ui.invalid.insert(key);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Puts every made field back to the drafted value.
+    fn refill_inputs(&mut self, cx: &mut Context<Self>) {
+        let Some(ui) = self.theme_editor.as_mut() else {
+            return;
+        };
+        ui.invalid.clear();
+        let fills: Vec<(Entity<TextInput>, String)> = ui
+            .inputs
+            .iter()
+            .map(|(k, i)| (i.clone(), hex_text(ui.draft.value(k))))
+            .collect();
+        for (input, text) in fills {
+            input.update(cx, |t, cx| t.set_text(&text, cx));
+        }
+        cx.notify();
+    }
+
+    fn reset_theme_editor(&mut self, cx: &mut Context<Self>) {
+        if let Some(ui) = self.theme_editor.as_mut() {
+            ui.draft.reset();
+        }
+        self.refill_inputs(cx);
+    }
+
+    /// Writes the theme file into the themes folder, loads it and makes it the
+    /// theme of its appearance. The file watcher reloads it again, harmlessly.
+    fn save_theme(&mut self, cx: &mut Context<Self>) {
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return;
+        };
+        let Some(dir) = self.path.parent().map(|p| p.join("themes")) else {
+            return;
+        };
+        let name = ui.draft.name().to_string();
+        let light = ui.draft.base().appearance == Appearance::Light;
+        match ui.draft.save(&dir) {
+            Err(e) => {
+                crate::log::error(&format!("theme editor: cannot save {name}: {e}"));
+                let l = i18n::gpui::localizer(cx);
+                self.error =
+                    Some(t!(l, "theme-editor-save-error", reason = e.to_string()).into_owned());
+                cx.notify();
+            }
+            Ok(_) => {
+                let registry = ThemeRegistry::global(cx);
+                let _ = themes::load_user_themes(&registry, &dir);
+                if let Ok(saved) = registry.get(&name)
+                    && let Some(ui) = self.theme_editor.as_mut()
+                {
+                    ui.draft.rebase((*saved).clone());
+                }
+                self.error = None;
+                self.refill_inputs(cx);
+                self.pick_theme(&name, light, cx);
+            }
+        }
+    }
+
+    /// The editor page: header, then the three columns.
+    pub(super) fn theme_editor_page(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let header = self.theme_editor_header(l, cx);
+        let groups = self.theme_editor_groups(l, cx);
+        let tokens = self.theme_editor_tokens(window, l, cx);
+        // The token rows need their label, hex field and pill; a narrow window
+        // drops the preview column first.
+        let need = metrics::LAYOUT_SETTINGS_NAV
+            + metrics::LAYOUT_THEME_EDITOR_GROUPS
+            + metrics::LAYOUT_THEME_EDITOR_ASIDE
+            + metrics::LAYOUT_THEME_EDITOR_HEX
+            + metrics::LAYOUT_THEME_EDITOR_CONTRAST
+            + metrics::LAYOUT_SETTINGS_ROW_LABEL_MIN;
+        let aside = (window.viewport_size().width >= need).then(|| self.theme_editor_aside(l, cx));
+        div()
+            .debug_selector(|| "theme-editor".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(header)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(groups)
+                    .child(tokens)
+                    .children(aside),
+            )
+    }
+
+    fn theme_editor_header(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let status = *cx.theme().status();
+        let meta = self.theme_editor_meta(cx);
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return div();
+        };
+        let unsaved = ui.draft.changed_count() > 0;
+        let name = ui.draft.name().to_string();
+        let appearance = match ui.draft.base().appearance {
+            Appearance::Light => t!(l, "settings-theme-light").into_owned(),
+            Appearance::Dark => t!(l, "settings-theme-dark").into_owned(),
+        };
+        let this = cx.entity();
+        let back = icon_button(
+            "theme-editor-back",
+            IconName::ArrowLeft,
+            t!(l, "theme-editor-back").into_owned(),
+            &colors,
+            move |_, cx| this.update(cx, |v, cx| v.close_theme_editor(cx)),
+        )
+        .debug_selector(|| "theme-editor-back".into());
+        let reset = self.wire(
+            small_button_with_icon(
+                "theme-editor-reset",
+                IconName::Refresh,
+                t!(l, "theme-editor-reset").into_owned(),
+                ButtonKind::Secondary,
+                &colors,
+            )
+            .debug_selector(|| "theme-editor-reset".into())
+            .bg(gpui::transparent_black())
+            .border_color(gpui::transparent_black())
+            .hover(|s| s.bg(colors.element_hover)),
+            cx,
+            |v, _, cx| v.reset_theme_editor(cx),
+        );
+        let save = self.wire(
+            small_button_with_icon(
+                "theme-editor-save",
+                IconName::Check,
+                t!(l, "theme-editor-save").into_owned(),
+                ButtonKind::Primary,
+                &colors,
+            )
+            .debug_selector(|| "theme-editor-save".into()),
+            cx,
+            |v, _, cx| v.save_theme(cx),
+        );
+        let chip = |label: String, bg: Hsla, fg: Hsla, border: Hsla| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .h(metrics::LAYOUT_STATUS_PILL)
+                .px(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_FULL)
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .text_color(fg)
+                .text_size(metrics::FONT_SIZE_2XS)
+                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                .child(label)
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .px(metrics::SPACE_8)
+            .py(metrics::SPACE_6)
+            .border_b_1()
+            .border_color(colors.border)
+            .child(back)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(metrics::SPACE_1)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(metrics::SPACE_4)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_size(metrics::FONT_SIZE_2XL)
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(name),
+                            )
+                            .child(chip(
+                                appearance,
+                                colors.surface_background,
+                                colors.text_muted,
+                                colors.border,
+                            ))
+                            .when(unsaved, |d| {
+                                d.child(
+                                    chip(
+                                        t!(l, "theme-editor-unsaved").into_owned(),
+                                        tokens.warning_soft,
+                                        status.warning,
+                                        gpui::transparent_black(),
+                                    )
+                                    .debug_selector(|| "theme-editor-unsaved".into()),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(meta),
+                    ),
+            )
+            .child(reset)
+            .child(save)
+    }
+
+    fn theme_editor_groups(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return div();
+        };
+        let selected = ui.group;
+        let swatches: Vec<Vec<Hsla>> = GROUPS
+            .iter()
+            .map(|g| g.swatches.iter().map(|k| ui.draft.value(k)).collect())
+            .collect();
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(metrics::LAYOUT_THEME_EDITOR_GROUPS)
+            .px(metrics::LAYOUT_SETTINGS_INSET)
+            .py(metrics::SPACE_6)
+            .gap(metrics::SPACE_1)
+            .border_r_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .px(metrics::SPACE_4)
+                    .pb(metrics::SPACE_3)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "theme-editor-groups").into_owned().to_uppercase()),
+            );
+        for (i, (group, chips)) in GROUPS.iter().zip(swatches).enumerate() {
+            let on = i == selected;
+            let id = format!("theme-editor-group-{}", group.id);
+            let selector = id.clone();
+            let name = l.format("parla", group.label, None).into_owned();
+            let row = div()
+                .id(SharedString::from(id))
+                .debug_selector(move || selector.clone())
+                .role(gpui::Role::Tab)
+                .aria_selected(on)
+                .aria_label(name.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .h(metrics::LAYOUT_ROW_COMPACT)
+                .px(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_SM)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(move |s| s.shadow(components::controls::ring(&colors)))
+                .text_size(metrics::FONT_SIZE_SM)
+                .when(on, |d| {
+                    d.bg(colors.accent_soft)
+                        .text_color(tokens.accent_soft_text)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                })
+                .when(!on, |d| {
+                    d.text_color(colors.text_muted)
+                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .hover(|h| h.bg(colors.element_hover))
+                })
+                .child(div().flex_1().min_w_0().child(name))
+                .child(div().flex().flex_none().gap(metrics::SPACE_1).children(
+                    chips.into_iter().map(|c| {
+                        div()
+                            .size(metrics::SPACE_5)
+                            .rounded(metrics::RADIUS_XS)
+                            .border_1()
+                            .border_color(colors.border)
+                            .bg(c)
+                    }),
+                ));
+            let gid = group.id;
+            list = list.child(self.wire(row, cx, move |v, _, cx| {
+                v.theme_editor_select_group(gid, cx)
+            }));
+        }
+        list
+    }
+
+    fn theme_editor_tokens(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let Some(group) = self.theme_editor.as_ref().map(|ui| &GROUPS[ui.group]) else {
+            return div().id("theme-editor-tokens");
+        };
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let mut rows = div().flex().flex_col().mt(metrics::SPACE_4);
+        for token in group.tokens {
+            let input = self.hex_input(token.key, cx);
+            rows = rows.child(self.token_row(group, token, input, window, l, cx));
+        }
+        div()
+            .id("theme-editor-tokens")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(metrics::SPACE_7)
+            .py(metrics::SPACE_6)
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .flex_wrap()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XL)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(l.format("parla", group.label, None).into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(l.format("parla", group.caption, None).into_owned()),
+                    ),
+            )
+            .child(rows)
+            .text_color(colors.text)
+    }
+
+    fn token_row(
+        &self,
+        group: &GroupDef,
+        token: &TokenDef,
+        input: Option<Entity<TextInput>>,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let status = *cx.theme().status();
+        let code = components::live_settings::code_font(cx);
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return div();
+        };
+        let value = ui.draft.value(token.key);
+        let changed = ui.draft.is_changed(token.key);
+        let invalid = ui.invalid.contains(token.key);
+        let label = l.format("parla", token.label, None).into_owned();
+        let (pill, soft, fg) = match ui.draft.contrast(group, token) {
+            Contrast::Base => (
+                Some(t!(l, "theme-editor-contrast-base").into_owned()),
+                tokens.bg_sunken,
+                tokens.text_subtle,
+            ),
+            Contrast::Pass(r) => (
+                Some(t!(l, "theme-editor-contrast-pass", ratio = format!("{r:.1}")).into_owned()),
+                tokens.success_soft,
+                status.success,
+            ),
+            Contrast::Fail(r) => (
+                Some(t!(l, "theme-editor-contrast-fail", ratio = format!("{r:.1}")).into_owned()),
+                tokens.danger_soft,
+                status.error,
+            ),
+            Contrast::None => (None, tokens.bg_sunken, tokens.text_subtle),
+        };
+        let focused = input
+            .as_ref()
+            .is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window));
+        let selector = if invalid {
+            "theme-editor-hex-invalid".to_string()
+        } else {
+            format!("theme-editor-hex-{}", token.key)
+        };
+        let field = div()
+            .id(SharedString::from(format!(
+                "theme-editor-field-{}",
+                token.key
+            )))
+            .debug_selector(move || selector.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .w(metrics::LAYOUT_THEME_EDITOR_HEX)
+            .h(metrics::LAYOUT_ROW_COMPACT)
+            .px(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_SM)
+            .border_1()
+            .border_color(if invalid {
+                status.error
+            } else {
+                tokens.border_control
+            })
+            .bg(colors.surface_background)
+            .font_family(code.clone())
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .when(focused, |d| {
+                d.border_color(gpui::transparent_black())
+                    .shadow(components::controls::ring(&colors))
+            })
+            .when(invalid, |d| {
+                d.aria_label(t!(l, "theme-editor-invalid").into_owned())
+            })
+            .children(input.map(|i| div().flex_1().min_w_0().child(i)));
+        div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .border_t_1()
+            .border_color(tokens.border_subtle)
+            .child(
+                div()
+                    .flex_none()
+                    .size(metrics::SPACE_9)
+                    .rounded(metrics::RADIUS_CHROME)
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(value),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(metrics::SPACE_3)
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(label)
+                            .when(changed, |d| {
+                                d.child(
+                                    div()
+                                        .id("theme-editor-changed")
+                                        .flex_none()
+                                        .size(metrics::SPACE_3)
+                                        .rounded(metrics::RADIUS_FULL)
+                                        .bg(tokens.signal)
+                                        .aria_label(t!(l, "theme-editor-changed").into_owned()),
+                                )
+                            }),
+                    )
+                    .child(
+                        // A long key wraps rather than hide its end.
+                        div()
+                            .font_family(code)
+                            .text_size(metrics::FONT_SIZE_2XS)
+                            .text_color(tokens.text_subtle)
+                            .child(token.key),
+                    ),
+            )
+            .child(field)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .w(metrics::LAYOUT_THEME_EDITOR_CONTRAST)
+                    .children(pill.map(|p| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(metrics::LAYOUT_STATUS_PILL)
+                            .px(metrics::SPACE_4)
+                            .rounded(metrics::RADIUS_FULL)
+                            .bg(soft)
+                            .text_color(fg)
+                            .text_size(metrics::FONT_SIZE_2XS)
+                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .child(p)
+                    })),
+            )
+    }
+
+    fn theme_editor_aside(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let Some(json) = self.theme_editor.as_ref().map(|ui| ui.json) else {
+            return div();
+        };
+        let tab = |this: &Self,
+                   cx: &mut Context<Self>,
+                   id: &'static str,
+                   icon: IconName,
+                   label: String,
+                   on: bool,
+                   to_json: bool| {
+            let el = segment_icon(id, icon, label, on, &colors)
+                .role(gpui::Role::Tab)
+                .aria_selected(on);
+            this.wire(el, cx, move |v, _, cx| {
+                if let Some(ui) = v.theme_editor.as_mut() {
+                    ui.json = to_json;
+                    cx.notify();
+                }
+            })
+        };
+        let tabs = segmented(
+            [
+                tab(
+                    self,
+                    cx,
+                    "theme-editor-tab-preview",
+                    IconName::Eye,
+                    t!(l, "theme-editor-preview").into_owned(),
+                    !json,
+                    false,
+                ),
+                tab(
+                    self,
+                    cx,
+                    "theme-editor-tab-json",
+                    IconName::Code,
+                    t!(l, "theme-editor-json").into_owned(),
+                    json,
+                    true,
+                ),
+            ],
+            &colors,
+        )
+        .id("theme-editor-tabs")
+        .role(gpui::Role::TabList)
+        .self_start();
+        let code = json.then(|| self.theme_editor_json(cx));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .min_h_0()
+            .w(metrics::LAYOUT_THEME_EDITOR_ASIDE)
+            .border_l_1()
+            .border_color(colors.border)
+            .bg(tokens.bg_sunken)
+            .child(
+                div()
+                    .px(metrics::SPACE_6)
+                    .pt(metrics::SPACE_5)
+                    .flex()
+                    .child(tabs),
+            )
+            .map(|d| {
+                if json {
+                    d.children(code)
+                } else {
+                    d.child(self.theme_editor_preview(l))
+                }
+            })
+    }
+
+    /// The miniature window painted with the drafted colours.
+    fn theme_editor_preview(&self, l: &i18n::Localizer) -> gpui::Div {
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return div();
+        };
+        let v = |k: &str| ui.draft.value(k);
+        let row = |label: String, fg: Hsla, bg: Option<Hsla>, strong: bool| {
+            div()
+                .flex()
+                .items_center()
+                .mx(metrics::SPACE_2)
+                .px(metrics::SPACE_3)
+                .h(metrics::SPACE_7)
+                .rounded(metrics::RADIUS_XS)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(metrics::FONT_SIZE_3XS)
+                .text_color(fg)
+                .when_some(bg, |d, bg| d.bg(bg))
+                .when(strong, |d| d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD))
+                .child(label)
+        };
+        let channel = |key: &str| format!("# {}", l.format("parla", key, None));
+        let sidebar = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(metrics::SPACE_1)
+            .w(metrics::LAYOUT_SETTINGS_PREVIEW_SIDEBAR)
+            .py(metrics::SPACE_4)
+            .bg(v("parla.sidebar_background"))
+            .child(
+                div()
+                    .px(metrics::SPACE_4)
+                    .pb(metrics::SPACE_3)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .text_color(v("parla.sidebar_text_strong"))
+                    .child(t!(l, "theme-editor-preview-workspace").into_owned()),
+            )
+            .child(row(
+                t!(l, "theme-editor-preview-unreads").into_owned(),
+                v("parla.sidebar_text"),
+                None,
+                false,
+            ))
+            .child(row(
+                channel("theme-editor-preview-channel-1"),
+                v("parla.sidebar_text_strong"),
+                Some(v("parla.sidebar_active")),
+                true,
+            ))
+            .child(row(
+                channel("theme-editor-preview-channel-2"),
+                v("parla.sidebar_text_strong"),
+                None,
+                true,
+            ))
+            .child(row(
+                channel("theme-editor-preview-channel-3"),
+                v("parla.sidebar_muted"),
+                None,
+                false,
+            ));
+        let pane = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(metrics::SPACE_4)
+            .py(metrics::SPACE_4)
+            .text_size(metrics::FONT_SIZE_3XS)
+            .text_color(v("text"))
+            .child(
+                div()
+                    .px(metrics::SPACE_4)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .child(channel("theme-editor-preview-channel-1")),
+            )
+            .child(
+                div()
+                    .px(metrics::SPACE_4)
+                    .text_color(v("text.muted"))
+                    .child(t!(l, "theme-editor-preview-message").into_owned()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_2)
+                    .px(metrics::SPACE_4)
+                    .py(metrics::SPACE_2)
+                    .bg(v("parla.message_mention_background"))
+                    .child(
+                        div()
+                            .px(metrics::SPACE_1)
+                            .rounded(metrics::RADIUS_XS)
+                            .bg(v("parla.mention_background"))
+                            .text_color(v("parla.mention_text"))
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(t!(l, "theme-editor-preview-mention").into_owned()),
+                    )
+                    .child(t!(l, "theme-editor-preview-reply").into_owned()),
+            )
+            .child(div().flex_1())
+            .child(
+                div()
+                    .mx(metrics::SPACE_4)
+                    .h(metrics::SPACE_8)
+                    .rounded(metrics::RADIUS_XS)
+                    .border_1()
+                    .border_color(v("parla.border_control"))
+                    .bg(v("surface.background")),
+            );
+        div().px(metrics::SPACE_6).py(metrics::SPACE_5).child(
+            div()
+                .debug_selector(|| "theme-editor-preview".into())
+                .flex()
+                .h(metrics::LAYOUT_THEME_EDITOR_PREVIEW)
+                .rounded(metrics::RADIUS_CONTROL_LG)
+                .overflow_hidden()
+                .border_1()
+                .border_color(v("border"))
+                .shadow_md()
+                .bg(v("background"))
+                .child(sidebar)
+                .child(pane),
+        )
+    }
+
+    /// The file Save writes, edited lines marked.
+    fn theme_editor_json(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let code = components::live_settings::code_font(cx);
+        let Some(ui) = self.theme_editor.as_ref() else {
+            return div();
+        };
+        let lines = ui.draft.json_lines();
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .m(metrics::SPACE_6)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_4)
+            .rounded(metrics::RADIUS_CONTROL_LG)
+            .border_1()
+            .border_color(tokens.code_border)
+            .bg(colors.editor_background)
+            .child(
+                div()
+                    .pb(metrics::SPACE_3)
+                    .text_size(metrics::FONT_SIZE_3XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(format!("themes/{}", ui.draft.file_name()).to_uppercase()),
+            )
+            .child(
+                div()
+                    .id("theme-editor-json")
+                    .debug_selector(|| "theme-editor-json".into())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .font_family(code)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .text_color(colors.text)
+                    .children(lines.into_iter().map(|(line, changed)| {
+                        div()
+                            .whitespace_nowrap()
+                            .when(changed, |d| d.bg(tokens.message_mention_background))
+                            .child(line)
+                    })),
+            )
+    }
+}
+
+/// The Appearance page's "Customize theme" button.
+pub(super) fn edit_button(
+    view: &SettingsView,
+    l: &i18n::Localizer,
+    cx: &mut Context<SettingsView>,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = *cx.theme().colors();
+    let el = small_button_with_icon(
+        "settings-theme-edit",
+        IconName::Palette,
+        t!(l, "settings-theme-edit").into_owned(),
+        ButtonKind::Secondary,
+        &colors,
+    )
+    .debug_selector(|| "settings-theme-edit".into());
+    view.wire(el, cx, |v, _, cx| v.open_theme_editor(cx))
+}

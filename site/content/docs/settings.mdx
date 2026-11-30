@@ -93,6 +93,24 @@ The font and avatar controls write `ui_font_family`, `ui_font_size`,
 with Parla, so the default interface font looks the same on a machine without
 Inter installed.
 
+### Theme editor
+
+**Customize** beside the theme mode opens the theme editor for the theme you
+see now. Pick a group on the left (Surfaces, Text, Accent, Sidebar, Mentions,
+Presence, Status, Logo) and type a hex colour (`#2e2a66`, with or without `#`)
+in a token's field. Each token shows its key, a dot when you changed it, and its
+contrast against the group's ground: **AA** when it meets WCAG AA (4.5:1 for
+text, 3:1 for fills and marks), **Fails** when it does not. A field that is not
+a hex colour turns red and is not applied. **Preview** draws a small window in
+the new colours; **JSON** shows the file that Save writes, with your changes
+highlighted.
+
+**Save** writes the theme as `themes/<name>.json`, with every colour key filled
+in, and makes it your theme for that appearance. A built-in theme is saved as a
+copy named `<name> (custom)`; a copy you saved before is updated in place.
+**Reset** drops your unsaved changes. The arrow at the top goes back to
+Appearance.
+
 ## Notifications
 
 | Control                        | What it does                                                  |

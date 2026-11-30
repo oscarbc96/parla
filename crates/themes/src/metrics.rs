@@ -537,6 +537,21 @@ pub const LAYOUT_SETTINGS_PREVIEW_WINDOW: Pixels = px(300.0);
 /// Token `layout.settings-preview-sidebar`.
 pub const LAYOUT_SETTINGS_PREVIEW_SIDEBAR: Pixels = px(92.0);
 
+/// Token `layout.theme-editor-groups`.
+pub const LAYOUT_THEME_EDITOR_GROUPS: Pixels = px(168.0);
+
+/// Token `layout.theme-editor-aside`.
+pub const LAYOUT_THEME_EDITOR_ASIDE: Pixels = px(330.0);
+
+/// Token `layout.theme-editor-preview`.
+pub const LAYOUT_THEME_EDITOR_PREVIEW: Pixels = px(190.0);
+
+/// Token `layout.theme-editor-hex`.
+pub const LAYOUT_THEME_EDITOR_HEX: Pixels = px(112.0);
+
+/// Token `layout.theme-editor-contrast`.
+pub const LAYOUT_THEME_EDITOR_CONTRAST: Pixels = px(92.0);
+
 /// Token `layout.settings-slider-width`.
 pub const LAYOUT_SETTINGS_SLIDER_WIDTH: Pixels = px(180.0);
 

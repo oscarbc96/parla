@@ -385,6 +385,11 @@ fn layout_matches_tokens() {
             ("settings-preview", LAYOUT_SETTINGS_PREVIEW),
             ("settings-preview-window", LAYOUT_SETTINGS_PREVIEW_WINDOW),
             ("settings-preview-sidebar", LAYOUT_SETTINGS_PREVIEW_SIDEBAR),
+            ("theme-editor-groups", LAYOUT_THEME_EDITOR_GROUPS),
+            ("theme-editor-aside", LAYOUT_THEME_EDITOR_ASIDE),
+            ("theme-editor-preview", LAYOUT_THEME_EDITOR_PREVIEW),
+            ("theme-editor-hex", LAYOUT_THEME_EDITOR_HEX),
+            ("theme-editor-contrast", LAYOUT_THEME_EDITOR_CONTRAST),
             ("settings-slider-width", LAYOUT_SETTINGS_SLIDER_WIDTH),
             ("settings-menu-strip", LAYOUT_SETTINGS_MENU_STRIP),
             (

@@ -42,6 +42,8 @@ mod calls_page;
 mod gif_page;
 mod keymap_page;
 mod mcp_page;
+pub mod theme_editor;
+mod theme_editor_page;
 
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
@@ -618,6 +620,8 @@ pub struct SettingsView {
     lock_focus: Option<FocusHandle>,
     /// The open confirmation for a destructive action, if any.
     app_confirm: Option<ConfirmPane<Self>>,
+    /// The theme editor, open over the Appearance page.
+    theme_editor: Option<theme_editor_page::EditorUi>,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -683,6 +687,7 @@ impl SettingsView {
             lock_sub: None,
             lock_focus: None,
             app_confirm: None,
+            theme_editor: None,
         }
     }
 
@@ -799,6 +804,7 @@ impl SettingsView {
         self.code_font_open = false;
         self.error = None;
         self.copied = false;
+        self.theme_editor = None;
         cx.notify();
     }
 
@@ -1733,11 +1739,20 @@ impl SettingsView {
             |v, window, cx| v.import_theme(window, cx),
         );
         cards = cards.child(import);
+        let edit = theme_editor_page::edit_button(self, l, cx);
         let theme_body = div()
             .flex()
             .flex_col()
             .gap(metrics::SPACE_6)
-            .child(mode)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_5)
+                    .child(mode)
+                    .child(div().flex_1())
+                    .child(edit),
+            )
             .child(cards);
 
         let dens = |this: &Self,
@@ -3352,7 +3367,10 @@ impl Render for SettingsView {
         }
         let colors = *cx.theme().colors();
         let l = i18n::gpui::localizer(cx);
+        let editor = (self.page == Page::Appearance && self.theme_editor.is_some())
+            .then(|| self.theme_editor_page(window, &l, cx));
         let page = match self.page {
+            _ if editor.is_some() => div(),
             Page::General => self.general(window, &l, cx),
             Page::Appearance => self.appearance(window, &l, cx),
             Page::Notifications => self.notifications(window, &l, cx),
@@ -3390,10 +3408,26 @@ impl Render for SettingsView {
                 .pt(metrics::SPACE_8)
                 .child(page),
         );
-        if self.page == Page::Appearance {
+        if self.page == Page::Appearance && editor.is_none() {
             page_column = page_column.child(self.appearance_footer(&l, cx));
         }
-        let content = if self.page == Page::Appearance {
+        let content = if let Some(editor) = editor {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .children(self.notice_text(cx).map(|message| {
+                    components::settings_controls::notice(
+                        "settings-error",
+                        message,
+                        themes::parla_tokens(cx.theme()).danger_soft,
+                        &colors,
+                    )
+                }))
+                .child(editor)
+        } else if self.page == Page::Appearance {
             let preview = self.preview_aside(&l, cx);
             div()
                 .flex()

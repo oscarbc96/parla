@@ -79,6 +79,7 @@ mod starred;
 mod start_order;
 mod store_usage;
 mod store_wiring;
+mod theme_editor;
 mod toasts;
 mod tray;
 mod typing;
