@@ -452,6 +452,7 @@ plain_tests!(
     status_presets,
     dm_header,
     dm_intro,
+    dm_group_intro,
     all_unreads,
     all_mentions,
     all_scheduled,

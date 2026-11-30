@@ -3107,6 +3107,32 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 m.avatar_for(themes::metrics::LAYOUT_AVATAR_LG.as_f32())
                     .cloned()
             });
+        // A group shows the others' avatars stacked and how many people it
+        // holds (board DirectMessages: "3 people and you").
+        let group: Option<Vec<(SharedString, Option<domain::ImageRef>)>> = {
+            let s = self.session.read(cx);
+            s.conversation(&self.conversation)
+                .filter(|c| c.kind == domain::ConversationKind::Group)
+                .map(|c| {
+                    let me = s.self_user().cloned();
+                    c.member_ids
+                        .iter()
+                        .filter(|u| Some(*u) != me.as_ref())
+                        .map(|u| match s.member(u) {
+                            Some(m) => (
+                                crate::message_row::author_name(
+                                    Some(m),
+                                    &i18n::gpui::localizer(cx),
+                                ),
+                                m.avatar_for(themes::metrics::LAYOUT_AVATAR_MD.as_f32())
+                                    .cloned(),
+                            ),
+                            None => (SharedString::from(u.0.to_string()), None),
+                        })
+                        .collect()
+                })
+                .filter(|others: &Vec<_>| !others.is_empty())
+        };
         let expired = self.session.read(cx).session_expired();
         let l = i18n::gpui::localizer(cx);
         let button = |id: &'static str, label: String| {
@@ -3156,12 +3182,36 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .px(themes::metrics::SPACE_7)
                 .pt(themes::metrics::SPACE_8)
                 .pb(themes::metrics::SPACE_8)
-                .child(crate::message_row::avatar_sized(
-                    &name,
-                    &theme,
-                    themes::metrics::LAYOUT_AVATAR_LG,
-                    picture.as_ref(),
-                ))
+                .child(match &group {
+                    Some(others) => {
+                        let mut stack = div()
+                            .debug_selector(|| "timeline-intro-group".into())
+                            .flex();
+                        for (ix, (who, pic)) in others.iter().take(3).enumerate() {
+                            stack = stack.child(
+                                div()
+                                    .when(ix > 0, |d| d.ml(-themes::metrics::SPACE_3))
+                                    .rounded(themes::metrics::RADIUS_AVATAR)
+                                    .border_2()
+                                    .border_color(colors.editor_background)
+                                    .child(crate::message_row::avatar_sized(
+                                        who,
+                                        &theme,
+                                        themes::metrics::LAYOUT_AVATAR_MD,
+                                        pic.as_ref(),
+                                    )),
+                            );
+                        }
+                        stack.into_any_element()
+                    }
+                    None => crate::message_row::avatar_sized(
+                        &name,
+                        &theme,
+                        themes::metrics::LAYOUT_AVATAR_LG,
+                        picture.as_ref(),
+                    )
+                    .into_any_element(),
+                })
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_5)
@@ -3170,6 +3220,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .text_color(colors.text)
                         .child(name),
                 )
+                .children(group.as_ref().map(|others| {
+                    div()
+                        .debug_selector(|| "timeline-intro-group-count".into())
+                        .mt(themes::metrics::SPACE_1)
+                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_muted)
+                        .child(
+                            t!(l, "timeline-intro-group-count", count = others.len()).into_owned(),
+                        )
+                }))
                 .child(
                     div()
                         .mt(themes::metrics::SPACE_2)

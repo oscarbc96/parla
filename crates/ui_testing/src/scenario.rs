@@ -3077,6 +3077,21 @@ fn dm_scenario(name: &'static str, messages: bool) -> Scenario {
     s
 }
 
+/// A group conversation with nothing in it yet: the intro stacks the others'
+/// avatars and says how many people it holds (board DirectMessages).
+fn dm_group_intro() -> Scenario {
+    let mut s = dm_scenario("dm_group_intro", false);
+    for (id, name) in [("u6", "Lena Fischer"), ("u7", "Tom\u{e1}s Ruiz")] {
+        s.provider.add_member(member(id, name));
+    }
+    let mut g = conv("G7", "Aiko, Lena, Tom\u{e1}s");
+    g.kind = ConversationKind::Group;
+    g.member_ids = Arc::from([uid(SELF), uid("u5"), uid("u6"), uid("u7")]);
+    s.provider.add_conversation(g);
+    s.open = Some(cid("G7"));
+    s
+}
+
 /// The rail ends with Settings and the signed-in user's avatar (active).
 fn rail_self() -> Scenario {
     let mut s = rail_and_header();
@@ -4253,6 +4268,7 @@ pub fn all() -> Vec<Scenario> {
         status_presets(),
         dm_scenario("dm_header", true),
         dm_scenario("dm_intro", false),
+        dm_group_intro(),
         aggregate("all_unreads", components::AggregateKind::Unreads),
         aggregate("all_mentions", components::AggregateKind::Mentions),
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
