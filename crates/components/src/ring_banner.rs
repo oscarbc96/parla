@@ -56,7 +56,7 @@ where
         .child(pulse(metrics::SPACE_2, metrics::RADIUS_LG, 0.55))
         .child(pulse(metrics::SPACE_4, metrics::RADIUS_XL, 0.22));
     let decline_label: SharedString = t!(l, "ring-banner-decline").into_owned().into();
-    // Raised card in a full-width strip, like the board's incoming-huddle ring.
+    // The raised card of the board's incoming-huddle ring.
     let card = div()
         .debug_selector(|| "ring-banner".to_string())
         .flex()
@@ -71,7 +71,8 @@ where
         .bg(colors.elevated_surface_background)
         .border_1()
         .border_color(colors.border)
-        .rounded(metrics::RADIUS_LG)
+        .rounded(metrics::RADIUS_TILE)
+        .shadow_lg()
         .child(avatar)
         .child(
             div()
@@ -159,14 +160,19 @@ where
                 .child(t!(l, "ring-banner-join").into_owned())
                 .on_click(on_join),
         );
-    div()
-        .flex()
-        .flex_none()
-        .justify_center()
-        .w_full()
-        .px(metrics::SPACE_5)
-        .py(metrics::SPACE_4)
-        .border_b_1()
-        .border_color(tokens.border_subtle)
-        .child(card)
+    // A floating card over the top of the main column (board `.ring`: 12px
+    // from the top, centred, with the large shadow); the host places it in
+    // a positioned column so nothing below moves.
+    // Deferred so it paints above whatever the column draws after it.
+    gpui::deferred(
+        div()
+            .absolute()
+            .top(metrics::SPACE_6)
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .px(metrics::SPACE_5)
+            .child(card),
+    )
 }

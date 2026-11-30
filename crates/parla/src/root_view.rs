@@ -1575,7 +1575,8 @@ impl RootView {
             t!(l, "shell-remove-detail").into_owned(),
             t!(l, "shell-remove-confirm").into_owned(),
         );
-        self.confirm(title, detail, confirm, window, cx, move |this, cx| {
+        let icon = Some(components::icon::IconName::Trash);
+        self.confirm(title, detail, confirm, icon, window, cx, move |this, cx| {
             let task = this.workspaces.update(cx, |w, cx| w.remove(&key, cx));
             this.finish_removal(task, cx);
         });
@@ -1591,7 +1592,8 @@ impl RootView {
             t!(l, "shell-delete-all-detail").into_owned(),
             t!(l, "shell-delete-all-confirm").into_owned(),
         );
-        self.confirm(title, detail, confirm, window, cx, |this, cx| {
+        let icon = Some(components::icon::IconName::Refresh);
+        self.confirm(title, detail, confirm, icon, window, cx, |this, cx| {
             this.delete_all_now(cx)
         });
     }
@@ -1606,11 +1608,13 @@ impl RootView {
     /// Asks `title` with Cancel (the default) and `confirm`; runs `then` only
     /// on `confirm`. Every caller is a step that cannot be undone, so the
     /// confirm button is filled in the danger colour.
+    #[allow(clippy::too_many_arguments)]
     fn confirm(
         &mut self,
         title: String,
         detail: String,
         confirm: String,
+        icon: Option<components::icon::IconName>,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
@@ -1621,6 +1625,7 @@ impl RootView {
             detail,
             confirm,
             true,
+            icon,
             window,
             cx,
             move |this, _window, cx| then(this, cx),
@@ -4989,7 +4994,20 @@ impl Render for RootView {
                 None => self.center(cx),
             }))
             // Toasts: bottom left of the main pane, past the rail and sidebar.
-            .child(components::Toasts::overlay(window, cx));
+            .child(components::Toasts::overlay(window, cx))
+            // The incoming ring floats over the top of the main pane.
+            .children(
+                cx.try_global::<crate::ringer::Ringer>()
+                    .and_then(|r| r.banner(cx))
+                    .map(|d| {
+                        components::ring_banner(
+                            &d,
+                            |_, _, cx| crate::ringer::Ringer::join(cx),
+                            |_, _, cx| crate::ringer::Ringer::decline(cx),
+                            cx,
+                        )
+                    }),
+            );
         // The search panel sizes itself (the hits, and the hit in context
         // beside them); every other panel takes the detail width.
         let sized = match self.ready.as_ref().and_then(|r| r.right.as_ref()) {
@@ -5306,18 +5324,6 @@ impl Render for RootView {
                 self.notice
                     .as_deref()
                     .map(|n| error_strip(colors, tokens.danger_soft, n)),
-            )
-            .children(
-                cx.try_global::<crate::ringer::Ringer>()
-                    .and_then(|r| r.banner(cx))
-                    .map(|d| {
-                        components::ring_banner(
-                            &d,
-                            |_, _, cx| crate::ringer::Ringer::join(cx),
-                            |_, _, cx| crate::ringer::Ringer::decline(cx),
-                            cx,
-                        )
-                    }),
             )
             .children(self.call_bar.as_ref().map(|h| h.bar.clone()))
             .children(

@@ -3336,21 +3336,30 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .text_color(colors.text_muted)
                             .child(slash_menu::description(cx.localizer(), e.name)),
                     )
-                    .child(
+                    .child({
+                        // A plugin's command is told apart on the signal soft
+                        // ground with no frame (board `.src.plug`).
+                        let plugin = e.source == slash_menu::SlashSource::Plugin;
                         div()
                             .debug_selector(move || format!("slash-source-{i}"))
                             .flex_none()
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(tokens.bg_sunken)
                             .text_size(themes::metrics::FONT_SIZE_2XS)
                             .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_color(colors.text_muted)
-                            .child(e.source.label(cx.localizer())),
-                    )
+                            .map(|d| {
+                                if plugin {
+                                    d.bg(tokens.signal_soft).text_color(tokens.signal_text)
+                                } else {
+                                    d.border_1()
+                                        .border_color(colors.border)
+                                        .bg(tokens.bg_sunken)
+                                        .text_color(colors.text_muted)
+                                }
+                            })
+                            .child(e.source.label(cx.localizer()))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(m) = &mut this.slash {
                             m.selected = i;

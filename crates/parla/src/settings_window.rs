@@ -3128,11 +3128,12 @@ impl SettingsView {
         detail: String,
         confirm: String,
         danger: bool,
+        icon: Option<components::icon::IconName>,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        app_confirm::open(self, title, detail, confirm, danger, window, cx, then);
+        app_confirm::open(self, title, detail, confirm, danger, icon, window, cx, then);
     }
 
     /// A number between `-` and `+` that steps `ladder`; `read` is the key's
@@ -3212,6 +3213,7 @@ impl SettingsView {
                     t!(l, "shell-delete-all-detail").into_owned(),
                     t!(l, "shell-delete-all-confirm").into_owned(),
                     true,
+                    Some(components::icon::IconName::Refresh),
                     window,
                     cx,
                     |_, _, cx| {

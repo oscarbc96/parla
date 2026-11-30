@@ -312,3 +312,23 @@ fn create_dialog_suggests_a_name_sends_the_description_and_closes(cx: &mut TestA
         ]
     );
 }
+
+/// A confirmation can lead its title with an icon tile (board `.ico`); none
+/// is drawn unless asked for.
+#[gpui::test]
+fn confirm_draws_its_icon_tile_only_when_given(cx: &mut TestAppContext) {
+    init(cx);
+    let (_d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), "body".into(), "Remove".into(), cx)
+            .danger(true)
+            .icon(Some(components::icon::IconName::Trash))
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let tile = vcx.debug_bounds("confirm-icon").expect("the icon tile");
+    assert_eq!(tile.size.width, themes::metrics::LAYOUT_SUGGESTION_TILE);
+    let (_d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Archive?".into(), "body".into(), "Archive".into(), cx)
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("confirm-icon").is_none());
+}

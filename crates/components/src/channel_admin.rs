@@ -1420,6 +1420,9 @@ pub struct ConfirmDialog {
     /// The Delete key (and Cmd-Backspace on macOS) confirms as well; the
     /// message-delete prompt.
     delete_confirms: bool,
+    /// A 34px tile beside the title (board `.ico`): on the danger soft ground
+    /// for a danger dialog, the accent soft ground otherwise.
+    icon: Option<crate::icon::IconName>,
     /// The dialog opens on Cancel: a stray Enter never confirms.
     cancel_focus: FocusHandle,
     ok_focus: FocusHandle,
@@ -1443,9 +1446,16 @@ impl ConfirmDialog {
             preview: None,
             message: None,
             delete_confirms: false,
+            icon: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
             ok_focus: cx.focus_handle().tab_stop(true),
         }
+    }
+
+    /// Leads the title with `icon` in a tile (board `.ico`).
+    pub fn icon(mut self, icon: Option<crate::icon::IconName>) -> Self {
+        self.icon = icon;
+        self
     }
 
     /// Fills the confirm button in the danger colour.
@@ -1620,7 +1630,43 @@ impl Render for ConfirmDialog {
             }))
             // The message delete prompt's title is 17 px (board MessageStates);
             // the other confirmations keep the dialogs' 20 px.
-            .child(title(self.title.to_string()).when(card, |d| d.text_size(metrics::FONT_SIZE_XL)))
+            .child({
+                let heading = title(self.title.to_string())
+                    .when(card, |d| d.text_size(metrics::FONT_SIZE_XL));
+                match self.icon.filter(|_| !card) {
+                    Some(icon) => {
+                        let tokens = themes::parla_tokens(&theme);
+                        let (ground, glyph) = if self.danger {
+                            (tokens.danger_soft, theme.status().error)
+                        } else {
+                            (colors.accent_soft, tokens.accent_soft_text)
+                        };
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(metrics::SPACE_5)
+                            .child(
+                                div()
+                                    .debug_selector(|| "confirm-icon".into())
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(metrics::LAYOUT_SUGGESTION_TILE)
+                                    .rounded(metrics::RADIUS_MD)
+                                    .bg(ground)
+                                    .child(
+                                        crate::icon::Icon::new(icon)
+                                            .size(metrics::ICON_SIZE_MD)
+                                            .color(glyph),
+                                    ),
+                            )
+                            .child(div().flex_1().min_w_0().child(heading))
+                            .into_any_element()
+                    }
+                    None => heading.into_any_element(),
+                }
+            })
             // The delete prompt reads its body before the message card, in
             // 13 px (board MessageStates); the others put the body last.
             .when(card, |d| d.children(body()))
