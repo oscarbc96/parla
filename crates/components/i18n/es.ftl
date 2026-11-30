@@ -1378,3 +1378,12 @@ confirm-write-label-command = Comando
 confirm-write-as-program = Tú, mediante { $program } en este equipo
 confirm-write-exact-text = Texto exacto
 plugin-panel-pop-out = Abrir en una ventana aparte
+welcome-all-set = Todo listo
+welcome-synced = { $workspace } está sincronizado: { $channels ->
+        [one] 1 canal
+       *[other] { $channels } canales
+    } y { $direct ->
+        [one] 1 mensaje directo.
+       *[other] { $direct } mensajes directos.
+    }
+welcome-pick = Elige una conversación en la barra lateral o salta a una con el campo de búsqueda.

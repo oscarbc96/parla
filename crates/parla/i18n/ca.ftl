@@ -31,7 +31,6 @@ error-removal-running = l'espai de treball continua actiu
 shell-no-accounts = Encara no hi ha comptes. Inicia la sessió per començar.
 shell-connecting = Connectant...
 shell-still-connecting = Encara connectant...
-shell-select-conversation = Tria una conversa
 shell-retry = Torna-ho a provar
 shell-start-failed = No s'ha pogut iniciar l'espai de treball.
 shell-load-failed = No s'ha pogut carregar l'espai de treball: { $reason }
