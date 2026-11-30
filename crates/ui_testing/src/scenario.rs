@@ -3501,6 +3501,23 @@ fn snippet_card(name: &'static str, expanded: bool) -> Scenario {
     s
 }
 
+/// A source file shared as a file, not a snippet: a code card with its
+/// language and size and the first lines (board CodeFiles).
+fn code_file_card() -> Scenario {
+    let mut m = from("C1", &at(T0, 1), "u2", "the loader we talked about");
+    let mut f = file(
+        "F1",
+        "theme_loader.rs",
+        "text/plain",
+        6_100,
+        FileKind::Other,
+    );
+    f.preview = Some(Arc::from(rust_source(14).as_str()));
+    f.lines = Some(180);
+    m.files = Arc::from([f]);
+    general("code_file_card", vec![m])
+}
+
 /// A shared patch: the header counts its changes, added and removed lines
 /// sit on the soft success and danger grounds (board CodeFiles).
 fn snippet_diff() -> Scenario {
@@ -4396,6 +4413,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_card("snippet_card", false),
         snippet_card("snippet_card_expanded", true),
         snippet_diff(),
+        code_file_card(),
         clip_controls(),
         clip_speed_menu(),
         composer_snippet_offer(),

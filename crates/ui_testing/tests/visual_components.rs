@@ -551,6 +551,7 @@ plain_tests!(
     snippet_card,
     snippet_card_expanded,
     snippet_diff,
+    code_file_card,
     clip_controls,
     clip_speed_menu,
     files,
