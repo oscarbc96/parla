@@ -203,6 +203,19 @@ pub struct TextInput {
     /// Draws an image in place of a span's text (custom emoji), when it
     /// returns one and the image cache is loaded.
     span_images: Option<SpanImages>,
+    /// A span drawn as a token (a typed slash command), when the host marks one.
+    token: Option<InputToken>,
+}
+
+/// A span of the text drawn as a token: its own font and colour over a
+/// rounded fill.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputToken {
+    /// Byte range of the text.
+    pub range: Range<usize>,
+    pub font_family: SharedString,
+    pub color: gpui::Hsla,
+    pub background: gpui::Hsla,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -238,6 +251,7 @@ impl TextInput {
             user_edit: false,
             last_typed: None,
             span_images: None,
+            token: None,
         }
     }
 
@@ -339,6 +353,19 @@ impl TextInput {
     /// Whether an IME composition is in progress.
     pub fn is_composing(&self) -> bool {
         self.buf.marked().is_some()
+    }
+
+    /// Draws `token` as a token (`None` clears it). Set while the host
+    /// renders; an unchanged token is not copied again.
+    pub fn set_token(&mut self, token: Option<InputToken>) {
+        if self.token != token {
+            self.token = token;
+        }
+    }
+
+    /// The span drawn as a token, if any.
+    pub fn token(&self) -> Option<&InputToken> {
+        self.token.as_ref()
     }
 
     /// Draws the placeholder in `color` (a field on a dark ground, such as

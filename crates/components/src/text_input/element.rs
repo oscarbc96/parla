@@ -554,12 +554,20 @@ impl TextElement {
         Self { input, max_rows }
     }
 
+    /// The input's token in painted offsets, with its style; none when masked.
+    fn token_disp(i: &TextInput, display: &Display) -> Option<(Range<usize>, super::InputToken)> {
+        let t = i.token.as_ref().filter(|_| !i.masked)?;
+        let end = t.range.end.min(i.buf.text().len());
+        (t.range.start < end).then(|| (display.disp(t.range.start)..display.disp(end), t.clone()))
+    }
+
     fn runs(
         window: &Window,
         len: usize,
         marked: Option<Range<usize>>,
         color: gpui::Hsla,
         hidden: &[Range<usize>],
+        token: Option<&(Range<usize>, super::InputToken)>,
     ) -> Vec<TextRun> {
         let font = window.text_style().font();
         let plain = |len| TextRun {
@@ -579,6 +587,9 @@ impl TextElement {
         for r in hidden {
             cuts.extend([r.start.min(len), r.end.min(len)]);
         }
+        if let Some((r, _)) = token {
+            cuts.extend([r.start.min(len), r.end.min(len)]);
+        }
         cuts.sort_unstable();
         cuts.dedup();
         cuts.retain(|c| *c <= len);
@@ -590,7 +601,20 @@ impl TextElement {
             }
             let transparent = hidden.iter().any(|r| r.start <= a && b <= r.end);
             let underlined = marked.as_ref().is_some_and(|m| m.start <= a && b <= m.end);
-            if transparent {
+            let tok = token.filter(|(r, _)| r.start <= a && b <= r.end);
+            if let Some((_, t)) = tok
+                && !transparent
+                && !underlined
+            {
+                v.push(TextRun {
+                    font: gpui::Font {
+                        family: t.font_family.clone(),
+                        ..font.clone()
+                    },
+                    color: t.color,
+                    ..plain(b - a)
+                });
+            } else if transparent {
                 v.push(TextRun {
                     color: color.opacity(0.0),
                     ..plain(b - a)
@@ -656,6 +680,8 @@ pub struct Prepaint {
     caret: Option<Bounds<Pixels>>,
     /// Custom emoji painted over their placeholders.
     images: Vec<AnyElement>,
+    /// The token's rounded fill, per row.
+    token: Vec<(Bounds<Pixels>, gpui::Hsla)>,
 }
 
 impl Element for TextElement {
@@ -677,18 +703,21 @@ impl Element for TextElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let (text, placeholder, hidden) = {
+        let (text, placeholder, hidden, token) = {
             let i = self.input.read(cx);
             let display = Display::new(i, cx);
             let hidden: Vec<_> = display.hidden().collect();
-            (display.text, i.placeholder.clone(), hidden)
+            let token = Self::token_disp(i, &display);
+            (display.text, i.placeholder.clone(), hidden, token)
         };
-        let shown = if text.is_empty() { placeholder } else { text };
+        let empty = text.is_empty();
+        let shown = if empty { placeholder } else { text };
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
         let max_h = line_height * self.max_rows;
         let color = window.text_style().color;
-        let runs = Self::runs(window, shown.len(), None, color, &hidden);
+        let token = token.filter(|_| !empty);
+        let runs = Self::runs(window, shown.len(), None, color, &hidden, token.as_ref());
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
         let id = window.request_measured_layout(style, move |known, available, window, _| {
@@ -721,16 +750,19 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Prepaint {
         let colors = cx.theme().colors();
-        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream) = {
+        let (display, placeholder, placeholder_color, marked, sel, scroll, upstream, token) = {
             let i = self.input.read(cx);
+            let display = Display::new(i, cx);
+            let token = Self::token_disp(i, &display);
             (
-                Display::new(i, cx),
+                display,
                 i.placeholder.clone(),
                 i.placeholder_color,
                 i.buf.marked(),
                 i.buf.selection(),
                 i.scroll_y,
                 i.caret_upstream(),
+                token,
             )
         };
         let hidden: Vec<_> = display.hidden().collect();
@@ -744,7 +776,8 @@ impl Element for TextElement {
             (display.text.clone(), style.color)
         };
         let marked = marked.map(|m| display.disp(m.start)..display.disp(m.end));
-        let runs = Self::runs(window, shown.len(), marked, color, &hidden);
+        let token = token.filter(|_| !empty);
+        let runs = Self::runs(window, shown.len(), marked, color, &hidden, token.as_ref());
         // A shaping failure (for example a font load error) paints nothing
         // rather than panicking the app.
         let Ok(shaped) = Shaped::shape(
@@ -762,6 +795,7 @@ impl Element for TextElement {
                 selection: Vec::new(),
                 caret: None,
                 images: Vec::new(),
+                token: Vec::new(),
             };
         };
         // Keep the caret in view when the text is taller than the box.
@@ -813,6 +847,22 @@ impl Element for TextElement {
             )
         };
         let images = Self::images(&laid, font_size, window, cx);
+        // The token's fill, one rect per row it covers.
+        let token_rects = token
+            .map(|(r, t)| {
+                laid.shaped
+                    .selection_bounds(r)
+                    .into_iter()
+                    .map(|b| {
+                        // A little air either side of the glyphs.
+                        let pad = themes::metrics::SPACE_1;
+                        let origin = laid.origin + b.origin - point(pad, px(0.0));
+                        let size = size(b.size.width + pad * 2.0, b.size.height);
+                        (Bounds::new(origin, size), t.background)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Prepaint {
             laid: Some(laid),
@@ -821,6 +871,7 @@ impl Element for TextElement {
             selection,
             caret,
             images,
+            token: token_rects,
         }
     }
 
@@ -850,6 +901,9 @@ impl Element for TextElement {
         let origin = laid.origin;
         let images = &mut pre.images;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for (r, bg) in &pre.token {
+                window.paint_quad(fill(*r, *bg).corner_radii(themes::metrics::RADIUS_XS));
+            }
             if focused {
                 for r in &pre.selection {
                     window.paint_quad(fill(*r, colors.text_accent.opacity(0.3)));
