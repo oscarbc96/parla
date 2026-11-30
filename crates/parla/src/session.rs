@@ -110,7 +110,27 @@ pub enum SessionEvent {
     ThreadInbox,
     /// The store's health changed (unreadable, rebuilt).
     Store,
+    /// A viewer showed a file (for the quick switcher's Recent group).
+    FileOpened(OpenedFile),
 }
+
+/// The file a viewer showed: its gallery, and whether the code viewer showed it.
+#[derive(Clone, Debug)]
+pub struct OpenedFile {
+    pub gallery: components::media_viewer::Gallery,
+    pub code: bool,
+}
+
+impl PartialEq for OpenedFile {
+    fn eq(&self, other: &Self) -> bool {
+        let shown = |g: &components::media_viewer::Gallery| {
+            g.current().map(|i| (i.file.id.clone(), i.message.clone()))
+        };
+        self.code == other.code && shown(&self.gallery) == shown(&other.gallery)
+    }
+}
+
+impl Eq for OpenedFile {}
 
 /// Whether the on-disk cache could be opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2866,6 +2886,18 @@ impl WorkspaceSession {
         }));
     }
 
+    /// Tells the window a viewer is showing the current file of `gallery`.
+    fn file_opened(&self, gallery: &components::media_viewer::Gallery, code: bool, cx: &mut App) {
+        if gallery.current().is_none() {
+            return;
+        }
+        let opened = OpenedFile {
+            gallery: gallery.clone(),
+            code,
+        };
+        self.defer_to(cx, move |_, cx| cx.emit(SessionEvent::FileOpened(opened)));
+    }
+
     pub(crate) fn defer_to(
         &self,
         cx: &mut App,
@@ -3486,12 +3518,14 @@ impl TimelineSource for WorkspaceSession {
     }
 
     fn open_media(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
+        self.file_opened(&gallery, false, cx);
         let host: std::rc::Rc<dyn crate::media_viewer::ViewerHost> =
             std::rc::Rc::new(self.this.clone());
         cx.defer(move |cx| crate::media_viewer::open(gallery, host, cx));
     }
 
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
+        self.file_opened(&gallery, true, cx);
         let host: std::rc::Rc<dyn crate::code_viewer::CodeHost> =
             std::rc::Rc::new(self.this.clone());
         cx.defer(move |cx| crate::code_viewer::open(gallery, host, cx));

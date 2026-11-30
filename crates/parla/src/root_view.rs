@@ -38,7 +38,7 @@ use crate::actions::{
 use crate::app_confirm::{self, ConfirmPane};
 use crate::expiry_banner::expiry_banner;
 use crate::idle_lock::IdleInput as _;
-use crate::nav_history::{NavEntry, NavHistory};
+use crate::nav_history::{NavEntry, NavHistory, Opened};
 use crate::providers::ProviderRegistry;
 use crate::session::WorkspaceSession;
 use crate::session::{SessionEvent, StoreHealth};
@@ -1805,6 +1805,11 @@ impl RootView {
                 SessionEvent::AdminFinished { call, result } => {
                     this.admin_finished(call, result, window, cx)
                 }
+                SessionEvent::FileOpened(f) => {
+                    if let Some(ws) = this.workspaces.read(cx).active().cloned() {
+                        this.nav.opened_file(ws, f.gallery.clone(), f.code);
+                    }
+                }
                 _ => {}
             },
         );
@@ -3253,12 +3258,33 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        if self.workspaces.read(cx).active() != Some(&ws) {
+        let switching = self.workspaces.read(cx).active() != Some(&ws);
+        if switching {
             self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
         }
         // Open the conversation first so the workspace view is ready.
         self.pending_reveal = None;
         session.update(cx, |s, cx| s.open(root.conversation.clone(), cx));
+        if switching {
+            // The window shows the other workspace once the activation has
+            // settled; a panel opened before would go with the old one.
+            cx.defer_in(window, move |this, window, cx| {
+                this.show_thread(root, reply, window, cx)
+            });
+        } else {
+            self.show_thread(root, reply, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Opens the thread panel on `root` of the shown workspace, at `reply`.
+    fn show_thread(
+        &mut self,
+        root: MessageId,
+        reply: Option<MessageId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // Opening the thread panel reuses the existing open-thread path.
         self.open_thread_panel(root, window, cx);
         if let Some(reply) = reply
@@ -4339,6 +4365,10 @@ impl RootView {
     fn pick(&mut self, item: SwitchItem, window: &mut Window, cx: &mut Context<Self>) {
         match item.target {
             SwitchTarget::Conversation(c) => self.navigate(item.workspace, c, None, window, cx),
+            SwitchTarget::Thread(root) => {
+                self.navigate_thread(item.workspace, root, None, window, cx)
+            }
+            SwitchTarget::File(_) => self.reopen_file(&item, window, cx),
             SwitchTarget::Person(u) => {
                 // The DM, when there is one, else the profile.
                 let Some(session) = self.workspaces.read(cx).session(&item.workspace) else {
@@ -4412,7 +4442,9 @@ impl RootView {
                 }
                 self.pick(item, window, cx);
             }
-            SwitchTarget::Conversation(_) => self.pick(item, window, cx),
+            SwitchTarget::Conversation(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
+                self.pick(item, window, cx)
+            }
         }
         // The composer of what opens gets the keyboard once it is on screen.
         cx.defer_in(window, |this, window, cx| this.focus_composer(window, cx));
@@ -4423,8 +4455,9 @@ impl RootView {
     /// (Compose).
     fn scoped_switch_items(&self, scope: components::SwitchScope, cx: &App) -> Vec<SwitchItem> {
         use components::SwitchScope;
-        let items = self.switch_items(cx);
+        let mut items = self.switch_items(cx);
         if scope == SwitchScope::All {
+            items.extend(self.recent_open_items(cx));
             return items;
         }
         let w = self.workspaces.read(cx);
@@ -4447,7 +4480,9 @@ impl RootView {
                                 | domain::ConversationKind::PrivateChannel
                         )
                     }),
-                    SwitchTarget::Person(_) => false,
+                    SwitchTarget::Person(_) | SwitchTarget::Thread(_) | SwitchTarget::File(_) => {
+                        false
+                    }
                 };
                 match scope {
                     SwitchScope::Channels => channel,
@@ -4456,6 +4491,96 @@ impl RootView {
                 }
             })
             .collect()
+    }
+
+    /// What was opened lately (conversations, threads, files), newest first.
+    pub fn recent_targets(&self) -> Vec<(WorkspaceKey, SwitchTarget)> {
+        self.nav.recent()
+    }
+
+    /// The threads and files opened lately, as switcher rows, newest first.
+    /// One whose workspace or conversation is gone is left out.
+    fn recent_open_items(&self, cx: &App) -> Vec<SwitchItem> {
+        let l = i18n::gpui::localizer(cx);
+        let w = self.workspaces.read(cx);
+        let several = w.accounts().len() > 1;
+        let mut items = Vec::new();
+        for (ws, opened) in self.nav.opened() {
+            let Some(session) = w.session(ws) else {
+                continue;
+            };
+            let name: gpui::SharedString = if several {
+                w.accounts()
+                    .iter()
+                    .find(|a| &a.key == ws)
+                    .map(|a| a.name.to_string().into())
+                    .unwrap_or_default()
+            } else {
+                gpui::SharedString::default()
+            };
+            match opened {
+                Opened::Conversation(_) => {}
+                Opened::Thread { root, snippet } => {
+                    let state = session.read(cx).state();
+                    let Some(c) = state.conversations.get(&root.conversation) else {
+                        continue;
+                    };
+                    let place = components::media_viewer::place_label(
+                        &c.kind,
+                        &components::sidebar::conversation_label(
+                            state,
+                            &components::MemberIndex::default(),
+                            c,
+                            &l,
+                        ),
+                    );
+                    let fresh = thread_snippet(&session, root, cx);
+                    let snippet = fresh.as_ref().or(snippet.as_ref());
+                    items.push(components::quick_switcher::thread_item(
+                        ws.clone(),
+                        name,
+                        root.clone(),
+                        place.as_ref(),
+                        snippet.map(|s| s.as_ref()),
+                        &l,
+                    ));
+                }
+                Opened::File { gallery, .. } => {
+                    if let Some(item) = gallery.current() {
+                        items.push(components::quick_switcher::file_item(
+                            ws.clone(),
+                            name,
+                            &item.file,
+                            &l,
+                        ));
+                    }
+                }
+            }
+        }
+        items
+    }
+
+    /// Opens a file picked in the switcher again, in the viewer it was shown
+    /// in. A file of another workspace opens once that workspace is shown (the
+    /// viewers load through the active workspace).
+    fn reopen_file(&mut self, item: &SwitchItem, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Opened::File { gallery, code }) = self.nav.find(&item.workspace, &item.target)
+        else {
+            return;
+        };
+        let (gallery, code) = (gallery.clone(), *code);
+        let Some(session) = self.workspaces.read(cx).session(&item.workspace) else {
+            return;
+        };
+        if self.workspaces.read(cx).active() != Some(&item.workspace) {
+            let ws = item.workspace.clone();
+            self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
+            cx.defer_in(window, move |_, _, cx| {
+                open_file_in_viewer(&session, gallery, code, cx)
+            });
+            return;
+        }
+        open_file_in_viewer(&session, gallery, code, cx);
     }
 
     /// Every conversation of every started workspace, the active one first.
@@ -4618,6 +4743,10 @@ impl RootView {
         let focus = panel.read(cx).composer().read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         ready.right = Some(RightPanel::Thread(ThreadPane { panel, _sub: sub }));
+        if let Some(ws) = self.workspaces.read(cx).active().cloned() {
+            let snippet = thread_snippet(&session_for_draft, &root, cx);
+            self.nav.opened_thread(ws, root, snippet);
+        }
         cx.notify();
     }
 
@@ -5841,4 +5970,40 @@ pub fn delete_all_checklist(l: &i18n::Localizer) -> Vec<String> {
         t!(l, "shell-delete-all-item-drafts").into_owned(),
         t!(l, "shell-delete-all-item-sign-ins").into_owned(),
     ]
+}
+
+/// The plain text of the first message of thread `root`, when the session
+/// holds it (the open thread, or the conversation's loaded messages).
+fn thread_snippet(
+    session: &Entity<WorkspaceSession>,
+    root: &MessageId,
+    cx: &App,
+) -> Option<Arc<str>> {
+    let s = session.read(cx);
+    let state = s.state();
+    let m = state
+        .threads
+        .get(root)
+        .and_then(|t| t.root.as_ref())
+        .or_else(|| components::CollectionsSource::referenced(s, root))?;
+    let parser = components::CollectionsSource::content(s);
+    let text = components::message_row::preview_text(&*parser, m, &state.user_groups);
+    (!text.is_empty()).then(|| text.into())
+}
+
+/// Shows `gallery` in the code viewer (`code`) or the media viewer, as a click
+/// in the timeline does.
+fn open_file_in_viewer(
+    session: &Entity<WorkspaceSession>,
+    gallery: components::media_viewer::Gallery,
+    code: bool,
+    cx: &mut App,
+) {
+    session.update(cx, |s, cx| {
+        if code {
+            components::TimelineSource::open_code(s, gallery, cx);
+        } else {
+            components::TimelineSource::open_media(s, gallery, cx);
+        }
+    });
 }

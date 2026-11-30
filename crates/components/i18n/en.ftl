@@ -477,6 +477,14 @@ switcher-hint-people = people
 switcher-hint-commands = commands
 switcher-unread = Unread
 switcher-unread-count = { $count } unread
+switcher-thread = Thread in { $place }: { $snippet }
+switcher-thread-bare = Thread in { $place }
+switcher-file-image = Image
+switcher-file-video = Video
+switcher-file-audio = Audio
+switcher-file-pdf = PDF
+switcher-file-snippet = Snippet
+switcher-file-other = File
 
 ## Command palette
 command-palette-placeholder = Search for an action

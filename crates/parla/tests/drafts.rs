@@ -258,6 +258,7 @@ fn switcher(view: &Entity<RootView>, cx: &mut VisualTestContext) -> (SwitchScope
             .map(|i| match &i.target {
                 SwitchTarget::Conversation(c) => format!("c:{}", i.label).replace(&*c.0, ""),
                 SwitchTarget::Person(_) => format!("p:{}", i.label),
+                SwitchTarget::Thread(_) | SwitchTarget::File(_) => format!("r:{}", i.label),
             })
             .collect();
         (d.scope(), labels)
