@@ -968,6 +968,7 @@ audit-load-error = Could not load the log.
 audit-clear-error = Could not delete the log. Nothing was removed.
 audit-retry = Retry
 audit-outcome-ok = Done
+audit-recent-empty = No tool calls yet.
 audit-outcome-denied = Denied
 audit-outcome-not-available = Not available
 audit-outcome-rate-limited = Rate limited

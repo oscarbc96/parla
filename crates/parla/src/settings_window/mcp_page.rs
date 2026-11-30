@@ -127,6 +127,10 @@ fn card(
 
 impl SettingsView {
     pub(super) fn mcp_page(&mut self, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        // Opened straight on this page: read the audit table's rows once.
+        if self.mcp_recent.is_none() && self._mcp_recent_task.is_none() {
+            self.load_recent_audit(cx);
+        }
         let colors = *cx.theme().colors();
         let tokens = themes::parla_tokens(cx.theme());
         let subtle = tokens.text_subtle;
@@ -384,6 +388,14 @@ impl SettingsView {
                         .text_color(subtle)
                         .child(t!(l, "settings-mcp-audit-desc").into_owned()),
                 )
+                // The newest entries inline (board Settings "AUDIT LOG").
+                .children(self.mcp_recent.as_ref().map(|rows| {
+                    components::audit_log::recent_table(
+                        rows,
+                        &crate::mcp_status::workspace_names(cx),
+                        cx,
+                    )
+                }))
                 .child(div().self_start().child(audit)),
         );
 
