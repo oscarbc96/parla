@@ -459,6 +459,7 @@ sign-in-code-error-offline = Parece que no tienes conexión. Compruébala y vuel
 ## Workspace rail
 rail-add-workspace = Añadir espacio de trabajo
 rail-settings = Ajustes
+rail-huddle = Huddle en curso en { $place }
 rail-self = Tu perfil: { $name }
 
 ## Quick switcher

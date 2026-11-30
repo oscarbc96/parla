@@ -463,6 +463,7 @@ sign-in-code-error-offline = You seem to be offline. Check your connection and t
 ## Workspace rail
 rail-add-workspace = Add workspace
 rail-settings = Settings
+rail-huddle = Huddle in progress in { $place }
 rail-self = Your profile: { $name }
 
 ## Quick switcher

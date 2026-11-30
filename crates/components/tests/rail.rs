@@ -205,6 +205,7 @@ impl gpui::Render for RailHost {
             aggregate_open: None,
             settings: None,
             me: None,
+            huddle: None,
         };
         gpui::div()
             .id("host")
@@ -313,6 +314,7 @@ impl gpui::Render for ShortRail {
                     std::rc::Rc::new(|_, _| {}),
                 )
             }),
+            huddle: None,
         };
         gpui::div()
             .flex()
@@ -362,7 +364,7 @@ impl gpui::Render for SelfRail {
         cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         use gpui::{ParentElement as _, Styled as _};
-        let (a, b) = (self.log.clone(), self.log.clone());
+        let (a, b, c) = (self.log.clone(), self.log.clone(), self.log.clone());
         let actions = components::rail::RailActions {
             scroll: Default::default(),
             activate: std::rc::Rc::new(|_, _, _| {}),
@@ -378,6 +380,10 @@ impl gpui::Render for SelfRail {
                 Some(true),
                 std::rc::Rc::new(move |_, _| b.borrow_mut().push("me")),
             )),
+            huddle: Some(components::rail::RailHuddle {
+                place: "#design-crit".into(),
+                open: std::rc::Rc::new(move |_, _| c.borrow_mut().push("huddle")),
+            }),
         };
         gpui::div()
             .flex()
@@ -414,6 +420,11 @@ fn settings_and_own_avatar_sit_at_the_bottom(cx: &mut gpui::TestAppContext) {
     vcx.simulate_click(settings.center(), gpui::Modifiers::none());
     vcx.simulate_click(me.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), ["settings", "me"]);
+    // A call in progress puts its tile right above Settings (board Rail).
+    let huddle = vcx.debug_bounds("rail-huddle").expect("huddle tile drawn");
+    assert!(huddle.bottom() <= settings.top(), "above Settings");
+    vcx.simulate_click(huddle.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), ["settings", "me", "huddle"]);
 }
 
 /// Settings, the own avatar, add and the workspace tiles are tab stops that
