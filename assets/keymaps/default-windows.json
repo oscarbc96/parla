@@ -42,7 +42,7 @@
     }
   },
   {
-    "context": "Timeline",
+    "context": "Timeline && !TextInput",
     "bindings": {
       "e": "timeline::EditMessage",
       "ctrl-shift-\\": "timeline::AddReaction",

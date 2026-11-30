@@ -188,10 +188,11 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
         composer.read_with(cx, |c, _| c.editing().is_none()),
         "not in the composer"
     );
-    cx.simulate_input(" again");
+    // An "e" is typed, not taken as the timeline's Edit key.
+    cx.simulate_input(" edited again");
     assert_eq!(
         editor.read_with(cx, |e, cx| e.text(cx).to_string()),
-        "hello there again",
+        "hello there edited again",
         "typing goes to the editor"
     );
     cx.simulate_keystrokes("enter");
@@ -208,7 +209,11 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
             _ => None,
         })
         .collect();
-    assert_eq!(edits, ["hello there again"], "Enter saves the new text");
+    assert_eq!(
+        edits,
+        ["hello there edited again"],
+        "Enter saves the new text"
+    );
 
     // Escape leaves it alone.
     cx.update(|window, cx| {

@@ -87,7 +87,7 @@ pub fn area(name: &str) -> Area {
 fn default_context(name: &str) -> Option<String> {
     let ctx = match name.split("::").next().unwrap_or_default() {
         "composer" => "Composer",
-        "timeline" => "Timeline",
+        "timeline" => "Timeline && !TextInput",
         "sidebar" => "Sidebar",
         "text_input" => "TextInput",
         "picker" => "Picker",
