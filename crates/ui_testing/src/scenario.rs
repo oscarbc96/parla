@@ -3505,8 +3505,11 @@ pub struct StagedClip {
     /// The clip's file id.
     pub file: &'static str,
     pub position_ms: u64,
-    /// Presses of the speed control (1x, 1.5x, 2x).
+    /// Steps from normal speed through [`components::clip::SPEEDS`]
+    /// (1.25x, 1.5x, 2x, 0.75x).
     pub speed_steps: usize,
+    /// The speed menu is open.
+    pub speed_menu: bool,
     pub volume: f32,
     /// Captions turned on, loaded from this WebVTT text.
     pub captions: Option<&'static str>,
@@ -3545,13 +3548,25 @@ fn clip_controls() -> Scenario {
     s.clip = Some(StagedClip {
         file: "F7",
         position_ms: 32_000,
-        speed_steps: 1,
+        speed_steps: 2,
         volume: 0.6,
         captions: Some(
             "WEBVTT\n\n00:30.000 --> 00:36.000\nThe sidebar keeps your sections where you left them.\n",
         ),
         focus_seek: true,
+        speed_menu: false,
     });
+    s
+}
+
+/// The same clip with its speed menu open (0.75x to 2x, 1.5x checked).
+fn clip_speed_menu() -> Scenario {
+    let mut s = clip_controls();
+    s.name = "clip_speed_menu";
+    if let Some(c) = s.clip.as_mut() {
+        c.speed_menu = true;
+        c.focus_seek = false;
+    }
     s
 }
 
@@ -4336,6 +4351,7 @@ pub fn all() -> Vec<Scenario> {
         snippet_card("snippet_card", false),
         snippet_card("snippet_card_expanded", true),
         clip_controls(),
+        clip_speed_menu(),
         composer_snippet_offer(),
         files("files", Vec::new()),
         files_tab("files_tab", true),

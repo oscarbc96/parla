@@ -521,6 +521,7 @@ plain_tests!(
     snippet_card,
     snippet_card_expanded,
     clip_controls,
+    clip_speed_menu,
     files,
     files_tab,
     files_tab_empty,

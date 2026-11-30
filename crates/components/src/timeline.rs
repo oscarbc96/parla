@@ -1104,8 +1104,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         match control {
             ClipControl::Seek(x) => ctl.seek_fraction(x),
             ClipControl::SeekBy(ms) => ctl.seek_by(ms),
-            ClipControl::Speed => {
-                ctl.cycle_speed();
+            ClipControl::Speed => ctl.toggle_speed_menu(),
+            ClipControl::SetSpeed(ix) => {
+                ctl.set_speed(ix);
             }
             ClipControl::Mute => {
                 ctl.toggle_mute();

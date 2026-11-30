@@ -355,6 +355,9 @@ fn stage_clip(
     for _ in 0..c.speed_steps {
         ctl.cycle_speed();
     }
+    if c.speed_menu {
+        ctl.toggle_speed_menu();
+    }
     ctl.set_volume(c.volume);
     if let Some(vtt) = c.captions {
         ctl.toggle_captions();
