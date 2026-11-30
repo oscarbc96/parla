@@ -34,7 +34,8 @@ use components::{
     VideoSide, VideoStageModel, VideoTileModel,
 };
 use domain::{
-    ChatProvider, ConversationId, MediaCapability, NativeCallJoin, UserId, WorkspaceState,
+    ChatProvider, ConversationId, ConversationKind, MediaCapability, NativeCallJoin, UserId,
+    WorkspaceState,
 };
 use futures::StreamExt as _;
 use gpui::SharedString;
@@ -912,7 +913,11 @@ impl CallManager {
     /// The model for the call bar; `None` when there is no call.
     pub fn bar_model(&self, cx: &App) -> Option<CallBarModel> {
         if let Some(n) = &self.native {
+            let (started, channel) = self.huddle_meta(&n.key, cx);
             return Some(CallBarModel {
+                started,
+                channel,
+                in_window: false,
                 title: self.title(&n.key, cx).into(),
                 phase: match n.phase {
                     NativePhase::Connecting => CallBarPhase::Loading,
@@ -975,7 +980,11 @@ impl CallManager {
             }
             None => (String::new(), 0),
         };
+        let (started, channel) = self.huddle_meta(key, cx);
         Some(CallBarModel {
+            started,
+            channel,
+            in_window: false,
             title: title.into(),
             phase: bar_phase(st.phase),
             mic: media(st.mic),
@@ -1246,6 +1255,27 @@ impl CallManager {
     }
 
     /// The conversation's name for the call bar.
+    /// When the call's huddle started (the bar's elapsed time) and whether
+    /// it is a channel's ("#general huddle"), from the workspace's state.
+    fn huddle_meta(&self, key: &CallKey, cx: &App) -> (Option<i64>, bool) {
+        let Some(s) = cx
+            .try_global::<Notifications>()
+            .and_then(|h| h.session(&key.workspace))
+        else {
+            return (None, false);
+        };
+        let state = s.read(cx).state();
+        (
+            state.huddles.get(&key.conversation).map(|h| h.started),
+            state.conversations.get(&key.conversation).is_some_and(|c| {
+                matches!(
+                    c.kind,
+                    ConversationKind::Channel | ConversationKind::PrivateChannel
+                )
+            }),
+        )
+    }
+
     fn title(&self, key: &CallKey, cx: &App) -> String {
         cx.try_global::<Notifications>()
             .and_then(|h| h.session(&key.workspace))
@@ -1463,11 +1493,12 @@ impl CallManager {
         self.video_window
     }
 
-    /// The bar model the call window shows: the controls, without the button
-    /// that opens this window.
+    /// The bar model the call window shows: its control row (larger controls,
+    /// no title), without the button that opens this window.
     pub fn call_window_model(&self, cx: &App) -> Option<CallBarModel> {
         let mut m = self.bar_model(cx)?;
         m.show_window = false;
+        m.in_window = true;
         Some(m)
     }
 

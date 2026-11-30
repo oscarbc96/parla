@@ -659,6 +659,10 @@ fn call_bar(name: &'static str, live: bool) -> Scenario {
     s.provider.add_member(member("u2", "Bob Reyes"));
     s.huddles = vec![live_huddle("C1", &["u1", "u2"], 4)];
     s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: false,
         title: "general".into(),
         phase: if live {
             CallBarPhase::Live
@@ -711,6 +715,10 @@ fn call_bar_native(name: &'static str, open: bool) -> Scenario {
         muted: name == "Dev Patel",
     };
     s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: false,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -765,6 +773,10 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         muted: false,
     };
     s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: false,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -833,6 +845,10 @@ fn call_video_live() -> Scenario {
         muted: false,
     };
     s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: false,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,
@@ -895,6 +911,10 @@ fn call_window_screen() -> Scenario {
         muted: false,
     };
     s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
         title: "general".into(),
         phase: CallBarPhase::Live,
         mic: MediaState::Active,

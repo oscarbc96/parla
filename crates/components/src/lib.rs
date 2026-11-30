@@ -100,7 +100,7 @@ pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
     DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide,
+    VideoControl, VideoControls, VideoSide, call_title, call_title_strip, elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
 pub use channel_admin::{

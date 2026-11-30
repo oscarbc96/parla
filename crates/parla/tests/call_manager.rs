@@ -327,6 +327,12 @@ async fn bar_model_follows_the_call(cx: &mut TestAppContext) {
     });
     assert_eq!(m.phase, CallBarPhase::Live);
     assert_eq!(m.title.as_ref(), "general");
+    // The huddle's start drives the bar's elapsed time; a channel's huddle
+    // reads "#general huddle"; the main window's bar is not the call window's
+    // control row.
+    assert_eq!(m.started, Some(0));
+    assert!(m.channel);
+    assert!(!m.in_window);
     assert_eq!(m.participants, 1);
     assert!(!m.load_slow);
     assert!(!m.screen_share_unavailable);

@@ -1,14 +1,15 @@
-//! The call window: a native call's video in a window of its own, with the
-//! call's controls under it. The stage fills the window; when nobody shows a
-//! camera a muted line says so. Opened and raised from the call bar's Show
+//! The call window: a native call's video in a window of its own, the call's
+//! title ("#general huddle") centred in the top strip that drags it and the
+//! call's control row under the video (board CallWindows). The stage fills the
+//! window; when nobody shows a camera a muted line says so. Opened and raised from the call bar's Show
 //! window or `call::ToggleVideoWindow`; it closes with the call. The manager
 //! owns it (one per app) and the inline stage under the bar gives it the frame
 //! slots while it is open.
 
 use components::{CallBar, CallBarEvent};
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, Render, Subscription, Window, div,
-    prelude::*,
+    App, AppContext as _, Context, Entity, IntoElement, Render, SharedString, Subscription, Window,
+    div, prelude::*,
 };
 use themes::{ActiveTheme, metrics};
 
@@ -20,6 +21,8 @@ pub struct CallWindow {
     bar: Entity<CallBar>,
     /// The stage has no tile: the window says so instead.
     empty: bool,
+    /// The call's title for the top strip; it changes only with the call.
+    title: SharedString,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -44,6 +47,7 @@ impl CallWindow {
                 video,
                 bar,
                 empty: true,
+                title: SharedString::default(),
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -74,9 +78,14 @@ impl CallWindow {
         };
         let m = handle.read(cx);
         let empty = m.video_stage_empty();
-        let changed = empty != self.empty;
+        let mut changed = empty != self.empty;
         self.empty = empty;
         if let Some(model) = m.call_window_model(cx) {
+            let title = SharedString::from(components::call_title(&model, cx));
+            if title != self.title {
+                self.title = title;
+                changed = true;
+            }
             self.bar.update(cx, |b, cx| b.set_model(model, cx));
         }
         if changed {
@@ -100,6 +109,9 @@ fn empty_model() -> components::CallBarModel {
         people: Vec::new(),
         devices: None,
         video: None,
+        started: None,
+        channel: false,
+        in_window: true,
     }
 }
 
@@ -124,6 +136,11 @@ impl Render for CallWindow {
                 )
             })
             .children((!empty).then(|| self.video.clone()));
+        // On macOS the top strip is the window's titlebar: it shows the call's
+        // title and drags the window. Elsewhere the native titlebar stays.
+        let strip = cfg!(target_os = "macos").then(|| {
+            crate::titlebar::draggable(components::call_title_strip(self.title.clone(), cx))
+        });
         let body = div()
             .flex()
             .flex_col()
@@ -132,6 +149,12 @@ impl Render for CallWindow {
             .text_color(colors.text)
             .child(area)
             .child(self.bar.clone());
-        crate::titlebar::column(body)
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(colors.background)
+            .children(strip)
+            .child(crate::titlebar::body(body))
     }
 }

@@ -427,7 +427,16 @@ pub const LAYOUT_CALL_WINDOW_MIN_WIDTH: Pixels = px(480.0);
 pub const LAYOUT_CALL_WINDOW_MIN_HEIGHT: Pixels = px(320.0);
 
 /// Token `layout.call-bar-height`.
-pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(56.0);
+pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(68.0);
+
+/// Token `layout.call-button`.
+pub const LAYOUT_CALL_BUTTON: Pixels = px(34.0);
+
+/// Token `layout.call-tile`.
+pub const LAYOUT_CALL_TILE: Pixels = px(32.0);
+
+/// Token `layout.call-control`.
+pub const LAYOUT_CALL_CONTROL: Pixels = px(44.0);
 
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);

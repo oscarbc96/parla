@@ -60,7 +60,7 @@ scenarios = ["command_palette_open"]
 
 [[map]]
 glob = "crates/components/src/{huddle_bar,call_card,ring_banner,call_bar,video_stage}.rs"
-scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*"]
+scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*", "call_window_screen"]
 
 [[map]]
 glob = "crates/parla/src/{call_window,call_video}.rs"

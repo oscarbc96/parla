@@ -1133,9 +1133,12 @@ impl Render for Stage {
                         .as_ref()
                         .filter(|v| !v.content.tiles.is_empty() || v.content.screen.is_some())
                         .map(|v| v.render(window, cx));
+                    // The window's top strip with the call's title, as
+                    // `parla::call_window` draws it on macOS.
+                    let title = components::call_title(bar.read(cx).model(), cx);
                     return root
                         .flex_col()
-                        .child(div().flex_none().h(themes::metrics::LAYOUT_MAC_TOP_INSET))
+                        .child(components::call_title_strip(title.into(), cx))
                         .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
                         .child(bar);
                 }
