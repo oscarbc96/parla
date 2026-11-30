@@ -498,3 +498,18 @@ async fn offline_with_a_conversation_open_sits_above_the_composer(cx: &mut TestA
         "the offline strip {strip:?} should sit just above the composer"
     );
 }
+
+/// Before a conversation is open, the main pane says the workspace is ready
+/// ("You're all set", board Onboarding) instead of an empty prompt.
+#[gpui::test]
+async fn the_main_pane_welcomes_before_a_conversation_is_open(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    let r = registry_with(provider.clone(), true, None);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&r, store(), window, cx));
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.phase().clone()), Phase::Ready);
+    assert_painted(cx, "welcome-pane");
+}

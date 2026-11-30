@@ -907,6 +907,38 @@ fn status_dialog_pause() {
     }
 }
 
+/// The main pane before a conversation is open: "You're all set" (board
+/// Onboarding), pane-sized.
+struct WelcomePane;
+
+impl gpui::Render for WelcomePane {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+            .size_full()
+            .bg(cx.theme().colors().background)
+            .child(components::onboarding::welcome_pane(
+                "Example Workspace",
+                12,
+                4,
+                cx,
+            ))
+    }
+}
+
+#[test]
+fn welcome_pane() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(720.0, 360.0, |_, app| app.new(|_| WelcomePane));
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "welcome_pane", &v, &img, Tolerance::default());
+    }
+}
+
 #[test]
 fn every_scenario_has_a_test() {
     let src = include_str!("visual_components.rs");

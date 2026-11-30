@@ -4817,9 +4817,27 @@ impl RootView {
                                 .child(p.popover.clone())
                         }))
                         .into_any_element(),
-                    None => col
-                        .child(message(&t!(cx, "shell-select-conversation")))
-                        .into_any_element(),
+                    // No conversation open yet (the first run, behind the
+                    // tour): the board's "You're all set".
+                    None => {
+                        let (name, channels, direct) = {
+                            let s = r.session.read(cx).state();
+                            let (mut channels, mut direct) = (0, 0);
+                            for c in s.conversations.values() {
+                                match c.kind {
+                                    domain::ConversationKind::Direct
+                                    | domain::ConversationKind::Group => direct += 1,
+                                    _ if c.is_member => channels += 1,
+                                    _ => {}
+                                }
+                            }
+                            (s.name.to_string(), channels, direct)
+                        };
+                        col.child(components::onboarding::welcome_pane(
+                            &name, channels, direct, cx,
+                        ))
+                        .into_any_element()
+                    }
                 }
             }
             (Phase::Ready, None) => message(&t!(cx, "shell-connecting")),
