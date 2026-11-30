@@ -31,7 +31,6 @@ error-removal-running = el espacio de trabajo sigue activo
 shell-no-accounts = Todavía no hay cuentas. Inicia sesión para empezar.
 shell-connecting = Conectando...
 shell-still-connecting = Todavía conectando...
-shell-select-conversation = Elige una conversación
 shell-retry = Reintentar
 shell-start-failed = No se ha podido iniciar el espacio de trabajo.
 shell-load-failed = No se ha podido cargar el espacio de trabajo: { $reason }

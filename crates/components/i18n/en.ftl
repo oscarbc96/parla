@@ -1382,3 +1382,12 @@ confirm-write-label-command = Command
 confirm-write-as-program = You, through { $program } on this computer
 confirm-write-exact-text = Exact text
 plugin-panel-pop-out = Pop out into a window
+welcome-all-set = You're all set
+welcome-synced = { $workspace } is synced: { $channels ->
+        [one] 1 channel
+       *[other] { $channels } channels
+    } and { $direct ->
+        [one] 1 direct message.
+       *[other] { $direct } direct messages.
+    }
+welcome-pick = Pick a conversation in the sidebar, or jump to one with the search field.

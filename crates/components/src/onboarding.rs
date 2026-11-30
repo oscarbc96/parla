@@ -2178,7 +2178,7 @@ fn header_rule(step: usize, total: usize, cx: &App) -> Div {
 }
 
 /// The brand signature: the three logo accents in a row.
-fn signature(cx: &App) -> Div {
+pub fn signature(cx: &App) -> Div {
     let logo = parla_tokens(cx.theme()).logo;
     div()
         .flex()
@@ -2246,6 +2246,56 @@ impl Render for Onboarding {
             .text_color(colors.text)
             .child(NavStack::new(&self.nav).size_full())
     }
+}
+
+/// The main pane before a conversation is open (board Onboarding, "You're
+/// all set", behind the first-run tour): the brand signature, the title, what
+/// was synced from `workspace`, and how to open a conversation.
+pub fn welcome_pane(workspace: &str, channels: usize, direct: usize, cx: &App) -> Div {
+    let theme = cx.theme();
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let l = i18n::gpui::localizer(cx);
+    div()
+        .debug_selector(|| "welcome-pane".into())
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(metrics::SPACE_5)
+        .px(metrics::SPACE_9)
+        .text_center()
+        .child(signature(cx))
+        .child(
+            div()
+                .text_size(metrics::FONT_SIZE_3XL)
+                .font_weight(metrics::FONT_WEIGHT_BOLD)
+                .text_color(colors.text)
+                .child(t!(l, "welcome-all-set").into_owned()),
+        )
+        .child(
+            div()
+                .max_w(metrics::LAYOUT_DIALOG_MD)
+                .text_size(metrics::FONT_SIZE_MD)
+                .text_color(colors.text_muted)
+                .child(
+                    t!(
+                        l,
+                        "welcome-synced",
+                        workspace = workspace.to_string(),
+                        channels = channels as i64,
+                        direct = direct as i64
+                    )
+                    .into_owned(),
+                ),
+        )
+        .child(
+            div()
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(tokens.text_subtle)
+                .child(t!(l, "welcome-pick").into_owned()),
+        )
 }
 
 #[cfg(test)]

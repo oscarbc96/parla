@@ -44,7 +44,6 @@ error-removal-running = the workspace is still running
 shell-no-accounts = No accounts yet. Sign in to get started.
 shell-connecting = Connecting...
 shell-still-connecting = Still connecting...
-shell-select-conversation = Select a conversation
 shell-retry = Retry
 shell-start-failed = Could not start the workspace.
 shell-load-failed = Could not load the workspace: { $reason }
