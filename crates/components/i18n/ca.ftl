@@ -777,6 +777,7 @@ saved-title = Més tard
 saved-empty = Res desat per a més tard.
 saved-remove = Treu
 saved-due = Venç el { $date }
+saved-overdue = Vençut · { $when }
 threads-title = Fils
 threads-empty = No segueixes cap fil.
 threads-unread =

@@ -3210,7 +3210,8 @@ fn collections(name: &'static str, show: CollectionsShow, menu: bool) -> Scenari
                 domain::SavedItem {
                     message: design.id.clone(),
                     saved_at: (T0 + 400) as i64,
-                    due: None,
+                    // Due earlier today: the board's "Overdue · 09:00" pill.
+                    due: Some((NOW_SECS - 2 * 3_600) as i64),
                     done: false,
                 },
                 domain::SavedItem {

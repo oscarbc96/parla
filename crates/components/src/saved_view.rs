@@ -141,6 +141,9 @@ pub struct SavedRow {
     pub conversation: String,
     /// The formatted due date, when the item has one.
     pub due: Option<String>,
+    /// The due time has passed and the item is not done: its pill is on the
+    /// danger ground.
+    pub overdue: bool,
     pub done: bool,
 }
 
@@ -173,20 +176,38 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
         let page = s.saved()?;
         let cfg = s.time_config(cx);
         let l = cx.localizer();
+        let now = crate::now_secs(cx);
+        let today = crate::now(cx).to_zoned_datetime(cfg.zone.clone()).date();
+        let hc = crate::message_row::hour_cycle(cfg.clock);
         let mut rows: Vec<(i64, SavedRow)> = page
             .items
             .iter()
             .map(|i| {
+                let overdue = !i.done && i.due.is_some_and(|d| d < now);
+                // Board Later: "Overdue · 09:00" (the time when it was due
+                // today, else the date), "Due Nov 17".
                 let due = i
                     .due
                     .and_then(|d| jiff::Timestamp::from_second(d).ok())
-                    .map(|t| t!(l, "saved-due", date = l.date(t, &cfg.zone)).into_owned());
+                    .map(|t| {
+                        let when = if t.to_zoned_datetime(cfg.zone.clone()).date() == today {
+                            l.time(t, &cfg.zone, hc)
+                        } else {
+                            l.date(t, &cfg.zone)
+                        };
+                        if overdue {
+                            t!(l, "saved-overdue", when = when).into_owned()
+                        } else {
+                            t!(l, "saved-due", date = when).into_owned()
+                        }
+                    });
                 (
                     i.saved_at,
                     SavedRow {
                         preview: preview(s, &i.message, &self.previews, cx),
                         conversation: s.conversation_label(&i.message.conversation, cx),
                         due,
+                        overdue,
                         done: i.done,
                     },
                 )
@@ -412,24 +433,54 @@ impl<S: CollectionsSource + 'static> Render for SavedView<S> {
                 for (ix, r) in rows.into_iter().enumerate() {
                     let id = r.preview.message.clone();
                     let remove_id = id.clone();
-                    let meta = [
-                        Some(r.conversation.clone()).filter(|c| !c.is_empty()),
-                        r.due.clone(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" \u{b7} ");
+                    let meta = r.conversation.clone();
+                    // The due date as the board's pill: danger-soft when
+                    // overdue, the sunken ground otherwise.
+                    let due_pill = r.due.clone().map(|text| {
+                        let tokens = parla_tokens(&theme);
+                        let (ground, fg) = if r.overdue {
+                            (tokens.danger_soft, theme.status().error)
+                        } else {
+                            (tokens.bg_sunken, colors.text_muted)
+                        };
+                        div().flex().child(
+                            div()
+                                .debug_selector(move || format!("saved-due-{ix}"))
+                                .flex()
+                                .items_center()
+                                .gap(themes::metrics::SPACE_2)
+                                .mt(themes::metrics::SPACE_3)
+                                .px(themes::metrics::SPACE_4)
+                                .py(themes::metrics::SPACE_1)
+                                .rounded(themes::metrics::RADIUS_FULL)
+                                .bg(ground)
+                                .text_size(themes::metrics::FONT_SIZE_XS)
+                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                .text_color(fg)
+                                .child(
+                                    crate::icon::Icon::new(crate::icon::IconName::Clock)
+                                        .size(themes::metrics::ICON_SIZE_SM)
+                                        .color(fg),
+                                )
+                                .child(text),
+                        )
+                    });
                     body = body.child(
                         row_card(("saved-row", ix), &theme)
                             .debug_selector(move || format!("saved-row-{ix}"))
                             .when(r.done, |d| d.opacity(0.6))
-                            .child(div().flex_1().min_w_0().child(row_shell(
-                                &r.preview,
-                                Some(meta).filter(|m| !m.is_empty()),
-                                colors,
-                                subtle,
-                            )))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(row_shell(
+                                        &r.preview,
+                                        Some(meta).filter(|m| !m.is_empty()),
+                                        colors,
+                                        subtle,
+                                    ))
+                                    .children(due_pill),
+                            )
                             .child(
                                 div()
                                     .id(("saved-remove", ix))
