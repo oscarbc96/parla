@@ -206,8 +206,8 @@ pub use thread_summary::{ThreadSummary, relative_time};
 pub use threads_view::{ThreadRow, ThreadsView};
 pub use timeline::{
     AddReaction, ChannelIntroAction, ChannelIntroActions, CopyLink, DeleteMessage, EditMessage,
-    LinkPreview, LinkPreviewState, MarkUnread, OpenThread, Timeline, TimelineEvent, TimelineSource,
-    TogglePin, ToggleSaved,
+    LinkPreview, LinkPreviewState, MarkUnread, OpenActions, OpenThread, Timeline, TimelineEvent,
+    TimelineSource, TogglePin, ToggleSaved,
 };
 pub use toast_stack::{
     MAX_QUEUED_TOASTS, MAX_VISIBLE_TOASTS, Shown, TOAST_ACTION_MIN, TOAST_ERROR_TIMEOUT,

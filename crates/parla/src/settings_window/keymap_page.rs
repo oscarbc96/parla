@@ -29,7 +29,11 @@ pub fn context_label(l: &i18n::Localizer, context: Option<&str>) -> String {
         None => t!(l, "settings-keymap-context-any"),
         Some("Composer") => t!(l, "settings-keymap-context-composer"),
         Some("Composer && send_cmd_enter") => t!(l, "settings-keymap-context-composer-send"),
-        Some("Timeline") => t!(l, "settings-keymap-context-message"),
+        // A message's keys stay out of text fields inside the timeline (the
+        // inline editor, the remind field): they are typed there.
+        Some("Timeline") | Some("Timeline && !TextInput") => {
+            t!(l, "settings-keymap-context-message")
+        }
         Some("Sidebar") => t!(l, "settings-keymap-context-sidebar"),
         Some("Workspace") => t!(l, "settings-keymap-context-workspace"),
         Some("TextInput") => t!(l, "settings-keymap-context-text-input"),
