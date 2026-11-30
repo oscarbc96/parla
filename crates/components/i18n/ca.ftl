@@ -1062,6 +1062,8 @@ details-members-recent = Es mostren les persones que han escrit aquí fa poc. La
 details-members-none = Encara no hi ha membres per mostrar.
 details-members-no-match = Ningú coincideix amb aquesta cerca.
 details-members-more = { $count } més. Cerca per trobar-los.
+details-members-online = En línia · { $count }
+details-members-away = Absents · { $count }
 header-members-recent = { $members }. Els avatars mostren qui ha escrit aquí fa poc.
 
 ## Snippets
