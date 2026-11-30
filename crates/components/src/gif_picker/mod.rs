@@ -8,6 +8,6 @@ mod source;
 pub use picker::{
     COLUMNS, Confirm, Dismiss, GifPickMode, GifPicked, GifPicker, GifPickerDismissed, Insert,
     KEY_CONTEXT, MAX_ITEMS, NextTab, PrevTab, SEARCH_DEBOUNCE, SelectLeft, SelectNext, SelectPrev,
-    SelectRight, enabled, init, notify_closed,
+    SelectRight, enabled, init, notify_closed, policy_line,
 };
 pub use source::{GifError, GifItem, GifPage, GifSource, GifSources, GifTab, GifTabState};

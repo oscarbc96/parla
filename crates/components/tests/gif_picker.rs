@@ -735,3 +735,20 @@ fn settings_with(cx: &mut TestAppContext, json: &str) {
     cx.update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
     std::mem::forget(dir);
 }
+
+/// The footer says the rating and how a GIF is sent, from the GIF settings
+/// (board ComposerExtras: "Rated PG-13 · sent as a link").
+#[test]
+fn the_footer_states_the_rating_and_how_gifs_are_sent() {
+    use components::gif_picker::policy_line;
+    let l = crate::common::en();
+    let mut s = settings::GifSettings {
+        rating: "pg-13".into(),
+        send_as: settings::GifSendAs::Link,
+        ..Default::default()
+    };
+    assert_eq!(policy_line(&s, &l), "Rated PG-13 \u{b7} sent as a link");
+    s.rating = "g".into();
+    s.send_as = settings::GifSendAs::Upload;
+    assert_eq!(policy_line(&s, &l), "Rated G \u{b7} uploaded as a file");
+}

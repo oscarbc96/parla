@@ -939,6 +939,18 @@ fn placeholder_item(i: usize) -> GifItem {
     }
 }
 
+/// "Rated PG-13 · sent as a link": the rating and how a picked GIF is sent,
+/// from the GIF settings (shown under the grid).
+pub fn policy_line(s: &settings::GifSettings, l: &i18n::Localizer) -> String {
+    let rating = s.rating.to_uppercase();
+    let rated = t!(l, "gif-rated", rating = rating).into_owned();
+    let sent = match s.send_as {
+        settings::GifSendAs::Link => t!(l, "gif-sent-link"),
+        settings::GifSendAs::Upload => t!(l, "gif-sent-upload"),
+    };
+    [rated, sent.into_owned()].join(" \u{b7} ")
+}
+
 /// Width of one tile: [`COLUMNS`] fit in the popover's inner width, less the
 /// gaps between them, its two 1px borders and a hair of rounding room so the
 /// last never wraps.
@@ -1076,13 +1088,31 @@ impl Render for GifPicker {
                         .child(t!(l, "gif-hint").into_owned()),
                 ),
         );
-        if let Some(attribution) = attribution {
+        // Rating, how it is sent and the provider's credit, on one line.
+        let policy = Some(match cx.try_global::<settings::SettingsStore>() {
+            Some(s) => policy_line(&s.current().gifs, &l),
+            None => policy_line(&settings::GifSettings::default(), &l),
+        });
+        let line = match (policy, attribution) {
+            (Some(p), Some(a)) => Some([p, a.to_string()].join(" \u{b7} ")),
+            (Some(p), None) => Some(p),
+            (None, a) => a.map(|a| a.to_string()),
+        };
+        if let Some(line) = line {
             footer = footer.child(
                 div()
+                    .debug_selector(|| "gif-policy".into())
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_2)
                     .text_size(metrics::FONT_SIZE_2XS)
                     .text_color(tokens.text_subtle)
-                    .truncate()
-                    .child(attribution),
+                    .child(
+                        crate::icon::Icon::new(crate::icon::IconName::Shield)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    )
+                    .child(div().min_w_0().truncate().child(line)),
             );
         }
 
