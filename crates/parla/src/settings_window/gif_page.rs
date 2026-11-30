@@ -32,6 +32,42 @@ use plugin_host::lifecycle::FailureReason;
 const GH_PLUGIN: &str = "github-previewer";
 const GH_PROGRAM: &str = "gh";
 
+/// Which card an install was started from (where its error shows).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InstallCard {
+    Gif,
+    Github,
+}
+
+/// The open install consent dialog and the plugin it answers for.
+pub(crate) struct InstallPane {
+    id: String,
+    card: InstallCard,
+    dialog: Entity<components::plugin_install::PluginInstallDialog>,
+    _sub: Subscription,
+}
+
+/// The dimmed overlay with the install dialog centred on it. Clicks behind it
+/// do nothing; Escape or Cancel close it.
+pub(crate) fn render_install(
+    pane: &InstallPane,
+    cx: &mut Context<SettingsView>,
+) -> impl IntoElement {
+    let overlay = themes::parla_tokens(cx.theme()).bg_overlay;
+    div()
+        .id("plugin-install-scrim")
+        .debug_selector(|| "plugin-install-scrim".into())
+        .absolute()
+        .inset_0()
+        .flex()
+        .justify_center()
+        .items_center()
+        .p(metrics::SPACE_10)
+        .bg(overlay)
+        .occlude()
+        .child(pane.dialog.clone())
+}
+
 /// The `gh` facts the Plugins card shows. In the app these come from the exec
 /// resolver and the plugin manager; a scenario or test sets this global to pin
 /// them instead, so nothing on screen depends on the machine's `PATH`, a real
@@ -604,7 +640,7 @@ impl SettingsView {
                     ))
                     .debug_selector(move || format!("settings-gif-{selector}-install")),
                     cx,
-                    move |v, _, cx| v.install_gif(&id, cx),
+                    move |v, window, cx| v.install_gif(&id, window, cx),
                 )
                 .into_any_element()
             };
@@ -1110,7 +1146,7 @@ impl SettingsView {
                 ))
                 .debug_selector(move || format!("settings-plugin-github-install-{state}")),
                 cx,
-                |v, _, cx| v.install_github(cx),
+                |v, window, cx| v.install_github(window, cx),
             )
             .into_any_element()
         };
@@ -1728,41 +1764,15 @@ impl SettingsView {
         .detach();
     }
 
-    fn install_gif(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+    fn install_gif(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.try_global::<PluginManager>().is_none() {
             let l = i18n::gpui::localizer(cx);
             let ui = self.gifs.get_or_insert_with(GifUi::new);
             ui.error = Some(t!(l, "settings-gif-unavailable").into_owned());
             cx.notify();
             return;
-        };
-        let id = id.to_owned();
-        let handle = crate::runtime::handle(cx);
-        cx.spawn(async move |this, cx| {
-            let future = {
-                let manager = manager.clone();
-                let id = id.clone();
-                async move { manager.install(&id).await }
-            };
-            let result = match handle {
-                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
-                    Err(components::gif_picker::GifError::Failed(e.to_string()))
-                }),
-                None => future.await,
-            };
-            this.update(cx, |v, cx| {
-                let ui = v.gifs.get_or_insert_with(GifUi::new);
-                if result.is_err() {
-                    let l = i18n::gpui::localizer(cx);
-                    ui.error = Some(t!(l, "settings-gif-install-failed").into_owned());
-                } else {
-                    ui.error = None;
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        }
+        self.ask_install(id.to_owned(), InstallCard::Gif, window, cx);
     }
 
     fn uninstall_gif(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1802,17 +1812,117 @@ impl SettingsView {
         .detach();
     }
 
-    fn install_github(&mut self, cx: &mut Context<Self>) {
-        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+    fn install_github(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.try_global::<PluginManager>().is_none() {
             let l = i18n::gpui::localizer(cx);
             let ui = self.gifs.get_or_insert_with(GifUi::new);
             ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned());
             cx.notify();
             return;
+        }
+        self.ask_install(GH_PLUGIN.to_owned(), InstallCard::Github, window, cx);
+    }
+
+    /// Downloads and stages plugin `id`, then shows the install consent
+    /// dialog. Nothing is installed until the user presses Install.
+    fn ask_install(
+        &mut self,
+        id: String,
+        card: InstallCard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
         };
+        if self.plugin_install.is_some() {
+            return;
+        }
+        let handle = crate::runtime::handle(cx);
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let future = {
+                let manager = manager.clone();
+                let id = id.clone();
+                async move { manager.prepare_install(&id).await }
+            };
+            let result = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
+                    Err(components::gif_picker::GifError::Failed(e.to_string()))
+                }),
+                None => future.await,
+            };
+            cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |v, cx| match result {
+                    Ok(consent) => v.show_install(id, card, &consent, window, cx),
+                    Err(_) => {
+                        v.install_failed(card, cx);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn show_install(
+        &mut self,
+        id: String,
+        card: InstallCard,
+        consent: &plugin_host::install::ConsentRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let l = i18n::gpui::localizer(cx);
+        let info = crate::plugins::consent::install_info(&l, consent);
+        let dialog = cx.new(|cx| components::plugin_install::PluginInstallDialog::new(info, cx));
+        let sub = cx.subscribe_in(
+            &dialog,
+            window,
+            |v: &mut Self,
+             _: &Entity<components::plugin_install::PluginInstallDialog>,
+             ev: &components::plugin_install::PluginInstallEvent,
+             window: &mut Window,
+             cx: &mut Context<Self>| {
+                let accepted = *ev == components::plugin_install::PluginInstallEvent::Install;
+                v.answer_install(accepted, window, cx);
+            },
+        );
+        let focus = dialog.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.plugin_install = Some(InstallPane {
+            id,
+            card,
+            dialog,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    /// The install dialog's answer: commit (Install) or drop (Cancel) the
+    /// staged package, and close the dialog.
+    pub(crate) fn answer_install(
+        &mut self,
+        accepted: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.plugin_install.take() else {
+            return;
+        };
+        if let Some(focus) = self.focus.clone() {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
+        };
+        let InstallPane { id, card, .. } = pane;
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
-            let future = async move { manager.install(GH_PLUGIN).await };
+            let future = async move { manager.commit_install(&id, accepted).await };
             let result = match handle {
                 Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
                     Err(components::gif_picker::GifError::Failed(e.to_string()))
@@ -1820,18 +1930,38 @@ impl SettingsView {
                 None => future.await,
             };
             this.update(cx, |v, cx| {
-                let ui = v.gifs.get_or_insert_with(GifUi::new);
-                if result.is_err() {
-                    let l = i18n::gpui::localizer(cx);
-                    ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned());
+                if accepted && result.is_err() {
+                    v.install_failed(card, cx);
                 } else {
-                    ui.plugin_error = None;
+                    let ui = v.gifs.get_or_insert_with(GifUi::new);
+                    match card {
+                        InstallCard::Gif => ui.error = None,
+                        InstallCard::Github => ui.plugin_error = None,
+                    }
                 }
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn install_failed(&mut self, card: InstallCard, cx: &mut Context<Self>) {
+        let l = i18n::gpui::localizer(cx);
+        let ui = self.gifs.get_or_insert_with(GifUi::new);
+        match card {
+            InstallCard::Gif => ui.error = Some(t!(l, "settings-gif-install-failed").into_owned()),
+            InstallCard::Github => {
+                ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned())
+            }
+        }
+    }
+
+    /// The open install dialog, for a test.
+    pub fn install_dialog(
+        &self,
+    ) -> Option<&Entity<components::plugin_install::PluginInstallDialog>> {
+        self.plugin_install.as_ref().map(|p| &p.dialog)
     }
 
     fn uninstall_github(&mut self, cx: &mut Context<Self>) {

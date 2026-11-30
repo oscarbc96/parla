@@ -391,6 +391,88 @@ fn failed_download_installs_nothing() {
     assert!(h.settings().plugins.entry("giphy").is_none());
 }
 
+/// The install dialog's Cancel: the staged package is dropped and nothing is
+/// written (no plugin folder, no row, no setting).
+#[test]
+fn prepare_then_cancel_writes_nothing() {
+    let h = Harness::new();
+    needs_packages!(h);
+    h.uses_package("giphy");
+    runtime().block_on(async {
+        let consent = h.manager.prepare_install("giphy").await.unwrap();
+        assert_eq!(consent.summary.id.as_str(), "giphy");
+        assert!(
+            consent.rows.iter().any(|r| r.id == "plugin-cap-network"),
+            "{:?}",
+            consent.rows
+        );
+        assert!(h.manager.install_pending("giphy"));
+        h.manager.commit_install("giphy", false).await.unwrap();
+        assert!(!h.manager.install_pending("giphy"));
+        // Nothing is left to accept after a cancel.
+        assert!(h.manager.commit_install("giphy", true).await.is_err());
+    });
+    assert!(!h.plugins_dir.join("giphy").exists(), "no plugin folder");
+    assert!(
+        !h.plugins_dir.exists() || entries(&h.plugins_dir).is_empty(),
+        "the staged package was removed: {:?}",
+        entries(&h.plugins_dir)
+    );
+    assert!(h.settings().plugins.entry("giphy").is_none());
+    assert!(runtime().block_on(h.store.plugins()).unwrap().is_empty());
+}
+
+/// The install dialog's Install: the staged package is committed with the
+/// grant the dialog showed.
+#[test]
+fn prepare_then_accept_installs() {
+    let h = Harness::new();
+    needs_packages!(h);
+    h.uses_package("giphy");
+    runtime().block_on(async {
+        let consent = h.manager.prepare_install("giphy").await.unwrap();
+        // Staging alone installs nothing.
+        assert!(!h.version_dir("giphy").exists());
+        h.manager.commit_install("giphy", true).await.unwrap();
+        assert!(!h.manager.install_pending("giphy"));
+        let grant = h
+            .manager
+            .installed_manifest("giphy")
+            .map(|m| m.id.as_str().to_owned());
+        assert_eq!(grant.as_deref(), Some("giphy"));
+        assert_eq!(consent.summary.version.to_string(), "0.1.0");
+    });
+    assert!(h.version_dir("giphy").join("plugin.wasm").is_file());
+    assert!(
+        h.settings()
+            .plugins
+            .entry("giphy")
+            .is_some_and(|e| e.enabled)
+    );
+}
+
+/// A second prepare for the same plugin replaces the first: at most one
+/// staged package per plugin.
+#[test]
+fn one_pending_install_per_plugin() {
+    let h = Harness::new();
+    needs_packages!(h);
+    h.uses_package("giphy");
+    runtime().block_on(async {
+        h.manager.prepare_install("giphy").await.unwrap();
+        h.manager.prepare_install("giphy").await.unwrap();
+    });
+    let staging: Vec<String> = entries(&h.plugins_dir)
+        .into_iter()
+        .filter(|e| e.starts_with(".staging-"))
+        .collect();
+    assert_eq!(staging.len(), 1, "{staging:?}");
+    runtime()
+        .block_on(h.manager.commit_install("giphy", false))
+        .unwrap();
+    assert!(entries(&h.plugins_dir).is_empty());
+}
+
 #[test]
 fn nothing_runs_before_the_key_is_set_up() {
     let h = Harness::new();

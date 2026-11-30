@@ -408,6 +408,9 @@ fn layout_matches_tokens() {
             ("time-field-width", LAYOUT_TIME_FIELD_WIDTH),
             ("edit-border", LAYOUT_EDIT_BORDER),
             ("scheduled-time", LAYOUT_SCHEDULED_TIME),
+            ("dialog-plugin-install", LAYOUT_DIALOG_PLUGIN_INSTALL),
+            ("plugin-manifest", LAYOUT_PLUGIN_MANIFEST),
+            ("plugin-install-icon", LAYOUT_PLUGIN_INSTALL_ICON),
         ],
     );
 }

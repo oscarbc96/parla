@@ -46,6 +46,7 @@ mod message_row;
 mod notification_controls;
 mod onboarding;
 mod people_directory;
+mod plugin_install;
 mod plugin_view;
 mod popover_dialog;
 mod profile_panel;

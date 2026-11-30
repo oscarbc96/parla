@@ -258,29 +258,29 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-/// Installs GIPHY from the package built from `target/plugins` so the page
-/// shows an installed provider. False (skip) without a matching package.
-fn install_giphy(cx: &mut TestAppContext, paths: &ConfigPaths) -> bool {
+/// A manager whose download answers with the GIPHY package built from
+/// `target/plugins`; `None` (skip) without a matching package.
+fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
     let Some(package) = parla::plugins::official::get("giphy").and_then(|o| o.package) else {
         eprintln!("skipped: GIPHY has no package; run `mise run plugins:package`");
-        return false;
+        return None;
     };
     let wasm = repo_root().join("target/plugins/giphy.wasm");
     if !wasm.is_file() {
         eprintln!("skipped: giphy.wasm is missing; run `mise run plugins:build`");
-        return false;
+        return None;
     }
     let bytes = match plugin_host::package::pack_source(&repo_root().join("plugins/giphy"), &wasm) {
         Ok(bytes) => bytes,
         Err(e) => {
             eprintln!("skipped: cannot pack giphy: {e}");
-            return false;
+            return None;
         }
     };
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     if sha != package.sha256 {
         eprintln!("skipped: giphy's package differs; run `mise run plugins:package` and rebuild");
-        return false;
+        return None;
     }
     let secrets = Arc::new(MemorySecrets::new());
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
@@ -294,12 +294,63 @@ fn install_giphy(cx: &mut TestAppContext, paths: &ConfigPaths) -> bool {
         secrets,
         Arc::new(parla::plugins::backend::HttpTransport::new()),
     );
+    Some(manager)
+}
+
+/// Installs GIPHY from the package built from `target/plugins` so the page
+/// shows an installed provider. False (skip) without a matching package.
+fn install_giphy(cx: &mut TestAppContext, paths: &ConfigPaths) -> bool {
+    let Some(manager) = giphy_manager(paths) else {
+        return false;
+    };
     if let Err(e) = futures::executor::block_on(manager.install("giphy")) {
         eprintln!("skipped: cannot install giphy: {e:?}");
         return false;
     }
     cx.update(|cx| cx.set_global(manager));
     true
+}
+
+/// Install opens the consent dialog; Cancel leaves nothing behind, and
+/// Install in the dialog installs.
+#[gpui::test]
+fn gif_install_asks_for_consent_first(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let Some(manager) = giphy_manager(&paths) else {
+        return;
+    };
+    cx.update(|cx| cx.set_global(manager));
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    let installed = paths.plugins_dir.join("giphy");
+    click(vcx, "settings-gif-giphy-install");
+    let v = view.clone();
+    support::settle_visual_until(vcx, move |vcx| {
+        vcx.update(|_, cx| v.read(cx).install_dialog().is_some())
+    });
+    assert!(vcx.debug_bounds("plugin-install-dialog").is_some());
+    assert!(vcx.debug_bounds("plugin-install-cap-0").is_some());
+    assert!(!installed.exists(), "nothing is installed before Install");
+    click(vcx, "plugin-install-cancel");
+    let p = paths.plugins_dir.clone();
+    support::settle_visual_until(vcx, move |_| {
+        !p.exists() || std::fs::read_dir(&p).unwrap().next().is_none()
+    });
+    assert!(vcx.debug_bounds("plugin-install-dialog").is_none());
+    assert!(!installed.exists(), "Cancel installs nothing");
+    assert!(live(vcx).plugins.entry("giphy").is_none());
+
+    click(vcx, "settings-gif-giphy-install");
+    let v = view.clone();
+    support::settle_visual_until(vcx, move |vcx| {
+        vcx.update(|_, cx| v.read(cx).install_dialog().is_some())
+    });
+    // The focus starts on Cancel; Install is a click.
+    click(vcx, "plugin-install-confirm");
+    let done = installed.clone();
+    support::settle_visual_until(vcx, move |_| done.join("0.1.0/plugin.wasm").is_file());
+    reload(vcx);
+    assert!(live(vcx).plugins.entry("giphy").is_some_and(|e| e.enabled));
 }
 
 #[gpui::test]

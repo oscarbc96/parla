@@ -1139,6 +1139,63 @@ fn confirm_write() {
     }
 }
 
+/// The plugin install consent dialog over a dimmed Settings-sized window, as
+/// `settings_window` hosts it (board PluginInstall).
+struct InstallStage(gpui::Entity<components::plugin_install::PluginInstallDialog>);
+
+impl gpui::Render for InstallStage {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _, div};
+        let bg = cx.theme().colors().background;
+        let overlay = themes::parla_tokens(cx.theme()).bg_overlay;
+        div().size_full().bg(bg).child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_center()
+                .items_center()
+                .p(themes::metrics::SPACE_10)
+                .bg(overlay)
+                .child(self.0.clone()),
+        )
+    }
+}
+
+#[test]
+fn plugin_install_giphy() {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let consent =
+            parla::plugins::consent::catalog_consent("giphy").expect("the catalog has GIPHY");
+        let w = h.open_sized(
+            f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH),
+            f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT),
+            move |_, cx| {
+                let l = i18n::gpui::localizer(cx);
+                let info = parla::plugins::consent::install_info(&l, &consent);
+                let dialog =
+                    cx.new(|cx| components::plugin_install::PluginInstallDialog::new(info, cx));
+                cx.new(|_| InstallStage(dialog))
+            },
+        );
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "plugin_install_giphy",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// A plugin's write prompt, captured armed, as the user meets it, after
 /// `keys` (each re-arms the buttons once more).
 fn plugin_prompt(name: &str, action: write_confirm::WriteAction, keys: &[&str]) {

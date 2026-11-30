@@ -1408,3 +1408,24 @@ welcome-synced = { $workspace } is synced: { $channels ->
        *[other] { $direct } direct messages.
     }
 welcome-pick = Pick a conversation in the sidebar, or jump to one with the search field.
+
+# Plugin install consent dialog (board PluginInstall)
+plugin-install-title = Install { $name }
+plugin-install-version = Version { $version }
+plugin-install-version-by = Version { $version } · by { $authors }
+plugin-install-official = Official
+plugin-install-verified = Checksum verified
+plugin-install-unverified = Unverified file
+plugin-install-close = Close
+plugin-install-heading = This plugin will be able to
+plugin-install-no-code = No code runs: it adds themes or icons only.
+plugin-install-risk-low = Low
+plugin-install-risk-medium = Medium
+plugin-install-risk-writes = Writes
+plugin-install-sandbox-title = Never sees your session token.
+plugin-install-sandbox = Calls go through Parla, which allows only what is listed above. Runs sandboxed with a { $mb } MB memory cap.
+plugin-install-reuses-data = Its saved data from before is kept.
+plugin-install-cancel = Cancel
+plugin-install-confirm = Install
+plugin-install-read-only = read-only
+plugin-install-manifest-note = Capabilities are the plugin's own limit, enforced by the host on every call.

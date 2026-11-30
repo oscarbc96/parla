@@ -620,6 +620,8 @@ pub struct SettingsView {
     lock_focus: Option<FocusHandle>,
     /// The open confirmation for a destructive action, if any.
     app_confirm: Option<ConfirmPane<Self>>,
+    /// The open plugin install consent dialog, if any.
+    plugin_install: Option<gif_page::InstallPane>,
     /// The theme editor, open over the Appearance page.
     theme_editor: Option<theme_editor_page::EditorUi>,
 }
@@ -697,6 +699,7 @@ impl SettingsView {
             lock_sub: None,
             lock_focus: None,
             app_confirm: None,
+            plugin_install: None,
             theme_editor: None,
         }
     }
@@ -3492,6 +3495,11 @@ impl Render for SettingsView {
                 self.app_confirm
                     .as_ref()
                     .map(|pane| app_confirm::render(pane, cx)),
+            )
+            .children(
+                self.plugin_install
+                    .as_ref()
+                    .map(|pane| gif_page::render_install(pane, cx)),
             )
             .idle_input()
             .into_any_element()

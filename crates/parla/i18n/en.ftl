@@ -891,3 +891,54 @@ plugin-denied = { $name } tried to use { $capability }: { $detail } (not allowed
 plugin-denied-bare = { $name } tried to use { $capability } (not allowed)
 plugin-denied-review = Review
 plugin-window-title = { $title } - { $plugin }
+
+# Plugin install dialog: one row per capability (plugin_host card rows)
+plugin-cap-workspace-read = See the workspace's name and your account
+plugin-cap-conversations-read = See your channels and conversations
+plugin-cap-messages-read = Read messages in conversations you open
+plugin-cap-history-read = Read channel history
+plugin-cap-dms-read = Read your direct messages
+plugin-cap-people-read = See people's names and profiles
+plugin-cap-search-read = Search messages
+plugin-cap-files-read = Read shared files
+plugin-cap-reminders-read = Read your reminders
+plugin-cap-scheduled-read = Read your scheduled messages
+plugin-cap-saved-read = Read your saved items
+plugin-cap-pins-read = Read pinned messages
+plugin-cap-status-read = See your status
+plugin-cap-messages-write = Send messages as you
+plugin-cap-messages-edit = Edit and delete your messages
+plugin-cap-reactions-write = Add and remove reactions
+plugin-cap-reminders-write = Create and complete reminders
+plugin-cap-scheduled-write = Schedule messages
+plugin-cap-files-write = Upload files
+plugin-cap-status-write = Change your status
+plugin-cap-saved-write = Save and unsave items
+plugin-cap-pins-write = Pin and unpin messages
+plugin-cap-read-state-write = Mark conversations as read
+plugin-cap-writes-detail = Writes act as you. Parla asks before the first write.
+plugin-cap-network = { $count ->
+    [one] Connect to one host
+   *[other] Connect to { $count } hosts
+}
+plugin-cap-storage = Keep its own storage
+plugin-cap-windows = Open its own window
+plugin-cap-panel = Show a side panel
+plugin-cap-notifications = Show notifications
+plugin-cap-clipboard-write = Copy text to your clipboard
+plugin-cap-exec = Run { $program } on this computer
+plugin-cap-exec-detail = Only the commands listed in plugin.toml.
+plugin-cap-composer-check = Read your draft before it is sent
+plugin-cap-notification-filter = Read every notification
+plugin-cap-renderer = { $count ->
+    [one] Preview links of one kind
+   *[other] Preview links of { $count } kinds
+}
+plugin-cap-hooks = React to events in Parla
+plugin-cap-adds-commands = Add commands
+plugin-cap-adds-slash-commands = Add slash commands
+plugin-cap-adds-message-actions = Add message actions
+plugin-cap-adds-media-providers = Add a GIF search to the media picker
+plugin-cap-adds-mcp-tools = Add tools for MCP clients
+plugin-cap-can-send-what-it-reads = Can send what it reads to these places
+plugin-cap-memory = Use up to { $mb } MB of memory

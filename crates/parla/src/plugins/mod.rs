@@ -6,6 +6,7 @@
 //! [`components::gif_picker`].
 
 pub mod backend;
+pub mod consent;
 pub mod denied;
 pub mod download;
 pub mod exec;
