@@ -256,6 +256,27 @@ impl SettingsView {
                 output,
                 &colors,
                 subtle,
+            ))
+            .child(settings_row(
+                t!(l, "settings-calls-test-sound").into_owned(),
+                Some(t!(l, "settings-calls-test-sound-help").into_owned().into()),
+                components::controls::on_activate_app(
+                    components::controls::small_button_with_icon(
+                        "settings-calls-test-sound",
+                        IconName::Volume,
+                        t!(l, "settings-calls-test-sound-play").into_owned(),
+                        components::controls::ButtonKind::Secondary,
+                        &colors,
+                    )
+                    .flex_none()
+                    .debug_selector(|| "settings-calls-test-sound".into()),
+                    // The call chime, once: it ends by itself.
+                    |_, _| {
+                        let _ = crate::platform::play_ringtone(false);
+                    },
+                ),
+                &colors,
+                subtle,
             ));
 
         div()
