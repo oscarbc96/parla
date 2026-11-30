@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
-use domain::{Block, ContentParser, ConversationId, Inline, Message};
+use domain::{Block, ContentParser, ConversationId, Inline, Message, MessageId};
 use gpui::{App, Global, SharedString, WeakEntity};
 use plugin_host::renderer::MIN_CACHE_SECONDS;
 use plugin_view::{ViewEvent, ViewId, ViewTree};
@@ -24,6 +24,15 @@ use crate::session::WorkspaceSession;
 
 /// Bounded cache per plugin, by URL.
 const MAX_PER_PLUGIN: usize = 64;
+
+/// Cards drawn under a message by themselves: its first links.
+const AUTO_CARDS: usize = 3;
+/// Most cards under one message, counting the ones asked for from its menu.
+const MAX_CARDS: usize = 6;
+/// Links of a message looked at, in document order.
+const LINK_SCAN: usize = 16;
+/// Messages whose extra links were asked for that are remembered.
+const MAX_ASKED: usize = 64;
 
 /// The state kept for one URL.
 #[derive(Clone)]
@@ -92,8 +101,78 @@ impl PluginCache {
     }
 }
 
+/// Links the user asked to preview from a message's menu (past the cards
+/// drawn by themselves), by message; the oldest message goes first.
+#[derive(Default)]
+struct Asked {
+    by_message: HashMap<MessageId, Vec<SharedString>>,
+    order: VecDeque<MessageId>,
+}
+
+impl Asked {
+    fn of(&self, id: &MessageId) -> &[SharedString] {
+        self.by_message.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    fn add(&mut self, id: &MessageId, urls: Vec<SharedString>) {
+        if urls.is_empty() {
+            return;
+        }
+        match self.by_message.get_mut(id) {
+            Some(list) => list.extend(urls),
+            None => {
+                self.by_message.insert(id.clone(), urls);
+                self.order.push_back(id.clone());
+                while self.order.len() > MAX_ASKED {
+                    let Some(old) = self.order.pop_front() else {
+                        break;
+                    };
+                    self.by_message.remove(&old);
+                }
+            }
+        }
+    }
+}
+
+/// The links of a message that get a card: its first few, then the ones
+/// asked for, at most [`MAX_CARDS`].
+fn shown(urls: &[SharedString], asked: &[SharedString]) -> Vec<SharedString> {
+    urls.iter()
+        .enumerate()
+        .filter(|(i, url)| *i < AUTO_CARDS || asked.contains(url))
+        .map(|(_, url)| url.clone())
+        .take(MAX_CARDS)
+        .collect()
+}
+
+/// The links a previewer `handles` that have no card yet and still fit.
+fn unshown<'a>(
+    urls: &'a [SharedString],
+    asked: &[SharedString],
+    handles: impl Fn(&str) -> bool,
+) -> Vec<&'a SharedString> {
+    let drawn = shown(urls, asked);
+    urls.iter()
+        .filter(|url| !drawn.contains(url) && handles(url))
+        .take(MAX_CARDS.saturating_sub(drawn.len()))
+        .collect()
+}
+
+/// The renderer plugin that draws `url`: its id and manifest.
+fn renderer_of<'a>(
+    renderers: &'a [(String, Arc<plugin_host::manifest::Manifest>)],
+    url: &str,
+) -> Option<&'a (String, Arc<plugin_host::manifest::Manifest>)> {
+    let parsed = url::Url::parse(url).ok()?;
+    renderers
+        .iter()
+        .find(|(_, manifest)| plugin_host::renderer::renderer_for(manifest, &parsed).is_some())
+}
+
 #[derive(Default)]
 struct Inner {
+    /// See [`Asked`].
+    asked: Asked,
     plugins: HashMap<String, PluginCache>,
     inflight: HashSet<(String, String)>,
     /// One timer per view, at most four per plugin, panels included.
@@ -141,20 +220,18 @@ impl LinkPreviews {
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
     ) -> Vec<LinkPreview> {
-        let urls = links(&parser.parse(m));
+        let urls = links(&parser.parse(m), LINK_SCAN);
         if urls.is_empty() {
             return Vec::new();
         }
         let renderers = manager.renderers(plugins);
         let mut out = Vec::new();
-        for url in urls.iter().take(3) {
-            let Some((id, plugin, manifest)) = renderers.iter().find_map(|(id, manifest)| {
-                let parsed = url::Url::parse(url).ok()?;
-                plugin_host::renderer::renderer_for(manifest, &parsed)
-                    .map(|_| (id.clone(), plugin_label(id, manifest), manifest))
-            }) else {
+        let drawn = shown(&urls, self.lock().asked.of(&m.id));
+        for url in &drawn {
+            let Some((id, manifest)) = renderer_of(&renderers, url) else {
                 continue;
             };
+            let (id, plugin) = (id.clone(), plugin_label(id, manifest));
             let (state, view, expired, links) = {
                 let mut inner = self.lock();
                 let cache = inner.plugins.entry(id.clone()).or_default();
@@ -206,6 +283,49 @@ impl LinkPreviews {
             .detach();
         }
         out
+    }
+
+    /// The name of the previewer that would draw a link of `m` that shows no
+    /// card yet (past the first few), for the message's menu.
+    pub fn offer(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        m: &Message,
+        parser: &dyn ContentParser,
+    ) -> Option<SharedString> {
+        let urls = links(&parser.parse(m), LINK_SCAN);
+        if urls.len() <= AUTO_CARDS {
+            return None;
+        }
+        let renderers = manager.renderers(plugins);
+        let inner = self.lock();
+        let first = *unshown(&urls, inner.asked.of(&m.id), |url| {
+            renderer_of(&renderers, url).is_some()
+        })
+        .first()?;
+        renderer_of(&renderers, first).map(|(id, manifest)| plugin_label(id, manifest))
+    }
+
+    /// Draws cards for the links of `m` that show none yet (the menu's
+    /// preview action). The next draw of the message renders them.
+    pub fn request(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        m: &Message,
+        parser: &dyn ContentParser,
+    ) {
+        let urls = links(&parser.parse(m), LINK_SCAN);
+        let renderers = manager.renderers(plugins);
+        let mut inner = self.lock();
+        let more: Vec<SharedString> = unshown(&urls, inner.asked.of(&m.id), |url| {
+            renderer_of(&renderers, url).is_some()
+        })
+        .into_iter()
+        .cloned()
+        .collect();
+        inner.asked.add(&m.id, more);
     }
 
     /// Starts one render unless that URL is already being rendered.
@@ -441,8 +561,9 @@ fn plugins_fallback() -> PluginsSettings {
     PluginsSettings::default()
 }
 
-/// Links in parsed rich text, in document order and deduplicated.
-fn links(rt: &domain::RichText) -> Vec<SharedString> {
+/// Links in parsed rich text, in document order and deduplicated; the
+/// blocks past the one that reaches `max` are not read.
+fn links(rt: &domain::RichText, max: usize) -> Vec<SharedString> {
     fn walk(inlines: &[Inline], out: &mut Vec<SharedString>) {
         for i in inlines {
             if let Inline::Link { url, .. } = i {
@@ -503,10 +624,11 @@ fn links(rt: &domain::RichText) -> Vec<SharedString> {
     let mut out = Vec::new();
     for b in rt.blocks.iter() {
         block(b, &mut out);
-        if out.len() >= 3 {
+        if out.len() >= max {
             break;
         }
     }
+    out.truncate(max);
     out
 }
 
@@ -530,10 +652,51 @@ mod tests {
                 inline("http://github.com/o/r/issues/3"),
             ])]),
         };
-        let out = links(&rt);
+        let out = links(&rt, LINK_SCAN);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0], "https://github.com/o/r/pull/1");
         assert_eq!(out[1], "http://github.com/o/r/issues/3");
+    }
+
+    #[test]
+    fn links_past_the_drawn_cards_are_offered_then_drawn_on_request() {
+        let urls: Vec<SharedString> = (1..=8)
+            .map(|i| SharedString::from(format!("https://github.com/o/r/pull/{i}")))
+            .collect();
+        let handled = |url: &str| !url.ends_with("/5");
+        // Three cards by themselves; the rest is offered, the unhandled one not.
+        assert_eq!(shown(&urls, &[]), urls[..3]);
+        let offered = unshown(&urls, &[], handled);
+        assert_eq!(offered, [&urls[3], &urls[5], &urls[6]]);
+        // Asked for, they are drawn too, up to the cap; nothing is left over.
+        let asked: Vec<SharedString> = offered.into_iter().cloned().collect();
+        let drawn = shown(&urls, &asked);
+        assert_eq!(drawn.len(), MAX_CARDS);
+        assert_eq!(
+            drawn[3..],
+            [urls[3].clone(), urls[5].clone(), urls[6].clone()]
+        );
+        assert!(unshown(&urls, &asked, handled).is_empty());
+    }
+
+    #[test]
+    fn asked_links_are_kept_per_message_and_bounded() {
+        let mut asked = Asked::default();
+        let id = |ts: &str| MessageId {
+            conversation: ConversationId("C1".into()),
+            ts: domain::MessageTs(ts.into()),
+        };
+        asked.add(&id("1"), vec!["https://github.com/o/r/pull/4".into()]);
+        assert_eq!(asked.of(&id("1")), ["https://github.com/o/r/pull/4"]);
+        assert!(asked.of(&id("2")).is_empty());
+        for i in 0..MAX_ASKED + 1 {
+            asked.add(
+                &id(&format!("m{i}")),
+                vec!["https://github.com/o/r/pull/9".into()],
+            );
+        }
+        assert!(asked.of(&id("1")).is_empty(), "the oldest went first");
+        assert_eq!(asked.by_message.len(), MAX_ASKED);
     }
 
     #[test]

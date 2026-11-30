@@ -90,6 +90,9 @@ pub struct Gallery {
     pub place: Option<SharedString>,
     pub clock: Clock,
     pub tz: TimeZone,
+    /// The code viewer's number for the first line: past 1 for an excerpt
+    /// of a longer file (a link preview's lines).
+    pub first_line: usize,
 }
 
 impl Gallery {
@@ -102,7 +105,13 @@ impl Gallery {
             place: None,
             clock: Clock::H24,
             tz: TimeZone::UTC,
+            first_line: 1,
         }
+    }
+
+    /// The number the code viewer shows for line `ix` (0-based).
+    pub fn line_number(&self, ix: usize) -> usize {
+        self.first_line.max(1) + ix
     }
 
     /// The gallery opened by clicking `clicked` on message `msg`: every image

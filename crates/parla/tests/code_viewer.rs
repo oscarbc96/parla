@@ -230,6 +230,22 @@ fn download_and_jump_reach_the_workspace(cx: &mut TestAppContext) {
     assert_eq!(*host.calls.borrow(), ["download F1", "jump 1000.000001"]);
 }
 
+/// An excerpt opened from a link preview card has no file behind it: no
+/// Download, while what works on the text (Copy, Jump to message) stays.
+#[gpui::test]
+fn an_excerpt_without_a_file_offers_no_download(cx: &mut TestAppContext) {
+    let host = Host::default();
+    let mut f = code_file(Some("fn a() {}\n"), 10);
+    f.download = None;
+    f.lines = Some(1);
+    let (w, _) = open_with(cx, f, Ok(Vec::new()), host.clone());
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-download").is_none());
+    assert!(vcx.debug_bounds("code-viewer-copy").is_some());
+    click(vcx, "code-viewer-jump");
+    assert_eq!(*host.calls.borrow(), ["jump 1000.000001"]);
+}
+
 #[gpui::test]
 fn cmd_f_finds_and_enter_steps_through_the_matches(cx: &mut TestAppContext) {
     let text = "theme\nother\nTheme theme\n";

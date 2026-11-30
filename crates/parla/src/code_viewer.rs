@@ -476,8 +476,17 @@ impl CodeViewer {
         cx.notify();
     }
 
+    /// Whether the shown file has a download behind it.
+    fn downloadable(&self) -> bool {
+        self.item().is_some_and(|it| it.file.download.is_some())
+    }
+
     fn download(&mut self, cx: &mut Context<Self>) {
-        if let Some(f) = self.item().map(|it| it.file.clone()) {
+        if let Some(f) = self
+            .item()
+            .map(|it| it.file.clone())
+            .filter(|f| f.download.is_some())
+        {
             self.host.download(&f, cx);
         }
     }
@@ -819,7 +828,7 @@ impl CodeViewer {
         let line = Rc::new(Line {
             text: shown.to_string().into(),
             styles: merge_styles(&syntax, &marks),
-            number: (ix + 1).to_string().into(),
+            number: self.gallery.line_number(ix).to_string().into(),
         });
         self.cache.insert(ix, line.clone());
         Some(line)
@@ -1090,9 +1099,11 @@ impl Render for CodeViewer {
                     move |_, cx| this.update(cx, |v, cx| v.copy_all(cx)),
                 ))
             })
-            .child({
+            // An excerpt with no file behind it (a link preview's lines)
+            // cannot be downloaded.
+            .when(self.downloadable(), |d| {
                 let this = this.clone();
-                tool_button(
+                d.child(tool_button(
                     Tool {
                         id: "code-viewer-download",
                         focus: &self.controls.download,
@@ -1103,7 +1114,7 @@ impl Render for CodeViewer {
                     &colors,
                     &tokens,
                     move |_, cx| this.update(cx, |v, cx| v.download(cx)),
-                )
+                ))
             });
 
         // Body: the lines, or why there are none.

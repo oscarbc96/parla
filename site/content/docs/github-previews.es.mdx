@@ -83,6 +83,21 @@ propia del espacio de trabajo para ese enlace se oculta, para que el mismo
 enlace no se previsualice dos veces. Mientras la tarjeta se carga, o si falla,
 la vista previa del espacio de trabajo se mantiene.
 
+La tarjeta de un enlace a un archivo tiene **Abrir en el visor de código** bajo
+el código. Abre las líneas que muestra la tarjeta en el visor de código de
+Parla, numeradas como en el archivo (un enlace a `#L40-L58` empieza en la línea
+40), con búsqueda, ajuste de línea y copia. No se vuelve a descargar nada: el
+visor muestra lo que la tarjeta ya cargó, así que una tarjeta recortada por
+**Max lines** se abre solo con esas líneas.
+
+Un mensaje muestra por sí solo tarjetas para sus tres primeros enlaces. Cuando
+tiene más enlaces de GitHub, su menú de acciones (**Más acciones** en la barra
+flotante, o Intro sobre un mensaje seleccionado) tiene una sección **GitHub
+previewer** con **Mostrar las vistas previas de los enlaces**, que dibuja
+tarjetas también para los demás, hasta seis por mensaje. La opción solo aparece
+mientras el complemento está instalado y activado, y solo mientras un enlace
+que puede previsualizar no tiene tarjeta.
+
 Los enlaces que abren los botones del complemento van solo a github.com y
 gist.github.com.
 

@@ -160,6 +160,14 @@ pub trait TimelineSource {
         _cx: &mut App,
     ) {
     }
+    /// The name of the previewer plugin that would draw a link of `m` that
+    /// shows no card yet; the message's menu then offers to preview it.
+    fn preview_offer(&self, _m: &Message, _cx: &App) -> Option<SharedString> {
+        None
+    }
+    /// Draws cards for the links of `m` that show none yet (the menu's
+    /// preview action); the source notifies when they change.
+    fn preview_links(&mut self, _m: &Message, _cx: &mut App) {}
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
@@ -1335,6 +1343,50 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.session.update(cx, |s, cx| s.open_code(g, cx));
     }
 
+    /// Opens the lines a file link's preview shows in the code viewer, as a
+    /// text of message `msg` (nothing is fetched again).
+    fn open_preview_code(
+        &mut self,
+        code: crate::plugin_view::PreviewCode,
+        msg: MessageId,
+        cx: &mut Context<Self>,
+    ) {
+        let text: Arc<str> = Arc::from(code.text);
+        let file = FileRef {
+            id: domain::FileId(Arc::from(format!("{}/{}", msg.ts.0, code.name))),
+            name: Arc::from(code.name),
+            title: None,
+            mime: Arc::from("text/plain"),
+            size: text.len() as u64,
+            kind: domain::FileKind::Other,
+            thumbs: Arc::from([]),
+            animated: Arc::from([]),
+            download: None,
+            lines: Some(text.lines().count() as u32),
+            preview: Some(text),
+            video: None,
+            tombstone: false,
+            ext: domain::ProviderExt::none(),
+        };
+        let sender = {
+            let l = i18n::gpui::localizer(cx);
+            let src = self.session.read(cx);
+            let author = src
+                .window(&self.conversation)
+                .and_then(|w| w.messages().iter().find(|m| m.id == msg))
+                .and_then(|m| m.author.clone());
+            crate::message_row::author_name(author.as_ref().and_then(|u| src.member(u)), &l)
+        };
+        let item = crate::media_viewer::ViewerItem {
+            file,
+            message: msg,
+            sender,
+        };
+        let mut g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
+        g.first_line = code.first_line;
+        self.session.update(cx, |s, cx| s.open_code(g, cx));
+    }
+
     /// `g` with the conversation's name and the clock settings.
     fn placed(&self, g: crate::media_viewer::Gallery, cx: &App) -> crate::media_viewer::Gallery {
         let l = i18n::gpui::localizer(cx);
@@ -1772,6 +1824,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .map_or(0, |i| i + 1);
             out.insert(at, MessageAction::RemindMe);
         }
+        if !out.is_empty() && s.preview_offer(&m, cx).is_some() {
+            // The plugins' group, before Edit and Delete (board GithubPreview).
+            let at = out
+                .iter()
+                .position(|a| matches!(a, MessageAction::Edit | MessageAction::Delete))
+                .unwrap_or(out.len());
+            out.insert(at, MessageAction::PreviewLinks);
+        }
         out
     }
 
@@ -1872,6 +1932,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             MessageAction::MarkUnread => self.mark_unread(id, cx),
             MessageAction::OpenInNewWindow => cx.emit(TimelineEvent::OpenInNewWindow(id)),
+            MessageAction::PreviewLinks => {
+                if let Some(m) = self.find(&id, cx) {
+                    self.session.update(cx, |s, cx| s.preview_links(&m, cx));
+                }
+            }
             MessageAction::Edit => {
                 if let Some(m) = self.find(&id, cx) {
                     cx.emit(TimelineEvent::EditRequested {
@@ -2247,6 +2312,24 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .into_any_element(),
                 );
             }
+            if a == MessageAction::PreviewLinks
+                && let Some(plugin) = self
+                    .find(id, cx)
+                    .and_then(|m| self.session.read(cx).preview_offer(&m, cx))
+            {
+                // The plugins' group is headed by the plugin's own name.
+                rows.push(
+                    div()
+                        .debug_selector(|| "message-actions-plugin".into())
+                        .px(themes::metrics::SPACE_4)
+                        .py(themes::metrics::SPACE_2)
+                        .text_size(themes::metrics::FONT_SIZE_2XS)
+                        .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_color(parla_tokens(&theme).text_subtle)
+                        .child(plugin.to_uppercase())
+                        .into_any_element(),
+                );
+            }
             group = Some(g);
             let label = a.label(&l);
             let danger = a.danger().then(|| theme.status().error);
@@ -2407,8 +2490,34 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
                 session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
             });
+            let on_open_code = match &p.state {
+                LinkPreviewState::Ready(tree) if crate::plugin_view::offers_code(&p.url, tree) => {
+                    let (this, url, tree, msg) = (
+                        cx.entity().downgrade(),
+                        p.url.clone(),
+                        tree.clone(),
+                        m.id.clone(),
+                    );
+                    let open: crate::plugin_view::OnOpenCode = Rc::new(move |_, cx| {
+                        let Some(code) = crate::plugin_view::preview_code(&url, &tree) else {
+                            return;
+                        };
+                        this.update(cx, |t, cx| t.open_preview_code(code, msg.clone(), cx))
+                            .ok();
+                    });
+                    Some(open)
+                }
+                _ => None,
+            };
             cards = cards.child(crate::plugin_view::link_preview_card(
-                p, &ui, on_event, theme, l, window, cx,
+                p,
+                &ui,
+                on_event,
+                on_open_code,
+                theme,
+                l,
+                window,
+                cx,
             ));
         }
         // A link with a ready plugin card does not also get the provider's.
@@ -3169,7 +3278,9 @@ fn action_shortcut(
         MessageAction::MarkUnread => window.bindings_for_action_in(&MarkUnread, focus),
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
-        MessageAction::RemindMe | MessageAction::OpenInNewWindow => return None,
+        MessageAction::RemindMe | MessageAction::OpenInNewWindow | MessageAction::PreviewLinks => {
+            return None;
+        }
     };
     let binding = bindings.last()?;
     let keys: Vec<String> = binding.keystrokes().iter().map(|k| k.unparse(os)).collect();

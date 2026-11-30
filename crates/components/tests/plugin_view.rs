@@ -15,8 +15,8 @@ use domain::{
 };
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    Modifiers, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window,
-    div,
+    Modifiers, ParentElement as _, Render, SharedString, Styled as _, TestAppContext,
+    VisualTestContext, Window, div,
 };
 use plugin_view::{
     ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, TextInput, ToggleInput, ViewEvent,
@@ -577,6 +577,12 @@ struct Src {
     /// The workspace's own link card on the message with a link, by the URL
     /// its title links to.
     link_card: Option<&'static str>,
+    /// What `open_code` was handed: file name, text and first line number.
+    opened: Vec<(String, String, usize)>,
+    /// The plugin `preview_offer` names for the message with a link.
+    offer: Option<SharedString>,
+    /// Messages `preview_links` was asked for.
+    requested: Vec<String>,
 }
 
 /// Plain text, plus the provider's own card for the link when one is set.
@@ -622,6 +628,20 @@ impl TimelineSource for Src {
     }
     fn link_preview_event(&mut self, view: &plugin_view::ViewId, event: ViewEvent, _: &mut App) {
         self.events.push((view.clone(), event));
+    }
+    fn open_code(&mut self, gallery: components::media_viewer::Gallery, _: &mut App) {
+        let item = gallery.current().expect("one file");
+        self.opened.push((
+            item.file.name.to_string(),
+            item.file.preview.as_deref().unwrap_or_default().to_string(),
+            gallery.line_number(0),
+        ));
+    }
+    fn preview_offer(&self, m: &Message, _: &App) -> Option<SharedString> {
+        self.offer.clone().filter(|_| m.text.contains("https://"))
+    }
+    fn preview_links(&mut self, m: &Message, _: &mut App) {
+        self.requested.push(m.id.ts.0.to_string());
     }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
@@ -723,6 +743,9 @@ fn timeline_with_card<'a>(
         asked: Vec::new(),
         events: Vec::new(),
         link_card,
+        opened: Vec::new(),
+        offer: None,
+        requested: Vec::new(),
     });
     let source = src.clone();
     let (view, vcx) =
@@ -1042,4 +1065,83 @@ fn the_header_asks_to_show_the_plugins_permissions(cx: &mut TestAppContext) {
     assert!(perms.right() <= refresh.left());
     click(vcx, "plugin-panel-permissions");
     assert_eq!(*events.borrow(), [PluginPanelEvent::Permissions]);
+}
+
+/// A file link's card: the lines it shows, numbered from the link's first
+/// line inside the text, as a plugin draws a selection past line 1.
+fn file_card() -> Arc<ViewTree> {
+    tree(vec![
+        node(None, None, NodeKind::Column),
+        node(
+            None,
+            Some(0),
+            NodeKind::Code(plugin_view::CodeBlock {
+                text: " 9  fn resolve() {\n10      tokens()\n11  }".into(),
+                language: Some("rust".into()),
+                line_numbers: false,
+                highlight: Some((1, 3)),
+            }),
+        ),
+    ])
+}
+
+#[gpui::test]
+fn a_file_preview_opens_its_lines_in_the_code_viewer(cx: &mut TestAppContext) {
+    let mut file = preview("view-3", LinkPreviewState::Ready(file_card()));
+    file.url = "https://example.com/acme/app/blob/main/src/theme.rs#L9-L11".into();
+    let (src, _view, vcx) = timeline(cx, vec![("2000.000001", file)]);
+    click(vcx, "link-preview-open-code");
+    src.read_with(vcx, |s, _| {
+        assert_eq!(
+            s.opened,
+            [(
+                "theme.rs".to_string(),
+                "fn resolve() {\n    tokens()\n}".to_string(),
+                9
+            )]
+        );
+        // The viewer opens from the host: the plugin hears nothing.
+        assert!(s.events.is_empty());
+    });
+}
+
+#[gpui::test]
+fn a_card_that_is_not_a_file_offers_no_code_viewer(cx: &mut TestAppContext) {
+    // A pull request's card may hold code (its description), but its link
+    // names no file.
+    let mut pull = preview("view-4", LinkPreviewState::Ready(file_card()));
+    pull.url = "https://example.com/acme/app/pull/385".into();
+    let (_src, _view, vcx) = timeline(cx, vec![("2000.000001", pull)]);
+    assert!(vcx.debug_bounds("link-preview-view-4").is_some());
+    assert!(vcx.debug_bounds("link-preview-open-code").is_none());
+}
+
+#[gpui::test]
+fn a_link_without_a_card_is_offered_to_its_previewer_in_the_menu(cx: &mut TestAppContext) {
+    let (src, view, vcx) = timeline(cx, vec![]);
+    src.update(vcx, |s, cx| {
+        s.offer = Some("Link previewer".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let link = MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("2000.000001".into()),
+    };
+    view.update(vcx, |t, cx| t.open_menu(link, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions-plugin").is_some());
+    click(vcx, "message-action-PreviewLinks");
+    src.read_with(vcx, |s, _| assert_eq!(s.requested, ["2000.000001"]));
+
+    // A message without such a link has no plugin section.
+    let plain = MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("1000.000001".into()),
+    };
+    view.update(vcx, |t, cx| t.open_menu(plain, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions").is_some());
+    assert!(vcx.debug_bounds("message-action-PreviewLinks").is_none());
+    assert!(vcx.debug_bounds("message-actions-plugin").is_none());
 }
