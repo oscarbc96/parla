@@ -3298,6 +3298,29 @@ impl TimelineSource for WorkspaceSession {
         service.event(&manager, &plugins, view, event, this, cx);
     }
 
+    fn preview_offer(&self, m: &Message, cx: &App) -> Option<gpui::SharedString> {
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?;
+        let service = cx.try_global::<crate::plugins::previews::LinkPreviews>()?;
+        let plugins = &self.settings(cx).plugins;
+        service.offer(manager, plugins, m, self.content.as_ref())
+    }
+
+    fn preview_links(&mut self, m: &Message, cx: &mut App) {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return;
+        };
+        let Some(service) = cx
+            .try_global::<crate::plugins::previews::LinkPreviews>()
+            .cloned()
+        else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        service.request(&manager, &plugins, m, self.content.as_ref());
+        // The conversation draws again and renders the new cards.
+        self.defer_to(cx, |_, cx| cx.notify());
+    }
+
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
     }

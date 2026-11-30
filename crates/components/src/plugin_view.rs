@@ -39,6 +39,9 @@ use crate::text_input::{TextInput, TextInputEvent};
 /// Receives what the user did in a drawn tree.
 pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
 
+/// A link preview card's "Open in code viewer".
+pub type OnOpenCode = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Which link URLs of a plugin's view may be opened. The host builds one per
 /// plugin from what that plugin was granted; a view without one opens
 /// nothing, so a link span is never a way around the grant.
@@ -1762,16 +1765,90 @@ pub fn display_url(url: &str) -> String {
     rest.trim_end_matches('/').to_string()
 }
 
+/// The lines a file link's preview shows, for the code viewer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewCode {
+    /// The file's name, from the link: the viewer's title and language.
+    pub name: String,
+    pub text: String,
+    /// The file's number for the first line.
+    pub first_line: usize,
+}
+
+/// The file a link names, when its last path segment has a code language's
+/// extension (`.../src/theme.rs#L9-L11` names `theme.rs`). Allocates nothing.
+fn linked_file(url: &str) -> Option<&str> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let path = rest.split(['#', '?']).next()?;
+    let (_, name) = path.rsplit_once('/')?;
+    crate::snippet::language_for_name(name).map(|_| name)
+}
+
+/// A line written as `<number>  <code>` (right-aligned number, two spaces).
+fn numbered(line: &str) -> Option<(usize, &str)> {
+    let t = line.trim_start();
+    let digits = t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let n: usize = t[..digits].parse().ok()?;
+    let body = t[digits..].strip_prefix("  ")?;
+    Some((n, body))
+}
+
+/// The first code block of `tree`.
+fn first_code(tree: &ViewTree) -> Option<&CodeBlock> {
+    tree.nodes.iter().find_map(|n| match &n.kind {
+        NodeKind::Code(code) => Some(code),
+        _ => None,
+    })
+}
+
+/// Whether a card for `url` drawing `tree` offers the code viewer: the link
+/// names a code file and the card shows its code. Allocates nothing.
+pub fn offers_code(url: &str, tree: &ViewTree) -> bool {
+    linked_file(url).is_some() && first_code(tree).is_some()
+}
+
+/// What "Open in code viewer" opens for a card of `url` drawing `tree`.
+/// A block without its own numbers whose every line starts with a number
+/// in order (a selection past line 1 written that way) loses them, and the
+/// first one becomes the viewer's first line number.
+pub fn preview_code(url: &str, tree: &ViewTree) -> Option<PreviewCode> {
+    let name = linked_file(url)?;
+    let code = first_code(tree)?;
+    let stripped = (!code.line_numbers)
+        .then(|| {
+            let lines: Vec<(usize, &str)> =
+                code.text.lines().map(numbered).collect::<Option<_>>()?;
+            let first = lines.first()?.0;
+            lines
+                .iter()
+                .enumerate()
+                .all(|(i, (n, _))| *n == first + i)
+                .then(|| {
+                    let body: Vec<&str> = lines.iter().map(|(_, b)| *b).collect();
+                    (body.join("\n"), first)
+                })
+        })
+        .flatten();
+    let (text, first_line) = stripped.unwrap_or_else(|| (code.text.clone(), 1));
+    Some(PreviewCode {
+        name: name.to_string(),
+        text,
+        first_line,
+    })
+}
+
 /// Widest a link preview card gets (the board draws 620).
 const PREVIEW_MAX_W: gpui::Pixels = metrics::LAYOUT_SWITCHER_WIDTH;
 
 /// A link preview under a message: the frame with the link and the
 /// plugin's tag, then the plugin's tree, a skeleton of fixed height while
 /// it loads, or one muted line when it failed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn link_preview_card(
     preview: &crate::timeline::LinkPreview,
     ui: &ViewUi,
     on_event: OnViewEvent,
+    on_open_code: Option<OnOpenCode>,
     theme: &Theme,
     l: &i18n::Localizer,
     window: &mut Window,
@@ -1808,7 +1885,9 @@ pub(crate) fn link_preview_card(
         .pt(metrics::SPACE_3)
         .pb(metrics::SPACE_5);
     let body = match &preview.state {
-        LinkPreviewState::Ready(tree) => body.child(render_tree(tree, ui, on_event, window, cx)),
+        LinkPreviewState::Ready(tree) => body
+            .child(render_tree(tree, ui, on_event, window, cx))
+            .children(on_open_code.map(|open| open_code_button(open, colors, l))),
         LinkPreviewState::Loading => body.child(
             div()
                 .id("link-preview-loading")
@@ -1848,6 +1927,34 @@ pub(crate) fn link_preview_card(
         .bg(colors.surface_background)
         .child(head)
         .child(body)
+}
+
+/// "Open in code viewer" under a file link's card (board GithubPreview).
+fn open_code_button(open: OnOpenCode, colors: &ThemeColors, l: &i18n::Localizer) -> Div {
+    let label = SharedString::from(t!(l, "plugin-preview-open-code").into_owned());
+    let frame = small(controls::button_frame(
+        "link-preview-open-code",
+        ButtonKind::Secondary,
+        true,
+        colors,
+    ))
+    .debug_selector(|| "link-preview-open-code".into())
+    .flex_none()
+    .flex()
+    .items_center()
+    .gap(metrics::SPACE_2)
+    .role(Role::Button)
+    .aria_label(label.clone())
+    .child(
+        Icon::new(IconName::Code)
+            .size(metrics::ICON_SIZE_SM)
+            .color(colors.text_muted),
+    )
+    .child(label);
+    div()
+        .flex()
+        .pt(metrics::SPACE_3)
+        .child(on_activate_app(frame, move |window, cx| open(window, cx)))
 }
 
 /// Node kinds that take a share of a row's line instead of their own width.

@@ -1355,12 +1355,8 @@ fn preview_code() -> Arc<ViewTree> {
             highlight: Some((1, 7)),
         }),
     );
+    // "Open in code viewer" is the host's, drawn under the card.
     let actions = t.add(0, ViewNodeKind::Row);
-    t.id(
-        actions,
-        "code-viewer",
-        vbutton("Open in code viewer", ButtonLook::Default),
-    );
     t.id(
         actions,
         "more-lines",

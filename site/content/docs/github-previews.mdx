@@ -78,6 +78,19 @@ When the plugin shows a card for a link, the workspace's own preview of that
 link is hidden, so the same link is not previewed twice. While the card is still
 loading, or if it fails, the workspace's preview stays.
 
+A file link's card has **Open in code viewer** under its code. It opens the
+lines the card shows in Parla's code viewer, numbered as in the file (a link to
+`#L40-L58` starts at line 40), with find, wrap and copy. Nothing is fetched
+again: the viewer shows what the card already loaded, so a card cut by **Max
+lines** opens with those lines only.
+
+A message shows cards for its first three links by itself. When it has more
+GitHub links than that, its actions menu (**More actions** on the hover bar, or
+Enter on a selected message) has a **GitHub previewer** section with **Show
+link previews**, which draws cards for the others too, up to six per message.
+The entry is shown only while the plugin is installed and on, and only while a
+link it can preview has no card yet.
+
 Links opened by the plugin's buttons go only to github.com and gist.github.com.
 
 A link with no matching shape shows "Cannot preview this link" without running

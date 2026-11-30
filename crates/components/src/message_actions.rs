@@ -22,6 +22,8 @@ pub enum MessageAction {
     MarkUnread,
     /// Open the conversation in a window of its own, at this message.
     OpenInNewWindow,
+    /// Ask a previewer plugin to draw the links that show no card yet.
+    PreviewLinks,
     Edit,
     Delete,
 }
@@ -40,6 +42,7 @@ impl MessageAction {
             MessageAction::CopyLink => t!(l, "message-action-copy-link"),
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
             MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
+            MessageAction::PreviewLinks => t!(l, "message-action-preview-links"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
         }
@@ -57,6 +60,7 @@ impl MessageAction {
             MessageAction::CopyLink => IconName::Link,
             MessageAction::MarkUnread => IconName::Inbox,
             MessageAction::OpenInNewWindow => IconName::External,
+            MessageAction::PreviewLinks => IconName::Eye,
             MessageAction::Edit => IconName::Pencil,
             MessageAction::Delete => IconName::Trash,
         }
@@ -78,6 +82,7 @@ impl MessageAction {
             | MessageAction::Unpin
             | MessageAction::OpenInNewWindow => 1,
             MessageAction::Edit | MessageAction::Delete => 2,
+            MessageAction::PreviewLinks => 3,
         }
     }
 
@@ -216,6 +221,7 @@ mod tests {
             MessageAction::CopyLink,
             MessageAction::MarkUnread,
             MessageAction::OpenInNewWindow,
+            MessageAction::PreviewLinks,
             MessageAction::Edit,
             MessageAction::Delete,
         ] {
