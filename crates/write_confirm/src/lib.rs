@@ -83,6 +83,16 @@ pub struct Workspace {
     pub name: Arc<str>,
 }
 
+impl Workspace {
+    /// For a write that goes to no workspace (a plugin's local command).
+    pub fn none() -> Self {
+        Self {
+            key: WorkspaceKey::new("", ""),
+            name: Arc::from(""),
+        }
+    }
+}
+
 /// What the prompt offers to remember with a yes (plugins only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AllowOffer {
@@ -99,7 +109,8 @@ impl AllowOffer {
     /// rest, and never for a delete (it always asks).
     pub fn for_action(action: &WriteAction) -> Self {
         match action {
-            WriteAction::Delete { .. } => AllowOffer::None,
+            // A delete and a command always ask.
+            WriteAction::Delete { .. } | WriteAction::RunCommand { .. } => AllowOffer::None,
             WriteAction::Send {
                 conversation_name, ..
             }
@@ -154,6 +165,22 @@ impl WriteRequest {
         }
     }
 
+    /// A plugin's request to run one local command. It has no workspace and
+    /// no offer to remember the answer: every run asks.
+    pub fn command(
+        requester: Requester,
+        program: &str,
+        args: impl IntoIterator<Item = impl AsRef<str>>,
+        text: Option<&str>,
+    ) -> Self {
+        let action = WriteAction::RunCommand {
+            program: Arc::from(program),
+            args: args.into_iter().map(|a| Arc::from(a.as_ref())).collect(),
+            text: text.map(Arc::from),
+        };
+        Self::new(requester, Workspace::none(), None, action)
+    }
+
     /// The same request with the destination conversation's kind.
     pub fn with_conversation_kind(mut self, kind: ConversationKind) -> Self {
         self.conversation_kind = Some(kind);
@@ -164,7 +191,8 @@ impl WriteRequest {
     pub fn remember_offer(&self) -> &AllowOffer {
         const NONE: &AllowOffer = &AllowOffer::None;
         match (&self.requester, &self.action) {
-            (Requester::Mcp(_), _) | (_, WriteAction::Delete { .. }) => NONE,
+            (Requester::Mcp(_), _)
+            | (_, WriteAction::Delete { .. } | WriteAction::RunCommand { .. }) => NONE,
             _ => &self.offer,
         }
     }
@@ -174,6 +202,20 @@ impl WriteRequest {
     /// message text is carried exactly.
     pub fn details(&self) -> String {
         use serde_json::{Value, json};
+        if matches!(self.action, WriteAction::RunCommand { .. }) {
+            // No workspace is involved.
+            let mut v = match &self.requester {
+                Requester::Mcp(_) => json!({ "tool": self.action.tool() }),
+                Requester::Plugin { id, .. } => json!({
+                    "plugin": &**id,
+                    "action": self.action.tool(),
+                }),
+            };
+            if let (Some(o), Value::Object(a)) = (v.as_object_mut(), self.action.args()) {
+                o.extend(a);
+            }
+            return serde_json::to_string_pretty(&v).unwrap_or_default();
+        }
         let mut v = match &self.requester {
             Requester::Mcp(_) => json!({
                 "tool": self.action.tool(),

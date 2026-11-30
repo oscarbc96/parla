@@ -205,9 +205,17 @@ impl PluginEngine {
         let parts = self.parts()?;
         let mut store = Store::new(&parts.engine, PluginState::with_context(context));
         store.limiter(|s| &mut s.limiter);
-        store.epoch_deadline_trap();
+        // The epoch deadline of a call is reached: the call is over unless
+        // its clock was paused meanwhile (the host waited for the user),
+        // and then it gets what its clock has left.
+        store.epoch_deadline_callback(|store| match store.data().clock().remaining() {
+            Some(left) if left.is_zero() => Err(wasmtime::Trap::Interrupt.into()),
+            Some(left) => Ok(wasmtime::UpdateDeadline::Continue(ticks(left))),
+            None => Ok(wasmtime::UpdateDeadline::Continue(1)),
+        });
         // Start functions run during instantiation: bound them too.
         let guard = parts.ticker.enter();
+        store.data().clock().begin(INSTANTIATE_DEADLINE);
         store.set_epoch_deadline(ticks(INSTANTIATE_DEADLINE));
         // Bounded in wall time too: a start function that sleeps in a host
         // call is not running guest code, so the epoch alone cannot stop it.
@@ -238,7 +246,9 @@ impl PluginEngine {
 
     /// Calls `func` with a deadline: the epoch deadline stops a guest that
     /// runs, and a wall-clock timeout one tick later stops a guest that waits
-    /// in a host call (a sleep through `wasi:io/poll`). Any failure (a trap,
+    /// in a host call (a sleep through `wasi:io/poll`). Neither counts the
+    /// time a host call waits for the user to confirm a write: that wait
+    /// pauses the call's clock and has its own timeout. Any failure (a trap,
     /// the deadline, `exit`, a host error) marks the instance unusable; later
     /// calls fail without entering the guest. Needs a Tokio runtime with time
     /// enabled.
@@ -256,18 +266,18 @@ impl PluginEngine {
         let guard = self
             .begin_call()
             .map_err(|e| CallError::Host(e.to_string()))?;
+        let clock = plugin.store.data().clock().clone();
+        clock.begin(deadline);
         plugin.store.set_epoch_deadline(ticks(deadline));
-        let result = tokio::time::timeout(
-            wall_deadline(deadline),
-            func.call_async(&mut plugin.store, params, results),
-        )
-        .await;
+        let result = clock
+            .bound(TICK, func.call_async(&mut plugin.store, params, results))
+            .await;
         plugin.store.set_epoch_deadline(IDLE_DEADLINE);
         drop(guard);
         let result = match result {
-            Ok(r) => r.map_err(|e| classify(plugin.store.data().limiter(), &e)),
+            Some(r) => r.map_err(|e| classify(plugin.store.data().limiter(), &e)),
             // The call future was dropped mid-call: the store is unusable.
-            Err(_) => Err(CallError::Deadline),
+            None => Err(CallError::Deadline),
         };
         plugin.trapped |= result.is_err();
         result
@@ -298,18 +308,18 @@ impl PluginEngine {
         let guard = self
             .begin_call()
             .map_err(|e| CallError::Host(e.to_string()))?;
+        let clock = plugin.store.data().clock().clone();
+        clock.begin(deadline);
         plugin.store.set_epoch_deadline(ticks(deadline));
-        let result = tokio::time::timeout(
-            wall_deadline(deadline),
-            typed.call_async(&mut plugin.store, params),
-        )
-        .await;
+        let result = clock
+            .bound(TICK, typed.call_async(&mut plugin.store, params))
+            .await;
         plugin.store.set_epoch_deadline(IDLE_DEADLINE);
         drop(guard);
         let result = match result {
-            Ok(r) => r.map_err(|e| classify(plugin.store.data().limiter(), &e)),
+            Some(r) => r.map_err(|e| classify(plugin.store.data().limiter(), &e)),
             // The call future was dropped mid-call: the store is unusable.
-            Err(_) => Err(CallError::Deadline),
+            None => Err(CallError::Deadline),
         };
         plugin.trapped |= result.is_err();
         result

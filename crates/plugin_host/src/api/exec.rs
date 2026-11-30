@@ -5,8 +5,10 @@
 //! resolved at consent, and the argument shapes), and at most 2 runs at a
 //! time and 30 a minute per instance. A run whose arguments are only a
 //! `write` shape changes something outside Parla: it is refused unless the
-//! instance is handling a user action (the rule of `ui.copy`), and at most 6
-//! of them run a minute. Every run is written to the instance log: the
+//! instance is handling a user action (the rule of `ui.copy`), the user is
+//! asked about each one through the backend before it runs (the call's clock
+//! is stopped while they read), and at most 6 of them are asked about a
+//! minute. Every run is written to the instance log: the
 //! program, its arguments, the exit code and the duration, never the output
 //! and never the free text of a write.
 
@@ -17,8 +19,9 @@ use domain::Capabilities;
 
 use super::parla::plugin::exec::{ExecOutput, Host};
 use super::parla::plugin::types;
-use crate::backend::{ApiError, ExecRequest, HostBackend};
+use crate::backend::{ApiError, ExecRequest, HostBackend, WriteRun};
 use crate::caps::{self, CallContext, Denied, ExecMatch, Grant, HostCall, Origin};
+use crate::clock::CallClock;
 use crate::context::Limiter;
 use crate::linker::{Handling, PluginState};
 use crate::manifest::{ArgPattern, PluginId};
@@ -39,6 +42,8 @@ pub(crate) struct ExecContext {
     pub writes: Arc<Limiter>,
     /// What the instance is handling: a write shape needs a user action.
     pub handling: Handling,
+    /// The clock of the guest call, stopped while the user is asked.
+    pub clock: CallClock,
 }
 
 impl Host for PluginState {
@@ -54,6 +59,7 @@ impl Host for PluginState {
             limiter: self.exec().clone(),
             writes: self.exec_writes().clone(),
             handling: self.handling(),
+            clock: self.clock().clone(),
         };
         let started = Instant::now();
         let line = log_line(&ctx.grant, &program, &args);
@@ -85,6 +91,29 @@ fn write_shape<'a>(
     match rule.matching(args)? {
         ExecMatch::Write(shape) => Some(shape),
         ExecMatch::Read => None,
+    }
+}
+
+/// The write as the user is asked about it: the arguments with the free
+/// text taken out, and the text by itself.
+fn write_run(shape: &crate::manifest::ArgShape, program: &str, args: &[String]) -> WriteRun {
+    let mut text = None;
+    let shown = shape
+        .0
+        .iter()
+        .zip(args)
+        .map(|(pattern, arg)| match pattern {
+            ArgPattern::Text(prefix) => {
+                text = Some(arg[prefix.len()..].to_owned());
+                format!("{prefix}{}", WriteRun::TEXT_MARK)
+            }
+            _ => arg.clone(),
+        })
+        .collect();
+    WriteRun {
+        program: program.to_owned(),
+        args: shown,
+        text,
     }
 }
 
@@ -130,7 +159,7 @@ pub(crate) async fn run(
     // Only the free text of a granted write shape may be longer, and the
     // shape itself bounds it.
     let shape = write_shape(&ctx.grant, &program, &args);
-    let write = shape.is_some();
+    let write = shape.map(|shape| write_run(shape, &program, &args));
     let too_long = args.iter().enumerate().any(|(i, a)| {
         let text = shape.is_some_and(|s| matches!(s.0.get(i), Some(ArgPattern::Text(_))));
         !text && a.len() > MAX_ARG_BYTES
@@ -170,8 +199,20 @@ pub(crate) async fn run(
     };
     // A refused call does not use up the plugin's runs.
     let _permit = ctx.limiter.permit()?;
-    if write {
+    if let Some(write) = write {
+        // Counted before the user is asked: at most six prompts a minute.
         ctx.writes.count()?;
+        // A person reads the prompt: that time is not the guest's. The
+        // prompt has its own timeout; this one only bounds a backend that
+        // never answers.
+        let paused = ctx.clock.pause();
+        let answer = tokio::time::timeout(
+            crate::exec::EXEC_CONFIRM_LIMIT,
+            ctx.backend.exec_confirm(&ctx.plugin, write),
+        )
+        .await;
+        drop(paused);
+        answer.unwrap_or(Err(ApiError::Cancelled))?;
     }
     ctx.limiter.count()?;
     ctx.backend
@@ -242,6 +283,7 @@ mod tests {
             limiter: Arc::new(Limiter::exec()),
             writes: Arc::new(Limiter::exec_writes()),
             handling: Handling::Background,
+            clock: CallClock::default(),
         }
     }
 
@@ -268,6 +310,7 @@ mod tests {
 
     fn rt() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread()
+            .enable_time()
             .build()
             .unwrap()
     }
@@ -386,6 +429,7 @@ mod tests {
             limiter: c.limiter.clone(),
             writes: c.writes.clone(),
             handling: c.handling,
+            clock: c.clock.clone(),
         };
         let args = |a: &[&str]| a.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
         rt().block_on(async {
@@ -458,6 +502,128 @@ mod tests {
     }
 
     #[test]
+    fn the_user_is_asked_about_a_write_before_it_runs() {
+        let backend = backend();
+        go_as(
+            &backend,
+            Handling::UserAction,
+            &["post", "12", "--body=Looks good\nto me"],
+        )
+        .unwrap();
+        // The command without the text, and the text by itself.
+        assert_eq!(
+            backend.exec_confirms(),
+            [WriteRun {
+                program: "tool".to_owned(),
+                args: vec![
+                    "post".to_owned(),
+                    "12".to_owned(),
+                    "--body=\u{2026}".to_owned()
+                ],
+                text: Some("Looks good\nto me".to_owned()),
+            }]
+        );
+        assert_eq!(backend.exec_requests().len(), 1);
+        // A read is never asked about, nor a write that is refused anyway.
+        go_as(&backend, Handling::UserAction, &["show", "12"]).unwrap();
+        go_as(&backend, Handling::Refresh, &["post", "12", "--body=x"]).unwrap_err();
+        assert_eq!(backend.exec_confirms().len(), 1);
+    }
+
+    #[test]
+    fn a_declined_write_never_runs() {
+        let backend = backend();
+        let args = ["post", "12", "--body=Looks good"];
+        backend.script_exec_confirm(std::time::Duration::ZERO, Err(ApiError::Cancelled));
+        let err = go_as(&backend, Handling::UserAction, &args).unwrap_err();
+        assert_eq!(err, ApiError::Cancelled);
+        assert!(backend.exec_requests().is_empty());
+        assert_eq!(backend.exec_confirms().len(), 1);
+        // Asked again the next time, and allowed then.
+        go_as(&backend, Handling::UserAction, &args).unwrap();
+        assert_eq!(backend.exec_requests().len(), 1);
+    }
+
+    #[test]
+    fn a_backend_with_nobody_to_ask_refuses_every_write() {
+        /// Runs anything, but keeps the trait's default confirmation.
+        struct NoPrompt(Arc<MemoryBackend>);
+        impl HostBackend for NoPrompt {
+            fn app_info(&self) -> crate::backend::AppInfo {
+                self.0.app_info()
+            }
+            fn http_fetch(
+                &self,
+                plugin: &PluginId,
+                request: crate::backend::HttpRequest,
+                max_body: usize,
+            ) -> futures::future::BoxFuture<'_, Result<crate::backend::HttpResponse, ApiError>>
+            {
+                self.0.http_fetch(plugin, request, max_body)
+            }
+            fn secret_get(
+                &self,
+                plugin: &PluginId,
+                key: &str,
+            ) -> futures::future::BoxFuture<'_, Result<Option<String>, ApiError>> {
+                self.0.secret_get(plugin, key)
+            }
+            fn secret_set(
+                &self,
+                plugin: &PluginId,
+                key: &str,
+                value: &str,
+            ) -> futures::future::BoxFuture<'_, Result<(), ApiError>> {
+                self.0.secret_set(plugin, key, value)
+            }
+            fn secret_delete(
+                &self,
+                plugin: &PluginId,
+                key: &str,
+            ) -> futures::future::BoxFuture<'_, Result<(), ApiError>> {
+                self.0.secret_delete(plugin, key)
+            }
+            fn secret_keys(
+                &self,
+                plugin: &PluginId,
+            ) -> futures::future::BoxFuture<'_, Result<Vec<String>, ApiError>> {
+                self.0.secret_keys(plugin)
+            }
+            fn setting(
+                &self,
+                plugin: &PluginId,
+                key: &str,
+            ) -> futures::future::BoxFuture<
+                '_,
+                Result<Option<crate::backend::SettingValue>, ApiError>,
+            > {
+                self.0.setting(plugin, key)
+            }
+            fn exec_resolve(&self, plugin: &PluginId, program: &str) -> Option<PathBuf> {
+                self.0.exec_resolve(plugin, program)
+            }
+            fn exec_run(
+                &self,
+                plugin: &PluginId,
+                request: ExecRequest,
+            ) -> futures::future::BoxFuture<'_, Result<crate::backend::ExecOutput, ApiError>>
+            {
+                self.0.exec_run(plugin, request)
+            }
+        }
+        let memory = backend();
+        let c = ExecContext {
+            backend: Arc::new(NoPrompt(memory.clone())),
+            handling: Handling::UserAction,
+            ..ctx(&memory, grant())
+        };
+        let args = ["post", "12", "--body=x"].map(str::to_owned).to_vec();
+        let err = rt().block_on(run(c, "tool".to_owned(), args)).unwrap_err();
+        assert!(matches!(err, ApiError::Denied(_)), "{err:?}");
+        assert!(memory.exec_requests().is_empty());
+    }
+
+    #[test]
     fn a_write_text_takes_what_a_star_refuses_up_to_its_limit() {
         let backend = backend();
         let text = "--body=-why? #12 https://code.example.test/a/../b 100%\nmore";
@@ -500,6 +666,7 @@ mod tests {
             limiter: c.limiter.clone(),
             writes: c.writes.clone(),
             handling: c.handling,
+            clock: c.clock.clone(),
         };
         let args = |a: &[&str]| a.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
         rt().block_on(async {

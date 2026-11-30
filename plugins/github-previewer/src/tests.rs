@@ -1399,9 +1399,13 @@ fn unknown_and_tampered_ids_do_nothing() {
         "post-reply|northwind/parla|385",
         "post-approve|northwind/parla|385",
         "post-request-changes|northwind/parla|385",
+        "compose-form|northwind/parla|385",
         "compose",
         "body",
         "submit",
+        "reply",
+        "approve",
+        "request-changes",
     ] {
         click(&fake, VIEW, id).unwrap();
         GithubPreviewer::view_event(
@@ -1512,9 +1516,14 @@ fn panel_opens_with_four_tabs() {
     );
     assert_text(&tree, "northwind/parla");
     assert_text(&tree, "jweber wants to merge 1 commit into main");
+    // The description is markdown: a paragraph and a list.
     assert_text(
         &tree,
-        "Makes Parla Light and Parla Dark the default themes.\n\n- renames Paper\n- darkens the focus ring",
+        "Makes Parla Light and Parla Dark the default themes.",
+    );
+    assert_text(
+        &tree,
+        "\u{2022} renames Paper\n\u{2022} darkens the focus ring",
     );
     // Files.
     assert_text(&tree, "+142 \u{2212}37 · 14 files · 1 commit");
@@ -1558,7 +1567,10 @@ fn panel_opens_with_four_tabs() {
         "Darker than the brand orange, but it passes 3:1. Fine by me.",
     );
     assert_text(&tree, "Please update the docs first.");
-    assert_text(&tree, "Posted as you through gh.");
+    assert_text(
+        &tree,
+        "Posted as you through gh. Parla asks before each post.",
+    );
     assert_no_text(&tree, "Read only");
     assert_text(&tree, "via gh pr view 385 · 09:14 UTC");
     let buttons = buttons(&tree);
@@ -1570,15 +1582,9 @@ fn panel_opens_with_four_tabs() {
                 "gh pr checkout 385".to_string()
             ),
             (format!("open|{PR_URL}"), "Open in browser".to_string()),
-            ("submit".to_string(), "Reply".to_string()),
-            (
-                "ask-approve|northwind/parla|385".to_string(),
-                "Approve".to_string()
-            ),
-            (
-                "ask-request-changes|northwind/parla|385".to_string(),
-                "Request changes".to_string()
-            ),
+            ("reply".to_string(), "Reply".to_string()),
+            ("approve".to_string(), "Approve".to_string()),
+            ("request-changes".to_string(), "Request changes".to_string()),
             (format!("browse|{PR_URL}"), "Open on GitHub".to_string()),
             (
                 "refresh-panel|northwind/parla|385".to_string(),
@@ -1589,25 +1595,28 @@ fn panel_opens_with_four_tabs() {
 }
 
 #[test]
-fn panel_updates_on_tab_change_refresh_and_reopen() {
+fn panel_updates_on_refresh_and_reopen_but_not_on_a_tab_change() {
     let fake = host();
     let calls = on_gh(&fake, gh_ok);
     click(&fake, VIEW, "open-panel|northwind/parla|385").unwrap();
     let (panel, _) = opened_panel(&fake);
 
+    // A tab change: the host draws the tab from the tree it has. gh is not
+    // run and the view is not touched.
     fake.advance(60_000);
-    GithubPreviewer::view_event(
-        panel.clone(),
-        Event::Tab(IndexEvent {
-            node: "tab|northwind/parla|385".into(),
-            index: 1,
-        }),
-    )
-    .unwrap();
-    assert_text(
-        &last_update(&fake, &panel),
-        "via gh pr view 385 · 09:15 UTC",
-    );
+    let (ran, drawn) = (calls.borrow().len(), fake.ui_calls().len());
+    for index in [1, 2, 3, 0] {
+        GithubPreviewer::view_event(
+            panel.clone(),
+            Event::Tab(IndexEvent {
+                node: "tab|northwind/parla|385".into(),
+                index,
+            }),
+        )
+        .unwrap();
+    }
+    assert_eq!(calls.borrow().len(), ran, "a tab change ran gh");
+    assert_eq!(fake.ui_calls().len(), drawn, "a tab change redrew the view");
 
     fake.advance(60_000);
     click(&fake, &panel, "refresh-panel|northwind/parla|385").unwrap();
@@ -1632,7 +1641,7 @@ fn panel_updates_on_tab_change_refresh_and_reopen() {
         .filter(|c| matches!(c, UiCall::OpenPanel { .. }))
         .count();
     assert_eq!(opened, 1);
-    assert_eq!(calls.borrow().len(), 10);
+    assert_eq!(calls.borrow().len(), 8);
     assert_all_allowed(&calls);
 
     // Once closed, the next click opens it again.
@@ -1645,6 +1654,55 @@ fn panel_updates_on_tab_change_refresh_and_reopen() {
         .filter(|c| matches!(c, UiCall::OpenPanel { .. }))
         .count();
     assert_eq!(opened, 2);
+}
+
+/// The plugin instance may be dropped while the panel stays open. A tab
+/// change then still loads nothing, and tells the new instance which view
+/// shows the pull request, so the host's `refresh` works again.
+#[test]
+fn a_tab_change_after_the_instance_was_dropped_restores_refresh() {
+    let fake = host();
+    let calls = on_gh(&fake, gh_ok);
+    click(&fake, VIEW, "open-panel|northwind/parla|385").unwrap();
+    let (panel, _) = opened_panel(&fake);
+    // What a new instance knows: nothing.
+    VIEWS.with(|views| *views = Views::default());
+    calls.borrow_mut().clear();
+
+    fake.set_invocation(Invocation::Background);
+    GithubPreviewer::view_event(panel.clone(), Event::Refresh).unwrap();
+    assert!(calls.borrow().is_empty(), "nothing is known to refresh");
+
+    fake.set_invocation(Invocation::UserAction);
+    GithubPreviewer::view_event(
+        panel.clone(),
+        Event::Tab(IndexEvent {
+            node: "tab|northwind/parla|385".into(),
+            index: 2,
+        }),
+    )
+    .unwrap();
+    assert!(calls.borrow().is_empty());
+
+    fake.advance(60_000);
+    fake.set_invocation(Invocation::Background);
+    GithubPreviewer::view_event(panel.clone(), Event::Refresh).unwrap();
+    assert_eq!(calls.borrow().len(), 2, "pr view and pr diff");
+    assert_text(
+        &last_update(&fake, &panel),
+        "via gh pr view 385 · 09:15 UTC",
+    );
+    // A tab id that does not pass the checks is not remembered.
+    VIEWS.with(|views| *views = Views::default());
+    GithubPreviewer::view_event(
+        panel.clone(),
+        Event::Tab(IndexEvent {
+            node: "tab|northwind/..|385".into(),
+            index: 1,
+        }),
+    )
+    .unwrap();
+    assert!(VIEWS.with(|views| views.panel.is_none()));
 }
 
 /// A diff of `files` files, each with one hunk of `lines` changed lines.
@@ -1864,6 +1922,7 @@ fn failure_cards_are_valid_trees() {
         Failure::Other(None),
         Failure::Other(Some(2)),
         Failure::Refused("Can not approve your own pull request".into()),
+        Failure::Declined,
     ] {
         let card = cards::failure(&failure, ids::retry(PR_URL));
         view::validate(&card.tree.build()).unwrap();
@@ -1873,12 +1932,7 @@ fn failure_cards_are_valid_trees() {
 
 // Replies and reviews.
 
-const REPLY_FORM: &str = "post-reply|northwind/parla|385";
-const APPROVE_FORM: &str = "post-approve|northwind/parla|385";
-const REQUEST_FORM: &str = "post-request-changes|northwind/parla|385";
-const ASK_APPROVE: &str = "ask-approve|northwind/parla|385";
-const ASK_REQUEST: &str = "ask-request-changes|northwind/parla|385";
-const CANCEL: &str = "cancel-review|northwind/parla|385";
+const FORM: &str = "compose-form|northwind/parla|385";
 /// Everything a `*` refuses, in one text.
 const AWKWARD: &str = "-why? see #12 at https://example.test/a/../b, 100% sure\nsecond line";
 
@@ -1916,15 +1970,30 @@ fn open_panel_with(
     (fake, calls, panel)
 }
 
-fn submit(fake: &FakeHost, view: &str, form: &str, text: &str) -> Result<(), Error> {
+/// A press of `button` in the form `form` with `text` in its field, as the
+/// host sends it: the fields, then the pressed button.
+fn submit_with(
+    fake: &FakeHost,
+    view: &str,
+    form: &str,
+    button: &str,
+    text: &str,
+) -> Result<(), Error> {
     fake.set_invocation(Invocation::UserAction);
     GithubPreviewer::view_event(
         view.into(),
         Event::Submit(SubmitEvent {
             form: form.into(),
-            values: vec![(ids::BODY.to_string(), FieldValue::Text(text.into()))],
+            values: vec![
+                (ids::BODY.to_string(), FieldValue::Text(text.into())),
+                (button.to_string(), FieldValue::Toggle(true)),
+            ],
         }),
     )
+}
+
+fn submit(fake: &FakeHost, view: &str, button: &str, text: &str) -> Result<(), Error> {
+    submit_with(fake, view, FORM, button, text)
 }
 
 fn shown(fake: &FakeHost, view: &str) -> ViewTree {
@@ -2055,23 +2124,27 @@ fn an_awkward_body_travels_unchanged_in_one_argument() {
 }
 
 #[test]
-fn the_conversation_tab_ends_with_the_reply_form() {
+fn the_conversation_tab_ends_with_one_field_and_its_four_buttons() {
     let (fake, _, panel) = open_panel_with(gh_ok);
     let tree = shown(&fake, &panel);
-    assert_eq!(form_ids(&tree), [REPLY_FORM]);
+    assert_eq!(form_ids(&tree), [FORM]);
     let (id, input) = field(&tree);
     assert_eq!(id, "body");
     assert_eq!(input.label, "Reply");
     assert_eq!(input.placeholder.as_deref(), Some("Write a reply"));
     assert_eq!(input.value, "");
-    assert_eq!(look_of(&tree, "submit"), ButtonLook::Primary);
-    assert_eq!(
-        look_of(&tree, &format!("browse|{PR_URL}")),
-        ButtonLook::Ghost
-    );
+    assert_eq!(look_of(&tree, "reply"), ButtonLook::Primary);
+    assert_eq!(look_of(&tree, "approve"), ButtonLook::Default);
+    assert_eq!(look_of(&tree, "request-changes"), ButtonLook::Default);
+    let browse = format!("browse|{PR_URL}");
+    assert_eq!(look_of(&tree, &browse), ButtonLook::Ghost);
     assert!(callouts(&tree).is_empty());
-    // The form holds the field and its button; the review buttons are
-    // outside it, so they are clicks.
+    assert_text(
+        &tree,
+        "Posted as you through gh. Parla asks before each post.",
+    );
+    // One form holds the field and all four buttons, in this order, so
+    // every post carries the text. The plugin draws no confirmation.
     let form = tree
         .nodes
         .iter()
@@ -2091,15 +2164,37 @@ fn the_conversation_tab_ends_with_the_reply_form() {
             }
         }
     };
-    assert!(inside("body") && inside("submit"));
-    assert!(!inside(ASK_APPROVE) && !inside(ASK_REQUEST));
+    for id in [
+        "body",
+        "reply",
+        "approve",
+        "request-changes",
+        browse.as_str(),
+    ] {
+        assert!(inside(id), "{id} is outside the form");
+    }
+    let labels: Vec<String> = buttons(&tree)
+        .into_iter()
+        .map(|(_, label)| label)
+        .filter(|label| {
+            ["Reply", "Approve", "Request changes", "Open on GitHub"].contains(&label.as_str())
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        ["Reply", "Approve", "Request changes", "Open on GitHub"]
+    );
+    for gone in ["Confirm", "Cancel"] {
+        assert!(!buttons(&tree).iter().any(|(_, label)| label == gone));
+    }
+    assert_no_text(&tree, "as you?");
 }
 
 #[test]
 fn a_reply_is_posted_toasted_and_the_panel_loaded_again() {
     let (fake, calls, panel) = open_panel_with(gh_writes_ok);
     fake.advance(60_000);
-    submit(&fake, &panel, REPLY_FORM, &format!("  {AWKWARD} ")).unwrap();
+    submit(&fake, &panel, ids::REPLY, &format!("  {AWKWARD} ")).unwrap();
     assert_eq!(
         *calls.borrow(),
         [
@@ -2123,6 +2218,8 @@ fn a_reply_is_posted_toasted_and_the_panel_loaded_again() {
             args(&["pr", "diff", "385", "-R", "northwind/parla"]),
         ]
     );
+    // The host asked about exactly that write, once.
+    assert_eq!(fake.exec_write_prompts(), writes(&calls));
     assert_eq!(
         fake.toasts(),
         [("Reply posted".to_string(), ToastKind::Success)]
@@ -2141,7 +2238,7 @@ fn a_reply_is_posted_toasted_and_the_panel_loaded_again() {
     assert!(cleared < updated);
     let tree = shown(&fake, &panel);
     assert_text(&tree, "via gh pr view 385 · 09:15 UTC");
-    assert_eq!(form_ids(&tree), [REPLY_FORM]);
+    assert_eq!(form_ids(&tree), [FORM]);
     assert_eq!(field(&tree).1.value, "");
     assert!(callouts(&tree).is_empty());
 }
@@ -2151,57 +2248,107 @@ fn an_empty_reply_runs_nothing() {
     let (fake, calls, panel) = open_panel_with(gh_writes_ok);
     let before = fake.ui_calls().len();
     for text in ["", "   ", "\n\t "] {
-        submit(&fake, &panel, REPLY_FORM, text).unwrap();
+        submit(&fake, &panel, ids::REPLY, text).unwrap();
     }
     // A submit without the field at all.
     GithubPreviewer::view_event(
         panel.clone(),
         Event::Submit(SubmitEvent {
-            form: REPLY_FORM.into(),
-            values: Vec::new(),
+            form: FORM.into(),
+            values: vec![(ids::REPLY.to_string(), FieldValue::Toggle(true))],
         }),
     )
     .unwrap();
     assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty(), "nothing to ask about");
+    assert_eq!(fake.ui_calls().len(), before);
+}
+
+/// Which button was pressed is the last value of the submit, and only that:
+/// without it, or with anything else there, nothing is posted.
+#[test]
+fn only_the_pressed_button_named_last_decides_what_is_posted() {
+    let (fake, calls, panel) = open_panel_with(gh_writes_ok);
+    let before = fake.ui_calls().len();
+    let text = || (ids::BODY.to_string(), FieldValue::Text("Hello".into()));
+    let pressed = |id: &str, on: bool| (id.to_string(), FieldValue::Toggle(on));
+    for values in [
+        // An older host: the fields only.
+        vec![text()],
+        Vec::new(),
+        // The button is not last, or is not pressed.
+        vec![pressed(ids::APPROVE, true), text()],
+        vec![text(), pressed(ids::APPROVE, false)],
+        // No button of the form.
+        vec![text(), pressed("merge", true)],
+        vec![text(), pressed("submit", true)],
+        vec![text(), pressed(FORM, true)],
+        vec![text(), pressed("", true)],
+        // A text field named like a button is no press.
+        vec![
+            text(),
+            (ids::APPROVE.to_string(), FieldValue::Text("x".into())),
+        ],
+        vec![
+            text(),
+            (ids::REPLY.to_string(), FieldValue::Choice("x".into())),
+        ],
+    ] {
+        fake.set_invocation(Invocation::UserAction);
+        GithubPreviewer::view_event(
+            panel.clone(),
+            Event::Submit(SubmitEvent {
+                form: FORM.into(),
+                values,
+            }),
+        )
+        .unwrap();
+    }
+    assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
+    assert_eq!(fake.ui_calls().len(), before);
+
+    // The last value wins over an earlier one.
+    fake.set_invocation(Invocation::UserAction);
+    GithubPreviewer::view_event(
+        panel.clone(),
+        Event::Submit(SubmitEvent {
+            form: FORM.into(),
+            values: vec![
+                pressed(ids::REQUEST_CHANGES, true),
+                text(),
+                pressed(ids::REPLY, true),
+            ],
+        }),
+    )
+    .unwrap();
+    assert_eq!(writes(&calls).len(), 1);
+    assert_eq!(writes(&calls)[0][1], "comment");
+}
+
+#[test]
+fn open_on_github_in_the_form_opens_the_pull_request_and_posts_nothing() {
+    let (fake, calls, panel) = open_panel_with(gh_writes_ok);
+    submit(&fake, &panel, &format!("browse|{PR_URL}"), "a draft").unwrap();
+    assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::OpenUrl { url } if url == PR_URL)),
+        "{:?}",
+        fake.ui_calls().last()
+    );
+    // Another address in that place opens nothing.
+    let before = fake.ui_calls().len();
+    submit(&fake, &panel, "browse|https://example.test/x", "").unwrap();
     assert_eq!(fake.ui_calls().len(), before);
 }
 
 #[test]
-fn approve_asks_first_and_cancel_restores_the_row() {
+fn an_approval_is_posted_with_or_without_a_comment() {
     let (fake, calls, panel) = open_panel_with(gh_writes_ok);
-    click(&fake, &panel, ASK_APPROVE).unwrap();
-    assert!(calls.borrow().is_empty(), "the first click runs nothing");
-    assert!(fake.toasts().is_empty());
-
-    let tree = shown(&fake, &panel);
-    assert_text(&tree, "Approve #385 as you?");
-    assert_eq!(form_ids(&tree), [APPROVE_FORM]);
-    // The text field stays, untouched, in the form that confirms.
-    assert_eq!(field(&tree), ("body".to_string(), field(&tree).1));
-    assert_eq!(field(&tree).1.value, "");
-    assert_eq!(look_of(&tree, "submit"), ButtonLook::Primary);
-    let labels: Vec<String> = buttons(&tree).into_iter().map(|(_, label)| label).collect();
-    assert!(labels.contains(&"Confirm".to_string()) && labels.contains(&"Cancel".to_string()));
-    for gone in ["Approve", "Request changes", "Reply"] {
-        assert!(!labels.contains(&gone.to_string()), "{gone} is still shown");
-    }
-
-    click(&fake, &panel, CANCEL).unwrap();
-    let tree = shown(&fake, &panel);
-    assert_eq!(form_ids(&tree), [REPLY_FORM]);
-    assert_no_text(&tree, "as you?");
-    let labels: Vec<String> = buttons(&tree).into_iter().map(|(_, label)| label).collect();
-    for back in ["Reply", "Approve", "Request changes", "Open on GitHub"] {
-        assert!(labels.contains(&back.to_string()), "{back} is missing");
-    }
-    assert!(calls.borrow().is_empty());
-}
-
-#[test]
-fn a_confirmed_approval_is_posted_with_or_without_a_comment() {
-    let (fake, calls, panel) = open_panel_with(gh_writes_ok);
-    click(&fake, &panel, ASK_APPROVE).unwrap();
-    submit(&fake, &panel, APPROVE_FORM, "  ").unwrap();
+    submit(&fake, &panel, ids::APPROVE, "  ").unwrap();
     assert_eq!(
         writes(&calls),
         [args(&[
@@ -2217,13 +2364,12 @@ fn a_confirmed_approval_is_posted_with_or_without_a_comment() {
         fake.toasts(),
         [("Pull request approved".to_string(), ToastKind::Success)]
     );
-    // Loaded again, back on the reply form.
+    // Loaded again.
     assert_eq!(calls.borrow().len(), 3);
-    assert_eq!(form_ids(&shown(&fake, &panel)), [REPLY_FORM]);
+    assert_eq!(form_ids(&shown(&fake, &panel)), [FORM]);
 
     calls.borrow_mut().clear();
-    click(&fake, &panel, ASK_APPROVE).unwrap();
-    submit(&fake, &panel, APPROVE_FORM, "Ship it").unwrap();
+    submit(&fake, &panel, ids::APPROVE, "Ship it").unwrap();
     assert_eq!(
         writes(&calls),
         [args(&[
@@ -2241,31 +2387,35 @@ fn a_confirmed_approval_is_posted_with_or_without_a_comment() {
             .iter()
             .all(|call| matches_a_write_shape(call))
     );
+    assert_eq!(
+        fake.exec_write_prompts().len(),
+        2,
+        "each one was asked about"
+    );
 }
 
 #[test]
-fn request_changes_needs_a_text_and_a_confirmation() {
+fn request_changes_needs_a_text_before_anything_is_asked() {
     let (fake, calls, panel) = open_panel_with(gh_writes_ok);
-    click(&fake, &panel, ASK_REQUEST).unwrap();
+    // Without a text: a warning, nothing runs, the user is asked nothing.
+    submit(&fake, &panel, ids::REQUEST_CHANGES, " ").unwrap();
     assert!(calls.borrow().is_empty());
-    let tree = shown(&fake, &panel);
-    assert_text(&tree, "Request changes on #385 as you?");
-    assert_eq!(form_ids(&tree), [REQUEST_FORM]);
-    assert_eq!(look_of(&tree, "submit"), ButtonLook::Danger);
-
-    // Confirmed without a text: a warning, and nothing runs.
-    submit(&fake, &panel, REQUEST_FORM, " ").unwrap();
-    assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
     assert!(fake.toasts().is_empty());
     let tree = shown(&fake, &panel);
     assert_eq!(
         callouts(&tree),
         [(Tone::Warning, "Write what should change first.".to_string())]
     );
-    // Still confirming, so a text and Confirm is all it takes.
-    assert_eq!(form_ids(&tree), [REQUEST_FORM]);
+    assert_eq!(form_ids(&tree), [FORM]);
 
-    submit(&fake, &panel, REQUEST_FORM, "Please update the docs first.").unwrap();
+    submit(
+        &fake,
+        &panel,
+        ids::REQUEST_CHANGES,
+        "Please update the docs first.",
+    )
+    .unwrap();
     assert_eq!(
         writes(&calls),
         [args(&[
@@ -2284,7 +2434,49 @@ fn request_changes_needs_a_text_and_a_confirmation() {
     );
     let tree = shown(&fake, &panel);
     assert!(callouts(&tree).is_empty());
-    assert_eq!(form_ids(&tree), [REPLY_FORM]);
+    assert_eq!(form_ids(&tree), [FORM]);
+}
+
+/// The user says no in the app's confirmation: gh never runs, nothing is
+/// reloaded or toasted, and the form stays with the text and a quiet note.
+#[test]
+fn a_declined_post_runs_nothing_and_keeps_the_text() {
+    for (button, text) in [
+        (ids::REPLY, "Hello"),
+        (ids::APPROVE, ""),
+        (ids::APPROVE, "Ship it"),
+        (ids::REQUEST_CHANGES, "Docs first"),
+    ] {
+        let (fake, calls, panel) = open_panel_with(gh_writes_ok);
+        fake.answer_exec_writes(false);
+        let before = shown(&fake, &panel);
+        submit(&fake, &panel, button, text).unwrap();
+        assert!(calls.borrow().is_empty(), "{button}: gh ran");
+        assert_eq!(fake.exec_write_prompts().len(), 1, "{button}");
+        assert!(fake.toasts().is_empty(), "{button}");
+        let tree = shown(&fake, &panel);
+        assert_eq!(
+            callouts(&tree),
+            [(Tone::Muted, "Not posted.".to_string())],
+            "{button}"
+        );
+        // The same field with the same value: the host keeps the text.
+        assert_eq!(field(&tree), field(&before));
+        assert_eq!(form_ids(&tree), [FORM]);
+        assert!(
+            !fake
+                .ui_calls()
+                .iter()
+                .any(|c| matches!(c, UiCall::Patch { tree, .. } if tree.nodes.len() == 1)),
+            "the form was cleared"
+        );
+
+        // Allowed the next time, the note goes with the reload.
+        fake.answer_exec_writes(true);
+        submit(&fake, &panel, button, text).unwrap();
+        assert_eq!(writes(&calls).len(), 1, "{button}");
+        assert!(callouts(&shown(&fake, &panel)).is_empty());
+    }
 }
 
 #[test]
@@ -2303,9 +2495,8 @@ fn a_refused_approval_shows_the_reason_and_keeps_the_text() {
             gh_ok(args)
         }
     });
-    click(&fake, &panel, ASK_APPROVE).unwrap();
     let before = shown(&fake, &panel);
-    submit(&fake, &panel, APPROVE_FORM, "Ship it").unwrap();
+    submit(&fake, &panel, ids::APPROVE, "Ship it").unwrap();
 
     // Only the write ran: no reload, no probe of the account.
     assert_eq!(calls.borrow().len(), 1);
@@ -2324,7 +2515,7 @@ fn a_refused_approval_shows_the_reason_and_keeps_the_text() {
     // The field is the same node with the same value as before, which is
     // what makes the host keep the text the user typed.
     assert_eq!(field(&tree), field(&before));
-    assert_eq!(form_ids(&tree), [REPLY_FORM]);
+    assert_eq!(form_ids(&tree), [FORM]);
     assert!(
         !fake
             .ui_calls()
@@ -2373,13 +2564,26 @@ fn write_failures_are_told_apart() {
                 gh_ok(args)
             }
         });
-        submit(&fake, &panel, REPLY_FORM, "Hello").unwrap();
+        submit(&fake, &panel, ids::REPLY, "Hello").unwrap();
         assert_eq!(calls.borrow().len(), 1, "{wanted}");
         assert_eq!(
             callouts(&shown(&fake, &panel)),
             [(Tone::Danger, wanted.to_string())]
         );
     }
+    // A host with nobody to ask refuses the write: not posted, not a failure.
+    let (fake, _, panel) = open_panel_with(|args| {
+        if args[1] == "comment" {
+            Err(Error::Denied("exec: nobody to confirm the write".into()))
+        } else {
+            gh_ok(args)
+        }
+    });
+    submit(&fake, &panel, ids::REPLY, "Hello").unwrap();
+    assert_eq!(
+        callouts(&shown(&fake, &panel)),
+        [(Tone::Muted, "Not posted.".to_string())]
+    );
     // A long reason is clipped to 200 characters.
     let (fake, _, panel) = open_panel_with(|args| {
         if args[1] == "comment" {
@@ -2388,48 +2592,56 @@ fn write_failures_are_told_apart() {
             gh_ok(args)
         }
     });
-    submit(&fake, &panel, REPLY_FORM, "Hello").unwrap();
+    submit(&fake, &panel, ids::REPLY, "Hello").unwrap();
     assert_eq!(callouts(&shown(&fake, &panel))[0].1, "é".repeat(200));
 }
 
 #[test]
-fn post_ids_with_a_bad_slug_or_number_are_ignored() {
+fn form_ids_with_a_bad_slug_or_number_are_ignored() {
     let (fake, calls, panel) = open_panel_with(gh_writes_ok);
     let before = fake.ui_calls().len();
     for form in [
         "",
-        "post-reply",
-        "post-reply|",
-        "post-reply|northwind/parla",
-        "post-reply|northwind/parla|",
-        "post-reply|northwind/parla|abc",
-        "post-reply|northwind/parla|0385",
-        "post-reply|northwind/parla|385|1",
-        "post-reply|northwind/parla|--web",
-        "post-reply|-R/parla|385",
-        "post-reply|northwind/..|385",
-        "post-reply|northwind|385",
-        "post-reply|northwind/parla/x|385",
-        "post-approve|northwind/parla|385 --body=x",
-        "post-request-changes|../parla|385",
+        "compose-form",
+        "compose-form|",
+        "compose-form|northwind/parla",
+        "compose-form|northwind/parla|",
+        "compose-form|northwind/parla|abc",
+        "compose-form|northwind/parla|0385",
+        "compose-form|northwind/parla|385|1",
+        "compose-form|northwind/parla|--web",
+        "compose-form|-R/parla|385",
+        "compose-form|northwind/..|385",
+        "compose-form|northwind|385",
+        "compose-form|northwind/parla/x|385",
+        "compose-form|northwind/parla|385 --body=x",
+        "compose-form|../parla|385",
+        // The ids of the removed in-panel confirmation post nothing.
+        "post-reply|northwind/parla|385",
+        "post-approve|northwind/parla|385",
+        "post-request-changes|northwind/parla|385",
+        "ask-approve|northwind/parla|385",
+        "cancel-review|northwind/parla|385",
         "post-merge|northwind/parla|385",
-        // Ids of buttons are no forms.
-        ASK_APPROVE,
-        ASK_REQUEST,
-        CANCEL,
+        // Ids of buttons and other nodes are no forms.
         "refresh-panel|northwind/parla|385",
         "open-panel|northwind/parla|385",
-        "submit",
+        "reply",
+        "approve",
+        "request-changes",
         "compose",
     ] {
-        submit(&fake, &panel, form, "Hello").unwrap();
+        for button in [ids::REPLY, ids::APPROVE, ids::REQUEST_CHANGES] {
+            submit_with(&fake, &panel, form, button, "Hello").unwrap();
+        }
     }
     assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
     assert_eq!(fake.ui_calls().len(), before);
 }
 
 #[test]
-fn a_render_or_a_refresh_never_issues_a_write() {
+fn a_render_a_click_or_a_refresh_never_issues_a_write() {
     let fake = host();
     let calls = on_gh(&fake, gh_writes_ok);
     for url in [PR_URL, ISSUE_URL, COMMIT_URL, RUN_URL, BLOB_URL, GIST_URL] {
@@ -2438,9 +2650,18 @@ fn a_render_or_a_refresh_never_issues_a_write() {
     click(&fake, VIEW, "open-panel|northwind/parla|385").unwrap();
     let (panel, _) = opened_panel(&fake);
     click(&fake, &panel, "refresh-panel|northwind/parla|385").unwrap();
-    click(&fake, &panel, ASK_APPROVE).unwrap();
-    click(&fake, &panel, ASK_REQUEST).unwrap();
-    click(&fake, &panel, CANCEL).unwrap();
+    // A click is never a post: not on a button of the form, not on the
+    // form, not on the ids the in-panel confirmation used to have.
+    for id in [
+        ids::REPLY,
+        ids::APPROVE,
+        ids::REQUEST_CHANGES,
+        FORM,
+        "ask-approve|northwind/parla|385",
+        "post-approve|northwind/parla|385",
+    ] {
+        click(&fake, &panel, id).unwrap();
+    }
     GithubPreviewer::view_event(
         panel.clone(),
         Event::Tab(IndexEvent {
@@ -2461,16 +2682,20 @@ fn a_render_or_a_refresh_never_issues_a_write() {
     GithubPreviewer::view_event(panel.clone(), Event::Refresh).unwrap();
     assert!(!calls.borrow().is_empty());
     assert!(writes(&calls).is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
     assert_all_allowed(&calls);
 
     // And outside a user action the host refuses one: the panel says why.
-    submit(&fake, &panel, REPLY_FORM, "Hello").unwrap_or(());
+    submit(&fake, &panel, ids::REPLY, "Hello").unwrap_or(());
     fake.set_invocation(Invocation::Background);
     let refused = GithubPreviewer::view_event(
         panel.clone(),
         Event::Submit(SubmitEvent {
-            form: REPLY_FORM.into(),
-            values: vec![(ids::BODY.to_string(), FieldValue::Text("Hello".into()))],
+            form: FORM.into(),
+            values: vec![
+                (ids::BODY.to_string(), FieldValue::Text("Hello".into())),
+                (ids::REPLY.to_string(), FieldValue::Toggle(true)),
+            ],
         }),
     );
     assert!(refused.is_ok());
@@ -2479,17 +2704,18 @@ fn a_render_or_a_refresh_never_issues_a_write() {
 
 #[test]
 fn compose_states_are_valid_trees() {
-    let notice = panel::write_failure(&Failure::Refused("x".repeat(200)));
-    for confirm in [None, Some(Review::Approve), Some(Review::RequestChanges)] {
-        for notice in [None, Some(&notice)] {
-            view::validate(&panel::compose(&repo(), "385", confirm, notice).build()).unwrap();
-        }
+    let failed = panel::write_failure(&Failure::Refused("x".repeat(200)));
+    let warning = panel::Notice::Warning(strings::WRITE_FIRST.to_string());
+    let declined = panel::write_failure(&Failure::Declined);
+    assert_eq!(declined, panel::Notice::Declined);
+    for notice in [None, Some(&failed), Some(&warning), Some(&declined)] {
+        view::validate(&panel::compose(&repo(), "385", notice).build()).unwrap();
     }
     view::validate(&panel::compose_cleared().build()).unwrap();
 }
 
 #[test]
-fn a_full_panel_still_has_room_for_a_confirmation_and_a_notice() {
+fn a_full_panel_still_has_room_for_a_notice() {
     let (fake, _, panel) = open_panel_with(move |args| {
         if args[1] == "diff" {
             ok(big_diff(50, 100))
@@ -2499,13 +2725,206 @@ fn a_full_panel_still_has_room_for_a_confirmation_and_a_notice() {
             gh_ok(args)
         }
     });
-    click(&fake, &panel, ASK_REQUEST).unwrap();
-    submit(&fake, &panel, REQUEST_FORM, "").unwrap();
+    submit(&fake, &panel, ids::REQUEST_CHANGES, "").unwrap();
     let tree = shown(&fake, &panel);
     assert_eq!(callouts(&tree)[0].0, Tone::Warning);
-    submit(&fake, &panel, REQUEST_FORM, "Docs first").unwrap();
+    submit(&fake, &panel, ids::REQUEST_CHANGES, "Docs first").unwrap();
     let tree = shown(&fake, &panel);
     assert_eq!(callouts(&tree), [(Tone::Danger, "x".repeat(200))]);
     assert!(tree.nodes.len() <= view::MAX_NODES);
     assert!(view::size(&tree) <= view::MAX_BYTES);
+}
+
+// Markdown in the panel.
+
+/// What `gh pr view` prints for the panel, with another description and
+/// `comments` comments and reviews that all say `comment`.
+fn panel_json(body: &str, comment: &str, comments: usize) -> String {
+    let mut pr: serde_json::Value = serde_json::from_str(PR_PANEL).unwrap();
+    pr["body"] = body.into();
+    for key in ["comments", "reviews"] {
+        let first = pr[key][0].clone();
+        let list = pr[key].as_array_mut().unwrap();
+        while list.len() < comments {
+            list.push(first.clone());
+        }
+        for item in list {
+            item["body"] = comment.into();
+        }
+    }
+    pr.to_string()
+}
+
+fn panel_showing(json: String, diff: String) -> ViewTree {
+    let fake = host();
+    on_gh(&fake, move |args| match args[1].as_str() {
+        "view" => ok(&json),
+        "diff" => ok(&diff),
+        _ => gh_ok(args),
+    });
+    click(&fake, VIEW, "open-panel|northwind/parla|385").unwrap();
+    let (_, tree) = opened_panel(&fake);
+    view::validate(&tree).unwrap();
+    assert!(tree.nodes.len() <= view::MAX_NODES, "{}", tree.nodes.len());
+    assert!(
+        view::size(&tree) <= view::MAX_BYTES,
+        "{}",
+        view::size(&tree)
+    );
+    tree
+}
+
+/// The text and the address of every link span.
+fn link_spans(tree: &ViewTree) -> Vec<(String, String)> {
+    tree.nodes
+        .iter()
+        .filter_map(|n| match &n.kind {
+            NodeKind::Text(spans) => Some(spans),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|s| Some((s.text.clone(), s.link.clone()?)))
+        .collect()
+}
+
+#[test]
+fn the_panel_draws_the_description_and_the_comments_as_markdown() {
+    let body = "## Summary\n\n\
+        Makes **Parla Light** the default. See [#380](https://github.com/northwind/parla/issues/380) \
+        and [the notes](https://example.com/notes).\n\n\
+        - [x] renames `Paper`\n- [ ] docs\n\n\
+        ```rust\nlet ring = focus();\n```\n";
+    let comment = "> Docs still say Paper.\n\nFixed in `site/`, **thanks**.";
+    let tree = panel_showing(panel_json(body, comment, 2), PR_DIFF.into());
+
+    // Overview: the description.
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.kind == NodeKind::Heading("Summary".into()))
+    );
+    assert_text(
+        &tree,
+        "Makes Parla Light the default. See #380 and the notes (https://example.com/notes).",
+    );
+    assert_text(&tree, "\u{2713} renames Paper\n\u{25a1} docs");
+    let code = code_blocks(&tree);
+    assert_eq!(code.len(), 1);
+    assert_eq!(
+        (code[0].text.as_str(), code[0].language.as_deref()),
+        ("let ring = focus();", Some("rust"))
+    );
+    // Only the github.com link is a link; the other one is text.
+    assert_eq!(
+        link_spans(&tree),
+        [(
+            "#380".to_string(),
+            "https://github.com/northwind/parla/issues/380".to_string()
+        )]
+    );
+    // Conversation: two comments and the two reviews, each a quote in a
+    // card and a line.
+    let all = texts(&tree);
+    let count = |wanted: &str| all.iter().filter(|t| *t == wanted).count();
+    assert_eq!(count("Docs still say Paper."), 4);
+    assert_eq!(count("Fixed in site/, thanks."), 4);
+    let cards: Vec<usize> = (0..tree.nodes.len())
+        .filter(|&i| matches!(tree.nodes[i].kind, NodeKind::Card))
+        .collect();
+    assert_eq!(cards.len(), 4);
+    for card in cards {
+        assert_eq!(tree.nodes[card + 1].parent, Some(card as u32));
+        assert_eq!(
+            texts(&ViewTree {
+                nodes: vec![tree.nodes[card + 1].clone()]
+            }),
+            ["Docs still say Paper."]
+        );
+    }
+    // Nothing is left as raw markdown.
+    for raw in ["## ", "**", "- [", "```", "> Docs", "`"] {
+        assert_no_text(&tree, raw);
+    }
+}
+
+#[test]
+fn a_description_without_text_still_says_so() {
+    let tree = panel_showing(panel_json(" \n", "", 2), PR_DIFF.into());
+    assert_text(&tree, "No description provided.");
+}
+
+#[test]
+fn huge_markdown_bodies_are_cut_with_a_link_and_leave_room_for_the_diff() {
+    let unit = "## Title\n\nSome **bold** text with `code` and a [link](https://github.com/northwind/parla).\n\n\
+                - [x] one\n- [ ] two\n\n```rust\nlet x = 1;\n```\n\n> quoted\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n";
+    let body = unit.repeat(300 * 1024 / unit.len() + 1);
+    assert!(body.len() >= 300 * 1024);
+    let comment = &body[..100 * 1024];
+    let whole = |tree: &ViewTree| -> Vec<String> {
+        link_spans(tree)
+            .into_iter()
+            .filter(|(text, _)| text == "Show on GitHub")
+            .map(|(_, url)| url)
+            .collect()
+    };
+
+    // The description links to the pull request, a comment to itself and a
+    // review, which has no address of its own, to the pull request.
+    let tree = panel_showing(panel_json(&body, comment, 2), big_diff(50, 100));
+    let mut links = whole(&tree);
+    assert_eq!(links.remove(0), PR_URL);
+    links.sort();
+    assert_eq!(
+        links,
+        [
+            PR_URL.to_string(),
+            PR_URL.to_string(),
+            format!("{PR_URL}#issuecomment-1"),
+            format!("{PR_URL}#issuecomment-2"),
+        ]
+    );
+
+    // The description, then the 30 newest of the 80 remarks.
+    let tree = panel_showing(panel_json(&body, comment, 40), big_diff(50, 100));
+    assert_eq!(whole(&tree).len(), 31);
+    assert_text(&tree, "50 more comments on GitHub");
+    // Every link span is one the app opens.
+    for (_, url) in link_spans(&tree) {
+        assert!(url.starts_with("https://github.com/"), "{url}");
+    }
+    // The diff still gets a good share.
+    let shown: usize = diffs(&tree)
+        .iter()
+        .flat_map(|d| &d.hunks)
+        .map(|h| h.lines.len())
+        .sum();
+    assert!(shown >= 500, "{shown} diff lines");
+}
+
+#[test]
+fn the_fullest_panel_stays_under_the_tree_limits() {
+    let body = "word ".repeat(60_000);
+    let mut pr: serde_json::Value = serde_json::from_str(&panel_json(&body, &body, 40)).unwrap();
+    let check = pr["statusCheckRollup"][0].clone();
+    let checks = pr["statusCheckRollup"].as_array_mut().unwrap();
+    while checks.len() < 150 {
+        let mut next = check.clone();
+        next["name"] = "n".repeat(300).into();
+        next["workflowName"] = "w".repeat(300).into();
+        checks.push(next);
+    }
+    let file = pr["files"][0].clone();
+    let files = pr["files"].as_array_mut().unwrap();
+    for i in files.len()..400 {
+        let mut next = file.clone();
+        next["path"] = format!("crates/some/long/directory/name_{i}/src/file_{i}.rs").into();
+        files.push(next);
+    }
+    // `panel_showing` checks the tree and both limits.
+    let tree = panel_showing(pr.to_string(), big_diff(50, 100));
+    assert_eq!(tab_labels(&tree).1.len(), 4);
+    assert_text(
+        &tree,
+        "Posted as you through gh. Parla asks before each post.",
+    );
 }

@@ -80,6 +80,16 @@ pub enum WriteAction {
     Snooze {
         minutes: Option<u32>,
     },
+    /// Runs one local command the user granted to a plugin. It goes to no
+    /// workspace: what it changes is the program's business, so the prompt
+    /// shows the command and its text and nothing it would have to guess.
+    RunCommand {
+        program: Arc<str>,
+        /// The arguments in order, without the free text.
+        args: Arc<[Arc<str>]>,
+        /// The free text the command carries (what is posted), exactly.
+        text: Option<Arc<str>>,
+    },
 }
 
 impl WriteAction {
@@ -105,7 +115,33 @@ impl WriteAction {
             WriteAction::Presence { .. } => "set_presence",
             WriteAction::Snooze { minutes: Some(_) } => "snooze",
             WriteAction::Snooze { minutes: None } => "end_snooze",
+            WriteAction::RunCommand { .. } => "run_command",
         }
+    }
+
+    /// The command line of a [`WriteAction::RunCommand`] as the prompt
+    /// shows it: the program and its arguments, an argument with a space or
+    /// a quote in single quotes.
+    pub fn command_line(&self) -> Option<String> {
+        let WriteAction::RunCommand { program, args, .. } = self else {
+            return None;
+        };
+        let mut line = program.to_string();
+        for arg in args.iter() {
+            line.push(' ');
+            let plain = !arg.is_empty()
+                && !arg
+                    .chars()
+                    .any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
+            if plain {
+                line.push_str(arg);
+            } else {
+                line.push('\'');
+                line.push_str(&arg.replace('\'', "'\\''"));
+                line.push('\'');
+            }
+        }
+        Some(line)
     }
 
     /// The conversation the write goes to, if it goes to one.
@@ -139,7 +175,8 @@ impl WriteAction {
             WriteAction::SetStatus { .. }
             | WriteAction::Reminder { .. }
             | WriteAction::Presence { .. }
-            | WriteAction::Snooze { .. } => None,
+            | WriteAction::Snooze { .. }
+            | WriteAction::RunCommand { .. } => None,
         }
     }
 
@@ -231,6 +268,15 @@ impl WriteAction {
             }),
             WriteAction::Presence { away } => json!({ "away": away }),
             WriteAction::Snooze { minutes } => json!({ "minutes": minutes }),
+            WriteAction::RunCommand {
+                program,
+                args,
+                text,
+            } => json!({
+                "program": &**program,
+                "arguments": args.iter().map(|a| &**a).collect::<Vec<_>>(),
+                "text": text.as_deref(),
+            }),
         }
     }
 }

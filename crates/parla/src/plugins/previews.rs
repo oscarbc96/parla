@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
 use domain::{Block, ContentParser, ConversationId, Inline, Message};
 use gpui::{App, Global, SharedString, WeakEntity};
@@ -18,6 +19,7 @@ use plugin_view::{ViewEvent, ViewId, ViewTree};
 use settings::PluginsSettings;
 
 use super::PluginManager;
+use super::manager::on_runtime;
 use crate::session::WorkspaceSession;
 
 /// Bounded cache per plugin, by URL.
@@ -56,9 +58,18 @@ struct PluginCache {
     entries: HashMap<String, Entry>,
     /// Oldest first, so eviction is O(1).
     order: VecDeque<String>,
+    /// The links this plugin's cards may open, built once from its manifest
+    /// (the cache is dropped with the instance when its settings change).
+    links: Option<LinkGate>,
 }
 
 impl PluginCache {
+    fn links(&mut self, manifest: &plugin_host::manifest::Manifest) -> LinkGate {
+        self.links
+            .get_or_insert_with(|| super::ui::OpenUrlHosts::from_manifest(manifest).gate())
+            .clone()
+    }
+
     fn view(&self, plugin: &str) -> ViewId {
         super::ui::next_view_id(plugin)
     }
@@ -90,7 +101,13 @@ struct Inner {
     refresh_counts: HashMap<String, usize>,
     /// Whether the installed set has been read once.
     refreshed: bool,
+    /// See [`LinkPreviews::observe_events`].
+    observer: Option<EventObserver>,
+    /// See [`LinkPreviews::delivered`].
+    delivered: u64,
 }
+
+type EventObserver = Arc<dyn Fn(&ViewId, &ViewEvent) + Send + Sync>;
 
 /// A global cache. Cheap to clone; the mutable part is behind one short lock.
 #[derive(Clone, Default)]
@@ -120,7 +137,6 @@ impl LinkPreviews {
         plugins: &PluginsSettings,
         m: &Message,
         parser: &dyn ContentParser,
-        plugin: SharedString,
         conversation: ConversationId,
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
@@ -132,19 +148,20 @@ impl LinkPreviews {
         let renderers = manager.renderers(plugins);
         let mut out = Vec::new();
         for url in urls.iter().take(3) {
-            let Some((id, _)) = renderers.iter().find_map(|(id, manifest)| {
+            let Some((id, plugin, manifest)) = renderers.iter().find_map(|(id, manifest)| {
                 let parsed = url::Url::parse(url).ok()?;
                 plugin_host::renderer::renderer_for(manifest, &parsed)
-                    .map(|r| (id.clone(), r.id.clone()))
+                    .map(|_| (id.clone(), plugin_label(id, manifest), manifest))
             }) else {
                 continue;
             };
-            let (state, view, expired) = {
+            let (state, view, expired, links) = {
                 let mut inner = self.lock();
                 let cache = inner.plugins.entry(id.clone()).or_default();
+                let links = cache.links(manifest);
                 if let Some(entry) = cache.get(url) {
                     let expired = Instant::now() >= entry.expires;
-                    (entry.state.clone(), entry.view.clone(), expired)
+                    (entry.state.clone(), entry.view.clone(), expired, links)
                 } else {
                     let view = cache.view(&id);
                     let entry = Entry {
@@ -154,7 +171,7 @@ impl LinkPreviews {
                         session: Some(this.clone()),
                     };
                     cache.put(url, entry);
-                    (State::Loading, view, true)
+                    (State::Loading, view, true, links)
                 }
             };
             if expired {
@@ -171,6 +188,7 @@ impl LinkPreviews {
                 view,
                 url: url.clone(),
                 plugin: plugin.clone(),
+                links,
                 state: state.public(),
             });
         }
@@ -180,8 +198,12 @@ impl LinkPreviews {
             self.lock().refreshed = true;
             let manager = manager.clone();
             let settings = plugins.clone();
-            cx.spawn(async move |_| manager.refresh(&settings).await)
-                .detach();
+            let handle = crate::runtime::handle(cx);
+            cx.spawn(async move |_| {
+                // A failed refresh is logged there; the next draw asks again.
+                let _ = on_runtime(handle, async move { manager.refresh(&settings).await }).await;
+            })
+            .detach();
         }
         out
     }
@@ -213,11 +235,20 @@ impl LinkPreviews {
             conversation: Some(conversation.0.as_ref().to_owned()),
             ..Default::default()
         };
+        // The plugin engine needs the app's Tokio runtime (its deadlines are
+        // Tokio timers), and a render must not run on the UI thread.
+        let handle = crate::runtime::handle(cx);
         cx.spawn(async move |cx| {
-            let out = manager
-                .render(&settings, &url, &view, context)
-                .await
-                .map_err(|_| SharedString::default());
+            let (render_url, render_view) = (url.to_string(), view.clone());
+            let out = on_runtime(handle, async move {
+                manager
+                    .render(&settings, &render_url, &render_view, context)
+                    .await
+            })
+            .await
+            // A render that panicked is a card that failed, like any other.
+            .unwrap_or_else(|e| Err(e.to_string()))
+            .map_err(|_| SharedString::default());
             cx.update(move |cx| {
                 service.finish(&id, &url, &view, out, this, cx);
             });
@@ -285,6 +316,20 @@ impl LinkPreviews {
         }
     }
 
+    /// A seam for the window's tests: `observer` sees every view event handed
+    /// to [`Self::event`], before it is known whether a plugin takes it.
+    #[doc(hidden)]
+    pub fn observe_events(&self, observer: impl Fn(&ViewId, &ViewEvent) + Send + Sync + 'static) {
+        self.lock().observer = Some(Arc::new(observer));
+    }
+
+    /// A seam for the window's tests: how many view events were handed on to
+    /// the plugin manager.
+    #[doc(hidden)]
+    pub fn delivered(&self) -> u64 {
+        self.lock().delivered
+    }
+
     /// Delivers a click or input in a card to its plugin.
     pub fn event(
         &self,
@@ -295,17 +340,26 @@ impl LinkPreviews {
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
     ) {
-        let Some(id) = view.split_once(':').map(|(p, _)| p.to_owned()) else {
-            return;
-        };
-        if !self.lock().plugins.contains_key(&id) {
+        let observer = self.lock().observer.clone();
+        if let Some(observer) = observer {
+            observer(view, &event);
+        }
+        // Host-assigned ids are `<plugin>:<n>`. Whether a card of that plugin
+        // is cached says nothing about its panels, so that is not asked: the
+        // manager drops an event for a plugin that is not installed.
+        if !view.contains(':') {
             return;
         }
+        self.lock().delivered += 1;
         let manager = manager.clone();
         let settings = plugins.clone();
         let view = view.clone();
+        let handle = crate::runtime::handle(cx);
         cx.spawn(async move |cx| {
-            let _ = manager.view_event(&settings, &view, event).await;
+            let _ = on_runtime(handle, async move {
+                manager.view_event(&settings, &view, event).await
+            })
+            .await;
             this.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
@@ -372,6 +426,14 @@ impl LinkPreviews {
                 });
             }
         }
+    }
+}
+
+/// The name on a card's plugin tag: the manifest's own, never the provider's.
+fn plugin_label(id: &str, manifest: &plugin_host::manifest::Manifest) -> SharedString {
+    match &manifest.name {
+        plugin_host::manifest::LocalisedText::Literal(name) => name.clone().into(),
+        plugin_host::manifest::LocalisedText::Key(_) => id.to_owned().into(),
     }
 }
 
@@ -495,6 +557,30 @@ mod tests {
         assert_eq!(cache.entries.len(), MAX_PER_PLUGIN);
         assert!(cache.get("https://example.test/0").is_none());
         assert!(cache.get("https://example.test/9").is_some());
+    }
+
+    /// GPUI's executor has no Tokio reactor and is the UI thread: every
+    /// call into the plugin engine from this file goes through
+    /// `on_runtime`. The behaviour is tested with the packaged plugin in
+    /// `tests/plugins_github.rs`; this guard also covers `refresh`, which
+    /// would only block the UI thread, and any call added later.
+    #[test]
+    fn every_engine_call_goes_through_the_tokio_runtime() {
+        let source = include_str!("previews.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        let wrapper = "on_runtime(handle,asyncmove{";
+        let mut calls = 0;
+        for call in ["manager.render(", "manager.view_event(", "manager.refresh("] {
+            for (at, _) in code.match_indices(call) {
+                calls += 1;
+                assert!(
+                    code[..at].ends_with(wrapper),
+                    "`{call}` is awaited outside `on_runtime`"
+                );
+            }
+        }
+        assert_eq!(calls, 3, "render, view_event and refresh are each called");
     }
 
     fn seed(previews: &LinkPreviews, plugin: &str, url: &str) {

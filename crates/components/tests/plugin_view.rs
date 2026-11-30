@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::plugin_view::{ViewUi, is_drawable, render_tree};
+use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
 use components::timeline::{LinkPreview, LinkPreviewState};
 use components::{PluginPanel, PluginPanelEvent, Timeline, TimelineSource};
 use domain::test_support::{cid, member, msg, uid};
@@ -271,6 +271,8 @@ fn a_text_link_opens_through_the_link_hook(cx: &mut TestAppContext) {
     let seen = opened.clone();
     view.update(vcx, |h, cx| {
         h.ui.set_open_url(Some(Rc::new(move |url, _, _| seen.borrow_mut().push(url))));
+        // The host allows this view every link; the scheme rule still holds.
+        h.ui.set_link_gate(LinkGate::new(|_| true));
         cx.notify();
     });
     vcx.run_until_parked();
@@ -283,6 +285,66 @@ fn a_text_link_opens_through_the_link_hook(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     // A scheme outside the allowlist never reaches the hook.
     click(vcx, "pv-bad");
+    assert_eq!(*opened.borrow(), ["https://example.com/pr/1".to_string()]);
+}
+
+/// A link span is opened only when the host's gate for that view allows its
+/// URL; a view the host gave no gate opens nothing.
+#[gpui::test]
+fn a_text_link_opens_only_when_the_views_gate_allows_it(cx: &mut TestAppContext) {
+    let link = |text: &str, url: &str| Span {
+        text: text.into(),
+        bold: false,
+        italic: false,
+        code: false,
+        link: Some(url.into()),
+    };
+    let (view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(
+                Some("ok"),
+                Some(0),
+                NodeKind::Text(vec![link(
+                    "On the granted host",
+                    "https://example.com/pr/1",
+                )]),
+            ),
+            node(
+                Some("other"),
+                Some(0),
+                NodeKind::Text(vec![link("Somewhere else", "https://example.org/pr/1")]),
+            ),
+        ]),
+    );
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    view.update(vcx, |h, cx| {
+        h.ui.set_open_url(Some(Rc::new(move |url, _, _| seen.borrow_mut().push(url))));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let first_glyph = |vcx: &mut VisualTestContext, id: &'static str| {
+        let b = vcx.debug_bounds(id).expect("link text");
+        vcx.simulate_click(
+            gpui::Point::new(b.left() + gpui::px(4.0), b.center().y),
+            Modifiers::none(),
+        );
+        vcx.run_until_parked();
+    };
+    // No gate: nothing opens.
+    first_glyph(vcx, "pv-ok");
+    first_glyph(vcx, "pv-other");
+    assert!(opened.borrow().is_empty(), "{:?}", opened.borrow());
+
+    view.update(vcx, |h, cx| {
+        h.ui.set_link_gate(LinkGate::new(|url| url.starts_with("https://example.com/")));
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    first_glyph(vcx, "pv-other");
+    first_glyph(vcx, "pv-ok");
     assert_eq!(*opened.borrow(), ["https://example.com/pr/1".to_string()]);
 }
 
@@ -332,8 +394,78 @@ fn typing_in_an_input_sends_change_and_a_form_button_submits(cx: &mut TestAppCon
             values: vec![
                 ("lines".into(), FieldValue::Text("40".into())),
                 ("code".into(), FieldValue::Toggle(true)),
+                // The pressed button comes last, after the fields.
+                ("save".into(), FieldValue::Toggle(true)),
             ]
         }]
+    );
+}
+
+/// A form with several buttons: each submit names its button last.
+#[gpui::test]
+fn a_submit_names_the_pressed_button_after_the_fields(cx: &mut TestAppContext) {
+    let (_view, events, vcx) = host(
+        cx,
+        tree(vec![
+            node(Some("form"), None, NodeKind::Form),
+            node(
+                Some("note"),
+                Some(0),
+                NodeKind::Input(TextInput {
+                    label: "Note".into(),
+                    value: "hello".into(),
+                    placeholder: None,
+                }),
+            ),
+            node(None, Some(0), NodeKind::Row),
+            node(Some("first"), Some(2), button("First", false)),
+            node(Some("second"), Some(2), button("Second", false)),
+            node(Some("off"), Some(2), button("Off", true)),
+        ]),
+    );
+    click(vcx, "pv-second");
+    click(vcx, "pv-first");
+    click(vcx, "pv-off");
+    let submit = |button: &str| ViewEvent::Submit {
+        form: "form".into(),
+        values: vec![
+            ("note".into(), FieldValue::Text("hello".into())),
+            (button.into(), FieldValue::Toggle(true)),
+        ],
+    };
+    assert_eq!(*events.borrow(), [submit("second"), submit("first")]);
+}
+
+/// A long line of code scrolls sideways inside its frame; the frame keeps
+/// to the view's width.
+#[gpui::test]
+fn a_long_code_line_stays_inside_the_view(cx: &mut TestAppContext) {
+    let long = format!("let value = [{}];", "\"item\", ".repeat(80));
+    let (_view, _events, vcx) = host(
+        cx,
+        tree(vec![
+            node(None, None, NodeKind::Column),
+            node(
+                Some("code"),
+                Some(0),
+                NodeKind::Code(plugin_view::CodeBlock {
+                    text: format!("{long}\nshort();"),
+                    language: Some("rust".into()),
+                    line_numbers: false,
+                    highlight: None,
+                }),
+            ),
+        ]),
+    );
+    let window = vcx.update(|w, _| w.viewport_size());
+    let frame = vcx.debug_bounds("pv-code").expect("the code frame");
+    assert!(frame.right() <= window.width, "{frame:?} in {window:?}");
+    let scroll = vcx.debug_bounds("pv-code-scroll").expect("the scroll area");
+    assert!(scroll.right() <= frame.right());
+    // Two lines high, not wrapped into more.
+    assert!(
+        frame.size.height < themes::metrics::SPACE_10 * 2.0,
+        "{frame:?}"
     );
 }
 
@@ -442,9 +574,44 @@ struct Src {
     previews: Vec<(String, LinkPreview)>,
     asked: Vec<String>,
     events: Vec<(String, ViewEvent)>,
+    /// The workspace's own link card on the message with a link, by the URL
+    /// its title links to.
+    link_card: Option<&'static str>,
+}
+
+/// Plain text, plus the provider's own card for the link when one is set.
+struct CardParser(Option<&'static str>);
+
+impl domain::ContentParser for CardParser {
+    fn parse(&self, m: &Message) -> domain::RichText {
+        use domain::{Block, Inline, Style};
+        let mut blocks = domain::RichText::plain(&m.text).blocks.to_vec();
+        if let Some(url) = self.0.filter(|_| m.text.contains("https://")) {
+            blocks.push(Block::Card(domain::Card {
+                color: None,
+                author: None,
+                title: Some(Inline::Link {
+                    url: url.into(),
+                    label: Some("A pull request, as the workspace shows it".into()),
+                    style: Style::default(),
+                }),
+                body: vec![],
+                fields: vec![],
+                image: None,
+                thumb: None,
+                footer: None,
+            }));
+        }
+        domain::RichText {
+            blocks: Arc::from(blocks),
+        }
+    }
 }
 
 impl TimelineSource for Src {
+    fn content(&self) -> Arc<dyn domain::ContentParser> {
+        Arc::new(CardParser(self.link_card))
+    }
     fn link_previews(&mut self, m: &Message, _: &mut App) -> Vec<LinkPreview> {
         self.asked.push(m.id.ts.0.to_string());
         self.previews
@@ -482,6 +649,7 @@ fn preview(view: &str, state: LinkPreviewState) -> LinkPreview {
         view: view.into(),
         url: "https://example.com/acme/app/pull/385".into(),
         plugin: "Link previewer".into(),
+        links: LinkGate::default(),
         state,
     }
 }
@@ -501,6 +669,20 @@ fn card_tree() -> Arc<ViewTree> {
 fn timeline<'a>(
     cx: &'a mut TestAppContext,
     previews: Vec<(&str, LinkPreview)>,
+) -> (
+    Entity<Src>,
+    Entity<Timeline<Src>>,
+    &'a mut VisualTestContext,
+) {
+    timeline_with_card(cx, previews, None)
+}
+
+/// [`timeline`] whose message with a link also carries the workspace's own
+/// card for `link_card`.
+fn timeline_with_card<'a>(
+    cx: &'a mut TestAppContext,
+    previews: Vec<(&str, LinkPreview)>,
+    link_card: Option<&'static str>,
 ) -> (
     Entity<Src>,
     Entity<Timeline<Src>>,
@@ -540,6 +722,7 @@ fn timeline<'a>(
             .collect(),
         asked: Vec::new(),
         events: Vec::new(),
+        link_card,
     });
     let source = src.clone();
     let (view, vcx) =
@@ -623,6 +806,81 @@ fn a_loading_preview_becomes_the_tree_when_the_source_notifies(cx: &mut TestAppC
     assert_eq!(view.read_with(vcx, |t, _| t.preview_views()), 0);
 }
 
+const PREVIEWED: &str = "https://example.com/acme/app/pull/385";
+
+#[gpui::test]
+fn a_ready_preview_replaces_the_workspace_card_of_the_same_link(cx: &mut TestAppContext) {
+    let (src, _view, vcx) = timeline_with_card(
+        cx,
+        vec![("2000.000001", preview("view-1", LinkPreviewState::Loading))],
+        Some(PREVIEWED),
+    );
+    // While the plugin is still rendering, the workspace's card is all the
+    // reader has: it stays.
+    assert!(vcx.debug_bounds("link-preview-loading").is_some());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Ready(card_tree());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("pv-title").is_some(), "the plugin's card");
+    assert!(
+        vcx.debug_bounds("rich-card").is_none(),
+        "the same link is not previewed twice"
+    );
+    // The row was laid out again without the card it lost.
+    let row = vcx.debug_bounds("timeline-row-2000.000001").expect("row");
+    let card = vcx.debug_bounds("link-preview-view-1").expect("card");
+    assert!(row.contains(&card.origin) && row.contains(&card.bottom_right()));
+
+    // A preview that failed shows one muted line: the workspace's card is
+    // back, and it stays when the plugin has no preview at all.
+    src.update(vcx, |s, cx| {
+        s.previews[0].1.state = LinkPreviewState::Failed("The helper is not signed in".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("link-preview-failed").is_some());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+    src.update(vcx, |s, cx| {
+        s.previews.clear();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("rich-card").is_some());
+}
+
+#[gpui::test]
+fn a_ready_preview_leaves_the_card_of_another_link(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = timeline_with_card(
+        cx,
+        vec![(
+            "2000.000001",
+            preview("view-1", LinkPreviewState::Ready(card_tree())),
+        )],
+        Some("https://example.com/acme/app/pull/386"),
+    );
+    assert!(vcx.debug_bounds("pv-title").is_some());
+    assert!(vcx.debug_bounds("rich-card").is_some());
+}
+
+#[gpui::test]
+fn a_trailing_slash_does_not_keep_the_workspace_card(cx: &mut TestAppContext) {
+    let (_src, _view, vcx) = timeline_with_card(
+        cx,
+        vec![(
+            "2000.000001",
+            preview("view-1", LinkPreviewState::Ready(card_tree())),
+        )],
+        Some("https://example.com/acme/app/pull/385/"),
+    );
+    assert_eq!(preview("x", LinkPreviewState::Loading).url, PREVIEWED);
+    assert!(vcx.debug_bounds("pv-title").is_some());
+    assert!(vcx.debug_bounds("rich-card").is_none());
+}
+
 fn panel(
     cx: &mut TestAppContext,
 ) -> (
@@ -676,6 +934,55 @@ fn the_panel_sends_refresh_close_and_the_view_events(cx: &mut TestAppContext) {
             PluginPanelEvent::Close,
         ]
     );
+}
+
+/// The header's "Pop out into a window" button sits left of Close, says
+/// what it does to a screen reader, and only asks: the host moves the view.
+/// In a window of its own the header has neither button and names the
+/// workspace.
+#[gpui::test]
+fn the_panel_asks_to_be_popped_out_and_changes_its_header_in_a_window(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(card_tree(), cx));
+    vcx.run_until_parked();
+    let pop_out = vcx.debug_bounds("plugin-panel-pop-out").expect("drawn");
+    let close = vcx.debug_bounds("plugin-panel-close").expect("drawn");
+    let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("drawn");
+    assert!(refresh.right() <= pop_out.left() && pop_out.right() <= close.left());
+    assert_eq!(
+        crate::common::en().format("components", "plugin-panel-pop-out", None),
+        "Pop out into a window"
+    );
+    assert!(vcx.debug_bounds("plugin-panel-workspace").is_none());
+    click(vcx, "plugin-panel-pop-out");
+    assert_eq!(*events.borrow(), [PluginPanelEvent::PopOut]);
+    assert!(!view.read_with(vcx, |p, _| p.is_windowed()));
+
+    view.update(vcx, |p, cx| {
+        p.set_window_chrome(
+            Some(components::plugin_panel::WindowChrome {
+                workspace: "Northwind".into(),
+                lights: true,
+            }),
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |p, _| p.is_windowed()));
+    assert!(vcx.debug_bounds("plugin-panel-pop-out").is_none());
+    assert!(vcx.debug_bounds("plugin-panel-close").is_none());
+    assert!(vcx.debug_bounds("plugin-panel-workspace").is_some());
+    // The title keeps clear of the window's own buttons.
+    let title = vcx.debug_bounds("plugin-panel-title").expect("drawn");
+    assert!(title.left() >= themes::metrics::LAYOUT_TITLEBAR_LIGHTS);
+    // Refresh still works there, and the body and footer are the same.
+    click(vcx, "plugin-panel-refresh");
+    assert_eq!(
+        events.borrow().last(),
+        Some(&PluginPanelEvent::View(ViewEvent::Refresh))
+    );
+    assert!(vcx.debug_bounds("plugin-panel-footer").is_some());
+    assert!(vcx.debug_bounds("plugin-view").is_some());
 }
 
 #[gpui::test]

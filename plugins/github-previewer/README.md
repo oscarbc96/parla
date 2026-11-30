@@ -26,11 +26,23 @@ diff), Checks (one row per check) and Conversation (comments and reviews).
 The Conversation tab ends with a reply field: **Reply** posts the text as a
 comment, **Approve** and **Request changes** submit a review with the text as
 its comment (optional for an approval, required for a request for changes).
-The two reviews ask "Approve #385 as you?" first and run nothing until
-**Confirm**. A success shows a toast and loads the pull request again; a
-refusal shows gh's own first line above the form and keeps the text. Diffs are cut to fit
+Before any of the three runs, Parla asks in its own confirmation window,
+which shows the exact `gh` command and the exact text; nothing is posted
+until you allow it there, and a no leaves the panel and your text as they
+were. A success shows a toast and loads the pull request again; a
+refusal by gh shows gh's own first line above the form and keeps the text. Diffs are cut to fit
 the host's view limits of 2,000 nodes and 256 KB, with a note when files or
 lines were left out.
+
+The description, the comments and the reviews are GitHub-flavoured markdown
+and are drawn with the view toolkit (`src/markdown.rs`, parsed with
+`pulldown-cmark`): headings, bold, italic and inline code, code blocks with
+their language, bullet, numbered and task lists, quotes, GitHub alerts,
+tables and rules. Plugin views do not draw images, so an image is its alt
+text; HTML comments are dropped and other HTML loses its tags. Only `https`
+links on github.com and gist.github.com are clickable; any other link is its
+text followed by the address in parentheses. Each text has a share of the
+view limits: one that is longer is cut and ends with "Show on GitHub".
 
 A link the plugin cannot parse shows "Cannot preview this link" without
 running `gh`. When `gh` is signed out, missing, rate limited or cannot see a

@@ -87,6 +87,22 @@ impl OpenUrlHosts {
         }
         Ok(())
     }
+
+    /// The same rule for the link spans of the plugin's views.
+    pub fn gate(&self) -> components::plugin_view::LinkGate {
+        let hosts = self.clone();
+        components::plugin_view::LinkGate::new(move |url| hosts.check(url).is_ok())
+    }
+
+    /// The rule for `plugin`: from its installed manifest, else from the
+    /// catalog's; a plugin with neither opens nothing.
+    pub fn of_plugin(plugin: &str, cx: &App) -> Self {
+        cx.try_global::<super::PluginManager>()
+            .and_then(|manager| manager.installed_manifest(plugin))
+            .map(|manifest| Self::from_manifest(&manifest))
+            .or_else(|| official::manifest(plugin).map(|m| Self::from_manifest(&m)))
+            .unwrap_or_default()
+    }
 }
 
 /// Per-instance UI sink: a plugin's `open-url` is checked against its own
@@ -181,13 +197,16 @@ impl PluginUi {
         let panel = cx.new(|cx| {
             let mut p = PluginPanel::new(view.clone(), SharedString::from(name), title, cx);
             p.set_tree(Arc::new(tree), cx);
+            // Link spans open under the rule of the plugin's `ui.open-url`.
+            p.set_link_gate(OpenUrlHosts::of_plugin(plugin, cx).gate());
             p
         });
-        let this = cx.entity().downgrade();
         let id = view.clone();
-        cx.subscribe(&panel, move |_, _, event: &PluginPanelEvent, cx| {
+        // The callback already runs inside an update of this entity: use
+        // `this`, never a second update through a handle.
+        cx.subscribe(&panel, move |this, _, event: &PluginPanelEvent, cx| {
             if matches!(event, PluginPanelEvent::Close) {
-                this.update(cx, |this, cx| this.close(&id, cx)).ok();
+                this.close(&id, cx);
             }
         })
         .detach();
@@ -204,7 +223,15 @@ impl PluginUi {
 
     fn update_tree(&self, view: &ViewId, tree: ViewTree, cx: &mut Context<Self>) {
         if let Some(panel) = self.panels.get(view) {
-            panel.update(cx, |p, cx| p.set_tree(Arc::new(tree), cx));
+            // Another pull request in the same view: the header (and the
+            // title of the view's window) follows it.
+            let title = tree_title(&tree);
+            panel.update(cx, |p, cx| {
+                if !title.is_empty() {
+                    p.set_title(title, cx);
+                }
+                p.set_tree(Arc::new(tree), cx)
+            });
             cx.emit(PluginUiEvent::Changed(view.clone()));
         }
     }

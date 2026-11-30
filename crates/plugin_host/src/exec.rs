@@ -16,6 +16,10 @@ use crate::backend::{ApiError, ExecOutput, ExecRequest};
 
 /// Longest one program may run.
 pub const EXEC_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest the host waits for the answer to a write confirmation: a little
+/// over the two minutes the app's prompt stays open, after which the app
+/// answers no by itself. Only a backend that never answers reaches it.
+pub const EXEC_CONFIRM_LIMIT: Duration = Duration::from_secs(125);
 /// Most bytes of stdout kept; more ends the run with `limit`.
 pub const MAX_STDOUT_BYTES: usize = 1 << 20;
 /// Most bytes of stderr kept; more ends the run with `limit`.

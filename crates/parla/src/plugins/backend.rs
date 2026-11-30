@@ -23,7 +23,7 @@ use domain::SecretText;
 use futures::future::BoxFuture;
 use plugin_host::backend::{
     ApiError, AppInfo, ExecOutput, ExecRequest, HostBackend, HttpMethod, HttpRequest, HttpResponse,
-    SettingValue, UiReply, UiRequest,
+    SettingValue, UiReply, UiRequest, WriteRun,
 };
 use plugin_host::exec::{EXEC_TIMEOUT, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, run_process_with_path};
 use plugin_host::manifest::{Manifest, PluginId};
@@ -245,6 +245,8 @@ pub struct AppBackend {
     plugins: PluginsSettings,
     exec: Arc<ExecResolver>,
     ui: Arc<dyn UiSink>,
+    /// Who asks the user before a write runs; without one no write runs.
+    confirmer: Option<Arc<dyn write_confirm::Confirmer>>,
 }
 
 impl AppBackend {
@@ -269,6 +271,30 @@ impl AppBackend {
             plugins,
             exec,
             ui,
+            confirmer: None,
+        }
+    }
+
+    /// Who asks the user before a write runs. Without one (the default)
+    /// every write is refused.
+    pub fn with_confirmer(mut self, confirmer: Option<Arc<dyn write_confirm::Confirmer>>) -> Self {
+        self.confirmer = confirmer;
+        self
+    }
+
+    /// The plugin as the confirmation names it.
+    fn requester(&self) -> write_confirm::Requester {
+        let id = self.manifest.id.as_str();
+        let name = match (&self.manifest.name, super::official::get(id)) {
+            (plugin_host::manifest::LocalisedText::Literal(name), _) => name.clone(),
+            (_, Some(official)) => official.title.to_owned(),
+            _ => id.to_owned(),
+        };
+        write_confirm::Requester::Plugin {
+            id: Arc::from(id),
+            name: Arc::from(name),
+            // The official packages are downloaded and checksum-verified.
+            source: write_confirm::PluginSource::Registry,
         }
     }
 
@@ -379,6 +405,50 @@ impl HostBackend for AppBackend {
 
     fn exec_resolve(&self, plugin: &PluginId, program: &str) -> Option<std::path::PathBuf> {
         self.exec.resolve(plugin.as_str(), program)
+    }
+
+    /// The app's own confirmation window, for every write: nothing is
+    /// remembered. No answer within [`write_confirm::CONFIRM_TIMEOUT`] is a
+    /// no (dropping the wait closes the window).
+    fn exec_confirm(
+        &self,
+        plugin: &PluginId,
+        write: WriteRun,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        let plugin = plugin.as_str().to_owned();
+        let summary = exec_summary(&write.program, &write.args);
+        let Some(confirmer) = self.confirmer.clone() else {
+            crate::log::warn(&exec_log_line(&plugin, &summary, "no confirmer", 0));
+            return Box::pin(async {
+                Err(ApiError::Denied(
+                    "exec: nobody to confirm the write".to_owned(),
+                ))
+            });
+        };
+        let request = write_confirm::WriteRequest::command(
+            self.requester(),
+            &write.program,
+            &write.args,
+            write.text.as_deref(),
+        );
+        let started = Instant::now();
+        Box::pin(async move {
+            let answer =
+                tokio::time::timeout(write_confirm::CONFIRM_TIMEOUT, confirmer.confirm(request))
+                    .await;
+            match answer {
+                Ok(write_confirm::Confirmation::Approved { .. }) => Ok(()),
+                _ => {
+                    crate::log::warn(&exec_log_line(
+                        &plugin,
+                        &summary,
+                        "declined",
+                        started.elapsed().as_millis(),
+                    ));
+                    Err(ApiError::Cancelled)
+                }
+            }
+        })
     }
 
     fn exec_run(

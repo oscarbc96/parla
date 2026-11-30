@@ -40,7 +40,8 @@ plugin_view = { path = "../plugin_view" }
 tempfile.workspace = true
 thiserror.workspace = true
 # `process` and `io-util`: `exec::run_process` runs a granted program.
-tokio = { workspace = true, features = ["time", "process", "io-util"] }
+# `sync`: the call clock wakes a paused call without polling.
+tokio = { workspace = true, features = ["time", "process", "io-util", "sync"] }
 toml.workspace = true
 url.workspace = true
 wait-timeout = "0.2"

@@ -15,6 +15,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
@@ -37,6 +38,39 @@ use crate::text_input::{TextInput, TextInputEvent};
 
 /// Receives what the user did in a drawn tree.
 pub type OnViewEvent = Rc<dyn Fn(ViewEvent, &mut Window, &mut App)>;
+
+/// Which link URLs of a plugin's view may be opened. The host builds one per
+/// plugin from what that plugin was granted; a view without one opens
+/// nothing, so a link span is never a way around the grant.
+#[derive(Clone)]
+pub struct LinkGate(Arc<dyn Fn(&str) -> bool + Send + Sync>);
+
+impl LinkGate {
+    pub fn new(allows: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(allows))
+    }
+
+    /// Refuses every link (the default).
+    pub fn deny_all() -> Self {
+        Self::new(|_| false)
+    }
+
+    pub fn allows(&self, url: &str) -> bool {
+        (self.0)(url)
+    }
+}
+
+impl Default for LinkGate {
+    fn default() -> Self {
+        Self::deny_all()
+    }
+}
+
+impl std::fmt::Debug for LinkGate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(std::any::type_name::<Self>())
+    }
+}
 
 /// Called when host-kept state of a view changed, so its owner draws again.
 pub type OnUiChange = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -68,6 +102,7 @@ struct UiState {
     on_change: Option<OnUiChange>,
     on_event: Option<OnViewEvent>,
     open_url: Option<OpenUrl>,
+    links: LinkGate,
 }
 
 /// The host-kept state of one drawn view. Cloning shares the state.
@@ -85,10 +120,16 @@ impl ViewUi {
         self.0.borrow_mut().on_change = Some(Rc::new(f));
     }
 
-    /// Where a clicked link goes once [`crate::links::open_link`] allowed
-    /// it; the system browser when unset.
+    /// Where a clicked link goes once the view's [`LinkGate`] and
+    /// [`crate::links::open_link`] allowed it; the system browser when unset.
     pub fn set_open_url(&self, f: Option<OpenUrl>) {
         self.0.borrow_mut().open_url = f;
+    }
+
+    /// The links this view may open. Until one is set no link opens and
+    /// link spans draw as plain text.
+    pub fn set_link_gate(&self, gate: LinkGate) {
+        self.0.borrow_mut().links = gate;
     }
 
     /// The selected tab of the `tabs` node `node` (the first by default).
@@ -504,7 +545,7 @@ impl Renderer<'_> {
                 .text_color(self.colors.text_muted)
                 .child(SharedString::from(text.clone()))
                 .into_any_element(),
-            NodeKind::Code(code) => block(self.code(code)).into_any_element(),
+            NodeKind::Code(code) => block(self.code(ix, code)).into_any_element(),
             NodeKind::Diff(diff) => block(self.diff(diff)).into_any_element(),
             NodeKind::Table(table) => block(self.table(ix, id, table)).into_any_element(),
             NodeKind::List(list) => {
@@ -704,6 +745,7 @@ impl Renderer<'_> {
         let mut code = Vec::new();
         let mut ranges = Vec::new();
         let mut urls = Vec::new();
+        let gate = self.ui.0.borrow().links.clone();
         for span in spans.iter().filter(|s| !s.text.is_empty()) {
             let start = text.len();
             text.push_str(&span.text);
@@ -719,7 +761,8 @@ impl Renderer<'_> {
                 h.background_color = Some(self.colors.editor_background);
                 code.push((range.clone(), self.code_font.clone()));
             }
-            if let Some(url) = &span.link {
+            // A link the plugin may not open is drawn as the text it is.
+            if let Some(url) = span.link.as_ref().filter(|url| gate.allows(url)) {
                 h.color = Some(self.colors.text_accent);
                 h.underline = Some(UnderlineStyle {
                     thickness: px(1.0),
@@ -743,13 +786,19 @@ impl Renderer<'_> {
         let ui = self.ui.clone();
         InteractiveText::new(("pv-text", ix), styled)
             .on_click(ranges, move |i, window, cx| {
-                let handler = ui.0.borrow().open_url.clone();
-                crate::rich_text::open_link_external(&urls[i], &handler, window, cx);
+                // The gate may have changed since this text was drawn.
+                let (handler, gate) = {
+                    let s = ui.0.borrow();
+                    (s.open_url.clone(), s.links.clone())
+                };
+                if gate.allows(&urls[i]) {
+                    crate::rich_text::open_link_external(&urls[i], &handler, window, cx);
+                }
             })
             .into_any_element()
     }
 
-    fn code(&self, code: &CodeBlock) -> Div {
+    fn code(&self, ix: usize, code: &CodeBlock) -> Div {
         let language = code.language.as_deref().and_then(|name| {
             crate::snippet::language_by_id(name)
                 .or_else(|| crate::snippet::language_for_name(&format!("x.{name}")))
@@ -794,21 +843,34 @@ impl Renderer<'_> {
                         .child(crate::snippet::code_line(line, &spans, &self.tokens)),
                 )
         });
-        // Long lines are clipped at the frame, never wrapped.
+        // Long lines scroll sideways inside the frame, as in the app's own
+        // code snippets; they are never wrapped and the view never scrolls
+        // sideways.
         div()
             .debug_selector(|| "pv-code".into())
-            .flex()
-            .flex_col()
             .overflow_hidden()
-            .py(metrics::SPACE_3)
             .rounded(metrics::RADIUS_MD)
             .border_1()
             .border_color(self.tokens.code_border)
             .bg(self.colors.editor_background)
-            .font_family(self.code_font.clone())
-            .text_size(metrics::FONT_SIZE_XS)
-            .text_color(self.colors.text)
-            .children(rows)
+            .child(
+                div()
+                    .id(("pv-code-scroll", ix))
+                    .debug_selector(|| "pv-code-scroll".into())
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .min_w_full()
+                            .py(metrics::SPACE_3)
+                            .font_family(self.code_font.clone())
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(self.colors.text)
+                            .children(rows),
+                    ),
+            )
     }
 
     /// A unified diff; a `split` one is drawn the same way in this version.
@@ -951,11 +1013,12 @@ impl Renderer<'_> {
     }
 
     fn table(&self, ix: usize, id: Option<&NodeId>, table: &TableBlock) -> Div {
+        // A cell wraps: a table of prose (a description's) stays readable
+        // in a narrow panel.
         let cell = |text: &str| {
             div()
                 .flex_1()
                 .min_w_0()
-                .truncate()
                 .child(SharedString::from(text.to_string()))
         };
         let line = || {
@@ -1505,8 +1568,9 @@ impl Renderer<'_> {
             Some(form) => {
                 let (ui, on_event, form) = (self.ui.clone(), self.on_event.clone(), form.clone());
                 let fields = self.form_fields(&form);
+                let pressed = id.clone();
                 on_activate_app(frame, move |window, cx| {
-                    let values = fields
+                    let mut values: Vec<(NodeId, FieldValue)> = fields
                         .iter()
                         .filter_map(|(node, tree)| {
                             let value = match tree {
@@ -1520,6 +1584,9 @@ impl Renderer<'_> {
                                 .then(|| (node.clone(), value))
                         })
                         .collect();
+                    // Last, after the fields: which button submitted. A form
+                    // with several buttons tells them apart by it.
+                    values.push((pressed.clone(), FieldValue::Toggle(true)));
                     on_event(
                         ViewEvent::Submit {
                             form: form.clone(),

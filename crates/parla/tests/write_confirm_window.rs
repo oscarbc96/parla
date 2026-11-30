@@ -247,3 +247,73 @@ async fn plugin_and_mcp_requests_share_one_window_queue(cx: &mut TestAppContext)
     );
     assert!(window(cx).is_none());
 }
+
+/// A plugin's command goes through the same window and the same queue as an
+/// MCP write: one prompt at a time, the command and its text shown apart.
+#[gpui::test]
+async fn a_plugin_command_is_asked_in_the_same_window_queue(cx: &mut TestAppContext) {
+    let c = confirmer(cx);
+    let command = write_confirm::WriteRequest::command(
+        write_confirm::Requester::Plugin {
+            id: Arc::from("github-previewer"),
+            name: Arc::from("GitHub previewer"),
+            source: write_confirm::PluginSource::Registry,
+        },
+        "gh",
+        [
+            "pr",
+            "review",
+            "385",
+            "-R",
+            "northwind/parla",
+            "--approve",
+            "--body=\u{2026}",
+        ],
+        Some("Ship it"),
+    );
+    let mut mcp_first = Confirmer::confirm(&c, request("first"));
+    let mut plugin = write_confirm::Confirmer::confirm(&c, command.clone());
+    settle(cx);
+    assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+    assert_eq!(cx.update(|cx| ConfirmQueue::waiting(cx)), 1);
+    assert!((&mut plugin).now_or_never().is_none());
+    answer(cx, DeclineWrite);
+    assert_eq!(
+        (&mut mcp_first).now_or_never(),
+        Some(Confirmation::Declined)
+    );
+
+    // The command's prompt took its place.
+    assert_eq!(prompt_text(cx), "Ship it");
+    let w = window(cx).unwrap().downcast::<ConfirmWriteView>().unwrap();
+    let (title, line) = cx.update(|cx| {
+        let l = i18n::gpui::localizer(cx);
+        let v = w.read(cx).unwrap();
+        (v.title(&l), v.request().action.command_line())
+    });
+    assert_eq!(title, "GitHub previewer wants to run gh");
+    assert_eq!(
+        line.as_deref(),
+        Some("gh pr review 385 -R northwind/parla --approve --body=\u{2026}")
+    );
+    // Escape (the decline action) answers no and closes it.
+    answer(cx, DeclineWrite);
+    assert_eq!(
+        (&mut plugin).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    );
+    assert!(window(cx).is_none());
+
+    // Allowed after the lock: yes, and never remembered.
+    let mut again = write_confirm::Confirmer::confirm(&c, command);
+    settle(cx);
+    arm(cx);
+    answer(cx, ApproveWrite);
+    assert_eq!(
+        (&mut again).now_or_never(),
+        Some(write_confirm::Confirmation::Approved { remember: false })
+    );
+    // Dropping the wait (the caller's timeout) withdraws a prompt.
+    drop(again);
+    assert!(window(cx).is_none());
+}

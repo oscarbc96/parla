@@ -99,6 +99,9 @@ pub struct PluginState {
     log: LogPipe,
     ctx: PluginContext,
     handling: Handling,
+    /// The clock of the call in progress; a host call that waits for the
+    /// user pauses it.
+    clock: crate::clock::CallClock,
     /// The views this instance owns, oldest first: the ones the host handed
     /// to `render` or sent an event for, and the panels it opened.
     views: VecDeque<String>,
@@ -133,6 +136,7 @@ impl PluginState {
             log,
             ctx,
             handling: Handling::default(),
+            clock: crate::clock::CallClock::default(),
             views: VecDeque::new(),
         }
     }
@@ -173,6 +177,10 @@ impl PluginState {
 
     pub(crate) fn exec_writes(&self) -> &Arc<Limiter> {
         &self.ctx.exec_writes
+    }
+
+    pub(crate) fn clock(&self) -> &crate::clock::CallClock {
+        &self.clock
     }
 
     /// What the instance is handling now.

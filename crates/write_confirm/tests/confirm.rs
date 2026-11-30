@@ -168,6 +168,48 @@ fn every_action_has_a_name() {
     );
 }
 
+/// A plugin's local command: the command and its text are kept apart, it
+/// has no workspace, and the answer is never remembered.
+#[test]
+fn a_command_request_keeps_the_text_apart_and_always_asks() {
+    let req = WriteRequest::command(
+        plugin(),
+        "tool",
+        ["post", "12", "-R", "acme/app", "--body=\u{2026}"],
+        Some("Looks good\nto me"),
+    );
+    assert_eq!(req.action.tool(), "run_command");
+    assert_eq!(req.action.conversation(), None);
+    assert_eq!(
+        req.action.command_line().as_deref(),
+        Some("tool post 12 -R acme/app --body=\u{2026}")
+    );
+    assert_eq!(req.offer, AllowOffer::None);
+    assert_eq!(*req.remember_offer(), AllowOffer::None);
+    // Even a request built with an offer shows none.
+    let mut forced = req.clone();
+    forced.offer = AllowOffer::ForPlugin;
+    assert_eq!(*forced.remember_offer(), AllowOffer::None);
+
+    let details: serde_json::Value = serde_json::from_str(&req.details()).unwrap();
+    assert_eq!(details["plugin"], "standup-bot");
+    assert_eq!(details["action"], "run_command");
+    assert_eq!(details["program"], "tool");
+    assert_eq!(details["arguments"][4], "--body=\u{2026}");
+    assert_eq!(details["text"], "Looks good\nto me");
+    assert!(details.get("workspace").is_none(), "{details}");
+
+    // Only a command has a command line; odd arguments are quoted.
+    assert_eq!(send().command_line(), None);
+    let odd = WriteRequest::command(plugin(), "tool", ["say", "two words", "it's", ""], None);
+    assert_eq!(
+        odd.action.command_line().as_deref(),
+        Some(r#"tool say 'two words' 'it'\''s' ''"#)
+    );
+    let details: serde_json::Value = serde_json::from_str(&odd.details()).unwrap();
+    assert!(details["text"].is_null());
+}
+
 /// Approves, remembering whenever the prompt offered it (what a user who
 /// ticks the box does).
 struct TicksTheBox;

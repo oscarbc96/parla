@@ -24,8 +24,9 @@ La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
   `gh` con el que lee aparece en monoespacio, en el orden que declara el
   complemento.
 - **También puede publicar en tu nombre, solo cuando pulsas un botón de su
-  panel:** — los cuatro comandos que escriben, en su propio grupo después de las
-  lecturas. `--body=<tu texto>` es el texto que escribiste en el panel.
+  panel o ventana. Parla pregunta antes de cada publicación:** — los cuatro
+  comandos que escriben, en su propio grupo después de las lecturas.
+  `--body=<tu texto>` es el texto que escribiste en el panel.
 - **Se comunica con GitHub mediante gh, como tú. Parla nunca ve ni guarda un
   token de GitHub.** — las vistas previas usan tu CLI de GitHub local y su
   sesión, no una cuenta de Parla.
@@ -77,6 +78,11 @@ cambia el archivo real detrás de `/opt/homebrew/bin/gh`.
 - `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripción,
   propietario, nombres de archivo y el primero como código.
 
+Cuando el complemento muestra una tarjeta para un enlace, la vista previa
+propia del espacio de trabajo para ese enlace se oculta, para que el mismo
+enlace no se previsualice dos veces. Mientras la tarjeta se carga, o si falla,
+la vista previa del espacio de trabajo se mantiene.
+
 Los enlaces que abren los botones del complemento van solo a github.com y
 gist.github.com.
 
@@ -124,7 +130,27 @@ gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
 (una fila por comprobación) y **Conversación** (comentarios y revisiones, y
 debajo el formulario de respuesta). Nada del panel fusiona ni cierra un pull
 request. Los diffs grandes se recortan para caber en la vista, con una nota
-cuando se omiten archivos o líneas.
+cuando se omiten archivos o líneas. Cambiar de pestaña no vuelve a ejecutar
+`gh`: el panel muestra lo que ya cargó, y **Refresh** o una publicación vuelven
+a cargar el pull request.
+
+La descripción, los comentarios y las revisiones son markdown de GitHub y se
+dibujan como tal: títulos, negrita y cursiva, código en línea, bloques de código
+(las líneas largas se desplazan de lado), listas y listas de tareas, citas,
+alertas, tablas pequeñas y separadores. Las imágenes se muestran como su texto
+alternativo. Un enlace a github.com o gist.github.com se puede pulsar; un enlace
+a cualquier otro sitio se muestra como texto con su dirección detrás y no se
+puede pulsar, porque el complemento solo puede abrir esos dos sitios. Un texto
+muy largo se recorta, con un enlace **Show on GitHub**.
+
+### En su propia ventana
+
+La cabecera del panel tiene un botón **Abrir en una ventana aparte**, a la
+izquierda de **Cerrar**. Mueve el pull request a una ventana propia y deja libre
+la columna derecha. La ventana muestra las mismas cuatro pestañas y funciona
+igual: el formulario de respuesta, **Actualizar**, los enlaces y los botones de
+copiar. Su cabecera nombra el complemento y el espacio de trabajo. Cerrar la
+ventana cierra la vista, como hace **Cerrar** en el panel.
 
 **Copia al portapapeles** pone el comando `gh pr checkout <n>` del pull request
 en el portapapeles. Cuando `gh` no tiene sesión, su tarjeta también puede copiar
@@ -132,10 +158,11 @@ en el portapapeles. Cuando `gh` no tiene sesión, su tarjeta también puede copi
 
 ## Responder y revisar
 
-La pestaña **Conversación** termina con un campo **Reply** (respuesta) y tres
-botones. Actúan en tu nombre, a través de tu propio `gh` y su sesión: lo que
-publican aparece en GitHub con tu cuenta, igual que si hubieras ejecutado el
-comando en una terminal.
+La pestaña **Conversación** termina con un campo **Reply** (respuesta) y,
+debajo, los botones **Reply**, **Approve**, **Request changes** y **Open on
+GitHub**. Los tres primeros actúan en tu nombre, a través de tu propio `gh` y su
+sesión: lo que publican aparece en GitHub con tu cuenta, igual que si hubieras
+ejecutado el comando en una terminal.
 
 - **Reply** publica el texto como comentario en el pull request. Con el campo
   vacío no hace nada.
@@ -144,11 +171,21 @@ comando en una terminal.
 - **Request changes** pide cambios. Necesita un texto: sin él, el panel muestra
   «Write what should change first.» y no ejecuta nada.
 
-Una revisión es más difícil de deshacer que un comentario, así que **Approve** y
-**Request changes** preguntan antes: la fila pasa a ser «Approve #385 as you?»
-(o «Request changes on #385 as you?») con **Confirm** y **Cancel**. No se
-ejecuta nada hasta que pulsas **Confirm**; **Cancel** vuelve atrás y conserva tu
-texto.
+Antes de ejecutar cualquiera de los tres, Parla te pregunta en su propia ventana
+de confirmación, la misma que usa para cada escritura que pide un cliente MCP o
+un complemento. Es una ventana de Parla, no algo que dibuje el complemento, y se
+abre por delante del panel o de la ventana del complemento. Muestra el nombre
+del complemento, el comando exacto sin tu texto (por ejemplo
+`gh pr review 385 -R owner/repo --approve`), que se ejecuta en tu nombre
+mediante `gh` en este equipo y, bajo **Texto exacto**, exactamente lo que se va
+a publicar. **Denegar** es la respuesta por defecto y Escape deniega.
+**Permitir** está bloqueado durante el primer segundo, para que un clic o una
+tecla sin querer no publiquen nada. Una ventana sin respuesta durante dos
+minutos se cierra y cuenta como un no. Cada publicación pregunta: no hay
+«permitir sin preguntar» para los comandos.
+
+Si deniegas, `gh` no se ejecuta, el panel muestra «Not posted.» encima del
+campo y tu texto se queda donde estaba.
 
 Cuando GitHub lo acepta, un aviso dice «Reply posted», «Pull request approved» o
 «Changes requested», el panel vuelve a cargar el pull request y el campo se
@@ -168,11 +205,12 @@ gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
 ```
 
-Las escrituras solo se ejecutan cuando pulsas un botón. Parla ejecuta uno de
-estos comandos únicamente mientras el complemento atiende algo que acabas de
-hacer en su panel (un clic o un envío), nunca mientras se dibuja una vista
-previa, cuando una tarjeta se actualiza sola o en segundo plano, y como máximo
-seis veces por minuto. **Open on GitHub** abre el pull request en tu navegador.
+Las escrituras solo se ejecutan cuando pulsas un botón y después permites la
+publicación. Parla ejecuta uno de estos comandos únicamente mientras el
+complemento atiende algo que acabas de hacer en su panel o ventana (pulsar uno
+de esos botones), nunca mientras se dibuja una vista previa, cuando una tarjeta
+se actualiza sola o en segundo plano, y pregunta por seis de ellos por minuto
+como máximo. **Open on GitHub** abre el pull request en tu navegador.
 
 ## Ajustes
 

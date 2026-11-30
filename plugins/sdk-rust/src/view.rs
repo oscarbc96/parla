@@ -485,7 +485,10 @@ pub fn button(id: impl Into<String>, label: impl Into<String>) -> ButtonBuilder 
         }),
     ))
 }
-/// A form: its inputs' values arrive together in the `submit` event.
+/// A form: its inputs' values arrive together in the `submit` event when a
+/// button inside it is pressed. The pressed button comes last in the
+/// event's values, after the fields, as `(its id, FieldValue::Toggle(true))`,
+/// so a form with several buttons can tell which one submitted it.
 pub fn form(id: impl Into<String>) -> Builder {
     with_id(id, NodeKind::Form)
 }

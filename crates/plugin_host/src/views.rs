@@ -11,6 +11,8 @@ use crate::linker::Handling;
 use crate::view;
 
 /// Deadline of one `view-event` call; the plugin may run a local program.
+/// The time the user takes to answer a write confirmation is not counted
+/// (see [`HostBackend::exec_confirm`](crate::backend::HostBackend::exec_confirm)).
 pub const VIEW_EVENT_DEADLINE: Duration = Duration::from_secs(5);
 
 const INTERFACE: (&str, &str) = ("parla:plugin/views@0.1.0", "views");
@@ -29,6 +31,18 @@ pub async fn view_event(
     view_id: &str,
     event: &ViewEvent,
 ) -> Result<(), ViewEventError> {
+    view_event_within(engine, instance, view_id, event, VIEW_EVENT_DEADLINE).await
+}
+
+/// [`view_event`] with another deadline (tests use a short one).
+#[doc(hidden)]
+pub async fn view_event_within(
+    engine: &PluginEngine,
+    instance: &mut PluginInstance,
+    view_id: &str,
+    event: &ViewEvent,
+    deadline: Duration,
+) -> Result<(), ViewEventError> {
     instance.own_view(view_id);
     let handling = match event {
         ViewEvent::Refresh => Handling::Refresh,
@@ -41,7 +55,7 @@ pub async fn view_event(
         INTERFACE,
         "view-event",
         params,
-        VIEW_EVENT_DEADLINE,
+        deadline,
         handling,
     )
     .await;

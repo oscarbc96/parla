@@ -148,6 +148,10 @@ pub fn failure(failure: &Failure, retry: String) -> Card {
         Failure::Refused(reason) => column()
             .child(callout(Tone::Danger, reason.clone()).title(strings::FAILED))
             .child(row().child(retry)),
+        // Only a write is ever declined, and a card never writes.
+        Failure::Declined => column()
+            .child(callout(Tone::Muted, strings::NOT_POSTED_DECLINED))
+            .child(row().child(retry)),
         Failure::Other(code) => {
             let detail = code.map_or(strings::FAILED.to_string(), strings::exit_code);
             column()

@@ -375,6 +375,7 @@ plain_tests!(
     plugin_link_previews,
     plugin_panel,
     plugin_panel_conversation,
+    plugin_panel_markdown,
     empty_conversation,
     timeline_loading,
     timeline_load_error,
@@ -927,6 +928,95 @@ fn confirm_write_plugin_mark_read() {
         },
         &[],
     );
+}
+
+/// A plugin's local command (a post through the user's own program): the
+/// command without its text, and the text by itself.
+#[test]
+fn confirm_write_plugin_command() {
+    use gpui::AppContext as _;
+    use std::sync::Arc;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let req = write_confirm::WriteRequest::command(
+            write_confirm::Requester::Plugin {
+                id: Arc::from("github-previewer"),
+                name: Arc::from("GitHub previewer"),
+                source: write_confirm::PluginSource::Registry,
+            },
+            "gh",
+            [
+                "pr",
+                "review",
+                "385",
+                "-R",
+                "northwind/parla",
+                "--request-changes",
+                "--body=\u{2026}",
+            ],
+            Some("Please update the docs first.\nThe new tokens are not in the theme guide yet."),
+        );
+        let w = h.open(move |_, cx| {
+            let view = cx.new(|cx| components::ConfirmWriteView::new(req, cx));
+            cx.new(|_| PromptStage(view))
+        });
+        h.app()
+            .update_window(w.into(), |_, window, _| window.activate_window())
+            .unwrap();
+        h.settle();
+        h.app().advance_clock(
+            components::confirm_write::ARM_DELAY + std::time::Duration::from_millis(100),
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "confirm_write_plugin_command",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+/// A plugin view popped out into a window of its own, at that window's
+/// size: the panel's header as the window's title bar (the plugin's tag and
+/// the workspace, clear of the window's buttons), the view, the footer.
+#[test]
+fn plugin_window() {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_POPOUT_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "pull-request".into(),
+                        "GitHub previewer".into(),
+                        "#385 Parla Light and Parla Dark as defaults".into(),
+                        cx,
+                    );
+                    panel.set_tree(scenario::plugin_window_tree(), cx);
+                    panel.set_subtitle("northwind/parla".into(), cx);
+                    panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
+                        url.starts_with("https://github.com/")
+                    }));
+                    panel.ui().select_tab("tabs", 1);
+                    panel.set_window_chrome(
+                        Some(components::plugin_panel::WindowChrome {
+                            workspace: "Example Workspace".into(),
+                            lights: true,
+                        }),
+                        cx,
+                    );
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "plugin_window", &v, &img, Tolerance::default());
+    }
 }
 
 /// Names for the audit log stage.

@@ -163,13 +163,71 @@ impl UiSink for RecordingUi {
     }
 }
 
+/// The app's confirmation window, scripted: it records what it was asked
+/// and answers from a queue (yes when the queue is empty).
+#[derive(Default)]
+struct ScriptedConfirmer {
+    asked: Mutex<Vec<write_confirm::WriteRequest>>,
+    answers: Mutex<std::collections::VecDeque<write_confirm::Confirmation>>,
+}
+
+impl ScriptedConfirmer {
+    fn asked(&self) -> Vec<write_confirm::WriteRequest> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    fn answer_next(&self, answer: write_confirm::Confirmation) {
+        self.answers.lock().unwrap().push_back(answer);
+    }
+}
+
+impl write_confirm::Confirmer for ScriptedConfirmer {
+    fn confirm(
+        &self,
+        req: write_confirm::WriteRequest,
+    ) -> BoxFuture<'static, write_confirm::Confirmation> {
+        self.asked.lock().unwrap().push(req);
+        let answer = self
+            .answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(write_confirm::Confirmation::Approved { remember: false });
+        Box::pin(async move { answer })
+    }
+}
+
 struct Harness {
     _dir: tempfile::TempDir,
     paths: ConfigPaths,
     manager: PluginManager,
     store: Arc<MemoryAppStore>,
     ui: Arc<RecordingUi>,
+    secrets: Arc<MemorySecrets>,
     package: Vec<u8>,
+    confirmer: Arc<ScriptedConfirmer>,
+}
+
+fn build_manager(
+    paths: &ConfigPaths,
+    store: &Arc<MemoryAppStore>,
+    ui: &Arc<RecordingUi>,
+    secrets: &Arc<MemorySecrets>,
+    package: &[u8],
+    confirmer: Option<&Arc<ScriptedConfirmer>>,
+) -> PluginManager {
+    let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+        .with_plugins_dir(paths.plugins_dir.clone())
+        .with_store(store.clone())
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_downloader(Arc::new(ScriptedDownload {
+            bytes: Mutex::new(Some(package.to_vec())),
+        }))
+        .with_ui(ui.clone());
+    if let Some(confirmer) = confirmer {
+        config = config.with_confirmer(confirmer.clone());
+    }
+    PluginManager::with_parts(config, secrets.clone(), secrets.clone(), Arc::new(NoHttp))
 }
 
 impl Harness {
@@ -184,24 +242,44 @@ impl Harness {
         std::fs::write(&paths.settings, settings.to_string()).unwrap();
         let secrets = Arc::new(MemorySecrets::new());
         let store = Arc::new(MemoryAppStore::default());
-        let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
-            .with_plugins_dir(paths.plugins_dir.clone())
-            .with_store(store.clone())
-            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-            .with_downloader(Arc::new(ScriptedDownload {
-                bytes: Mutex::new(Some(package.clone())),
-            }));
         let ui = Arc::new(RecordingUi::default());
-        let config = config.with_ui(ui.clone());
-        let manager = PluginManager::with_parts(config, secrets.clone(), secrets, Arc::new(NoHttp));
+        let confirmer = Arc::new(ScriptedConfirmer::default());
+        let manager = build_manager(&paths, &store, &ui, &secrets, &package, Some(&confirmer));
         Self {
             _dir: dir,
             paths,
             manager,
             store,
             ui,
+            secrets,
             package,
+            confirmer,
         }
+    }
+
+    /// The same app with nobody to confirm a write (no confirmation window).
+    fn without_confirmer(&self) -> PluginManager {
+        build_manager(
+            &self.paths,
+            &self.store,
+            &self.ui,
+            &self.secrets,
+            &self.package,
+            None,
+        )
+    }
+
+    /// A manager as a new launch of the app makes it: over the same files,
+    /// with nothing loaded yet.
+    fn relaunched(&self) -> PluginManager {
+        build_manager(
+            &self.paths,
+            &self.store,
+            &self.ui,
+            &self.secrets,
+            &self.package,
+            Some(&self.confirmer),
+        )
     }
 
     fn settings(&self) -> settings::Settings {
@@ -476,9 +554,11 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
 // Replies and reviews from the panel.
 
 const SLUG: &str = "northwind/parla";
-const REPLY_FORM: &str = "post-reply|northwind/parla|385";
-const APPROVE_FORM: &str = "post-approve|northwind/parla|385";
-const REQUEST_FORM: &str = "post-request-changes|northwind/parla|385";
+/// The one form of the Conversation tab; its buttons say what to post.
+const FORM: &str = "compose-form|northwind/parla|385";
+const REPLY: &str = "reply";
+const APPROVE: &str = "approve";
+const REQUEST: &str = "request-changes";
 /// What a `*` of a read shape would refuse: only free text carries it.
 const REPLY_TEXT: &str = "Looks good? See #12 and https://example.test/a/b?c=1#d (100%)";
 
@@ -625,7 +705,10 @@ impl Panel {
             panic!("no panel: {opened:?}");
         };
         // The Conversation tab ends with the reply form.
-        assert!(has_node(tree, REPLY_FORM), "{tree:?}");
+        assert!(has_node(tree, FORM), "{tree:?}");
+        for button in [REPLY, APPROVE, REQUEST] {
+            assert!(has_node(tree, button), "{button}");
+        }
         assert!(has_node(tree, "body") && has_node(tree, "compose"));
         panel.event(plugin_view::ViewEvent::Tab {
             node: "tab|northwind/parla|385".to_owned(),
@@ -649,25 +732,62 @@ impl Panel {
         self.event(plugin_view::ViewEvent::Click(node.to_owned()));
     }
 
-    fn submit(&self, form: &str, text: &str) {
+    /// A press of `button` in the reply form with `text` in its field, as
+    /// the window sends it: the field, then the pressed button.
+    fn submit(&self, button: &str, text: &str) {
         self.event(plugin_view::ViewEvent::Submit {
-            form: form.to_owned(),
-            values: vec![(
-                "body".to_owned(),
-                plugin_view::FieldValue::Text(text.to_owned()),
-            )],
+            form: FORM.to_owned(),
+            values: vec![
+                (
+                    "body".to_owned(),
+                    plugin_view::FieldValue::Text(text.to_owned()),
+                ),
+                (button.to_owned(), plugin_view::FieldValue::Toggle(true)),
+            ],
         });
+    }
+
+    /// What the confirmation window was asked, as (command line, text).
+    fn asked(&self) -> Vec<(String, Option<String>)> {
+        self.h
+            .confirmer
+            .asked()
+            .iter()
+            .map(|req| {
+                let write_confirm::WriteAction::RunCommand { text, .. } = &req.action else {
+                    panic!("not a command: {:?}", req.action);
+                };
+                assert_eq!(req.requester.name(), "GitHub previewer");
+                assert!(req.requester.is_plugin());
+                // Every write asks: nothing is offered to be remembered.
+                assert_eq!(*req.remember_offer(), write_confirm::AllowOffer::None);
+                (
+                    req.action.command_line().unwrap(),
+                    text.as_deref().map(str::to_owned),
+                )
+            })
+            .collect()
     }
 }
 
 #[test]
-fn a_reply_from_the_panel_runs_gh_pr_comment_with_the_text() {
+fn an_allowed_reply_runs_gh_pr_comment_with_the_text() {
     let Some(panel) = Panel::open() else {
         return;
     };
+    assert!(panel.asked().is_empty(), "reading asks nothing");
     let before = gh_calls(panel.dir.path()).len();
-    panel.submit(REPLY_FORM, REPLY_TEXT);
+    panel.submit(REPLY, REPLY_TEXT);
 
+    // The window was asked once, before gh ran: the command without the
+    // text, and the text by itself, exactly.
+    assert_eq!(
+        panel.asked(),
+        [(
+            "gh pr comment 385 -R northwind/parla --body=\u{2026}".to_owned(),
+            Some(REPLY_TEXT.to_owned())
+        )]
+    );
     let calls = gh_calls(panel.dir.path());
     assert_eq!(
         calls[before],
@@ -692,11 +812,105 @@ fn a_reply_from_the_panel_runs_gh_pr_comment_with_the_text() {
         panic!("the panel was not updated: {requests:?}");
     };
     assert_eq!(view, &panel.view);
-    assert!(has_node(tree, REPLY_FORM));
+    assert!(has_node(tree, FORM));
 
-    // An empty reply runs nothing.
-    panel.submit(REPLY_FORM, "  ");
+    // An empty reply runs nothing and asks nothing.
+    panel.submit(REPLY, "  ");
     assert_eq!(gh_calls(panel.dir.path()).len(), before + 3);
+    assert_eq!(panel.asked().len(), 1);
+}
+
+/// No in the window (or no answer in time): gh never runs, nothing is read
+/// again, and the panel says so beside the untouched text field.
+#[test]
+fn a_declined_post_never_runs_gh() {
+    use write_confirm::Confirmation;
+    for (answer, button, text, command) in [
+        (
+            Confirmation::Declined,
+            REPLY,
+            REPLY_TEXT,
+            "gh pr comment 385 -R northwind/parla --body=\u{2026}",
+        ),
+        (
+            Confirmation::TimedOut,
+            APPROVE,
+            "",
+            "gh pr review 385 -R northwind/parla --approve",
+        ),
+        (
+            Confirmation::Declined,
+            REQUEST,
+            "Docs first",
+            "gh pr review 385 -R northwind/parla --request-changes --body=\u{2026}",
+        ),
+    ] {
+        let Some(panel) = Panel::open() else {
+            return;
+        };
+        let before = gh_calls(panel.dir.path()).len();
+        panel.h.confirmer.answer_next(answer);
+        panel.submit(button, text);
+
+        let wanted_text = (!text.is_empty()).then(|| text.to_owned());
+        assert_eq!(panel.asked(), [(command.to_owned(), wanted_text)]);
+        assert_eq!(
+            gh_calls(panel.dir.path()).len(),
+            before,
+            "{button}: gh ran after a no"
+        );
+        assert!(toasts(&panel.h.ui).is_empty());
+        assert!(panel.h.ui.wrote().is_empty());
+        let shown = last_compose(&panel.h.ui);
+        let texts = tree_texts(&shown);
+        assert!(texts.contains(&"Not posted.".to_owned()), "{texts:?}");
+        // The same form with the same text field: the window keeps what
+        // was typed in it.
+        assert!(has_node(&shown, FORM) && has_node(&shown, "body"));
+
+        // The same press again, allowed this time, posts.
+        panel.submit(button, text);
+        assert_eq!(gh_writes(panel.dir.path()).len(), 1, "{button}");
+        assert_eq!(panel.asked().len(), 2, "every write asks");
+    }
+}
+
+/// An app with no confirmation window refuses every write.
+#[test]
+fn without_a_confirmer_nothing_is_posted() {
+    let Some(panel) = Panel::open() else {
+        return;
+    };
+    let manager = panel.h.without_confirmer();
+    // A new manager reads the installed set on its first render.
+    runtime()
+        .block_on(manager.render(
+            &panel.h.plugins(),
+            PR_URL,
+            VIEW,
+            plugin_host::view::InvokeContext::default(),
+        ))
+        .unwrap();
+    let before = gh_calls(panel.dir.path()).len();
+    runtime()
+        .block_on(manager.view_event(
+            &panel.h.plugins(),
+            &panel.view,
+            plugin_view::ViewEvent::Submit {
+                form: FORM.to_owned(),
+                values: vec![
+                    (
+                        "body".to_owned(),
+                        plugin_view::FieldValue::Text("Hello".to_owned()),
+                    ),
+                    (REPLY.to_owned(), plugin_view::FieldValue::Toggle(true)),
+                ],
+            },
+        ))
+        .unwrap();
+    assert_eq!(gh_calls(panel.dir.path()).len(), before);
+    assert!(panel.asked().is_empty());
+    assert!(tree_texts(&last_compose(&panel.h.ui)).contains(&"Not posted.".to_owned()));
 }
 
 #[test]
@@ -712,7 +926,7 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
     // A posted reply tells the app once: it drops this plugin's previews,
     // so the card under the message is rendered again when next drawn
     // (`previews::tests::a_plugins_write_drops_its_cached_previews`).
-    panel.submit(REPLY_FORM, REPLY_TEXT);
+    panel.submit(REPLY, REPLY_TEXT);
     assert_eq!(panel.h.ui.wrote(), [ID]);
 
     // That next render runs gh again instead of showing the old card.
@@ -731,45 +945,57 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
 
     // A refused write changed nothing on GitHub: nothing is dropped.
     std::fs::write(panel.dir.path().join("refuse"), "nope\n").unwrap();
-    panel.submit(REPLY_FORM, REPLY_TEXT);
+    panel.submit(REPLY, REPLY_TEXT);
+    assert_eq!(panel.h.ui.wrote(), [ID]);
+    // Nor does a declined one.
+    panel
+        .h
+        .confirmer
+        .answer_next(write_confirm::Confirmation::Declined);
+    panel.submit(REPLY, REPLY_TEXT);
     assert_eq!(panel.h.ui.wrote(), [ID]);
 }
 
 #[test]
-fn approve_runs_nothing_until_it_is_confirmed() {
+fn approve_asks_in_the_window_and_runs_with_or_without_a_text() {
     let Some(panel) = Panel::open() else {
         return;
     };
-    let before = gh_calls(panel.dir.path()).len();
-    panel.click("ask-approve|northwind/parla|385");
+    panel.submit(APPROVE, "");
     assert_eq!(
-        gh_calls(panel.dir.path()).len(),
-        before,
-        "pressing Approve runs no command"
+        panel.asked(),
+        [(
+            "gh pr review 385 -R northwind/parla --approve".to_owned(),
+            None
+        )]
     );
-    let asked = last_compose(&panel.h.ui);
-    let texts = tree_texts(&asked);
-    assert!(
-        texts.contains(&"Approve #385 as you?".to_owned()),
-        "{texts:?}"
-    );
-    assert!(texts.contains(&"Confirm".to_owned()) && texts.contains(&"Cancel".to_owned()));
-    assert!(has_node(&asked, APPROVE_FORM) && has_node(&asked, "body"));
-    assert!(toasts(&panel.h.ui).is_empty());
-
-    // Cancel goes back, still without a command.
-    panel.click("cancel-review|northwind/parla|385");
-    assert!(has_node(&last_compose(&panel.h.ui), REPLY_FORM));
-    assert_eq!(gh_calls(panel.dir.path()).len(), before);
-
-    panel.click("ask-approve|northwind/parla|385");
-    panel.submit(APPROVE_FORM, "");
     assert_eq!(
         gh_writes(panel.dir.path()),
         [strings(&["pr", "review", "385", "-R", SLUG, "--approve"])]
     );
     assert_eq!(toasts(&panel.h.ui), ["Pull request approved"]);
     assert_eq!(panel.h.ui.wrote(), [ID]);
+
+    panel.submit(APPROVE, "Ship it");
+    assert_eq!(
+        panel.asked()[1],
+        (
+            "gh pr review 385 -R northwind/parla --approve --body=\u{2026}".to_owned(),
+            Some("Ship it".to_owned())
+        )
+    );
+    assert_eq!(
+        gh_writes(panel.dir.path())[1],
+        strings(&[
+            "pr",
+            "review",
+            "385",
+            "-R",
+            SLUG,
+            "--approve",
+            "--body=Ship it"
+        ])
+    );
 }
 
 #[test]
@@ -777,19 +1003,22 @@ fn request_changes_needs_a_text_and_posts_it() {
     let Some(panel) = Panel::open() else {
         return;
     };
-    panel.click("ask-request-changes|northwind/parla|385");
-    let asked = last_compose(&panel.h.ui);
-    assert!(tree_texts(&asked).contains(&"Request changes on #385 as you?".to_owned()));
-    assert!(has_node(&asked, REQUEST_FORM));
-
-    panel.submit(REQUEST_FORM, " ");
+    panel.submit(REQUEST, " ");
     assert!(gh_writes(panel.dir.path()).is_empty());
+    assert!(panel.asked().is_empty(), "nothing to ask about yet");
     assert!(
         tree_texts(&last_compose(&panel.h.ui))
             .contains(&"Write what should change first.".to_owned())
     );
 
-    panel.submit(REQUEST_FORM, REPLY_TEXT);
+    panel.submit(REQUEST, REPLY_TEXT);
+    assert_eq!(
+        panel.asked(),
+        [(
+            "gh pr review 385 -R northwind/parla --request-changes --body=\u{2026}".to_owned(),
+            Some(REPLY_TEXT.to_owned())
+        )]
+    );
     assert_eq!(
         gh_writes(panel.dir.path()),
         [strings(&[
@@ -812,9 +1041,8 @@ fn a_refusal_by_gh_is_shown_in_the_panel() {
     };
     let reason = "failed to create review: GraphQL: Can not approve your own pull request";
     std::fs::write(panel.dir.path().join("refuse"), format!("{reason}\n")).unwrap();
-    panel.click("ask-approve|northwind/parla|385");
     let before = gh_calls(panel.dir.path()).len();
-    panel.submit(APPROVE_FORM, "Ship it");
+    panel.submit(APPROVE, "Ship it");
 
     // The one command ran and failed; nothing was read again.
     assert_eq!(gh_calls(panel.dir.path()).len(), before + 1);
@@ -824,9 +1052,9 @@ fn a_refusal_by_gh_is_shown_in_the_panel() {
     let shown = last_compose(&panel.h.ui);
     let texts = tree_texts(&shown);
     assert!(texts.contains(&reason.to_owned()), "{texts:?}");
-    // Back on the reply form, with the same text field: the host keeps
-    // what was typed in it.
-    assert!(has_node(&shown, REPLY_FORM) && has_node(&shown, "body"));
+    // The same form with the same text field: the host keeps what was
+    // typed in it.
+    assert!(has_node(&shown, FORM) && has_node(&shown, "body"));
 }
 
 #[test]
@@ -836,7 +1064,6 @@ fn a_write_never_runs_outside_a_user_action() {
     };
     // The panel's own refresh timer is no user action; rendering a link and
     // refreshing the panel never post, whatever was drawn before.
-    panel.click("ask-approve|northwind/parla|385");
     panel.event(plugin_view::ViewEvent::Refresh);
     runtime()
         .block_on(panel.h.manager.render(
@@ -846,9 +1073,157 @@ fn a_write_never_runs_outside_a_user_action() {
             plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
-    // A click that names a form posts nothing either.
-    panel.click(APPROVE_FORM);
-    panel.click(REPLY_FORM);
+    // A click that names the form or one of its buttons posts nothing.
+    for id in [FORM, REPLY, APPROVE, REQUEST] {
+        panel.click(id);
+    }
     assert!(gh_writes(panel.dir.path()).is_empty());
+    assert!(panel.asked().is_empty());
     assert!(panel.h.ui.wrote().is_empty());
+}
+
+/// A tab change draws from what the panel already holds: gh is not run.
+#[test]
+fn a_tab_change_runs_no_gh() {
+    let Some(panel) = Panel::open() else {
+        return;
+    };
+    let before = gh_calls(panel.dir.path()).len();
+    let drawn = panel.h.ui.requests().len();
+    for index in [0, 1, 2, 3] {
+        panel.event(plugin_view::ViewEvent::Tab {
+            node: "tab|northwind/parla|385".to_owned(),
+            index,
+        });
+    }
+    assert_eq!(gh_calls(panel.dir.path()).len(), before);
+    assert_eq!(panel.h.ui.requests().len(), drawn);
+    // Refresh still loads the pull request again.
+    panel.click("refresh-panel|northwind/parla|385");
+    assert_eq!(gh_calls(panel.dir.path()).len(), before + 2);
+}
+
+// The preview service on the app's executors.
+
+/// Every message is one link: its text.
+struct LinkParser;
+
+impl domain::ContentParser for LinkParser {
+    fn parse(&self, m: &domain::Message) -> domain::RichText {
+        domain::RichText {
+            blocks: Arc::from(vec![domain::Block::Paragraph(vec![domain::Inline::Link {
+                url: m.text.clone(),
+                label: None,
+                style: domain::Style::default(),
+            }])]),
+        }
+    }
+}
+
+/// Runs GPUI's executor until `done` holds. The renders answer from the
+/// Tokio runtime's threads and a child process, so wait for the answer.
+fn settle_until(cx: &mut gpui::TestAppContext, what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        cx.run_until_parked();
+        if done() {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The app has a Tokio runtime and GPUI's executor has no reactor: the
+/// preview service must run the plugin on the runtime, or the first render
+/// panics ("there is no reactor running"). The manager is a relaunched one,
+/// so the installed set is read, the link rendered and a click delivered the
+/// way the app does all three.
+#[gpui::test]
+fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestAppContext) {
+    use components::timeline::{LinkPreview, LinkPreviewState};
+    use parla::plugins::previews::LinkPreviews;
+
+    needs_package!();
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(packaged().unwrap(), &gh);
+    h.install();
+    h.set_exec(&gh);
+    let manager = h.relaunched();
+    let plugins = h.plugins();
+
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        parla::runtime::init_runtime(cx);
+        cx.set_global(SettingsStore::load(h.paths.clone()));
+        cx.set_global(manager.clone());
+        LinkPreviews::install(cx);
+    });
+    let previews = cx.update(|cx| cx.global::<LinkPreviews>().clone());
+    let message = domain::test_support::msg("C1", "1000.000001", PR_URL);
+    let collect = |cx: &mut gpui::TestAppContext| -> Vec<LinkPreview> {
+        cx.update(|cx| {
+            previews.collect(
+                &manager,
+                &plugins,
+                &message,
+                &LinkParser,
+                domain::test_support::cid("C1"),
+                gpui::WeakEntity::new_invalid(),
+                cx,
+            )
+        })
+    };
+
+    // Nothing is loaded yet: the first draw reads the installed set.
+    assert!(manager.renderers(&plugins).is_empty());
+    assert!(collect(cx).is_empty());
+    settle_until(cx, "the installed set is read", || {
+        !manager.renderers(&plugins).is_empty()
+    });
+
+    // The next draw starts the render and shows the card as loading, under
+    // the plugin's own name, not the workspace provider's.
+    let first = collect(cx);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].url, PR_URL);
+    assert_eq!(first[0].plugin, "GitHub previewer");
+    assert!(matches!(first[0].state, LinkPreviewState::Loading));
+    let mut last = first[0].clone();
+    for _ in 0..24_000 {
+        cx.run_until_parked();
+        last = collect(cx).remove(0);
+        if !matches!(last.state, LinkPreviewState::Loading) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let LinkPreviewState::Ready(tree) = &last.state else {
+        panic!("the card was not rendered: {:?}", last.state);
+    };
+    assert!(
+        tree_texts(tree).iter().any(|t| t.contains("385")),
+        "{tree:?}"
+    );
+    assert_eq!(last.view, first[0].view, "the card keeps its view id");
+    assert_eq!(last.plugin, "GitHub previewer");
+    assert_eq!(args_log(dir.path())[..3], strings(&["pr", "view", "385"]));
+
+    // A click in the card reaches the plugin the same way.
+    cx.update(|cx| {
+        previews.event(
+            &manager,
+            &plugins,
+            &last.view,
+            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            gpui::WeakEntity::new_invalid(),
+            cx,
+        )
+    });
+    settle_until(cx, "the click opens the panel", || {
+        h.ui.requests()
+            .iter()
+            .any(|r| matches!(r, UiRequest::OpenPanel { .. }))
+    });
 }

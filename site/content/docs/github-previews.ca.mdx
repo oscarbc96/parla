@@ -23,9 +23,10 @@ La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
 - **Aquest connector pot executar aquestes comandes com tu** — cada comanda
   `gh` amb què llegeix apareix en monoespai, en l'ordre que declara el
   connector.
-- **També pot publicar en nom teu, només quan prems un botó del seu panell:** —
-  les quatre comandes que escriuen, en un grup propi després de les lectures.
-  `--body=<el teu text>` és el text que has escrit al panell.
+- **També pot publicar en nom teu, només quan prems un botó del seu panell o
+  finestra. Parla pregunta abans de cada publicació:** — les quatre comandes que
+  escriuen, en un grup propi després de les lectures. `--body=<el teu text>` és
+  el text que has escrit al panell.
 - **Es comunica amb GitHub mitjançant gh, com tu. Parla mai no veu ni desa un
   testimoni de GitHub.** — les previsualitzacions usen la teva CLI de GitHub
   local i la seva sessió, no un compte de Parla.
@@ -77,6 +78,11 @@ fitxer real que hi ha darrere de `/opt/homebrew/bin/gh`.
 - `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripció,
   propietari, noms de fitxers i el primer com a codi.
 
+Quan el connector mostra una targeta per a un enllaç, la previsualització
+pròpia de l'espai de treball per a aquell enllaç s'amaga, perquè el mateix
+enllaç no es previsualitzi dues vegades. Mentre la targeta es carrega, o si
+falla, la previsualització de l'espai de treball es manté.
+
 Els enllaços que obren els botons del connector només van a github.com i
 gist.github.com.
 
@@ -124,7 +130,27 @@ general** (resum i cos), **Fitxers** (arbre de fitxers i diff),
 **Comprovacions** (una fila per comprovació) i **Conversa** (comentaris i
 revisions, i a sota el formulari de resposta). Res del panell fusiona ni tanca
 un pull request. Els diffs grans es retallen per cabre a la vista, amb una nota
-quan s'ometen fitxers o línies.
+quan s'ometen fitxers o línies. Canviar de pestanya no torna a executar `gh`: el
+panell mostra el que ja ha carregat, i **Refresh** o una publicació tornen a
+carregar el pull request.
+
+La descripció, els comentaris i les revisions són markdown de GitHub i es
+dibuixen com a tal: títols, negreta i cursiva, codi en línia, blocs de codi (les
+línies llargues es desplacen de costat), llistes i llistes de tasques, cites,
+alertes, taules petites i separadors. Les imatges es mostren com el seu text
+alternatiu. Un enllaç a github.com o gist.github.com es pot prémer; un enllaç a
+qualsevol altre lloc es mostra com a text amb l'adreça al darrere i no es pot
+prémer, perquè el connector només pot obrir aquests dos llocs. Un text molt
+llarg es retalla, amb un enllaç **Show on GitHub**.
+
+### En una finestra pròpia
+
+La capçalera del panell té un botó **Obre en una finestra a part**, a l'esquerra
+de **Tanca**. Mou el pull request a una finestra pròpia i deixa lliure la
+columna dreta. La finestra mostra les mateixes quatre pestanyes i funciona
+igual: el formulari de resposta, **Actualitza**, els enllaços i els botons de
+copiar. La seva capçalera anomena el connector i l'espai de treball. Tancar la
+finestra tanca la vista, com fa **Tanca** al panell.
 
 **Copia al porta-retalls** posa l'ordre `gh pr checkout <n>` del pull request al
 porta-retalls. Quan `gh` no té sessió, la seva targeta també pot copiar
@@ -132,10 +158,11 @@ porta-retalls. Quan `gh` no té sessió, la seva targeta també pot copiar
 
 ## Respondre i revisar
 
-La pestanya **Conversa** acaba amb un camp **Reply** (resposta) i tres botons.
-Actuen en nom teu, a través del teu `gh` i la seva sessió: el que publiquen
-apareix a GitHub amb el teu compte, igual que si haguessis executat l'ordre en
-un terminal.
+La pestanya **Conversa** acaba amb un camp **Reply** (resposta) i, a sota, els
+botons **Reply**, **Approve**, **Request changes** i **Open on GitHub**. Els
+tres primers actuen en nom teu, a través del teu `gh` i la seva sessió: el que
+publiquen apareix a GitHub amb el teu compte, igual que si haguessis executat
+l'ordre en un terminal.
 
 - **Reply** publica el text com a comentari al pull request. Amb el camp buit
   no fa res.
@@ -144,11 +171,21 @@ un terminal.
 - **Request changes** demana canvis. Necessita un text: sense text, el panell
   mostra «Write what should change first.» i no executa res.
 
-Una revisió és més difícil de desfer que un comentari, de manera que **Approve**
-i **Request changes** pregunten abans: la fila passa a ser «Approve #385 as
-you?» (o «Request changes on #385 as you?») amb **Confirm** i **Cancel**. No
-s'executa res fins que prems **Confirm**; **Cancel** torna enrere i conserva el
-teu text.
+Abans d'executar qualsevol dels tres, Parla t'ho pregunta a la seva pròpia
+finestra de confirmació, la mateixa que fa servir per a cada escriptura que
+demana un client MCP o un connector. És una finestra de Parla, no una cosa que
+dibuixi el connector, i s'obre per davant del panell o de la finestra del
+connector. Mostra el nom del connector, l'ordre exacta sense el teu text (per
+exemple `gh pr review 385 -R owner/repo --approve`), que s'executa en nom teu
+mitjançant `gh` en aquest ordinador i, sota **Text exacte**, exactament el que
+es publicarà. **Denega** és la resposta per defecte i Escape denega. **Permet**
+està bloquejat durant el primer segon, perquè un clic o una tecla sense voler
+no publiquin res. Una finestra sense resposta durant dos minuts es tanca i
+compta com un no. Cada publicació pregunta: no hi ha «permet sense preguntar»
+per a les ordres.
+
+Si denegues, `gh` no s'executa, el panell mostra «Not posted.» damunt del camp
+i el teu text es queda on era.
 
 Quan GitHub ho accepta, un avís diu «Reply posted», «Pull request approved» o
 «Changes requested», el panell torna a carregar el pull request i el camp es
@@ -168,11 +205,12 @@ gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
 ```
 
-Les escriptures només s'executen quan prems un botó. Parla executa una d'aquestes
-ordres únicament mentre el connector atén alguna cosa que acabes de fer al seu
-panell (un clic o un enviament), mai mentre es dibuixa una previsualització,
-quan una targeta s'actualitza sola o en segon pla, i com a màxim sis vegades per
-minut. **Open on GitHub** obre el pull request al navegador.
+Les escriptures només s'executen quan prems un botó i després permets la
+publicació. Parla executa una d'aquestes ordres únicament mentre el connector
+atén alguna cosa que acabes de fer al seu panell o finestra (prémer un d'aquests
+botons), mai mentre es dibuixa una previsualització, quan una targeta
+s'actualitza sola o en segon pla, i pregunta per sis d'elles per minut com a
+màxim. **Open on GitHub** obre el pull request al navegador.
 
 ## Paràmetres
 

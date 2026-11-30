@@ -3262,7 +3262,6 @@ impl TimelineSource for WorkspaceSession {
         let Some(conversation) = self.selected().cloned() else {
             return Vec::new();
         };
-        let plugin = TimelineSource::provider_name(self).into();
         let this = self.this.clone();
         let service = cx
             .global::<crate::plugins::previews::LinkPreviews>()
@@ -3272,7 +3271,6 @@ impl TimelineSource for WorkspaceSession {
             &plugins,
             m,
             parser.as_ref(),
-            plugin,
             conversation,
             this,
             cx,
