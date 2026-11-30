@@ -1923,19 +1923,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-\\"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-shift-\\"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-\\"
         }
       ]
@@ -1954,19 +1954,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "delete"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-backspace"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "delete"
         }
       ]
@@ -1977,19 +1977,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "e"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "e"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "e"
         }
       ]
@@ -2000,19 +2000,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-down"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-shift-down"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-down"
         }
       ]
@@ -2023,19 +2023,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-u"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-shift-u"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-u"
         }
       ]
@@ -2046,19 +2046,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-t"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-shift-t"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-t"
         }
       ]
@@ -2492,19 +2492,19 @@
     "defaults": {
       "linux": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-o"
         }
       ],
       "macos": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "cmd-shift-o"
         }
       ],
       "windows": [
         {
-          "context": "Timeline",
+          "context": "Timeline && !TextInput",
           "keys": "ctrl-shift-o"
         }
       ]

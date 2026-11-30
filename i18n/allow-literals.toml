@@ -362,11 +362,6 @@ reason = "keymap context name (keymap.json syntax), shown as written like action
 
 [[allow]]
 path = "crates/parla/src/shortcuts.rs"
-literal = "Timeline"
-reason = "keymap context name (keymap.json syntax), shown as written like action names"
-
-[[allow]]
-path = "crates/parla/src/shortcuts.rs"
 literal = "Sidebar"
 reason = "keymap context name (keymap.json syntax), shown as written like action names"
 
@@ -734,3 +729,13 @@ reason = "search query syntax: appends a filter prefix (in:, from:) to the query
 path = "crates/parla/src/tray.rs"
 literal = "{name}\t{unread}"
 reason = "tray menu item layout: the workspace name and its unread count, tab-aligned by the native menu; no words"
+
+[[allow]]
+path = "crates/parla/src/settings_window/keymap_page.rs"
+literal = "Timeline && !TextInput"
+reason = "keymap context expression (keymap.json syntax) matched to its translated label, not shown as written"
+
+[[allow]]
+path = "crates/parla/src/shortcuts.rs"
+literal = "Timeline && !TextInput"
+reason = "keymap context expression (keymap.json syntax) a new binding of a timeline action is written under"
