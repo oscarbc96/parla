@@ -167,6 +167,8 @@ pub enum ClipControl {
     Seek(f32),
     /// Seek by this many milliseconds.
     SeekBy(i64),
+    /// Seek to this position (a transcript line).
+    SeekTo(u64),
     /// Opens or closes the speed menu.
     Speed,
     /// Plays at this index of [`SPEEDS`] (a row of the speed menu).
@@ -509,6 +511,16 @@ impl ClipController {
         self.captions_fetching = false;
         self.captions_on = false;
         self.captions_error = true;
+    }
+
+    /// The transcript while captions are on and loaded: every cue, and the
+    /// one showing now.
+    pub fn transcript(&self) -> Option<(&[Cue], Option<usize>)> {
+        if !self.captions_on {
+            return None;
+        }
+        let c = self.captions.as_ref()?;
+        Some((c.cues(), c.index_at(self.position_ms())))
     }
 
     /// Caption text at the current position, while captions are on.
@@ -998,6 +1010,81 @@ pub fn render_clip(
 /// of the picture on a dark fade: seek bar, then play and pause, mute and
 /// volume, time, captions and speed. Its texts and handler come from the
 /// controller, so a frame builds no strings. `None` when the clip is not open
+/// The transcript card beside an open clip (board ClipsVideo): every caption
+/// with its time, the one showing now on the accent, a click seeks there.
+/// `None` without captions on.
+pub fn render_transcript(ctl: &ClipController, theme: &Theme, l: &Localizer) -> Option<gpui::Div> {
+    let (cues, now) = ctl.transcript()?;
+    let on = ctl.on.clone()?;
+    if cues.is_empty() {
+        return None;
+    }
+    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
+    let hover = colors.element_hover;
+    Some(
+        div()
+            .debug_selector(|| "clip-transcript".into())
+            .w(metrics::LAYOUT_POPOVER_SM)
+            .flex_none()
+            .flex()
+            .flex_col()
+            .rounded(metrics::RADIUS_LG)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.surface_background)
+            .child(
+                div()
+                    .px(metrics::SPACE_5)
+                    .py(metrics::SPACE_4)
+                    .border_b_1()
+                    .border_color(tokens.border_subtle)
+                    .text_size(metrics::FONT_SIZE_2XS)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "clip-transcript").to_uppercase()),
+            )
+            .child(
+                div()
+                    .id("clip-transcript-lines")
+                    .max_h(metrics::LAYOUT_CLIP_HEIGHT)
+                    .overflow_y_scroll()
+                    .p(metrics::SPACE_2)
+                    .flex()
+                    .flex_col()
+                    .children(cues.iter().enumerate().map(|(ix, cue)| {
+                        let current = now == Some(ix);
+                        let (on, at) = (on.clone(), cue.start_ms);
+                        div()
+                            .id(("clip-transcript-line", ix))
+                            .debug_selector(move || format!("clip-transcript-line-{ix}"))
+                            .flex()
+                            .gap(metrics::SPACE_4)
+                            .px(metrics::SPACE_3)
+                            .py(metrics::SPACE_2)
+                            .rounded(metrics::RADIUS_SM)
+                            .cursor_pointer()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .when(current, |d| {
+                                d.bg(colors.accent_soft).text_color(tokens.accent_soft_text)
+                            })
+                            .when(!current, |d| d.hover(move |s| s.bg(hover)))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_color(tokens.text_subtle)
+                                    .child(format_time(cue.start_ms)),
+                            )
+                            .child(div().flex_1().min_w_0().child(cue.text.clone()))
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                on(ClipControl::SeekTo(at), window, cx);
+                            })
+                    })),
+            ),
+    )
+}
+
 /// or has no handler.
 pub fn render_open_clip(
     ctl: &mut ClipController,
