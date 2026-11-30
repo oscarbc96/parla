@@ -286,6 +286,10 @@ pub enum ViewEvent {
         node: NodeId,
         value: FieldValue,
     },
+    /// A button inside a form was pressed. `values` holds the form's fields
+    /// in tree order and then, last, the pressed button as
+    /// `(its id, FieldValue::Toggle(true))`: a form with several buttons
+    /// tells them apart by it.
     Submit {
         form: NodeId,
         values: Vec<(NodeId, FieldValue)>,

@@ -35,6 +35,9 @@ pub enum Failure {
     /// A write `gh` refused, with the first line of what it said (for
     /// example that you cannot approve your own pull request).
     Refused(String),
+    /// A write the user did not allow in the app's confirmation: `gh` never
+    /// ran.
+    Declined,
 }
 
 /// A review the panel can submit.
@@ -93,9 +96,15 @@ pub fn pr_review(
     write(args)
 }
 
-/// Runs one write. A refusal keeps gh's own first line.
+/// Runs one write. The host asks the user first and answers `cancelled`
+/// for a no. A refusal by gh keeps gh's own first line.
 fn write(args: Vec<String>) -> Result<(), Failure> {
-    let out = exec::run(PROGRAM, &args).map_err(host_failure)?;
+    let out = exec::run(PROGRAM, &args).map_err(|error| match error {
+        Error::Cancelled => Failure::Declined,
+        // A host with nobody to ask refuses every write.
+        Error::Denied(why) if why.contains("confirm") => Failure::Declined,
+        other => host_failure(other),
+    })?;
     if out.exit_code == 0 {
         return Ok(());
     }

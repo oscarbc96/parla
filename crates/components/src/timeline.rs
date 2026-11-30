@@ -104,6 +104,8 @@ pub struct LinkPreview {
     pub url: SharedString,
     /// The display name of the plugin that draws it.
     pub plugin: SharedString,
+    /// The links the card may open: what that plugin was granted.
+    pub links: crate::plugin_view::LinkGate,
     pub state: LinkPreviewState,
 }
 
@@ -2279,7 +2281,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         l: &i18n::Localizer,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<(AnyElement, Vec<SharedString>)> {
         // The source takes `&mut self`, so the message cannot stay borrowed
         // from it: its fields are shared, the copy is a few counters.
         let m = self
@@ -2338,6 +2340,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 }
             };
             ui.set_open_url(self.open_url.clone());
+            ui.set_link_gate(p.links.clone());
             let (session, view) = (self.session.clone(), p.view.clone());
             let on_event: crate::plugin_view::OnViewEvent = Rc::new(move |event, _, cx| {
                 session.update(cx, |s, cx| s.link_preview_event(&view, event, cx))
@@ -2346,7 +2349,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 p, &ui, on_event, theme, l, window, cx,
             ));
         }
-        Some(cards.into_any_element())
+        // A link with a ready plugin card does not also get the provider's.
+        let replaced = previews
+            .iter()
+            .filter(|p| matches!(p.state, LinkPreviewState::Ready(_)))
+            .map(|p| p.url.clone())
+            .collect();
+        Some((cards.into_any_element(), replaced))
     }
 
     fn render_item(
@@ -2367,7 +2376,10 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let l = i18n::gpui::localizer(cx);
         // Built first: drawing a plugin's tree needs the app, which the
         // message borrowed below keeps for the rest of the row.
-        let link_previews = self.render_link_previews(ix, &theme, &l, window, cx);
+        let (link_previews, replaced_cards) = self
+            .render_link_previews(ix, &theme, &l, window, cx)
+            .unzip();
+        let replaced_cards = replaced_cards.unwrap_or_default();
         let session_entity = self.session.clone();
         // The hover bar and the actions menu need `cx` mutably, so they are
         // built before the row borrows the session for the rest of the render.
@@ -2448,6 +2460,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.on_open_url = self.open_url.clone();
         rcx.suffix = edited_mark.as_deref();
+        rcx.replaced_cards = &replaced_cards;
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.
         let dimmed_image =

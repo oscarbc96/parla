@@ -24,7 +24,8 @@
 //! empty status and `unknown` presence. Writes are recorded
 //! ([`FakeHost::writes`]). `http` and `exec` go to [`FakeHost::on_http`]
 //! and [`FakeHost::on_exec`]; without a handler `http` is `offline` and
-//! `exec` is `failed`.
+//! `exec` is `failed`. An `exec` write is first put to the user
+//! ([`FakeHost::answer_exec_writes`], yes by default).
 //!
 //! Not enforced by the fake (the host does these):
 //! - `dms:read` for direct and group conversations (the fake does not know
@@ -611,6 +612,10 @@ struct State {
     http: Option<HttpHandler>,
     http_requests: Vec<Request>,
     exec: Option<ExecHandler>,
+    /// What the user answers when the host asks about an `exec` write.
+    exec_write_allowed: bool,
+    /// The argument lists of the writes the user was asked about.
+    exec_write_prompts: Vec<Vec<String>>,
 }
 
 impl State {
@@ -651,6 +656,8 @@ impl State {
             http: None,
             http_requests: Vec::new(),
             exec: None,
+            exec_write_allowed: true,
+            exec_write_prompts: Vec::new(),
         }
     }
 }
@@ -993,7 +1000,20 @@ impl FakeHost {
         self.set(|s| s.exec = Some(Box::new(handler)));
     }
 
+    /// What the user answers when the host asks about an `exec` write
+    /// shape before running it (the app's confirmation window). The default
+    /// is yes; with `false` the write fails with `cancelled` and the handler
+    /// is not called.
+    pub fn answer_exec_writes(&self, allow: bool) {
+        self.set(|s| s.exec_write_allowed = allow);
+    }
+
     // Reading back.
+
+    /// The argument lists of the `exec` writes the user was asked about.
+    pub fn exec_write_prompts(&self) -> Vec<Vec<String>> {
+        self.get(|s| s.exec_write_prompts.clone())
+    }
 
     pub fn logs(&self) -> Vec<(LogLevel, String)> {
         self.get(|s| s.logs.clone())
@@ -1832,7 +1852,9 @@ pub mod imp {
         /// The program and argv must match a granted shape; at most 32
         /// arguments of 1 KB and 30 runs per minute. A `write` shape runs
         /// only while handling a user action, at most 6 times a minute, and
-        /// its `--flag=**` element takes free text of up to 64 KB.
+        /// its `--flag=**` element takes free text of up to 64 KB. The host
+        /// asks the user about every write before it runs; a no is
+        /// `cancelled` ([`FakeHost::answer_exec_writes`]).
         pub fn run(program: &str, args: &[String]) -> Result<ExecOutput, Error> {
             gate("exec.run")?;
             if args.len() > 32 {
@@ -1869,6 +1891,13 @@ pub mod imp {
             if !allowed {
                 user_action("exec write")?;
                 rate("exec.run write", 6)?;
+                let allowed = with(|s| {
+                    s.exec_write_prompts.push(args.to_vec());
+                    s.exec_write_allowed
+                });
+                if !allowed {
+                    return Err(Error::Cancelled);
+                }
             }
             rate("exec.run", 30)?;
             let st = state();

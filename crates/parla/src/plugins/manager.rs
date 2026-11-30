@@ -94,6 +94,10 @@ pub struct ManagerConfig {
     /// Where the plugin's `ui` calls go. The app hops them to the UI thread;
     /// tests that never run a view keep the refusing default.
     ui: Arc<dyn UiSink>,
+    /// Who asks the user before a plugin's write runs. The app gives its
+    /// confirmation window; with `None` (tests that post nothing) every
+    /// write is refused.
+    confirmer: Option<Arc<dyn write_confirm::Confirmer>>,
 }
 
 impl ManagerConfig {
@@ -116,6 +120,7 @@ impl ManagerConfig {
             packages: true,
             downloader: Arc::new(HttpDownloader::new()),
             ui: Arc::new(NoUi),
+            confirmer: None,
         }
     }
 
@@ -148,6 +153,12 @@ impl ManagerConfig {
     /// Where a plugin's UI requests are carried.
     pub fn with_ui(mut self, ui: Arc<dyn UiSink>) -> Self {
         self.ui = ui;
+        self
+    }
+
+    /// Who is asked before a plugin's write runs.
+    pub fn with_confirmer(mut self, confirmer: Arc<dyn write_confirm::Confirmer>) -> Self {
+        self.confirmer = Some(confirmer);
         self
     }
 
@@ -937,12 +948,8 @@ impl PluginManager {
     /// memory for now: a new launch compiles each installed plugin once.
     fn cache(&self) -> Result<Arc<PrecompileCache>, GifError> {
         let cache = self.state.cache.get_or_init(|| {
-            let compiler = match &self.state.config.compiler_program {
-                Some(program) => Compiler::new(program).args([PRECOMPILE_SUBCOMMAND]),
-                None => Compiler::current_exe()
-                    .map_err(|e| format!("cannot name the app binary: {e}"))?
-                    .args([PRECOMPILE_SUBCOMMAND]),
-            };
+            let compiler = precompiler_command(self.state.config.compiler_program.as_deref())
+                .map_err(|e| format!("cannot name the app binary: {e}"))?;
             // TODO(app.db): keep the `.cwasm` hashes across launches with a
             // store-backed `CwasmHashes`; in memory, each launch compiles the
             // installed plugins once (about 0.2 s each in the child process).
@@ -992,15 +999,18 @@ impl PluginManager {
                 crate::log::warn(&format!("gif plugin {id}: {e}"));
                 GifError::Failed(format!("{e}"))
             })?;
-        let backend = Arc::new(AppBackend::new(
-            manifest.clone(),
-            self.state.transport.clone(),
-            self.secrets.clone(),
-            plugins.clone(),
-            self.app_info(),
-            Arc::new(ExecResolver::new(&self.state.config.settings_file)),
-            self.state.config.ui.clone(),
-        ));
+        let backend = Arc::new(
+            AppBackend::new(
+                manifest.clone(),
+                self.state.transport.clone(),
+                self.secrets.clone(),
+                plugins.clone(),
+                self.app_info(),
+                Arc::new(ExecResolver::new(&self.state.config.settings_file)),
+                self.state.config.ui.clone(),
+            )
+            .with_confirmer(self.state.config.confirmer.clone()),
+        );
         let context = PluginContext::new(
             manifest.id.clone(),
             manifest.clone(),
@@ -1361,7 +1371,7 @@ impl GifSource for GifSourceHandle {
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |_| {
             let future = async move { manager.refresh(&settings.plugins).await };
-            on_runtime(handle, future).await
+            let _ = on_runtime(handle, future).await;
         })
     }
 
@@ -1388,7 +1398,9 @@ impl GifSource for GifSourceHandle {
                     )
                     .await
             };
-            on_runtime(handle, future).await
+            on_runtime(handle, future)
+                .await
+                .unwrap_or_else(|e| Err(GifError::Failed(e.to_string())))
         })
     }
 
@@ -1398,7 +1410,9 @@ impl GifSource for GifSourceHandle {
         let id = tab.to_owned();
         cx.spawn(async move |_| {
             let future = async move { manager.set_up(&id, &api_key).await };
-            on_runtime(handle, future).await
+            on_runtime(handle, future)
+                .await
+                .unwrap_or_else(|e| Err(GifError::Failed(e.to_string())))
         })
     }
 
@@ -1408,7 +1422,9 @@ impl GifSource for GifSourceHandle {
         let id = tab.to_owned();
         cx.spawn(async move |_| {
             let future = async move { manager.install(&id).await };
-            on_runtime(handle, future).await
+            on_runtime(handle, future)
+                .await
+                .unwrap_or_else(|e| Err(GifError::Failed(e.to_string())))
         })
     }
 
@@ -1417,18 +1433,46 @@ impl GifSource for GifSourceHandle {
     }
 }
 
+/// The child process that compiles a plugin: `program`, or the running app
+/// binary, with [`PRECOMPILE_SUBCOMMAND`] exactly once.
+fn precompiler_command(program: Option<&std::path::Path>) -> std::io::Result<Compiler> {
+    match program {
+        Some(program) => Ok(Compiler::new(program).args([PRECOMPILE_SUBCOMMAND])),
+        // `current_exe` already passes the subcommand.
+        None => Compiler::current_exe(),
+    }
+}
+
+/// A plugin task that did not finish: it panicked or its runtime is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TaskFailed;
+
+impl std::fmt::Display for TaskFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the plugin task failed")
+    }
+}
+
 /// Runs `future` on the app's Tokio runtime when there is one, else on the
-/// caller's executor (tests).
-async fn on_runtime<T: Send + 'static>(
+/// caller's executor (tests). A task that panicked (or was cancelled with its
+/// runtime) is a logged warning and an error for the caller, never a panic
+/// on the caller's thread: that thread is the UI.
+pub(crate) async fn on_runtime<T: Send + 'static>(
     handle: Option<tokio::runtime::Handle>,
     future: impl Future<Output = T> + Send + 'static,
-) -> T {
+) -> Result<T, TaskFailed> {
     match handle {
-        Some(handle) => handle
-            .spawn(future)
-            .await
-            .unwrap_or_else(|e| panic!("the GIF task panicked: {e}")),
-        None => future.await,
+        Some(handle) => handle.spawn(future).await.map_err(|e| {
+            // Only the kind: a panic message may quote what the plugin read.
+            let kind = if e.is_panic() {
+                "panicked"
+            } else {
+                "cancelled"
+            };
+            crate::log::warn(&format!("plugin task {kind}"));
+            TaskFailed
+        }),
+        None => Ok(future.await),
     }
 }
 
@@ -1450,7 +1494,12 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
         .unwrap_or_else(|| Arc::new(NoUi));
     let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
-        .with_ui(ui);
+        .with_ui(ui)
+        // A plugin's writes are confirmed in the app's own prompt window,
+        // the one MCP writes use; both share its one-at-a-time queue.
+        .with_confirmer(Arc::new(crate::write_confirm_window::WindowConfirmer::new(
+            crate::mcp_backend::Hop::start(cx),
+        )));
     config.locale = i18n::gpui::localizer(cx).locale().to_string();
     if let Some(sqlite) = cx.try_global::<crate::root_view::SqliteHandle>() {
         config = config.with_sqlite(sqlite.0.clone());
@@ -1471,4 +1520,74 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
     );
     cx.set_global(manager.clone());
     cx.set_global(GifSources(Arc::new(GifSourceHandle(manager))));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The app binary answers a doubled subcommand with its usage text, so
+    /// every plugin compile fails: both ways of naming the compiler pass the
+    /// subcommand exactly once.
+    #[test]
+    fn the_precompiler_gets_the_subcommand_exactly_once() {
+        let expected = [std::ffi::OsString::from(PRECOMPILE_SUBCOMMAND)];
+        let app = precompiler_command(None).expect("the test binary has a path");
+        assert_eq!(app.arg_list(), expected, "the running app binary");
+        let given = precompiler_command(Some(std::path::Path::new("/opt/parla/parla")))
+            .expect("a given program needs no lookup");
+        assert_eq!(given.arg_list(), expected, "a given program");
+    }
+
+    #[test]
+    fn on_runtime_runs_the_future_on_the_given_tokio_runtime() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let in_tokio = || tokio::runtime::Handle::try_current().is_ok();
+        // The caller has no Tokio context, as GPUI's executor has none.
+        assert!(!in_tokio());
+        let with = futures::executor::block_on(on_runtime(Some(rt.handle().clone()), async move {
+            // A Tokio timer panics without a reactor.
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            in_tokio()
+        }));
+        assert_eq!(with, Ok(true), "the future sees the runtime");
+        let without = futures::executor::block_on(on_runtime(None, async move { in_tokio() }));
+        assert_eq!(
+            without,
+            Ok(false),
+            "without a runtime the future runs inline"
+        );
+    }
+
+    /// The caller is the UI thread: a panic inside a plugin render or view
+    /// event must come back as a failure, not unwind there.
+    #[test]
+    fn a_panic_in_the_plugin_task_is_a_failure_for_the_caller() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let handle = rt.handle().clone();
+        let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            futures::executor::block_on(on_runtime(Some(handle), async move {
+                if in_a_plugin() {
+                    panic!("a plugin render panicked");
+                }
+                7
+            }))
+        }));
+        assert_eq!(out.ok(), Some(Err(TaskFailed)), "no panic on the caller");
+        // The runtime still runs the next task.
+        let next = futures::executor::block_on(on_runtime(Some(rt.handle().clone()), async { 7 }));
+        assert_eq!(next, Ok(7));
+    }
+
+    fn in_a_plugin() -> bool {
+        true
+    }
 }

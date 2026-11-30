@@ -16,7 +16,7 @@ use plugin_host::manifest::Manifest;
 use plugin_host::message_actions::message_action;
 use plugin_host::renderer::{self, MIN_CACHE_SECONDS, Rendered, render};
 use plugin_host::view::{InvokeContext, MessageRef};
-use plugin_host::views::view_event;
+use plugin_host::views::{view_event, view_event_within};
 use plugin_view::{ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, ViewEvent, ViewTree};
 
 const ECHO: &str = "/opt/tools/bin/echo";
@@ -457,6 +457,49 @@ fn a_write_shape_is_refused_during_render_and_allowed_during_a_click_or_submit()
 
         // The action is over: a render after it is in the background again.
         denied(render_as(&engine, &mut plugin, "post", URL).await);
+        assert_eq!(backend.exec_requests().len(), 2);
+    });
+}
+
+/// The user reads the confirmation for longer than the whole call may
+/// take: the call goes on when they answer, with the time it had left.
+#[test]
+fn the_time_the_user_takes_to_confirm_a_write_is_not_the_calls() {
+    use std::time::Duration;
+    const DEADLINE: Duration = Duration::from_millis(300);
+    const READING: Duration = Duration::from_millis(1_200);
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        let post = ViewEvent::Click("post".to_owned());
+
+        backend.script_exec_confirm(READING, Ok(()));
+        let started = std::time::Instant::now();
+        view_event_within(&engine, &mut plugin, "view-1", &post, DEADLINE)
+            .await
+            .expect("a slow yes is still a yes");
+        assert!(started.elapsed() >= READING);
+        assert_eq!(backend.exec_requests(), [post_request("from click")]);
+        let asked = backend.exec_confirms();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].program, "echo");
+        assert_eq!(asked[0].args, ["post", "--body=\u{2026}"]);
+        assert_eq!(asked[0].text.as_deref(), Some("from click"));
+
+        // A slow no: the guest is told, nothing runs, the instance lives.
+        backend.script_exec_confirm(READING, Err(plugin_host::backend::ApiError::Cancelled));
+        let err = view_event_within(&engine, &mut plugin, "view-1", &post, DEADLINE)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GuestError::Cancelled), "{err:?}");
+        assert_eq!(backend.exec_requests().len(), 1);
+        assert!(!plugin.trapped());
+
+        // And the next event is handled as usual.
+        view_event_within(&engine, &mut plugin, "view-1", &post, DEADLINE)
+            .await
+            .unwrap();
         assert_eq!(backend.exec_requests().len(), 2);
     });
 }

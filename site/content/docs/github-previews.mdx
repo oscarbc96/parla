@@ -1,6 +1,6 @@
 ---
 title: GitHub previews
-description: Preview GitHub pull requests, issues, commits, files and gists with your own local GitHub CLI, and reply to or review a pull request from its panel.
+description: Preview GitHub pull requests, issues, commits, files and gists with your own local GitHub CLI, and reply to or review a pull request from its panel or its own window.
 ---
 
 **GitHub previewer** turns GitHub links in messages into previews. It is an
@@ -21,9 +21,10 @@ The card shows the same permission block before and after installing:
 
 - **This plugin can run these commands as you** — every `gh` command it reads
   with is listed in monospace, in the order the plugin declares it.
-- **It can also post as you, only when you press a button in its panel:** — the
-  four commands that write, in their own group after the reads.
-  `--body=<your text>` is the text you typed in the panel.
+- **It can also post as you, only when you press a button in its panel or
+  window. Parla asks before each post:** — the four commands that write, in
+  their own group after the reads. `--body=<your text>` is the text you typed in
+  the panel.
 - **Talks to GitHub through gh, as you. Parla never sees or stores a GitHub
   token.** — previews use your local GitHub CLI and its sign-in, not a Parla
   account.
@@ -73,6 +74,10 @@ again; a Homebrew upgrade changes the real file behind `/opt/homebrew/bin/gh`.
 - `gist.github.com/<id>` or `gist.github.com/<owner>/<id>` — description, owner,
   file names and the first file as code.
 
+When the plugin shows a card for a link, the workspace's own preview of that
+link is hidden, so the same link is not previewed twice. While the card is still
+loading, or if it fails, the workspace's preview stays.
+
 Links opened by the plugin's buttons go only to github.com and gist.github.com.
 
 A link with no matching shape shows "Cannot preview this link" without running
@@ -116,7 +121,26 @@ gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
 body), **Files** (file tree and diff), **Checks** (one row per check) and
 **Conversation** (comments and reviews, and the reply form below them). Nothing
 in the panel merges or closes a pull request. Large diffs are cut to fit the
-view, with a note when files or lines were left out.
+view, with a note when files or lines were left out. Changing tab does not run
+`gh` again: the panel shows what it loaded, and **Refresh** or a post loads the
+pull request again.
+
+The description, the comments and the reviews are GitHub-flavoured markdown and
+are drawn as such: headings, bold and italic text, inline code, code blocks
+(long lines scroll sideways), lists and task lists, quotes, alerts, small tables
+and dividers. Images are shown as their alt text. A link to github.com or
+gist.github.com can be clicked; a link to any other site is shown as text with
+its address after it and cannot be clicked, because the plugin may only open
+those two sites. A very long text is cut, with a **Show on GitHub** link.
+
+### In its own window
+
+The panel's header has a **Pop out into a window** button, left of **Close**. It
+moves the pull request into a window of its own and frees the right-hand
+column. The window shows the same four tabs and works the same way: the reply
+form, **Refresh**, the links and the copy buttons. Its header names the plugin
+and the workspace. Closing the window closes the view, as **Close** does in the
+panel.
 
 **Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
 request on the clipboard. When `gh` is signed out, its card can also copy
@@ -124,9 +148,11 @@ request on the clipboard. When `gh` is signed out, its card can also copy
 
 ## Reply and review
 
-The **Conversation** tab ends with a **Reply** field and three buttons. They act
-as you, through your own `gh` and its sign-in: what they post appears on GitHub
-under your account, exactly as if you had run the command in a terminal.
+The **Conversation** tab ends with a **Reply** field and, under it, the buttons
+**Reply**, **Approve**, **Request changes** and **Open on GitHub**. The first
+three act as you, through your own `gh` and its sign-in: what they post appears
+on GitHub under your account, exactly as if you had run the command in a
+terminal.
 
 - **Reply** posts the text as a comment on the pull request. With an empty
   field it does nothing.
@@ -135,10 +161,19 @@ under your account, exactly as if you had run the command in a terminal.
 - **Request changes** asks for changes. It needs a text: without one the panel
   shows "Write what should change first." and runs nothing.
 
-A review is harder to take back than a comment, so **Approve** and **Request
-changes** ask first: the row becomes "Approve #385 as you?" (or "Request changes
-on #385 as you?") with **Confirm** and **Cancel**. Nothing runs until you press
-**Confirm**; **Cancel** goes back and keeps your text.
+Before any of the three runs, Parla asks you in its own confirmation window,
+the one it uses for every write an MCP client or a plugin asks for. It is
+Parla's window, not something the plugin draws, and it opens in front of the
+panel or the plugin's window. It shows the plugin's name, the exact command
+without your text (for example `gh pr review 385 -R owner/repo --approve`),
+that it runs as you through `gh` on this computer and, under **Exact text**,
+exactly what will be posted. **Deny** is the default answer and Escape denies.
+**Allow** is locked for the first second, so a stray click or key cannot post.
+A window left unanswered for two minutes closes and counts as a no. Every post
+asks: there is no "allow without asking" for commands.
+
+If you deny, `gh` is not run, the panel shows "Not posted." above the field
+and your text stays where it was.
 
 When GitHub accepts it, a toast says "Reply posted", "Pull request approved" or
 "Changes requested", the panel loads the pull request again and the field is
@@ -158,11 +193,12 @@ gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
 ```
 
-Writes only run when you press a button. Parla runs one of these commands only
-while the plugin is handling something you just did in its panel (a click or a
-submit), never while a preview is drawn, when a card refreshes itself or in the
-background, and at most six times a minute. **Open on GitHub** opens the pull
-request in your browser instead.
+Writes only run when you press a button and then allow the post. Parla runs
+one of these commands only while the plugin is handling something you just did
+in its panel or window (a press of one of those buttons), never while a preview
+is drawn, when a card refreshes itself or in the background, and it asks about
+at most six of them a minute. **Open on GitHub** opens the pull request in your
+browser instead.
 
 ## Settings
 

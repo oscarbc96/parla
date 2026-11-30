@@ -116,6 +116,19 @@ pub fn popout(bounds: Bounds<Pixels>, thread: bool) -> WindowOptions {
     )
 }
 
+/// A plugin's view in a window of its own; the header strip is the panel
+/// header's height so the traffic lights centre in it.
+pub fn plugin(bounds: Bounds<Pixels>) -> WindowOptions {
+    base(
+        bounds,
+        size(
+            m::LAYOUT_WINDOW_POPOUT_MIN_WIDTH,
+            m::LAYOUT_WINDOW_POPOUT_MIN_HEIGHT,
+        ),
+        m::LAYOUT_HEADER,
+    )
+}
+
 /// The call window that shows a native call's video.
 pub fn call(bounds: Bounds<Pixels>) -> WindowOptions {
     base(

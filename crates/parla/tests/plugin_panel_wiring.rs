@@ -1,0 +1,564 @@
+//! A plugin's panel wired to the window: `ui.open-panel` shows it in the
+//! right column, and what the user does in it (a tab, Close) reaches the
+//! root view while the root view is being updated.
+
+use std::sync::{Arc, Mutex};
+
+use components::plugin_panel::{PluginPanel, PluginPanelEvent};
+use domain::test_support::{FakeFactory, FakeProvider, conv, member, uid};
+use futures::future::BoxFuture;
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use parla::plugin_window::PluginWindow;
+use parla::plugins::backend::Transport;
+use parla::plugins::manager::{ManagerConfig, PluginManager};
+use parla::plugins::previews::LinkPreviews;
+use parla::plugins::secrets::MemorySecrets;
+use parla::plugins::ui::{PluginUiHandle, UiBridge, UiSink as _};
+use parla::providers::ProviderRegistry;
+use parla::root_view::RootView;
+use plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
+use plugin_view::{Node, NodeKind, ViewEvent, ViewTree};
+use settings::ConfigPaths;
+use store::{MemoryStore, Store};
+
+const PLUGIN: &str = "github-previewer";
+
+struct NoHttp;
+
+impl Transport for NoHttp {
+    fn fetch<'a>(
+        &'a self,
+        _plugin: &str,
+        _request: HttpRequest,
+        _max_body: usize,
+    ) -> BoxFuture<'a, Result<HttpResponse, ApiError>> {
+        Box::pin(async { Err(ApiError::Offline) })
+    }
+}
+
+/// The app's plugin globals over scratch directories: the UI entity and its
+/// bridge, the preview cache and a manager with nothing installed.
+fn init(cx: &mut TestAppContext) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths::at(dir.path());
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, paths.clone());
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        parla::plugins::ui::install(cx);
+        LinkPreviews::install(cx);
+        let secrets = Arc::new(MemorySecrets::new());
+        let config = ManagerConfig::new(dir.path().join("cache"), paths.settings.clone())
+            .with_plugins_dir(paths.plugins_dir.clone());
+        cx.set_global(PluginManager::with_parts(
+            config,
+            secrets.clone(),
+            secrets,
+            Arc::new(NoHttp),
+        ));
+    });
+    dir
+}
+
+fn window(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext) {
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(p));
+    let st: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, vcx) = cx.add_window_view(|w, cx| RootView::new(&registry, st, w, cx));
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |v, _| v.session().is_some()));
+    (view, vcx)
+}
+
+fn tree() -> ViewTree {
+    ViewTree {
+        nodes: vec![Node {
+            id: Some("title".into()),
+            parent: None,
+            kind: NodeKind::Heading("A pull request".into()),
+        }],
+    }
+}
+
+/// Opens a panel the way a guest's `ui.open-panel` does: through the bridge
+/// to the UI thread. Answers the host-assigned view id.
+fn open_panel(cx: &mut VisualTestContext) -> String {
+    open_panel_with(tree(), cx)
+}
+
+fn open_panel_with(tree: ViewTree, cx: &mut VisualTestContext) -> String {
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::OpenPanel {
+            panel_id: "pull-request".into(),
+            tree,
+        },
+    );
+    cx.run_until_parked();
+    match futures::executor::block_on(call) {
+        Ok(UiReply::View(view)) => view,
+        other => panic!("no panel: {other:?}"),
+    }
+}
+
+fn shown(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<Entity<PluginPanel>> {
+    view.read_with(cx, |v, _| v.plugin_panel().cloned())
+}
+
+fn has_panel(id: &str, cx: &mut VisualTestContext) -> bool {
+    let id = id.to_owned();
+    cx.update(|_, cx| cx.global::<PluginUiHandle>().0.read(cx).has_panel(&id))
+}
+
+type Seen = Arc<Mutex<Vec<(String, ViewEvent)>>>;
+
+/// Records every view event the window hands to the plugins.
+fn observe(cx: &mut VisualTestContext) -> Seen {
+    let seen = Seen::default();
+    let log = seen.clone();
+    cx.update(|_, cx| {
+        cx.global::<LinkPreviews>()
+            .observe_events(move |view, event| {
+                log.lock().unwrap().push((view.clone(), event.clone()));
+            })
+    });
+    seen
+}
+
+/// Closing from the panel is heard by two subscribers, as in the app: the
+/// plugin UI entity (it drops the panel) and the window (it tells the plugin
+/// and empties its right column). Neither may update itself a second time.
+#[gpui::test]
+async fn a_tab_and_close_in_the_panel_reach_the_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    assert!(shown(&view, cx).is_none());
+
+    let id = open_panel(cx);
+    let panel = shown(&view, cx).expect("the panel is in the right column");
+    assert_eq!(panel.read_with(cx, |p, _| p.view_id().clone()), id);
+    assert!(has_panel(&id, cx));
+
+    // A tab change in the panel: the window hears it while it is updated.
+    panel.update(cx, |_, cx| {
+        cx.emit(PluginPanelEvent::View(ViewEvent::Tab {
+            node: "tabs".into(),
+            index: 1,
+        }))
+    });
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_some(), "a view event closes nothing");
+    let tab = ViewEvent::Tab {
+        node: "tabs".into(),
+        index: 1,
+    };
+    assert_eq!(*seen.lock().unwrap(), [(id.clone(), tab.clone())]);
+
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_none(), "Close empties the right column");
+    assert!(!has_panel(&id, cx), "and the panel is gone");
+    let closed = [(id.clone(), tab), (id.clone(), ViewEvent::Closed)];
+    assert_eq!(*seen.lock().unwrap(), closed, "the plugin is told once");
+
+    // A second Close from the same panel (a late click) changes nothing.
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_none());
+    assert_eq!(*seen.lock().unwrap(), closed);
+}
+
+/// The plugin closes its own panel with `ui.close`: the window drops it, and
+/// the plugin is not told what it already knows.
+#[gpui::test]
+async fn a_panel_closed_by_its_plugin_leaves_the_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let id = open_panel(cx);
+    let panel = shown(&view, cx).expect("the panel is shown");
+
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(PLUGIN, UiRequest::Close { view: id.clone() });
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    assert!(shown(&view, cx).is_none());
+    assert!(!has_panel(&id, cx));
+    assert!(seen.lock().unwrap().is_empty());
+
+    // Closing it again, from either side, is harmless.
+    let call = bridge.call(PLUGIN, UiRequest::Close { view: id.clone() });
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_none());
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[gpui::test]
+async fn a_second_panel_replaces_the_first_and_closes_alone(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let first = open_panel(cx);
+    let second = open_panel(cx);
+    assert_ne!(first, second);
+    let panel = shown(&view, cx).expect("the newer panel is shown");
+    assert_eq!(panel.read_with(cx, |p, _| p.view_id().clone()), second);
+
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_none());
+    assert!(!has_panel(&second, cx));
+}
+
+fn link(id: &str, url: &str) -> Node {
+    Node {
+        id: Some(id.into()),
+        parent: Some(0),
+        kind: NodeKind::Text(vec![plugin_view::Span {
+            text: format!("Link {id}"),
+            bold: false,
+            italic: false,
+            code: false,
+            link: Some(url.into()),
+        }]),
+    }
+}
+
+/// A link span in a plugin's panel is opened under the rule of the plugin's
+/// own `ui.open-url`: https, exactly a host of its manifest, no user and no
+/// port. Anything else does not leave the app.
+#[gpui::test]
+async fn a_link_in_the_panel_opens_only_on_the_plugins_hosts(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_view, cx) = window(cx);
+    const GOOD: &str = "https://github.com/northwind/parla/pull/385";
+    let refused = [
+        ("other", "https://example.org/northwind/parla"),
+        ("lookalike", "https://github.com.evil.example/x"),
+        ("plain", "http://github.com/northwind/parla"),
+        ("user", "https://github.com@evil.example/x"),
+        ("userinfo", "https://someone@github.com/northwind/parla"),
+        ("port", "https://github.com:8443/northwind/parla"),
+        ("mail", "mailto:someone@example.org"),
+    ];
+    let mut nodes = vec![Node {
+        id: None,
+        parent: None,
+        kind: NodeKind::Column,
+    }];
+    nodes.push(link("good", GOOD));
+    for (id, url) in refused {
+        nodes.push(link(id, url));
+    }
+    open_panel_with(ViewTree { nodes }, cx);
+    cx.run_until_parked();
+
+    let click = |id: &str, cx: &mut VisualTestContext| {
+        let selector: &'static str = Box::leak(format!("pv-{id}").into_boxed_str());
+        let b = cx.debug_bounds(selector).expect("the link text is drawn");
+        cx.simulate_click(
+            gpui::Point::new(b.left() + gpui::px(4.0), b.center().y),
+            gpui::Modifiers::none(),
+        );
+        cx.run_until_parked();
+    };
+    for (id, url) in refused {
+        click(id, cx);
+        assert_eq!(cx.opened_url(), None, "{url} must not open");
+    }
+    click("good", cx);
+    assert_eq!(cx.opened_url().as_deref(), Some(GOOD));
+}
+
+/// A view event is the plugin's whether or not one of its link cards is
+/// cached: after a post the cards are dropped, and the panel's tabs and
+/// Close must still be delivered. Delivery ends by repainting the session.
+#[gpui::test]
+async fn a_panel_event_is_delivered_without_any_cached_card(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let id = open_panel(cx);
+    let panel = shown(&view, cx).expect("the panel is shown");
+    // What a successful post does: the plugin's cards are forgotten.
+    cx.update(|_, cx| cx.global::<UiBridge>().clone())
+        .wrote(PLUGIN);
+    cx.run_until_parked();
+
+    let delivered = cx.update(|_, cx| cx.global::<LinkPreviews>().delivered());
+    panel.update(cx, |_, cx| {
+        cx.emit(PluginPanelEvent::View(ViewEvent::Tab {
+            node: "tabs".into(),
+            index: 1,
+        }))
+    });
+    cx.run_until_parked();
+    let now = cx.update(|_, cx| cx.global::<LinkPreviews>().delivered());
+    assert_eq!(now, delivered + 1, "the tab reaches the plugin manager");
+
+    // An id that is no plugin's view is still dropped.
+    let _ = id;
+    cx.update(|_, cx| {
+        let previews = cx.global::<LinkPreviews>().clone();
+        let manager = cx.global::<PluginManager>().clone();
+        let plugins = settings::PluginsSettings::default();
+        previews.event(
+            &manager,
+            &plugins,
+            &"no-colon".to_owned(),
+            ViewEvent::Refresh,
+            gpui::WeakEntity::new_invalid(),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let after = cx.update(|_, cx| cx.global::<LinkPreviews>().delivered());
+    assert_eq!(after, now);
+}
+
+// The view in a window of its own.
+
+fn heading(text: &str) -> ViewTree {
+    ViewTree {
+        nodes: vec![Node {
+            id: Some("title".into()),
+            parent: None,
+            kind: NodeKind::Heading(text.into()),
+        }],
+    }
+}
+
+fn popped(id: &str, cx: &mut VisualTestContext) -> Option<gpui::WindowHandle<PluginWindow>> {
+    let id = id.to_owned();
+    cx.update(|_, cx| parla::plugin_window::find(&id, cx))
+}
+
+fn events_of(seen: &Seen, wanted: &ViewEvent) -> usize {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, event)| event == wanted)
+        .count()
+}
+
+/// Opens a panel and presses its "Pop out into a window" button.
+fn pop_out(
+    view: &Entity<RootView>,
+    cx: &mut VisualTestContext,
+) -> (
+    String,
+    Entity<PluginPanel>,
+    gpui::WindowHandle<PluginWindow>,
+) {
+    let id = open_panel(cx);
+    let panel = shown(view, cx).expect("the panel is in the right column");
+    let button = cx
+        .debug_bounds("plugin-panel-pop-out")
+        .expect("the panel has a pop out button");
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let window = popped(&id, cx).expect("a window shows the view");
+    (id, panel, window)
+}
+
+/// The header button moves the view into its own window: the right column
+/// is free again, the plugin is told, its updates still arrive, what the
+/// user does there goes back as view events, and closing the window tells
+/// the plugin once.
+#[gpui::test]
+async fn popping_a_panel_out_moves_it_into_its_own_window(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let (id, panel, popped_window) = pop_out(&view, cx);
+
+    assert!(shown(&view, cx).is_none(), "the right column is free");
+    assert!(has_panel(&id, cx), "the view lives on");
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 2);
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 1);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [(id.clone(), ViewEvent::PoppedOut)],
+        "the plugin is told, and nothing was closed"
+    );
+    // The window shows that very panel, drawn as a window's content.
+    let root = popped_window.entity(cx).unwrap();
+    assert_eq!(root.read_with(cx, |w, _| w.panel().clone()), panel);
+    assert!(panel.read_with(cx, |p, _| p.is_windowed()));
+    assert_eq!(
+        root.read_with(cx, |w, cx| w.title(cx)),
+        "A pull request - GitHub previewer"
+    );
+
+    // An update from the plugin reaches it.
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::Update {
+            view: id.clone(),
+            tree: heading("Another pull request"),
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    let title = panel.read_with(cx, |p, _| match &p.tree().unwrap().nodes[0].kind {
+        NodeKind::Heading(text) => text.clone(),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(title, "Another pull request");
+    assert_eq!(
+        root.read_with(cx, |w, cx| w.title(cx)),
+        "Another pull request - GitHub previewer"
+    );
+
+    // What the user does in the window goes back to the plugin.
+    let tab = ViewEvent::Tab {
+        node: "tabs".into(),
+        index: 2,
+    };
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::View(tab.clone())));
+    cx.run_until_parked();
+    assert_eq!(events_of(&seen, &tab), 1);
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+
+    // Pressing pop out for a view that has a window opens no second one.
+    let again = cx.update(|_, cx| {
+        let session = view.read(cx).session().unwrap().clone();
+        parla::plugin_window::pop_out(&id, &session, cx)
+    });
+    assert_eq!(again, Some(popped_window));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 2);
+    assert_eq!(events_of(&seen, &ViewEvent::PoppedOut), 1);
+
+    // The user closes the window: `Closed`, once, and the view is gone.
+    drop(root);
+    cx.update(|_, cx| {
+        popped_window
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap()
+    });
+    cx.run_until_parked();
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
+    assert!(popped(&id, cx).is_none());
+    assert!(!has_panel(&id, cx));
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    assert_eq!(cx.update(|_, cx| parla::plugin_window::count(cx)), 0);
+    assert!(shown(&view, cx).is_none());
+
+    // A late Close from the dropped panel changes nothing.
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
+}
+
+/// Closing from inside the window (the Close action) closes the window and
+/// tells the plugin once.
+#[gpui::test]
+async fn closing_from_inside_the_plugin_window_tells_the_plugin_once(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let (id, panel, _) = pop_out(&view, cx);
+
+    panel.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(popped(&id, cx).is_none(), "the window is closed");
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 1);
+    assert!(!has_panel(&id, cx));
+}
+
+/// The plugin closes its own popped-out view: the window goes, and the
+/// plugin is not told what it already knows.
+#[gpui::test]
+async fn a_view_closed_by_its_plugin_takes_its_window_with_it(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let (id, _panel, _) = pop_out(&view, cx);
+
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(PLUGIN, UiRequest::Close { view: id.clone() });
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    cx.run_until_parked();
+    assert!(popped(&id, cx).is_none());
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    assert!(!has_panel(&id, cx));
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+}
+
+/// A panel opened while another view is in its window goes to the right
+/// column as usual; the two close independently.
+#[gpui::test]
+async fn a_new_panel_opens_beside_a_popped_out_view(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let (first, _panel, _) = pop_out(&view, cx);
+
+    let second = open_panel(cx);
+    assert_ne!(first, second);
+    let docked = shown(&view, cx).expect("the new panel is in the right column");
+    assert_eq!(docked.read_with(cx, |p, _| p.view_id().clone()), second);
+    assert!(!docked.read_with(cx, |p, _| p.is_windowed()));
+    assert!(popped(&first, cx).is_some());
+
+    docked.update(cx, |_, cx| cx.emit(PluginPanelEvent::Close));
+    cx.run_until_parked();
+    assert!(shown(&view, cx).is_none());
+    assert!(popped(&first, cx).is_some(), "the window stays");
+    assert_eq!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|(view, event)| view == &second && event == &ViewEvent::Closed)
+            .count(),
+        1
+    );
+    assert!(has_panel(&first, cx));
+}
+
+/// A link in the popped-out window is held to the same hosts.
+#[gpui::test]
+async fn a_link_in_the_plugin_window_opens_only_on_the_plugins_hosts(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    const GOOD: &str = "https://github.com/northwind/parla/pull/385";
+    let nodes = vec![
+        Node {
+            id: None,
+            parent: None,
+            kind: NodeKind::Column,
+        },
+        link("good", GOOD),
+        link("other", "https://example.org/northwind/parla"),
+    ];
+    let id = open_panel_with(ViewTree { nodes }, cx);
+    let button = cx.debug_bounds("plugin-panel-pop-out").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let popped_window = popped(&id, cx).expect("a window shows the view");
+    assert!(shown(&view, cx).is_none());
+
+    let mut wcx = VisualTestContext::from_window(popped_window.into(), cx);
+    wcx.run_until_parked();
+    for (node, opens) in [("pv-other", false), ("pv-good", true)] {
+        let b = wcx
+            .debug_bounds(node)
+            .expect("the link is drawn in the window");
+        wcx.simulate_click(
+            gpui::Point::new(b.left() + gpui::px(4.0), b.center().y),
+            gpui::Modifiers::none(),
+        );
+        wcx.run_until_parked();
+        assert_eq!(wcx.opened_url().is_some(), opens, "{node}");
+    }
+    assert_eq!(wcx.opened_url().as_deref(), Some(GOOD));
+}

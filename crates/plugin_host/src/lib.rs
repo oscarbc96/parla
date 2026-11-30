@@ -6,6 +6,7 @@ mod api;
 pub mod backend;
 pub mod cache;
 pub mod caps;
+mod clock;
 pub mod context;
 pub mod engine;
 pub mod epoch;

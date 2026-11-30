@@ -184,6 +184,9 @@ pub struct RichTextCx<'a> {
     /// Text appended inline to the last text run, in the subtle colour (an
     /// edited message's "(edited)" mark).
     pub suffix: Option<&'a str>,
+    /// Links a plugin preview already shows: a card whose title links to
+    /// one of them is not drawn, so the same link is not previewed twice.
+    pub replaced_cards: &'a [SharedString],
 }
 
 impl<'a> RichTextCx<'a> {
@@ -209,6 +212,7 @@ impl<'a> RichTextCx<'a> {
             emoji: None,
             on_join_huddle: None,
             suffix: None,
+            replaced_cards: &[],
         }
     }
 }
@@ -561,7 +565,27 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
 
 /// Resolves `rt` against the session into a [`Node`] tree.
 pub fn build_nodes(rt: &RichText, cx: &RichTextCx) -> Vec<Node> {
-    rt.blocks.iter().map(|b| block_node(b, cx)).collect()
+    rt.blocks
+        .iter()
+        .filter(|b| !card_is_replaced(b, cx.replaced_cards))
+        .map(|b| block_node(b, cx))
+        .collect()
+}
+
+/// Whether `block` is a link card for one of `urls` (compared without a
+/// trailing `/`).
+fn card_is_replaced(block: &Block, urls: &[SharedString]) -> bool {
+    if urls.is_empty() {
+        return false;
+    }
+    let Block::Card(card) = block else {
+        return false;
+    };
+    let Some(Inline::Link { url, .. }) = &card.title else {
+        return false;
+    };
+    let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+    urls.iter().any(|u| same(u, url))
 }
 
 /// Builds the element tree of `rt`.
@@ -1155,6 +1179,7 @@ fn render_node(n: &Node, cx: &RichTextCx, ids: &Cell<usize>) -> AnyElement {
                 .bg(c.raised)
                 .text_size(themes::metrics::FONT_SIZE_SM)
                 .text_color(c.muted)
+                .debug_selector(|| "rich-card".into())
                 .children(children.iter().map(|n| render_node(n, cx, ids)));
             if let Some(bar) = bar {
                 // A legacy attachment keeps the colour the message gives it,

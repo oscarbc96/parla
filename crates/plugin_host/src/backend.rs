@@ -67,6 +67,25 @@ pub struct ExecRequest {
     pub args: Vec<String>,
 }
 
+/// One run that changes something outside the app (a `write` shape of the
+/// grant), as the user is asked about it before it runs: the command and,
+/// apart from it, the free text it carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriteRun {
+    /// The bare program name.
+    pub program: String,
+    /// The arguments in order. The free text is not in them: its argument
+    /// is its fixed prefix followed by [`WriteRun::TEXT_MARK`] (`--body=…`).
+    pub args: Vec<String>,
+    /// The free text exactly as it will be passed, when the shape has one.
+    pub text: Option<String>,
+}
+
+impl WriteRun {
+    /// Stands for the free text in [`WriteRun::args`].
+    pub const TEXT_MARK: &'static str = "\u{2026}";
+}
+
 /// What a finished program gave back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecOutput {
@@ -248,6 +267,24 @@ pub trait HostBackend: Send + Sync + 'static {
         Box::pin(async { Err(ApiError::Unsupported) })
     }
 
+    /// Asks the user whether `plugin` may make this write run, before
+    /// [`exec_run`](Self::exec_run) is called for it. `Ok` only for a yes;
+    /// [`ApiError::Cancelled`] when the user said no or did not answer in
+    /// time. The host stops the call's clock while this is pending and gives
+    /// up after [`EXEC_CONFIRM_LIMIT`](crate::exec::EXEC_CONFIRM_LIMIT). The
+    /// default has nobody to ask and refuses, so no write runs unconfirmed.
+    fn exec_confirm(
+        &self,
+        _plugin: &PluginId,
+        _write: WriteRun,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async {
+            Err(ApiError::Denied(
+                "exec: nobody to confirm the write".to_owned(),
+            ))
+        })
+    }
+
     /// Carries out one checked `ui` call. The default refuses.
     fn ui(
         &self,
@@ -354,6 +391,8 @@ struct MemoryState {
     programs: BTreeMap<String, PathBuf>,
     exec_requests: Vec<ExecRequest>,
     exec_outputs: std::collections::VecDeque<Result<ExecOutput, ApiError>>,
+    exec_confirms: Vec<WriteRun>,
+    exec_answers: std::collections::VecDeque<(std::time::Duration, Result<(), ApiError>)>,
     ui_requests: Vec<UiRequest>,
     ui_replies: std::collections::VecDeque<Result<UiReply, ApiError>>,
     panels_opened: u32,
@@ -420,6 +459,17 @@ impl MemoryBackend {
     /// with a newline, on stdout.
     pub fn script_exec(&self, answer: Result<ExecOutput, ApiError>) {
         self.lock().exec_outputs.push_back(answer);
+    }
+
+    /// Queues the answer to one write confirmation, given after `wait`.
+    /// With no answer left a write is allowed at once.
+    pub fn script_exec_confirm(&self, wait: std::time::Duration, answer: Result<(), ApiError>) {
+        self.lock().exec_answers.push_back((wait, answer));
+    }
+
+    /// Every write the user was asked about, in order.
+    pub fn exec_confirms(&self) -> Vec<WriteRun> {
+        self.lock().exec_confirms.clone()
     }
 
     /// Every program run that reached the backend, in order.
@@ -534,6 +584,25 @@ impl HostBackend for MemoryBackend {
 
     fn exec_resolve(&self, _plugin: &PluginId, program: &str) -> Option<PathBuf> {
         self.lock().programs.get(program).cloned()
+    }
+
+    fn exec_confirm(
+        &self,
+        _plugin: &PluginId,
+        write: WriteRun,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        let mut state = self.lock();
+        state.exec_confirms.push(write);
+        let (wait, answer) = state
+            .exec_answers
+            .pop_front()
+            .unwrap_or((std::time::Duration::ZERO, Ok(())));
+        Box::pin(async move {
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
+            }
+            answer
+        })
     }
 
     fn exec_run(

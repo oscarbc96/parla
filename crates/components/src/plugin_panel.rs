@@ -1,6 +1,9 @@
 //! Right-hand panel that shows one plugin view: host chrome the plugin
-//! cannot change (the plugin's icon and name, the title, Refresh and Close,
-//! the footer line) around the plugin's view tree.
+//! cannot change (the plugin's icon and name, the title, Refresh, Pop out
+//! and Close, the footer line) around the plugin's view tree. The same
+//! entity draws the view after the user popped it out into a window of its
+//! own ([`PluginPanel::set_window_chrome`]): the header then names the
+//! workspace, drags the window and leaves closing to the window.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,6 +24,9 @@ use crate::thread_panel::{ClosePanel, KEY_CONTEXT};
 pub enum PluginPanelEvent {
     /// The panel was closed; the host removes it and tells the plugin.
     Close,
+    /// The user asked for the view in a window of its own; the host moves
+    /// it there.
+    PopOut,
     /// What the user did in the view (a click, a tab, Refresh from the header).
     View(ViewEvent),
 }
@@ -35,8 +41,20 @@ pub struct PluginPanel {
     /// `None` until the plugin's first tree arrives: a skeleton shows.
     tree: Option<Arc<ViewTree>>,
     ui: ViewUi,
+    /// Set while the view is in a window of its own.
+    window: Option<WindowChrome>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
+}
+
+/// What the header needs when the view fills a window of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowChrome {
+    /// The workspace the view belongs to; empty shows none.
+    pub workspace: SharedString,
+    /// Whether the window's own buttons sit in the header's left corner
+    /// (macOS): the header keeps clear of them and drags the window.
+    pub lights: bool,
 }
 
 impl EventEmitter<PluginPanelEvent> for PluginPanel {}
@@ -63,6 +81,7 @@ impl PluginPanel {
             subtitle: SharedString::default(),
             tree: None,
             ui,
+            window: None,
             focus: cx.focus_handle(),
             _subs: subs,
         }
@@ -108,9 +127,34 @@ impl PluginPanel {
         }
     }
 
+    /// Draws the view as the content of a window of its own (`Some`), or as
+    /// the right-hand panel again (`None`).
+    pub fn set_window_chrome(&mut self, chrome: Option<WindowChrome>, cx: &mut Context<Self>) {
+        if self.window != chrome {
+            self.window = chrome;
+            cx.notify();
+        }
+    }
+
+    /// Whether the view is drawn as a window's content.
+    pub fn is_windowed(&self) -> bool {
+        self.window.is_some()
+    }
+
+    /// The plugin's display name.
+    pub fn plugin(&self) -> &SharedString {
+        &self.plugin
+    }
+
     /// Where a link clicked in the view goes; the system browser when unset.
     pub fn set_open_url(&mut self, open_url: Option<OpenUrl>) {
         self.ui.set_open_url(open_url);
+    }
+
+    /// The links the view may open (what its plugin was granted); none
+    /// until this is set.
+    pub fn set_link_gate(&mut self, gate: crate::plugin_view::LinkGate) {
+        self.ui.set_link_gate(gate);
     }
 
     fn close(&mut self, _: &ClosePanel, _: &mut Window, cx: &mut Context<Self>) {
@@ -119,6 +163,10 @@ impl PluginPanel {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.emit(PluginPanelEvent::View(ViewEvent::Refresh));
+    }
+
+    fn pop_out(&mut self, cx: &mut Context<Self>) {
+        cx.emit(PluginPanelEvent::PopOut);
     }
 }
 
@@ -135,13 +183,37 @@ impl Render for PluginPanel {
         let tokens = parla_tokens(&theme);
         let l = i18n::gpui::localizer(cx);
         let this = cx.entity();
+        let windowed = self.window.is_some();
+        let lights = self.window.as_ref().is_some_and(|w| w.lights);
+        let workspace = self
+            .window
+            .as_ref()
+            .map(|w| w.workspace.clone())
+            .filter(|name| !name.is_empty());
         let header = div()
+            .debug_selector(|| "plugin-panel-header".into())
             .flex()
             .flex_none()
             .items_center()
             .gap(metrics::SPACE_4)
             .h(metrics::LAYOUT_HEADER)
-            .pl(metrics::SPACE_6)
+            // In a window on macOS the header is the title bar: it keeps
+            // clear of the window's buttons and drags the window.
+            .pl(if lights {
+                metrics::LAYOUT_TITLEBAR_LIGHTS
+            } else {
+                metrics::SPACE_6
+            })
+            .when(lights, |d| {
+                d.window_control_area(gpui::WindowControlArea::Drag)
+                    .on_mouse_down(gpui::MouseButton::Left, |ev, window, _| {
+                        if ev.click_count >= 2 {
+                            window.titlebar_double_click();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
+            })
             .pr(metrics::SPACE_5)
             .border_b_1()
             .border_color(tokens.border_subtle)
@@ -173,6 +245,16 @@ impl Render for PluginPanel {
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(tokens.text_subtle)
                             .child(plugin_tag(&self.plugin, &theme, &l))
+                            .when_some(workspace, |d, name| {
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "plugin-panel-workspace".into())
+                                        .flex_none()
+                                        .max_w_full()
+                                        .truncate()
+                                        .child(name),
+                                )
+                            })
                             .when(!self.subtitle.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -197,21 +279,40 @@ impl Render for PluginPanel {
                         move |_, cx| this.update(cx, |this, cx| this.refresh(cx))
                     },
                 )
-                .debug_selector(|| "plugin-panel-refresh".into()),
+                .debug_selector(|| "plugin-panel-refresh".into())
+                // The header drags the window; its buttons must not.
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
-            .child(
-                crate::controls::icon_button(
-                    "plugin-panel-close",
-                    IconName::X,
-                    t!(l, "close-label").into_owned(),
-                    &colors,
-                    {
-                        let this = this.clone();
-                        move |w, cx| this.update(cx, |this, cx| this.close(&ClosePanel, w, cx))
-                    },
+            // A window is closed by the window itself, and cannot be popped
+            // out of itself.
+            .when(!windowed, |d| {
+                d.child(
+                    crate::controls::icon_button(
+                        "plugin-panel-pop-out",
+                        IconName::External,
+                        t!(l, "plugin-panel-pop-out").into_owned(),
+                        &colors,
+                        {
+                            let this = this.clone();
+                            move |_, cx| this.update(cx, |this, cx| this.pop_out(cx))
+                        },
+                    )
+                    .debug_selector(|| "plugin-panel-pop-out".into()),
                 )
-                .debug_selector(|| "plugin-panel-close".into()),
-            );
+                .child(
+                    crate::controls::icon_button(
+                        "plugin-panel-close",
+                        IconName::X,
+                        t!(l, "close-label").into_owned(),
+                        &colors,
+                        {
+                            let this = this.clone();
+                            move |w, cx| this.update(cx, |this, cx| this.close(&ClosePanel, w, cx))
+                        },
+                    )
+                    .debug_selector(|| "plugin-panel-close".into()),
+                )
+            });
         let on_event: OnViewEvent = {
             let this = this.downgrade();
             Rc::new(move |event, _, cx| {

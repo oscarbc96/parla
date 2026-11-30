@@ -675,6 +675,26 @@ impl RootView {
         this
     }
 
+    /// Moves the plugin panel in the right column into a window of its own.
+    /// Called from the panel's own subscription, inside an update of this
+    /// view: the pane (and that subscription) is dropped once it returned.
+    fn pop_out_plugin(&mut self, view: &plugin_view::ViewId, cx: &mut Context<Self>) {
+        let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
+            return;
+        };
+        if crate::plugin_window::pop_out(view, &session, cx).is_none() {
+            // No window: the panel stays where it is.
+            return;
+        }
+        if let Some(ready) = self.ready.as_mut()
+            && matches!(&ready.right, Some(RightPanel::Plugin(p)) if p.panel.read(cx).view_id() == view)
+        {
+            let pane = ready.right.take();
+            cx.defer(move |_| drop(pane));
+        }
+        cx.notify();
+    }
+
     /// Shows, updates or removes a panel a plugin opened.
     fn on_plugin_ui(
         &mut self,
@@ -688,41 +708,34 @@ impl RootView {
                 let Some(panel) = ui.read(cx).panel(view).cloned() else {
                     return;
                 };
-                let this = cx.entity().downgrade();
                 let id = view.clone();
-                let sub = cx.subscribe(&panel, move |_, _, ev, cx| {
+                // The callback already runs inside an update of this view:
+                // use `this`, never a second update through a handle.
+                let sub = cx.subscribe(&panel, move |this, _, ev, cx| {
                     use components::plugin_panel::PluginPanelEvent;
+                    let session = this.ready.as_ref().map(|r| r.session.clone());
                     match ev {
                         PluginPanelEvent::Close => {
-                            this.update(cx, |this, cx| {
-                                let session = this.ready.as_ref().map(|r| r.session.clone());
-                                if let Some(session) = session {
-                                    session.update(cx, |s, cx| {
-                                        s.plugin_view_event(&id, plugin_view::ViewEvent::Closed, cx)
-                                    });
-                                }
-                                if let Some(handle) = cx
-                                    .try_global::<crate::plugins::ui::PluginUiHandle>()
-                                    .cloned()
-                                {
-                                    handle.0.update(cx, |u, cx| u.close(&id, cx));
-                                }
-                                cx.notify();
-                            })
-                            .ok();
+                            if let Some(session) = session {
+                                session.update(cx, |s, cx| {
+                                    s.plugin_view_event(&id, plugin_view::ViewEvent::Closed, cx)
+                                });
+                            }
+                            if let Some(handle) = cx
+                                .try_global::<crate::plugins::ui::PluginUiHandle>()
+                                .cloned()
+                            {
+                                handle.0.update(cx, |u, cx| u.close(&id, cx));
+                            }
+                            cx.notify();
                         }
                         PluginPanelEvent::View(ev) => {
                             let event = ev.clone();
-                            let id = id.clone();
-                            this.update(cx, |this, cx| {
-                                if let Some(session) =
-                                    this.ready.as_ref().map(|r| r.session.clone())
-                                {
-                                    session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
-                                }
-                            })
-                            .ok();
+                            if let Some(session) = session {
+                                session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));
+                            }
                         }
+                        PluginPanelEvent::PopOut => this.pop_out_plugin(&id, cx),
                     }
                 });
                 if let Some(ready) = self.ready.as_mut() {
@@ -2274,6 +2287,14 @@ impl RootView {
                 _ => None,
             })
             .map(|p| &p.view)
+    }
+
+    /// The plugin panel shown in the right column, if any.
+    pub fn plugin_panel(&self) -> Option<&Entity<components::plugin_panel::PluginPanel>> {
+        self.ready.as_ref().and_then(|r| match &r.right {
+            Some(RightPanel::Plugin(p)) => Some(&p.panel),
+            _ => None,
+        })
     }
 
     /// Opens the workspace's People directory in the right column, with the

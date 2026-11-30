@@ -3,7 +3,8 @@
 //! grant and never sees a token; every `gh` command it runs matches a shape
 //! in `plugin.toml`. All of them are reads but three, which only a submit of
 //! the panel's reply form runs: a comment on a pull request, an approval and
-//! a request for changes (the two reviews after a confirmation).
+//! a request for changes. The app asks the user about each of them in its own
+//! confirmation window before `gh` runs; the plugin draws no confirmation.
 //!
 //! Clicks are handled without state: a node id carries what the click
 //! needs ([`ids`]) and is checked again when it comes back. The only thing
@@ -21,6 +22,7 @@ use parla_plugin_sdk::{Error, Plugin, export, plugin_state};
 mod cards;
 mod gh;
 mod ids;
+mod markdown;
 mod panel;
 mod strings;
 mod target;
@@ -79,23 +81,41 @@ impl Plugin for GithubPreviewer {
         match event {
             Event::Click(node) => match ids::parse(&node) {
                 // Only a submit of the reply form posts.
-                Some(Action::Post(..)) | None => Ok(()),
+                Some(Action::Compose(..)) | None => Ok(()),
                 Some(action) => act(&view, action),
             },
             Event::Submit(submit) => match ids::parse(&submit.form) {
-                Some(Action::Post(what, repo, number)) => {
+                Some(Action::Compose(repo, number)) => {
                     let text = submit.values.iter().find_map(|(node, value)| match value {
                         FieldValue::Text(text) if node == ids::BODY => Some(text.as_str()),
                         _ => None,
                     });
-                    post(&view, what, &repo, &number, text.unwrap_or_default())
+                    // The host names the pressed button last, after the fields.
+                    let pressed = match submit.values.last() {
+                        Some((node, FieldValue::Toggle(true))) => node.as_str(),
+                        _ => "",
+                    };
+                    match (ids::post_of(pressed), ids::parse(pressed)) {
+                        (Some(what), _) => {
+                            post(&view, what, &repo, &number, text.unwrap_or_default())
+                        }
+                        // "Open on GitHub" sits in the same row of the form.
+                        (None, Some(Action::Open(target))) => ui::open_url(&target.url()),
+                        _ => Ok(()),
+                    }
                 }
                 _ => Ok(()),
             },
-            Event::Tab(tab) => match ids::parse(&tab.node) {
-                Some(Action::RefreshPanel(repo, number)) => refresh_panel(&view, &repo, &number),
-                _ => Ok(()),
-            },
+            Event::Tab(tab) => {
+                // The tree the host holds has every tab: it shows the picked
+                // one by itself, and `gh` is not run again. Only Refresh and
+                // a post load the pull request again. An instance made after
+                // the panel was drawn learns here which view shows it.
+                if let Some(Action::Tab(repo, number)) = ids::parse(&tab.node) {
+                    VIEWS.with(|views| views.panel = Some((view, repo, number)));
+                }
+                Ok(())
+            }
             Event::Refresh => refresh(&view),
             Event::Closed => {
                 VIEWS.with(|views| {
@@ -117,17 +137,15 @@ fn act(view: &str, action: Action) -> Result<(), Error> {
     match action {
         Action::OpenPanel(repo, number) => open_panel(&repo, &number),
         Action::RefreshPanel(repo, number) => refresh_panel(view, &repo, &number),
+        // A tab change is a `tab` event, never a click.
+        Action::Tab(..) => Ok(()),
         Action::CopyCheckout(number) => ui::copy(&strings::checkout_command(&number)),
         Action::CopyLogin => ui::copy(strings::LOGIN_COMMAND),
         Action::Open(target) => ui::open_url(&target.url()),
         Action::Load(target) => show(view, &target, max_lines()),
         Action::More(limit, target) => show(view, &target, limit),
-        Action::AskReview(review, repo, number) => {
-            redraw_compose(view, &repo, &number, Some(review), None)
-        }
-        Action::CancelReview(repo, number) => redraw_compose(view, &repo, &number, None, None),
         // Reached only through a submit, see `view_event`.
-        Action::Post(..) => Ok(()),
+        Action::Compose(..) => Ok(()),
     }
 }
 
@@ -137,10 +155,9 @@ fn redraw_compose(
     view: &str,
     repo: &Repo,
     number: &str,
-    confirm: Option<Review>,
     notice: Option<&Notice>,
 ) -> Result<(), Error> {
-    let tree = panel::compose(repo, number, confirm, notice).build();
+    let tree = panel::compose(repo, number, notice).build();
     match ui::patch(view, ids::COMPOSE, &tree) {
         Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
         other => other,
@@ -149,7 +166,8 @@ fn redraw_compose(
 
 /// A submit of the reply form: posts the comment or the review with the
 /// text of the form. An empty reply runs nothing; a request for changes
-/// needs a text first.
+/// needs a text first; an approval takes one or none. The app asks the user
+/// before `gh` runs: a no leaves the panel and the text as they are.
 fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
     let text = text.trim();
     let (result, done) = match what {
@@ -157,13 +175,7 @@ fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result
         Post::Reply => (gh::pr_comment(repo, number, text), strings::REPLY_POSTED),
         Post::Review(Review::RequestChanges) if text.is_empty() => {
             let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
-            return redraw_compose(
-                view,
-                repo,
-                number,
-                Some(Review::RequestChanges),
-                Some(&notice),
-            );
+            return redraw_compose(view, repo, number, Some(&notice));
         }
         Post::Review(review) => (
             gh::pr_review(repo, number, review, Some(text)),
@@ -188,13 +200,7 @@ fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result
         }
         // The form is drawn again with the reason above it; the host keeps
         // the typed text, because the field is the same.
-        Err(failure) => redraw_compose(
-            view,
-            repo,
-            number,
-            None,
-            Some(&panel::write_failure(&failure)),
-        ),
+        Err(failure) => redraw_compose(view, repo, number, Some(&panel::write_failure(&failure))),
     }
 }
 

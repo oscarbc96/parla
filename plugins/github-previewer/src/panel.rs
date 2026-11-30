@@ -1,6 +1,7 @@
 //! The pull request side panel: Overview, Files (with the diff), Checks
-//! and Conversation. The Conversation tab ends with the reply form and the
-//! review buttons ([`compose`]): the only part of the plugin that writes.
+//! and Conversation. The description, the comments and the reviews are
+//! markdown, drawn by [`crate::markdown`]. The Conversation tab ends with
+//! the reply form ([`compose`]): the only part of the plugin that writes.
 
 use parla_plugin_sdk::view::{
     self, Builder, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, NodeKind, Tone,
@@ -10,13 +11,21 @@ use parla_plugin_sdk::view::{
 use serde_json::Value;
 
 use crate::cards::{self, CheckState, list, login, n, s};
-use crate::gh::{Failure, Review};
-use crate::ids::Post;
+use crate::gh::Failure;
+use crate::markdown::{self, Limits};
 use crate::target::Repo;
 use crate::{ids, strings, time};
 
-const MAX_BODY_CHARS: usize = 6_000;
-const MAX_COMMENT_CHARS: usize = 1_500;
+/// What the description may take of the tree, and each comment or review:
+/// with the most comments, checks and files there is still room for a diff.
+const BODY_LIMITS: Limits = Limits {
+    nodes: 250,
+    bytes: 24 * 1024,
+};
+const COMMENT_LIMITS: Limits = Limits {
+    nodes: 24,
+    bytes: 3 * 1024,
+};
 const MAX_COMMENTS: usize = 30;
 const MAX_CHECKS: usize = 100;
 const MAX_TREE_ENTRIES: usize = 300;
@@ -24,7 +33,7 @@ const MAX_DIFF_FILES: usize = 60;
 const MAX_DIFF_LINES: usize = 1_500;
 const MAX_DIFF_LINE_CHARS: usize = 300;
 /// Room kept free under the tree limits for the notes below a cut diff
-/// and for what a confirmation or a notice adds to the reply form.
+/// and for what a notice adds to the reply form.
 const SPARE_BYTES: usize = 4_096;
 const SPARE_NODES: usize = 12;
 
@@ -245,6 +254,8 @@ struct Remark<'a> {
     at: &'a str,
     verb: &'static str,
     body: &'a str,
+    /// Where the comment is on GitHub, when `gh` says.
+    url: &'a str,
 }
 
 /// Comments and reviews with something to read, oldest first.
@@ -256,6 +267,7 @@ fn remarks(pr: &Value) -> Vec<Remark<'_>> {
             at: s(c, "createdAt"),
             verb: strings::REVIEW_COMMENTED,
             body: s(c, "body"),
+            url: s(c, "url"),
         })
         .collect();
     for review in list(pr, "reviews") {
@@ -272,6 +284,7 @@ fn remarks(pr: &Value) -> Vec<Remark<'_>> {
             at: s(review, "submittedAt"),
             verb,
             body: s(review, "body"),
+            url: "",
         });
     }
     out.sort_by(|a, b| a.at.cmp(b.at));
@@ -285,11 +298,14 @@ pub enum Notice {
     Warning(String),
     /// A write failed.
     Error(String),
+    /// The user did not allow the write: nothing was posted, nothing failed.
+    Declined,
 }
 
-/// What to tell the user when a write failed.
+/// What to tell the user when a write failed, or was not allowed.
 pub fn write_failure(failure: &Failure) -> Notice {
     let text = match failure {
+        Failure::Declined => return Notice::Declined,
         Failure::NotSignedIn => strings::NOT_SIGNED_IN_TITLE,
         Failure::Missing => strings::GH_MISSING_TITLE,
         Failure::TooMany => strings::TOO_MANY,
@@ -301,73 +317,39 @@ pub fn write_failure(failure: &Failure) -> Notice {
     Notice::Error(text.to_string())
 }
 
-/// The end of the Conversation tab: the reply form and, under it, the
-/// review buttons. With `confirm` the form posts that review instead and
-/// the buttons become Cancel: nothing runs until the form is submitted.
+/// The end of the Conversation tab: one text field and, under it, the
+/// buttons that post it (Reply, Approve, Request changes) and Open on
+/// GitHub, all in one form, so each post carries the text. The app asks
+/// before any of them runs; nothing here confirms.
 ///
 /// The text field keeps its id and its (empty) value in every state, so the
 /// host keeps what the user typed while this node is drawn again.
-pub fn compose(
-    repo: &Repo,
-    number: &str,
-    confirm: Option<Review>,
-    notice: Option<&Notice>,
-) -> Builder {
+pub fn compose(repo: &Repo, number: &str, notice: Option<&Notice>) -> Builder {
     let url = crate::target::Target::Pull {
         repo: repo.clone(),
         number: number.into(),
     }
     .url();
     let field = input(ids::BODY, strings::REPLY_LABEL).placeholder(strings::REPLY_PLACEHOLDER);
-    let mut area = column().id(ids::COMPOSE);
-    area = area.children(notice.map(|notice| match notice {
-        Notice::Warning(text) => callout(Tone::Warning, text.clone()),
-        Notice::Error(text) => callout(Tone::Danger, text.clone()).title(strings::NOT_POSTED),
-    }));
-    area = match confirm {
-        None => area
-            .child(
-                form(ids::post(Post::Reply, repo, number))
-                    .child(field)
-                    .child(
-                        row().child(button(ids::SUBMIT, strings::REPLY).look(ButtonLook::Primary)),
-                    ),
-            )
-            .child(
+    column()
+        .id(ids::COMPOSE)
+        .children(notice.map(|notice| match notice {
+            Notice::Warning(text) => callout(Tone::Warning, text.clone()),
+            Notice::Error(text) => callout(Tone::Danger, text.clone()).title(strings::NOT_POSTED),
+            Notice::Declined => callout(Tone::Muted, strings::NOT_POSTED_DECLINED),
+        }))
+        .child(
+            form(ids::compose_form(repo, number)).child(field).child(
                 row()
-                    .child(button(
-                        ids::ask(Review::Approve, repo, number),
-                        strings::APPROVE,
-                    ))
-                    .child(button(
-                        ids::ask(Review::RequestChanges, repo, number),
-                        strings::REQUEST_CHANGES,
-                    ))
+                    .child(button(ids::REPLY, strings::REPLY).look(ButtonLook::Primary))
+                    .child(button(ids::APPROVE, strings::APPROVE))
+                    .child(button(ids::REQUEST_CHANGES, strings::REQUEST_CHANGES))
                     .child(
                         button(ids::browse(&url), strings::OPEN_ON_GITHUB).look(ButtonLook::Ghost),
                     ),
             ),
-        Some(review) => {
-            let (question, look) = match review {
-                Review::Approve => (strings::approve_question(number), ButtonLook::Primary),
-                Review::RequestChanges => (
-                    strings::request_changes_question(number),
-                    ButtonLook::Danger,
-                ),
-            };
-            area.child(
-                form(ids::post(Post::Review(review), repo, number))
-                    .child(field)
-                    .child(
-                        row()
-                            .child(label(question))
-                            .child(button(ids::SUBMIT, strings::CONFIRM).look(look)),
-                    ),
-            )
-            .child(row().child(button(ids::cancel_review(repo, number), strings::CANCEL)))
-        }
-    };
-    area.child(caption(strings::POSTED_AS_YOU))
+        )
+        .child(caption(strings::POSTED_AS_YOU))
 }
 
 /// What takes the place of [`compose`] for a moment after a write, so the
@@ -404,10 +386,10 @@ fn build(
                 .child(button(ids::open(&url), strings::OPEN_IN_BROWSER).look(ButtonLook::Ghost)),
         )
         .child(divider())
-        .child(if body.is_empty() {
-            caption(strings::NO_BODY)
+        .children(if body.is_empty() {
+            vec![caption(strings::NO_BODY)]
         } else {
-            text(clip(body, MAX_BODY_CHARS))
+            markdown::render(body, BODY_LIMITS, &url)
         });
 
     let mut files = column().child(caption(format!(
@@ -474,13 +456,18 @@ fn build(
                     format!("{} {when}", remark.verb).trim().to_string(),
                 )),
         );
-        if !remark.body.trim().is_empty() {
-            conversation = conversation.child(text(clip(remark.body.trim(), MAX_COMMENT_CHARS)));
-        }
+        // A cut comment links to itself, or to the pull request.
+        let whole = if markdown::opens(remark.url) {
+            remark.url
+        } else {
+            &url
+        };
+        conversation =
+            conversation.children(markdown::render(remark.body.trim(), COMMENT_LIMITS, whole));
     }
     conversation = conversation
         .child(divider())
-        .child(compose(repo, number, None, None));
+        .child(compose(repo, number, None));
 
     let failed = cards::count_checks(&checks, CheckState::Failed);
     column()

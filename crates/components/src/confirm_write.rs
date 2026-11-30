@@ -69,6 +69,8 @@ pub enum RowMark {
     Chip,
     /// The value is code (the tool name).
     Code,
+    /// The value is a command line: code that wraps instead of clipping.
+    Command,
     /// A conversation: hash glyph, the name, the workspace as a subtle note.
     Conversation,
     /// A private channel: lock glyph, the name, the workspace note.
@@ -213,6 +215,12 @@ pub fn request_title(l: &i18n::Localizer, req: &WriteRequest) -> String {
         WriteAction::Snooze { minutes: None } => {
             t!(l, "confirm-write-plugin-title-end-snooze", plugin = plugin)
         }
+        WriteAction::RunCommand { program, .. } => t!(
+            l,
+            "confirm-write-plugin-title-command",
+            plugin = plugin,
+            program = program.to_string()
+        ),
     }
     .into_owned()
 }
@@ -420,6 +428,7 @@ impl ConfirmWriteView {
         match &self.req.action {
             WriteAction::SetStatus { .. } => t!(l, "confirm-write-exact-status"),
             WriteAction::Reminder { .. } => t!(l, "confirm-write-exact-reminder"),
+            WriteAction::RunCommand { .. } => t!(l, "confirm-write-exact-text"),
             _ if !plugin => t!(l, "confirm-write-exact-message"),
             WriteAction::Delete { .. } => t!(l, "confirm-write-text-delete"),
             WriteAction::Pin { on: true, .. } => t!(l, "confirm-write-text-pin"),
@@ -440,7 +449,9 @@ impl ConfirmWriteView {
             self.req.action,
             WriteAction::Send { .. } | WriteAction::Schedule { .. } | WriteAction::Upload { .. }
         );
-        if self.req.requester.is_plugin() && !sends {
+        if matches!(self.req.action, WriteAction::RunCommand { .. }) {
+            t!(l, "confirm-write-subtitle-command")
+        } else if self.req.requester.is_plugin() && !sends {
             t!(l, "confirm-write-subtitle-change")
         } else {
             t!(l, "confirm-write-subtitle")
@@ -476,10 +487,44 @@ impl ConfirmWriteView {
         cx.notify();
     }
 
+    /// The rows of a local command: who asks, the command without its text,
+    /// and that the program acts as the user. It goes to no workspace, and
+    /// where it posts is the program's business: the command line says it.
+    fn command_rows(&self, l: &i18n::Localizer, program: &str) -> Vec<Row> {
+        let r = &self.req;
+        let who = match &r.requester {
+            Requester::Mcp(client) => Row::new(
+                t!(l, "confirm-write-label-client").into_owned(),
+                client.name.to_string(),
+            ),
+            Requester::Plugin { name, source, .. } => Row::new(
+                t!(l, "confirm-write-label-plugin").into_owned(),
+                name.to_string(),
+            )
+            .note(source_label(l, *source))
+            .mark(RowMark::Chip),
+        };
+        vec![
+            who,
+            Row::new(
+                t!(l, "confirm-write-label-command").into_owned(),
+                escape_text(&r.action.command_line().unwrap_or_default()),
+            )
+            .mark(RowMark::Command),
+            Row::new(
+                t!(l, "confirm-write-label-as").into_owned(),
+                t!(l, "confirm-write-as-program", program = program.to_string()).into_owned(),
+            ),
+        ]
+    }
+
     /// The key-value rows (Client, Tool, Post to or Workspace, As, then the
     /// action's own rows), in order.
     pub fn rows(&self, l: &i18n::Localizer, zone: &jiff::tz::TimeZone) -> Vec<Row> {
         let r = &self.req;
+        if let WriteAction::RunCommand { program, .. } = &r.action {
+            return self.command_rows(l, program);
+        }
         let mut out = match &r.requester {
             Requester::Mcp(client) => {
                 // Clients reach the app through the `parla mcp` stdio shim.
@@ -584,7 +629,8 @@ impl ConfirmWriteView {
             WriteAction::SetStatus { .. }
             | WriteAction::Reminder { .. }
             | WriteAction::Presence { .. }
-            | WriteAction::Snooze { .. } => Row::new(
+            | WriteAction::Snooze { .. }
+            | WriteAction::RunCommand { .. } => Row::new(
                 t!(l, "confirm-write-label-workspace").into_owned(),
                 r.workspace.name.to_string(),
             ),
@@ -668,7 +714,8 @@ impl ConfirmWriteView {
             | WriteAction::Reminder { at: None, .. }
             | WriteAction::Pin { .. }
             | WriteAction::Save { .. }
-            | WriteAction::MarkRead { .. } => {}
+            | WriteAction::MarkRead { .. }
+            | WriteAction::RunCommand { .. } => {}
         }
         out
     }
@@ -694,6 +741,9 @@ impl ConfirmWriteView {
             | WriteAction::Save {
                 message_excerpt, ..
             } => escape_text(message_excerpt),
+            WriteAction::RunCommand { text, .. } => {
+                text.as_deref().map(escape_text).unwrap_or_default()
+            }
             WriteAction::Upload { .. }
             | WriteAction::MarkRead { .. }
             | WriteAction::Presence { .. }
@@ -1248,6 +1298,19 @@ fn kv_row(
             }),
         RowMark::Code => value.child(
             div()
+                .px(metrics::SPACE_2)
+                .rounded(metrics::RADIUS_XS)
+                .border_1()
+                .border_color(tokens.code_border)
+                .bg(colors.editor_background)
+                .font_family(code_font)
+                .text_size(metrics::FONT_SIZE_XS)
+                .child(row.value),
+        ),
+        RowMark::Command => value.child(
+            div()
+                .debug_selector(|| "confirm-write-command".to_string())
+                .min_w_0()
                 .px(metrics::SPACE_2)
                 .rounded(metrics::RADIUS_XS)
                 .border_1()

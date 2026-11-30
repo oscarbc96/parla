@@ -1634,7 +1634,7 @@ fn plugin_panel() -> Scenario {
 }
 
 /// The Conversation tab of the PR panel as the plugin draws it: two
-/// comments, then the reply form and the review buttons.
+/// comments, then one text field and the buttons that post it.
 fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
         "Overview".into(),
@@ -1675,7 +1675,7 @@ fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
     }
     t.add(conversation, ViewNodeKind::Divider);
     let compose = t.id(conversation, "compose", ViewNodeKind::Column);
-    let form = t.id(compose, "post-reply", ViewNodeKind::Form);
+    let form = t.id(compose, "compose-form", ViewNodeKind::Form);
     t.id(
         form,
         "body",
@@ -1685,25 +1685,23 @@ fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
             placeholder: Some("Write a reply".into()),
         }),
     );
-    let send = t.add(form, ViewNodeKind::Row);
-    t.id(send, "submit", vbutton("Reply", ButtonLook::Primary));
-    let review = t.add(compose, ViewNodeKind::Row);
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(buttons, "reply", vbutton("Reply", ButtonLook::Primary));
+    t.id(buttons, "approve", vbutton("Approve", ButtonLook::Default));
     t.id(
-        review,
-        "ask-approve",
-        vbutton("Approve", ButtonLook::Default),
-    );
-    t.id(
-        review,
-        "ask-request-changes",
+        buttons,
+        "request-changes",
         vbutton("Request changes", ButtonLook::Default),
     );
     t.id(
-        review,
+        buttons,
         "browse",
         vbutton("Open on GitHub", ButtonLook::Ghost),
     );
-    t.add(compose, vcaption("Posted as you through gh."));
+    t.add(
+        compose,
+        vcaption("Posted as you through gh. Parla asks before each post."),
+    );
     t.arc()
 }
 
@@ -1736,6 +1734,133 @@ fn plugin_panel_conversation() -> Scenario {
         tab: 3,
     });
     s
+}
+
+/// The Overview tab of the PR panel with a markdown description as the
+/// plugin maps it to view nodes: a heading, emphasis, inline code, a link, a
+/// list and a task list (text lines with markers), a code block with a long
+/// line, a quote (a card) and a small table whose cells wrap.
+fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Tabs(vec![
+        "Overview".into(),
+        "Files 14".into(),
+        "Checks 1".into(),
+        "Conversation 2".into(),
+    ]));
+    t.nodes[0].id = Some("tabs".into());
+    let overview = t.id(0, "overview", ViewNodeKind::Column);
+    t.id(0, "files", ViewNodeKind::Column);
+    t.id(0, "checks", ViewNodeKind::Column);
+    t.id(0, "conversation", ViewNodeKind::Column);
+    let bold = |s: &str| ViewSpan {
+        bold: true,
+        ..vspan(s)
+    };
+    let italic = |s: &str| ViewSpan {
+        italic: true,
+        ..vspan(s)
+    };
+    let link = |s: &str, url: &str| ViewSpan {
+        link: Some(url.into()),
+        ..vspan(s)
+    };
+    t.add(overview, vheading("Summary"));
+    t.add(
+        overview,
+        ViewNodeKind::Text(vec![
+            vspan("Makes "),
+            bold("Parla Light"),
+            vspan(" and "),
+            bold("Parla Dark"),
+            vspan(" the built-in defaults. The tokens come from "),
+            vcode_span("parla.tokens.json"),
+            vspan(", see "),
+            link(
+                "the design notes",
+                "https://github.com/northwind/parla/blob/main/docs/design/README.md",
+            ),
+            vspan(". "),
+            italic("No behaviour changes."),
+        ]),
+    );
+    t.add(
+        overview,
+        vtext(
+            "\u{2022} New theme files for both appearances\n\u{a0}\u{a0}\u{a0}\u{25e6} \
+             checked in light and in dark\n1. Load the tokens",
+        ),
+    );
+    t.add(
+        overview,
+        vtext("\u{2713} Tests added\n\u{25a1} Screenshots attached"),
+    );
+    t.add(
+        overview,
+        ViewNodeKind::Code(plugin_view::CodeBlock {
+            text: "mise run test\nmise run test:visual -- plugin_panel plugin_panel_markdown \
+                   plugin_panel_conversation plugin_window --no-fail-fast"
+                .into(),
+            language: Some("shell".into()),
+            line_numbers: false,
+            highlight: None,
+        }),
+    );
+    let quote = t.add(overview, ViewNodeKind::Card);
+    t.add(
+        quote,
+        vtext("Darker than the brand orange, but it passes 3:1."),
+    );
+    t.add(
+        overview,
+        ViewNodeKind::Table(plugin_view::TableBlock {
+            columns: vec!["Check".into(), "Result".into()],
+            rows: vec![
+                vec!["Contrast".into(), "Passes AA in both appearances".into()],
+                vec![
+                    "Visual baselines".into(),
+                    "Two scenarios changed, both looked at in light and in dark".into(),
+                ],
+            ],
+            selectable: false,
+            load_more: false,
+        }),
+    );
+    t.arc()
+}
+
+/// The PR panel on its Overview tab: the description drawn from markdown.
+fn plugin_panel_markdown() -> Scenario {
+    let mut s = general(
+        "plugin_panel_markdown",
+        vec![
+            from(
+                "C1",
+                &at(T0 + DAY, 1),
+                "u2",
+                "Review please northwind/parla#385",
+            ),
+            from(
+                "C1",
+                &at(T0 + DAY + 60, 1),
+                "u3",
+                "Left a note on the tokens file, looks good otherwise.",
+            ),
+        ],
+    );
+    s.plugin_panel = Some(PluginPanel {
+        view: "pull-request",
+        plugin: "GitHub previewer",
+        title: "#385 Parla Light and Parla Dark as defaults",
+        subtitle: "northwind/parla",
+        tree: plugin_panel_markdown_tree(),
+        tab: 0,
+    });
+    s
+}
+
+/// The tree of the PR panel's Files tab, for the plugin window scenario.
+pub fn plugin_window_tree() -> Arc<ViewTree> {
+    plugin_panel_tree()
 }
 
 /// Opened with unread messages: a day divider per day and the "New" divider
@@ -3921,6 +4046,7 @@ pub fn all() -> Vec<Scenario> {
         plugin_link_previews(),
         plugin_panel(),
         plugin_panel_conversation(),
+        plugin_panel_markdown(),
         reactions(),
         thread_open(),
         popout_thread(),

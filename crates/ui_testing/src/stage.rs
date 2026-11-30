@@ -883,6 +883,10 @@ impl Stage {
                 cx.new(|cx| PluginPanel::new(p.view.into(), p.plugin.into(), p.title.into(), cx));
             panel.update(cx, |panel, cx| {
                 panel.set_tree(p.tree.clone(), cx);
+                // What the app gives the plugin's views: its own host only.
+                panel.set_link_gate(components::plugin_view::LinkGate::new(|url| {
+                    url.starts_with("https://github.com/")
+                }));
                 panel.set_subtitle(p.subtitle.into(), cx);
                 panel.ui().select_tab("tabs", p.tab);
             });

@@ -7,47 +7,38 @@ use crate::gh::Review;
 use crate::target::{self, Repo, Target};
 
 pub const COPY_LOGIN: &str = "copy-login";
-/// The part of the Conversation tab that holds the reply form and the
-/// review buttons: the node a write or a confirmation redraws.
+/// The part of the Conversation tab that holds the reply form: the node a
+/// write redraws.
 pub const COMPOSE: &str = "compose";
 /// The text field of the reply form.
 pub const BODY: &str = "body";
-/// The button that submits the reply form. Which write it is comes from the
-/// form's id, never from this one.
-pub const SUBMIT: &str = "submit";
+/// The three buttons of the reply form that post. The host names the
+/// pressed one last in the submit's values; the pull request comes from the
+/// form's id, never from a button.
+pub const REPLY: &str = "reply";
+pub const APPROVE: &str = "approve";
+pub const REQUEST_CHANGES: &str = "request-changes";
 
-/// What submitting the reply form posts.
+/// What a submit of the reply form posts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Post {
     Reply,
     Review(Review),
 }
 
-fn review_word(review: Review) -> &'static str {
-    match review {
-        Review::Approve => "approve",
-        Review::RequestChanges => "request-changes",
+/// The post a button of the reply form asks for.
+pub fn post_of(button: &str) -> Option<Post> {
+    match button {
+        REPLY => Some(Post::Reply),
+        APPROVE => Some(Post::Review(Review::Approve)),
+        REQUEST_CHANGES => Some(Post::Review(Review::RequestChanges)),
+        _ => None,
     }
 }
 
-/// The id of the reply form: a submit of it runs `post`.
-pub fn post(post: Post, repo: &Repo, number: &str) -> String {
-    let verb = match post {
-        Post::Reply => "post-reply",
-        Post::Review(Review::Approve) => "post-approve",
-        Post::Review(Review::RequestChanges) => "post-request-changes",
-    };
-    format!("{verb}|{}|{number}", repo.slug())
-}
-
-/// The button that asks to confirm a review; it runs nothing.
-pub fn ask(review: Review, repo: &Repo, number: &str) -> String {
-    format!("ask-{}|{}|{number}", review_word(review), repo.slug())
-}
-
-/// The button that leaves the confirmation.
-pub fn cancel_review(repo: &Repo, number: &str) -> String {
-    format!("cancel-review|{}|{number}", repo.slug())
+/// The id of the reply form: it names the pull request a submit posts on.
+pub fn compose_form(repo: &Repo, number: &str) -> String {
+    format!("compose-form|{}|{number}", repo.slug())
 }
 
 pub fn open_panel(repo: &Repo, number: &str) -> String {
@@ -95,8 +86,11 @@ pub fn more(limit: usize, url: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     OpenPanel(Repo, String),
-    /// Load the panel's pull request again (its button or a tab change).
+    /// Load the panel's pull request again (its Refresh button).
     RefreshPanel(Repo, String),
+    /// A tab of the panel was picked. The host shows it from the tree it
+    /// already has: nothing is loaded.
+    Tab(Repo, String),
     CopyCheckout(String),
     CopyLogin,
     /// Open the link in the browser.
@@ -105,13 +99,9 @@ pub enum Action {
     Load(Target),
     /// Load the code of the link with this many lines.
     More(usize, Target),
-    /// Show the confirmation of a review (a click; runs nothing).
-    AskReview(Review, Repo, String),
-    /// Leave the confirmation of a review.
-    CancelReview(Repo, String),
-    /// Post on the pull request. Only a form's id says this, so only a
-    /// submit can ask for it.
-    Post(Post, Repo, String),
+    /// The reply form of a pull request. Only a form's id says this, so
+    /// only a submit can post; which post, its pressed button says.
+    Compose(Repo, String),
 }
 
 /// The action of a node id; `None` for ids the plugin did not make or that
@@ -124,27 +114,15 @@ pub fn parse(id: &str) -> Option<Action> {
     match verb {
         "open-panel" | "refresh-panel" | "tab" => {
             let (repo, number) = pull(rest)?;
-            Some(if verb == "open-panel" {
-                Action::OpenPanel(repo, number)
-            } else {
-                Action::RefreshPanel(repo, number)
+            Some(match verb {
+                "open-panel" => Action::OpenPanel(repo, number),
+                "tab" => Action::Tab(repo, number),
+                _ => Action::RefreshPanel(repo, number),
             })
         }
-        "ask-approve"
-        | "ask-request-changes"
-        | "cancel-review"
-        | "post-reply"
-        | "post-approve"
-        | "post-request-changes" => {
+        "compose-form" => {
             let (repo, number) = pull(rest)?;
-            Some(match verb {
-                "ask-approve" => Action::AskReview(Review::Approve, repo, number),
-                "ask-request-changes" => Action::AskReview(Review::RequestChanges, repo, number),
-                "cancel-review" => Action::CancelReview(repo, number),
-                "post-reply" => Action::Post(Post::Reply, repo, number),
-                "post-approve" => Action::Post(Post::Review(Review::Approve), repo, number),
-                _ => Action::Post(Post::Review(Review::RequestChanges), repo, number),
-            })
+            Some(Action::Compose(repo, number))
         }
         "copy-checkout" => target::number_ok(rest).then(|| Action::CopyCheckout(rest.into())),
         "open" | "browse" => target::parse(rest).map(Action::Open),

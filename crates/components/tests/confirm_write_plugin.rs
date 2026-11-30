@@ -480,3 +480,103 @@ fn sigil_follows_the_conversation_kind(cx: &mut TestAppContext) {
         });
     }
 }
+
+fn command(args: &[&str], text: Option<&str>) -> WriteRequest {
+    WriteRequest::command(
+        Requester::Plugin {
+            id: Arc::from("code-previewer"),
+            name: Arc::from("Code previewer"),
+            source: PluginSource::Registry,
+        },
+        "tool",
+        args,
+        text,
+    )
+}
+
+/// A plugin's local command: the plugin, the command without its text, that
+/// the program acts as the user, and the text by itself. No workspace, no
+/// conversation, and no offer to stop asking.
+#[gpui::test]
+fn a_command_shows_the_command_and_its_text_apart(cx: &mut TestAppContext) {
+    let (view, vcx, events) = open(
+        cx,
+        command(
+            &["post", "385", "-R", "acme/app", "--body=\u{2026}"],
+            Some("Looks good.\nShip it"),
+        ),
+    );
+    let l = common::en();
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.title(&l), "Code previewer wants to run tool");
+        assert_eq!(v.subtitle(&l), "Nothing runs until you allow it.");
+        assert_eq!(
+            texts(v.rows(&l, &jiff::tz::TimeZone::UTC)),
+            [
+                row("Plugin", "Code previewer", Some("registry")),
+                row("Command", "tool post 385 -R acme/app --body=\u{2026}", None),
+                row("As", "You, through tool on this computer", None),
+            ]
+        );
+        assert_eq!(v.exact_label(&l), "Exact text");
+        assert_eq!(v.body(), "Looks good.\nShip it");
+        assert_eq!(v.remember_label(&l), None);
+        assert!(!v.allow_is_danger());
+        let details = v.details();
+        assert!(details.contains("\"action\": \"run_command\""), "{details}");
+        assert!(!details.contains("workspace"), "{details}");
+    });
+    assert!(vcx.debug_bounds("confirm-write-command").is_some());
+    assert!(vcx.debug_bounds("confirm-write-text").is_some());
+    assert!(vcx.debug_bounds("confirm-write-remember").is_none());
+    assert!(vcx.debug_bounds("confirm-write-allow-session").is_none());
+
+    // Deny holds the focus and the allowing button is locked at first.
+    activate(vcx);
+    view.read_with(vcx, |v, _| assert!(!v.can_approve()));
+    click(vcx, "confirm-write-allow-once");
+    assert!(events.borrow().is_empty(), "locked for the first second");
+    arm(vcx);
+    click(vcx, "confirm-write-allow-once");
+    assert_eq!(*events.borrow(), [ConfirmWriteEvent::Approved]);
+}
+
+#[gpui::test]
+fn a_command_without_text_hides_the_text_block(cx: &mut TestAppContext) {
+    let (view, vcx, events) = open(
+        cx,
+        command(&["review", "385", "-R", "acme/app", "--approve"], None),
+    );
+    view.read_with(vcx, |v, _| assert_eq!(v.body(), ""));
+    assert!(vcx.debug_bounds("confirm-write-text").is_none());
+    assert!(vcx.debug_bounds("confirm-write-command").is_some());
+    // Escape declines.
+    activate(vcx);
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(*events.borrow(), [ConfirmWriteEvent::Declined]);
+}
+
+/// Control and invisible characters in the command or the text are shown,
+/// never drawn; a long command stays inside the window.
+#[gpui::test]
+fn a_command_is_escaped_and_wraps_inside_the_window(cx: &mut TestAppContext) {
+    let long = "x".repeat(40);
+    let args: Vec<String> = (0..8).map(|i| format!("--flag-{i}={long}")).collect();
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    args.push("odd\u{202e}arg");
+    let (view, vcx, _) = open(cx, command(&args, Some("a\u{200b}b")));
+    let l = common::en();
+    view.read_with(vcx, |v, _| {
+        let rows = v.rows(&l, &jiff::tz::TimeZone::UTC);
+        assert!(rows[1].value.contains("\\u{202e}"), "{}", rows[1].value);
+        assert!(!rows[1].value.contains('\u{202e}'));
+        assert_eq!(v.body(), "a\\u{200b}b");
+    });
+    let window = vcx.update(|w, _| w.viewport_size());
+    let command = vcx.debug_bounds("confirm-write-command").expect("drawn");
+    assert!(command.right() <= window.width, "{command:?} in {window:?}");
+    assert!(
+        command.size.height > themes::metrics::SPACE_8,
+        "the command wraps onto more lines: {command:?}"
+    );
+}

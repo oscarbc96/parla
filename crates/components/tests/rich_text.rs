@@ -1207,3 +1207,122 @@ fn a_fenced_code_block_carries_its_syntax_spans() {
         n => panic!("not code: {n:?}"),
     }
 }
+
+/// A link card as a provider's unfurl gives it: a title that links to `url`.
+fn link_card(url: Option<&str>, body: Vec<Block>) -> Block {
+    Block::Card(domain::Card {
+        color: None,
+        author: None,
+        title: Some(match url {
+            Some(url) => Inline::Link {
+                url: url.into(),
+                label: Some("A pull request".into()),
+                style: Style::default(),
+            },
+            None => text("A pull request"),
+        }),
+        body,
+        fields: vec![],
+        image: None,
+        thumb: None,
+        footer: None,
+    })
+}
+
+fn cards_drawn(blocks: Vec<Block>, replaced: &[&str]) -> usize {
+    let s = src();
+    let replaced: Vec<gpui::SharedString> =
+        replaced.iter().map(|u| (*u).to_owned().into()).collect();
+    let mut cx = rcx(&s);
+    cx.replaced_cards = &replaced;
+    let rt = RichText {
+        blocks: Arc::from(blocks),
+    };
+    build_nodes(&rt, &cx)
+        .iter()
+        .filter(|n| matches!(n, Node::Card { .. }))
+        .count()
+}
+
+#[test]
+fn a_card_whose_title_links_to_a_replaced_url_is_not_drawn() {
+    const U: &str = "https://example.test/acme/app/pull/385";
+    let card = || vec![link_card(Some(U), vec![])];
+    assert_eq!(cards_drawn(card(), &[]), 1, "nothing replaces it");
+    assert_eq!(cards_drawn(card(), &[U]), 0);
+    // Only a trailing `/` may differ, on either side.
+    assert_eq!(
+        cards_drawn(card(), &["https://example.test/acme/app/pull/385/"]),
+        0
+    );
+    assert_eq!(
+        cards_drawn(
+            vec![link_card(
+                Some("https://example.test/acme/app/pull/385/"),
+                vec![]
+            )],
+            &[U]
+        ),
+        0
+    );
+}
+
+#[test]
+fn only_the_card_of_the_replaced_url_goes() {
+    const U: &str = "https://example.test/acme/app/pull/385";
+    let other = "https://example.test/acme/app/pull/386";
+    let s = src();
+    let replaced = [gpui::SharedString::from(U)];
+    let mut cx = rcx(&s);
+    cx.replaced_cards = &replaced;
+    let rt = RichText {
+        blocks: Arc::from(vec![
+            Block::Paragraph(vec![text("see the two links")]),
+            link_card(Some(U), vec![]),
+            link_card(Some(other), vec![]),
+        ]),
+    };
+    let nodes = build_nodes(&rt, &cx);
+    // The text stays, and the one card left is the other link's.
+    assert_eq!(nodes.len(), 2, "{nodes:?}");
+    assert!(matches!(nodes[0], Node::Text(_)));
+    let Node::Card { children, .. } = &nodes[1] else {
+        panic!("not a card: {:?}", nodes[1]);
+    };
+    let Node::CardTitle(title) = &children[0] else {
+        panic!("not a title: {:?}", children[0]);
+    };
+    assert!(
+        title
+            .spans
+            .iter()
+            .any(|s| matches!(&s.role, Some(Role::Link(url)) if url.as_ref() == other)),
+        "{title:?}"
+    );
+}
+
+/// What the match does not look through today: a different path, query or
+/// fragment, a title that is no link, and a link that is only in the body.
+#[test]
+fn a_card_that_does_not_name_the_url_in_its_title_link_stays() {
+    const U: &str = "https://example.test/acme/app/pull/385";
+    for title in [
+        "https://example.test/acme/app/pull/385/files",
+        "https://example.test/acme/app/pull/385?diff=split",
+        "https://example.test/acme/app/pull/385#discussion-1",
+        "https://example.test/acme/app/pull/38",
+    ] {
+        assert_eq!(
+            cards_drawn(vec![link_card(Some(title), vec![])], &[U]),
+            1,
+            "{title}"
+        );
+    }
+    assert_eq!(cards_drawn(vec![link_card(None, vec![])], &[U]), 1);
+    let body = vec![Block::Paragraph(vec![Inline::Link {
+        url: U.into(),
+        label: None,
+        style: Style::default(),
+    }])];
+    assert_eq!(cards_drawn(vec![link_card(None, body)], &[U]), 1);
+}

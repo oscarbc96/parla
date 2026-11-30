@@ -497,6 +497,16 @@ reason = "one-line plugin exec audit log format, written to parla.log and never 
 
 [[allow]]
 path = "crates/parla/src/plugins/backend.rs"
+literal = "exec: nobody to confirm the write"
+reason = "detail of the denied error a plugin gets for a write when the app has no confirmation window; the plugin shows its own text, this one is never shown in the UI"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
+literal = "the plugin task failed"
+reason = "text of a failed plugin task for the log and the GIF picker's log-only error detail, never shown in the UI"
+
+[[allow]]
+path = "crates/parla/src/plugins/backend.rs"
 literal = "not found"
 reason = "error-kind label in a plugin exec audit log line, never shown in the UI"
 

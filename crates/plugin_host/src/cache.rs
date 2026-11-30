@@ -181,6 +181,11 @@ impl Compiler {
         self
     }
 
+    /// The arguments passed before `<wasm> <out>`, in order.
+    pub fn arg_list(&self) -> &[OsString] {
+        &self.args
+    }
+
     pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.envs.push((key.into(), value.into()));
         self

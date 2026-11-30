@@ -75,6 +75,17 @@ pub const TAB_FILES: &str = "Files";
 pub const TAB_CHECKS: &str = "Checks";
 pub const TAB_CONVERSATION: &str = "Conversation";
 pub const NO_BODY: &str = "No description provided.";
+/// Under a description or a comment that was cut to fit the panel.
+pub const SHOW_ON_GITHUB: &str = "Show on GitHub";
+/// The same, when there is no GitHub address to link to.
+pub const TEXT_CUT: &str = "This text was cut short.";
+/// An image without alt text: plugin views do not draw images.
+pub const IMAGE: &str = "Image";
+pub const ALERT_NOTE: &str = "Note";
+pub const ALERT_TIP: &str = "Tip";
+pub const ALERT_IMPORTANT: &str = "Important";
+pub const ALERT_WARNING: &str = "Warning";
+pub const ALERT_CAUTION: &str = "Caution";
 pub const NO_COMMENTS: &str = "No comments yet";
 pub const REPLY_LABEL: &str = "Reply";
 pub const REPLY_PLACEHOLDER: &str = "Write a reply";
@@ -82,9 +93,9 @@ pub const REPLY: &str = "Reply";
 pub const APPROVE: &str = "Approve";
 pub const REQUEST_CHANGES: &str = "Request changes";
 pub const OPEN_ON_GITHUB: &str = "Open on GitHub";
-pub const POSTED_AS_YOU: &str = "Posted as you through gh.";
-pub const CONFIRM: &str = "Confirm";
-pub const CANCEL: &str = "Cancel";
+pub const POSTED_AS_YOU: &str = "Posted as you through gh. Parla asks before each post.";
+/// After a no in the app's confirmation.
+pub const NOT_POSTED_DECLINED: &str = "Not posted.";
 pub const WRITE_FIRST: &str = "Write what should change first.";
 pub const REPLY_POSTED: &str = "Reply posted";
 pub const PR_APPROVED: &str = "Pull request approved";
@@ -328,14 +339,4 @@ pub fn duration(seconds: u64) -> String {
     } else {
         format!("{s}s")
     }
-}
-
-/// "Approve #385 as you?"
-pub fn approve_question(number: &str) -> String {
-    format!("Approve #{number} as you?")
-}
-
-/// "Request changes on #385 as you?"
-pub fn request_changes_question(number: &str) -> String {
-    format!("Request changes on #{number} as you?")
 }

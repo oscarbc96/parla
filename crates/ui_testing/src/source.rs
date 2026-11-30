@@ -262,6 +262,10 @@ impl ScenarioSession {
                         view: p.view.into(),
                         url: p.url.into(),
                         plugin: p.plugin.into(),
+                        // The fixtures' links all stay on the card's host.
+                        links: components::plugin_view::LinkGate::new(|url| {
+                            url.starts_with("https://github.com/")
+                        }),
                         state,
                     },
                 )
