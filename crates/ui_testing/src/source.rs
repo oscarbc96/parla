@@ -544,6 +544,13 @@ impl components::DraftsSource for ScenarioSession {
 }
 
 impl SidebarSource for ScenarioSession {
+    fn connection(&self, _cx: &App) -> Option<domain::Connection> {
+        // A scenario is connected unless it is the offline one.
+        Some(match self.state.connection {
+            domain::Connection::Offline => domain::Connection::Offline,
+            _ => domain::Connection::Online,
+        })
+    }
     fn people_entry(&self) -> bool {
         self.people
     }

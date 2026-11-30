@@ -1132,6 +1132,9 @@ shortcuts-footer = Pots canviar qualsevol drecera.
 shortcuts-edit-keymap = Edita les dreceres
 ## People directory
 sidebar-people = Persones
+sidebar-connected = Connectat
+sidebar-connecting = Connectant…
+sidebar-offline = Sense connexió
 people-title = Persones
 people-count = { $count } a { $workspace }
 people-count-plain =

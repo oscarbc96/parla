@@ -2901,6 +2901,10 @@ fn new_uuid() -> String {
 }
 
 impl SidebarSource for WorkspaceSession {
+    fn connection(&self, _cx: &App) -> Option<domain::Connection> {
+        Some(self.state.connection)
+    }
+
     fn workspace_name(&self, _cx: &App) -> Option<gpui::SharedString> {
         let name = self.state.name.as_ref();
         (!name.is_empty()).then(|| gpui::SharedString::from(name.to_string()))
