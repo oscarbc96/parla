@@ -1387,6 +1387,7 @@ a11y-unavailable = Unavailable
 plugin-tag-label = Plugin: { $name }
 plugin-preview-loading = Loading preview
 plugin-preview-failed = This preview is not available
+plugin-panel-permissions = Permissions
 plugin-panel-refresh = Refresh
 plugin-panel-footer = Rendered by Parla from the plugin's view tree
 plugin-view-loading = Loading

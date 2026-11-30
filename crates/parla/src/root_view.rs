@@ -738,6 +738,10 @@ impl RootView {
                             }
                         }
                         PluginPanelEvent::PopOut => this.pop_out_plugin(&id, cx),
+                        PluginPanelEvent::Permissions => crate::app_state::open_settings_page(
+                            cx,
+                            crate::settings_window::Page::Plugins,
+                        ),
                     }
                 });
                 if let Some(ready) = self.ready.as_mut() {

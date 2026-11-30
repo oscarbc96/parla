@@ -1026,3 +1026,20 @@ fn the_panel_keeps_the_selected_tab_across_a_tree_update(cx: &mut TestAppContext
     assert!(vcx.debug_bounds("pv-files").is_some());
     assert!(vcx.debug_bounds("pv-overview").is_none());
 }
+
+/// The header's Permissions button (board PluginWindow) asks the host to show
+/// what the plugin may do; it sits before Refresh, in the panel and in a
+/// window of its own.
+#[gpui::test]
+fn the_header_asks_to_show_the_plugins_permissions(cx: &mut TestAppContext) {
+    let (view, events, vcx) = panel(cx);
+    view.update(vcx, |p, cx| p.set_tree(card_tree(), cx));
+    vcx.run_until_parked();
+    let perms = vcx
+        .debug_bounds("plugin-panel-permissions")
+        .expect("drawn in the panel");
+    let refresh = vcx.debug_bounds("plugin-panel-refresh").expect("drawn");
+    assert!(perms.right() <= refresh.left());
+    click(vcx, "plugin-panel-permissions");
+    assert_eq!(*events.borrow(), [PluginPanelEvent::Permissions]);
+}
