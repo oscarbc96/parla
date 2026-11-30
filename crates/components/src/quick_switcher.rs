@@ -275,19 +275,33 @@ impl SwitchDelegate {
     }
 
     fn refresh(&mut self, query: &str) {
+        // "@" first narrows the full switcher to people (board Search).
+        let (query, people_only) = match query.strip_prefix('@') {
+            Some(rest) if self.scope == SwitchScope::All => (rest, true),
+            _ => (query, false),
+        };
+        let person = |it: &SwitchItem| {
+            matches!(
+                it.kind,
+                SwitchKind::Person | SwitchKind::Direct | SwitchKind::Group
+            )
+        };
         let mut matches: Vec<SwitchItem> = rank(&self.items, query, &self.recent)
             .into_iter()
+            .filter(|&i| !people_only || person(&self.items[i]))
             .take(MAX_MATCHES)
             .map(|i| self.items[i].clone())
             .collect();
         // Found channels follow what the user is in.
         let room = MAX_MATCHES.saturating_sub(matches.len());
-        matches.extend(
-            rank(&self.found, query, &[])
-                .into_iter()
-                .take(room)
-                .map(|i| self.found[i].clone()),
-        );
+        if !people_only {
+            matches.extend(
+                rank(&self.found, query, &[])
+                    .into_iter()
+                    .take(room)
+                    .map(|i| self.found[i].clone()),
+            );
+        }
         for it in &mut matches {
             it.group = group_for(it, &self.recent);
             it.highlights = highlight_ranges(query, it.label.as_ref());
@@ -398,6 +412,10 @@ impl SwitchDelegate {
 
 impl PickerDelegate for SwitchDelegate {
     type Item = SwitchItem;
+
+    fn footer_hint(&self, cx: &App) -> Option<(&'static str, String)> {
+        (self.scope == SwitchScope::All).then(|| ("@", t!(cx, "switcher-hint-people").into_owned()))
+    }
 
     fn update_matches(&mut self, query: &str, cx: &mut App) {
         let mark = t!(cx, "switcher-not-joined");

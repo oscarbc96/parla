@@ -46,6 +46,11 @@ pub trait PickerDelegate: 'static {
     fn paste(&mut self, _text: &str, _window: &mut Window, _cx: &mut App) -> PasteOutcome {
         PasteOutcome::Insert
     }
+    /// An extra footer hint: the key to type and what it does (the quick
+    /// switcher's "@ people").
+    fn footer_hint(&self, _cx: &App) -> Option<(&'static str, String)> {
+        None
+    }
 }
 
 /// Emitted by [`Picker`].
@@ -294,7 +299,10 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 crate::keycap::RETURN,
                 t!(cx, "picker-hint-select").into_owned(),
             ))
-            .child(hint("esc", t!(cx, "picker-hint-close").into_owned()));
+            .child(hint("esc", t!(cx, "picker-hint-close").into_owned()))
+            .children(self.delegate.footer_hint(cx).map(|(key, label)| {
+                hint(key, label).debug_selector(|| "picker-hint-extra".into())
+            }));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
