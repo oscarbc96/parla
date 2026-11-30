@@ -152,6 +152,7 @@ struct Src {
     calls: std::cell::Cell<usize>,
     toggles: usize,
     workspace_name: Option<String>,
+    connection: Option<domain::Connection>,
 }
 
 impl SidebarSource for Src {
@@ -169,6 +170,9 @@ impl SidebarSource for Src {
         self.workspace_name
             .as_ref()
             .map(|n| gpui::SharedString::from(n.clone()))
+    }
+    fn connection(&self, _cx: &App) -> Option<domain::Connection> {
+        self.connection
     }
 }
 
@@ -201,6 +205,7 @@ fn setup(
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let src2 = src.clone();
     let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src2, cx));
@@ -483,6 +488,7 @@ fn big_source(cx: &mut TestAppContext, selected: Option<&str>) -> Entity<Src> {
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     })
 }
 
@@ -499,6 +505,7 @@ fn opens_at_the_top_with_a_header_when_rows_arrive_later(cx: &mut TestAppContext
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let src2 = src.clone();
     let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src2, cx));
@@ -550,6 +557,7 @@ fn long_names_stay_inside_the_row(cx: &mut TestAppContext) {
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let (_view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
     vcx.update(|w, cx| w.draw(cx).clear(cx));
@@ -977,6 +985,7 @@ fn clicking_show_more_asks_the_source_to_toggle(cx: &mut TestAppContext) {
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let src2 = src.clone();
     let (_view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src2, cx));
@@ -1049,6 +1058,7 @@ fn channel_and_private_rows_draw_their_icon_and_dms_their_avatar(cx: &mut TestAp
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
     vcx.run_until_parked();
@@ -1091,6 +1101,7 @@ fn workspace_header_shows_name(cx: &mut TestAppContext) {
         calls: Default::default(),
         toggles: 0,
         workspace_name: Some("Example Workspace".to_string()),
+        connection: None,
     });
     let (_view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
     vcx.run_until_parked();
@@ -1199,6 +1210,7 @@ fn arrow_keys_pass_through_both_copies_of_a_conversation(cx: &mut TestAppContext
         calls: Default::default(),
         toggles: 0,
         workspace_name: None,
+        connection: None,
     });
     let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src, cx));
     vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
@@ -1353,4 +1365,28 @@ fn a_previewed_channel_is_not_a_sidebar_row() {
         rows.iter()
             .any(|r| matches!(r, SidebarRow::Conversation { id, .. } if id.0.as_ref() == "c1"))
     );
+}
+
+/// The footer says whether the workspace is connected, and follows it.
+#[gpui::test]
+fn the_footer_shows_the_connection(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, 3);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("sidebar-connection").is_none(),
+        "no footer without a connection"
+    );
+    src.update(vcx, |s, cx| {
+        s.connection = Some(domain::Connection::Online);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let b = vcx.debug_bounds("sidebar-connection").expect("footer");
+    let win = vcx.update(|w, _| w.viewport_size());
+    assert!(
+        b.bottom() >= win.height - gpui::px(1.0),
+        "{b:?} sits at the bottom"
+    );
+    let _ = view;
 }

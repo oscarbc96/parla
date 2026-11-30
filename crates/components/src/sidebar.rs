@@ -223,6 +223,11 @@ pub trait SidebarSource {
     fn workspace_name(&self, _cx: &App) -> Option<SharedString> {
         None
     }
+    /// The realtime connection, shown in the sidebar's footer; `None` hides
+    /// the footer.
+    fn connection(&self, _cx: &App) -> Option<domain::Connection> {
+        None
+    }
     /// The "Scheduled" entry above the list: `None` hides it, `Some(n)` shows it
     /// with the number of scheduled messages.
     fn scheduled_entry(&self) -> Option<usize> {
@@ -835,6 +840,8 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     drafts: Option<usize>,
     /// The "People" entry is shown.
     people: bool,
+    /// The connection the footer shows, or `None` for no footer.
+    connection: Option<domain::Connection>,
     /// Each conversation row's text (prefix, name), by row.
     texts: Vec<SharedString>,
     /// The section header under the pointer: it shows its "+".
@@ -956,6 +963,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = session.read(cx).later_entry();
         let drafts = session.read(cx).drafts_entry();
         let people = session.read(cx).people_entry();
+        let connection = session.read(cx).connection(cx);
         let paused = session.read(cx).paused_label(cx);
         let options = session.read(cx).sidebar_options(cx);
         let mut this = Self {
@@ -968,6 +976,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             later,
             drafts,
             people,
+            connection,
             texts: Vec::new(),
             hovered_section: None,
             section_focus: SidebarSection::ALL
@@ -1297,6 +1306,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         let later = self.session.read(cx).later_entry();
         let drafts = self.session.read(cx).drafts_entry();
         let people = self.session.read(cx).people_entry();
+        let connection = self.session.read(cx).connection(cx);
         let rows = self.session.read(cx).rows(cx);
         let paused = self.session.read(cx).paused_label(cx);
         let density = crate::density::current(cx);
@@ -1312,6 +1322,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             && later == self.later
             && drafts == self.drafts
             && people == self.people
+            && connection == self.connection
             && paused == self.paused
         {
             return false;
@@ -1326,6 +1337,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.later = later;
         self.drafts = drafts;
         self.people = people;
+        self.connection = connection;
         self.entry = entry;
         self.rows = rows;
         self.rebuild_texts();
@@ -2497,6 +2509,36 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                         })),
                 )
         });
+        // The footer: a presence-style dot and the connection (board
+        // Sidebar). No "synced … ago": that would need a ticking timer.
+        let footer = self.connection.map(|c| {
+            let (dot, label) = match c {
+                domain::Connection::Online => (status.success, t!(cx, "sidebar-connected")),
+                domain::Connection::Connecting => (status.warning, t!(cx, "sidebar-connecting")),
+                domain::Connection::Offline => (tokens.sidebar_muted, t!(cx, "sidebar-offline")),
+            };
+            div()
+                .debug_selector(|| "sidebar-connection".to_string())
+                .w_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_4)
+                .px(themes::metrics::SPACE_7)
+                .py(themes::metrics::SPACE_5)
+                .border_t_1()
+                .border_color(tokens.sidebar_border)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .text_color(tokens.sidebar_muted)
+                .child(
+                    div()
+                        .flex_none()
+                        .size(themes::metrics::SPACE_4)
+                        .rounded_full()
+                        .bg(dot),
+                )
+                .child(label.into_owned())
+        });
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -2538,6 +2580,7 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .min_h_0(),
             )
             .children(self.new_section_field(cx))
+            .children(footer)
             .children(self.settings_popover(cx))
             // A menu opened from the keyboard hangs under its header instead.
             .children(

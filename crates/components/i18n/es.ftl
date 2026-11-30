@@ -1132,6 +1132,9 @@ shortcuts-footer = Puedes cambiar cualquier atajo.
 shortcuts-edit-keymap = Editar atajos
 ## People directory
 sidebar-people = Personas
+sidebar-connected = Conectado
+sidebar-connecting = Conectando…
+sidebar-offline = Sin conexión
 people-title = Personas
 people-count = { $count } en { $workspace }
 people-count-plain =

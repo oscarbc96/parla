@@ -1136,6 +1136,9 @@ shortcuts-footer = Every shortcut is yours to change.
 shortcuts-edit-keymap = Edit keymap
 ## People directory
 sidebar-people = People
+sidebar-connected = Connected
+sidebar-connecting = Connecting…
+sidebar-offline = Offline
 people-title = People
 people-count = { $count } in { $workspace }
 people-count-plain =
