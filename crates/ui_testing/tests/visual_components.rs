@@ -799,6 +799,42 @@ fn crash_dialog() {
     }
 }
 
+/// The "running without the cache" strip alone, strip-sized (board States).
+struct StoreStrip;
+
+impl gpui::Render for StoreStrip {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+            .size_full()
+            .bg(cx.theme().colors().background)
+            .child(parla::store_banner::store_banner(
+                cx,
+                "Example Workspace",
+                |_, _, _| {},
+            ))
+    }
+}
+
+#[test]
+fn store_banner_unreadable() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(960.0, 84.0, |_, app| app.new(|_| StoreStrip));
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "store_banner_unreadable",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 #[test]
 fn every_scenario_has_a_test() {
     let src = include_str!("visual_components.rs");

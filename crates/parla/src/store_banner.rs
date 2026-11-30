@@ -8,8 +8,12 @@ pub fn text(l: &i18n::Localizer, display_name: &str) -> String {
     t!(l, "store-banner-unreadable", provider = display_name).into_owned()
 }
 
-/// Renders the banner with a "Rebuild cache" button: the surface ground, a
-/// shield in the danger colour and a standard small button (board States).
+/// Where Details leads: the offline docs' "Rebuild a cache" section.
+pub const DETAILS_URL: &str = "https://oscarbc96.github.io/parla/docs/offline/#rebuild-a-cache";
+
+/// Renders the banner (board States): the surface ground, a shield in the
+/// danger colour, "Running without the cache" over what that means, and
+/// Details (the docs) and Rebuild cache.
 pub fn store_banner(
     cx: &App,
     display_name: &str,
@@ -21,6 +25,7 @@ pub fn store_banner(
     div()
         .debug_selector(|| "store-banner".into())
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(metrics::SPACE_5)
         .px(metrics::SPACE_6)
@@ -38,9 +43,36 @@ pub fn store_banner(
         .child(
             div()
                 .flex_1()
-                .min_w_0()
-                .child(text(&i18n::gpui::localizer(cx), display_name)),
+                // Narrow windows put the buttons under the text instead of
+                // squeezing it into a tall column.
+                .min_w(metrics::LAYOUT_POPOVER_SM)
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_1)
+                .child(
+                    div()
+                        .font_weight(metrics::FONT_WEIGHT_BOLD)
+                        .child(t!(cx, "store-banner-title").to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_muted)
+                        .child(text(&i18n::gpui::localizer(cx), display_name)),
+                ),
         )
+        .child(components::controls::on_activate_app(
+            components::controls::compact(components::controls::button(
+                "store-details",
+                t!(cx, "store-banner-details").to_string(),
+                components::controls::ButtonKind::Secondary,
+                true,
+                colors,
+            ))
+            .flex_none()
+            .debug_selector(|| "store-details".into()),
+            |_: &mut Window, cx: &mut App| cx.open_url(DETAILS_URL),
+        ))
         .child(
             components::controls::compact(components::controls::button(
                 "rebuild-cache",
