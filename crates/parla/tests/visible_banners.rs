@@ -393,6 +393,11 @@ async fn offline_paints_the_banner_and_retry_now_reconnects(cx: &mut TestAppCont
     cx.run_until_parked();
     assert_painted(cx, "offline-banner");
     assert_painted(cx, "offline-retry-now");
+    // No conversation is open, so there is no composer: the strip sits at
+    // the top of the pane.
+    let strip = cx.debug_bounds("offline-banner").unwrap();
+    let win = cx.update(|window, _| window.viewport_size());
+    assert!(strip.origin.y < win.height / 2.0, "{strip:?}");
     let b = cx.debug_bounds("offline-retry-now").unwrap();
     cx.simulate_click(b.center(), gpui::Modifiers::none());
     cx.run_until_parked();
@@ -467,4 +472,28 @@ async fn a_failed_bootstrap_shows_its_own_retry_not_the_offline_banner(cx: &mut 
         "its Retry now would do nothing before a bootstrap"
     );
     assert!(!view.read_with(cx, |v, cx| v.offline_banner_visible(cx)));
+}
+
+#[gpui::test]
+async fn offline_with_a_conversation_open_sits_above_the_composer(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    let r = registry_with(provider.clone(), true, None);
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&r, store(), window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(domain::test_support::cid("C1"), cx));
+    provider.push_event(domain::ProviderEvent::Connected { reconnect: false });
+    cx.run_until_parked();
+    provider.push_event(domain::ProviderEvent::Disconnected);
+    cx.run_until_parked();
+    assert_painted(cx, "offline-banner");
+    let strip = cx.debug_bounds("offline-banner").unwrap();
+    let win = cx.update(|window, _| window.viewport_size());
+    assert!(
+        strip.origin.y > win.height / 2.0,
+        "the offline strip {strip:?} should sit just above the composer"
+    );
 }

@@ -29,7 +29,7 @@ fn session_expired() -> BannerFn {
 
 fn offline() -> BannerFn {
     Box::new(|_, cx| -> AnyElement {
-        parla::offline_banner::offline_banner(cx, |_, _| {}).into_any_element()
+        parla::offline_banner::offline_banner(cx, 2, |_, _| {}).into_any_element()
     })
 }
 
@@ -491,6 +491,7 @@ fn call_window_screen() {
 fn timeline_offline() {
     run("timeline_offline", || StageOptions {
         banner: Some(offline()),
+        banner_above_composer: true,
         ..Default::default()
     });
 }
