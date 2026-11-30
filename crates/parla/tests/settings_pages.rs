@@ -1571,3 +1571,19 @@ fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppCon
             .is_none()
     );
 }
+
+/// The Calls page has "Test sound" under the output device (board
+/// SettingsCalls).
+#[gpui::test]
+fn calls_page_offers_a_test_sound(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Calls);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let output = vcx
+        .debug_bounds("settings-calls-output")
+        .expect("output row");
+    let test = vcx
+        .debug_bounds("settings-calls-test-sound")
+        .expect("the test sound button");
+    assert!(test.top() >= output.top(), "under the output device");
+}
