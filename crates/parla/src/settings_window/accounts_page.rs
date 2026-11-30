@@ -6,7 +6,7 @@
 //! limits are read when Parla starts, so they say so. Lock store when idle
 //! and the crash report mode apply at once.
 
-use components::controls::{ButtonKind, button, compact, small_button_with_icon};
+use components::controls::{ButtonKind, small_button_with_icon};
 use components::settings_controls::{segment, segmented_group, settings_row, status_pill};
 use domain::Session;
 use gpui::{Context, div, prelude::*};
@@ -340,13 +340,13 @@ impl SettingsView {
             StorageChange::RetentionDays,
         );
         let clear = self.wire(
-            compact(button(
+            components::controls::danger_small_button_with_icon(
                 "settings-clear-cache",
+                components::icon::IconName::Trash,
                 t!(l, "settings-store-clear").into_owned(),
-                ButtonKind::Secondary,
-                true,
                 &colors,
-            ))
+                cx.theme().status().error,
+            )
             .debug_selector(|| "settings-clear-cache".into()),
             cx,
             |v, window, cx| {

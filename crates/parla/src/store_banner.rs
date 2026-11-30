@@ -8,24 +8,33 @@ pub fn text(l: &i18n::Localizer, display_name: &str) -> String {
     t!(l, "store-banner-unreadable", provider = display_name).into_owned()
 }
 
-/// Renders the banner with a "Rebuild cache" button.
+/// Renders the banner with a "Rebuild cache" button: the surface ground, a
+/// shield in the danger colour and a standard small button (board States).
 pub fn store_banner(
     cx: &App,
     display_name: &str,
     on_rebuild: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
+    use themes::metrics;
     let colors = cx.theme().colors();
+    let tokens = themes::parla_tokens(cx.theme());
     div()
         .debug_selector(|| "store-banner".into())
         .flex()
         .items_center()
-        .gap_3()
-        .px_3()
-        .py_1()
-        .bg(colors.element_background)
-        .text_color(colors.text_on_accent)
+        .gap(metrics::SPACE_5)
+        .px(metrics::SPACE_6)
+        .py(metrics::SPACE_5)
+        .bg(colors.surface_background)
+        .text_color(colors.text)
+        .text_size(metrics::FONT_SIZE_MD)
         .border_b_1()
-        .border_color(colors.border)
+        .border_color(tokens.border_subtle)
+        .child(
+            components::icon::Icon::new(components::icon::IconName::Shield)
+                .size(metrics::ICON_SIZE_MD)
+                .color(cx.theme().status().error),
+        )
         .child(
             div()
                 .flex_1()
@@ -33,17 +42,16 @@ pub fn store_banner(
                 .child(text(&i18n::gpui::localizer(cx), display_name)),
         )
         .child(
-            div()
-                .id("rebuild-cache")
-                .flex_none()
-                .debug_selector(|| "rebuild-cache".into())
-                .px_2()
-                .rounded_md()
-                .border_1()
-                .border_color(colors.text_on_accent)
-                .cursor_pointer()
-                .on_click(on_rebuild)
-                .child(t!(cx, "store-banner-rebuild").to_string()),
+            components::controls::compact(components::controls::button(
+                "rebuild-cache",
+                t!(cx, "store-banner-rebuild").to_string(),
+                components::controls::ButtonKind::Secondary,
+                true,
+                colors,
+            ))
+            .flex_none()
+            .debug_selector(|| "rebuild-cache".into())
+            .on_click(on_rebuild),
         )
 }
 

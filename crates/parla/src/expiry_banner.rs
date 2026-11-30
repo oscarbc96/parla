@@ -24,6 +24,12 @@ pub fn expiry_banner(
         .bg(soft)
         .text_color(colors.text)
         .text_size(metrics::FONT_SIZE_MD)
+        // The key in the danger colour leads the line (both boards).
+        .child(
+            components::icon::Icon::new(components::icon::IconName::Key)
+                .size(metrics::ICON_SIZE_MD)
+                .color(cx.theme().status().error),
+        )
         .child(
             div()
                 .flex_1()
