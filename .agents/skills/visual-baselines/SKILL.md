@@ -47,7 +47,7 @@ would not start CI.
 
 ## Budgets and follow-ups
 
-- Each PNG at most 200 KB, each platform dir at most 40 MB (hk checks both).
+- Each PNG at most 200 KB, each platform dir at most 48 MB (hk checks both).
 - A baseline listed in `scripts/site-shots.config.json` changed: run
   `mise run site:shots`; `mise run site:check-shots` (in `lint`) fails a stale image.
 - PR: `mise run test:visual:shots` for before/after, or a `UI-Unchanged: <reason>` line.

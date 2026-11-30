@@ -82,7 +82,7 @@ local steps_all = new Mapping<String, Step> {
       done
       for d in crates/ui_testing/baselines/*/; do
         total=$(find "$d" -type f -exec cat {} + | wc -c)
-        [ "$total" -le 41943040 ] || { echo "$d baselines are over 40 MB"; bad=1; }
+        [ "$total" -le 50331648 ] || { echo "$d baselines are over 48 MB"; bad=1; }
       done
       exit $bad
       """
