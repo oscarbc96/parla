@@ -68,7 +68,25 @@ fn menu<'a>(all: &'a [OwnedMenu], name: &str) -> &'a OwnedMenu {
 fn top_level_menus_in_order() {
     let all = menus("en", true);
     let titles: Vec<_> = all.iter().map(|m| m.name.to_string()).collect();
-    assert_eq!(titles, ["Parla", "Edit", "View", "Go", "Window", "Help"]);
+    assert_eq!(
+        titles,
+        ["Parla", "File", "Edit", "View", "Go", "Window", "Help"]
+    );
+}
+
+/// File (board MultiWindow): pop the open conversation or thread out into its
+/// own window, and close the window; Window keeps the arrangement items.
+#[test]
+fn file_menu_pops_out_and_closes() {
+    let all = menus("en", true);
+    assert_eq!(
+        names(menu(&all, "File")),
+        [
+            "workspace::PopOutConversation",
+            "workspace::PopOutThread",
+            "app::CloseWindow",
+        ]
+    );
 }
 
 #[test]
@@ -134,12 +152,7 @@ fn view_window_and_help_wiring() {
     );
     assert_eq!(
         names(menu(&all, "Window")),
-        [
-            "app::Minimize",
-            "app::Zoom",
-            "app::CloseWindow",
-            "app::BringAllToFront"
-        ]
+        ["app::Minimize", "app::Zoom", "app::BringAllToFront"]
     );
     assert_eq!(
         names(menu(&all, "Help")),
@@ -189,7 +202,8 @@ fn labels_are_translated_in_every_locale() {
         }
     }
     let es = menus("es", true);
-    assert_eq!(es[1].name, "Edición");
+    assert_eq!(es[1].name, "Archivo");
+    assert_eq!(es[2].name, "Edición");
     let labels: Vec<_> = actions(menu(&es, "Parla"))
         .into_iter()
         .map(|a| a.0)

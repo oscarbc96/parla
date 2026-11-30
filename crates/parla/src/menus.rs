@@ -7,8 +7,8 @@ use gpui::{App, Menu, MenuItem, OsAction};
 
 use crate::actions::{
     About, BringAllToFront, CheckForUpdates, CloseWindow, CommandPalette, Hide, HideOthers,
-    Minimize, OpenDocs, OpenKeyboardShortcuts, OpenSettings, Quit, ReportIssue, ShowAll,
-    ToggleMode, Zoom,
+    Minimize, OpenDocs, OpenKeyboardShortcuts, OpenSettings, PopOutConversation, PopOutThread,
+    Quit, ReportIssue, ShowAll, ToggleMode, Zoom,
 };
 
 /// The product name; macOS replaces the app menu title with the bundle name.
@@ -60,6 +60,19 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
         ),
     ];
 
+    // Windows: pop the open conversation or thread out, and close this one
+    // (board MultiWindow's File menu; macOS keeps Close in File).
+    let file = vec![
+        item("workspace::PopOutConversation", &|n| {
+            MenuItem::action(n, PopOutConversation)
+        }),
+        item("workspace::PopOutThread", &|n| {
+            MenuItem::action(n, PopOutThread)
+        }),
+        MenuItem::separator(),
+        item("app::CloseWindow", &|n| MenuItem::action(n, CloseWindow)),
+    ];
+
     let view = vec![
         item("theme::ToggleMode", &|n| MenuItem::action(n, ToggleMode)),
         MenuItem::separator(),
@@ -100,7 +113,6 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
     let window = vec![
         item("app::Minimize", &|n| MenuItem::action(n, Minimize)),
         item("app::Zoom", &|n| MenuItem::action(n, Zoom)),
-        item("app::CloseWindow", &|n| MenuItem::action(n, CloseWindow)),
         MenuItem::separator(),
         item("app::BringAllToFront", &|n| {
             MenuItem::action(n, BringAllToFront)
@@ -118,6 +130,7 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
 
     vec![
         Menu::new(APP_NAME).items(app),
+        Menu::new(t!(l, "menu-file").into_owned()).items(file),
         Menu::new(t!(l, "menu-edit").into_owned()).items(edit),
         Menu::new(t!(l, "menu-view").into_owned()).items(view),
         Menu::new(t!(l, "menu-go").into_owned()).items(go),
