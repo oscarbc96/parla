@@ -117,6 +117,10 @@ timeline-intro-add-people = Añadir personas
 timeline-intro-set-topic = Definir un tema
 timeline-intro = Este es el principio de tu conversación con { $name }. Los mensajes de aquí son solo entre vosotros dos.
 timeline-intro-group = Este es el principio de tu conversación con { $name }.
+timeline-intro-group-count = { $count ->
+    [one] 1 persona y tú
+   *[other] { $count } personas y tú
+}
 timeline-intro-self = Este es tu espacio. Guarda notas, borradores y enlaces; solo tú puedes verlos.
 timeline-intro-profile = Ver perfil
 timeline-intro-share = Compartir un archivo
