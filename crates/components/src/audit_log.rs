@@ -79,6 +79,104 @@ fn local_time(l: &i18n::Localizer, ms: i64, cx: &App) -> String {
         .unwrap_or_default()
 }
 
+/// The latest audit entries as the Settings MCP page shows them (board
+/// Settings, "AUDIT LOG"): time (mono), client, tool (mono), workspace and a
+/// result pill on the success, warning or danger ground. `workspaces` names
+/// the keys; an empty `rows` says the log is empty.
+pub fn recent_table(
+    rows: &[AuditRow],
+    workspaces: &[(WorkspaceKey, SharedString)],
+    cx: &App,
+) -> gpui::Div {
+    let theme = cx.theme();
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let l = i18n::gpui::localizer(cx);
+    let mut table = div()
+        .debug_selector(|| "audit-recent".into())
+        .flex()
+        .flex_col()
+        .text_size(metrics::FONT_SIZE_XS);
+    if rows.is_empty() {
+        return table.child(
+            div()
+                .text_color(tokens.text_subtle)
+                .child(t!(l, "audit-recent-empty").into_owned()),
+        );
+    }
+    for (ix, r) in rows.iter().enumerate() {
+        let time = jiff::Timestamp::from_millisecond(r.at_ms)
+            .map(|t| l.time(t, &crate::time_zone(cx), i18n::HourCycle::H24))
+            .unwrap_or_default();
+        let ws = r
+            .workspace
+            .as_ref()
+            .and_then(|k| workspaces.iter().find(|(w, _)| w == k))
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let (ground, fg) = match r.outcome {
+            AuditOutcome::Ok => (tokens.success_soft, theme.status().success),
+            AuditOutcome::TimedOut | AuditOutcome::RateLimited | AuditOutcome::NotAvailable => {
+                (tokens.warning_soft, theme.status().warning)
+            }
+            AuditOutcome::Denied | AuditOutcome::Declined | AuditOutcome::Failed => {
+                (tokens.danger_soft, theme.status().error)
+            }
+        };
+        table = table.child(
+            div()
+                .debug_selector(move || format!("audit-recent-{ix}"))
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .h(metrics::LAYOUT_ROW_COMPACT)
+                .when(ix > 0, |d| {
+                    d.border_t_1().border_color(tokens.border_subtle)
+                })
+                .child(
+                    div()
+                        .flex_none()
+                        .w(metrics::LAYOUT_TIME_FIELD_WIDTH)
+                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .text_color(tokens.text_subtle)
+                        .child(time),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(crate::rich_text::DEFAULT_CODE_FONT)
+                        .child(r.tool.to_string()),
+                )
+                // The client, and the workspace when the call named one.
+                .child(
+                    div()
+                        .flex_none()
+                        .max_w(metrics::LAYOUT_FIELD_XS)
+                        .truncate()
+                        .text_color(colors.text_muted)
+                        .child(if ws.is_empty() {
+                            r.client.to_string()
+                        } else {
+                            format!("{} \u{b7} {ws}", r.client)
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .px(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_FULL)
+                        .bg(ground)
+                        .text_color(fg)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(outcome_label(&l, r.outcome)),
+                ),
+        );
+    }
+    table
+}
+
 fn outcome_label(l: &i18n::Localizer, o: AuditOutcome) -> String {
     match o {
         AuditOutcome::Ok => t!(l, "audit-outcome-ok"),

@@ -964,6 +964,7 @@ audit-load-error = No se pudo cargar el registro.
 audit-clear-error = No se pudo borrar el registro. No se eliminó nada.
 audit-retry = Reintentar
 audit-outcome-ok = Hecho
+audit-recent-empty = Todavía no hay llamadas a herramientas.
 audit-outcome-denied = Denegado
 audit-outcome-not-available = No disponible
 audit-outcome-rate-limited = Limitado por frecuencia

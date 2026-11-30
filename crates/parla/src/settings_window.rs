@@ -569,6 +569,9 @@ struct Inputs {
     _subs: Vec<Subscription>,
 }
 
+/// Audit entries the MCP page lists.
+const RECENT_AUDIT_ROWS: usize = 5;
+
 pub struct SettingsView {
     path: PathBuf,
     version: SharedString,
@@ -590,6 +593,9 @@ pub struct SettingsView {
     pub(crate) device_names: (Vec<String>, Vec<String>),
     focus: Option<FocusHandle>,
     focused: bool,
+    /// The MCP page's newest audit entries, read when the page opens.
+    pub(crate) mcp_recent: Option<Vec<store::AuditRow>>,
+    pub(crate) _mcp_recent_task: Option<gpui::Task<()>>,
     pending: Vec<Pending>,
     /// Why the last edit did not reach the file, shown above the page.
     error: Option<String>,
@@ -638,6 +644,15 @@ pub fn view_on(path: PathBuf, version: String, page: Page) -> SettingsView {
 }
 
 impl SettingsView {
+    /// Shows `rows` as the MCP page's newest audit entries instead of reading
+    /// them (the visual tests).
+    pub fn with_recent_audit(mut self, rows: Vec<store::AuditRow>) -> Self {
+        self.mcp_recent = Some(rows);
+        self
+    }
+}
+
+impl SettingsView {
     fn new(path: PathBuf, version: String) -> Self {
         Self {
             path,
@@ -654,6 +669,8 @@ impl SettingsView {
             device_names: (Vec::new(), Vec::new()),
             focus: None,
             focused: false,
+            mcp_recent: None,
+            _mcp_recent_task: None,
             pending: Vec::new(),
             error: None,
             inputs: None,
@@ -772,6 +789,9 @@ impl SettingsView {
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
+        if page == Page::Mcp {
+            self.load_recent_audit(cx);
+        }
         self.language_open = false;
         self.device_open = None;
         self.ringtone_open = false;
@@ -780,6 +800,26 @@ impl SettingsView {
         self.error = None;
         self.copied = false;
         cx.notify();
+    }
+
+    /// Reads the newest audit entries for the MCP page's table: one query
+    /// each time the page opens, never polled.
+    pub(crate) fn load_recent_audit(&mut self, cx: &mut Context<Self>) {
+        let store = crate::mcp_host::McpHost::audit_store(cx);
+        self._mcp_recent_task = Some(cx.spawn(async move |this, cx| {
+            let rows = store
+                .audit_page(store::AuditQuery {
+                    limit: RECENT_AUDIT_ROWS,
+                    ..Default::default()
+                })
+                .await
+                .unwrap_or_default();
+            this.update(cx, |v, cx| {
+                v.mcp_recent = Some(rows);
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Runs `f` on this view when `el` is activated by click, Enter or Space.

@@ -964,6 +964,7 @@ audit-load-error = No s'ha pogut carregar el registre.
 audit-clear-error = No s'ha pogut esborrar el registre. No s'ha eliminat res.
 audit-retry = Torna-ho a provar
 audit-outcome-ok = Fet
+audit-recent-empty = Encara no hi ha crides a eines.
 audit-outcome-denied = Denegat
 audit-outcome-not-available = No disponible
 audit-outcome-rate-limited = Limitat per freqüència

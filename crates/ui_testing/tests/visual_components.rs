@@ -1753,17 +1753,84 @@ fn settings_notifications() {
 #[test]
 fn settings_mcp() {
     for v in Variant::defaults() {
-        settings_capture(
+        settings_capture_rows(
             &v,
             "settings_mcp",
-            false,
             parla::settings_window::Page::Mcp,
             Some(
                 r#"{ "mcp": { "enabled": true, "workspaces": {
                     "fake/W1": { "enabled": true, "allow_writes": true } } } }"#,
             ),
+            sample_audit_rows(),
         );
     }
+}
+
+/// Three audit entries for the MCP page's table: a read, a confirmed write
+/// and a declined one.
+fn sample_audit_rows() -> Vec<store::AuditRow> {
+    let row = |id: i64, at: i64, tool: &str, outcome: store::AuditOutcome| store::AuditRow {
+        id,
+        entry: store::AuditEntry {
+            at_ms: at,
+            client: "Claude Desktop".into(),
+            peer_pid: None,
+            tool: tool.into(),
+            workspace: Some(settings::WorkspaceKey::new("fake", "W1")),
+            target: None,
+            outcome,
+            detail: None,
+            decision: None,
+            duration_ms: 40,
+            content: None,
+        },
+    };
+    let t0 = 1_700_000_000_000;
+    vec![
+        row(
+            3,
+            t0 + 120_000,
+            "send_message",
+            store::AuditOutcome::Declined,
+        ),
+        row(2, t0 + 60_000, "send_message", store::AuditOutcome::Ok),
+        row(1, t0, "search_messages", store::AuditOutcome::Ok),
+    ]
+}
+
+/// [`settings_capture`] with the MCP page's audit rows given.
+fn settings_capture_rows(
+    v: &Variant,
+    name: &str,
+    page: parla::settings_window::Page,
+    seed: Option<&str>,
+    rows: Vec<store::AuditRow>,
+) {
+    let mut h = UiHarness::with_catalogs(*v, &[parla::catalog()]).unwrap();
+    let _dir = seed.map(|text| {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(&paths.settings, text).unwrap();
+        h.app()
+            .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+        dir
+    });
+    let w = h.open_sized(
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+        themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+        move |_, app| {
+            app.new(|_| {
+                parla::settings_window::view_on(
+                    std::path::PathBuf::from("/example/parla/settings.json"),
+                    "0.4.0".into(),
+                    page,
+                )
+                .with_recent_audit(rows)
+            })
+        },
+    );
+    let img = h.capture(w.into()).unwrap();
+    assert_matches(SUITE, name, v, &img, Tolerance::default());
 }
 
 /// The Calls page with its defaults (ring on, Parla chime, Parla audio, muted).

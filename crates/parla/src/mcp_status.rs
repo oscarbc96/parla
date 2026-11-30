@@ -80,6 +80,11 @@ impl McpStatus {
 /// Workspace and conversation names from the live sessions.
 struct AppNames;
 
+/// Every open workspace with its display name (the audit table's names).
+pub fn workspace_names(cx: &App) -> Vec<(WorkspaceKey, SharedString)> {
+    AppNames.workspaces(cx)
+}
+
 impl AuditNames for AppNames {
     fn workspaces(&self, cx: &App) -> Vec<(WorkspaceKey, SharedString)> {
         let Some(h) = cx.try_global::<WorkspacesHandle>() else {
