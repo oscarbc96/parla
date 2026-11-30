@@ -394,6 +394,8 @@ pub struct SnippetCard {
     pub expanded: bool,
     /// A diff or patch: lines added and removed, for the header's counts.
     pub diff: Option<(usize, usize)>,
+    /// A code file shared as a file (not a snippet): its size, in the header.
+    pub file_size: Option<u64>,
 }
 
 /// How a line of a diff reads (board CodeFiles: added and removed lines on
@@ -448,6 +450,7 @@ impl SnippetCard {
         });
         Self {
             diff,
+            file_size: None,
             language,
             lines: lines.into(),
             spans: spans.into(),
@@ -646,6 +649,13 @@ pub fn render_snippet(
                 .text_color(tokens.text_subtle)
                 .child(t!(l, "snippet-lines", count = c.line_count() as i64).into_owned()),
         )
+        .children(c.file_size.map(|size| {
+            div()
+                .debug_selector(|| "snippet-file-size".into())
+                .flex_none()
+                .text_color(tokens.text_subtle)
+                .child(crate::files::format_size(size, l))
+        }))
         // A diff's counts (board CodeFiles: "+3 −2").
         .children(c.diff.map(|(added, removed)| {
             div()

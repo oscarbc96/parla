@@ -1349,7 +1349,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// The card of snippet file `f`, from the cache or built once.
     fn snippet_card(&mut self, f: &FileRef, expanded: bool) -> Option<snippet::SnippetCard> {
-        if f.tombstone || f.kind != domain::FileKind::Snippet {
+        if f.tombstone || !files::previews_as_code(f) {
             return None;
         }
         let preview = f.preview.as_ref()?;

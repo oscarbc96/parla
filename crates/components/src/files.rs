@@ -124,17 +124,31 @@ pub fn card_with(f: &FileRef, inline: InlineImages, revealed: bool, expanded: bo
             name,
             size,
         },
-        FileKind::Snippet if f.preview.is_some() => {
-            Card::Snippet(crate::snippet::SnippetCard::new(
+        _ if previews_as_code(f) => {
+            let mut card = crate::snippet::SnippetCard::new(
                 name,
                 f.preview.as_deref().unwrap_or(""),
                 f.lines,
                 f.size,
                 expanded,
-            ))
+            );
+            // A code file (not a snippet) also says its size (board
+            // CodeFiles: "6 KB · Rust").
+            if f.kind != FileKind::Snippet {
+                card.file_size = Some(f.size);
+            }
+            Card::Snippet(card)
         }
         _ => Card::Plain { name, size },
     }
+}
+
+/// The file shows as a code card: a snippet, or another file of a known
+/// code language whose first lines the provider sent.
+pub fn previews_as_code(f: &FileRef) -> bool {
+    f.preview.is_some()
+        && (f.kind == FileKind::Snippet
+            || (f.kind == FileKind::Other && crate::snippet::language_for_name(&f.name).is_some()))
 }
 
 /// `1.5 MB` style size.

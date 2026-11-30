@@ -88,7 +88,7 @@ scenarios = ["files*", "composer_attachments", "snippet_card*"]
 
 [[map]]
 glob = "crates/components/src/snippet.rs"
-scenarios = ["snippet_card*", "composer_snippet_offer", "composer_snippet_languages", "composer_attachments"]
+scenarios = ["snippet_card*", "snippet_diff", "code_file_card", "composer_snippet_offer", "composer_snippet_languages", "composer_attachments"]
 
 [[map]]
 glob = "crates/components/src/{code_sign_in.rs,sign_in/code_view.rs}"
