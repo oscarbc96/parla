@@ -777,6 +777,7 @@ saved-title = Más tarde
 saved-empty = Nada guardado para más tarde.
 saved-remove = Quitar
 saved-due = Vence el { $date }
+saved-overdue = Vencido · { $when }
 threads-title = Hilos
 threads-empty = No sigues ningún hilo.
 threads-unread =

@@ -781,6 +781,7 @@ saved-title = Later
 saved-empty = Nothing saved for later.
 saved-remove = Remove
 saved-due = Due { $date }
+saved-overdue = Overdue · { $when }
 threads-title = Threads
 threads-empty = You are not following any threads.
 threads-unread =

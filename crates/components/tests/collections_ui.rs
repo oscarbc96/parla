@@ -836,3 +836,39 @@ fn bookmarks_bar_never_wraps(cx: &mut TestAppContext) {
     assert_eq!(first.origin.y, last.origin.y);
     assert_eq!(first.center().y, add.center().y);
 }
+
+/// A saved item past its due time (and not done) is overdue; one due later,
+/// or already done, is not.
+#[gpui::test]
+fn later_rows_mark_overdue_items(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        let mut past = saved("1000.000001", 10, false);
+        past.due = Some(1_000);
+        let mut future = saved("2000.000001", 20, false);
+        future.due = Some(i64::from(u32::MAX));
+        let mut done = saved("3000.000001", 30, true);
+        done.due = Some(1_000);
+        s.saved = Some(Page {
+            items: vec![past, future, done],
+            next: None,
+        });
+    });
+    let (v, vcx) = cx.add_window_view(move |_w, cx| SavedView::new(s, cx));
+    let rows = vcx.update(|_, cx| v.read(cx).rows(cx)).expect("loaded");
+    let by = |ts: &str| {
+        rows.iter()
+            .find(|r| r.preview.message.ts.0.as_ref() == ts)
+            .unwrap()
+    };
+    assert!(by("1000.000001").overdue);
+    assert!(
+        by("1000.000001")
+            .due
+            .as_deref()
+            .unwrap()
+            .starts_with("Overdue")
+    );
+    assert!(!by("2000.000001").overdue);
+    assert!(!by("3000.000001").overdue, "done is never overdue");
+}
