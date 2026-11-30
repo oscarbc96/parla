@@ -1105,6 +1105,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         match control {
             ClipControl::Seek(x) => ctl.seek_fraction(x),
             ClipControl::SeekBy(ms) => ctl.seek_by(ms),
+            ClipControl::SeekTo(ms) => ctl.seek_to(ms),
             ClipControl::Speed => ctl.toggle_speed_menu(),
             ClipControl::SetSpeed(ix) => {
                 ctl.set_speed(ix);
@@ -2781,19 +2782,30 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         // a playing frame builds and clones nothing here.
                         let (click, keys) = (on.clone(), on.clone());
                         let sel = f.id.0.clone();
+                        // With captions on, the transcript sits beside the
+                        // player (under it when the row is narrow).
+                        let transcript = clip::render_transcript(ctl, &theme, &l);
                         cards = cards.child(
-                            clip_card_focus(card, colors)
-                                .debug_selector(move || format!("file-card-{sel}"))
-                                .on_click(move |_, window, cx| {
-                                    click(ClipControl::PlayPause, window, cx);
-                                })
-                                .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
-                                    if let Some(k) = clip_key_of(ev)
-                                        && keys(ClipControl::Key(k), window, cx)
-                                    {
-                                        cx.stop_propagation();
-                                    }
-                                }),
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_start()
+                                .gap(themes::metrics::SPACE_4)
+                                .child(
+                                    clip_card_focus(card, colors)
+                                        .debug_selector(move || format!("file-card-{sel}"))
+                                        .on_click(move |_, window, cx| {
+                                            click(ClipControl::PlayPause, window, cx);
+                                        })
+                                        .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
+                                            if let Some(k) = clip_key_of(ev)
+                                                && keys(ClipControl::Key(k), window, cx)
+                                            {
+                                                cx.stop_propagation();
+                                            }
+                                        }),
+                                )
+                                .children(transcript),
                         );
                         continue;
                     }

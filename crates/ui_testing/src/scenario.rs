@@ -3553,7 +3553,7 @@ fn clip_controls() -> Scenario {
         speed_steps: 2,
         volume: 0.6,
         captions: Some(
-            "WEBVTT\n\n00:30.000 --> 00:36.000\nThe sidebar keeps your sections where you left them.\n",
+            "WEBVTT\n\n00:12.000 --> 00:18.000\nHere is the new sidebar.\n\n00:22.000 --> 00:29.000\nStarred channels stay at the top.\n\n00:30.000 --> 00:36.000\nThe sidebar keeps your sections where you left them.\n\n00:41.000 --> 00:47.000\nDrag a channel to move it between sections.\n",
         ),
         focus_seek: true,
         speed_menu: false,

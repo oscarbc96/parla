@@ -492,3 +492,29 @@ fn a_closed_clip_is_a_dark_player_with_a_play_button_and_chips(cx: &mut TestAppC
     assert!(duration.right() <= card.right() && duration.bottom() <= card.bottom());
     assert!(s.vcx.debug_bounds("clip-captions-chip").is_some());
 }
+
+/// With captions on, the transcript lists every cue beside the clip; a click
+/// on a line seeks there without also toggling playback.
+#[gpui::test]
+fn the_transcript_lists_the_cues_and_a_click_seeks(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    assert!(
+        s.vcx.debug_bounds("clip-transcript").is_none(),
+        "captions off"
+    );
+    click(s.vcx, "clip-captions");
+    redraw(s.vcx);
+    assert!(s.vcx.debug_bounds("clip-transcript").is_some());
+    assert!(
+        s.vcx.debug_bounds("clip-transcript-line-1").is_some(),
+        "both cues"
+    );
+    let before = calls(&s.log).len();
+    click(s.vcx, "clip-transcript-line-1");
+    let after = calls(&s.log)[before..].to_vec();
+    assert!(after.contains(&"seek 10000".to_string()), "{after:?}");
+    assert!(
+        !after.iter().any(|c| c == "play" || c == "pause"),
+        "the line does not toggle the card: {after:?}"
+    );
+}

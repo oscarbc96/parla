@@ -376,6 +376,7 @@ clip-speed-value = { $fraction ->
 clip-seek-value = { $position } of { $total }
 clip-volume-value = { $percent }%
 clip-captions-error = Captions could not be loaded.
+clip-transcript = Transcript
 clip-seek = Position
 clip-volume = Volume
 
