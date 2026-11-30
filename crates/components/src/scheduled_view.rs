@@ -18,9 +18,10 @@ use themes::ActiveTheme;
 use themes::metrics::{
     FONT_SIZE_2XS, FONT_SIZE_LG, FONT_SIZE_MD, FONT_SIZE_SM, FONT_SIZE_XL, FONT_SIZE_XS,
     FONT_WEIGHT_BOLD, FONT_WEIGHT_SEMIBOLD, ICON_SIZE_BASE, ICON_SIZE_LG, ICON_SIZE_MD,
-    ICON_SIZE_SM, LAYOUT_EDIT_BORDER, LAYOUT_FIELD_XS, LAYOUT_ROW_COMPACT, LAYOUT_SCHEDULED_TIME,
-    LAYOUT_TIME_FIELD_WIDTH, LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    SPACE_0, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
+    ICON_SIZE_SM, LAYOUT_DIALOG_LG, LAYOUT_DIALOG_TOP, LAYOUT_EDIT_BORDER, LAYOUT_ICON_BUTTON_SM,
+    LAYOUT_POPOVER_SM, LAYOUT_ROW_COMPACT, LAYOUT_SCHEDULED_TIME, LAYOUT_TIME_FIELD_WIDTH,
+    LAYOUT_TITLEBAR_BUTTON, RADIUS_FULL, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_TILE, SPACE_0,
+    SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7,
 };
 
 use crate::datetime_picker::{CustomCheck, check_custom};
@@ -114,8 +115,10 @@ struct EditState {
     date: Entity<TextInput>,
     time: Entity<TextInput>,
     invalid: bool,
-    /// The time picker under the time chip is open.
+    /// The "Change send time" dialog is open.
     picker_open: bool,
+    /// The month its calendar shows.
+    view: (i16, i8),
     chip_focus: FocusHandle,
     /// One per [`EDIT_PRESETS`].
     preset_focus: Vec<FocusHandle>,
@@ -324,6 +327,7 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
             time: t,
             invalid: false,
             picker_open: false,
+            view: (at.year(), at.month()),
             chip_focus: stop(cx),
             preset_focus: EDIT_PRESETS.iter().map(|_| stop(cx)).collect(),
             tool_focus: EDIT_TOOLS.iter().map(|_| stop(cx)).collect(),
@@ -371,6 +375,24 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
     pub fn toggle_picker(&mut self, cx: &mut Context<Self>) {
         if let Some(e) = &mut self.edit {
             e.picker_open = !e.picker_open;
+            cx.notify();
+        }
+    }
+
+    /// Puts `date` in the date field (a click in the dialog's calendar).
+    pub fn pick_date(&mut self, date: jiff::civil::Date, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.edit {
+            e.date.update(cx, |i, cx| i.set_text(&date.to_string(), cx));
+            e.view = (date.year(), date.month());
+            e.invalid = false;
+            cx.notify();
+        }
+    }
+
+    /// Moves the dialog's calendar by `delta` months.
+    pub fn shift_month(&mut self, delta: i8, cx: &mut Context<Self>) {
+        if let Some(e) = &mut self.edit {
+            e.view = crate::datetime_picker::shift_month(e.view.0, e.view.1, delta);
             cx.notify();
         }
     }
@@ -721,8 +743,11 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 .on_click(move |_, window, cx| window.focus(&focus, cx))
                 .child(input)
         };
+        // The board's "Change send time" dialog: a calendar, quick picks,
+        // the time and its zone, over a scrim; Save time saves the edit.
+        let view = e.view;
         let picker = picker_open.then(|| {
-            let mut presets = div().flex().flex_wrap().gap(SPACE_3);
+            let mut presets = div().flex().flex_col().gap(SPACE_2);
             for (i, p) in EDIT_PRESETS.into_iter().enumerate() {
                 let label = crate::reminders_view::preset_label(p, &cfg.zone, cfg.clock, cx);
                 presets = presets.child(on_activate(
@@ -739,42 +764,112 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                 ));
             }
             let zone = cfg.zone.iana_name().unwrap_or("UTC").to_string();
-            div()
-                .id(("scheduled-edit-picker", n))
-                .debug_selector(|| "scheduled-edit-picker".to_string())
+            let selected = crate::datetime_picker::parse_date(&d_text);
+            let today = now.date();
+            let month = crate::datetime_picker::month_name(view.1, &l);
+            let heading = t!(
+                l,
+                "send-later-month",
+                month = month,
+                year = view.0.to_string()
+            )
+            .into_owned();
+            let nav = |id: &'static str, icon: IconName, delta: i8, cx: &mut Context<Self>| {
+                on_activate(
+                    div()
+                        .id(id)
+                        .debug_selector(move || id.to_string())
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(LAYOUT_ICON_BUTTON_SM)
+                        .rounded(RADIUS_SM)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(focus_style(colors))
+                        .child(Icon::new(icon).size(ICON_SIZE_SM).color(tokens.text_subtle)),
+                    cx,
+                    move |this, _, cx| this.shift_month(delta, cx),
+                )
+            };
+            let calendar = div()
                 .flex()
                 .flex_col()
-                .gap(SPACE_4)
-                .p(SPACE_5)
-                .rounded(RADIUS_MD)
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.elevated_surface_background)
-                .shadow_md()
-                .child(presets)
+                .flex_1()
+                .min_w_0()
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
                         .items_center()
-                        .gap(SPACE_4)
-                        .child(field(date.clone(), "scheduled-edit-date", cx).w(LAYOUT_FIELD_XS))
+                        .px(SPACE_4)
+                        .pb(SPACE_3)
+                        .child(nav("scheduled-edit-prev-month", IconName::ChevLeft, -1, cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_center()
+                                .text_size(FONT_SIZE_SM)
+                                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                                .child(heading),
+                        )
+                        .child(nav("scheduled-edit-next-month", IconName::ChevRight, 1, cx)),
+                )
+                .child(crate::datetime_picker::weekday_head(
+                    "scheduled-edit",
+                    &tokens,
+                    &l,
+                ))
+                .child(crate::datetime_picker::calendar_grid(
+                    "scheduled-edit",
+                    view,
+                    selected,
+                    today,
+                    colors,
+                    &tokens,
+                    cx,
+                    |this: &mut Self, date, cx| this.pick_date(date, cx),
+                ));
+            let label = |text: String| {
+                div()
+                    .text_size(FONT_SIZE_2XS)
+                    .font_weight(FONT_WEIGHT_SEMIBOLD)
+                    .text_color(colors.text_muted)
+                    .child(text)
+            };
+            let side = div()
+                .flex()
+                .flex_col()
+                .gap(SPACE_4)
+                .w(LAYOUT_POPOVER_SM)
+                .child(label(t!(l, "scheduled-edit-quick").into_owned()))
+                .child(presets)
+                .child(label(t!(l, "scheduled-edit-time-label").into_owned()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(SPACE_3)
+                        .child(field(date.clone(), "scheduled-edit-date", cx).flex_1())
                         .child(
                             field(time.clone(), "scheduled-edit-time", cx)
                                 .w(LAYOUT_TIME_FIELD_WIDTH),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .h(LAYOUT_ROW_COMPACT)
-                                .px(SPACE_5)
-                                .rounded(RADIUS_FULL)
-                                .bg(tokens.bg_sunken)
-                                .text_size(FONT_SIZE_XS)
-                                .text_color(colors.text_muted)
-                                .child(zone),
                         ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(SPACE_3)
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(
+                            Icon::new(IconName::Globe)
+                                .size(ICON_SIZE_SM)
+                                .color(tokens.text_subtle),
+                        )
+                        .child(zone),
                 )
                 .when(invalid, |d| {
                     d.child(
@@ -783,7 +878,81 @@ impl<S: ScheduledSource + 'static> ScheduledView<S> {
                             .text_color(theme.status().error)
                             .child(t!(l, "scheduled-edit-error").into_owned()),
                     )
-                })
+                });
+            let card = div()
+                .id(("scheduled-edit-picker", n))
+                .debug_selector(|| "scheduled-edit-picker".to_string())
+                .role(gpui::Role::Dialog)
+                .occlude()
+                .w_full()
+                .max_w(LAYOUT_DIALOG_LG)
+                .flex()
+                .flex_col()
+                .gap(SPACE_6)
+                .p(SPACE_7)
+                .rounded(RADIUS_TILE)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.elevated_surface_background)
+                .text_color(colors.text)
+                .shadow_lg()
+                .child(
+                    div()
+                        .text_size(FONT_SIZE_XL)
+                        .font_weight(FONT_WEIGHT_BOLD)
+                        .child(t!(l, "scheduled-edit-change-time").into_owned()),
+                )
+                .child(div().flex().gap(SPACE_6).child(calendar).child(side))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(SPACE_4)
+                        .child(on_activate(
+                            crate::controls::button(
+                                "scheduled-edit-picker-cancel",
+                                t!(l, "scheduled-cancel").into_owned(),
+                                crate::controls::ButtonKind::Secondary,
+                                true,
+                                colors,
+                            )
+                            .debug_selector(|| "scheduled-edit-picker-cancel".into()),
+                            cx,
+                            |this, _, cx| this.toggle_picker(cx),
+                        ))
+                        .child(on_activate(
+                            crate::controls::button(
+                                "scheduled-edit-save-time",
+                                t!(l, "scheduled-edit-save-time").into_owned(),
+                                crate::controls::ButtonKind::Primary,
+                                true,
+                                colors,
+                            )
+                            .debug_selector(|| "scheduled-edit-save-time".into()),
+                            cx,
+                            |this, _, cx| this.save_edit(cx),
+                        )),
+                );
+            let viewport = window.viewport_size();
+            gpui::deferred(
+                gpui::anchored()
+                    .position(gpui::point(gpui::px(0.0), gpui::px(0.0)))
+                    .child(
+                        div()
+                            .id("scheduled-edit-scrim")
+                            .w(viewport.width)
+                            .h(viewport.height)
+                            .flex()
+                            .justify_center()
+                            .items_start()
+                            .px(SPACE_6)
+                            .pt(LAYOUT_DIALOG_TOP)
+                            .bg(tokens.bg_overlay)
+                            .occlude()
+                            .child(card),
+                    ),
+            )
+            .priority(1)
         });
         let mut toolbar = div()
             .id(("scheduled-edit-toolbar", n))

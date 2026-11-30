@@ -82,6 +82,8 @@ pub struct Scheduled {
     pub view: bool,
     /// Open the inline editor of this provider-side item.
     pub edit: Option<&'static str>,
+    /// With `edit`, open its "Change send time" dialog too.
+    pub picker: bool,
 }
 
 /// Reminders, and the Reminders view beside the timeline.
@@ -2453,6 +2455,7 @@ fn scheduled_view(name: &'static str, long: bool, edit: Option<&'static str>) ->
         ],
         view: true,
         edit,
+        picker: false,
     });
     if long {
         // Pseudo-locale lengths: long texts and tags must wrap inside their cards.
@@ -4164,6 +4167,7 @@ pub fn all() -> Vec<Scenario> {
         scheduled_view("scheduled_view", false, None),
         scheduled_view("scheduled_long", true, None),
         scheduled_view("scheduled_edit", false, Some("S1")),
+        scheduled_edit_time(),
         collections("message_actions_menu", CollectionsShow::Nothing, true),
         collections("pins_popover", CollectionsShow::Pins, false),
         collections("bookmarks_bar", CollectionsShow::Nothing, false),
@@ -4377,6 +4381,15 @@ pub fn all() -> Vec<Scenario> {
 
 pub fn by_name(name: &str) -> Option<Scenario> {
     all().into_iter().find(|s| s.name == name)
+}
+
+/// The scheduled message's editor with its "Change send time" dialog open.
+fn scheduled_edit_time() -> Scenario {
+    let mut s = scheduled_view("scheduled_edit_time", false, Some("S1"));
+    if let Some(x) = s.scheduled.as_mut() {
+        x.picker = true;
+    }
+    s
 }
 
 #[cfg(test)]

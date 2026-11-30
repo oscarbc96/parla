@@ -1,6 +1,8 @@
 //! Custom date and time for Send later: two plain-text fields (`YYYY-MM-DD`,
 //! `HH:MM`, 24 hours) read in the schedule zone.
 
+use gpui::{Context, div, prelude::*};
+use i18n::Localizer;
 use jiff::ZonedDateTime;
 use jiff::civil::{Date, Time};
 
@@ -93,4 +95,124 @@ pub fn month_grid(year: i16, month: i8) -> Vec<(Date, bool)> {
         day = day.tomorrow().unwrap_or(day);
     }
     cells
+}
+
+/// The calendar's month name in the active language ("November").
+pub(crate) fn month_name(month: i8, l: &Localizer) -> String {
+    match month {
+        1 => t!(l, "calendar-month-1").into_owned(),
+        2 => t!(l, "calendar-month-2").into_owned(),
+        3 => t!(l, "calendar-month-3").into_owned(),
+        4 => t!(l, "calendar-month-4").into_owned(),
+        5 => t!(l, "calendar-month-5").into_owned(),
+        6 => t!(l, "calendar-month-6").into_owned(),
+        7 => t!(l, "calendar-month-7").into_owned(),
+        8 => t!(l, "calendar-month-8").into_owned(),
+        9 => t!(l, "calendar-month-9").into_owned(),
+        10 => t!(l, "calendar-month-10").into_owned(),
+        11 => t!(l, "calendar-month-11").into_owned(),
+        _ => t!(l, "calendar-month-12").into_owned(),
+    }
+}
+
+/// The calendar's weekday header name, Monday first (`0` is Monday).
+pub(crate) fn weekday_short(day: usize, l: &Localizer) -> String {
+    match day {
+        0 => t!(l, "calendar-weekday-mon").into_owned(),
+        1 => t!(l, "calendar-weekday-tue").into_owned(),
+        2 => t!(l, "calendar-weekday-wed").into_owned(),
+        3 => t!(l, "calendar-weekday-thu").into_owned(),
+        4 => t!(l, "calendar-weekday-fri").into_owned(),
+        5 => t!(l, "calendar-weekday-sat").into_owned(),
+        _ => t!(l, "calendar-weekday-sun").into_owned(),
+    }
+}
+
+/// The calendar's weekday header, Monday first; `prefix` names its debug
+/// selector (`<prefix>-weekdays`).
+pub(crate) fn weekday_head(
+    prefix: &'static str,
+    tokens: &themes::ParlaTokens,
+    l: &Localizer,
+) -> gpui::Div {
+    let mut row = div()
+        .debug_selector(move || format!("{prefix}-weekdays"))
+        .flex()
+        .px(themes::metrics::SPACE_4)
+        .pb(themes::metrics::SPACE_1);
+    for i in 0..7 {
+        row = row.child(
+            div()
+                .flex()
+                .flex_1()
+                .h(themes::metrics::SPACE_7)
+                .items_center()
+                .justify_center()
+                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(tokens.text_subtle)
+                .child(weekday_short(i, l)),
+        );
+    }
+    row
+}
+
+/// Six weeks of `(year, month)`, Monday first: the selected day on the
+/// accent, today ringed. A click runs `pick` with the day.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn calendar_grid<V: 'static>(
+    prefix: &'static str,
+    (year, month): (i16, i8),
+    selected: Option<Date>,
+    today: Date,
+    colors: &themes::ThemeColors,
+    tokens: &themes::ParlaTokens,
+    cx: &mut Context<V>,
+    pick: impl Fn(&mut V, Date, &mut Context<V>) + Clone + 'static,
+) -> gpui::Div {
+    let mut grid = div()
+        .debug_selector(move || format!("{prefix}-grid"))
+        .flex()
+        .flex_col()
+        .px(themes::metrics::SPACE_4);
+    for (row_ix, week) in month_grid(year, month).chunks(7).enumerate() {
+        let mut row = div().flex();
+        for (col_ix, (date, in_month)) in week.iter().enumerate() {
+            let date = *date;
+            let on = selected == Some(date);
+            let is_today = date == today;
+            let pick = pick.clone();
+            row = row.child(
+                div()
+                    .id((prefix, row_ix * 7 + col_ix))
+                    .debug_selector(move || format!("{prefix}-day-{date}"))
+                    .flex()
+                    .flex_1()
+                    .h(themes::metrics::LAYOUT_DAY_TILE)
+                    .items_center()
+                    .justify_center()
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_color(if on {
+                        colors.text_on_accent
+                    } else if *in_month {
+                        colors.text
+                    } else {
+                        tokens.text_subtle
+                    })
+                    .when(on, |d| {
+                        d.bg(colors.element_background)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    })
+                    .when(is_today && !on, |d| {
+                        d.border_1().border_color(colors.border_strong)
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| pick(this, date, cx)))
+                    .child(date.day().to_string()),
+            );
+        }
+        grid = grid.child(row);
+    }
+    grid
 }

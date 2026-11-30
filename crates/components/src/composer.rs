@@ -2977,8 +2977,9 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 }
                 _ => None,
             });
-            let month = month_name(vm, l);
-            let heading = t!(l, "send-later-month", month = month, year = vy as i64).into_owned();
+            let month = crate::datetime_picker::month_name(vm, l);
+            let heading =
+                t!(l, "send-later-month", month = month, year = vy.to_string()).into_owned();
             let mut list = popover_frame(colors)
                 .debug_selector(|| "send-later-menu".into())
                 .child(
@@ -3056,8 +3057,21 @@ impl<S: ComposerSource + 'static> Composer<S> {
                                     |this, _, cx| this.shift_calendar(1, cx),
                                 )),
                         )
-                        .child(self.weekday_head(&tokens, cx))
-                        .child(self.calendar_grid(vy, vm, selected, today, colors, &tokens, cx))
+                        .child(crate::datetime_picker::weekday_head(
+                            "send-later",
+                            &tokens,
+                            l,
+                        ))
+                        .child(crate::datetime_picker::calendar_grid(
+                            "send-later",
+                            (vy, vm),
+                            selected,
+                            today,
+                            colors,
+                            &tokens,
+                            cx,
+                            |this: &mut Self, date, cx| this.pick_day(date, cx),
+                        ))
                         .child(
                             div()
                                 .flex()
@@ -3212,92 +3226,6 @@ impl<S: ComposerSource + 'static> Composer<S> {
             );
         }
         Some(list.into_any_element())
-    }
-
-    /// The calendar's weekday header, Monday first.
-    fn weekday_head(&self, tokens: &themes::ParlaTokens, cx: &App) -> gpui::Div {
-        let l = cx.localizer();
-        let mut row = div()
-            .debug_selector(|| "send-later-weekdays".into())
-            .flex()
-            .px(themes::metrics::SPACE_4)
-            .pb(themes::metrics::SPACE_1);
-        for i in 0..7 {
-            row = row.child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .h(themes::metrics::SPACE_7)
-                    .items_center()
-                    .justify_center()
-                    .text_size(themes::metrics::FONT_SIZE_2XS)
-                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                    .text_color(tokens.text_subtle)
-                    .child(weekday_short(i, l)),
-            );
-        }
-        row
-    }
-
-    /// Six weeks of the month, Monday first: the selected day on the accent,
-    /// today ringed.
-    #[allow(clippy::too_many_arguments)]
-    fn calendar_grid(
-        &self,
-        year: i16,
-        month: i8,
-        selected: Option<jiff::civil::Date>,
-        today: jiff::civil::Date,
-        colors: &themes::ThemeColors,
-        tokens: &themes::ParlaTokens,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let mut grid = div()
-            .debug_selector(|| "send-later-grid".into())
-            .flex()
-            .flex_col()
-            .px(themes::metrics::SPACE_4);
-        for (row_ix, week) in crate::datetime_picker::month_grid(year, month)
-            .chunks(7)
-            .enumerate()
-        {
-            let mut row = div().flex();
-            for (col_ix, (date, in_month)) in week.iter().enumerate() {
-                let date = *date;
-                let on = selected == Some(date);
-                let is_today = date == today;
-                row = row.child(
-                    div()
-                        .id(("send-later-day", row_ix * 7 + col_ix))
-                        .flex()
-                        .flex_1()
-                        .h(themes::metrics::LAYOUT_DAY_TILE)
-                        .items_center()
-                        .justify_center()
-                        .rounded(themes::metrics::RADIUS_SM)
-                        .text_size(themes::metrics::FONT_SIZE_XS)
-                        .text_color(if on {
-                            colors.text_on_accent
-                        } else if *in_month {
-                            colors.text
-                        } else {
-                            tokens.text_subtle
-                        })
-                        .when(on, |d| {
-                            d.bg(colors.element_background)
-                                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                        })
-                        .when(is_today && !on, |d| {
-                            d.border_1().border_color(colors.border_strong)
-                        })
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.pick_day(date, cx)))
-                        .child(date.day().to_string()),
-                );
-            }
-            grid = grid.child(row);
-        }
-        grid
     }
 
     fn render_slash_menu(
@@ -5043,37 +4971,6 @@ fn popover_frame(colors: &themes::ThemeColors) -> gpui::Div {
         .bg(colors.elevated_surface_background)
         .text_color(colors.text)
         .shadow_lg()
-}
-
-/// The calendar's month name in the active language ("November").
-fn month_name(month: i8, l: &Localizer) -> String {
-    match month {
-        1 => t!(l, "calendar-month-1").into_owned(),
-        2 => t!(l, "calendar-month-2").into_owned(),
-        3 => t!(l, "calendar-month-3").into_owned(),
-        4 => t!(l, "calendar-month-4").into_owned(),
-        5 => t!(l, "calendar-month-5").into_owned(),
-        6 => t!(l, "calendar-month-6").into_owned(),
-        7 => t!(l, "calendar-month-7").into_owned(),
-        8 => t!(l, "calendar-month-8").into_owned(),
-        9 => t!(l, "calendar-month-9").into_owned(),
-        10 => t!(l, "calendar-month-10").into_owned(),
-        11 => t!(l, "calendar-month-11").into_owned(),
-        _ => t!(l, "calendar-month-12").into_owned(),
-    }
-}
-
-/// The calendar's weekday header name, Monday first (`0` is Monday).
-fn weekday_short(day: usize, l: &Localizer) -> String {
-    match day {
-        0 => t!(l, "calendar-weekday-mon").into_owned(),
-        1 => t!(l, "calendar-weekday-tue").into_owned(),
-        2 => t!(l, "calendar-weekday-wed").into_owned(),
-        3 => t!(l, "calendar-weekday-thu").into_owned(),
-        4 => t!(l, "calendar-weekday-fri").into_owned(),
-        5 => t!(l, "calendar-weekday-sat").into_owned(),
-        _ => t!(l, "calendar-weekday-sun").into_owned(),
-    }
 }
 
 /// An icon of the composer's rows, in the muted text colour of its button (the
