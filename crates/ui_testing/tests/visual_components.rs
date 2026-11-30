@@ -321,6 +321,26 @@ fn channel_browser_ca() {
 }
 
 #[test]
+fn status_dialog_es() {
+    localized("status_dialog", "es");
+}
+
+#[test]
+fn status_dialog_ca() {
+    localized("status_dialog", "ca");
+}
+
+#[test]
+fn scheduled_view_es() {
+    localized("scheduled_view", "es");
+}
+
+#[test]
+fn scheduled_view_ca() {
+    localized("scheduled_view", "ca");
+}
+
+#[test]
 fn sign_in_email_en_xa() {
     pseudo("sign_in_email");
 }
