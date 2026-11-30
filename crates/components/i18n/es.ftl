@@ -463,6 +463,7 @@ switcher-empty = No hay conversaciones que coincidan.
 switcher-group-channels = Canales
 switcher-group-people = Personas
 switcher-group-recent = Recientes
+switcher-hint-people = personas
 switcher-unread = Sin leer
 switcher-unread-count = { $count } sin leer
 

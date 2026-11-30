@@ -335,3 +335,24 @@ fn found_channels_join_the_matches_once_and_are_marked(cx: &mut TestAppContext) 
     });
     assert_eq!(shown(&view, vcx), ["general", "general"]);
 }
+
+/// "@" first narrows the switcher to people, and the footer says so.
+#[gpui::test]
+fn at_narrows_to_people(cx: &mut TestAppContext) {
+    let items = vec![
+        item("w1", "C1", "general", false),
+        item("w1", "C2", "ana-team", false),
+        person("w1", "U1", "Ana Lopez"),
+    ];
+    let (view, vcx, _) = setup_with(items, vec![], cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("picker-hint-extra").is_some(),
+        "the @ hint"
+    );
+    vcx.simulate_input("ana");
+    assert_eq!(shown(&view, vcx), ["ana-team", "Ana Lopez"]);
+    vcx.simulate_keystrokes("backspace backspace backspace");
+    vcx.simulate_input("@ana");
+    assert_eq!(shown(&view, vcx), ["Ana Lopez"]);
+}
