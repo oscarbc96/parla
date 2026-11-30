@@ -66,6 +66,19 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
         item("app::CommandPalette", &|n| {
             MenuItem::action(n, CommandPalette)
         }),
+    ];
+
+    // Moving around: history, the switcher and search, then the views that
+    // span every workspace (board MenuBar's Go menu).
+    use components::aggregate_views as agg;
+    let go = vec![
+        item("workspace::GoBack", &|n| {
+            MenuItem::action(n, components::quick_switcher::GoBack)
+        }),
+        item("workspace::GoForward", &|n| {
+            MenuItem::action(n, components::quick_switcher::GoForward)
+        }),
+        MenuItem::separator(),
         item("workspace::QuickSwitch", &|n| {
             MenuItem::action(n, components::quick_switcher::QuickSwitch)
         }),
@@ -73,11 +86,14 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
             MenuItem::action(n, components::search_panel::Search)
         }),
         MenuItem::separator(),
-        item("workspace::GoBack", &|n| {
-            MenuItem::action(n, components::quick_switcher::GoBack)
+        item("workspace::AllUnreads", &|n| {
+            MenuItem::action(n, agg::AllUnreads)
         }),
-        item("workspace::GoForward", &|n| {
-            MenuItem::action(n, components::quick_switcher::GoForward)
+        item("workspace::AllMentions", &|n| {
+            MenuItem::action(n, agg::AllMentions)
+        }),
+        item("workspace::AllScheduled", &|n| {
+            MenuItem::action(n, agg::AllScheduled)
         }),
     ];
 
@@ -104,6 +120,7 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
         Menu::new(APP_NAME).items(app),
         Menu::new(t!(l, "menu-edit").into_owned()).items(edit),
         Menu::new(t!(l, "menu-view").into_owned()).items(view),
+        Menu::new(t!(l, "menu-go").into_owned()).items(go),
         Menu::new(t!(l, "menu-window").into_owned()).items(window),
         Menu::new(t!(l, "menu-help").into_owned()).items(help),
     ]

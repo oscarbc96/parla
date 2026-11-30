@@ -580,6 +580,7 @@ action-app-report-issue = Informar de un problema
 menu-settings = Ajustes…
 menu-edit = Edición
 menu-view = Visualización
+menu-go = Ir
 menu-window = Ventana
 menu-help = Ayuda
 menu-undo = Deshacer
