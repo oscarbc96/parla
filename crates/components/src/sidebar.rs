@@ -2567,8 +2567,9 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                     .children(drafts)
                     .children(people),
             )
-            .child(
-                uniform_list(
+            .child({
+                let organising = self.new_section.is_some();
+                let list = uniform_list(
                     "sidebar-list",
                     self.rows.len(),
                     cx.processor(Self::render_rows),
@@ -2576,10 +2577,21 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
                 .track_scroll(&self.scroll)
                 .w_full()
                 .px(themes::metrics::SPACE_4)
-                .flex_1()
-                .min_h_0(),
-            )
+                .min_h_0();
+                if organising {
+                    // Organise mode (board SidebarOrganise): the list is as
+                    // tall as its rows, so the New section field sits right
+                    // under the last section; a long list still shrinks to
+                    // keep the field in view.
+                    let rows = self.rows.len() as f32;
+                    list.flex_shrink(1.0)
+                        .h(crate::density::row_height(self.density) * rows)
+                } else {
+                    list.flex_1()
+                }
+            })
             .children(self.new_section_field(cx))
+            .when(self.new_section.is_some(), |d| d.child(div().flex_1()))
             .children(footer)
             .children(self.settings_popover(cx))
             // A menu opened from the keyboard hangs under its header instead.

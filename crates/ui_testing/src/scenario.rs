@@ -2580,6 +2580,15 @@ fn sidebar_organise() -> Scenario {
     s
 }
 
+/// Organise mode with a short list: the "New section" field follows the
+/// last section instead of sitting at the foot (board SidebarOrganise).
+fn sidebar_organise_short() -> Scenario {
+    let mut s = general("sidebar_organise_short", Vec::new());
+    s.sidebar_sections = vec![custom_section(1, "Launch", &[])];
+    s.sidebar_organise = true;
+    s
+}
+
 /// A custom section's menu: Rename, Move up, Move down, Delete section.
 fn sidebar_section_menu() -> Scenario {
     let mut s = sidebar_custom_sections();
@@ -4282,6 +4291,7 @@ pub fn all() -> Vec<Scenario> {
         sidebar_sections_collapsed(),
         sidebar_custom_sections(),
         sidebar_organise(),
+        sidebar_organise_short(),
         sidebar_section_menu(),
         sidebar_settings_popover(),
         reminders_view("reminders_empty", true),

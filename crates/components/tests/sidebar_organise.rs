@@ -395,3 +395,28 @@ fn a_row_dropped_on_a_row_of_a_custom_section_joins_it(cx: &mut TestAppContext) 
         }]
     );
 }
+
+/// With a short list the New section field sits right under the last row
+/// (board SidebarOrganise), not pinned at the foot of the sidebar.
+#[gpui::test]
+fn the_new_section_field_follows_a_short_list(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, Vec::new());
+    open_settings(&view, vcx);
+    click(vcx, "sidebar-settings-organise");
+    let last = ["sidebar-row-C1", "sidebar-row-C2"]
+        .iter()
+        .filter_map(|s| vcx.debug_bounds(s))
+        .map(|b| b.bottom())
+        .fold(gpui::px(0.0), |a, b| a.max(b));
+    let field = vcx.debug_bounds("sidebar-new-section").expect("field");
+    let window_h = vcx.update(|w, _| w.viewport_size().height);
+    assert!(
+        field.top() - last < gpui::px(80.0),
+        "field at {:?}, last row ends at {last:?}",
+        field.top()
+    );
+    assert!(
+        field.bottom() < window_h - gpui::px(100.0),
+        "not at the foot"
+    );
+}
