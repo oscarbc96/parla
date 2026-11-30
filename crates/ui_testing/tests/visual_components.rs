@@ -514,6 +514,7 @@ plain_tests!(
     sidebar_sections_collapsed,
     sidebar_custom_sections,
     sidebar_organise,
+    sidebar_organise_short,
     sidebar_section_menu,
     sidebar_settings_popover,
     scheduled_edit,
