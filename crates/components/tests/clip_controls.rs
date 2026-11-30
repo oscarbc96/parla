@@ -278,8 +278,19 @@ fn buttons_work_without_toggling_the_card(cx: &mut TestAppContext) {
     ] {
         assert!(s.vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
     }
+    // Speed opens the menu; a row plays at that speed and closes it.
     click(s.vcx, "clip-speed");
+    assert!(
+        s.vcx.debug_bounds("clip-speed-menu").is_some(),
+        "the menu opens"
+    );
+    assert!(calls(&s.log).is_empty(), "opening the menu changes nothing");
+    click(s.vcx, "clip-speed-option-3");
     assert_eq!(calls(&s.log), vec!["rate 1.5".to_string()]);
+    assert!(
+        s.vcx.debug_bounds("clip-speed-menu").is_none(),
+        "and closes"
+    );
     click(s.vcx, "clip-mute");
     assert_eq!(calls(&s.log).last().unwrap(), "muted true");
     click(s.vcx, "clip-play-pause");

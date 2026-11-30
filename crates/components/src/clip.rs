@@ -27,8 +27,11 @@ use crate::vtt::{Captions, Cue};
 /// Last millisecond window treated as the end of the clip.
 const END_MARGIN_MS: u64 = 100;
 
-/// Playback speeds the speed control cycles through.
-pub const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];
+/// Playback speeds the speed menu offers (the board's 0.75x to 2x).
+pub const SPEEDS: [f32; 5] = [0.75, 1.0, 1.25, 1.5, 2.0];
+
+/// Index of normal speed in [`SPEEDS`]: where a clip starts.
+pub const NORMAL_SPEED: usize = 1;
 
 /// How far Left and Right seek.
 pub const SEEK_STEP_MS: u64 = 5_000;
@@ -164,8 +167,10 @@ pub enum ClipControl {
     Seek(f32),
     /// Seek by this many milliseconds.
     SeekBy(i64),
-    /// Next speed in [`SPEEDS`].
+    /// Opens or closes the speed menu.
     Speed,
+    /// Plays at this index of [`SPEEDS`] (a row of the speed menu).
+    SetSpeed(usize),
     Mute,
     /// Set the volume (0 to 1).
     Volume(f32),
@@ -203,6 +208,8 @@ pub struct ClipLabels {
     pub seek_value: SharedString,
     pub speed: SharedString,
     pub speed_aria: SharedString,
+    /// Each of [`SPEEDS`] as text, for the speed menu.
+    pub speeds: Vec<SharedString>,
     pub mute: SharedString,
     pub volume: SharedString,
     pub volume_value: SharedString,
@@ -236,6 +243,8 @@ pub struct ClipController {
     refresh_frames: u8,
     /// Index into [`SPEEDS`].
     speed: usize,
+    /// The speed menu is open.
+    speed_menu: bool,
     volume: f32,
     muted: bool,
     /// Caption file, when the provider supplies one.
@@ -276,7 +285,8 @@ impl ClipController {
             player: None,
             frame: None,
             refresh_frames: 0,
-            speed: 0,
+            speed: NORMAL_SPEED,
+            speed_menu: false,
             volume: 1.0,
             muted: false,
             vtt: f.video.as_ref().and_then(|v| v.vtt.clone()),
@@ -379,12 +389,28 @@ impl ClipController {
 
     /// Next speed in [`SPEEDS`], wrapping; returns it.
     pub fn cycle_speed(&mut self) -> f32 {
-        self.speed = (self.speed + 1) % SPEEDS.len();
+        self.set_speed((self.speed + 1) % SPEEDS.len())
+    }
+
+    /// Plays at `SPEEDS[ix]` (clamped) and closes the speed menu; returns the rate.
+    pub fn set_speed(&mut self, ix: usize) -> f32 {
+        self.speed = ix.min(SPEEDS.len() - 1);
+        self.speed_menu = false;
         let rate = self.speed();
         if let Some(p) = &mut self.player {
             p.set_rate(rate);
         }
         rate
+    }
+
+    /// Opens or closes the speed menu.
+    pub fn toggle_speed_menu(&mut self) {
+        self.speed_menu = !self.speed_menu;
+    }
+
+    /// Whether the speed menu is open.
+    pub fn speed_menu_open(&self) -> bool {
+        self.speed_menu
     }
 
     pub fn volume(&self) -> f32 {
@@ -557,6 +583,10 @@ impl ClipController {
                 .into_owned()
                 .into(),
             speed: speed.into(),
+            speeds: SPEEDS
+                .iter()
+                .map(|r| SharedString::from(speed_label(*r, l)))
+                .collect(),
             mute: mute_label(self.muted, l).into(),
             volume: t!(l, "clip-volume").into_owned().into(),
             volume_value: t!(l, "clip-volume-value", percent = percent)
@@ -722,11 +752,12 @@ impl ClipController {
 /// `1x`, `1.5x` (`1,5x` in Spanish and Catalan), `2x`.
 pub fn speed_label(rate: f32, l: &Localizer) -> String {
     let whole = rate.trunc() as u32;
-    let tenths = (rate.fract() * 10.0).round() as u32;
-    let fraction = if tenths == 0 {
-        "whole".to_string()
-    } else {
-        tenths.to_string()
+    // Hundredths without trailing zeros: 1.5 is "5", 0.75 is "75".
+    let hundredths = (rate.fract() * 100.0).round() as u32;
+    let fraction = match hundredths {
+        0 => "whole".to_string(),
+        h if h % 10 == 0 => (h / 10).to_string(),
+        h => format!("{h:02}"),
     };
     t!(
         l,
@@ -1149,7 +1180,7 @@ fn controls(
                 ClipControl::Captions,
             )
         }))
-        .child(speed_control(labels, theme, on));
+        .child(speed_control(labels, theme, on, ctl.speed_menu, ctl.speed));
     div()
         .absolute()
         .left_0()
@@ -1223,8 +1254,76 @@ fn icon_control(
     keep_focus(el)
 }
 
-/// The speed as text (`1.5x`); a click steps to the next speed.
-fn speed_control(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> Stateful<gpui::Div> {
+/// The speed as text (`1.5x`); a click opens the speed menu (board: a
+/// popover of 0.75x to 2x with a check on the current one).
+fn speed_control(
+    labels: &ClipLabels,
+    theme: &Theme,
+    on: &OnClipControl,
+    menu_open: bool,
+    current: usize,
+) -> gpui::Div {
+    let button = speed_button(labels, theme, on);
+    let menu = menu_open.then(|| {
+        let tokens = themes::parla_tokens(theme);
+        let colors = theme.colors();
+        let hover = colors.element_hover;
+        div()
+            .debug_selector(|| "clip-speed-menu".into())
+            .absolute()
+            .bottom_full()
+            .right_0()
+            .mb(metrics::SPACE_3)
+            .w(metrics::LAYOUT_FIELD_XS)
+            .flex()
+            .flex_col()
+            .p(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .text_color(colors.text)
+            .text_size(metrics::FONT_SIZE_XS)
+            .shadow_md()
+            .children(labels.speeds.iter().enumerate().map(|(ix, label)| {
+                let on = on.clone();
+                on_activate_app(
+                    div()
+                        .id(("clip-speed-option", ix))
+                        .debug_selector(move || format!("clip-speed-option-{ix}"))
+                        .role(gpui::Role::MenuItemRadio)
+                        .aria_label(label.clone())
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_3)
+                        .h(metrics::LAYOUT_MENU_ROW)
+                        .px(metrics::SPACE_4)
+                        .rounded(metrics::RADIUS_SM)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .when(ix == current, |d| {
+                            d.font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        })
+                        .child(div().flex_1().child(label.clone()))
+                        .when(ix == current, |d| {
+                            d.child(
+                                crate::icon::Icon::new(IconName::Check)
+                                    .size(metrics::ICON_SIZE_SM)
+                                    .color(tokens.accent_soft_text),
+                            )
+                        }),
+                    move |window, cx| {
+                        cx.stop_propagation();
+                        on(ClipControl::SetSpeed(ix), window, cx);
+                    },
+                )
+            }))
+    });
+    div().relative().child(button).children(menu)
+}
+
+/// The speed button itself.
+fn speed_button(labels: &ClipLabels, theme: &Theme, on: &OnClipControl) -> Stateful<gpui::Div> {
     let colors = theme.colors();
     let tokens = themes::parla_tokens(theme);
     let hover = tokens.viewer_control_hover;

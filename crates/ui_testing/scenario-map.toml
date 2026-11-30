@@ -212,7 +212,7 @@ scenarios = ["lock_screen*"]
 
 [[map]]
 glob = "crates/components/src/{clip,vtt}.rs"
-scenarios = ["clip_controls"]
+scenarios = ["clip_controls", "clip_speed_menu"]
 
 [[map]]
 glob = "crates/parla/src/{update_banner,updates/mod,updates/flow}.rs"

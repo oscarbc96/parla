@@ -392,13 +392,19 @@ fn seeking_keeps_a_paused_clip_paused() {
 fn speed_cycles_and_survives_resume() {
     let dir = tempfile::tempdir().unwrap();
     let (mut c, log) = playing(dir.path());
-    assert_eq!(SPEEDS, [1.0, 1.5, 2.0]);
+    assert_eq!(SPEEDS, [0.75, 1.0, 1.25, 1.5, 2.0]);
     assert_eq!(c.speed(), 1.0);
+    assert_eq!(c.cycle_speed(), 1.25);
+    assert_eq!(calls(&log).last().unwrap(), "rate 1.25");
     assert_eq!(c.cycle_speed(), 1.5);
-    assert_eq!(calls(&log).last().unwrap(), "rate 1.5");
     assert_eq!(c.cycle_speed(), 2.0);
+    assert_eq!(c.cycle_speed(), 0.75);
     assert_eq!(c.cycle_speed(), 1.0);
-    c.cycle_speed();
+    // The menu picks one directly, and closes.
+    c.toggle_speed_menu();
+    assert!(c.speed_menu_open());
+    assert_eq!(c.set_speed(3), 1.5);
+    assert!(!c.speed_menu_open());
     c.click();
     log.borrow_mut().calls.clear();
     c.click();
@@ -414,7 +420,7 @@ fn speed_cycles_and_survives_resume() {
 fn speed_volume_and_mute_chosen_before_playing_reach_the_player() {
     let dir = tempfile::tempdir().unwrap();
     let (mut c, log) = controller(&clip(true, true), dir.path(), Ok(()));
-    c.cycle_speed();
+    c.set_speed(3);
     c.set_volume(0.4);
     c.toggle_mute();
     assert!(calls(&log).is_empty(), "no player yet");
@@ -589,8 +595,9 @@ fn labels_are_built_once_until_what_they_show_changes() {
     log.borrow_mut().pos = 1_000;
     assert_eq!(c.labels(&en).time, "0:01 / 0:01");
     assert_eq!(c.label_builds(), 2);
-    c.cycle_speed();
+    c.set_speed(3);
     assert_eq!(c.labels(&en).speed, "1.5x");
+    assert_eq!(c.labels(&en).speeds[0], "0.75x");
     assert_eq!(c.labels(&en).speed_aria, "Playback speed, 1.5x");
     c.set_volume(0.7);
     assert_eq!(c.labels(&en).volume_value, "70%");
