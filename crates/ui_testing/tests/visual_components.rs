@@ -1794,10 +1794,12 @@ fn settings_github_previewer_stopped() {
 #[test]
 fn settings_github_previewer_installed() {
     for v in Variant::defaults() {
-        settings_capture_with(
+        // Over the 200 KB baseline limit at the default size.
+        settings_capture_sized(
             &v,
             "settings_github_previewer_installed",
             false,
+            true,
             parla::settings_window::Page::Plugins,
             None,
             |cx| {
@@ -1808,6 +1810,47 @@ fn settings_github_previewer_installed() {
                     enabled: true,
                 });
             },
+        );
+    }
+}
+
+/// The plugin browser over Settings › Plugins on Discover (board
+/// PluginRegistry): the category nav with counts, the search field and one
+/// card per official plugin. The GitHub previewer is pinned as installed, so
+/// the golden shows both Install and Installed.
+#[test]
+fn settings_plugin_browser() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            cx.set_global(parla::settings_window::GithubExecState {
+                detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                user_path: String::new(),
+                installed: true,
+                enabled: true,
+            });
+        });
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Plugins,
+                    )
+                    .with_plugin_browser()
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_plugin_browser",
+            &v,
+            &img,
+            Tolerance::default(),
         );
     }
 }

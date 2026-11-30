@@ -42,6 +42,7 @@ mod calls_page;
 mod gif_page;
 mod keymap_page;
 mod mcp_page;
+mod plugin_browser;
 pub mod theme_editor;
 mod theme_editor_page;
 
@@ -624,6 +625,8 @@ pub struct SettingsView {
     plugin_install: Option<gif_page::InstallPane>,
     /// The theme editor, open over the Appearance page.
     theme_editor: Option<theme_editor_page::EditorUi>,
+    /// The plugin browser, open over the Plugins page.
+    plugin_browser: Option<plugin_browser::BrowserUi>,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -701,6 +704,7 @@ impl SettingsView {
             app_confirm: None,
             plugin_install: None,
             theme_editor: None,
+            plugin_browser: None,
         }
     }
 
@@ -818,6 +822,7 @@ impl SettingsView {
         self.error = None;
         self.copied = false;
         self.theme_editor = None;
+        self.plugin_browser = None;
         cx.notify();
     }
 
@@ -3391,6 +3396,9 @@ impl Render for SettingsView {
             Page::Workspaces | Page::Privacy => self.accounts_page(&l, cx),
             Page::Calls => self.calls_page(window, &l, cx),
             Page::Mcp => self.mcp_page(&l, cx),
+            Page::Plugins if self.plugin_browser.is_some() => {
+                self.plugin_browser_page(window, &l, cx)
+            }
             Page::Plugins => self.plugins_page(window, &l, cx),
             Page::Advanced => self.advanced_page(&l, cx),
             other => self.placeholder(other, &l, cx),

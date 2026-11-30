@@ -48,6 +48,7 @@ mod onboarding;
 mod open_huddle;
 mod people_wiring;
 mod perf_tooling;
+mod plugin_browser;
 mod plugin_panel_wiring;
 mod plugin_stopped;
 mod plugins_gifs;

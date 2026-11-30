@@ -390,6 +390,7 @@ fn layout_matches_tokens() {
             ("theme-editor-preview", LAYOUT_THEME_EDITOR_PREVIEW),
             ("theme-editor-hex", LAYOUT_THEME_EDITOR_HEX),
             ("theme-editor-contrast", LAYOUT_THEME_EDITOR_CONTRAST),
+            ("plugin-browser-nav", LAYOUT_PLUGIN_BROWSER_NAV),
             ("settings-slider-width", LAYOUT_SETTINGS_SLIDER_WIDTH),
             ("settings-menu-strip", LAYOUT_SETTINGS_MENU_STRIP),
             (

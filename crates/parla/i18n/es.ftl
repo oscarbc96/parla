@@ -842,6 +842,52 @@ settings-plugin-install = Instalar
 settings-plugin-uninstall = Desinstalar
 settings-plugin-install-failed = No se ha podido instalar el complemento. Comprueba la conexión e inténtalo de nuevo.
 settings-plugin-uninstall-failed = No se ha podido desinstalar el complemento. Inténtalo de nuevo.
+settings-plugins-browse = Explorar complementos
+plugin-browser-back = Complementos
+plugin-browser-title = Explorar complementos
+plugin-browser-subtitle = Complementos oficiales, compilados desde el código fuente y verificados con esta versión. Al instalar uno se te pregunta primero y se indica lo que puede hacer.
+plugin-browser-tab-discover = Descubrir
+plugin-browser-tab-installed = Instalados
+plugin-browser-tab-updates = Actualizaciones
+plugin-browser-categories = Categorías
+plugin-browser-category-media = Búsqueda de GIF
+plugin-browser-category-renderer = Vistas previas de enlaces
+plugin-browser-source = Catálogo oficial, paquetes verificados de esta versión.
+plugin-browser-search = Buscar complementos
+plugin-browser-official = Oficial
+plugin-browser-install = Instalar
+plugin-browser-installed = Instalado
+plugin-browser-update = Actualizar a { $version }
+plugin-browser-unavailable = No incluido en esta versión
+plugin-browser-program-missing = No se ha encontrado { $program }. Instálalo o indica su ruta en la página Complementos.
+plugin-browser-install-failed = No se ha podido instalar el complemento. Comprueba la conexión e inténtalo de nuevo.
+plugin-browser-empty-title = Ningún complemento coincide
+plugin-browser-empty-hint = Prueba con otra palabra o categoría.
+plugin-browser-updates-empty-title = Todo está al día
+plugin-browser-updates-empty-hint = Tus complementos instalados coinciden con las versiones de esta versión de la app.
+plugin-browser-installed-empty-title = No hay complementos instalados
+plugin-browser-installed-empty-hint = Instala uno desde Descubrir.
+plugin-browser-about-giphy = Busca en GIPHY y envía GIF desde el editor.
+plugin-browser-about-klipy = Busca en KLIPY y envía GIF desde el editor.
+plugin-browser-about-github-previewer = Muestra vistas previas de enlaces de GitHub con tu gh local.
+plugin-browser-chip-network = { $count ->
+    [one] red · 1 host
+   *[other] red · { $count } hosts
+}
+plugin-browser-chip-reads = { $count ->
+    [one] lee · 1 área
+   *[other] lee · { $count } áreas
+}
+plugin-browser-chip-writes = { $count ->
+    [one] escribe · 1 área
+   *[other] escribe · { $count } áreas
+}
+plugin-browser-chip-exec = exec · { $program }
+plugin-browser-chip-panel = panel
+plugin-browser-chip-windows = ventanas
+plugin-browser-chip-storage = almacenamiento
+plugin-browser-chip-notifications = notificaciones
+plugin-browser-chip-clipboard = portapapeles
 settings-plugin-no-package = No disponible en esta compilación
 settings-plugin-exec-label = Ruta de gh
 settings-plugin-exec-help = La CLI de GitHub que Parla puede ejecutar. Déjala vacía para usar la que se encuentre en tu PATH de inicio de sesión.

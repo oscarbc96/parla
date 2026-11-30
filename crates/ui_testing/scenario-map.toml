@@ -156,15 +156,19 @@ scenarios = ["timeline_offline"]
 
 [[map]]
 glob = "crates/components/src/settings_controls.rs"
-scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
+scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
 glob = "crates/parla/src/settings_window.rs"
-scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*"]
+scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications", "settings_keymap*", "settings_mcp", "settings_calls*", "settings_accounts", "settings_advanced", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
 glob = "crates/parla/src/settings_window/gif_page.rs"
-scenarios = ["settings_github_previewer*"]
+scenarios = ["settings_github_previewer*", "settings_plugin_browser"]
+
+[[map]]
+glob = "crates/parla/src/{settings_window/plugin_browser,plugins/browser}.rs"
+scenarios = ["settings_plugin_browser"]
 
 [[map]]
 glob = "crates/parla/src/{settings_window/keymap_page,shortcuts}.rs"

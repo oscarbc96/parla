@@ -37,6 +37,8 @@ const GH_PROGRAM: &str = "gh";
 pub(crate) enum InstallCard {
     Gif,
     Github,
+    /// A card of the plugin browser.
+    Browser,
 }
 
 /// The open install consent dialog and the plugin it answers for.
@@ -812,10 +814,20 @@ impl SettingsView {
                     .gap(metrics::SPACE_5)
                     .child(div().flex_1().min_w_0().child(Self::page_header(
                         t!(l, "settings-gif-title").into_owned(),
-                        Some(t!(l, "settings-gif-subtitle").into_owned()),
+                        None,
                         &colors,
                     )))
+                    .child(self.browse_plugins_button(l, cx))
                     .child(self.open_plugins_folder_button(l, cx)),
+            )
+            // The subtitle under both, so the two buttons do not squeeze it
+            // into a narrow column at the window's minimum width.
+            .child(
+                div()
+                    .pt(metrics::SPACE_2)
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(t!(l, "settings-gif-subtitle").into_owned()),
             )
             .child(div().h(metrics::SPACE_4))
             .child(Self::section(
@@ -854,6 +866,28 @@ impl SettingsView {
                 cx,
             ))
             .pb(metrics::SPACE_8)
+    }
+
+    /// "Browse plugins": opens the plugin browser over this page.
+    fn browse_plugins_button(
+        &self,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let colors = *cx.theme().colors();
+        self.wire(
+            components::controls::small_button_with_icon(
+                "settings-plugins-browse",
+                components::icon::IconName::Plug,
+                t!(l, "settings-plugins-browse").into_owned(),
+                components::controls::ButtonKind::Secondary,
+                &colors,
+            )
+            .flex_none()
+            .debug_selector(|| "settings-plugins-browse".into()),
+            cx,
+            |v, _, cx| v.open_plugin_browser(cx),
+        )
     }
 
     /// "Open plugins folder": the folder beside settings.json where plugins
@@ -1825,7 +1859,7 @@ impl SettingsView {
 
     /// Downloads and stages plugin `id`, then shows the install consent
     /// dialog. Nothing is installed until the user presses Install.
-    fn ask_install(
+    pub(super) fn ask_install(
         &mut self,
         id: String,
         card: InstallCard,
@@ -1937,6 +1971,11 @@ impl SettingsView {
                     match card {
                         InstallCard::Gif => ui.error = None,
                         InstallCard::Github => ui.plugin_error = None,
+                        InstallCard::Browser => {
+                            if let Some(b) = v.plugin_browser.as_mut() {
+                                b.error = None;
+                            }
+                        }
                     }
                 }
                 cx.notify();
@@ -1953,6 +1992,11 @@ impl SettingsView {
             InstallCard::Gif => ui.error = Some(t!(l, "settings-gif-install-failed").into_owned()),
             InstallCard::Github => {
                 ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned())
+            }
+            InstallCard::Browser => {
+                if let Some(b) = self.plugin_browser.as_mut() {
+                    b.error = Some(t!(l, "plugin-browser-install-failed").into_owned());
+                }
             }
         }
     }
@@ -2001,7 +2045,7 @@ impl SettingsView {
     /// names once, then repaints. The flag stays set: a Save, Remove, Install
     /// or Uninstall updates the manager's cache itself and notifies, so
     /// priming again on every render would only loop.
-    fn prime_gif_keys(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn prime_gif_keys(&mut self, cx: &mut Context<Self>) {
         if self.gifs_primed {
             return;
         }

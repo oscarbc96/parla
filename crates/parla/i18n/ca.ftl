@@ -842,6 +842,52 @@ settings-plugin-install = Instal·la
 settings-plugin-uninstall = Desinstal·la
 settings-plugin-install-failed = No s'ha pogut instal·lar el connector. Comprova la connexió i torna-ho a provar.
 settings-plugin-uninstall-failed = No s'ha pogut desinstal·lar el connector. Torna-ho a provar.
+settings-plugins-browse = Explora connectors
+plugin-browser-back = Connectors
+plugin-browser-title = Explora connectors
+plugin-browser-subtitle = Connectors oficials, compilats des del codi font i verificats amb aquesta versió. En instal·lar-ne un, primer se't pregunta i s'indica què pot fer.
+plugin-browser-tab-discover = Descobreix
+plugin-browser-tab-installed = Instal·lats
+plugin-browser-tab-updates = Actualitzacions
+plugin-browser-categories = Categories
+plugin-browser-category-media = Cerca de GIF
+plugin-browser-category-renderer = Previsualitzacions d'enllaços
+plugin-browser-source = Catàleg oficial, paquets verificats d'aquesta versió.
+plugin-browser-search = Cerca connectors
+plugin-browser-official = Oficial
+plugin-browser-install = Instal·la
+plugin-browser-installed = Instal·lat
+plugin-browser-update = Actualitza a { $version }
+plugin-browser-unavailable = No inclòs en aquesta versió
+plugin-browser-program-missing = No s'ha trobat { $program }. Instal·la'l o indica'n el camí a la pàgina Connectors.
+plugin-browser-install-failed = No s'ha pogut instal·lar el connector. Comprova la connexió i torna-ho a provar.
+plugin-browser-empty-title = Cap connector no coincideix
+plugin-browser-empty-hint = Prova una altra paraula o categoria.
+plugin-browser-updates-empty-title = Tot està al dia
+plugin-browser-updates-empty-hint = Els connectors instal·lats coincideixen amb les versions d'aquesta versió de l'app.
+plugin-browser-installed-empty-title = No hi ha cap connector instal·lat
+plugin-browser-installed-empty-hint = Instal·la'n un des de Descobreix.
+plugin-browser-about-giphy = Cerca a GIPHY i envia GIF des de l'editor.
+plugin-browser-about-klipy = Cerca a KLIPY i envia GIF des de l'editor.
+plugin-browser-about-github-previewer = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
+plugin-browser-chip-network = { $count ->
+    [one] xarxa · 1 amfitrió
+   *[other] xarxa · { $count } amfitrions
+}
+plugin-browser-chip-reads = { $count ->
+    [one] llegeix · 1 àrea
+   *[other] llegeix · { $count } àrees
+}
+plugin-browser-chip-writes = { $count ->
+    [one] escriu · 1 àrea
+   *[other] escriu · { $count } àrees
+}
+plugin-browser-chip-exec = exec · { $program }
+plugin-browser-chip-panel = panell
+plugin-browser-chip-windows = finestres
+plugin-browser-chip-storage = emmagatzematge
+plugin-browser-chip-notifications = notificacions
+plugin-browser-chip-clipboard = porta-retalls
 settings-plugin-no-package = No disponible en aquesta compilació
 settings-plugin-exec-label = Ruta de gh
 settings-plugin-exec-help = La CLI de GitHub que Parla pot executar. Deixa-la buida per fer servir la que es trobi al PATH d'inici de sessió.

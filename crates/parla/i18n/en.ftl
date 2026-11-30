@@ -856,6 +856,52 @@ settings-plugin-install = Install
 settings-plugin-uninstall = Uninstall
 settings-plugin-install-failed = Could not install the plugin. Check your connection and try again.
 settings-plugin-uninstall-failed = Could not uninstall the plugin. Try again.
+settings-plugins-browse = Browse plugins
+plugin-browser-back = Plugins
+plugin-browser-title = Browse plugins
+plugin-browser-subtitle = Official plugins, built from source and verified with this release. Installing one asks first and lists what it can do.
+plugin-browser-tab-discover = Discover
+plugin-browser-tab-installed = Installed
+plugin-browser-tab-updates = Updates
+plugin-browser-categories = Categories
+plugin-browser-category-media = GIF search
+plugin-browser-category-renderer = Link previews
+plugin-browser-source = Official catalog, verified packages from this release.
+plugin-browser-search = Search plugins
+plugin-browser-official = Official
+plugin-browser-install = Install
+plugin-browser-installed = Installed
+plugin-browser-update = Update to { $version }
+plugin-browser-unavailable = Not in this build
+plugin-browser-program-missing = { $program } was not found. Install it, or set its path on the Plugins page.
+plugin-browser-install-failed = Could not install the plugin. Check your connection and try again.
+plugin-browser-empty-title = No matching plugins
+plugin-browser-empty-hint = Try another word or category.
+plugin-browser-updates-empty-title = Everything is up to date
+plugin-browser-updates-empty-hint = Your installed plugins match the versions of this release.
+plugin-browser-installed-empty-title = No plugins installed
+plugin-browser-installed-empty-hint = Install one from Discover.
+plugin-browser-about-giphy = Search GIPHY and send GIFs from the composer.
+plugin-browser-about-klipy = Search KLIPY and send GIFs from the composer.
+plugin-browser-about-github-previewer = Previews pasted GitHub links with your local gh.
+plugin-browser-chip-network = { $count ->
+    [one] network · 1 host
+   *[other] network · { $count } hosts
+}
+plugin-browser-chip-reads = { $count ->
+    [one] reads · 1 area
+   *[other] reads · { $count } areas
+}
+plugin-browser-chip-writes = { $count ->
+    [one] writes · 1 area
+   *[other] writes · { $count } areas
+}
+plugin-browser-chip-exec = exec · { $program }
+plugin-browser-chip-panel = panel
+plugin-browser-chip-windows = windows
+plugin-browser-chip-storage = storage
+plugin-browser-chip-notifications = notifications
+plugin-browser-chip-clipboard = clipboard
 settings-plugin-no-package = Not available in this build
 settings-plugin-exec-label = gh path
 settings-plugin-exec-help = The GitHub CLI Parla may run. Leave empty to use the one found on your login PATH.

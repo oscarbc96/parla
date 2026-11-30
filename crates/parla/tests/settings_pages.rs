@@ -353,6 +353,106 @@ fn gif_install_asks_for_consent_first(cx: &mut TestAppContext) {
     assert!(live(vcx).plugins.entry("giphy").is_some_and(|e| e.enabled));
 }
 
+/// Browse plugins opens the browser over the Plugins page; Install on a
+/// card opens the same consent dialog, and Back returns to the page.
+#[gpui::test]
+fn plugin_browser_install_asks_for_consent_first(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let Some(manager) = giphy_manager(&paths) else {
+        return;
+    };
+    cx.update(|cx| cx.set_global(manager));
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    click(vcx, "settings-plugins-browse");
+    assert!(vcx.update(|_, cx| view.read(cx).plugin_browser_open()));
+    assert!(vcx.debug_bounds("plugin-browser-card-giphy").is_some());
+    assert!(
+        vcx.debug_bounds("plugin-browser-card-github-previewer")
+            .is_some()
+    );
+
+    // Updates is empty: nothing is installed yet.
+    click(vcx, "plugin-browser-tab-updates");
+    assert!(vcx.debug_bounds("plugin-browser-empty").is_some());
+    assert!(vcx.debug_bounds("plugin-browser-card-giphy").is_none());
+    click(vcx, "plugin-browser-tab-discover");
+
+    // The search narrows the cards.
+    view.update(vcx, |v, cx| v.set_plugin_search("previews", cx));
+    draw(vcx);
+    assert!(vcx.debug_bounds("plugin-browser-card-giphy").is_none());
+    assert!(
+        vcx.debug_bounds("plugin-browser-card-github-previewer")
+            .is_some()
+    );
+    view.update(vcx, |v, cx| v.set_plugin_search("", cx));
+    draw(vcx);
+
+    let installed = paths.plugins_dir.join("giphy");
+    click(vcx, "plugin-browser-giphy-install");
+    let v = view.clone();
+    support::settle_visual_until(vcx, move |vcx| {
+        vcx.update(|_, cx| v.read(cx).install_dialog().is_some())
+    });
+    assert!(vcx.debug_bounds("plugin-install-dialog").is_some());
+    assert!(!installed.exists(), "nothing is installed before Install");
+    click(vcx, "plugin-install-cancel");
+    assert!(vcx.debug_bounds("plugin-install-dialog").is_none());
+    assert!(!installed.exists(), "Cancel installs nothing");
+
+    click(vcx, "plugin-browser-back");
+    assert!(!vcx.update(|_, cx| view.read(cx).plugin_browser_open()));
+    assert!(vcx.debug_bounds("settings-gif-giphy-install").is_some());
+}
+
+/// Without gh the browser's GitHub previewer card disables Install and says
+/// why, like the page's own card; with gh it is enabled.
+#[gpui::test]
+fn plugin_browser_disables_install_without_gh(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    if official::get("github-previewer").is_none_or(|o| o.package.is_none()) {
+        eprintln!("skipped: the GitHub previewer has no package in this build");
+        return;
+    }
+    let pin = |cx: &mut gpui::App, detected: Option<PathBuf>| {
+        cx.set_global(GithubExecState {
+            detected,
+            user_path: String::new(),
+            installed: false,
+            enabled: false,
+        });
+    };
+    cx.update(|cx| pin(cx, None));
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    click(vcx, "settings-plugins-browse");
+    assert!(vcx.update(|_, cx| view.read(cx).plugin_browser_open()));
+    assert!(
+        vcx.debug_bounds("plugin-browser-github-previewer-install-disabled")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("plugin-browser-github-previewer-missing")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("plugin-browser-github-previewer-install")
+            .is_none()
+    );
+
+    vcx.update(|_, cx| pin(cx, Some(PathBuf::from("/usr/local/bin/gh"))));
+    view.update(vcx, |_, cx| cx.notify());
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("plugin-browser-github-previewer-install")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("plugin-browser-github-previewer-missing")
+            .is_none()
+    );
+}
+
 #[gpui::test]
 fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);

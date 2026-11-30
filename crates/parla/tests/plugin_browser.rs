@@ -1,0 +1,183 @@
+//! The plugin browser's model on Settings › Plugins: which official plugins
+//! each tab lists, what the search matches, the category counts and the
+//! capability chips read from a manifest.
+
+use parla::plugins::browser::{
+    Action, Chip, Listing, Tab, category_counts, chips, shown, tab_count,
+};
+use parla::plugins::official::{self, OfficialKind};
+
+fn listing(
+    id: &'static str,
+    title: &str,
+    description: &str,
+    kind: OfficialKind,
+    installed: Option<&str>,
+    latest: Option<&str>,
+) -> Listing {
+    Listing {
+        id,
+        title: title.into(),
+        description: description.into(),
+        kind,
+        available: latest.is_some(),
+        installed: installed.map(|v| semver::Version::parse(v).unwrap()),
+        latest: latest.map(|v| semver::Version::parse(v).unwrap()),
+        chips: Vec::new(),
+        missing_programs: Vec::new(),
+    }
+}
+
+fn catalog() -> Vec<Listing> {
+    vec![
+        listing(
+            "giphy",
+            "GIPHY",
+            "Search GIFs from GIPHY in the composer.",
+            OfficialKind::Media,
+            Some("0.1.0"),
+            Some("0.2.0"),
+        ),
+        listing(
+            "klipy",
+            "KLIPY",
+            "Search GIFs and stickers from KLIPY.",
+            OfficialKind::Media,
+            None,
+            Some("0.1.0"),
+        ),
+        listing(
+            "github-previewer",
+            "GitHub previewer",
+            "Previews pasted github.com links with your local gh.",
+            OfficialKind::Renderer,
+            Some("0.1.0"),
+            Some("0.1.0"),
+        ),
+        listing(
+            "offline",
+            "Offline",
+            "Not packaged in this build.",
+            OfficialKind::Renderer,
+            None,
+            None,
+        ),
+    ]
+}
+
+fn ids(list: &[&Listing]) -> Vec<&'static str> {
+    list.iter().map(|l| l.id).collect()
+}
+
+#[test]
+fn tabs_list_every_installed_and_outdated_plugin() {
+    let all = catalog();
+    assert_eq!(
+        ids(&shown(&all, Tab::Discover, None, "")),
+        ["giphy", "klipy", "github-previewer", "offline"]
+    );
+    assert_eq!(
+        ids(&shown(&all, Tab::Installed, None, "")),
+        ["giphy", "github-previewer"]
+    );
+    assert_eq!(ids(&shown(&all, Tab::Updates, None, "")), ["giphy"]);
+    assert_eq!(tab_count(&all, Tab::Discover), 4);
+    assert_eq!(tab_count(&all, Tab::Installed), 2);
+    assert_eq!(tab_count(&all, Tab::Updates), 1);
+}
+
+#[test]
+fn updates_is_empty_when_every_install_is_current() {
+    let mut all = catalog();
+    all[0].latest = all[0].installed.clone();
+    assert!(shown(&all, Tab::Updates, None, "").is_empty());
+    assert_eq!(tab_count(&all, Tab::Updates), 0);
+}
+
+#[test]
+fn each_card_offers_the_action_its_state_allows() {
+    let all = catalog();
+    assert_eq!(all[0].action(), Action::Update);
+    assert_eq!(all[1].action(), Action::Install);
+    assert_eq!(all[2].action(), Action::Installed);
+    assert_eq!(all[3].action(), Action::Unavailable);
+}
+
+/// A plugin whose declared program does not resolve (the GitHub previewer
+/// without gh) cannot be installed or updated from its card, as on the
+/// page's own card; once it is installed and current it just says so.
+#[test]
+fn a_missing_program_blocks_install_and_update() {
+    let mut all = catalog();
+    all[1].missing_programs = vec!["gh".into()];
+    assert_eq!(all[1].action(), Action::MissingProgram);
+    all[0].missing_programs = vec!["gh".into()];
+    assert_eq!(all[0].action(), Action::MissingProgram);
+    all[2].missing_programs = vec!["gh".into()];
+    assert_eq!(all[2].action(), Action::Installed);
+    all[3].missing_programs = vec!["gh".into()];
+    assert_eq!(all[3].action(), Action::Unavailable);
+}
+
+#[test]
+fn search_matches_title_and_description_ignoring_case() {
+    let all = catalog();
+    assert_eq!(
+        ids(&shown(&all, Tab::Discover, None, "gif")),
+        ["giphy", "klipy"]
+    );
+    assert_eq!(
+        ids(&shown(&all, Tab::Discover, None, "  GITHUB ")),
+        ["github-previewer"]
+    );
+    // Every word must match, in any order.
+    assert_eq!(
+        ids(&shown(&all, Tab::Discover, None, "stickers klipy")),
+        ["klipy"]
+    );
+    assert!(shown(&all, Tab::Discover, None, "calendar").is_empty());
+}
+
+#[test]
+fn categories_narrow_the_list_and_count_what_the_tab_and_search_show() {
+    let all = catalog();
+    assert_eq!(
+        ids(&shown(
+            &all,
+            Tab::Discover,
+            Some(OfficialKind::Renderer),
+            ""
+        )),
+        ["github-previewer", "offline"]
+    );
+    assert_eq!(
+        category_counts(&all, Tab::Discover, ""),
+        [(OfficialKind::Media, 2), (OfficialKind::Renderer, 2)]
+    );
+    assert_eq!(
+        category_counts(&all, Tab::Installed, ""),
+        [(OfficialKind::Media, 1), (OfficialKind::Renderer, 1)]
+    );
+    assert_eq!(
+        category_counts(&all, Tab::Discover, "gif"),
+        [(OfficialKind::Media, 2), (OfficialKind::Renderer, 0)]
+    );
+}
+
+#[test]
+fn chips_come_from_the_manifest() {
+    let giphy = official::manifest("giphy").expect("the catalog's GIPHY manifest");
+    assert_eq!(chips(&giphy), [Chip::Network { hosts: 8 }]);
+    let gh = official::manifest("github-previewer").expect("the catalog's manifest");
+    assert_eq!(
+        chips(&gh),
+        [
+            Chip::Exec {
+                program: "gh".into(),
+                writes: true
+            },
+            Chip::Panel,
+            Chip::Clipboard,
+        ]
+    );
+}
