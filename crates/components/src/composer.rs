@@ -140,10 +140,27 @@ struct SnippetOffer {
     selected: usize,
     /// The filter text the highlight was set for.
     filter_text: String,
+    /// The preview's options (board's snippet dialog): wrap long lines, and
+    /// number them.
+    wrap: bool,
+    numbers: bool,
+    /// Attach the paste as a plain text file instead of a snippet.
+    as_file: bool,
 }
 
 /// File name of a paste too large for a snippet, attached as a text file instead.
 const OVERSIZED_PASTE_NAME: &str = "paste.txt";
+
+/// An option of the snippet dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnippetOption {
+    /// Wrap long lines in the preview.
+    Wrap,
+    /// Number the preview's lines.
+    Numbers,
+    /// Attach the paste as a plain text file, not a snippet.
+    AsFile,
+}
 
 /// A snippet to stage: uploaded under `name` as `text`, with `language` (a provider-neutral
 /// id such as `rust`) as its syntax hint.
@@ -887,8 +904,24 @@ impl<S: ComposerSource + 'static> Composer<S> {
             menu_open: false,
             selected: 0,
             filter_text: String::new(),
+            wrap: false,
+            numbers: true,
+            as_file: false,
         });
         cx.notify();
+    }
+
+    /// Flips one of the snippet dialog's options: wrap lines, line numbers or
+    /// send as a file.
+    pub fn toggle_snippet_option(&mut self, option: SnippetOption, cx: &mut Context<Self>) {
+        if let Some(o) = &mut self.snippet_offer {
+            match option {
+                SnippetOption::Wrap => o.wrap = !o.wrap,
+                SnippetOption::Numbers => o.numbers = !o.numbers,
+                SnippetOption::AsFile => o.as_file = !o.as_file,
+            }
+            cx.notify();
+        }
     }
 
     /// Lines of the long paste being offered as a snippet, if one is.
@@ -1001,7 +1034,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             name: crate::snippet::file_name(&title, o.language),
             language: o.language.id.to_string(),
             text: o.text,
-            as_file: false,
+            as_file: o.as_file,
         };
         let (c, thread) = o.key;
         self.session
@@ -3687,135 +3720,247 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     )
                 })
         });
-        let preview =
-            crate::snippet::render_preview(&o.text, o.language, cx.theme(), self.code_font.clone())
-                .debug_selector(|| "composer-snippet-preview".into());
+        let preview = crate::snippet::render_preview(
+            &o.text,
+            o.language,
+            cx.theme(),
+            self.code_font.clone(),
+            o.numbers,
+            o.wrap,
+        )
+        .debug_selector(|| "composer-snippet-preview".into());
+        // The options under the preview: two switches and the file checkbox.
+        let switch_row = |id: &'static str, label: String, on: bool, option: SnippetOption| {
+            crate::controls::on_activate(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.to_string())
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .role(gpui::Role::Switch)
+                    .aria_label(label.clone())
+                    .aria_toggled(if on {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(crate::settings_controls::switch(
+                        format!("{id}-switch"),
+                        on,
+                        &colors,
+                        tokens.switch_thumb,
+                    ))
+                    .child(label),
+                cx,
+                move |this, _, cx| this.toggle_snippet_option(option, cx),
+            )
+        };
+        let options = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_6)
+            .child(switch_row(
+                "composer-snippet-wrap",
+                t!(l, "snippet-offer-wrap").into_owned(),
+                o.wrap,
+                SnippetOption::Wrap,
+            ))
+            .child(switch_row(
+                "composer-snippet-numbers",
+                t!(l, "snippet-offer-numbers").into_owned(),
+                o.numbers,
+                SnippetOption::Numbers,
+            ))
+            .child(div().flex_1())
+            .child(crate::controls::on_activate(
+                div()
+                    .id("composer-snippet-as-file")
+                    .debug_selector(|| "composer-snippet-as-file".into())
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .role(gpui::Role::CheckBox)
+                    .aria_toggled(if o.as_file {
+                        gpui::Toggled::True
+                    } else {
+                        gpui::Toggled::False
+                    })
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(colors.text_muted)
+                    .child(crate::controls::check_box_small(
+                        o.as_file,
+                        &colors,
+                        tokens.border_control,
+                    ))
+                    .child(t!(l, "snippet-offer-as-file").into_owned()),
+                cx,
+                |this, _, cx| this.toggle_snippet_option(SnippetOption::AsFile, cx),
+            ));
+        let card = div()
+            .id("composer-snippet-offer")
+            .track_focus(&o.focus)
+            .debug_selector(|| "composer-snippet-offer".into())
+            .role(gpui::Role::Dialog)
+            .occlude()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .w_full()
+            .max_w(metrics::LAYOUT_CODE_MAX_W)
+            .p(metrics::SPACE_7)
+            .rounded(metrics::RADIUS_TILE)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_lg()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        crate::icon::Icon::new(crate::icon::IconName::Code)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(colors.text_muted),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(metrics::FONT_SIZE_XL)
+                            .font_weight(metrics::FONT_WEIGHT_BOLD)
+                            .text_color(colors.text)
+                            .child(t!(l, "snippet-offer-dialog-title").into_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(
+                                t!(l, "snippet-offer-heading", count = o.lines as i64).into_owned(),
+                            ),
+                    )
+                    .child(
+                        crate::controls::icon_button(
+                            "composer-snippet-dismiss",
+                            crate::icon::IconName::X,
+                            t!(l, "snippet-offer-dismiss").into_owned(),
+                            &colors,
+                            {
+                                let this = cx.entity();
+                                move |_, cx| this.update(cx, |c, cx| c.dismiss_snippet_offer(cx))
+                            },
+                        )
+                        .debug_selector(|| "composer-snippet-dismiss".into()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(metrics::SPACE_5)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(metrics::SPACE_2)
+                            .flex_1()
+                            .child(label(t!(l, "snippet-offer-title").into_owned()))
+                            .child(
+                                div()
+                                    .debug_selector(|| "composer-snippet-title".into())
+                                    .h(metrics::LAYOUT_INPUT_MIN)
+                                    .px(metrics::SPACE_5)
+                                    .flex()
+                                    .items_center()
+                                    .rounded(metrics::RADIUS_MD)
+                                    .border_1()
+                                    .border_color(tokens.border_control)
+                                    // The focus ring, as on every field.
+                                    .when(title_focused, |d| {
+                                        d.border_color(colors.border_focused)
+                                            .shadow(crate::controls::ring(&colors))
+                                    })
+                                    .child(o.title.clone()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .gap(metrics::SPACE_2)
+                            .flex_1()
+                            .child(label(t!(l, "snippet-offer-language").into_owned()))
+                            .child(lang_button)
+                            .children(menu),
+                    ),
+            )
+            .child(preview)
+            .child(options)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(metrics::SPACE_4)
+                    .child(crate::controls::on_activate(
+                        crate::controls::button(
+                            "composer-snippet-paste",
+                            t!(l, "snippet-offer-paste").into_owned(),
+                            crate::controls::ButtonKind::Secondary,
+                            true,
+                            &colors,
+                        )
+                        .debug_selector(|| "composer-snippet-paste".into()),
+                        cx,
+                        |this, _, cx| this.paste_snippet_as_text(cx),
+                    ))
+                    .child(crate::controls::on_activate(
+                        crate::controls::button(
+                            "composer-snippet-share",
+                            t!(l, "snippet-offer-share").into_owned(),
+                            crate::controls::ButtonKind::Primary,
+                            true,
+                            &colors,
+                        )
+                        .debug_selector(|| "composer-snippet-share".into()),
+                        cx,
+                        |this, _, cx| this.create_snippet(cx),
+                    )),
+            );
+        // A dialog over a scrim on the whole window (board: a 760px popover).
+        let viewport = window.viewport_size();
         Some(
-            div()
-                .id("composer-snippet-offer")
-                .track_focus(&o.focus)
-                .debug_selector(|| "composer-snippet-offer".into())
-                .flex()
-                .flex_col()
-                .gap(metrics::SPACE_4)
-                .mx(metrics::SPACE_4)
-                .mt(metrics::SPACE_4)
-                .p(metrics::SPACE_5)
-                .rounded(metrics::RADIUS_MD)
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.surface_background)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(metrics::SPACE_4)
-                        .child(
-                            crate::icon::Icon::new(crate::icon::IconName::Code)
-                                .size(metrics::ICON_SIZE_SM)
-                                .color(colors.text_muted),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(metrics::FONT_SIZE_SM)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                .text_color(colors.text)
-                                .child(
-                                    t!(l, "snippet-offer-heading", count = o.lines as i64)
-                                        .into_owned(),
-                                ),
-                        )
-                        .child(
-                            crate::controls::icon_button(
-                                "composer-snippet-dismiss",
-                                crate::icon::IconName::X,
-                                t!(l, "snippet-offer-dismiss").into_owned(),
-                                &colors,
-                                {
-                                    let this = cx.entity();
-                                    move |_, cx| {
-                                        this.update(cx, |c, cx| c.dismiss_snippet_offer(cx))
-                                    }
-                                },
-                            )
-                            .debug_selector(|| "composer-snippet-dismiss".into()),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap(metrics::SPACE_5)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(metrics::SPACE_2)
-                                .flex_1()
-                                .child(label(t!(l, "snippet-offer-title").into_owned()))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "composer-snippet-title".into())
-                                        .h(metrics::LAYOUT_INPUT_MIN)
-                                        .px(metrics::SPACE_5)
-                                        .flex()
-                                        .items_center()
-                                        .rounded(metrics::RADIUS_MD)
-                                        .border_1()
-                                        .border_color(tokens.border_control)
-                                        // The focus ring, as on every field.
-                                        .when(title_focused, |d| {
-                                            d.border_color(colors.border_focused)
-                                                .shadow(crate::controls::ring(&colors))
-                                        })
-                                        .child(o.title.clone()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .gap(metrics::SPACE_2)
-                                .flex_1()
-                                .child(label(t!(l, "snippet-offer-language").into_owned()))
-                                .child(lang_button)
-                                .children(menu),
-                        ),
-                )
-                .child(preview)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(metrics::SPACE_4)
-                        .child(crate::controls::on_activate(
-                            crate::controls::button(
-                                "composer-snippet-paste",
-                                t!(l, "snippet-offer-paste").into_owned(),
-                                crate::controls::ButtonKind::Secondary,
-                                true,
-                                &colors,
-                            )
-                            .debug_selector(|| "composer-snippet-paste".into()),
-                            cx,
-                            |this, _, cx| this.paste_snippet_as_text(cx),
-                        ))
-                        .child(crate::controls::on_activate(
-                            crate::controls::button(
-                                "composer-snippet-share",
-                                t!(l, "snippet-offer-share").into_owned(),
-                                crate::controls::ButtonKind::Primary,
-                                true,
-                                &colors,
-                            )
-                            .debug_selector(|| "composer-snippet-share".into()),
-                            cx,
-                            |this, _, cx| this.create_snippet(cx),
-                        )),
-                )
-                .into_any_element(),
+            gpui::deferred(
+                gpui::anchored()
+                    .position(gpui::point(gpui::px(0.0), gpui::px(0.0)))
+                    .child(
+                        div()
+                            .id("composer-snippet-scrim")
+                            .w(viewport.width)
+                            .h(viewport.height)
+                            .flex()
+                            .justify_center()
+                            .items_start()
+                            .px(metrics::SPACE_6)
+                            .pt(metrics::LAYOUT_DIALOG_TOP)
+                            .bg(tokens.bg_overlay)
+                            .occlude()
+                            .child(card),
+                    ),
+            )
+            .priority(1)
+            .into_any_element(),
         )
     }
 

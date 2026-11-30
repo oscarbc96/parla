@@ -524,3 +524,24 @@ fn the_staged_chip_names_the_language_in_the_ui_language(cx: &mut TestAppContext
         .display(&common::en());
     assert_eq!(en, "Plain text");
 }
+
+/// The dialog's options: the switches redraw the preview, and "Send as a
+/// file instead" stages the paste as a plain text file.
+#[gpui::test]
+fn send_as_a_file_instead_stages_a_plain_file(cx: &mut TestAppContext) {
+    let (_comp, src, log, vcx) = setup(cx, false);
+    paste(vcx, &long_rust(30));
+    settle(&src, vcx);
+    assert!(vcx.debug_bounds("composer-snippet-wrap").is_some());
+    assert!(vcx.debug_bounds("composer-snippet-numbers").is_some());
+    click(vcx, "composer-snippet-as-file");
+    settle(&src, vcx);
+    click(vcx, "composer-snippet-share");
+    settle(&src, vcx);
+    let entries = log.borrow().clone();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(
+        entries[0].starts_with("file name=snippet.rs"),
+        "{entries:?}"
+    );
+}

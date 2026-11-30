@@ -481,12 +481,16 @@ pub(crate) fn code_line(
     }))
 }
 
-/// A preview of the first lines of `text`, highlighted as `language` (the composer's offer).
+/// A preview of the first lines of `text`, highlighted as `language` (the
+/// composer's snippet dialog): `numbers` adds a line-number gutter, `wrap`
+/// wraps long lines instead of clipping them.
 pub fn render_preview(
     text: &str,
     language: &Language,
     theme: &Theme,
     code_font: gpui::SharedString,
+    numbers: bool,
+    wrap: bool,
 ) -> gpui::Div {
     let colors = *theme.colors();
     let tokens = parla_tokens(theme);
@@ -502,11 +506,33 @@ pub fn render_preview(
         .font_family(code_font)
         .text_size(metrics::FONT_SIZE_XS)
         .text_color(colors.text)
-        .children(text.lines().take(COLLAPSED_LINES).map(|line| {
-            div()
-                .whitespace_nowrap()
-                .child(code_line(line, &highlight(language, line), &tokens))
-        }))
+        .children(
+            text.lines()
+                .take(COLLAPSED_LINES)
+                .enumerate()
+                .map(|(i, line)| {
+                    div()
+                        .flex()
+                        .gap(metrics::SPACE_5)
+                        .when(numbers, |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .w(metrics::LAYOUT_CODE_GUTTER)
+                                    .text_right()
+                                    .text_color(tokens.text_subtle)
+                                    .child((i + 1).to_string()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when(!wrap, |d| d.whitespace_nowrap())
+                                .child(code_line(line, &highlight(language, line), &tokens)),
+                        )
+                }),
+        )
 }
 
 /// A snippet card's callback.
