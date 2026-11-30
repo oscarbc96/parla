@@ -809,3 +809,30 @@ fn the_remind_strip_takes_the_focus_toggles_and_closes_on_escape(cx: &mut TestAp
     assert!(t.read_with(vcx, |t, _| t.remind_menu().is_none()));
     assert!(s.read_with(vcx, |s, _| s.reminded.is_empty()));
 }
+
+/// Many bookmarks stay on one line (the header's tab row clips them); they
+/// never wrap under the tabs.
+#[gpui::test]
+fn bookmarks_bar_never_wraps(cx: &mut TestAppContext) {
+    init(cx);
+    let s = src(cx, |s| {
+        s.bookmarks = Some(
+            (0..30)
+                .map(|i| {
+                    bookmark(
+                        &format!("B{i}"),
+                        "A long bookmark title",
+                        "https://example.com",
+                    )
+                })
+                .collect(),
+        );
+    });
+    let (_bar, vcx) = cx.add_window_view(move |_w, cx| BookmarksBar::new(s, cid("C1"), cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let first = vcx.debug_bounds("bookmark-0").expect("first");
+    let last = vcx.debug_bounds("bookmark-29").expect("last");
+    let add = vcx.debug_bounds("bookmarks-add").expect("add");
+    assert_eq!(first.origin.y, last.origin.y);
+    assert_eq!(first.center().y, add.center().y);
+}

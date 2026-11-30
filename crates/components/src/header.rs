@@ -869,7 +869,15 @@ pub fn conversation_header(
                 .mr(themes::metrics::SPACE_4)
                 .bg(colors.border),
         );
-        tabs = tabs.child(bookmarks());
+        // One line: links past the pane's edge are clipped, never wrapped
+        // under the tabs.
+        tabs = tabs.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(bookmarks()),
+        );
     }
     div()
         .flex()

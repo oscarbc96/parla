@@ -207,7 +207,6 @@ impl<S: CollectionsSource + 'static> Render for BookmarksBar<S> {
         let mut row = div()
             .debug_selector(|| "bookmarks-bar".into())
             .flex()
-            .flex_wrap()
             .items_center()
             .gap(themes::metrics::SPACE_2)
             .on_key_down(cx.listener(Self::on_key_down));

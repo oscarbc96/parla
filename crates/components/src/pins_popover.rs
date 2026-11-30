@@ -126,6 +126,16 @@ impl<S: CollectionsSource + 'static> Render for PinsPopover<S> {
                             .bg(colors.surface_background)
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
+                            // The author's 28px avatar leads the row (board
+                            // `.pin`); none while the message is loading.
+                            .children((!p.loading).then(|| {
+                                crate::message_row::avatar_sized(
+                                    &p.author,
+                                    cx.theme(),
+                                    themes::metrics::LAYOUT_AVATAR_MD,
+                                    None,
+                                )
+                            }))
                             .child(div().flex_1().min_w_0().child(row_shell(
                                 &p,
                                 None,
