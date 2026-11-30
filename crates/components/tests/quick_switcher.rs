@@ -350,6 +350,10 @@ fn at_narrows_to_people(cx: &mut TestAppContext) {
         vcx.debug_bounds("picker-hint-extra").is_some(),
         "the @ hint"
     );
+    assert!(
+        vcx.debug_bounds("picker-hint-extra-1").is_some(),
+        "the > hint"
+    );
     vcx.simulate_input("ana");
     assert_eq!(shown(&view, vcx), ["ana-team", "Ana Lopez"]);
     vcx.simulate_keystrokes("backspace backspace backspace");

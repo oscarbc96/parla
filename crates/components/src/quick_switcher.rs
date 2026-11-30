@@ -413,8 +413,14 @@ impl SwitchDelegate {
 impl PickerDelegate for SwitchDelegate {
     type Item = SwitchItem;
 
-    fn footer_hint(&self, cx: &App) -> Option<(&'static str, String)> {
-        (self.scope == SwitchScope::All).then(|| ("@", t!(cx, "switcher-hint-people").into_owned()))
+    fn footer_hints(&self, cx: &App) -> Vec<(&'static str, String)> {
+        if self.scope != SwitchScope::All {
+            return Vec::new();
+        }
+        vec![
+            ("@", t!(cx, "switcher-hint-people").into_owned()),
+            (">", t!(cx, "switcher-hint-commands").into_owned()),
+        ]
     }
 
     fn update_matches(&mut self, query: &str, cx: &mut App) {

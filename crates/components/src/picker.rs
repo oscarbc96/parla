@@ -46,10 +46,10 @@ pub trait PickerDelegate: 'static {
     fn paste(&mut self, _text: &str, _window: &mut Window, _cx: &mut App) -> PasteOutcome {
         PasteOutcome::Insert
     }
-    /// An extra footer hint: the key to type and what it does (the quick
-    /// switcher's "@ people").
-    fn footer_hint(&self, _cx: &App) -> Option<(&'static str, String)> {
-        None
+    /// Extra footer hints: the key to type and what it does (the quick
+    /// switcher's "@ people" and "> commands").
+    fn footer_hints(&self, _cx: &App) -> Vec<(&'static str, String)> {
+        Vec::new()
     }
 }
 
@@ -300,9 +300,14 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 t!(cx, "picker-hint-select").into_owned(),
             ))
             .child(hint("esc", t!(cx, "picker-hint-close").into_owned()))
-            .children(self.delegate.footer_hint(cx).map(|(key, label)| {
-                hint(key, label).debug_selector(|| "picker-hint-extra".into())
-            }));
+            .children(self.delegate.footer_hints(cx).into_iter().enumerate().map(
+                |(i, (key, label))| {
+                    hint(key, label).debug_selector(move || match i {
+                        0 => "picker-hint-extra".into(),
+                        i => format!("picker-hint-extra-{i}"),
+                    })
+                },
+            ));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
