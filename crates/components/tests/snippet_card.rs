@@ -325,3 +325,20 @@ fn repaints_reuse_the_built_card(cx: &mut TestAppContext) {
         assert!(t.snippet_cache_len() <= 1);
     });
 }
+
+/// A patch counts its added and removed lines; file headers are not changes.
+#[test]
+fn a_patch_counts_its_changes() {
+    use components::snippet::{DiffLine, SnippetCard, diff_line};
+    assert_eq!(diff_line("+added"), DiffLine::Added);
+    assert_eq!(diff_line("-removed"), DiffLine::Removed);
+    assert_eq!(diff_line("+++ b/file"), DiffLine::Context);
+    assert_eq!(diff_line("--- a/file"), DiffLine::Context);
+    assert_eq!(diff_line("@@ -1,2 +1,3 @@"), DiffLine::Hunk);
+    assert_eq!(diff_line(" same"), DiffLine::Context);
+    let patch = "--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-old\n+new\n+more\n same";
+    let card = SnippetCard::new("fix.patch".into(), patch, Some(7), patch.len() as u64, true);
+    assert_eq!(card.diff, Some((2, 1)));
+    let rust = SnippetCard::new("a.rs".into(), "+1", Some(1), 2, true);
+    assert_eq!(rust.diff, None, "only a diff counts");
+}
