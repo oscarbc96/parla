@@ -468,6 +468,7 @@ plain_tests!(
     sidebar_section_menu,
     sidebar_settings_popover,
     scheduled_edit,
+    scheduled_edit_time,
     profile_panel,
     people_directory,
     people_directory_empty_search,

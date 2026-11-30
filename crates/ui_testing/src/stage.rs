@@ -791,7 +791,10 @@ impl Stage {
             let view = cx.new(|cx| components::ScheduledView::new(ss, cx));
             if let Some(id) = x.edit {
                 view.update(cx, |v, cx| {
-                    v.begin_edit(domain::ScheduleId(std::sync::Arc::from(id)), window, cx)
+                    v.begin_edit(domain::ScheduleId(std::sync::Arc::from(id)), window, cx);
+                    if x.picker {
+                        v.toggle_picker(cx);
+                    }
                 });
             }
             view

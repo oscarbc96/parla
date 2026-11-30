@@ -700,3 +700,32 @@ fn shift_enter_on_cancel_does_not_save(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("tab shift-enter");
     s.read_with(vcx, |s, _| assert!(s.log.rescheduled.is_empty()));
 }
+
+/// The "Change send time" dialog: a click on a day of its calendar sets the
+/// date, the arrows move the month, and Save time reschedules.
+#[gpui::test]
+fn the_change_send_time_dialog_picks_a_day_and_saves(cx: &mut TestAppContext) {
+    let (s, v, vcx) = edit_open(cx);
+    v.update(vcx, |v, cx| v.toggle_picker(cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("scheduled-edit-picker").is_some());
+    assert!(vcx.debug_bounds("scheduled-edit-grid").is_some());
+    // The item is due 2026-11-16; the calendar opens on November 2026.
+    let b = vcx
+        .debug_bounds("scheduled-edit-day-2026-11-20")
+        .expect("a November day");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(
+        v.read_with(vcx, |v, cx| v.edit_when(cx)).map(|w| w.0),
+        Some("2026-11-20".to_string())
+    );
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let next = vcx.debug_bounds("scheduled-edit-next-month").unwrap();
+    vcx.simulate_click(next.center(), gpui::Modifiers::none());
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("scheduled-edit-day-2026-12-15").is_some());
+    let save = vcx.debug_bounds("scheduled-edit-save-time").unwrap();
+    vcx.simulate_click(save.center(), gpui::Modifiers::none());
+    s.read_with(vcx, |s, _| assert_eq!(s.log.rescheduled.len(), 1));
+}
