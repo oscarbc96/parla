@@ -593,6 +593,7 @@ action-app-report-issue = Report an issue
 menu-settings = Settings…
 menu-edit = Edit
 menu-view = View
+menu-go = Go
 menu-window = Window
 menu-help = Help
 menu-undo = Undo

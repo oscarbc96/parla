@@ -68,7 +68,7 @@ fn menu<'a>(all: &'a [OwnedMenu], name: &str) -> &'a OwnedMenu {
 fn top_level_menus_in_order() {
     let all = menus("en", true);
     let titles: Vec<_> = all.iter().map(|m| m.name.to_string()).collect();
-    assert_eq!(titles, ["Parla", "Edit", "View", "Window", "Help"]);
+    assert_eq!(titles, ["Parla", "Edit", "View", "Go", "Window", "Help"]);
 }
 
 #[test]
@@ -116,14 +116,22 @@ fn edit_menu_uses_os_actions() {
 #[test]
 fn view_window_and_help_wiring() {
     let all = menus("en", true);
-    let view = names(menu(&all, "View"));
-    for a in [
-        "theme::ToggleMode",
-        "app::CommandPalette",
-        "workspace::QuickSwitch",
-    ] {
-        assert!(view.contains(&a.to_string()), "{view:?}");
-    }
+    assert_eq!(
+        names(menu(&all, "View")),
+        ["theme::ToggleMode", "app::CommandPalette"]
+    );
+    assert_eq!(
+        names(menu(&all, "Go")),
+        [
+            "workspace::GoBack",
+            "workspace::GoForward",
+            "workspace::QuickSwitch",
+            "workspace::Search",
+            "workspace::AllUnreads",
+            "workspace::AllMentions",
+            "workspace::AllScheduled",
+        ]
+    );
     assert_eq!(
         names(menu(&all, "Window")),
         [
