@@ -135,12 +135,7 @@ const PAUSE: [&str; 5] = [
     "notify-pause-3",
     "notify-pause-4",
 ];
-const LEVEL: [&str; 4] = [
-    "notify-level-0",
-    "notify-level-1",
-    "notify-level-2",
-    "notify-level-3",
-];
+const LEVEL: [&str; 3] = ["notify-level-0", "notify-level-1", "notify-level-2"];
 
 // The menu view over a fake session.
 
@@ -366,6 +361,8 @@ fn level_menu_sets_prefs(cx: &mut TestAppContext) {
     for sel in LEVEL {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
     }
+    // Three radios, no separate "Default" entry.
+    assert!(vcx.debug_bounds("notify-level-3").is_none());
     assert!(vcx.debug_bounds("notify-mute").is_some());
     assert!(vcx.debug_bounds("notify-pause-0").is_none());
 }
@@ -445,7 +442,7 @@ fn row_menu_notifications_drill_into_levels_and_mute_toggles(cx: &mut TestAppCon
     let b = vcx.debug_bounds("notify-levels").unwrap();
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert!(m2.read_with(vcx, |m, _| m.levels_open()));
-    let b = vcx.debug_bounds("notify-level-3").expect("levels shown");
+    let b = vcx.debug_bounds("notify-level-2").expect("levels shown");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     let got = calls.borrow().prefs.last().unwrap().1;
     assert_eq!(got.level, NotifyLevel::Nothing);
@@ -609,7 +606,8 @@ fn conversation_menu_lists_the_board_extras(cx: &mut TestAppContext) {
 fn thread_replies_and_sound_rows_flip_the_extras(cx: &mut TestAppContext) {
     let calls = Rc::<RefCell<Calls>>::default();
     let (_m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
-    for sel in ["notify-threads", "notify-sound"] {
+    // Sound opens its choices; "Off" (the second) turns the sound off.
+    for sel in ["notify-threads", "notify-sound", "notify-sound-1"] {
         let b = vcx.debug_bounds(sel).expect(sel);
         vcx.simulate_click(b.center(), gpui::Modifiers::none());
     }
@@ -632,6 +630,22 @@ fn thread_replies_and_sound_rows_flip_the_extras(cx: &mut TestAppContext) {
             ),
         ]
     );
+}
+
+/// The level follows the setting while it is `Default`: the radio of the
+/// settings level is chosen and tagged, and choosing it again stores
+/// `Default`, not the level itself.
+#[gpui::test]
+fn level_radios_tag_the_default_and_keep_following_it(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let (m, vcx) = setup(cx, src(&calls), MenuKind::Conversation(cid("C1")), vec![]);
+    // No settings store: the default is Mentions (the second radio).
+    let d = vcx.update(|_, cx| components::notify_default_level(cx));
+    assert_eq!(d, NotifyLevel::Mentions);
+    m.update(vcx, |m, cx| m.choose_level(NotifyLevel::Mentions, cx));
+    m.update(vcx, |m, cx| m.choose_level(NotifyLevel::All, cx));
+    let levels: Vec<_> = calls.borrow().prefs.iter().map(|(_, p)| p.level).collect();
+    assert_eq!(levels, [NotifyLevel::Default, NotifyLevel::All]);
 }
 
 #[gpui::test]

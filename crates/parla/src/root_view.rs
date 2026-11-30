@@ -2877,7 +2877,7 @@ impl RootView {
                             ChannelDetailsEvent::Invite => this.invite_people(c, window, cx),
                             ChannelDetailsEvent::Leave => this.confirm_admin(c, false, window, cx),
                             ChannelDetailsEvent::Archive => this.confirm_admin(c, true, window, cx),
-                            ChannelDetailsEvent::Close => {}
+                            _ => {}
                         }
                     }
                 }
@@ -2889,6 +2889,30 @@ impl RootView {
                     }
                     this.focus_composer(window, cx);
                     cx.notify();
+                }
+                ChannelDetailsEvent::PopOut => this.pop_out_conversation(window, cx),
+                ChannelDetailsEvent::ToggleStar
+                | ChannelDetailsEvent::Huddle
+                | ChannelDetailsEvent::Files
+                | ChannelDetailsEvent::Pins => {
+                    let Some(session) = this.ready.as_ref().map(|r| r.session.clone()) else {
+                        return;
+                    };
+                    let Some(c) = session.read(cx).selected().cloned() else {
+                        return;
+                    };
+                    match ev {
+                        ChannelDetailsEvent::ToggleStar => {
+                            let starred = session.read(cx).is_starred(&c);
+                            session.update(cx, |s, cx| s.set_starred(c, !starred, cx));
+                        }
+                        ChannelDetailsEvent::Huddle => session
+                            .update(cx, |s, cx| components::HuddleSource::join_huddle(s, c, cx)),
+                        ChannelDetailsEvent::Files => {
+                            this.show_tab(components::ConversationTab::Files, window, cx)
+                        }
+                        _ => this.toggle_pins(c, window, cx),
+                    }
                 }
             },
         );
@@ -4010,6 +4034,8 @@ impl RootView {
         let root = cx.entity().downgrade();
         let os = cx.platform_info().os;
         let starred = session.read(cx).is_starred(&c);
+        // A channel's entries name it ("View channel details", "Unstar channel").
+        let channel = components::NotifyControls::is_channel(session.read(cx), &c);
         let (c_details, s_details) = (c.clone(), session.clone());
         let (c_star, s_star) = (c.clone(), session.clone());
         let (c_read, s_read) = (c.clone(), session.clone());
@@ -4025,7 +4051,12 @@ impl RootView {
             });
         let extra = vec![
             components::MenuExtra::new(
-                t!(l, "menu-view-details").into_owned(),
+                if channel {
+                    t!(l, "menu-view-channel-details")
+                } else {
+                    t!(l, "menu-view-details")
+                }
+                .into_owned(),
                 std::rc::Rc::new(move |window, cx| {
                     s_details.update(cx, |s, cx| s.open(c_details.clone(), cx));
                     root.update(cx, |this, cx| {
@@ -4036,10 +4067,11 @@ impl RootView {
             )
             .icon(components::IconName::Info),
             components::MenuExtra::new(
-                if starred {
-                    t!(l, "menu-unstar")
-                } else {
-                    t!(l, "menu-star")
+                match (starred, channel) {
+                    (true, true) => t!(l, "menu-unstar-channel"),
+                    (true, false) => t!(l, "menu-unstar"),
+                    (false, true) => t!(l, "menu-star-channel"),
+                    (false, false) => t!(l, "menu-star"),
                 }
                 .into_owned(),
                 std::rc::Rc::new(move |_, cx| {
@@ -5325,7 +5357,7 @@ impl Render for RootView {
                     .pt(themes::metrics::LAYOUT_DIALOG_TOP)
                     .child(
                         div()
-                            .w(themes::metrics::LAYOUT_DIALOG_SM)
+                            .w(themes::metrics::LAYOUT_DIALOG_STATUS)
                             .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                                 this.close_status_dialog(window, cx)
                             }))

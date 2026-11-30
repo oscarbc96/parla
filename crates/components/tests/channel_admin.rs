@@ -215,7 +215,8 @@ fn browser_rows_carry_their_text_and_action_labels(cx: &mut TestAppContext) {
     assert_eq!(&*texts[0].action_label, "Join #design");
     assert_eq!(&*texts[0].meta, "12 members");
     assert_eq!(&*texts[1].action_label, "Open #general");
-    assert_eq!(&*texts[1].meta, "12 members \u{b7} Joined");
+    // "Joined" is a mark beside the name, not part of the meta line.
+    assert_eq!(&*texts[1].meta, "12 members");
 }
 
 /// The delete prompt names where the message goes from and shows it as a card
@@ -268,5 +269,46 @@ fn an_empty_preview_draws_no_box(cx: &mut TestAppContext) {
     assert_eq!(
         d.read_with(vcx, |d, _| d.preview_str().map(str::to_owned)),
         None
+    );
+}
+
+/// The create dialog: a name the rules change is offered as a suggestion to
+/// take, the description goes with Next, and the close button cancels.
+#[gpui::test]
+fn create_dialog_suggests_a_name_sends_the_description_and_closes(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| components::CreateChannelDialog::new(check(), cx));
+    let log = events::<_, components::CreateChannelEvent>(&d, vcx);
+    d.update(vcx, |d, cx| {
+        d.set_name("Launch", cx);
+        d.set_purpose(" Plans ", cx);
+    });
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    for sel in [
+        "create-channel-close",
+        "create-channel-steps",
+        "create-channel-purpose",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
+    }
+    let b = vcx
+        .debug_bounds("create-channel-suggestion")
+        .expect("suggestion");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("create-channel-suggestion").is_none());
+    d.update(vcx, |d, cx| d.submit(cx));
+    let b = vcx.debug_bounds("create-channel-close").expect("close");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(
+        *log.borrow(),
+        [
+            components::CreateChannelEvent::Create {
+                name: "launch".into(),
+                private: false,
+                purpose: Some("Plans".into()),
+            },
+            components::CreateChannelEvent::Cancel,
+        ]
     );
 }

@@ -136,15 +136,20 @@ pub fn name_problem_text(p: NameProblem, l: &Localizer) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CreateChannelEvent {
     /// Create `name` (normalized and checked); `private` makes it invite-only.
+    /// `purpose` is the optional description, set once the channel exists;
+    /// the host then offers to add people (step 2).
     Create {
         name: String,
         private: bool,
+        purpose: Option<String>,
     },
     Cancel,
 }
 
 pub struct CreateChannelDialog {
     name: Entity<TextInput>,
+    /// The optional description (board CreateChannel).
+    purpose: Entity<TextInput>,
     check: NameCheck,
     private: bool,
     /// The provider's answer to the last try (a taken name, ...).
@@ -170,8 +175,14 @@ impl CreateChannelDialog {
             this.error = None;
             cx.notify();
         });
+        let purpose = cx.new(|cx| {
+            let mut i = TextInput::new(cx);
+            i.set_placeholder(t!(l, "channel-edit-purpose-placeholder").into_owned());
+            i
+        });
         Self {
             name,
+            purpose,
             check,
             private: false,
             error: None,
@@ -209,6 +220,16 @@ impl CreateChannelDialog {
         self.error.as_deref()
     }
 
+    /// Sets the description (the field is typed into in the app).
+    pub fn set_purpose(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.purpose.update(cx, |t, cx| t.set_text(text, cx));
+    }
+
+    /// The description as it will be set; `None` when blank.
+    pub fn purpose(&self, cx: &App) -> Option<String> {
+        Some(self.purpose.read(cx).text().trim().to_string()).filter(|p| !p.is_empty())
+    }
+
     /// The provider refused the name (`Some`) or the host clears the wait.
     pub fn set_error(&mut self, error: Option<String>, cx: &mut Context<Self>) {
         self.error = error;
@@ -223,9 +244,11 @@ impl CreateChannelDialog {
         self.pending = true;
         self.error = None;
         let name = self.name(cx);
+        let purpose = self.purpose(cx);
         cx.emit(CreateChannelEvent::Create {
             name,
             private: self.private,
+            purpose,
         });
         cx.notify();
     }
@@ -235,93 +258,403 @@ impl CreateChannelDialog {
     }
 }
 
+/// A visibility card (the board's `.radio-card`): a radio, an icon and the
+/// title over one line; the chosen one has the accent ring on the soft accent.
+fn visibility_card(
+    id: &'static str,
+    icon: crate::icon::IconName,
+    title: String,
+    desc: String,
+    on: bool,
+    theme: &themes::Theme,
+) -> Stateful<Div> {
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let radio = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .mt(metrics::SPACE_1)
+        .size(metrics::SPACE_6)
+        .rounded(metrics::RADIUS_FULL)
+        .map(|d| {
+            if on {
+                // The ring: an accent disc with the card's ground inside.
+                d.bg(colors.element_background).child(
+                    div()
+                        .size(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_FULL)
+                        .bg(colors.surface_background),
+                )
+            } else {
+                d.border_1()
+                    .border_color(colors.border_strong)
+                    .bg(colors.surface_background)
+            }
+        });
+    let aria = SharedString::from(title.clone());
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .role(gpui::Role::RadioButton)
+        .aria_label(aria)
+        .aria_toggled(if on {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .gap(metrics::SPACE_5)
+        .p(metrics::SPACE_5)
+        .rounded(metrics::RADIUS_MD)
+        .border_1()
+        .cursor_pointer()
+        .tab_stop(true)
+        .focusable()
+        .focus_visible(crate::controls::focus_style(colors))
+        .map(|d| {
+            if on {
+                d.border_color(colors.element_background)
+                    .bg(colors.accent_soft)
+                    .shadow(vec![gpui::BoxShadow {
+                        color: colors.element_background,
+                        offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                        blur_radius: gpui::px(0.0),
+                        spread_radius: gpui::px(1.0),
+                        inset: false,
+                    }])
+            } else {
+                d.border_color(colors.border_strong)
+                    .bg(colors.surface_background)
+            }
+        })
+        .child(radio)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(metrics::SPACE_1)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_3)
+                        .text_size(metrics::FONT_SIZE_MD)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .text_color(if on {
+                            tokens.accent_soft_text
+                        } else {
+                            colors.text
+                        })
+                        .child(
+                            crate::icon::Icon::new(icon)
+                                .size(metrics::ICON_SIZE_BASE)
+                                .color(if on {
+                                    tokens.accent_soft_text
+                                } else {
+                                    colors.text
+                                }),
+                        )
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(desc),
+                ),
+        )
+}
+
+/// One step of the stepper: a numbered disc and its name, the current one
+/// on the accent.
+fn step(n: &'static str, name: String, on: bool, theme: &themes::Theme) -> Div {
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    div()
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_3)
+        .text_size(metrics::FONT_SIZE_XS)
+        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+        .text_color(if on { colors.text } else { tokens.text_subtle })
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::SPACE_7)
+                .rounded(metrics::RADIUS_FULL)
+                .text_size(metrics::FONT_SIZE_2XS)
+                .map(|d| {
+                    if on {
+                        d.bg(colors.element_background)
+                            .text_color(colors.text_on_accent)
+                    } else {
+                        d.bg(tokens.bg_sunken)
+                            .border_1()
+                            .border_color(colors.border)
+                    }
+                })
+                .child(n),
+        )
+        .child(name)
+}
+
 impl Render for CreateChannelDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
-        let muted = parla_tokens(&theme).text_subtle;
+        let tokens = parla_tokens(&theme);
         let l = i18n::gpui::localizer(cx);
         let typed = self.name.read(cx).text().to_string();
         let ChannelName { name, problem } = (self.check)(&typed);
-        // Say what is wrong only once something is typed.
+        // Say what is wrong only once something is typed; a name the rules
+        // can fix is offered as a suggestion to take.
+        let suggestion = (!name.is_empty() && name != typed).then(|| name.clone());
         let line = match (&self.error, problem) {
-            (Some(e), _) => Some((e.clone(), true)),
-            (None, Some(p)) if !typed.trim().is_empty() => Some((name_problem_text(p, &l), true)),
-            (None, None) if name != typed => Some((
+            (Some(e), _) => Some((e.clone(), true, None)),
+            (None, Some(p)) if !typed.trim().is_empty() => {
+                Some((name_problem_text(p, &l), true, None))
+            }
+            (None, None) if suggestion.is_some() => Some((
                 t!(l, "channel-create-as", name = name.clone()).into_owned(),
                 false,
+                suggestion,
             )),
             _ => None,
         };
         let can = problem.is_none() && !self.pending;
-        let kind = |id: &'static str, private: bool, title: String, desc: String| {
+        let error = line.as_ref().is_some_and(|(_, e, _)| *e);
+        let kind = |id: &'static str,
+                    private: bool,
+                    icon: crate::icon::IconName,
+                    title: String,
+                    desc: String| {
             let on = self.private == private;
-            let aria = SharedString::from(title.clone());
             crate::controls::on_activate(
-                crate::settings_controls::radio_card(id, title, desc, on, &colors, muted)
-                    .debug_selector(move || id.to_string())
-                    .role(gpui::Role::RadioButton)
-                    .aria_label(aria)
-                    .aria_toggled(if on {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    }),
+                visibility_card(id, icon, title, desc, on, &theme),
                 cx,
                 move |d: &mut Self, _, cx| d.set_private(private, cx),
             )
         };
         let visibility = t!(l, "channel-create-visibility").into_owned();
+        let this = cx.entity();
+        // The name field: a hash before the name, red while it is wrong.
+        let name_field = field_frame(
+            false,
+            &colors,
+            if error {
+                theme.status().error
+            } else {
+                tokens.border_control
+            },
+        )
+        .debug_selector(|| "create-channel-name".into())
+        .gap(metrics::SPACE_3)
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::Hash)
+                .size(metrics::ICON_SIZE_MD)
+                .color(tokens.text_subtle),
+        )
+        .child(div().flex_1().min_w_0().child(self.name.clone()));
+        let hint_line = line.map(|(text, err, take)| {
+            let colour = if err {
+                theme.status().error
+            } else {
+                tokens.text_subtle
+            };
+            div()
+                .debug_selector(|| "create-channel-hint".into())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(colour)
+                .when(err, |d| {
+                    d.child(
+                        crate::icon::Icon::new(crate::icon::IconName::Alert)
+                            .size(metrics::ICON_SIZE_SM)
+                            .color(colour),
+                    )
+                })
+                .child(text)
+                .when_some(take, |d, take| {
+                    let v = this.clone();
+                    let fill = take.clone();
+                    d.child(crate::controls::on_activate_app(
+                        crate::controls::no_focus_on_click(
+                            crate::controls::button_small(
+                                "create-channel-suggestion",
+                                take,
+                                ButtonKind::Secondary,
+                                &colors,
+                            )
+                            .debug_selector(|| "create-channel-suggestion".into()),
+                        ),
+                        move |_, cx| v.update(cx, |d, cx| d.set_name(&fill, cx)),
+                    ))
+                })
+        });
+        let v = this.clone();
         frame(
             "create-channel",
             t!(l, "channel-create-title").into_owned().into(),
             &colors,
         )
         .debug_selector(|| "create-channel".into())
+        .p(metrics::SPACE_0)
+        .gap(metrics::SPACE_0)
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
             match ev.keystroke.key.as_str() {
                 "escape" => this.cancel(cx),
-                "enter" => this.submit(cx),
+                // Enter is Next; Shift+Enter starts a new line in the
+                // description.
+                "enter" if !ev.keystroke.modifiers.shift => this.submit(cx),
                 _ => return,
             }
             cx.stop_propagation();
         }))
-        .child(title(t!(l, "channel-create-title").into_owned()))
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(metrics::SPACE_2)
-                .child(label(t!(l, "channel-field-name").into_owned(), &colors))
-                .child(field(&self.name, "create-channel-name", &theme))
-                .children(line.map(|(text, err)| {
-                    hint(text, err, &theme).debug_selector(|| "create-channel-hint".into())
-                })),
+                .items_start()
+                .gap(metrics::SPACE_5)
+                .pt(metrics::SPACE_7)
+                .pl(metrics::SPACE_8)
+                .pr(metrics::SPACE_7)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(metrics::SPACE_2)
+                        .child(title(t!(l, "channel-create-title").into_owned()))
+                        .child(
+                            div()
+                                .text_size(metrics::FONT_SIZE_SM)
+                                .text_color(colors.text_muted)
+                                .child(t!(l, "channel-create-subtitle").into_owned()),
+                        ),
+                )
+                .child(
+                    crate::controls::icon_button(
+                        "create-channel-close",
+                        crate::icon::IconName::X,
+                        t!(l, "channel-close").into_owned(),
+                        &colors,
+                        move |_, cx| v.update(cx, |d, cx| d.cancel(cx)),
+                    )
+                    .debug_selector(|| "create-channel-close".into()),
+                ),
         )
         .child(
             div()
+                .debug_selector(|| "create-channel-steps".into())
                 .flex()
-                .flex_col()
-                .gap(metrics::SPACE_3)
-                .id("create-channel-visibility")
-                .role(gpui::Role::RadioGroup)
-                .aria_label(SharedString::from(visibility.clone()))
-                .child(label(visibility, &colors))
-                .child(kind(
-                    "create-channel-public",
-                    false,
-                    t!(l, "channel-create-public").into_owned(),
-                    t!(l, "channel-create-public-hint").into_owned(),
-                ))
-                .child(kind(
-                    "create-channel-private",
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .pt(metrics::SPACE_6)
+                .px(metrics::SPACE_8)
+                .child(step(
+                    "1",
+                    t!(l, "channel-create-step-details").into_owned(),
                     true,
-                    t!(l, "channel-create-private").into_owned(),
-                    t!(l, "channel-create-private-hint").into_owned(),
+                    &theme,
+                ))
+                .child(div().w(metrics::SPACE_8).h(gpui::px(1.0)).bg(colors.border))
+                .child(step(
+                    "2",
+                    t!(l, "channel-create-step-people").into_owned(),
+                    false,
+                    &theme,
                 )),
         )
         .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_6)
+                .pt(metrics::SPACE_6)
+                .px(metrics::SPACE_8)
+                .pb(metrics::SPACE_4)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_3)
+                        .child(label(t!(l, "channel-field-name").into_owned(), &colors))
+                        .child(name_field)
+                        .children(hint_line),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_3)
+                        .child(label(t!(l, "channel-create-purpose").into_owned(), &colors))
+                        .child(
+                            field_frame(false, &colors, tokens.border_control)
+                                .debug_selector(|| "create-channel-purpose".into())
+                                .items_start()
+                                .h(metrics::SPACE_12)
+                                .child(div().flex_1().min_w_0().child(self.purpose.clone())),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_4)
+                        .id("create-channel-visibility")
+                        .role(gpui::Role::RadioGroup)
+                        .aria_label(SharedString::from(visibility.clone()))
+                        .child(label(visibility, &colors))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(metrics::SPACE_4)
+                                .child(kind(
+                                    "create-channel-public",
+                                    false,
+                                    crate::icon::IconName::Hash,
+                                    t!(l, "channel-create-public").into_owned(),
+                                    t!(l, "channel-create-public-hint").into_owned(),
+                                ))
+                                .child(kind(
+                                    "create-channel-private",
+                                    true,
+                                    crate::icon::IconName::Lock,
+                                    t!(l, "channel-create-private").into_owned(),
+                                    t!(l, "channel-create-private-hint").into_owned(),
+                                )),
+                        ),
+                ),
+        )
+        .child(
             footer()
+                .items_center()
+                .mt(metrics::SPACE_4)
+                .pt(metrics::SPACE_5)
+                .px(metrics::SPACE_8)
+                .pb(metrics::SPACE_7)
+                .border_t_1()
+                .border_color(tokens.border_subtle)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(t!(l, "channel-create-next-hint").into_owned()),
+                )
                 .child(crate::controls::on_activate(
                     button(
                         "create-channel-cancel",
@@ -336,7 +669,7 @@ impl Render for CreateChannelDialog {
                 .child(crate::controls::on_activate(
                     button(
                         "create-channel-submit",
-                        t!(l, "channel-create-submit").into_owned(),
+                        t!(l, "channel-create-next").into_owned(),
                         true,
                         can,
                         &colors,
@@ -364,7 +697,7 @@ pub struct BrowseRow {
 /// A browser row's words, built when the rows or the join change, not per frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BrowseRowText {
-    /// "12 members · Joined".
+    /// "12 members".
     pub meta: SharedString,
     /// The button's text: Join, Joining… or Open.
     pub action: SharedString,
@@ -398,6 +731,8 @@ pub struct ChannelBrowser {
     /// The timer for the typed query; a new keystroke drops (cancels) it.
     pending: Option<gpui::Task<()>>,
     private_label: SharedString,
+    /// "Joined", beside the name of a channel the user is in.
+    joined_label: SharedString,
     loading: bool,
     has_more: bool,
     error: Option<String>,
@@ -437,6 +772,7 @@ impl ChannelBrowser {
             texts: Vec::new(),
             pending: None,
             private_label: t!(l, "channel-create-private").into_owned().into(),
+            joined_label: t!(l, "channel-browse-joined").into_owned().into(),
             loading: true,
             has_more: false,
             error: None,
@@ -469,14 +805,9 @@ impl ChannelBrowser {
             .iter()
             .map(|r| {
                 let mut meta = String::new();
+                // "Joined" is a mark beside the name, not part of this line.
                 if let Some(n) = r.members {
                     meta.push_str(&t!(l, "channel-browse-members", count = n));
-                }
-                if r.is_member {
-                    if !meta.is_empty() {
-                        meta.push_str(" \u{b7} ");
-                    }
-                    meta.push_str(&t!(l, "channel-browse-joined"));
                 }
                 let name = r.name.to_string();
                 let (action, action_label) = if r.is_member {
@@ -600,16 +931,42 @@ impl Render for ChannelBrowser {
                 .role(gpui::Role::Button)
                 .aria_label(text.action_label.clone()),
             );
+            // The board's 36 px tile with the channel's hash or lock.
+            let tile = div()
+                .id(("browse-kind", ix))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(metrics::LAYOUT_MSG_AVATAR)
+                .rounded(metrics::RADIUS_MD)
+                .bg(tokens.bg_sunken)
+                .border_1()
+                .border_color(colors.border)
+                .when(r.private, |d| {
+                    d.role(gpui::Role::Image)
+                        .aria_label(self.private_label.clone())
+                })
+                .child(
+                    crate::icon::Icon::new(if r.private {
+                        crate::icon::IconName::Lock
+                    } else {
+                        crate::icon::IconName::Hash
+                    })
+                    .size(metrics::ICON_SIZE_MD)
+                    .color(colors.text_muted),
+                );
             list = list.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(metrics::SPACE_5)
-                    .px(metrics::SPACE_3)
-                    .py(metrics::SPACE_4)
+                    .px(metrics::SPACE_2)
+                    .py(metrics::SPACE_5)
                     .when(ix > 0, |d| {
                         d.border_t_1().border_color(tokens.border_subtle)
                     })
+                    .child(tile)
                     .child(
                         div()
                             .flex()
@@ -625,27 +982,30 @@ impl Render for ChannelBrowser {
                                     .min_w_0()
                                     .text_size(metrics::FONT_SIZE_MD)
                                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                    .map(|d| {
-                                        if r.private {
-                                            d.child(
-                                                div()
-                                                    .id(("browse-private", ix))
-                                                    .flex_none()
-                                                    .role(gpui::Role::Image)
-                                                    .aria_label(self.private_label.clone())
-                                                    .child(
-                                                        crate::icon::Icon::new(
-                                                            crate::icon::IconName::Lock,
-                                                        )
-                                                        .size(metrics::ICON_SIZE_SM)
-                                                        .color(colors.text_muted),
-                                                    ),
-                                            )
-                                        } else {
-                                            d.child(div().flex_none().child("#"))
-                                        }
-                                    })
-                                    .child(div().min_w_0().truncate().child(r.name.clone())),
+                                    .child(div().min_w_0().truncate().child(r.name.clone()))
+                                    .when(r.is_member, |d| {
+                                        d.child(
+                                            div()
+                                                .debug_selector(move || {
+                                                    format!("browse-joined-{ix}")
+                                                })
+                                                .flex()
+                                                .flex_none()
+                                                .items_center()
+                                                .gap(metrics::SPACE_1)
+                                                .text_size(metrics::FONT_SIZE_XS)
+                                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                                .text_color(theme.status().success)
+                                                .child(
+                                                    crate::icon::Icon::new(
+                                                        crate::icon::IconName::Check,
+                                                    )
+                                                    .size(metrics::ICON_SIZE_SM)
+                                                    .color(theme.status().success),
+                                                )
+                                                .child(self.joined_label.clone()),
+                                        )
+                                    }),
                             )
                             .when(!meta.is_empty(), |d| {
                                 d.child(
@@ -670,6 +1030,18 @@ impl Render for ChannelBrowser {
                     })),
             );
         }
+        // "6 results for “design”" once a search has rows.
+        let query = self.query.read(cx).text().trim().to_string();
+        let results =
+            (!query.is_empty() && !self.rows.is_empty() && self.error.is_none()).then(|| {
+                t!(
+                    l,
+                    "channel-browse-results",
+                    count = self.rows.len(),
+                    query = query.clone()
+                )
+                .into_owned()
+            });
         let status = if let Some(e) = &self.error {
             Some(hint(e.clone(), true, &theme))
         } else if self.loading && self.rows.is_empty() {
@@ -707,18 +1079,44 @@ impl Render for ChannelBrowser {
                 .gap(metrics::SPACE_4)
                 .child(title(t!(l, "channel-browse-title").into_owned()))
                 .child(crate::controls::on_activate(
-                    button(
-                        "browse-create",
-                        t!(l, "channel-browse-create").into_owned(),
-                        false,
-                        true,
-                        &colors,
+                    crate::controls::no_focus_on_click(
+                        crate::controls::button_frame(
+                            "browse-create",
+                            ButtonKind::Primary,
+                            true,
+                            &colors,
+                        )
+                        .debug_selector(|| "browse-create".into())
+                        .gap(metrics::SPACE_3)
+                        .child(
+                            crate::icon::Icon::new(crate::icon::IconName::Plus)
+                                .size(metrics::ICON_SIZE_MD)
+                                .color(colors.text_on_accent),
+                        )
+                        .child(t!(l, "channel-browse-create").into_owned()),
                     ),
                     cx,
                     |_, _, cx| cx.emit(ChannelBrowserEvent::Create),
                 )),
         )
-        .child(field(&self.query, "browse-query", &theme))
+        .child(
+            field_frame(false, &colors, tokens.border_control)
+                .debug_selector(|| "browse-query".into())
+                .gap(metrics::SPACE_4)
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::Search)
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(tokens.text_subtle),
+                )
+                .child(div().flex_1().min_w_0().child(self.query.clone())),
+        )
+        .children(results.map(|r| {
+            div()
+                .debug_selector(|| "browse-count".into())
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(r)
+        }))
         .children(status.map(|s| s.debug_selector(|| "browse-status".into())))
         .child(list)
         .child(

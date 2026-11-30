@@ -71,6 +71,8 @@ struct Src {
     can_status: bool,
     can_presence: bool,
     opened_dms: Vec<UserId>,
+    can_huddle: bool,
+    huddles: Vec<UserId>,
     closed: usize,
     presences: Vec<PresenceSetting>,
 }
@@ -105,6 +107,12 @@ impl ProfileSource for Src {
     }
     fn open_dm(&mut self, u: &UserId, _: &mut gpui::App) {
         self.opened_dms.push(u.clone());
+    }
+    fn can_huddle(&self, u: &UserId) -> bool {
+        self.can_huddle && self.dms.contains(u)
+    }
+    fn huddle_with(&mut self, u: &UserId, _: &mut gpui::App) {
+        self.huddles.push(u.clone());
     }
     fn close_profile(&mut self, _: &mut gpui::App) {
         self.closed += 1;
@@ -160,7 +168,10 @@ fn panel_shows_fields_and_local_time() {
     assert_eq!(m.phone.as_deref(), Some("+34 600 000 000"));
     assert_eq!(m.fields, [("Team".to_string(), "Platform".to_string())]);
     assert_eq!(m.status.as_deref(), Some("\u{1f334} On holiday"));
-    assert_eq!(m.local_time.as_deref(), Some("11:00, 1 h ahead of you"));
+    assert_eq!(
+        m.local_time.as_deref(),
+        Some("11:00 \u{b7} Madrid (1 hour ahead)")
+    );
 }
 
 #[test]
@@ -172,17 +183,22 @@ fn local_time_names_the_offset_from_the_viewer() {
     };
     assert_eq!(
         at("America/New_York", "Europe/Madrid").as_deref(),
-        Some("05:00, 6 h behind you")
+        Some("05:00 \u{b7} New York (6 hours behind)")
     );
     assert_eq!(
         at("Asia/Kolkata", "Europe/London").as_deref(),
-        Some("15:30, 5 h 30 min ahead of you")
+        Some("15:30 \u{b7} Kolkata (5 h 30 min ahead)")
     );
     assert_eq!(
         at("Europe/Madrid", "Europe/Paris").as_deref(),
-        Some("11:00, same time as you")
+        Some("11:00 \u{b7} Madrid (same time)")
     );
     assert_eq!(at("Not/AZone", "Europe/Paris"), None);
+    assert_eq!(
+        components::zone_place("America/Argentina/Buenos_Aires"),
+        "Buenos Aires"
+    );
+    assert_eq!(components::zone_place("UTC"), "UTC");
     // No zone at all.
     let src = with(profile("u2", "Bob"));
     assert_eq!(model(&src, "u2", "Europe/Paris").local_time, None);
@@ -365,6 +381,49 @@ fn message_opens_the_dm_and_closes(cx: &mut TestAppContext) {
         assert_eq!(s.closed, 1);
     });
     assert_eq!(closed.load(Ordering::SeqCst), 1);
+}
+
+/// The board's header: a cover, the name with a pronoun chip, the presence
+/// and status line, and Message and Huddle with their icons.
+#[gpui::test]
+fn panel_draws_the_cover_and_starts_a_huddle(cx: &mut TestAppContext) {
+    let mut p = profile("u2", "Bob");
+    p.pronouns = Some(Arc::from("he/him"));
+    p.status = Some(palm("On holiday", None));
+    let mut s = with(p);
+    s.shown = Some(uid("u2"));
+    s.dms.insert(uid("u2"));
+    s.presence.insert(uid("u2"), false);
+    s.can_huddle = true;
+    let (src, _panel, vcx) = setup(cx, s);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    for sel in [
+        "profile-cover",
+        "profile-pronouns",
+        "profile-presence",
+        "profile-message",
+        "profile-huddle-start",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel}");
+    }
+    let cover = vcx.debug_bounds("profile-cover").expect("cover");
+    assert_eq!(cover.size.height, themes::metrics::LAYOUT_PROFILE_COVER);
+    let b = vcx.debug_bounds("profile-huddle-start").expect("huddle");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    src.read_with(vcx, |s, _| assert_eq!(s.huddles, [uid("u2")]));
+    // No direct message, no Huddle.
+    let mut s = with(profile("u3", "Cai"));
+    s.shown = Some(uid("u3"));
+    s.can_huddle = true;
+    let (_src, panel, vcx) = setup(cx, s);
+    assert!(
+        !panel
+            .read_with(vcx, |p, cx| p.model(cx))
+            .unwrap()
+            .can_huddle
+    );
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("profile-huddle-start").is_none());
 }
 
 #[gpui::test]
@@ -721,7 +780,7 @@ impl gpui::Render for DialogHost {
             .pt(themes::metrics::LAYOUT_DIALOG_TOP)
             .child(
                 gpui::div()
-                    .w(themes::metrics::LAYOUT_DIALOG_SM)
+                    .w(themes::metrics::LAYOUT_DIALOG_STATUS)
                     .child(self.dialog.clone()),
             )
     }
@@ -738,7 +797,7 @@ fn status_dialog_buttons_stay_visible_in_a_short_window(cx: &mut TestAppContext)
     vcx.simulate_resize(gpui::size(gpui::px(800.0), gpui::px(600.0)));
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
-    for b in ["status-save", "status-cancel", "status-clear"] {
+    for b in ["status-save", "status-cancel"] {
         let r = vcx.debug_bounds(b).unwrap_or_else(|| panic!("{b}"));
         assert!(r.bottom() <= gpui::px(600.0), "{b} at {:?}", r.bottom());
     }
@@ -756,6 +815,57 @@ fn status_dialog_names_the_workspace_above_the_presets(cx: &mut TestAppContext) 
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("status-presets-heading").is_some());
     assert!(vcx.debug_bounds("status-preset-0").is_some());
+}
+
+/// The status field holds the emoji, the text and a clear button; the
+/// dialog has a close button and "Clear after" is a dropdown.
+#[gpui::test]
+fn status_dialog_field_clear_close_and_expiry_dropdown(cx: &mut TestAppContext) {
+    let (d, saved, vcx) = dialog(cx, Some(palm("Away", None)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    for sel in [
+        "status-field",
+        "status-emoji",
+        "status-field-clear",
+        "status-close",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} missing");
+    }
+    // The clear button empties the field and saves nothing; Save then clears.
+    let x = vcx.debug_bounds("status-field-clear").expect("clear");
+    vcx.simulate_click(x.center(), gpui::Modifiers::none());
+    assert!(saved.lock().unwrap().is_empty(), "clear saved");
+    assert_eq!(d.read_with(vcx, |d, cx| d.status(cx)), None);
+    // The expiry list is closed until its button is pressed; a choice closes it.
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("status-expiry-0").is_none(), "list open");
+    let b = vcx.debug_bounds("status-expiry-button").expect("dropdown");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert!(d.read_with(vcx, |d, _| d.expiry_menu_open()));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let row = vcx.debug_bounds("status-expiry-2").expect("1 hour row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    assert!(!d.read_with(vcx, |d, _| d.expiry_menu_open()));
+    d.update(vcx, |d, cx| {
+        d.set_text("Lunch", cx);
+        d.save(cx);
+    });
+    // The close button cancels.
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let c = vcx.debug_bounds("status-close").expect("close");
+    vcx.simulate_click(c.center(), gpui::Modifiers::none());
+    let got = saved.lock().unwrap().clone();
+    assert_eq!(
+        got,
+        [
+            StatusDialogEvent::Save(Some(Status {
+                emoji: None,
+                text: Arc::from("Lunch"),
+                expires: Some(NOW + 3600),
+            })),
+            StatusDialogEvent::Cancel,
+        ]
+    );
 }
 
 /// A preset row is a tab stop: Enter on it fills the dialog and saves nothing.

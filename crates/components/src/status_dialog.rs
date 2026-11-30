@@ -1,4 +1,4 @@
-//! The "Set a status" dialog: an emoji, a text and when to clear it.
+//! The "Set your status" dialog: an emoji, a text and when to clear it.
 
 use domain::{EmojiRef, Status};
 use gpui::{
@@ -156,6 +156,11 @@ pub struct StatusDialog {
     choice: ExpiryChoice,
     picker: Option<Entity<EmojiPicker>>,
     _picker_subs: Vec<gpui::Subscription>,
+    /// The "Clear after" dropdown is open.
+    expiry_open: bool,
+    /// The dropdown closed on this mouse press, so the button's click that
+    /// follows does not open it again.
+    expiry_just_closed: bool,
     focus: FocusHandle,
     /// The workspace whose presets the dialog lists, for the caps heading.
     workspace: Option<gpui::SharedString>,
@@ -200,6 +205,8 @@ impl StatusDialog {
             choice,
             picker: None,
             _picker_subs: Vec::new(),
+            expiry_open: false,
+            expiry_just_closed: false,
             focus: cx.focus_handle(),
             workspace: None,
         }
@@ -222,6 +229,30 @@ impl StatusDialog {
 
     pub fn choose(&mut self, c: ExpiryChoice, cx: &mut Context<Self>) {
         self.choice = c;
+        self.expiry_open = false;
+        cx.notify();
+    }
+
+    /// Whether the "Clear after" dropdown is open.
+    pub fn expiry_menu_open(&self) -> bool {
+        self.expiry_open
+    }
+
+    /// Opens or closes the "Clear after" dropdown.
+    pub fn toggle_expiry_menu(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.expiry_just_closed) {
+            return;
+        }
+        self.expiry_open = !self.expiry_open;
+        cx.notify();
+    }
+
+    /// Empties the status field (emoji and text); Save then clears the status.
+    pub fn clear_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.text.update(cx, |t, cx| t.set_text("", cx));
+        self.emoji = None;
+        let f = self.text.read(cx).focus_handle(cx);
+        window.focus(&f, cx);
         cx.notify();
     }
 
@@ -311,11 +342,96 @@ impl StatusDialog {
     }
 }
 
+impl StatusDialog {
+    /// The "Clear after" dropdown list, floated under its button.
+    fn expiry_menu(
+        &self,
+        l: &Localizer,
+        colors: &themes::ThemeColors,
+        tokens: &themes::ParlaTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let hover = colors.element_active;
+        let mut menu = div()
+            .id("status-expiry-menu")
+            .debug_selector(|| "status-expiry-menu".into())
+            .mt(themes::metrics::SPACE_2)
+            .p(themes::metrics::SPACE_2)
+            .min_w(themes::metrics::LAYOUT_FIELD_MD)
+            .flex()
+            .flex_col()
+            .rounded(themes::metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_md()
+            .text_size(themes::metrics::FONT_SIZE_MD)
+            .text_color(colors.text)
+            .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "escape" {
+                    this.expiry_open = false;
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+            }))
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if std::mem::take(&mut this.expiry_open) {
+                    this.expiry_just_closed = true;
+                    let me = cx.entity();
+                    // The press reaches the dropdown button's handler before this runs.
+                    window.defer(cx, move |_, cx| {
+                        me.update(cx, |d, _| d.expiry_just_closed = false)
+                    });
+                    cx.notify();
+                }
+            }));
+        for (ix, r) in expiry_rows(l).into_iter().enumerate() {
+            let on = self.choice == r.choice;
+            let choice = r.choice;
+            menu = menu.child(crate::controls::on_activate(
+                div()
+                    .id(("status-expiry", ix))
+                    .debug_selector(move || format!("status-expiry-{ix}"))
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .h(themes::metrics::LAYOUT_ROW_COMPACT)
+                    .px(themes::metrics::SPACE_4)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(colors))
+                    .when(!on, |d| d.hover(move |d| d.bg(hover)))
+                    .when(on, |d| {
+                        d.bg(colors.accent_soft)
+                            .text_color(tokens.accent_soft_text)
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    })
+                    .child(div().w(themes::metrics::SPACE_5).children(on.then(|| {
+                        crate::icon::Icon::new(crate::icon::IconName::Check)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(tokens.accent_soft_text)
+                    })))
+                    .child(r.label),
+                cx,
+                move |d, _, cx| d.choose(choice, cx),
+            ));
+        }
+        gpui::deferred(
+            gpui::anchored()
+                .snap_to_window_with_margin(themes::metrics::SPACE_2)
+                .child(menu),
+        )
+        .priority(1)
+    }
+}
+
 impl Render for StatusDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The host puts the dialog `LAYOUT_DIALOG_TOP` below the window top;
         // it ends a margin above the bottom, its body scrolling between the
-        // pinned title and buttons.
+        // pinned title and footer.
         let max_h = (window.viewport_size().height
             - themes::metrics::LAYOUT_DIALOG_TOP
             - themes::metrics::SPACE_9)
@@ -329,60 +445,80 @@ impl Render for StatusDialog {
         // `element_selected` equals `accent_soft` in Parla Light.
         let hover = colors.element_active;
         let this = cx.entity();
-        let field = |input: Entity<TextInput>, sel: &'static str| {
-            crate::controls::field_frame(false, &colors, tokens.border_control)
-                .debug_selector(move || sel.to_string())
-                .flex_1()
-                .child(input)
-        };
-        let emoji_label = self
-            .emoji
-            .as_ref()
-            .map_or_else(|| "+".to_string(), crate::reactions::glyph);
+        let text_focused = self.text.read(cx).focus_handle(cx).is_focused(window);
+        // The board's status input: one field holding the emoji, the text and
+        // a clear button, with the focus border while the text has the focus.
+        let emoji_glyph = self.emoji.as_ref().map(crate::reactions::glyph);
         let v = this.clone();
-        let emoji_button = crate::controls::field_frame(false, &colors, tokens.border_control)
-            .id("status-emoji")
-            .debug_selector(|| "status-emoji".into())
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .child(emoji_label)
-            .on_click(move |_, w, cx| v.update(cx, |d, cx| d.toggle_picker(w, cx)));
-        let mut rows = div()
-            .id("status-rows")
+        let emoji_button = crate::controls::no_focus_on_click(
+            div()
+                .id("status-emoji")
+                .debug_selector(|| "status-emoji".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                .rounded(themes::metrics::RADIUS_SM)
+                .cursor_pointer()
+                .tab_stop(true)
+                .focusable()
+                .focus_visible(crate::controls::focus_style(&colors))
+                .hover(move |d| d.bg(hover))
+                .tooltip(crate::reactions::tooltip_shared(
+                    t!(l, "status-emoji-pick").into_owned().into(),
+                ))
+                .text_size(themes::metrics::FONT_SIZE_XL)
+                .map(|d| match emoji_glyph {
+                    Some(g) => d.child(g),
+                    None => d.child(
+                        crate::icon::Icon::new(crate::icon::IconName::Smile)
+                            .size(themes::metrics::ICON_SIZE_LG)
+                            .color(colors.text_muted),
+                    ),
+                }),
+        );
+        let emoji_button =
+            crate::controls::on_activate(emoji_button, cx, |d, w, cx| d.toggle_picker(w, cx));
+        let v2 = v.clone();
+        let status_field = div()
+            .id("status-field")
+            .debug_selector(|| "status-field".into())
             .flex()
-            .flex_col()
-            .gap(themes::metrics::SPACE_1);
-        for (ix, r) in expiry_rows(&l).into_iter().enumerate() {
-            let on = self.choice == r.choice;
-            let v = this.clone();
-            let choice = r.choice;
-            rows = rows.child(
+            .items_center()
+            .gap(themes::metrics::SPACE_4)
+            .h(themes::metrics::LAYOUT_FIELD_LG)
+            .pl(themes::metrics::SPACE_3)
+            .pr(themes::metrics::SPACE_3)
+            .rounded(themes::metrics::RADIUS_MD)
+            .bg(colors.surface_background)
+            .text_size(themes::metrics::FONT_SIZE_MD)
+            .border_1()
+            .border_color(tokens.border_control)
+            // The focus border is the 2px inset ring, so the field keeps its size.
+            .when(text_focused, |d| {
+                d.border_color(gpui::transparent_black())
+                    .shadow(crate::controls::ring(&colors))
+            })
+            .child(emoji_button)
+            .child(
                 div()
-                    .id(("status-expiry", ix))
-                    .debug_selector(move || format!("status-expiry-{ix}"))
-                    .flex()
-                    .items_center()
-                    .gap(themes::metrics::SPACE_5)
-                    .h(themes::metrics::LAYOUT_ROW_COZY)
-                    .px(themes::metrics::SPACE_5)
-                    .rounded(themes::metrics::RADIUS_MD)
-                    .cursor_pointer()
-                    .text_size(themes::metrics::FONT_SIZE_MD)
-                    .when(!on, |d| d.hover(move |d| d.bg(hover)))
-                    .when(on, |d| {
-                        d.bg(colors.accent_soft)
-                            .text_color(tokens.accent_soft_text)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                    })
-                    .child(div().w(themes::metrics::SPACE_5).children(on.then(|| {
-                        crate::icon::Icon::new(crate::icon::IconName::Check)
-                            .size(themes::metrics::ICON_SIZE_SM)
-                            .color(tokens.accent_soft_text)
-                    })))
-                    .child(r.label)
-                    .on_click(move |_, _, cx| v.update(cx, |d, cx| d.choose(choice, cx))),
+                    .debug_selector(|| "status-text".into())
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.text.clone()),
+            )
+            .child(
+                crate::controls::icon_button_sized(
+                    "status-field-clear",
+                    crate::icon::IconName::X,
+                    t!(l, "status-field-clear").into_owned(),
+                    crate::controls::IconButtonSize::Small,
+                    &colors,
+                    move |w, cx| v2.update(cx, |d, cx| d.clear_field(w, cx)),
+                )
+                .debug_selector(|| "status-field-clear".into()),
             );
-        }
         let current = self.status(cx);
         let expiry_label = |c: ExpiryChoice| {
             expiry_rows(&l)
@@ -443,6 +579,66 @@ impl Render for StatusDialog {
                 move |_, cx| v.update(cx, |d, cx| d.apply_preset(ix, cx)),
             ));
         }
+        let field_label = |text: String| {
+            div()
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text_muted)
+                .child(text)
+        };
+        // "Clear after": a dropdown button, the list floated under it.
+        let open = self.expiry_open;
+        let dropdown = crate::controls::on_activate(
+            crate::controls::button_frame(
+                "status-expiry-button",
+                ButtonKind::Secondary,
+                true,
+                &colors,
+            )
+            .debug_selector(|| "status-expiry-button".into())
+            .justify_between()
+            .gap(themes::metrics::SPACE_4)
+            .child(expiry_label(self.choice))
+            .child(
+                crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                    .size(themes::metrics::ICON_SIZE_SM)
+                    .color(colors.text_muted),
+            ),
+            cx,
+            |d, _, cx| d.toggle_expiry_menu(cx),
+        );
+        let menu = open.then(|| self.expiry_menu(&l, &colors, &tokens, cx));
+        let clear_after = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(themes::metrics::SPACE_3)
+            .child(field_label(t!(l, "status-clear-after").into_owned()))
+            .child(dropdown)
+            .children(menu);
+        let custom = (self.choice == ExpiryChoice::Custom).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(themes::metrics::SPACE_3)
+                .child(field_label(t!(l, "status-custom-label").into_owned()))
+                .child(
+                    crate::controls::field_frame(false, &colors, tokens.border_control)
+                        .debug_selector(|| "status-custom".into())
+                        .child(self.custom.clone()),
+                )
+                .when(invalid, |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.status().error)
+                            .child(t!(l, "status-custom-hint").into_owned()),
+                    )
+                })
+        });
         let button = |id: &'static str, label: String, accent: bool| {
             let kind = if accent {
                 ButtonKind::Primary
@@ -454,6 +650,7 @@ impl Render for StatusDialog {
                     .debug_selector(move || id.to_string()),
             )
         };
+        let v = this.clone();
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -467,8 +664,6 @@ impl Render for StatusDialog {
             .flex()
             .flex_col()
             .max_h(max_h)
-            .gap(themes::metrics::SPACE_4)
-            .p(themes::metrics::SPACE_6)
             .bg(colors.elevated_surface_background)
             .border_1()
             .border_color(colors.border)
@@ -477,16 +672,37 @@ impl Render for StatusDialog {
             .text_color(colors.text)
             .child(
                 div()
-                    .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                    .text_size(themes::metrics::FONT_SIZE_2XL)
-                    .child(t!(l, "status-title").into_owned()),
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .pt(themes::metrics::SPACE_7)
+                    .px(themes::metrics::SPACE_7)
+                    .pb(themes::metrics::SPACE_5)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_size(themes::metrics::FONT_SIZE_2XL)
+                            .child(t!(l, "status-title").into_owned()),
+                    )
+                    .child(
+                        crate::controls::icon_button(
+                            "status-close",
+                            crate::icon::IconName::X,
+                            t!(l, "status-close").into_owned(),
+                            &colors,
+                            move |_, cx| v.update(cx, |d, cx| d.cancel(cx)),
+                        )
+                        .debug_selector(|| "status-close".into()),
+                    ),
             )
             .child(
                 div()
-                    .flex()
-                    .gap_2()
-                    .child(emoji_button)
-                    .child(field(self.text.clone(), "status-text")),
+                    .flex_none()
+                    .px(themes::metrics::SPACE_7)
+                    .child(status_field),
             )
             .children(self.picker.clone())
             .child(
@@ -495,54 +711,64 @@ impl Render for StatusDialog {
                     .debug_selector(|| "status-body".into())
                     .flex()
                     .flex_col()
-                    .gap(themes::metrics::SPACE_4)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .children(self.workspace.as_ref().map(|w| {
-                        div()
-                            .debug_selector(|| "status-presets-heading".into())
-                            .text_size(themes::metrics::FONT_SIZE_2XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_color(tokens.text_subtle)
-                            .child(
-                                t!(l, "status-presets-for", workspace = w.to_string())
-                                    .to_uppercase(),
-                            )
-                    }))
-                    .child(presets)
                     .child(
                         div()
-                            .mt(themes::metrics::SPACE_4)
-                            .text_size(themes::metrics::FONT_SIZE_XS)
-                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                            .text_color(colors.text_muted)
-                            .child(t!(l, "status-clear-after").into_owned()),
+                            .flex()
+                            .flex_col()
+                            .gap(themes::metrics::SPACE_3)
+                            .px(themes::metrics::SPACE_7)
+                            .pt(themes::metrics::SPACE_6)
+                            .children(self.workspace.as_ref().map(|w| {
+                                div()
+                                    .debug_selector(|| "status-presets-heading".into())
+                                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .text_color(tokens.text_subtle)
+                                    .child(
+                                        t!(l, "status-presets-for", workspace = w.to_string())
+                                            .to_uppercase(),
+                                    )
+                            }))
+                            .child(presets),
                     )
-                    .child(rows)
-                    .when(self.choice == ExpiryChoice::Custom, |d| {
-                        d.child(field(self.custom.clone(), "status-custom"))
-                            .when(invalid, |d| {
-                                d.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.status().error)
-                                        .child(t!(l, "status-custom-hint").into_owned()),
-                                )
-                            })
-                    }),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(themes::metrics::SPACE_6)
+                            .mt(themes::metrics::SPACE_4)
+                            .px(themes::metrics::SPACE_7)
+                            .py(themes::metrics::SPACE_6)
+                            .border_t_1()
+                            .border_color(tokens.border_subtle)
+                            .child(clear_after)
+                            // The second column holds the custom minutes, or
+                            // keeps the dropdown at half the width.
+                            .child(custom.unwrap_or_else(|| div().flex_1())),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .flex_none()
-                    .gap_2()
-                    .justify_end()
-                    .child(crate::controls::on_activate(
-                        button("status-clear", t!(l, "status-clear").into_owned(), false),
-                        cx,
-                        |d, _, cx| d.clear(cx),
-                    ))
+                    .items_center()
+                    .gap(themes::metrics::SPACE_4)
+                    .px(themes::metrics::SPACE_7)
+                    .py(themes::metrics::SPACE_5)
+                    .bg(tokens.bg_sunken)
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .rounded_b(themes::metrics::RADIUS_LG)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(t!(l, "status-footer-hint").into_owned()),
+                    )
                     .child(crate::controls::on_activate(
                         button("status-cancel", t!(l, "status-cancel").into_owned(), false),
                         cx,

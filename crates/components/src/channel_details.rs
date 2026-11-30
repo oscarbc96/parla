@@ -45,6 +45,11 @@ pub trait ChannelDetailsSource: NotifyControls {
     fn details_can_admin(&self) -> bool {
         false
     }
+    /// The open conversation's web link, for "Copy channel link"; `None`
+    /// hides the row.
+    fn details_link(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -68,6 +73,17 @@ pub enum ChannelDetailsEvent {
     Leave,
     /// The Settings tab's Archive channel: the host asks before archiving.
     Archive,
+    /// The header's pop-out button: the host opens the conversation in a
+    /// window of its own.
+    PopOut,
+    /// The Starred quick action: the host stars or unstars the conversation.
+    ToggleStar,
+    /// The Huddle quick action: the host starts or joins the huddle.
+    Huddle,
+    /// The About links card's Files row: the host shows the Files tab.
+    Files,
+    /// The About links card's Pinned messages row: the host opens the pins.
+    Pins,
 }
 
 /// One person in the members tab.
@@ -238,6 +254,15 @@ pub struct DetailsAbout {
     pub members: Option<u32>,
     /// Pinned messages, when the pins are loaded.
     pub pins: Option<usize>,
+    /// The conversation is starred.
+    pub starred: bool,
+    /// The provider has huddles: the Huddle quick action shows.
+    pub huddles: bool,
+    /// The level the conversation notifies at (`Default` resolved to the
+    /// settings level).
+    pub level: NotifyLevel,
+    /// The web link for "Copy channel link".
+    pub link: Option<String>,
 }
 
 pub struct ChannelDetailsPanel<S: ChannelDetailsSource + 'static> {
@@ -391,6 +416,13 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             can_edit: s.details_can_admin(),
             members: info.member_count,
             pins: st.pins.get(&c.id).map(Vec::len),
+            starred: st.starred.contains(&c.id),
+            huddles: st.caps.huddles,
+            level: match s.conversation_prefs(&c.id).level {
+                NotifyLevel::Default => crate::notify_menu::default_level(cx),
+                l => l,
+            },
+            link: s.details_link(),
         })
     }
 
@@ -431,15 +463,19 @@ fn card(theme: &themes::Theme) -> gpui::Div {
         .bg(theme.colors().surface_background)
 }
 
-/// A labelled value row of a card.
-fn info_row(
+/// A labelled value row of a card; `edit` adds the board's inline "Edit"
+/// link under the value (it asks the host for the edit dialog).
+fn info_row<S: ChannelDetailsSource + 'static>(
     id: &'static str,
     label: String,
     value: String,
+    edit: Option<(&'static str, String)>,
     last: bool,
     theme: &themes::Theme,
+    cx: &Context<ChannelDetailsPanel<S>>,
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
+    let colors = *theme.colors();
     div()
         .flex()
         .flex_col()
@@ -450,24 +486,98 @@ fn info_row(
         .child(
             div()
                 .text_size(themes::metrics::FONT_SIZE_XS)
-                .text_color(tokens.text_subtle)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text_muted)
                 .child(label),
         )
         .child(
             div()
                 .id(id)
                 .debug_selector(move || id.to_string())
-                .text_size(themes::metrics::FONT_SIZE_MD)
+                .text_size(themes::metrics::FONT_SIZE_SM)
                 .child(value),
         )
+        .when_some(edit, |d, (edit_id, text)| {
+            d.child(
+                div().flex().child(crate::controls::on_activate(
+                    div()
+                        .id(edit_id)
+                        .debug_selector(move || edit_id.to_string())
+                        .cursor_pointer()
+                        .rounded(themes::metrics::RADIUS_XS)
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(&colors))
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_accent)
+                        .child(text),
+                    cx,
+                    |_, _, cx| cx.emit(ChannelDetailsEvent::Edit),
+                )),
+            )
+        })
 }
 
-fn kind_label(kind: ConversationKind, l: &Localizer) -> String {
-    match kind {
-        ConversationKind::Channel => t!(l, "details-kind-channel"),
-        ConversationKind::PrivateChannel => t!(l, "details-kind-private"),
-        ConversationKind::Group => t!(l, "details-kind-group"),
-        ConversationKind::Direct => t!(l, "details-kind-direct"),
+/// A row of the About links card: an icon, a label and a muted count, the
+/// whole row a target.
+#[allow(clippy::too_many_arguments)]
+fn link_row<S: ChannelDetailsSource + 'static>(
+    id: &'static str,
+    icon: IconName,
+    label: String,
+    count: Option<String>,
+    last: bool,
+    theme: &themes::Theme,
+    cx: &Context<ChannelDetailsPanel<S>>,
+    f: impl Fn(&mut ChannelDetailsPanel<S>, &mut Window, &mut Context<ChannelDetailsPanel<S>>) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let tokens = parla_tokens(theme);
+    let colors = *theme.colors();
+    let hover = colors.element_hover;
+    crate::controls::on_activate(
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .flex()
+            .items_center()
+            .gap(themes::metrics::SPACE_4)
+            .px(themes::metrics::SPACE_6)
+            .py(themes::metrics::SPACE_5)
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(&colors))
+            .hover(move |d| d.bg(hover))
+            .when(!last, |d| d.border_b_1().border_color(tokens.border_subtle))
+            .child(
+                Icon::new(icon)
+                    .size(themes::metrics::ICON_SIZE_MD)
+                    .color(colors.text_muted),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .child(label),
+            )
+            .children(count.map(|n| {
+                div()
+                    .text_size(themes::metrics::FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .child(n)
+            })),
+        cx,
+        f,
+    )
+}
+
+/// The short name of a level on the quick action button.
+fn level_short(level: NotifyLevel, l: &Localizer) -> String {
+    match level {
+        NotifyLevel::All | NotifyLevel::Default => t!(l, "details-quick-all"),
+        NotifyLevel::Mentions => t!(l, "details-quick-mentions"),
+        NotifyLevel::Nothing => t!(l, "details-quick-nothing"),
     }
     .into_owned()
 }
@@ -501,6 +611,104 @@ fn danger_row_button(
 }
 
 impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
+    /// The quick actions under the header (board ChannelDetails): Starred,
+    /// the notification level (opens Settings) and Huddle.
+    fn quick_actions(
+        &self,
+        about: &DetailsAbout,
+        theme: &themes::Theme,
+        l: &Localizer,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let colors = *theme.colors();
+        let tokens = parla_tokens(theme);
+        let action = |id: &'static str, icon: IconName, label: String, on: bool| {
+            crate::controls::no_focus_on_click(
+                crate::controls::button_frame(
+                    id,
+                    crate::controls::ButtonKind::Secondary,
+                    true,
+                    &colors,
+                )
+                .debug_selector(move || id.to_string())
+                .flex_1()
+                .min_w_0()
+                .gap(themes::metrics::SPACE_3)
+                .min_h(themes::metrics::LAYOUT_TITLEBAR_BUTTON)
+                .px(themes::metrics::SPACE_4)
+                .py(themes::metrics::SPACE_0)
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .when(on, |d| {
+                    d.bg(colors.accent_soft)
+                        .border_color(colors.accent_soft)
+                        .text_color(tokens.accent_soft_text)
+                })
+                .child(
+                    Icon::new(icon)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(if on {
+                            tokens.accent_soft_text
+                        } else {
+                            colors.text_muted
+                        }),
+                )
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(label),
+                ),
+            )
+        };
+        let star = if about.starred {
+            t!(l, "details-quick-starred")
+        } else {
+            t!(l, "details-quick-star")
+        }
+        .into_owned();
+        div()
+            .debug_selector(|| "details-quick".into())
+            .flex()
+            .flex_none()
+            .gap(themes::metrics::SPACE_4)
+            .px(themes::metrics::SPACE_7)
+            .pt(themes::metrics::SPACE_5)
+            .child(crate::controls::on_activate(
+                action("details-quick-star", IconName::Star, star, about.starred),
+                cx,
+                |_, _, cx| cx.emit(ChannelDetailsEvent::ToggleStar),
+            ))
+            .child(crate::controls::on_activate(
+                action(
+                    "details-quick-level",
+                    if about.level == NotifyLevel::Nothing {
+                        IconName::BellOff
+                    } else {
+                        IconName::Bell
+                    },
+                    level_short(about.level, l),
+                    false,
+                ),
+                cx,
+                |this, _, cx| this.set_tab(DetailsTab::Settings, cx),
+            ))
+            .when(about.huddles, |d| {
+                d.child(crate::controls::on_activate(
+                    action(
+                        "details-quick-huddle",
+                        IconName::Headphones,
+                        t!(l, "details-quick-huddle").into_owned(),
+                        false,
+                    ),
+                    cx,
+                    |_, _, cx| cx.emit(ChannelDetailsEvent::Huddle),
+                ))
+            })
+            .into_any_element()
+    }
+
     fn about_body(
         &self,
         about: &DetailsAbout,
@@ -512,57 +720,77 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .topic
             .clone()
             .unwrap_or_else(|| t!(l, "details-no-topic").into_owned());
-        let mut rows = vec![
-            info_row(
-                "details-about-topic",
-                t!(l, "details-topic").into_owned(),
-                topic,
-                false,
-                theme,
-            ),
-            info_row(
-                "details-about-kind",
-                t!(l, "details-kind").into_owned(),
-                kind_label(about.kind, l),
-                about.members.is_none() && about.pins.is_none(),
-                theme,
-            ),
-        ];
+        let edit = |id: &'static str| {
+            about
+                .can_edit
+                .then(|| (id, t!(l, "details-edit").into_owned()))
+        };
         // A description belongs to channels; groups and direct messages have none.
-        if matches!(
+        let channel = matches!(
             about.kind,
             ConversationKind::Channel | ConversationKind::PrivateChannel
-        ) {
-            rows.insert(
-                1,
-                info_row(
-                    "details-about-purpose",
-                    t!(l, "details-purpose").into_owned(),
-                    about
-                        .purpose
-                        .clone()
-                        .unwrap_or_else(|| t!(l, "details-no-purpose").into_owned()),
-                    false,
-                    theme,
-                ),
-            );
-        }
-        if let Some(n) = about.members {
+        );
+        let mut rows = vec![info_row(
+            "details-about-topic",
+            t!(l, "details-topic").into_owned(),
+            topic,
+            edit("details-edit"),
+            !channel,
+            theme,
+            cx,
+        )];
+        if channel {
             rows.push(info_row(
-                "details-about-members",
-                t!(l, "details-members-label").into_owned(),
-                n.to_string(),
-                about.pins.is_none(),
-                theme,
-            ));
-        }
-        if let Some(n) = about.pins {
-            rows.push(info_row(
-                "details-about-pins",
-                t!(l, "details-pins").into_owned(),
-                n.to_string(),
+                "details-about-purpose",
+                t!(l, "details-purpose").into_owned(),
+                about
+                    .purpose
+                    .clone()
+                    .unwrap_or_else(|| t!(l, "details-no-purpose").into_owned()),
+                edit("details-edit-purpose"),
                 true,
                 theme,
+                cx,
+            ));
+        }
+        // The links card: Files, Pinned messages and Copy channel link.
+        let mut links = vec![
+            link_row(
+                "details-about-files",
+                IconName::File,
+                t!(l, "details-files").into_owned(),
+                None,
+                false,
+                theme,
+                cx,
+                |_, _, cx| cx.emit(ChannelDetailsEvent::Files),
+            ),
+            link_row(
+                "details-about-pins",
+                IconName::Pin,
+                t!(l, "details-pins").into_owned(),
+                about.pins.map(|n| n.to_string()),
+                about.link.is_none(),
+                theme,
+                cx,
+                |_, _, cx| cx.emit(ChannelDetailsEvent::Pins),
+            ),
+        ];
+        if let Some(url) = about.link.clone() {
+            links.push(link_row(
+                "details-about-copy-link",
+                IconName::Copy,
+                if channel {
+                    t!(l, "details-copy-channel-link")
+                } else {
+                    t!(l, "details-copy-link")
+                }
+                .into_owned(),
+                None,
+                true,
+                theme,
+                cx,
+                move |_, _, cx| crate::Toasts::copy_link(url.clone(), cx),
             ));
         }
         // A channel can be left (and archived) with channel admin; the About
@@ -577,22 +805,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .gap(themes::metrics::SPACE_5)
             .p(themes::metrics::SPACE_7)
             .child(card(theme).children(rows))
-            .when(about.can_edit, |d| {
-                d.child(
-                    div().flex().child(crate::controls::on_activate(
-                        crate::controls::button(
-                            "details-edit",
-                            t!(l, "details-edit").into_owned(),
-                            crate::controls::ButtonKind::Secondary,
-                            true,
-                            theme.colors(),
-                        )
-                        .debug_selector(|| "details-edit".into()),
-                        cx,
-                        |_, _, cx| cx.emit(ChannelDetailsEvent::Edit),
-                    )),
-                )
-            })
+            .child(card(theme).overflow_hidden().children(links))
             .when(can_leave, |d| {
                 d.child(div().flex().child(crate::controls::on_activate(
                     danger_row_button(
@@ -979,6 +1192,25 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
                                     }),
                             ),
                     )
+                    .when(about.is_some(), |d| {
+                        d.child(
+                            icon_button(
+                                "details-pop-out",
+                                IconName::External,
+                                t!(&l, "details-pop-out").into_owned(),
+                                &colors,
+                                {
+                                    let this = cx.entity();
+                                    move |_, cx| {
+                                        this.update(cx, |_, cx| {
+                                            cx.emit(ChannelDetailsEvent::PopOut)
+                                        })
+                                    }
+                                },
+                            )
+                            .debug_selector(|| "details-pop-out".into()),
+                        )
+                    })
                     .child(
                         icon_button(
                             "details-close",
@@ -993,10 +1225,16 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
                         .debug_selector(|| "details-close".into()),
                     ),
             )
+            .children(
+                about
+                    .as_ref()
+                    .map(|a| self.quick_actions(a, &theme, &l, cx)),
+            )
             .child(
                 div()
                     .flex()
                     .flex_none()
+                    .mt(themes::metrics::SPACE_4)
                     .px(themes::metrics::SPACE_7)
                     .border_b_1()
                     .border_color(tokens.border_subtle)

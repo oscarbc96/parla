@@ -392,7 +392,10 @@ fn avatar_radius(size: Pixels) -> Pixels {
 /// The initials' type size for an avatar of side `size`: the sidebar's 18 px
 /// avatar needs a smaller face than a message row's, or the letters clip.
 fn avatar_font(size: Pixels) -> Pixels {
-    if size <= themes::metrics::LAYOUT_AVATAR_THREAD {
+    if size >= themes::metrics::LAYOUT_PROFILE_COVER {
+        // The profile cover's initials.
+        themes::metrics::FONT_SIZE_6XL
+    } else if size <= themes::metrics::LAYOUT_AVATAR_THREAD {
         themes::metrics::FONT_SIZE_3XS
     } else if size < themes::metrics::LAYOUT_MSG_AVATAR {
         themes::metrics::FONT_SIZE_XS

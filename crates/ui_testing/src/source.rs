@@ -435,6 +435,9 @@ impl components::ProfileSource for ScenarioSession {
             .values()
             .any(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u))
     }
+    fn can_huddle(&self, u: &UserId) -> bool {
+        self.caps.huddles && components::ProfileSource::has_dm(self, u)
+    }
     fn presence(&self, u: &UserId) -> Option<bool> {
         self.state.presence.get(u).copied()
     }
@@ -920,6 +923,14 @@ impl components::AggregateSource for AggregateFixture {
 impl components::NotifyControls for ScenarioSession {
     fn can_pause(&self) -> bool {
         self.caps.dnd
+    }
+    fn is_channel(&self, c: &ConversationId) -> bool {
+        self.state.conversations.get(c).is_some_and(|c| {
+            matches!(
+                c.kind,
+                domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+            )
+        })
     }
     fn paused(&self, now: i64, tz: &jiff::tz::TimeZone) -> Option<domain::DndEnds> {
         let me = self.state.self_user.as_ref()?;

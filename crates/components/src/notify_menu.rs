@@ -13,7 +13,7 @@ use i18n::Translate as _;
 use jiff::tz::TimeZone;
 use themes::{ActiveTheme as _, parla_tokens};
 
-use crate::conversation_menu::{LEVELS, level_label, with_level};
+use crate::conversation_menu::{level_label, with_level};
 use crate::dnd_menu::{PauseChoice, PauseRow, parse_custom_minutes, pause_rows};
 use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT};
 use crate::icon::{Icon, IconName};
@@ -44,6 +44,11 @@ pub trait NotifyControls {
         NotifyExtras::default()
     }
     fn set_notify_extras(&mut self, _c: ConversationId, _e: NotifyExtras, _cx: &mut App) {}
+    /// The conversation is a channel (public or private): Mute reads "Mute
+    /// channel" then.
+    fn is_channel(&self, _c: &ConversationId) -> bool {
+        false
+    }
     /// The zone and clock the pause times are read and shown in.
     fn notify_config(&self, _cx: &App) -> SendLaterConfig {
         SendLaterConfig {
@@ -79,6 +84,27 @@ pub enum MenuKind {
     /// A sidebar row's menu: the host's entries around the notification rows
     /// (Notifications opens the levels, then Mute).
     Row(ConversationId),
+}
+
+/// The levels drawn as radios, in the board's order. `Default` is not one of
+/// them: the radio of the level it stands for carries a "Default" tag.
+pub const RADIO_LEVELS: [NotifyLevel; 3] = [
+    NotifyLevel::All,
+    NotifyLevel::Mentions,
+    NotifyLevel::Nothing,
+];
+
+/// The level [`NotifyLevel::Default`] stands for: the `notifications.desktop`
+/// setting (Mentions when no settings store is installed).
+pub fn default_level(cx: &App) -> NotifyLevel {
+    let desktop = cx
+        .try_global::<settings::SettingsStore>()
+        .map(|s| s.current().notifications.desktop);
+    match desktop {
+        Some(settings::DesktopNotifications::All) => NotifyLevel::All,
+        Some(settings::DesktopNotifications::None) => NotifyLevel::Nothing,
+        _ => NotifyLevel::Mentions,
+    }
 }
 
 /// What a host entry does when chosen.
@@ -181,6 +207,8 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     custom: Option<Entity<TextInput>>,
     /// A row menu showing the notification levels instead of its entries.
     levels_open: bool,
+    /// The Sound choices are shown under the Sound row.
+    sound_open: bool,
     focus: FocusHandle,
     _sub: Option<gpui::Subscription>,
     /// Redraws the switches when the session applies a change.
@@ -213,6 +241,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             extra,
             custom: None,
             levels_open: false,
+            sound_open: false,
             focus: cx.focus_handle(),
             _sub: None,
             _observe: observe,
@@ -302,8 +331,15 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
         Some((c.clone(), self.session.read(cx).conversation_prefs(c)))
     }
 
-    /// Sets the conversation's level (the mute flag is kept).
+    /// Sets the conversation's level (the mute flag is kept). Choosing the
+    /// level the settings default to stores `Default`, so the conversation
+    /// keeps following the setting.
     pub fn choose_level(&mut self, level: NotifyLevel, cx: &mut Context<Self>) {
+        let level = if level == default_level(cx) {
+            NotifyLevel::Default
+        } else {
+            level
+        };
         if let Some((c, p)) = self.prefs(cx) {
             let next = with_level(p, level);
             self.session
@@ -318,6 +354,23 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             return None;
         };
         Some((c.clone(), self.session.read(cx).notify_extras(c)))
+    }
+
+    /// "Mute channel" / "Unmute channel" for a channel, "... conversation"
+    /// otherwise.
+    fn mute_label(&self, muted: bool, cx: &App) -> String {
+        let channel = match &self.kind {
+            MenuKind::Conversation(c) | MenuKind::Row(c) => self.session.read(cx).is_channel(c),
+            _ => false,
+        };
+        let l = cx.localizer();
+        match (channel, muted) {
+            (true, true) => t!(l, "notify-unmute-channel"),
+            (true, false) => t!(l, "notify-mute-channel"),
+            (false, true) => t!(l, "notify-unmute"),
+            (false, false) => t!(l, "notify-mute"),
+        }
+        .into_owned()
     }
 
     /// Muted now: the flag, or a timed mute that has not run out.
@@ -378,6 +431,26 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             self.session
                 .update(cx, |s, cx| s.set_notify_extras(c, next, cx));
         }
+    }
+
+    /// Shows or hides the Sound choices.
+    pub fn toggle_sound_choices(&mut self, cx: &mut Context<Self>) {
+        self.sound_open = !self.sound_open;
+        cx.notify();
+    }
+
+    /// Whether the Sound choices are shown.
+    pub fn sound_choices_open(&self) -> bool {
+        self.sound_open
+    }
+
+    /// Picks the conversation's sound: the settings sound (`on`) or none.
+    pub fn choose_sound(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.sound_open = false;
+        if self.extras(cx).is_some_and(|(_, e)| e.sound_off == on) {
+            self.toggle_sound(cx);
+        }
+        cx.notify();
     }
 
     /// Turns the conversation's notification sound on or off.
@@ -501,6 +574,105 @@ fn item(
         .child(div().flex_1().child(label))
 }
 
+/// One level of the radio group (the board's `.radio-mi`): a 16 px circle,
+/// a thick accent ring when chosen on the soft accent; `tag` is a muted note
+/// at the right ("Default").
+fn radio_item(
+    id: impl Into<SharedString>,
+    label: String,
+    checked: bool,
+    tag: Option<String>,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let colors = theme.colors();
+    let tokens = parla_tokens(theme);
+    let hover = colors.element_active;
+    let id: SharedString = id.into();
+    let sel = id.to_string();
+    let radio = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(themes::metrics::SPACE_6)
+        .rounded(themes::metrics::RADIUS_FULL)
+        .map(|d| {
+            if checked {
+                // The ring: an accent disc with the row's ground in the middle.
+                d.bg(colors.element_background).child(
+                    div()
+                        .size(themes::metrics::SPACE_3)
+                        .rounded(themes::metrics::RADIUS_FULL)
+                        .bg(colors.accent_soft),
+                )
+            } else {
+                d.border_1().border_color(colors.border_strong)
+            }
+        });
+    div()
+        .id(id)
+        .debug_selector(move || sel)
+        .role(gpui::Role::MenuItemRadio)
+        .aria_toggled(if checked {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_5)
+        .px(themes::metrics::SPACE_4)
+        .h(themes::metrics::LAYOUT_ROW_COZY)
+        .rounded(themes::metrics::RADIUS_SM)
+        .cursor_pointer()
+        .when(!checked, |d| d.hover(move |d| d.bg(hover)))
+        .when(checked, |d| {
+            d.bg(colors.accent_soft)
+                .text_color(tokens.accent_soft_text)
+                .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+        })
+        .child(radio)
+        .child(div().flex_1().min_w_0().child(label))
+        .children(tag.map(|t| {
+            div()
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .child(t)
+        }))
+}
+
+/// The level radios: the conversation's level (the one `Default` stands for
+/// when it follows the setting) is chosen, the setting's level is tagged.
+fn level_radios<S: NotifyControls + 'static>(
+    current: NotifyLevel,
+    out: &mut Vec<AnyElement>,
+    cx: &Context<NotifyMenu<S>>,
+) {
+    let default = default_level(cx);
+    let chosen = if current == NotifyLevel::Default {
+        default
+    } else {
+        current
+    };
+    let l = cx.localizer();
+    let tag = t!(l, "notify-level-default").into_owned();
+    for (ix, level) in RADIO_LEVELS.into_iter().enumerate() {
+        let label = level_label(level, l);
+        out.push(
+            radio_item(
+                format!("notify-level-{ix}"),
+                label,
+                chosen == level,
+                (level == default).then(|| tag.clone()),
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.choose_level(level, cx)))
+            .into_any_element(),
+        );
+    }
+}
+
 /// An entry with an icon column (the row menu's layout); `trailing` is a
 /// muted value at the right, `chevron` marks a drill-in.
 fn icon_item(
@@ -610,6 +782,48 @@ fn switch_item(
         ))
 }
 
+/// The Sound row: an icon, the label and a small dropdown button naming
+/// the conversation's sound (the board's "Subtle ▾").
+fn sound_item(value: String, label: String, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let colors = cx.theme().colors();
+    let hover = colors.element_active;
+    div()
+        .id("notify-sound")
+        .debug_selector(|| "notify-sound".into())
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_5)
+        .px(themes::metrics::SPACE_4)
+        .h(themes::metrics::LAYOUT_ROW_COZY)
+        .rounded(themes::metrics::RADIUS_SM)
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover))
+        .child(Icon::new(IconName::Volume).color(colors.text_muted))
+        .child(div().flex_1().min_w_0().child(label))
+        .child(
+            div()
+                .debug_selector(|| "notify-sound-value".into())
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(themes::metrics::SPACE_2)
+                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.surface_background)
+                .text_size(themes::metrics::FONT_SIZE_XS)
+                .font_weight(themes::metrics::FONT_WEIGHT_MEDIUM)
+                .child(value)
+                .child(
+                    Icon::new(IconName::ChevDown)
+                        .size(themes::metrics::ICON_SIZE_SM)
+                        .color(colors.text_muted),
+                ),
+        )
+}
+
 /// A small caption over a group of rows.
 fn heading(label: String, cx: &App) -> AnyElement {
     let tokens = parla_tokens(cx.theme());
@@ -712,18 +926,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     .into_any_element(),
                 );
                 out.push(heading(t!(l, "notify-level-title").into_owned(), cx));
-                for (ix, level) in LEVELS.into_iter().enumerate() {
-                    out.push(
-                        item(
-                            format!("notify-level-{ix}"),
-                            level_label(level, l),
-                            prefs.level == level,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.choose_level(level, cx)))
-                        .into_any_element(),
-                    );
-                }
+                level_radios(prefs.level, &mut out, cx);
             }
             MenuKind::Row(_) => {
                 let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
@@ -742,10 +945,11 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     .on_click(cx.listener(|this, _, _, cx| this.show_levels(true, cx)))
                     .into_any_element(),
                 );
-                let (icon, label) = if prefs.muted {
-                    (IconName::Bell, t!(l, "notify-unmute").into_owned())
+                let label = self.mute_label(prefs.muted, cx);
+                let icon = if prefs.muted {
+                    IconName::Bell
                 } else {
-                    (IconName::BellOff, t!(l, "notify-mute").into_owned())
+                    IconName::BellOff
                 };
                 out.push(
                     icon_item("notify-mute", icon, label, None, false, cx)
@@ -762,18 +966,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             MenuKind::Conversation(_) => {
                 let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
                 out.push(heading(t!(l, "notify-level-title").into_owned(), cx));
-                for (ix, level) in LEVELS.into_iter().enumerate() {
-                    out.push(
-                        item(
-                            format!("notify-level-{ix}"),
-                            level_label(level, l),
-                            prefs.level == level,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| this.choose_level(level, cx)))
-                        .into_any_element(),
-                    );
-                }
+                level_radios(prefs.level, &mut out, cx);
                 out.push(separator(cx));
                 let extras = self.extras(cx).map(|(_, e)| e).unwrap_or_default();
                 out.push(
@@ -788,18 +981,39 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_thread_replies(cx)))
                     .into_any_element(),
                 );
+                // Sound: a small dropdown with the settings sound or none.
+                let sound_on = t!(l, "notify-sound-on").into_owned();
+                let sound_off = t!(l, "notify-sound-off").into_owned();
                 out.push(
-                    switch_item(
-                        "notify-sound",
-                        IconName::Volume,
+                    sound_item(
+                        if extras.sound_off {
+                            sound_off.clone()
+                        } else {
+                            sound_on.clone()
+                        },
                         t!(l, "notify-sound").into_owned(),
-                        None,
-                        !extras.sound_off,
                         cx,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sound(cx)))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sound_choices(cx)))
                     .into_any_element(),
                 );
+                if self.sound_open {
+                    for (ix, (on, label)) in [(true, sound_on), (false, sound_off)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        out.push(
+                            item(
+                                format!("notify-sound-{ix}"),
+                                label,
+                                extras.sound_off != on,
+                                cx,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.choose_sound(on, cx)))
+                            .into_any_element(),
+                        );
+                    }
+                }
                 out.push(separator(cx));
                 let muted = self.muted_now(cx);
                 if !muted {
@@ -816,11 +1030,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         .into_any_element(),
                     );
                 }
-                let label = if muted {
-                    t!(l, "notify-unmute").into_owned()
-                } else {
-                    t!(l, "notify-mute").into_owned()
-                };
+                let label = self.mute_label(muted, cx);
                 out.push(
                     item("notify-mute", label, muted, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))

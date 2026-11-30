@@ -125,6 +125,7 @@ fn font_size_matches_tokens() {
             ("title", FONT_SIZE_TITLE),
             ("wordmark", FONT_SIZE_WORDMARK),
             ("display", FONT_SIZE_DISPLAY),
+            ("6xl", FONT_SIZE_6XL),
         ],
     );
 }
@@ -264,6 +265,10 @@ fn layout_matches_tokens() {
             ("call-window-min-height", LAYOUT_CALL_WINDOW_MIN_HEIGHT),
             ("call-bar-height", LAYOUT_CALL_BAR_HEIGHT),
             ("dialog-md", LAYOUT_DIALOG_MD),
+            ("dialog-status", LAYOUT_DIALOG_STATUS),
+            ("dialog-lg", LAYOUT_DIALOG_LG),
+            ("field-lg", LAYOUT_FIELD_LG),
+            ("profile-cover", LAYOUT_PROFILE_COVER),
             ("sign-in-width", LAYOUT_SIGN_IN_WIDTH),
             ("sign-in-content-max", LAYOUT_SIGN_IN_CONTENT_MAX),
             ("sign-in-height", LAYOUT_SIGN_IN_HEIGHT),
