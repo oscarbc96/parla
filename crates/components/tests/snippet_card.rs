@@ -342,3 +342,29 @@ fn a_patch_counts_its_changes() {
     let rust = SnippetCard::new("a.rs".into(), "+1", Some(1), 2, true);
     assert_eq!(rust.diff, None, "only a diff counts");
 }
+
+/// A source file shared as a file (not a snippet) gets a code card with its
+/// size when the provider sent its first lines; other files stay plain.
+#[test]
+fn a_code_file_with_a_preview_is_a_code_card() {
+    let mut f = snippet_file("loader.rs", 3);
+    f.kind = FileKind::Other;
+    let c = snippet_of(&f, false);
+    assert_eq!(c.file_size, Some(f.size));
+    assert_eq!(c.language.map(|l| l.id), Some("rust"));
+    let mut bin = snippet_file("blob.bin", 3);
+    bin.kind = FileKind::Other;
+    assert!(matches!(
+        card_with(&bin, InlineImages::Always, false, false),
+        Card::Plain { .. }
+    ));
+    let mut no_preview = snippet_file("loader.rs", 3);
+    no_preview.kind = FileKind::Other;
+    no_preview.preview = None;
+    assert!(matches!(
+        card_with(&no_preview, InlineImages::Always, false, false),
+        Card::Plain { .. }
+    ));
+    // A snippet keeps its header as it was.
+    assert_eq!(snippet_of(&snippet_file("a.rs", 3), false).file_size, None);
+}
