@@ -252,6 +252,10 @@ pub enum AdminStage {
         ok: &'static str,
         /// Archive: the confirm button in the danger colour.
         danger: bool,
+        /// The tile beside the title.
+        icon: Option<components::icon::IconName>,
+        /// What the step removes, with ticked boxes.
+        checklist: &'static [&'static str],
     },
 }
 
@@ -4240,6 +4244,8 @@ pub fn all() -> Vec<Scenario> {
                 body: "You can join again from Browse channels.",
                 ok: "Leave",
                 danger: false,
+                icon: None,
+                checklist: &[],
             },
         ),
         channel_admin(
@@ -4249,6 +4255,38 @@ pub fn all() -> Vec<Scenario> {
                 body: "Nobody can post in it any more. Its messages stay readable and searchable.",
                 ok: "Archive",
                 danger: true,
+                icon: None,
+                checklist: &[],
+            },
+        ),
+        channel_admin(
+            "workspace_remove_confirm",
+            AdminStage::Confirm {
+                title: "Remove Example Workspace from Parla?",
+                body: "This signs you out of this workspace on this device only. Nothing is deleted on the server.",
+                ok: "Remove workspace",
+                danger: true,
+                icon: Some(components::icon::IconName::Trash),
+                checklist: &[
+                    "Its cached messages and files",
+                    "Its drafts and queued messages that were not sent",
+                    "Its saved sign-in",
+                ],
+            },
+        ),
+        channel_admin(
+            "delete_all_confirm",
+            AdminStage::Confirm {
+                title: "Remove all local data?",
+                body: "This signs you out of every workspace on this device. Your settings, keymap and themes are kept.",
+                ok: "Remove all data",
+                danger: true,
+                icon: Some(components::icon::IconName::Refresh),
+                checklist: &[
+                    "Cached messages and the local database",
+                    "Drafts and queued messages that were not sent",
+                    "Saved sign-ins for every workspace",
+                ],
             },
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),

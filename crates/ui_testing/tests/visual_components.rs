@@ -445,6 +445,8 @@ plain_tests!(
     channel_invite,
     channel_leave_confirm,
     channel_archive_confirm,
+    workspace_remove_confirm,
+    delete_all_confirm,
     channel_browser_loading,
     channel_browser_empty,
     channel_browser_error,

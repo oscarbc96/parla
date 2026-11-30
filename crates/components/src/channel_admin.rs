@@ -1423,6 +1423,9 @@ pub struct ConfirmDialog {
     /// A 34px tile beside the title (board `.ico`): on the danger soft ground
     /// for a danger dialog, the accent soft ground otherwise.
     icon: Option<crate::icon::IconName>,
+    /// What the step removes, listed with ticked boxes under the body (the
+    /// board's removal checklists).
+    checklist: Vec<SharedString>,
     /// The dialog opens on Cancel: a stray Enter never confirms.
     cancel_focus: FocusHandle,
     ok_focus: FocusHandle,
@@ -1447,6 +1450,7 @@ impl ConfirmDialog {
             message: None,
             delete_confirms: false,
             icon: None,
+            checklist: Vec::new(),
             cancel_focus: cx.focus_handle().tab_stop(true),
             ok_focus: cx.focus_handle().tab_stop(true),
         }
@@ -1455,6 +1459,12 @@ impl ConfirmDialog {
     /// Leads the title with `icon` in a tile (board `.ico`).
     pub fn icon(mut self, icon: Option<crate::icon::IconName>) -> Self {
         self.icon = icon;
+        self
+    }
+
+    /// Lists what the step removes, each row with a ticked box.
+    pub fn checklist(mut self, rows: Vec<String>) -> Self {
+        self.checklist = rows.into_iter().map(SharedString::from).collect();
         self
     }
 
@@ -1616,6 +1626,36 @@ impl Render for ConfirmDialog {
                     .child(self.body.clone())
             })
         };
+        let checklist = (!self.checklist.is_empty()).then(|| {
+            let tokens = themes::parla_tokens(&theme);
+            div()
+                .debug_selector(|| "confirm-checklist".into())
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_4)
+                .rounded(metrics::RADIUS_MD)
+                .border_1()
+                .border_color(colors.border)
+                .bg(tokens.bg_sunken)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_4)
+                .text_size(metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .children(self.checklist.iter().enumerate().map(|(i, row)| {
+                    div()
+                        .debug_selector(move || format!("confirm-checklist-{i}"))
+                        .flex()
+                        .items_center()
+                        .gap(metrics::SPACE_4)
+                        .child(crate::controls::check_box_small(
+                            true,
+                            &colors,
+                            tokens.border_control,
+                        ))
+                        .child(row.clone())
+                }))
+        });
         frame("confirm-dialog", self.title.clone(), &colors)
             .debug_selector(|| "confirm-dialog".into())
             .role(gpui::Role::AlertDialog)
@@ -1672,6 +1712,7 @@ impl Render for ConfirmDialog {
             .when(card, |d| d.children(body()))
             .children(preview)
             .when(!card, |d| d.children(body()))
+            .children(checklist)
             .child(
                 footer()
                     .child(crate::controls::on_activate(

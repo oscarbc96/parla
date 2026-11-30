@@ -44,6 +44,7 @@ pub fn open<V: ConfirmHost>(
     ok: String,
     danger: bool,
     icon: Option<components::icon::IconName>,
+    checklist: Vec<String>,
     window: &mut Window,
     cx: &mut Context<V>,
     then: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static,
@@ -55,6 +56,7 @@ pub fn open<V: ConfirmHost>(
         ConfirmDialog::new(title, detail, ok, cx)
             .danger(danger)
             .icon(icon)
+            .checklist(checklist)
     });
     let focus = dialog.read(cx).focus_handle(cx);
     let sub = cx.subscribe_in(

@@ -332,3 +332,23 @@ fn confirm_draws_its_icon_tile_only_when_given(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("confirm-icon").is_none());
 }
+
+/// A removal lists what goes, one ticked row each, between the body and the
+/// buttons.
+#[gpui::test]
+fn confirm_lists_the_checklist_rows(cx: &mut TestAppContext) {
+    init(cx);
+    let (_d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), "body".into(), "Remove".into(), cx)
+            .danger(true)
+            .checklist(vec!["Caches".into(), "Drafts".into()])
+    });
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let a = vcx.debug_bounds("confirm-checklist-0").expect("first row");
+    let b = vcx.debug_bounds("confirm-checklist-1").expect("second row");
+    assert!(a.origin.y < b.origin.y);
+    let ok = vcx.debug_bounds("confirm-checklist").unwrap();
+    assert!(vcx.debug_bounds("confirm-checklist-2").is_none());
+    let _ = ok;
+}

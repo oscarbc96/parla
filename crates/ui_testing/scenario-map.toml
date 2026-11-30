@@ -116,7 +116,7 @@ scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile
 
 [[map]]
 glob = "crates/components/src/channel_admin.rs"
-scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "channel_*_confirm", "channel_details_about_admin"]
+scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin"]
 
 [[map]]
 glob = "crates/components/src/{pins_popover,bookmarks_bar}.rs"

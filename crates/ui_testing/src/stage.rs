@@ -1696,6 +1696,8 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             body,
             ok,
             danger,
+            icon,
+            checklist,
         } => {
             let d = cx.new(|cx| {
                 components::ConfirmDialog::new(
@@ -1705,6 +1707,8 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
                     cx,
                 )
                 .danger(danger)
+                .icon(icon)
+                .checklist(checklist.iter().map(|s| s.to_string()).collect())
             });
             (d.into(), LAYOUT_DIALOG_SM)
         }
