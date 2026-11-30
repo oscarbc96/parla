@@ -442,6 +442,11 @@ fn row_menu_notifications_drill_into_levels_and_mute_toggles(cx: &mut TestAppCon
     let b = vcx.debug_bounds("notify-levels").unwrap();
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert!(m2.read_with(vcx, |m, _| m.levels_open()));
+    // The levels open in a second popover beside the menu, which stays.
+    let menu = vcx.debug_bounds("notify-menu").expect("menu stays");
+    let sub = vcx.debug_bounds("notify-submenu").expect("submenu shown");
+    assert!(sub.origin.x >= menu.right(), "{sub:?} beside {menu:?}");
+    assert!(vcx.debug_bounds("notify-mute").is_some());
     let b = vcx.debug_bounds("notify-level-2").expect("levels shown");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
     let got = calls.borrow().prefs.last().unwrap().1;

@@ -852,6 +852,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
         let colors = cx.theme().colors();
         let l = cx.localizer();
         let mut out: Vec<AnyElement> = Vec::new();
+        let mut sub: Option<Vec<AnyElement>> = None;
         match self.kind.clone() {
             MenuKind::Workspace => {
                 if self.session.read(cx).can_pause() {
@@ -911,23 +912,6 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 }
             }
             MenuKind::Actions(_) => {}
-            MenuKind::Row(_) if self.levels_open => {
-                let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
-                out.push(
-                    icon_item(
-                        "notify-back",
-                        IconName::ChevLeft,
-                        t!(l, "notify-back").into_owned(),
-                        None,
-                        false,
-                        cx,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.show_levels(false, cx)))
-                    .into_any_element(),
-                );
-                out.push(heading(t!(l, "notify-level-title").into_owned(), cx));
-                level_radios(prefs.level, &mut out, cx);
-            }
             MenuKind::Row(_) => {
                 let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
                 for (ix, e) in self.extra.iter().enumerate().filter(|(_, e)| !e.after) {
@@ -942,9 +926,18 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                         true,
                         cx,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| this.show_levels(true, cx)))
+                    .when(self.levels_open, |d| d.bg(colors.element_active))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let open = !this.levels_open;
+                        this.show_levels(open, cx)
+                    }))
                     .into_any_element(),
                 );
+                if self.levels_open {
+                    let mut levels = vec![heading(t!(l, "notify-level-title").into_owned(), cx)];
+                    level_radios(prefs.level, &mut levels, cx);
+                    sub = Some(levels);
+                }
                 let label = self.mute_label(prefs.muted, cx);
                 let icon = if prefs.muted {
                     IconName::Bell
@@ -1046,9 +1039,28 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 self.extra_rows(ix, e, &mut out, cx);
             }
         }
+        // A row menu's levels open as a second popover beside it (the
+        // ChannelMenus board), not in place.
+        let panel = |id: &'static str, children: Vec<AnyElement>| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .occlude()
+                .w(themes::metrics::LAYOUT_POPOVER_SM)
+                .p(themes::metrics::SPACE_3)
+                .flex()
+                .flex_col()
+                .rounded(themes::metrics::RADIUS_LG)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.elevated_surface_background)
+                .text_color(colors.text)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .shadow_md()
+                .children(children)
+        };
         div()
-            .id("notify-menu")
-            .debug_selector(|| "notify-menu".into())
+            .id("notify-menu-root")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &Confirm, _, cx| this.submit_custom(cx)))
@@ -1060,18 +1072,10 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                     cx.emit(DismissEvent);
                 }
             }))
-            .occlude()
-            .w(themes::metrics::LAYOUT_POPOVER_SM)
-            .p(themes::metrics::SPACE_3)
             .flex()
-            .flex_col()
-            .rounded(themes::metrics::RADIUS_LG)
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.elevated_surface_background)
-            .text_color(colors.text)
-            .text_size(themes::metrics::FONT_SIZE_SM)
-            .shadow_md()
-            .children(out)
+            .items_start()
+            .gap(themes::metrics::SPACE_2)
+            .child(panel("notify-menu", out))
+            .children(sub.map(|levels| panel("notify-submenu", levels)))
     }
 }
