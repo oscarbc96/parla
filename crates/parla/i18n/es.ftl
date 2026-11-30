@@ -799,6 +799,7 @@ code-viewer-lines =
 # Búsqueda de GIF (la página Plugins)
 settings-gif-title = Complementos
 settings-gif-subtitle = Gestiona los complementos que añaden búsqueda de GIF y vistas previas de enlaces.
+settings-open-plugins-folder = Abrir la carpeta de complementos
 settings-gif-providers-title = Búsqueda de GIF
 settings-gif-providers-desc = Nada sale de tu ordenador hasta que añadas una clave y actives un proveedor. Las claves se guardan en el llavero del sistema, nunca en settings.json.
 settings-gif-no-providers = Esta compilación no incluye ningún proveedor de GIF.
