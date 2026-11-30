@@ -539,6 +539,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Snippet cards shown in full (the rest show their first lines). One id per snippet the
     /// user expanded in this view; ids are short and the set is dropped with the view.
     snippets_expanded: HashSet<FileId>,
+    /// Uploaded videos the user chose to play inline (shown as a compact row
+    /// until then).
+    videos_inline: HashSet<FileId>,
     /// Snippet cards already built from their file, so a repaint builds none (keyed by file,
     /// valid while the file's preview is the same text). Never more than
     /// [`SNIPPET_CACHE_MAX`]: the cache is emptied when it fills.
@@ -693,6 +696,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .map_or(InlineImages::OnClick, |d| d.inline_images),
             revealed: HashSet::new(),
             snippets_expanded: HashSet::new(),
+            videos_inline: HashSet::new(),
             snippet_cards: HashMap::new(),
             snippet_card_builds: 0,
             clips: HashMap::new(),
@@ -1023,6 +1027,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
         })
         .detach();
+    }
+
+    /// Swaps an uploaded video's compact row for the player and starts it.
+    pub fn play_inline(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
+        self.videos_inline.insert(f.id.clone());
+        self.clip_click(f, msg, cx);
     }
 
     fn clip_click(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
@@ -2717,6 +2727,32 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .flex()
                 .flex_col();
             for (fi, f) in msg_files.iter().enumerate() {
+                if !self.videos_inline.contains(&f.id)
+                    && let Some(row) = files::video_row(f)
+                {
+                    let (play_this, play_file, play_msg) =
+                        (cx.entity(), f.clone(), id_for_pills.clone());
+                    let (dl_this, dl_file) = (cx.entity(), f.clone());
+                    cards = cards.child(files::render_video_row(
+                        &row,
+                        &theme,
+                        &l,
+                        ("file-card", rcx.id.wrapping_mul(64).wrapping_add(fi)),
+                        &f.id.0.clone().into(),
+                        move |_, cx| {
+                            play_this.update(cx, |t, cx| {
+                                t.play_inline(play_file.clone(), play_msg.clone(), cx)
+                            })
+                        },
+                        move |_, cx| {
+                            dl_this.update(cx, |t, cx| {
+                                let f = dl_file.clone();
+                                t.session.update(cx, |s, cx| s.download(&f, cx))
+                            })
+                        },
+                    ));
+                    continue;
+                }
                 let expanded = self.snippets_expanded.contains(&f.id);
                 let c = match self.snippet_card(f, expanded) {
                     Some(s) => files::Card::Snippet(s),

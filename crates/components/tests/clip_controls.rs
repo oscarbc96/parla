@@ -48,6 +48,7 @@ fn clip_file() -> FileRef {
             poster: None,
             duration_ms: Some(60_000),
             vtt: Some(url("https://files.example/clip.vtt")),
+            ..Default::default()
         }),
         tombstone: false,
         lines: None,

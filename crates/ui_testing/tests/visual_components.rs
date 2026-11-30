@@ -575,6 +575,7 @@ plain_tests!(
     code_file_card,
     clip_controls,
     clip_speed_menu,
+    video_upload,
     files,
     files_tab,
     files_tab_empty,

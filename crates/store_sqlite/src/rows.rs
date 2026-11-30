@@ -63,6 +63,8 @@ struct VideoRow {
     poster: Option<RenditionRow>,
     duration_ms: Option<u64>,
     vtt: Option<String>,
+    uploaded: bool,
+    height: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -248,6 +250,8 @@ pub(crate) fn encode_files(
                 poster: v.poster.as_ref().map(rendition_to),
                 duration_ms: v.duration_ms,
                 vtt: v.vtt.as_ref().map(|u| u.0.to_string()),
+                uploaded: v.uploaded,
+                height: v.height,
             }),
             tombstone: f.tombstone,
             lines: f.lines,
@@ -287,6 +291,8 @@ pub(crate) fn decode_files(
                 poster: v.poster.map(rendition_from),
                 duration_ms: v.duration_ms,
                 vtt: v.vtt.map(|u| RemoteUrl(arc(u))),
+                uploaded: v.uploaded,
+                height: v.height,
             }),
             tombstone: f.tombstone,
             lines: f.lines,

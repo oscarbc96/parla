@@ -254,6 +254,156 @@ pub fn type_badge_text(name: &str) -> Option<String> {
     (!ext.is_empty() && ext.chars().count() <= 4).then(|| ext.to_uppercase())
 }
 
+/// An uploaded video shown as one compact row until played (board VideoClip).
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoRow {
+    pub poster: Option<ImageRef>,
+    pub name: String,
+    pub size: u64,
+    pub duration_ms: Option<u64>,
+    /// The picture's height (`1080` for 1080p), when the provider says.
+    pub height: Option<u32>,
+}
+
+/// The compact row of `f` when it is an uploaded video that can play here;
+/// a clip recorded in the client keeps its player.
+pub fn video_row(f: &FileRef) -> Option<VideoRow> {
+    let v = f.video.as_ref().filter(|v| v.uploaded)?;
+    if f.kind != FileKind::Video || !crate::clip::is_clip(f) {
+        return None;
+    }
+    Some(VideoRow {
+        poster: v
+            .poster
+            .as_ref()
+            .or_else(|| f.best_thumb(PREVIEW_W))
+            .map(|r| ImageRef::Provider(r.url.clone())),
+        name: display_name(f),
+        size: f.size,
+        duration_ms: v.duration_ms,
+        height: v.height,
+    })
+}
+
+/// `48 MB · MP4 · 1080p`: size, type and, when known, the picture height.
+pub fn video_row_meta(row: &VideoRow, l: &Localizer) -> String {
+    let mut parts = vec![format_size(row.size, l)];
+    parts.extend(type_badge_text(&row.name));
+    parts.extend(row.height.map(|h| format!("{h}p")));
+    parts.join(" \u{b7} ")
+}
+
+/// Draws a [`VideoRow`]: poster with the length, name over the size line,
+/// Play inline and Download.
+pub fn render_video_row(
+    row: &VideoRow,
+    theme: &Theme,
+    l: &Localizer,
+    id: impl Into<gpui::ElementId>,
+    file_id: &SharedString,
+    on_play: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+    on_download: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> Stateful<gpui::Div> {
+    use themes::metrics::*;
+    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
+    let download_label: SharedString = t!(l, "file-download").into_owned().into();
+    let play_label: SharedString = t!(l, "file-play-inline").into_owned().into();
+    let (fid_play, fid_dl) = (file_id.clone(), file_id.clone());
+    let thumb = div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(LAYOUT_MEDIA_VIEWER_THUMB_WIDTH)
+        .h(SPACE_10)
+        .rounded(RADIUS_SM)
+        .overflow_hidden()
+        .bg(tokens.viewer_bg)
+        .children(row.poster.as_ref().map(|p| {
+            div()
+                .absolute()
+                .inset_0()
+                .child(MediaImage::new(p.clone(), row.name.clone()).cover())
+        }))
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::Play)
+                .size(ICON_SIZE_SM)
+                .color(tokens.viewer_text),
+        )
+        .children(row.duration_ms.map(|d| {
+            div()
+                .absolute()
+                .right(SPACE_1)
+                .bottom(SPACE_1)
+                .text_size(FONT_SIZE_3XS)
+                .font_weight(FONT_WEIGHT_SEMIBOLD)
+                .text_color(tokens.viewer_text)
+                .child(crate::clip::format_time(d))
+        }));
+    shell(theme, id)
+        .flex_row()
+        .items_center()
+        .gap(SPACE_5)
+        .w(LAYOUT_MEDIA_WIDTH + SPACE_10 + SPACE_5)
+        .max_w_full()
+        .child(thumb)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(FONT_SIZE_SM)
+                        .font_weight(FONT_WEIGHT_SEMIBOLD)
+                        .child(row.name.clone()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(video_row_meta(row, l)),
+                ),
+        )
+        .child(
+            crate::controls::button_small(
+                "file-play-inline",
+                play_label.clone(),
+                crate::controls::ButtonKind::Secondary,
+                colors,
+            )
+            .flex_none()
+            .on_click(move |_, w, cx| {
+                cx.stop_propagation();
+                on_play(w, cx);
+            })
+            .debug_selector(move || format!("file-play-inline-{fid_play}"))
+            .role(gpui::Role::Button)
+            .aria_label(play_label),
+        )
+        .child(
+            crate::controls::icon_button_sized(
+                "file-download",
+                crate::icon::IconName::Download,
+                download_label.clone(),
+                crate::controls::IconButtonSize::Small,
+                colors,
+                move |w, cx| {
+                    cx.stop_propagation();
+                    on_download(w, cx);
+                },
+            )
+            .debug_selector(move || format!("file-download-{fid_dl}"))
+            .role(gpui::Role::Button)
+            .aria_label(download_label),
+        )
+}
+
 /// Draws a card. The caller adds the click handler.
 pub fn render_card(
     c: &Card,

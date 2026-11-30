@@ -335,6 +335,7 @@ search-results =
 file-deleted = File deleted
 file-click-to-show = Click to show
 file-download = Download
+file-play-inline = Play inline
 file-saved = Saved { $name }
 file-show-in-folder = Show in folder
 file-dismiss = Dismiss
