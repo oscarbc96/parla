@@ -6,6 +6,7 @@
 //! [`components::gif_picker`].
 
 pub mod backend;
+pub mod denied;
 pub mod download;
 pub mod exec;
 pub mod manager;
@@ -14,7 +15,11 @@ pub mod previews;
 pub mod secrets;
 pub mod ui;
 
-pub use manager::{GifSourceHandle, ManagerConfig, PluginManager, ProviderInfo, ProviderState};
+pub use plugin_host::lifecycle::FailureReason;
+
+pub use manager::{
+    GifSourceHandle, ManagerConfig, PluginManager, PluginStop, ProviderInfo, ProviderState,
+};
 
 /// Installs the GIF providers at startup. Does no work until the first picker
 /// or Settings call; the catalog is the only thing this build knows.

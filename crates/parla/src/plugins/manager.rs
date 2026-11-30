@@ -41,6 +41,7 @@ use plugin_host::install::{
     Blocklist, Installer, InstallerConfig, NoBlocklist, PluginSecrets, PrecompileQueue,
     SettingsFile, grant_from_rows, grant_rows,
 };
+use plugin_host::lifecycle::FailureReason;
 use plugin_host::manifest::{Manifest, PluginId};
 use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
 use plugin_host::wasmtime::component::Val;
@@ -203,6 +204,16 @@ impl ProviderState {
     }
 }
 
+/// Why and when a plugin last stopped: the Plugins card shows it until the
+/// user restarts or disables the plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PluginStop {
+    pub reason: FailureReason,
+    /// The memory cap the store had, in MiB (the manifest's `memory_mb`).
+    pub memory_mb: u32,
+    pub at: Instant,
+}
+
 /// One loaded instance and the settings entry it was made for.
 struct Loaded {
     instance: PluginInstance,
@@ -354,6 +365,9 @@ struct State {
     installer: AsyncMutex<Option<Installer>>,
     /// The installed packages, from the last load or install.
     installed: Mutex<HashMap<String, InstalledPlugin>>,
+    /// The last stop of each catalog plugin (keyed by the static catalog
+    /// id, so at most one entry per plugin).
+    stops: Mutex<HashMap<&'static str, PluginStop>>,
     loaded: AtomicBool,
 }
 
@@ -445,6 +459,7 @@ impl PluginManager {
                 keys: Mutex::new(HashMap::new()),
                 installer: AsyncMutex::new(None),
                 installed: Mutex::new(HashMap::new()),
+                stops: Mutex::new(HashMap::new()),
                 loaded: AtomicBool::new(false),
             }),
             secrets,
@@ -619,6 +634,7 @@ impl PluginManager {
             .map_err(install_error)?;
         self.state.capture(installer);
         self.state.remove_installed(id);
+        self.forget_stop(id);
         self.state
             .keys
             .lock()
@@ -872,6 +888,7 @@ impl PluginManager {
             }
             Err(e) => {
                 let trapped = loaded.instance.trapped();
+                self.note_failure(id, &loaded.instance);
                 drop(guard);
                 if trapped {
                     *slot.loaded.lock().await = None;
@@ -882,6 +899,63 @@ impl PluginManager {
                 }
                 Err(mapped)
             }
+        }
+    }
+
+    /// Records that `id`'s store ended for `reason` with a cap of
+    /// `memory_mb` MiB. Only catalog plugins are kept, one entry each.
+    pub fn record_stop(&self, id: &str, reason: FailureReason, memory_mb: u32) {
+        let Some(official) = official::get(id) else {
+            return;
+        };
+        self.state
+            .stops
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(
+                official.id,
+                PluginStop {
+                    reason,
+                    memory_mb,
+                    at: Instant::now(),
+                },
+            );
+    }
+
+    /// The last stop of `id`, until Restart, Disable or uninstall clears it.
+    pub fn last_stop(&self, id: &str) -> Option<PluginStop> {
+        self.state
+            .stops
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .copied()
+    }
+
+    /// Forgets `id`'s stop (the user disabled it, or it was uninstalled).
+    pub fn forget_stop(&self, id: &str) {
+        self.state
+            .stops
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
+    /// **Restart** on the stopped card: forgets the stop, the crash counter
+    /// and any instance, so the next use loads the plugin fresh.
+    pub fn restart(&self, id: &str) {
+        self.forget_stop(id);
+        self.state
+            .slots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
+    /// Records a stop when `instance`'s failed call was the plugin's doing.
+    fn note_failure(&self, id: &str, instance: &PluginInstance) {
+        if let Some(reason) = instance.failure() {
+            self.record_stop(id, reason, instance.memory_mb());
         }
     }
 
@@ -1026,7 +1100,10 @@ impl PluginManager {
                 crate::log::warn(&format!("gif plugin {id}: {e}"));
                 GifError::Failed(format!("{e}"))
             })?;
-        activate(&self.state.engine, &mut instance, id).await?;
+        if let Err(e) = activate(&self.state.engine, &mut instance, id).await {
+            self.note_failure(id, &instance);
+            return Err(e);
+        }
         Ok(Loaded {
             instance,
             entry: entry_fingerprint(plugins, id),
@@ -1208,6 +1285,7 @@ impl PluginManager {
             }
             Err(e) => {
                 let trapped = loaded.instance.trapped();
+                self.note_failure(&id, &loaded.instance);
                 drop(guard);
                 if trapped {
                     *slot.loaded.lock().await = None;
@@ -1250,6 +1328,7 @@ impl PluginManager {
             }
             Err(e) => {
                 let trapped = loaded.instance.trapped();
+                self.note_failure(&id, &loaded.instance);
                 drop(guard);
                 if trapped {
                     *slot.loaded.lock().await = None;

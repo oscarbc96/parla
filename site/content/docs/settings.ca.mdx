@@ -175,6 +175,15 @@ carpeta on s'instal·len, al costat de `settings.json`. Els connectors s'execute
 com a WebAssembly aïllat amb un límit de memòria i de temps, i cadascun rep només
 els permisos que indica la seva targeta.
 
+Si un connector supera el seu límit de memòria, triga massa o falla, Parla
+continua funcionant i la targeta del connector diu que s'ha aturat i per què.
+**Mostra el registre** mostra la carpeta de registres, **Desactiva** l'apaga i
+**Reinicia** el torna a carregar la propera vegada que es faci servir. Quan un
+connector intenta alguna cosa que els seus permisos no permeten, com ara un host
+que no ha declarat, un avís indica el connector i el que ha intentat; **Revisa**
+obre Paràmetres, Connectors. Es mostra un avís per connector i permís fins que el
+tanques.
+
 Paràmetres, Connectors té els proveïdors oficials de GIF, GIPHY i KLIPY. No
 formen part de l'aplicació: instal·la'n un des d'aquesta pàgina o des de la seva
 pestanya al selector. Parla baixa el paquet d'aquell complement de la versió de

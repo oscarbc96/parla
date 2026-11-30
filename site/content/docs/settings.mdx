@@ -171,6 +171,14 @@ plugins are installed, beside `settings.json`. Plugins run as sandboxed
 WebAssembly with a memory and time limit, and each gets only the permissions
 listed on its card.
 
+If a plugin goes over its memory limit, takes too long or crashes, Parla keeps
+running and the plugin's card says it stopped and why. **View log** shows the
+log folder, **Disable** turns the plugin off, and **Restart** loads it fresh the
+next time it is used. When a plugin tries something its permissions do not
+allow, such as a host it did not declare, a notice names the plugin and what it
+tried; **Review** opens Settings, Plugins. One notice per plugin and permission
+shows until you dismiss it.
+
 Settings, Plugins has the official GIF providers, GIPHY and KLIPY. They are not
 part of the app: install one from this page, or from its tab in the picker.
 Parla downloads that plugin's package from the Parla GitHub release for this

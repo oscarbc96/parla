@@ -210,6 +210,32 @@ fn toast_stack() {
     }
 }
 
+/// A plugin's refused network call (board ErrorStates, "Plugin crashed,
+/// permission denied"): the shield, what it tried and Review.
+#[test]
+fn plugin_denied_toast() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name("plugin_denied_toast").unwrap();
+        let opts = StageOptions {
+            toasts: Some(Box::new(|cx| {
+                vec![
+                    parla::plugins::denied::toast(
+                        "github-previewer",
+                        "network: api.example.com",
+                        cx,
+                    )
+                    // The headless clock may run on while the frame settles.
+                    .timeout(std::time::Duration::from_secs(24 * 3600)),
+                ]
+            })),
+            ..Default::default()
+        };
+        let img = stage::capture(&mut h, s, opts).unwrap();
+        assert_matches(SUITE, "plugin_denied_toast", &v, &img, Tolerance::default());
+    }
+}
+
 #[test]
 fn toast_stack_en_xa() {
     for v in Variant::defaults() {
@@ -1667,6 +1693,39 @@ fn settings_github_previewer() {
                     installed: false,
                     enabled: false,
                 });
+            },
+        );
+    }
+}
+
+/// The installed card after the plugin went over its memory cap: the
+/// stopped block with the reason and View log, Disable and Restart. Pinned,
+/// so no plugin has to run out of memory.
+#[test]
+fn settings_github_previewer_stopped() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_github_previewer_stopped",
+            false,
+            true,
+            parla::settings_window::Page::Plugins,
+            None,
+            |cx| {
+                cx.set_global(parla::settings_window::GithubExecState {
+                    detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                    user_path: String::new(),
+                    installed: true,
+                    enabled: true,
+                });
+                cx.set_global(parla::settings_window::PinnedPluginStops(vec![(
+                    "github-previewer".into(),
+                    parla::plugins::PluginStop {
+                        reason: parla::plugins::FailureReason::MemoryLimit,
+                        memory_mb: 16,
+                        at: std::time::Instant::now(),
+                    },
+                )]));
             },
         );
     }

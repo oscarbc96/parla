@@ -3684,6 +3684,14 @@ fn banner(name: &'static str, kind: Banner) -> Scenario {
     s
 }
 
+/// The main window with a plugin's permission toast (the host pushes it).
+fn plugin_denied_toast() -> Scenario {
+    general(
+        "plugin_denied_toast",
+        vec![from("C1", &at(T0, 1), "u2", "Anyone there?")],
+    )
+}
+
 /// The main window with the toast stack (the host pushes the toasts).
 fn toast_stack() -> Scenario {
     general(
@@ -4476,6 +4484,7 @@ pub fn all() -> Vec<Scenario> {
         banner("banner_config_error", Banner::ConfigError),
         banner("banner_incoming_huddle", Banner::IncomingHuddle),
         toast_stack(),
+        plugin_denied_toast(),
         empty_conversation(),
         timeline_loading(),
         timeline_load_error(),

@@ -16,6 +16,7 @@ use plugin_host::cache::{
     Compiler, CwasmHashes, CwasmKey, MAX_FILES, MemoryCwasmHashes, PrecompileCache,
 };
 use plugin_host::engine::{CallError, EngineError, PluginEngine};
+use plugin_host::lifecycle::FailureReason;
 use wasmtime::component::Val;
 
 /// Env var that turns this test binary into the precompile child.
@@ -219,6 +220,9 @@ fn memory_cap_traps_store_not_app() {
             .await
             .unwrap_err();
         assert!(matches!(err, CallError::MemoryLimit), "{err:?}");
+        // The stopped card names the reason and the cap the store had.
+        assert_eq!(big.failure(), Some(FailureReason::MemoryLimit));
+        assert_eq!(big.memory_mb(), 16);
         drop(big);
 
         // The same plugin in a new store, and another plugin, still run.
@@ -268,6 +272,7 @@ fn busy_loop_hits_deadline() {
             .unwrap_err();
         let took = started.elapsed();
         assert!(matches!(err, CallError::Deadline), "{err:?}");
+        assert_eq!(plugin.failure(), Some(FailureReason::Deadline));
         assert!(took >= Duration::from_millis(40), "{took:?}");
         assert!(took < Duration::from_secs(2), "{took:?}");
         assert_eq!(engine.calls_in_flight(), 0);
@@ -636,6 +641,7 @@ fn exit_marks_instance_trapped() {
             .unwrap_err();
         assert!(matches!(err, CallError::Exit(3)), "{err:?}");
         assert!(plugin.trapped());
+        assert_eq!(plugin.failure(), Some(FailureReason::Crashed));
         // Not entered again.
         let err = activate(&engine, &mut plugin, "resident", Duration::from_secs(1))
             .await

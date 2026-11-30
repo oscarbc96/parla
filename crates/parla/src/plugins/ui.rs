@@ -39,6 +39,10 @@ pub trait UiSink: Send + Sync {
     /// a review submitted): what the app cached from it is stale. The app
     /// drops the plugin's link previews; the default does nothing.
     fn wrote(&self, _plugin: &str) {}
+
+    /// A host call of `plugin` was refused (`what` is `network: <host>`):
+    /// the app shows the permission toast. The default does nothing.
+    fn denied(&self, _plugin: &str, _what: &str) {}
 }
 
 /// The hosts a plugin may open from a button: the hosts of its renderer
@@ -134,6 +138,10 @@ impl UiSink for ScopedUi {
 
     fn wrote(&self, plugin: &str) {
         self.inner.wrote(plugin);
+    }
+
+    fn denied(&self, plugin: &str, what: &str) {
+        self.inner.denied(plugin, what);
     }
 }
 
@@ -286,6 +294,8 @@ enum UiJob {
     ),
     /// [`UiSink::wrote`].
     Wrote(String),
+    /// [`UiSink::denied`]: the plugin and the denial text.
+    Denied(String, String),
 }
 
 /// Carries UI calls to the main thread. Installed once, lazily, at startup.
@@ -315,6 +325,12 @@ impl UiSink for UiBridge {
         // Nothing to drop once the app is gone.
         let _ = self.tx.unbounded_send(UiJob::Wrote(plugin.to_owned()));
     }
+
+    fn denied(&self, plugin: &str, what: &str) {
+        let _ = self
+            .tx
+            .unbounded_send(UiJob::Denied(plugin.to_owned(), what.to_owned()));
+    }
 }
 
 /// Creates the UI entity and the bridge to it. Cheap and idempotent.
@@ -341,6 +357,9 @@ pub fn install(cx: &mut App) {
                         previews.forget_plugin(&plugin, cx);
                     }
                 }),
+                UiJob::Denied(plugin, what) => {
+                    cx.update(|cx| super::denied::notify(&plugin, &what, cx))
+                }
             }
         }
     })
