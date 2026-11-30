@@ -257,7 +257,6 @@ fn pseudo(name: &str) {
 
 /// The scenario in a shipped translation (`es`, `ca`), so each language has
 /// a baseline to compare with the boards; its golden is `<scenario>_<code>`.
-/// One screen per language: the baselines folder is capped at 40 MB.
 fn localized(name: &str, code: &str) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
@@ -289,6 +288,36 @@ fn rail_and_header_es() {
 #[test]
 fn rail_and_header_ca() {
     localized("rail_and_header", "ca");
+}
+
+#[test]
+fn sign_in_long_es() {
+    localized("sign_in_long", "es");
+}
+
+#[test]
+fn sign_in_long_ca() {
+    localized("sign_in_long", "ca");
+}
+
+#[test]
+fn timeline_unread_divider_es() {
+    localized("timeline_unread_divider", "es");
+}
+
+#[test]
+fn timeline_unread_divider_ca() {
+    localized("timeline_unread_divider", "ca");
+}
+
+#[test]
+fn channel_browser_es() {
+    localized("channel_browser", "es");
+}
+
+#[test]
+fn channel_browser_ca() {
+    localized("channel_browser", "ca");
 }
 
 #[test]
