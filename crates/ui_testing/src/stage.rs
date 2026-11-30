@@ -707,6 +707,10 @@ impl Stage {
                 .windows
                 .get(&open)
                 .and_then(|w| w.messages().last().map(|m| m.id.clone()));
+            if d.editing {
+                // The app marks the edited row as the chat pane does.
+                timeline.update(cx, |t, cx| t.set_editing(last.clone(), cx));
+            }
             composer.update(cx, |c, cx| match (d.editing, last) {
                 (true, Some(id)) => c.begin_edit(id, d.text.clone(), cx),
                 _ if d.typed => c

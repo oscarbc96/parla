@@ -568,6 +568,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     reveal: Option<MessageId>,
     /// Jump target shown highlighted until the next selection or [`HIGHLIGHT`] passes.
     highlighted: Option<MessageId>,
+    /// The message the composer is editing: its row is marked.
+    editing: Option<MessageId>,
     /// Last jump this view acted on, so each jump is shown once.
     handled_jump: Option<MessageId>,
     highlight_timer: Option<gpui::Task<()>>,
@@ -701,6 +703,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             hovered: None,
             reveal: None,
             highlighted: None,
+            editing: None,
             handled_jump: None,
             highlight_timer: None,
             status_wake: None,
@@ -745,6 +748,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// The selected message, if any.
     pub fn selected(&self) -> Option<&MessageId> {
         self.selected.as_ref()
+    }
+
+    /// Marks the row of the message the composer edits (`None`: no edit).
+    pub fn set_editing(&mut self, id: Option<MessageId>, cx: &mut Context<Self>) {
+        if self.editing != id {
+            self.editing = id;
+            self.list.remeasure();
+            cx.notify();
+        }
     }
 
     /// The jump target currently highlighted, if any.
@@ -2544,6 +2556,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             failed_actions,
             grouped,
             selected,
+            editing: self.editing.as_ref() == Some(&m.id),
             ground: theme.colors().background,
             density: self.density,
             show_avatar: self.show_avatars,
@@ -2556,7 +2569,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let colors = theme.colors();
         // The pointer's row sits on the hover ground (the mention tint wins, as
         // on the board, and the selection's surface already paints its own).
-        let hover_ground = (!selected && !mention && hovered).then_some(colors.element_hover);
+        let editing = self.editing.as_ref() == Some(&m.id);
+        let hover_ground =
+            (!selected && !mention && !editing && hovered).then_some(colors.element_hover);
         let mut el = div()
             .id(("timeline-row", ix))
             // A message is an article in the list, named by its author and
@@ -2595,6 +2610,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 |d, c| d.bg(c),
             )
             .when_some(hover_ground, |d, c| d.bg(c))
+            // The message being edited sits on the accent-soft ground.
+            .when(editing, |d| d.bg(colors.accent_soft))
             .child(row)
             .children(hover_bar)
             .children(actions_menu)
