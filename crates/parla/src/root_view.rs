@@ -3073,16 +3073,27 @@ impl RootView {
                 .and_then(|m| m.status.clone());
             (current, st.name.to_string())
         };
-        let dialog =
-            cx.new(move |cx| StatusDialog::new(current.as_ref(), cx).with_workspace(workspace));
+        let can_pause = components::NotifyControls::can_pause(session.read(cx));
+        let dialog = cx.new(move |cx| {
+            StatusDialog::new(current.as_ref(), cx)
+                .with_workspace(workspace)
+                .with_pause(can_pause)
+        });
         let target = session;
         let sub = cx.subscribe_in(
             &dialog,
             window,
-            move |this, _, ev: &StatusDialogEvent, window, cx| {
+            move |this, d, ev: &StatusDialogEvent, window, cx| {
                 if let StatusDialogEvent::Save(st) = ev {
                     let st = st.clone();
-                    target.update(cx, |s, cx| components::ProfileSource::set_status(s, st, cx));
+                    // "Until status clears": pause notifications that long.
+                    let pause = d.read(cx).pause_minutes(components::now_secs(cx), cx);
+                    target.update(cx, |s, cx| {
+                        components::ProfileSource::set_status(s, st, cx);
+                        if let Some(minutes) = pause {
+                            components::NotifyControls::pause(s, minutes, cx);
+                        }
+                    });
                 }
                 this.close_status_dialog(window, cx);
             },

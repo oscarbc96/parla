@@ -577,7 +577,7 @@ fn item(
 /// One level of the radio group (the board's `.radio-mi`): a 16 px circle,
 /// a thick accent ring when chosen on the soft accent; `tag` is a muted note
 /// at the right ("Default").
-fn radio_item(
+pub(crate) fn radio_item(
     id: impl Into<SharedString>,
     label: String,
     checked: bool,

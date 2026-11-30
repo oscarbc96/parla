@@ -865,6 +865,48 @@ fn store_banner_unreadable() {
     }
 }
 
+/// The status dialog alone in a tall window, so its "Pause notifications"
+/// choice (below the fold in the main window) shows: 1 hour, paused until
+/// the status clears.
+struct StatusPause {
+    dialog: gpui::Entity<components::StatusDialog>,
+}
+
+impl gpui::Render for StatusPause {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+            .size_full()
+            .bg(cx.theme().colors().background)
+            .p(themes::metrics::SPACE_6)
+            .child(self.dialog.clone())
+    }
+}
+
+#[test]
+fn status_dialog_pause() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(540.0, 670.0, |_, app| {
+            let dialog = app.new(|cx| {
+                let mut d = components::StatusDialog::new(None, cx)
+                    .with_workspace("Example Workspace")
+                    .with_pause(true);
+                d.set_text("Focusing", cx);
+                d.choose(components::ExpiryChoice::Minutes(60), cx);
+                d.set_pause(true, cx);
+                d
+            });
+            app.new(|_| StatusPause { dialog })
+        });
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "status_dialog_pause", &v, &img, Tolerance::default());
+    }
+}
+
 #[test]
 fn every_scenario_has_a_test() {
     let src = include_str!("visual_components.rs");
