@@ -1355,3 +1355,30 @@ fn an_expired_status_leaves_the_rows_at_its_expiry(cx: &mut TestAppContext) {
     vcx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(vcx.debug_bounds("message-row-status").is_none(), "gone");
 }
+
+/// Enter on a selected message opens its actions menu (the keyboard's way to
+/// the hover bar), and the selected row says so while the timeline has the
+/// focus (board A11yFocus).
+#[gpui::test]
+fn enter_opens_the_selected_message_actions(cx: &mut TestAppContext) {
+    let theirs = m("2000100.000001", "u2");
+    let (_src, view, vcx) = setup(cx, vec![theirs.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(theirs.id.clone()), cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("timeline-enter-hint").is_some(),
+        "the hint shows"
+    );
+    vcx.dispatch_action(components::OpenActions);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        view.read_with(vcx, |v, _| v.menu_open_for().cloned()) == Some(theirs.id.clone()),
+        "the menu opens on the selected message"
+    );
+    assert!(
+        vcx.debug_bounds("timeline-enter-hint").is_none(),
+        "and the hint goes"
+    );
+}

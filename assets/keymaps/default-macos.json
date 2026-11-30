@@ -48,6 +48,7 @@
     "context": "Timeline && !TextInput",
     "bindings": {
       "e": "timeline::EditMessage",
+      "enter": "timeline::OpenActions",
       "cmd-shift-\\": "timeline::AddReaction",
       "cmd-shift-t": "timeline::OpenThread",
       "cmd-shift-u": "timeline::MarkUnread",

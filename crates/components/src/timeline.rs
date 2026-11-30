@@ -45,7 +45,8 @@ actions!(
         JumpToLatest,
         TogglePin,
         ToggleSaved,
-        CopyLink
+        CopyLink,
+        OpenActions
     ]
 );
 
@@ -1695,6 +1696,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         is_own(m, s.self_user()).then(|| m.clone())
     }
 
+    /// `timeline::OpenActions` (Enter): the selected message's actions menu,
+    /// the keyboard's way to everything the hover bar offers.
+    fn open_actions(&mut self, _: &OpenActions, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected.clone() {
+            self.open_menu(id, cx);
+            cx.notify();
+        }
+    }
+
     fn edit_message(&mut self, _: &EditMessage, _: &mut Window, cx: &mut Context<Self>) {
         if !self.session.read(cx).capabilities().edit {
             return;
@@ -1799,6 +1809,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.menu = Some(id.clone());
         self.hovered = Some(id.clone());
         self.select(Some(id), cx);
+    }
+
+    /// The message whose actions menu is open, if one is.
+    pub fn menu_open_for(&self) -> Option<&MessageId> {
+        self.menu.as_ref()
     }
 
     /// Closes the actions menu, the focus back on the timeline.
@@ -2433,6 +2448,38 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 hovered.then(|| (m.id.clone(), m.saved, menu_open))
             });
         let hovered = pre.is_some();
+        // The keyboard's way in (board A11yFocus): on the selected row, while
+        // the timeline has the focus and no menu or hover bar shows.
+        let enter_hint = (!hovered
+            && self.menu.is_none()
+            && self.focus.is_focused(window)
+            && self
+                .session
+                .read(cx)
+                .window(&self.conversation)
+                .and_then(|w| w.messages().get(ix))
+                .is_some_and(|m| self.selected.as_ref() == Some(&m.id)))
+        .then(|| {
+            let colors = theme.colors();
+            let tokens = parla_tokens(&theme);
+            div()
+                .debug_selector(|| "timeline-enter-hint".into())
+                .absolute()
+                .top(themes::metrics::SPACE_3)
+                .right(themes::metrics::SPACE_7)
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_2)
+                .px(themes::metrics::SPACE_3)
+                .py(themes::metrics::SPACE_1)
+                .rounded(themes::metrics::RADIUS_SM)
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.elevated_surface_background)
+                .text_size(themes::metrics::FONT_SIZE_2XS)
+                .text_color(tokens.text_subtle)
+                .child(t!(l, "timeline-enter-actions").into_owned())
+        });
         let (hover_bar, actions_menu) = match pre {
             // Every delivered message offers at least Add reaction, Mark unread
             // and Open in new window, so the hover bar needs no per-row lookup;
@@ -2643,6 +2690,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .when(editing, |d| d.bg(colors.accent_soft))
             .child(row)
             .children(hover_bar)
+            .children(enter_hint)
             .children(actions_menu)
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                 if ev.modifiers().alt {
@@ -3613,6 +3661,7 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            .on_action(cx.listener(Self::open_actions))
             .on_action(cx.listener(Self::edit_message))
             .on_action(cx.listener(Self::delete_message))
             .on_action(cx.listener(Self::add_reaction))

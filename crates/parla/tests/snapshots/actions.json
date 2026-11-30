@@ -2042,6 +2042,29 @@
     }
   },
   {
+    "action": "timeline::OpenActions",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "enter"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "enter"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "enter"
+        }
+      ]
+    }
+  },
+  {
     "action": "timeline::OpenThread",
     "defaults": {
       "linux": [
