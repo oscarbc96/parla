@@ -33,6 +33,15 @@ impl<V: ConfirmHost> ConfirmPane<V> {
     }
 }
 
+/// What a confirm shows beyond its title and body.
+#[derive(Default)]
+pub struct Extras {
+    /// What the step removes, with ticked boxes.
+    pub checklist: Vec<String>,
+    /// A name to type before the confirm button wakes.
+    pub typed: Option<String>,
+}
+
 /// Asks `title` with `detail`, Cancel (the default) and `ok`; runs `then` only
 /// on `ok`. `danger` fills the confirm button in the danger colour; `icon`
 /// leads the title in a tile. One at a time.
@@ -44,7 +53,7 @@ pub fn open<V: ConfirmHost>(
     ok: String,
     danger: bool,
     icon: Option<components::icon::IconName>,
-    checklist: Vec<String>,
+    extras: Extras,
     window: &mut Window,
     cx: &mut Context<V>,
     then: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static,
@@ -53,10 +62,14 @@ pub fn open<V: ConfirmHost>(
         return;
     }
     let dialog = cx.new(|cx| {
-        ConfirmDialog::new(title, detail, ok, cx)
+        let d = ConfirmDialog::new(title, detail, ok, cx)
             .danger(danger)
             .icon(icon)
-            .checklist(checklist)
+            .checklist(extras.checklist);
+        match extras.typed {
+            Some(name) => d.require_typed(name, cx),
+            None => d,
+        }
     });
     let focus = dialog.read(cx).focus_handle(cx);
     let sub = cx.subscribe_in(

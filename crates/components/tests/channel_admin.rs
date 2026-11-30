@@ -352,3 +352,29 @@ fn confirm_lists_the_checklist_rows(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("confirm-checklist-2").is_none());
     let _ = ok;
 }
+
+/// With a name to type, the dialog opens in the field and confirms only once
+/// the name matches (case and outer spaces ignored).
+#[gpui::test]
+fn confirm_waits_for_the_typed_name(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), "body".into(), "Remove".into(), cx)
+            .danger(true)
+            .require_typed("Acme Ops".into(), cx)
+    });
+    vcx.run_until_parked();
+    let log = events::<_, ConfirmEvent>(&d, vcx);
+    focus(&d, vcx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let ok = vcx.debug_bounds("confirm-ok").unwrap();
+    vcx.simulate_click(ok.center(), gpui::Modifiers::none());
+    assert!(log.borrow().is_empty(), "off before the name is typed");
+    vcx.simulate_input("acme ops ");
+    vcx.run_until_parked();
+    assert!(d.read_with(vcx, |d, cx| d.can_confirm(cx)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let ok = vcx.debug_bounds("confirm-ok").unwrap();
+    vcx.simulate_click(ok.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), [ConfirmEvent::Confirm]);
+}

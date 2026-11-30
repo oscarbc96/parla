@@ -1255,6 +1255,7 @@ tour-keys-body =
 
 ## Channel admin dialogs
 channel-cancel = Cancel·la
+confirm-type-name = Escriu { $name } per confirmar
 channel-close = Tanca
 channel-field-name = Nom
 channel-field-topic = Tema

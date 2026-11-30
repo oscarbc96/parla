@@ -110,9 +110,9 @@ fn button(
 }
 
 /// The filled danger button (Archive, Leave a private channel).
-fn danger(id: &'static str, label: String, theme: &themes::Theme) -> Stateful<Div> {
+fn danger(id: &'static str, label: String, enabled: bool, theme: &themes::Theme) -> Stateful<Div> {
     crate::controls::no_focus_on_click(
-        crate::controls::danger_button(id, label, true, theme)
+        crate::controls::danger_button(id, label, enabled, theme)
             .debug_selector(move || id.to_string()),
     )
 }
@@ -1426,6 +1426,9 @@ pub struct ConfirmDialog {
     /// What the step removes, listed with ticked boxes under the body (the
     /// board's removal checklists).
     checklist: Vec<SharedString>,
+    /// The name to type before the confirm button wakes, with its field
+    /// (the board's remove-workspace confirm).
+    typed: Option<(SharedString, Entity<TextInput>, Subscription)>,
     /// The dialog opens on Cancel: a stray Enter never confirms.
     cancel_focus: FocusHandle,
     ok_focus: FocusHandle,
@@ -1434,8 +1437,12 @@ pub struct ConfirmDialog {
 impl EventEmitter<ConfirmEvent> for ConfirmDialog {}
 
 impl Focusable for ConfirmDialog {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.cancel_focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        // With a name to type, the dialog opens in its field.
+        match &self.typed {
+            Some((_, input, _)) => input.read(cx).focus_handle(cx),
+            None => self.cancel_focus.clone(),
+        }
     }
 }
 
@@ -1451,6 +1458,7 @@ impl ConfirmDialog {
             delete_confirms: false,
             icon: None,
             checklist: Vec::new(),
+            typed: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
             ok_focus: cx.focus_handle().tab_stop(true),
         }
@@ -1466,6 +1474,27 @@ impl ConfirmDialog {
     pub fn checklist(mut self, rows: Vec<String>) -> Self {
         self.checklist = rows.into_iter().map(SharedString::from).collect();
         self
+    }
+
+    /// Keeps the confirm button off until `name` is typed in a field above
+    /// the buttons (case and surrounding spaces ignored).
+    pub fn require_typed(mut self, name: String, cx: &mut Context<Self>) -> Self {
+        let input = single_line(cx, name.clone());
+        let sub = cx.subscribe(&input, |_, _, _: &TextInputEvent, cx| cx.notify());
+        self.typed = Some((name.into(), input, sub));
+        self
+    }
+
+    /// Whether the confirm button is on: always, unless a typed name is
+    /// required and does not match yet.
+    pub fn can_confirm(&self, cx: &App) -> bool {
+        self.typed.as_ref().is_none_or(|(name, input, _)| {
+            input
+                .read(cx)
+                .text()
+                .trim()
+                .eq_ignore_ascii_case(name.trim())
+        })
     }
 
     /// Fills the confirm button in the danger colour.
@@ -1536,11 +1565,23 @@ impl Render for ConfirmDialog {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
+        let enabled = self.can_confirm(cx);
         let ok = if self.danger {
-            danger("confirm-ok", self.ok.to_string(), &theme)
+            danger("confirm-ok", self.ok.to_string(), enabled, &theme)
         } else {
-            button("confirm-ok", self.ok.to_string(), true, true, &colors)
+            button("confirm-ok", self.ok.to_string(), true, enabled, &colors)
         };
+        let typed = self.typed.as_ref().map(|(name, input, _)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_3)
+                .child(label(
+                    t!(l, "confirm-type-name", name = name.to_string()).into_owned(),
+                    &colors,
+                ))
+                .child(field(input, "confirm-type-field", &theme))
+        });
         // Enter reaches only the focused button (Cancel first); held and
         // modified Enter are ignored there.
         let preview = if let Some(m) = &self.message {
@@ -1713,6 +1754,7 @@ impl Render for ConfirmDialog {
             .children(preview)
             .when(!card, |d| d.children(body()))
             .children(checklist)
+            .children(typed)
             .child(
                 footer()
                     .child(crate::controls::on_activate(
@@ -1730,7 +1772,11 @@ impl Render for ConfirmDialog {
                     .child(crate::controls::on_activate(
                         ok.track_focus(&self.ok_focus),
                         cx,
-                        |_, _, cx| cx.emit(ConfirmEvent::Confirm),
+                        |this, _, cx| {
+                            if this.can_confirm(cx) {
+                                cx.emit(ConfirmEvent::Confirm)
+                            }
+                        },
                     )),
             )
     }

@@ -1571,16 +1571,20 @@ impl RootView {
         };
         let l = i18n::gpui::localizer(cx);
         let (title, detail, confirm) = (
-            t!(l, "shell-remove-title", name = name).into_owned(),
+            t!(l, "shell-remove-title", name = name.clone()).into_owned(),
             t!(l, "shell-remove-detail").into_owned(),
             t!(l, "shell-remove-confirm").into_owned(),
         );
         let icon = Some(components::icon::IconName::Trash);
-        let list = vec![
-            t!(l, "shell-remove-item-messages").into_owned(),
-            t!(l, "shell-remove-item-drafts").into_owned(),
-            t!(l, "shell-remove-item-sign-in").into_owned(),
-        ];
+        // The board's remove confirm: what goes, and the name typed first.
+        let list = app_confirm::Extras {
+            checklist: vec![
+                t!(l, "shell-remove-item-messages").into_owned(),
+                t!(l, "shell-remove-item-drafts").into_owned(),
+                t!(l, "shell-remove-item-sign-in").into_owned(),
+            ],
+            typed: Some(name),
+        };
         self.confirm(
             title,
             detail,
@@ -1607,7 +1611,10 @@ impl RootView {
             t!(l, "shell-delete-all-confirm").into_owned(),
         );
         let icon = Some(components::icon::IconName::Refresh);
-        let list = delete_all_checklist(&l);
+        let list = app_confirm::Extras {
+            checklist: delete_all_checklist(&l),
+            ..Default::default()
+        };
         self.confirm(
             title,
             detail,
@@ -1637,7 +1644,7 @@ impl RootView {
         detail: String,
         confirm: String,
         icon: Option<components::icon::IconName>,
-        checklist: Vec<String>,
+        extras: app_confirm::Extras,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
@@ -1649,7 +1656,7 @@ impl RootView {
             confirm,
             true,
             icon,
-            checklist,
+            extras,
             window,
             cx,
             move |this, _window, cx| then(this, cx),
