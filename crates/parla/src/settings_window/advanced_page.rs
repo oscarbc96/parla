@@ -253,6 +253,7 @@ impl SettingsView {
                     t!(l, "settings-danger-reset").into_owned(),
                     true,
                     Some(components::icon::IconName::Refresh),
+                    Vec::new(),
                     window,
                     cx,
                     |v, _, cx| v.reset_settings(cx),

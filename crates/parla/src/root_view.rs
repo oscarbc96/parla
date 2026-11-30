@@ -1576,10 +1576,24 @@ impl RootView {
             t!(l, "shell-remove-confirm").into_owned(),
         );
         let icon = Some(components::icon::IconName::Trash);
-        self.confirm(title, detail, confirm, icon, window, cx, move |this, cx| {
-            let task = this.workspaces.update(cx, |w, cx| w.remove(&key, cx));
-            this.finish_removal(task, cx);
-        });
+        let list = vec![
+            t!(l, "shell-remove-item-messages").into_owned(),
+            t!(l, "shell-remove-item-drafts").into_owned(),
+            t!(l, "shell-remove-item-sign-in").into_owned(),
+        ];
+        self.confirm(
+            title,
+            detail,
+            confirm,
+            icon,
+            list,
+            window,
+            cx,
+            move |this, cx| {
+                let task = this.workspaces.update(cx, |w, cx| w.remove(&key, cx));
+                this.finish_removal(task, cx);
+            },
+        );
     }
 
     /// `app::DeleteAllData`: after a confirmation, removes every workspace and
@@ -1593,9 +1607,17 @@ impl RootView {
             t!(l, "shell-delete-all-confirm").into_owned(),
         );
         let icon = Some(components::icon::IconName::Refresh);
-        self.confirm(title, detail, confirm, icon, window, cx, |this, cx| {
-            this.delete_all_now(cx)
-        });
+        let list = delete_all_checklist(&l);
+        self.confirm(
+            title,
+            detail,
+            confirm,
+            icon,
+            list,
+            window,
+            cx,
+            |this, cx| this.delete_all_now(cx),
+        );
     }
 
     /// The "Delete all data" removal itself, for a caller that already asked
@@ -1615,6 +1637,7 @@ impl RootView {
         detail: String,
         confirm: String,
         icon: Option<components::icon::IconName>,
+        checklist: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
@@ -1626,6 +1649,7 @@ impl RootView {
             confirm,
             true,
             icon,
+            checklist,
             window,
             cx,
             move |this, _window, cx| then(this, cx),
@@ -5739,4 +5763,13 @@ struct RailSelfCache {
     active: Option<bool>,
     avatar: Option<domain::ImageRef>,
     item: components::rail::RailSelf,
+}
+
+/// What "Delete all data" removes, as its confirmation lists it.
+pub fn delete_all_checklist(l: &i18n::Localizer) -> Vec<String> {
+    vec![
+        t!(l, "shell-delete-all-item-messages").into_owned(),
+        t!(l, "shell-delete-all-item-drafts").into_owned(),
+        t!(l, "shell-delete-all-item-sign-ins").into_owned(),
+    ]
 }
