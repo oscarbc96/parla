@@ -552,6 +552,9 @@ pub const LAYOUT_THEME_EDITOR_HEX: Pixels = px(112.0);
 /// Token `layout.theme-editor-contrast`.
 pub const LAYOUT_THEME_EDITOR_CONTRAST: Pixels = px(92.0);
 
+/// Token `layout.plugin-browser-nav`.
+pub const LAYOUT_PLUGIN_BROWSER_NAV: Pixels = px(176.0);
+
 /// Token `layout.settings-slider-width`.
 pub const LAYOUT_SETTINGS_SLIDER_WIDTH: Pixels = px(180.0);
 
