@@ -1300,6 +1300,24 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Opens, updates or closes the slash menu for the text, and drops a stale notice.
+    /// Marks a leading `/command` as a token: mono on the soft accent (board
+    /// ComposerExtras). Not while editing a sent message.
+    fn refresh_command_token(&mut self, cx: &mut Context<Self>) {
+        let span = (self.editing.is_none())
+            .then(|| slash_menu::command_span(self.input.read(cx).text()))
+            .flatten();
+        let token = span.map(|range| {
+            let theme = cx.theme();
+            crate::text_input::InputToken {
+                range,
+                font_family: self.code_font.clone(),
+                color: themes::parla_tokens(theme).accent_soft_text,
+                background: theme.colors().accent_soft,
+            }
+        });
+        self.input.update(cx, |i, _| i.set_token(token));
+    }
+
     fn refresh_slash(&mut self, cx: &mut Context<Self>) {
         // Only the command query is copied: the field can hold a long draft.
         let (query, stale_notice) = {
@@ -1315,6 +1333,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .is_some_and(|(_, t)| t.as_str() != text);
             (query, stale)
         };
+        self.refresh_command_token(cx);
         if stale_notice {
             self.slash_notice = None;
         }
@@ -4368,6 +4387,8 @@ pub(crate) fn placeholder_text(
 
 impl<S: ComposerSource + 'static> Render for Composer<S> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Follows a theme or code-font change, not only typing.
+        self.refresh_command_token(cx);
         // A session that ends or a channel the user is not in takes the
         // composer away: the picker goes with it.
         if (self.session.read(cx).read_only()

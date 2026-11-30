@@ -126,6 +126,14 @@ pub fn query(text: &str) -> Option<&str> {
     (!rest.contains(char::is_whitespace)).then_some(rest)
 }
 
+/// The byte range of a leading `/command` word (the slash and its name), drawn
+/// as a token in the composer; `None` without a name after the slash.
+pub fn command_span(text: &str) -> Option<std::ops::Range<usize>> {
+    let rest = text.strip_prefix('/')?;
+    let name = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    (name > 0).then_some(0..1 + name)
+}
+
 /// One line saying what a built-in command does, in the active language.
 pub fn description(l: &Localizer, name: &str) -> String {
     match name.to_ascii_lowercase().as_str() {

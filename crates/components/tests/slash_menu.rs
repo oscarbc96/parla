@@ -422,3 +422,36 @@ fn menu_rows_are_the_board_height(cx: &mut TestAppContext) {
         assert_eq!(row.size.height, themes::metrics::LAYOUT_SLASH_ROW, "{sel}");
     }
 }
+
+fn token(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<std::ops::Range<usize>> {
+    v.read_with(vcx, |c, cx| {
+        c.input().read(cx).token().map(|t| t.range.clone())
+    })
+}
+
+#[test]
+fn the_command_span_is_the_leading_slash_word() {
+    use components::slash_menu::command_span;
+    assert_eq!(command_span("/remind me at 3"), Some(0..7));
+    assert_eq!(command_span("/away"), Some(0..5));
+    assert_eq!(command_span("/"), None, "a bare slash is not a command yet");
+    assert_eq!(command_span("/ x"), None);
+    assert_eq!(command_span("hi /away"), None);
+    assert_eq!(command_span(""), None);
+}
+
+/// A typed `/command` is drawn as a token (board ComposerExtras); it stays
+/// one while arguments follow and goes when the slash is deleted.
+#[gpui::test]
+fn a_typed_command_is_marked_as_a_token(cx: &mut TestAppContext) {
+    let (v, _e, _l, vcx) = setup(cx, all_caps());
+    vcx.simulate_input("/");
+    assert_eq!(token(&v, vcx), None);
+    vcx.simulate_input("rem");
+    assert_eq!(token(&v, vcx), Some(0..4));
+    vcx.simulate_input("ind me");
+    assert_eq!(token(&v, vcx), Some(0..7));
+    vcx.simulate_keystrokes("cmd-a backspace");
+    vcx.simulate_input("hello /away");
+    assert_eq!(token(&v, vcx), None);
+}

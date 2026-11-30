@@ -4238,7 +4238,7 @@ pub fn all() -> Vec<Scenario> {
         composer(
             "composer_slash_menu",
             Some(Draft {
-                text: "/".into(),
+                text: "/re".into(),
                 typed: true,
                 ..Default::default()
             }),
