@@ -402,6 +402,7 @@ sign-in-show-secret = Mostrar
 sign-in-hide-secret = Ocultar
 sign-in-paste-secret = Pegar
 sign-in-where = Dónde encontrarlos
+sign-in-guide = Guía paso a paso
 sign-in-aside-title = Inicia sesión como siempre
 sign-in-aside-body = Usa la página de la derecha igual que tu navegador. Cuando llegues a tu espacio de trabajo, Parla recogerá la sesión y cerrará esta ventana.
 sign-in-aside-step-address = Dirección del espacio de trabajo

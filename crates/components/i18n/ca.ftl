@@ -402,6 +402,7 @@ sign-in-show-secret = Mostra
 sign-in-hide-secret = Amaga
 sign-in-paste-secret = Enganxa
 sign-in-where = On trobar-los
+sign-in-guide = Guia pas a pas
 sign-in-aside-title = Inicia la sessió com sempre
 sign-in-aside-body = Fes servir la pàgina de la dreta igual que el navegador. Quan arribis al teu espai de treball, la Parla recollirà la sessió i tancarà aquesta finestra.
 sign-in-aside-step-address = Adreça de l'espai de treball

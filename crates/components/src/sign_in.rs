@@ -200,6 +200,11 @@ pub trait SignIn: 'static {
     fn option_warning(&self, _option: &str) -> Option<SignInText> {
         None
     }
+    /// A step-by-step guide for an option's form (a web page), linked at the
+    /// foot of its steps.
+    fn option_guide(&self, _option: &str) -> Option<String> {
+        None
+    }
     /// A short "looks right" line for a field, when the value has the shape the
     /// provider expects. Never echoes the value.
     fn field_status(&self, _option: &str, _field: &str, _value: &str) -> Option<SignInText> {
@@ -478,6 +483,31 @@ impl SignInScreen {
                             .child(warning.resolve(&loc)),
                     ),
             );
+        }
+        if let Some(url) = self.signin.option_guide(&option.id) {
+            panel = panel.child(crate::controls::on_activate_app(
+                div()
+                    .id("sign-in-guide")
+                    .debug_selector(|| "sign-in-guide".into())
+                    .flex()
+                    .items_center()
+                    .gap(themes::metrics::SPACE_3)
+                    .cursor_pointer()
+                    .tab_stop(true)
+                    .focusable()
+                    .focus_visible(crate::controls::focus_style(&colors))
+                    .role(gpui::Role::Link)
+                    .text_size(themes::metrics::FONT_SIZE_SM)
+                    .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
+                    .text_color(colors.text_accent)
+                    .child(t!(cx, "sign-in-guide").into_owned())
+                    .child(
+                        Icon::new(IconName::External)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(colors.text_accent),
+                    ),
+                move |_, cx| cx.open_url(&url),
+            ));
         }
         panel
     }

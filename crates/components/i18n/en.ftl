@@ -406,6 +406,7 @@ sign-in-show-secret = Show
 sign-in-hide-secret = Hide
 sign-in-paste-secret = Paste
 sign-in-where = Where to find them
+sign-in-guide = Step-by-step guide
 sign-in-aside-title = Sign in as you normally do
 sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
 sign-in-aside-step-address = Workspace address
