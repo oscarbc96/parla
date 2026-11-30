@@ -88,6 +88,9 @@ impl SignIn for Fake {
     fn field_status(&self, _: &str, _: &str, value: &str) -> Option<SignInText> {
         (!value.is_empty()).then(|| SignInText::from("looks right"))
     }
+    fn option_guide(&self, option: &str) -> Option<String> {
+        (option == "paste").then(|| "https://example.com/guide".into())
+    }
     fn run(
         &self,
         option: &str,
@@ -643,6 +646,7 @@ async fn manual_entry_shows_the_side_panel_field_actions_and_paste(cx: &mut Test
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(cx.debug_bounds("sign-in-form-aside").is_some());
+    assert!(cx.debug_bounds("sign-in-guide").is_some(), "the guide link");
     assert!(cx.debug_bounds("sign-in-reveal-cookie").is_some());
     assert!(cx.debug_bounds("sign-in-paste-cookie").is_some());
     assert!(cx.debug_bounds("sign-in-status-cookie").is_some());

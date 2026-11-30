@@ -231,6 +231,9 @@ impl SignIn for ExampleSignIn {
             )
         })
     }
+    fn option_guide(&self, option: &str) -> Option<String> {
+        (option == "paste").then(|| "https://example.com/guide".to_string())
+    }
     fn field_status(&self, option: &str, field: &str, value: &str) -> Option<SignInText> {
         if option == "paste" && field == "token" && value.trim().starts_with("tok-") {
             Some(SignInText::from("Looks like a session token"))
