@@ -283,6 +283,7 @@ async fn unreadable_store_paints_the_rebuild_banner(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_painted(cx, "store-banner");
+    assert_painted(cx, "store-details");
     assert_painted(cx, "rebuild-cache");
     db.shutdown();
 }
