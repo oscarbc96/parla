@@ -4389,6 +4389,12 @@ pub fn all() -> Vec<Scenario> {
             false,
             true,
         ),
+        channel_details_with(
+            "channel_details_settings_admin",
+            components::DetailsTab::Settings,
+            false,
+            true,
+        ),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
         status_presets(),

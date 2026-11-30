@@ -356,6 +356,9 @@ fn with_admin_about_shows_the_description_and_offers_edit_and_add_people(cx: &mu
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     let b = vcx.debug_bounds("details-archive").expect("archive");
     vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    // The Settings tab's Rename opens the channel editor.
+    let b = vcx.debug_bounds("details-rename").expect("rename");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
     assert_eq!(
         *seen.lock().unwrap(),
         [
@@ -363,6 +366,7 @@ fn with_admin_about_shows_the_description_and_offers_edit_and_add_people(cx: &mu
             ChannelDetailsEvent::Leave,
             ChannelDetailsEvent::Invite,
             ChannelDetailsEvent::Archive,
+            ChannelDetailsEvent::Edit,
         ]
     );
 }
