@@ -27,10 +27,11 @@ it. **Download** stays as the outlined fallback.
 **Update** downloads the release, verifies its signature against the key built
 into Parla, and replaces the installed app. While it downloads, the notice shows
 a progress bar with the bytes received and the total. The installed app is never
-edited in place, so a failed download or install leaves it untouched. The notice
-then says the new version is ready, and Parla restarts only when you choose
-**Restart to update**. A toast in the corner announces the finished install with
-the same **Restart** action.
+edited in place, so a failed download or install leaves it untouched. An
+**Update ready** card then appears in the bottom right corner, and Parla restarts
+only when you choose **Restart now**; drafts are kept. **Later** puts the card
+away, and the new version starts the next time you open Parla. A toast also
+announces the finished install with the same **Restart** action.
 
 If a step fails, the notice says which one and offers **Try again** and
 **Download**. Parla never installs a package whose signature does not match.

@@ -79,17 +79,30 @@ impl gpui::Render for UpdateStrip {
             matches!(self.phase, parla::updates::UpdatePhase::Downloading { .. })
                 .then_some((14_200_000, 21_800_000)),
         );
-        gpui::div()
-            .size_full()
-            .bg(cx.theme().colors().background)
+        let ground = gpui::div().size_full().bg(cx.theme().colors().background);
+        // An installed update is the board's card, not the strip.
+        if self.phase == parla::updates::UpdatePhase::Ready {
+            return ground
+                .p(themes::metrics::SPACE_1)
+                .child(parla::update_banner::update_ready_card(cx, &notice))
+                .into_any_element();
+        }
+        ground
             .child(parla::update_banner::update_banner(cx, &notice))
+            .into_any_element()
     }
 }
 
 fn update_strip(name: &str, phase: parla::updates::UpdatePhase, can_install: bool) {
+    // The ready card is 380 wide and floats; the strips span the window.
+    let (width, height) = if phase == parla::updates::UpdatePhase::Ready {
+        (384.0, 156.0)
+    } else {
+        (960.0, 52.0)
+    };
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let w = h.open_sized(960.0, 52.0, move |_, app| {
+        let w = h.open_sized(width, height, move |_, app| {
             app.new(|_| UpdateStrip { phase, can_install })
         });
         let img = h.capture(w.into()).unwrap();
