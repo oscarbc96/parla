@@ -3857,6 +3857,10 @@ impl components::ChannelDetailsSource for WorkspaceSession {
         &self.state
     }
 
+    fn details_link(&self) -> Option<String> {
+        self.conversation_web_url(self.selected()?)
+    }
+
     fn details_conversation(&self) -> Option<&ConversationId> {
         self.selected()
     }
@@ -4038,6 +4042,22 @@ impl components::ProfileSource for WorkspaceSession {
     fn open_dm(&mut self, u: &UserId, cx: &mut App) {
         let u = u.clone();
         self.defer_to(cx, move |s, cx| s.open_direct_now(u, cx));
+    }
+
+    fn can_huddle(&self, u: &UserId) -> bool {
+        self.state.caps.huddles && components::ProfileSource::has_dm(self, u)
+    }
+
+    fn huddle_with(&mut self, u: &UserId, cx: &mut App) {
+        let dm = self
+            .state
+            .conversations
+            .values()
+            .find(|c| c.kind == domain::ConversationKind::Direct && c.peer.as_ref() == Some(u))
+            .map(|c| c.id.clone());
+        if let Some(c) = dm {
+            components::HuddleSource::join_huddle(self, c, cx);
+        }
     }
 
     fn close_profile(&mut self, cx: &mut App) {

@@ -610,14 +610,18 @@ notify-menu-notifications = Notifications
 notify-back = Back
 notify-level-title = Notify about
 notify-level-default = Default
-notify-level-all = All messages
-notify-level-mentions = Mentions
+notify-level-all = Every new message
+notify-level-mentions = Mentions and keywords
 notify-level-nothing = Nothing
 notify-mute = Mute conversation
 notify-unmute = Unmute conversation
+notify-mute-channel = Mute channel
+notify-unmute-channel = Unmute channel
 notify-threads = Replies to threads I follow
 notify-threads-hint = Always on for threads you started
 notify-sound = Sound
+notify-sound-on = Subtle
+notify-sound-off = Off
 notify-mute-hour = Mute for 1 hour
 header-notify = Notifications
 
@@ -670,16 +674,18 @@ sidebar-reminders = Reminders
 ## Profile panel
 profile-title = Profile
 profile-loading = Loading profile...
-profile-status = Status
 profile-local-time-label = Local time
-profile-local-time = { $time }, { $offset }
-profile-offset-same = same time as you
-profile-offset-ahead = { $amount } ahead of you
-profile-offset-behind = { $amount } behind you
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = same time
+profile-offset-ahead = { $amount } ahead
+profile-offset-behind = { $amount } behind
 profile-amount-min = { $m } min
-profile-amount-h = { $h } h
+profile-amount-h =
+    { $h ->
+        [one] 1 hour
+       *[other] { $h } hours
+    }
 profile-amount-hm = { $h } h { $m } min
-profile-presence = Presence
 profile-presence-active = Active
 profile-presence-away = Away
 profile-dnd = Notifications
@@ -691,12 +697,13 @@ profile-copy = Copy
 profile-bot = App
 profile-deactivated = This account is deactivated
 profile-message = Message
+profile-huddle-start = Huddle
 profile-edit-status = Edit status
 profile-set-away = Set yourself as away
 profile-set-active = Set yourself as active
 
 ## Status dialog
-status-title = Set a status
+status-title = Set your status
 status-text-placeholder = What is your status?
 status-clear-after = Clear after
 status-expiry-never = Don't clear
@@ -708,9 +715,13 @@ status-expiry-week = This week
 status-expiry-custom = Custom...
 status-custom-placeholder = 45m
 status-custom-hint = Minutes, or like 1h30m
-status-save = Save
-status-clear = Clear status
+status-save = Save status
 status-cancel = Cancel
+status-close = Close
+status-field-clear = Clear
+status-emoji-pick = Choose an emoji
+status-custom-label = Duration
+status-footer-hint = Teammates see this next to your name.
 status-preset-focusing = Focusing
 status-preset-meeting = In a meeting
 status-preset-commuting = Commuting
@@ -1034,13 +1045,17 @@ details-edit = Edit
 details-add-people = Add people
 details-leave = Leave channel
 details-archive = Archive channel
-details-kind = Type
-details-kind-channel = Public channel
-details-kind-private = Private channel
-details-kind-group = Group conversation
-details-kind-direct = Direct message
-details-members-label = Members
 details-pins = Pinned messages
+details-pop-out = Open in new window
+details-quick-star = Star
+details-quick-starred = Starred
+details-quick-all = All
+details-quick-mentions = Mentions
+details-quick-nothing = Nothing
+details-quick-huddle = Huddle
+details-files = Files
+details-copy-channel-link = Copy channel link
+details-copy-link = Copy link
 details-you = { $name } (you)
 details-bot = App
 details-members-search = Find members
@@ -1241,6 +1256,12 @@ channel-name-empty = Give the channel a name.
 channel-name-too-long = Names can be at most { $max } characters.
 channel-name-characters = Use lowercase letters, numbers, hyphens and underscores.
 channel-create-title = Create a channel
+channel-create-subtitle = Channels are where a team talks about one topic.
+channel-create-step-details = Details
+channel-create-step-people = Add people
+channel-create-purpose = Description (optional)
+channel-create-next = Next
+channel-create-next-hint = Next: add people or skip for now
 channel-create-name-placeholder = e.g. plan-budget
 channel-create-as = It will be created as #{ $name }.
 channel-create-visibility = Visibility
@@ -1248,10 +1269,9 @@ channel-create-public = Public
 channel-create-public-hint = Anyone in the workspace can find and join it.
 channel-create-private = Private
 channel-create-private-hint = Only people who are invited can see it.
-channel-create-submit = Create
 channel-browse-title = Browse channels
 channel-browse-placeholder = Search by channel name
-channel-browse-create = Create a channel
+channel-browse-create = Create channel
 channel-browse-join = Join
 channel-browse-joining = Joining…
 channel-browse-open = Open
@@ -1261,6 +1281,10 @@ channel-browse-joined = Joined
 channel-browse-members = { $count ->
     [one] 1 member
    *[other] { $count } members
+}
+channel-browse-results = { $count ->
+    [one] 1 result for “{ $query }”
+   *[other] { $count } results for “{ $query }”
 }
 channel-browse-loading = Loading channels…
 channel-browse-empty = No channels match that search.
@@ -1289,7 +1313,7 @@ sidebar-settings-organise = Organise sidebar
 sidebar-done = Done
 sidebar-organise-hint = Drag rows and sections by their handle.
 sidebar-new-section-placeholder = New section name
-sidebar-new-section-hint = Enter
+sidebar-new-section-hint = enter
 sidebar-section-menu-title = Section: { $name }
 sidebar-section-rename = Rename
 sidebar-section-move-up = Move up

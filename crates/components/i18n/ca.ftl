@@ -606,14 +606,18 @@ notify-menu-notifications = Notificacions
 notify-back = Enrere
 notify-level-title = Notifica sobre
 notify-level-default = Per defecte
-notify-level-all = Tots els missatges
-notify-level-mentions = Mencions
+notify-level-all = Tots els missatges nous
+notify-level-mentions = Mencions i paraules clau
 notify-level-nothing = Res
 notify-mute = Silencia la conversa
 notify-unmute = Deixa de silenciar la conversa
+notify-mute-channel = Silencia el canal
+notify-unmute-channel = Deixa de silenciar el canal
 notify-threads = Respostes als fils que segueixo
 notify-threads-hint = Sempre actives als fils que has iniciat
 notify-sound = So
+notify-sound-on = Subtil
+notify-sound-off = Desactivat
 notify-mute-hour = Silencia durant 1 hora
 header-notify = Notificacions
 
@@ -666,16 +670,18 @@ sidebar-reminders = Recordatoris
 ## Profile panel
 profile-title = Perfil
 profile-loading = Carregant el perfil...
-profile-status = Estat
 profile-local-time-label = Hora local
-profile-local-time = { $time }, { $offset }
-profile-offset-same = la mateixa hora que tu
-profile-offset-ahead = { $amount } per davant teu
-profile-offset-behind = { $amount } per darrere teu
+profile-local-time = { $time } · { $place } ({ $offset })
+profile-offset-same = mateixa hora
+profile-offset-ahead = { $amount } per davant
+profile-offset-behind = { $amount } per darrere
 profile-amount-min = { $m } min
-profile-amount-h = { $h } h
+profile-amount-h =
+    { $h ->
+        [one] 1 hora
+       *[other] { $h } hores
+    }
 profile-amount-hm = { $h } h { $m } min
-profile-presence = Presència
 profile-presence-active = Actiu
 profile-presence-away = Absent
 profile-dnd = Notificacions
@@ -687,12 +693,13 @@ profile-copy = Copia
 profile-bot = App
 profile-deactivated = Aquest compte està desactivat
 profile-message = Missatge
+profile-huddle-start = Huddle
 profile-edit-status = Edita l'estat
 profile-set-away = Posa't com a absent
 profile-set-active = Posa't com a actiu
 
 ## Status dialog
-status-title = Estableix un estat
+status-title = Estableix el teu estat
 status-text-placeholder = Quin és el teu estat?
 status-clear-after = Esborra després de
 status-expiry-never = No esborris
@@ -704,9 +711,13 @@ status-expiry-week = Aquesta setmana
 status-expiry-custom = Personalitzat...
 status-custom-placeholder = 45m
 status-custom-hint = Minuts, o com 1h30m
-status-save = Desa
-status-clear = Esborra l'estat
+status-save = Desa l'estat
 status-cancel = Cancel·la
+status-close = Tanca
+status-field-clear = Esborra
+status-emoji-pick = Tria un emoji
+status-custom-label = Durada
+status-footer-hint = Els companys ho veuen al costat del teu nom.
 status-preset-focusing = Concentració
 status-preset-meeting = En una reunió
 status-preset-commuting = De camí
@@ -1030,13 +1041,17 @@ details-edit = Edita
 details-add-people = Afegeix persones
 details-leave = Surt del canal
 details-archive = Arxiva el canal
-details-kind = Tipus
-details-kind-channel = Canal públic
-details-kind-private = Canal privat
-details-kind-group = Conversa de grup
-details-kind-direct = Missatge directe
-details-members-label = Membres
 details-pins = Missatges fixats
+details-pop-out = Obre en una finestra nova
+details-quick-star = Destaca
+details-quick-starred = Destacat
+details-quick-all = Tot
+details-quick-mentions = Mencions
+details-quick-nothing = Res
+details-quick-huddle = Huddle
+details-files = Fitxers
+details-copy-channel-link = Copia l'enllaç del canal
+details-copy-link = Copia l'enllaç
 details-you = { $name } (tu)
 details-bot = App
 details-members-search = Cerca membres
@@ -1237,6 +1252,12 @@ channel-name-empty = Posa un nom al canal.
 channel-name-too-long = Els noms poden tenir com a màxim { $max } caràcters.
 channel-name-characters = Fes servir minúscules, números, guions i guions baixos.
 channel-create-title = Crea un canal
+channel-create-subtitle = Els canals són on un equip parla d'un tema.
+channel-create-step-details = Detalls
+channel-create-step-people = Afegeix persones
+channel-create-purpose = Descripció (opcional)
+channel-create-next = Següent
+channel-create-next-hint = Següent: afegeix persones o omet-ho de moment
 channel-create-name-placeholder = p. ex., pla-pressupost
 channel-create-as = Es crearà com a #{ $name }.
 channel-create-visibility = Visibilitat
@@ -1244,7 +1265,6 @@ channel-create-public = Públic
 channel-create-public-hint = Qualsevol persona de l'espai de treball el pot trobar i unir-s'hi.
 channel-create-private = Privat
 channel-create-private-hint = Només el veuen les persones convidades.
-channel-create-submit = Crea
 channel-browse-title = Explora els canals
 channel-browse-placeholder = Cerca pel nom del canal
 channel-browse-create = Crea un canal
@@ -1257,6 +1277,10 @@ channel-browse-joined = Ja hi ets
 channel-browse-members = { $count ->
     [one] 1 membre
    *[other] { $count } membres
+}
+channel-browse-results = { $count ->
+    [one] 1 resultat per a «{ $query }»
+   *[other] { $count } resultats per a «{ $query }»
 }
 channel-browse-loading = S'estan carregant els canals…
 channel-browse-empty = Cap canal coincideix amb aquesta cerca.
@@ -1285,7 +1309,7 @@ sidebar-settings-organise = Organitza la barra lateral
 sidebar-done = Fet
 sidebar-organise-hint = Arrossega files i seccions per la nansa.
 sidebar-new-section-placeholder = Nom de la secció nova
-sidebar-new-section-hint = Retorn
+sidebar-new-section-hint = retorn
 sidebar-section-menu-title = Secció: { $name }
 sidebar-section-rename = Canvia el nom
 sidebar-section-move-up = Puja

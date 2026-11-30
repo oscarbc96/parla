@@ -148,8 +148,8 @@ pub use message_row::{
     format_date_time, format_time, group_flags, preview_line, preview_text, user_name,
 };
 pub use notify_menu::{
-    ExtraAction as ExtraActionFn, MenuExtra, MenuKind, NotifyControls, NotifyMenu, display_binding,
-    paused_text,
+    ExtraAction as ExtraActionFn, MenuExtra, MenuKind, NotifyControls, NotifyMenu, RADIO_LEVELS,
+    default_level as notify_default_level, display_binding, paused_text,
 };
 pub use people_directory::{
     CARDS_PER_ROW, PeopleDirectory, PeopleEvent, PeopleFilter, PeopleFilters, PeopleIndex,
@@ -161,7 +161,7 @@ pub use plugin_panel::{PluginPanel, PluginPanelEvent};
 pub use plugin_view::{OnViewEvent, ViewUi, render_tree};
 pub use profile_panel::{
     ProfileModel, ProfilePanel, ProfilePanelEvent, ProfileSource, local_time_line, next_presence,
-    profile_model,
+    profile_model, zone_place,
 };
 pub use quick_switcher::{
     GoBack, GoForward, QuickSwitch, QuickSwitcher, SwitchDelegate, SwitchGroup, SwitchItem,

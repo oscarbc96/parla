@@ -1003,11 +1003,18 @@ impl Stage {
                     let starred = ss.read(cx).state().starred.contains(c);
                     let noop = || -> components::ExtraActionFn { Rc::new(|_, _| {}) };
                     vec![
-                        components::MenuExtra::new("View details", noop())
+                        components::MenuExtra::new("View channel details", noop())
                             .icon(components::IconName::Info),
-                        components::MenuExtra::new(if starred { "Unstar" } else { "Star" }, noop())
-                            .icon(components::IconName::Star),
-                        components::MenuExtra::new("Mark as read", noop())
+                        components::MenuExtra::new(
+                            if starred {
+                                "Unstar channel"
+                            } else {
+                                "Star channel"
+                            },
+                            noop(),
+                        )
+                        .icon(components::IconName::Star),
+                        components::MenuExtra::new("Mark all as read", noop())
                             .icon(components::IconName::Check)
                             .after_notifications(),
                         components::MenuExtra::new("Copy link", noop())
@@ -1413,9 +1420,13 @@ impl Render for Stage {
                             .flex()
                             .justify_center()
                             .items_start()
-                            .pt(px(96.0))
+                            .pt(themes::metrics::LAYOUT_DIALOG_TOP)
                             .bg(themes::parla_tokens(cx.theme()).bg_overlay)
-                            .child(div().w(px(420.0)).child(d.clone())),
+                            .child(
+                                div()
+                                    .w(themes::metrics::LAYOUT_DIALOG_STATUS)
+                                    .child(d.clone()),
+                            ),
                     );
                 }
                 if let Some((v, w)) = admin {
@@ -1610,7 +1621,7 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
                 d.set_error(error.map(str::to_string), cx);
                 d
             });
-            (d.into(), LAYOUT_DIALOG_SM)
+            (d.into(), themes::metrics::LAYOUT_DIALOG_LG)
         }
         AdminStage::Browse(rows) => {
             browser(cx, &move |d, cx| d.set_page(rows.clone(), true, true, cx))

@@ -125,6 +125,9 @@ pub const FONT_SIZE_WORDMARK: Pixels = px(30.0);
 /// Token `font.size.display`.
 pub const FONT_SIZE_DISPLAY: Pixels = px(40.0);
 
+/// Token `font.size.6xl`.
+pub const FONT_SIZE_6XL: Pixels = px(72.0);
+
 /// Token `font.weight.regular`.
 pub const FONT_WEIGHT_REGULAR: FontWeight = FontWeight(400.0);
 
@@ -428,6 +431,18 @@ pub const LAYOUT_CALL_BAR_HEIGHT: Pixels = px(56.0);
 
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);
+
+/// Token `layout.dialog-status`.
+pub const LAYOUT_DIALOG_STATUS: Pixels = px(500.0);
+
+/// Token `layout.dialog-lg`.
+pub const LAYOUT_DIALOG_LG: Pixels = px(560.0);
+
+/// Token `layout.field-lg`.
+pub const LAYOUT_FIELD_LG: Pixels = px(44.0);
+
+/// Token `layout.profile-cover`.
+pub const LAYOUT_PROFILE_COVER: Pixels = px(200.0);
 
 /// Token `layout.sign-in-width`.
 pub const LAYOUT_SIGN_IN_WIDTH: Pixels = px(560.0);

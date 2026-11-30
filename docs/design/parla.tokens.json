@@ -64,7 +64,8 @@
       "4xl": { "$value": "32px" }, "5xl": { "$value": "44px" },
       "title": { "$value": "28px", "$description": "A first-run page title (board ProviderPicker: 28px bold) and the product name in the About window (the board's 28px t-h1)." },
       "wordmark": { "$value": "30px", "$description": "The Parla wordmark beside the logo on Welcome." },
-      "display": { "$value": "40px", "$description": "The Welcome headline (board Welcome: .t-display at 40px, 1.1 line height)." }
+      "display": { "$value": "40px", "$description": "The Welcome headline (board Welcome: .t-display at 40px, 1.1 line height)." },
+      "6xl": { "$value": "72px", "$description": "Initials on the profile cover (board Profile)." }
     },
     "line-height": { "$type": "number", "tight": { "$value": 1.2 }, "snug": { "$value": 1.35 }, "body": { "$value": 1.5 } },
     "tracking": { "$type": "dimension", "display": { "$value": "-0.02em" }, "heading": { "$value": "-0.01em" }, "caps": { "$value": "0.06em" } }
@@ -195,7 +196,7 @@
     "menu-row-lg": { "$value": "32px", "$description": "Height of a row in the message actions menu." },
     "toast-width": { "$value": "360px", "$description": "Width of a toast in the toast stack (board States)." },
     "popover-max-height": { "$value": "360px", "$description": "Maximum height of a scrolling popover list." },
-    "dialog-sm": { "$value": "420px", "$description": "Width of a small dialog (status dialog) and of the About body." },
+    "dialog-sm": { "$value": "420px", "$description": "Width of a small dialog and of the About body." },
     "call-card-max": { "$value": "420px", "$description": "Maximum width of a call card." },
     "call-title-min": { "$value": "96px", "$description": "Minimum width of the call bar's title and status before it truncates." },
     "video-tile": { "$value": "160px", "$description": "Height of a camera tile in a call's video grid (16:9 at this height)." },
@@ -211,6 +212,10 @@
     "call-window-min-height": { "$value": "320px", "$description": "Minimum call window height: a camera row, the shared screen above it and the controls." },
     "call-bar-height": { "$value": "56px", "$description": "Height the call's controls take at the bottom of the call window (the video stage fits above it)." },
     "dialog-md": { "$value": "520px", "$description": "Width of a medium dialog or palette." },
+    "dialog-status": { "$value": "500px", "$description": "Width of the set-status dialog (board Profile)." },
+    "dialog-lg": { "$value": "560px", "$description": "Width of a large dialog: create a channel (board CreateChannel)." },
+    "field-lg": { "$value": "44px", "$description": "Height of a large field: the status input (board Profile)." },
+    "profile-cover": { "$value": "200px", "$description": "Height of the avatar cover at the top of a profile (board Profile)." },
     "sign-in-width": { "$value": "560px", "$description": "Sign-in window width." },
     "sign-in-content-max": { "$value": "560px", "$description": "Maximum width of the workspace picker content." },
     "sign-in-height": { "$value": "640px", "$description": "Sign-in window height." },

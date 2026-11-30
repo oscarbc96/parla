@@ -122,7 +122,7 @@ impl RootView {
             &dialog,
             window,
             move |this, _, ev: &CreateChannelEvent, window, cx| match ev {
-                CreateChannelEvent::Create { name, private } => {
+                CreateChannelEvent::Create { name, private, .. } => {
                     let call = AdminCall::Create {
                         name: name.as_str().into(),
                         private: *private,
@@ -463,8 +463,28 @@ impl RootView {
     ) {
         let open = self.admin.as_ref().map(|p| &p.dialog);
         match (open, call, result) {
-            (Some(AdminDialog::Create(_)), AdminCall::Create { .. }, Ok(()))
-            | (Some(AdminDialog::Browse(_)), AdminCall::Join(_), Ok(())) => {
+            // Step 1 done: the session opened the new channel. Its
+            // description goes in, then step 2 offers to add people (the
+            // invite dialog's Cancel skips it).
+            (Some(AdminDialog::Create(d)), AdminCall::Create { .. }, Ok(())) => {
+                let purpose = d.read(cx).purpose(cx);
+                self.close_admin(window, cx);
+                let Some(session) = self.admin_session(cx) else {
+                    return;
+                };
+                let Some(c) = session.read(cx).selected().cloned() else {
+                    return;
+                };
+                if let Some(purpose) = purpose {
+                    let call = AdminCall::SetPurpose {
+                        conversation: c.clone(),
+                        purpose: purpose.as_str().into(),
+                    };
+                    session.update(cx, |s, cx| s.admin(call, cx));
+                }
+                self.invite_people(c, window, cx);
+            }
+            (Some(AdminDialog::Browse(_)), AdminCall::Join(_), Ok(())) => {
                 self.close_admin(window, cx);
             }
             (Some(AdminDialog::Create(d)), AdminCall::Create { .. }, Err(why)) => {
@@ -553,7 +573,7 @@ impl RootView {
         let (body, width) = match &p.dialog {
             AdminDialog::Create(d) => (
                 d.clone().into_any_element(),
-                themes::metrics::LAYOUT_DIALOG_SM,
+                themes::metrics::LAYOUT_DIALOG_LG,
             ),
             AdminDialog::Browse(d) => (
                 d.clone().into_any_element(),

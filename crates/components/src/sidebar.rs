@@ -1631,7 +1631,13 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .when(hovered, |d| d.bg(tokens.sidebar_hover))
                         .text_size(themes::metrics::FONT_SIZE_XS)
                         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                        .text_color(tokens.sidebar_muted)
+                        // While organising, the user's own section heads are
+                        // strong: they are what moves.
+                        .text_color(if organising && custom.is_some() {
+                            tokens.sidebar_text_strong
+                        } else {
+                            tokens.sidebar_muted
+                        })
                         .when(organising && custom.is_some(), |d| {
                             d.child(
                                 crate::icon::Icon::new(crate::icon::IconName::MoreV)

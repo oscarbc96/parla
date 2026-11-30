@@ -200,6 +200,37 @@ async fn the_create_dialog_checks_the_name_then_creates(cx: &mut TestAppContext)
     assert!(view.read_with(cx, |v, _| v.create_channel_dialog().is_none()));
 }
 
+/// Step 1 sets the description once the channel exists; step 2 offers to
+/// add people to it.
+#[gpui::test]
+async fn creating_sets_the_description_then_offers_to_add_people(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = fake();
+    let (view, cx) = start(cx, p.clone()).await;
+    view.update_in(cx, |v, window, cx| v.create_channel(window, cx));
+    cx.run_until_parked();
+    let dialog = view
+        .read_with(cx, |v, _| v.create_channel_dialog().cloned())
+        .expect("the create dialog is open");
+    dialog.update(cx, |d, cx| {
+        d.set_name("launch", cx);
+        d.set_purpose("  Plans for the launch ", cx);
+    });
+    click(cx, "create-channel-submit");
+    cx.run_until_parked();
+    let calls = admin_calls(&p);
+    assert!(
+        matches!(&calls[..], [AdminCall::Create { .. }, AdminCall::SetPurpose { purpose, .. }]
+            if &**purpose == "Plans for the launch"),
+        "{calls:?}"
+    );
+    assert!(view.read_with(cx, |v, _| v.create_channel_dialog().is_none()));
+    assert!(
+        view.read_with(cx, |v, _| v.invite_dialog().is_some()),
+        "step 2 offers to add people"
+    );
+}
+
 #[gpui::test]
 async fn a_taken_name_keeps_the_dialog_open_with_the_reason(cx: &mut TestAppContext) {
     let _dir = init(cx);

@@ -189,6 +189,15 @@ impl NotifyControls for WorkspaceSession {
         self.provider.capabilities().dnd
     }
 
+    fn is_channel(&self, c: &ConversationId) -> bool {
+        self.state.conversations.get(c).is_some_and(|c| {
+            matches!(
+                c.kind,
+                domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+            )
+        })
+    }
+
     fn paused(&self, now: i64, tz: &TimeZone) -> Option<DndEnds> {
         let me = self.state.self_user.as_ref()?;
         domain::dnd_ends(self.state.dnd.get(me)?, now, tz)

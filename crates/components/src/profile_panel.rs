@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use domain::{DndStatus, PresenceSetting, Profile, UserId};
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    IntoElement, KeyDownEvent, Render, SharedString, Subscription, Window, div, prelude::*,
+    App, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
+    KeyDownEvent, Render, SharedString, Subscription, Window, div, prelude::*,
 };
 use i18n::{Localizer, Translate as _};
 use jiff::Timestamp;
@@ -58,6 +58,13 @@ pub trait ProfileSource {
     /// Opens the direct message with `u`, starting it when there is none and
     /// the provider can.
     fn open_dm(&mut self, _u: &UserId, _cx: &mut App) {}
+    /// A huddle with `u` can start: the provider has huddles and a direct
+    /// message with them exists.
+    fn can_huddle(&self, _u: &UserId) -> bool {
+        false
+    }
+    /// Starts, or joins, the huddle in the direct message with `u`.
+    fn huddle_with(&mut self, _u: &UserId, _cx: &mut App) {}
     fn close_profile(&mut self, _cx: &mut App) {}
     fn set_status(&mut self, _s: Option<domain::Status>, _cx: &mut App) {}
     fn set_presence(&mut self, _p: PresenceSetting, _cx: &mut App) {}
@@ -92,7 +99,7 @@ pub struct ProfileModel {
     pub title: Option<String>,
     /// Emoji and text; absent when none is set or it has expired.
     pub status: Option<String>,
-    /// "14:05, 1 h behind you".
+    /// "14:05 · New York (1 hour behind)".
     pub local_time: Option<String>,
     pub presence: Option<String>,
     /// The same as a flag, for the dot: active or away; `None` when unknown.
@@ -107,6 +114,8 @@ pub struct ProfileModel {
     pub deleted: bool,
     pub own: bool,
     pub can_message: bool,
+    /// "Huddle" can start a huddle in the direct message with the person.
+    pub can_huddle: bool,
 }
 
 /// "1 h", "1 h 30 min" or "45 min" for a positive span in minutes.
@@ -119,8 +128,15 @@ fn amount(minutes: i64, l: &Localizer) -> String {
     }
 }
 
-/// The person's wall clock and how far it is from `mine`: "14:05, 1 h behind
-/// you". `None` when the profile has no known zone.
+/// The place a time zone is named after: "Asia/Tokyo" is "Tokyo",
+/// "America/Argentina/Buenos_Aires" is "Buenos Aires", "UTC" stays "UTC".
+pub fn zone_place(tz: &str) -> String {
+    tz.rsplit('/').next().unwrap_or(tz).replace('_', " ")
+}
+
+/// The person's wall clock, their zone's place and how far it is from
+/// `mine`: "17:42 · Tokyo (8 hours ahead)". `None` when the profile has no
+/// known zone.
 pub fn local_time_line(
     p: &Profile,
     now: Timestamp,
@@ -128,7 +144,8 @@ pub fn local_time_line(
     clock: Clock,
     l: &Localizer,
 ) -> Option<String> {
-    let tz = TimeZone::get(p.tz.as_deref()?).ok()?;
+    let name = p.tz.as_deref()?;
+    let tz = TimeZone::get(name).ok()?;
     let theirs = now.to_zoned_datetime(tz.clone());
     let time = l.time(now, &tz, crate::message_row::hour_cycle(clock));
     let diff =
@@ -138,7 +155,16 @@ pub fn local_time_line(
         d if d > 0 => t!(l, "profile-offset-ahead", amount = amount(d, l)).into_owned(),
         d => t!(l, "profile-offset-behind", amount = amount(-d, l)).into_owned(),
     };
-    Some(t!(l, "profile-local-time", time = time, offset = offset).into_owned())
+    Some(
+        t!(
+            l,
+            "profile-local-time",
+            time = time,
+            place = zone_place(name),
+            offset = offset
+        )
+        .into_owned(),
+    )
 }
 
 /// The model of `user`'s profile at `now`, as `mine` sees it.
@@ -223,6 +249,7 @@ pub fn profile_model<S: ProfileSource + ?Sized>(
         deleted: p.deleted,
         own,
         can_message: !own && (src.has_dm(user) || src.can_open_dm()),
+        can_huddle: !own && src.can_huddle(user),
     })
 }
 
@@ -275,6 +302,16 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         self.close(cx);
     }
 
+    /// Starts or joins the huddle with the person.
+    pub fn huddle(&mut self, cx: &mut Context<Self>) {
+        let Some(u) = self.session.read(cx).shown_profile().cloned() else {
+            return;
+        };
+        if self.session.read(cx).can_huddle(&u) {
+            self.session.update(cx, |s, cx| s.huddle_with(&u, cx));
+        }
+    }
+
     /// Flips the own presence setting.
     pub fn toggle_presence(&mut self, cx: &mut Context<Self>) {
         let s = self.session.read(cx);
@@ -305,23 +342,14 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
     }
 }
 
-/// A labelled row; `copy` adds a copy button.
+/// A labelled field row (the board's `.pf-row`): an icon in subtle text,
+/// the label over the value; `copy` adds a copy button. A row without an
+/// icon keeps the icon's column so the labels line up.
 fn row(
     id: &'static str,
+    icon: Option<crate::icon::IconName>,
     label: String,
     value: String,
-    copy: Option<(String, String)>,
-    theme: &themes::Theme,
-) -> gpui::Div {
-    row_with(id, label, value, None, copy, theme)
-}
-
-/// [`row`] with an element before the value (the presence dot).
-fn row_with(
-    id: &'static str,
-    label: String,
-    value: String,
-    lead: Option<AnyElement>,
     copy: Option<(String, String)>,
     theme: &themes::Theme,
 ) -> gpui::Div {
@@ -329,21 +357,15 @@ fn row_with(
     let tokens = themes::parla_tokens(theme);
     let muted = tokens.text_subtle;
     let accent = colors.text_accent;
-    let mut line = div()
-        .flex()
-        .when(lead.is_some(), |d| d.items_center())
-        .when(lead.is_none(), |d| d.items_baseline())
-        .gap_2()
-        .children(lead)
-        .child(
-            div()
-                .id(id)
-                .debug_selector(move || id.to_string())
-                .flex_1()
-                .min_w_0()
-                .text_size(themes::metrics::FONT_SIZE_MD)
-                .child(value),
-        );
+    let mut line = div().flex().items_baseline().gap_2().child(
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .flex_1()
+            .min_w_0()
+            .text_size(themes::metrics::FONT_SIZE_MD)
+            .child(value),
+    );
     if let Some((text, label)) = copy {
         line = line.child(
             div()
@@ -362,20 +384,81 @@ fn row_with(
         .mx(themes::metrics::SPACE_8)
         .py(themes::metrics::SPACE_5)
         .flex()
-        .flex_col()
+        .gap(themes::metrics::SPACE_5)
         .child(
             div()
-                .text_size(themes::metrics::FONT_SIZE_XS)
-                .text_color(muted)
-                .child(label),
+                .flex()
+                .flex_none()
+                .w(themes::metrics::ICON_SIZE_MD)
+                .mt(themes::metrics::SPACE_1)
+                .children(icon.map(|i| {
+                    crate::icon::Icon::new(i)
+                        .size(themes::metrics::ICON_SIZE_MD)
+                        .color(muted)
+                })),
         )
-        .child(line)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(themes::metrics::FONT_SIZE_XS)
+                        .text_color(muted)
+                        .child(label),
+                )
+                .child(line),
+        )
+}
+
+/// The brand signature at the foot of the cover: the three logo accents.
+fn signature(theme: &themes::Theme) -> gpui::Div {
+    let logo = themes::parla_tokens(theme).logo;
+    div()
+        .flex()
+        .h(themes::metrics::LAYOUT_SIGNATURE_BAR)
+        .child(div().flex_1().bg(logo.accent_1))
+        .child(div().flex_1().bg(logo.accent_2))
+        .child(div().flex_1().bg(logo.accent_3))
+}
+
+/// The cover at the top of the profile (board Profile): a block in the
+/// person's avatar colour with their picture, or large initials, in the
+/// middle and the signature stripe along its foot.
+fn cover(
+    name: &str,
+    image: Option<&domain::ImageRef>,
+    theme: &themes::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("profile-cover")
+        .debug_selector(|| "profile-cover".into())
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .h(themes::metrics::LAYOUT_PROFILE_COVER)
+        .rounded(themes::metrics::RADIUS_XL)
+        .overflow_hidden()
+        .bg(themes::avatar_fill(crate::badge::hue(name), theme))
+        .child(crate::message_row::avatar_sized(
+            name,
+            theme,
+            themes::metrics::LAYOUT_PROFILE_COVER,
+            image,
+        ))
+        .child(signature(theme).absolute().left_0().right_0().bottom_0())
 }
 
 impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
+        let tokens = themes::parla_tokens(&theme);
         let l = i18n::gpui::localizer(cx);
         let model = self.model(cx);
         let image = {
@@ -406,48 +489,94 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 );
             }
             Some(m) => {
-                let mut head = div()
+                // The name with a pronoun chip, then the muted title and
+                // real name, then presence and status on one line.
+                let mut name_line = div()
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap(themes::metrics::SPACE_2)
-                    .px(themes::metrics::SPACE_8)
-                    .pt(themes::metrics::SPACE_8)
-                    .pb(themes::metrics::SPACE_6)
-                    .child(crate::workspace_badge(&m.name, image))
+                    .gap(themes::metrics::SPACE_4)
                     .child(
                         div()
                             .id("profile-name")
                             .debug_selector(|| "profile-name".into())
-                            .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                            .min_w_0()
+                            .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                             .text_size(themes::metrics::FONT_SIZE_2XL)
                             .child(m.name.clone()),
                     );
-                let subtitle = [m.real_name.clone(), m.pronouns.clone()]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" \u{b7} ");
-                if !subtitle.is_empty() {
-                    head = head.child(
+                if let Some(p) = m.pronouns.clone() {
+                    name_line = name_line.child(
+                        div()
+                            .id("profile-pronouns")
+                            .debug_selector(|| "profile-pronouns".into())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .h(themes::metrics::LAYOUT_STATUS_PILL)
+                            .px(themes::metrics::SPACE_4)
+                            .rounded_full()
+                            .bg(tokens.bg_sunken)
+                            .border_1()
+                            .border_color(tokens.border_subtle)
+                            .text_size(themes::metrics::FONT_SIZE_XS)
+                            .text_color(colors.text_muted)
+                            .child(p),
+                    );
+                }
+                let mut names = div().flex().flex_col().child(name_line);
+                if let Some(t) = &m.title {
+                    names = names.child(
+                        div()
+                            .id("profile-title")
+                            .debug_selector(|| "profile-title".into())
+                            .mt(themes::metrics::SPACE_1)
+                            .text_size(themes::metrics::FONT_SIZE_MD)
+                            .text_color(colors.text_muted)
+                            .child(t.clone()),
+                    );
+                }
+                if let Some(r) = m.real_name.clone() {
+                    names = names.child(
                         div()
                             .id("profile-subtitle")
                             .text_sm()
                             .text_color(colors.text_muted)
-                            .child(subtitle),
+                            .child(r),
                     );
                 }
-                if let Some(t) = &m.title {
-                    head = head.child(
+                let presence_line = [m.presence.clone(), m.status.clone()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" \u{b7} ");
+                if !presence_line.is_empty() {
+                    names = names.child(
                         div()
-                            .id("profile-title")
-                            .debug_selector(|| "profile-title".into())
-                            .text_sm()
-                            .child(t.clone()),
+                            .flex()
+                            .items_center()
+                            .gap(themes::metrics::SPACE_4)
+                            .mt(themes::metrics::SPACE_4)
+                            .text_size(themes::metrics::FONT_SIZE_SM)
+                            .text_color(colors.text_muted)
+                            .children(m.presence_active.map(|active| {
+                                crate::sidebar::presence_dot(
+                                    "profile-presence-dot",
+                                    active,
+                                    tokens.presence_active,
+                                    tokens.presence_away,
+                                )
+                            }))
+                            .child(
+                                div()
+                                    .id("profile-presence")
+                                    .debug_selector(|| "profile-presence".into())
+                                    .min_w_0()
+                                    .child(presence_line),
+                            ),
                     );
                 }
                 if m.bot {
-                    head = head.child(
+                    names = names.child(
                         div()
                             .id("profile-bot")
                             .text_xs()
@@ -456,7 +585,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     );
                 }
                 if m.deleted {
-                    head = head.child(
+                    names = names.child(
                         div()
                             .id("profile-deactivated")
                             .text_xs()
@@ -464,43 +593,24 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .child(t!(l, "profile-deactivated").into_owned()),
                     );
                 }
+                let head = div()
+                    .flex()
+                    .flex_col()
+                    .gap(themes::metrics::SPACE_6)
+                    .px(themes::metrics::SPACE_8)
+                    .pt(themes::metrics::SPACE_8)
+                    .child(cover(&m.name, image.as_ref(), &theme))
+                    .child(names);
                 body = body.child(head);
+                use crate::icon::IconName;
                 let mut rows: Vec<gpui::Div> = Vec::new();
                 let copy_label = t!(l, "profile-copy").into_owned();
-                if let Some(v) = m.status.clone() {
-                    rows.push(row(
-                        "profile-status",
-                        t!(l, "profile-status").into_owned(),
-                        v,
-                        None,
-                        &theme,
-                    ));
-                }
                 if let Some(v) = m.local_time.clone() {
                     rows.push(row(
                         "profile-local-time",
+                        Some(IconName::Clock),
                         t!(l, "profile-local-time-label").into_owned(),
                         v,
-                        None,
-                        &theme,
-                    ));
-                }
-                if let Some(v) = m.presence.clone() {
-                    let tokens = themes::parla_tokens(&theme);
-                    let dot = m.presence_active.map(|active| {
-                        crate::sidebar::presence_dot(
-                            "profile-presence-dot",
-                            active,
-                            tokens.presence_active,
-                            tokens.presence_away,
-                        )
-                        .into_any_element()
-                    });
-                    rows.push(row_with(
-                        "profile-presence",
-                        t!(l, "profile-presence").into_owned(),
-                        v,
-                        dot,
                         None,
                         &theme,
                     ));
@@ -508,6 +618,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if let Some(v) = m.dnd.clone() {
                     rows.push(row(
                         "profile-dnd",
+                        Some(IconName::BellOff),
                         t!(l, "profile-dnd").into_owned(),
                         v,
                         None,
@@ -517,6 +628,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if let Some(v) = m.huddle.clone() {
                     rows.push(row(
                         "profile-huddle",
+                        Some(IconName::Headphones),
                         t!(l, "profile-huddle-label").into_owned(),
                         v,
                         None,
@@ -526,6 +638,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if let Some(v) = m.email.clone() {
                     rows.push(row(
                         "profile-email",
+                        Some(IconName::At),
                         t!(l, "profile-email").into_owned(),
                         v.clone(),
                         Some((v, copy_label.clone())),
@@ -535,6 +648,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                 if let Some(v) = m.phone.clone() {
                     rows.push(row(
                         "profile-phone",
+                        None,
                         t!(l, "profile-phone").into_owned(),
                         v.clone(),
                         Some((v, copy_label)),
@@ -542,7 +656,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     ));
                 }
                 for (k, v) in m.fields.clone() {
-                    rows.push(row("profile-field", k, v, None, &theme));
+                    rows.push(row("profile-field", None, k, v, None, &theme));
                 }
                 let mut actions = div()
                     .flex()
@@ -556,15 +670,48 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                             .flex_1(),
                     )
                 };
+                // A button with an icon before its label (Message, Huddle).
+                let icon_button =
+                    |id: &'static str, icon: IconName, label: String, kind: ButtonKind| {
+                        let glyph = match kind {
+                            ButtonKind::Primary => colors.text_on_accent,
+                            ButtonKind::Secondary => colors.text,
+                        };
+                        crate::controls::no_focus_on_click(
+                            crate::controls::button_frame(id, kind, true, &colors)
+                                .debug_selector(move || id.to_string())
+                                .flex_1()
+                                .gap(themes::metrics::SPACE_3)
+                                .child(
+                                    crate::icon::Icon::new(icon)
+                                        .size(themes::metrics::ICON_SIZE_MD)
+                                        .color(glyph),
+                                )
+                                .child(label),
+                        )
+                    };
                 if m.can_message {
                     actions = actions.child(crate::controls::on_activate(
-                        button(
+                        icon_button(
                             "profile-message",
+                            IconName::Message,
                             t!(l, "profile-message").into_owned(),
                             ButtonKind::Primary,
                         ),
                         cx,
                         |this, _, cx| this.message(cx),
+                    ));
+                }
+                if m.can_huddle {
+                    actions = actions.child(crate::controls::on_activate(
+                        icon_button(
+                            "profile-huddle-start",
+                            IconName::Headphones,
+                            t!(l, "profile-huddle-start").into_owned(),
+                            ButtonKind::Secondary,
+                        ),
+                        cx,
+                        |this, _, cx| this.huddle(cx),
                     ));
                 }
                 if m.own && can_status {
@@ -593,7 +740,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     ));
                 }
                 body = body.child(actions);
-                let border = themes::parla_tokens(&theme).border_subtle;
+                let border = tokens.border_subtle;
                 let n = rows.len();
                 for (ix, r) in rows.into_iter().enumerate() {
                     body = body.child(r.when(ix + 1 < n, |d| d.border_b_1().border_color(border)));
@@ -619,7 +766,7 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
                     .pl(themes::metrics::SPACE_6)
                     .pr(themes::metrics::SPACE_5)
                     .border_b_1()
-                    .border_color(themes::parla_tokens(&theme).border_subtle)
+                    .border_color(tokens.border_subtle)
                     .child(
                         div()
                             .text_size(themes::metrics::FONT_SIZE_LG)
