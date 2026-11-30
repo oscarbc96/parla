@@ -725,6 +725,24 @@ fn quick_switcher_open() {
                 joined: false,
                 ..item("w1", "C4", "gen-ai-lab", false, 0)
             },
+            // A thread and a file opened lately (the Recent group).
+            SwitchItem {
+                target: SwitchTarget::Thread(domain::test_support::mid("C2", "1.000000")),
+                kind: components::SwitchKind::Thread,
+                ..item(
+                    "w1",
+                    "C2",
+                    "Thread in #design-reviews: accent presets",
+                    false,
+                    0,
+                )
+            },
+            SwitchItem {
+                target: SwitchTarget::File(domain::FileId("F1".into())),
+                kind: components::SwitchKind::File,
+                context: Some("PDF".into()),
+                ..item("w1", "C2", "Design tokens v1.pdf", false, 0)
+            },
         ]
     };
     for v in Variant::defaults() {

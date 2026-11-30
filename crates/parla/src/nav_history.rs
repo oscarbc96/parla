@@ -1,14 +1,49 @@
-//! Back and forward through the conversations the user opened, across workspaces.
+//! Back and forward through the conversations the user opened, across
+//! workspaces, and what was opened lately (conversations, threads, files) for
+//! the quick switcher's Recent group. Both live in memory for the session.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
+use components::SwitchTarget;
+use components::media_viewer::Gallery;
 use domain::{ConversationId, MessageId};
 use settings::WorkspaceKey;
 
 /// Most entries kept.
 pub const CAPACITY: usize = 100;
-/// Most recently opened conversations kept for the quick switcher.
+/// Most things opened lately kept for the quick switcher (conversations,
+/// threads and files together, across workspaces).
 pub const RECENT: usize = 20;
+
+/// Something opened lately, with what reopening it needs.
+#[derive(Clone, Debug)]
+pub enum Opened {
+    Conversation(ConversationId),
+    /// A thread shown in the thread panel, with the root's plain text when it
+    /// was known.
+    Thread {
+        root: MessageId,
+        snippet: Option<Arc<str>>,
+    },
+    /// A file shown in the media viewer, or the code viewer (`code`), as a
+    /// gallery of that one file.
+    File {
+        gallery: Gallery,
+        code: bool,
+    },
+}
+
+impl Opened {
+    /// What the switcher calls it.
+    pub fn target(&self) -> Option<SwitchTarget> {
+        Some(match self {
+            Opened::Conversation(c) => SwitchTarget::Conversation(c.clone()),
+            Opened::Thread { root, .. } => SwitchTarget::Thread(root.clone()),
+            Opened::File { gallery, .. } => SwitchTarget::File(gallery.current()?.file.id.clone()),
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavEntry {
@@ -21,7 +56,7 @@ pub struct NavEntry {
 pub struct NavHistory {
     entries: Vec<NavEntry>,
     cursor: usize,
-    recent: VecDeque<(WorkspaceKey, ConversationId)>,
+    recent: VecDeque<(WorkspaceKey, Opened)>,
 }
 
 impl NavHistory {
@@ -32,11 +67,10 @@ impl NavHistory {
     /// Records that `e` is now shown. Showing the current entry again only
     /// refreshes its jump target; anything else drops the forward entries.
     pub fn visit(&mut self, e: NavEntry) {
-        self.recent
-            .retain(|(w, c)| !(*w == e.workspace && *c == e.conversation));
-        self.recent
-            .push_front((e.workspace.clone(), e.conversation.clone()));
-        self.recent.truncate(RECENT);
+        self.push_recent(
+            e.workspace.clone(),
+            Opened::Conversation(e.conversation.clone()),
+        );
         if let Some(cur) = self.entries.get_mut(self.cursor)
             && cur.workspace == e.workspace
             && cur.conversation == e.conversation
@@ -108,8 +142,58 @@ impl NavHistory {
         Some(self.entries[at].clone())
     }
 
-    /// The conversations opened lately, newest first (at most [`RECENT`]).
-    pub fn recent(&self) -> Vec<(WorkspaceKey, ConversationId)> {
-        self.recent.iter().cloned().collect()
+    /// Notes that the thread under `root` was shown in the thread panel. A
+    /// snippet the new open lacks keeps the one held.
+    pub fn opened_thread(&mut self, ws: WorkspaceKey, root: MessageId, snippet: Option<Arc<str>>) {
+        let held = self.recent.iter().find_map(|(w, o)| match o {
+            Opened::Thread { root: r, snippet } if *w == ws && *r == root => snippet.clone(),
+            _ => None,
+        });
+        let snippet = snippet.or(held);
+        self.push_recent(ws, Opened::Thread { root, snippet });
+    }
+
+    /// Notes that the current file of `gallery` was shown in a viewer (the
+    /// code viewer when `code`). Only that file is kept.
+    pub fn opened_file(&mut self, ws: WorkspaceKey, gallery: Gallery, code: bool) {
+        let Some(item) = gallery.current().cloned() else {
+            return;
+        };
+        let mut one = Gallery::new(vec![item], 0)
+            .with_place(gallery.place.clone())
+            .with_time(gallery.clock, gallery.tz.clone());
+        one.first_line = gallery.first_line;
+        self.push_recent(ws, Opened::File { gallery: one, code });
+    }
+
+    fn push_recent(&mut self, ws: WorkspaceKey, opened: Opened) {
+        let Some(target) = opened.target() else {
+            return;
+        };
+        self.recent
+            .retain(|(w, o)| !(*w == ws && o.target().as_ref() == Some(&target)));
+        self.recent.push_front((ws, opened));
+        self.recent.truncate(RECENT);
+    }
+
+    /// What was opened lately, newest first (at most [`RECENT`]).
+    pub fn recent(&self) -> Vec<(WorkspaceKey, SwitchTarget)> {
+        self.recent
+            .iter()
+            .filter_map(|(w, o)| Some((w.clone(), o.target()?)))
+            .collect()
+    }
+
+    /// What was opened lately, newest first, with what reopening it needs.
+    pub fn opened(&self) -> impl Iterator<Item = &(WorkspaceKey, Opened)> {
+        self.recent.iter()
+    }
+
+    /// The thread or file `target` of `ws` opened lately.
+    pub fn find(&self, ws: &WorkspaceKey, target: &SwitchTarget) -> Option<&Opened> {
+        self.recent
+            .iter()
+            .find(|(w, o)| w == ws && o.target().as_ref() == Some(target))
+            .map(|(_, o)| o)
     }
 }

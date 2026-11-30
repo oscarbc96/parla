@@ -473,6 +473,14 @@ switcher-hint-people = persones
 switcher-hint-commands = ordres
 switcher-unread = Sense llegir
 switcher-unread-count = { $count } sense llegir
+switcher-thread = Fil a { $place }: { $snippet }
+switcher-thread-bare = Fil a { $place }
+switcher-file-image = Imatge
+switcher-file-video = Vídeo
+switcher-file-audio = Àudio
+switcher-file-pdf = PDF
+switcher-file-snippet = Fragment
+switcher-file-other = Fitxer
 
 ## Command palette
 command-palette-placeholder = Cerca una acció

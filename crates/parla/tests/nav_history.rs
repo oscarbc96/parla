@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use crate::support::*;
+use components::SwitchTarget;
+use components::media_viewer::{Gallery, ViewerItem};
 use domain::test_support::{cid, conv, mid};
 use gpui::TestAppContext;
-use parla::nav_history::{CAPACITY, NavEntry, NavHistory};
+use parla::nav_history::{CAPACITY, NavEntry, NavHistory, Opened, RECENT};
 use parla::removal::AppDirs;
 use parla::root_view::RootView;
 use parla::workspaces::WorkspacesHandle;
@@ -108,12 +110,92 @@ fn recent_is_newest_first_without_duplicates() {
     for c in ["A", "B", "A", "C"] {
         h.visit(entry("w1", c));
     }
-    let r: Vec<_> = h
-        .recent()
-        .into_iter()
-        .map(|(_, c)| c.0.to_string())
-        .collect();
-    assert_eq!(r, ["C", "A", "B"]);
+    let r: Vec<_> = h.recent().into_iter().map(|(_, t)| t).collect();
+    assert_eq!(
+        r,
+        [
+            SwitchTarget::Conversation(cid("C")),
+            SwitchTarget::Conversation(cid("A")),
+            SwitchTarget::Conversation(cid("B")),
+        ]
+    );
+}
+
+fn viewer_file(id: &str) -> Gallery {
+    let file = domain::FileRef {
+        id: domain::FileId(Arc::from(id)),
+        name: Arc::from(format!("{id}.pdf")),
+        title: None,
+        mime: Arc::from("application/pdf"),
+        size: 1,
+        kind: domain::FileKind::Pdf,
+        thumbs: Arc::from([]),
+        animated: [].into(),
+        download: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        lines: None,
+        ext: domain::ProviderExt::none(),
+    };
+    Gallery::new(
+        vec![ViewerItem {
+            file,
+            message: mid("C1", "1.000000"),
+            sender: "Ana".into(),
+        }],
+        0,
+    )
+}
+
+#[test]
+fn threads_and_files_join_the_recents_newest_first_once() {
+    let mut h = NavHistory::new();
+    h.visit(entry("w1", "A"));
+    h.opened_thread(key("w1"), mid("A", "1.000000"), Some("plan".into()));
+    h.opened_file(key("w2"), viewer_file("F1"), false);
+    h.visit(entry("w1", "B"));
+    // Opening the thread again moves it to the front, keeping its snippet.
+    h.opened_thread(key("w1"), mid("A", "1.000000"), None);
+    let r: Vec<_> = h.recent();
+    assert_eq!(
+        r,
+        [
+            (key("w1"), SwitchTarget::Thread(mid("A", "1.000000"))),
+            (key("w1"), SwitchTarget::Conversation(cid("B"))),
+            (
+                key("w2"),
+                SwitchTarget::File(domain::FileId(Arc::from("F1")))
+            ),
+            (key("w1"), SwitchTarget::Conversation(cid("A"))),
+        ]
+    );
+    let snippet = h.opened().find_map(|(_, o)| match o {
+        Opened::Thread { snippet, .. } => snippet.clone(),
+        _ => None,
+    });
+    assert_eq!(snippet.as_deref(), Some("plan"));
+    // The same file id in another workspace is another file.
+    h.opened_file(key("w1"), viewer_file("F1"), true);
+    assert_eq!(h.recent().len(), 5);
+}
+
+#[test]
+fn recents_are_bounded() {
+    let mut h = NavHistory::new();
+    for i in 0..RECENT + 10 {
+        h.opened_thread(key("w1"), mid("A", &format!("{i}.000000")), None);
+        h.opened_file(key("w1"), viewer_file(&format!("F{i}")), false);
+    }
+    let r = h.recent();
+    assert_eq!(r.len(), RECENT);
+    assert_eq!(
+        r[0],
+        (
+            key("w1"),
+            SwitchTarget::File(domain::FileId(Arc::from(format!("F{}", RECENT + 9))))
+        )
+    );
 }
 
 // ---- the window ----
@@ -399,6 +481,99 @@ fn buttons_are_enabled_only_when_a_valid_entry_is_reachable() {
         g.can_back() && !g.can_back_to(gone),
         "only a gone entry behind"
     );
+}
+
+/// A thread opened in the panel is listed under Recent when the switcher
+/// opens, and confirming it opens it again in the panel.
+#[gpui::test]
+async fn a_thread_opened_lately_is_in_the_switcher_and_reopens(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let (view, cx) = view(cx, &e);
+    wait_channels_loaded(cx);
+    open(&view, "w1", "D1", cx);
+    let root = mid("D1", "1.000000");
+    view.update_in(cx, |v, window, cx| {
+        v.open_thread_panel(root.clone(), window, cx)
+    });
+    view.read_with(cx, |v, _| assert!(v.thread_panel().is_some()));
+    // Elsewhere, without the thread.
+    open(&view, "w2", "C2", cx);
+    view.read_with(cx, |v, _| assert!(v.thread_panel().is_none()));
+    open_switcher_when_ready(&view, cx);
+    let picker = view
+        .read_with(cx, |v, _| v.quick_switcher().cloned())
+        .expect("open");
+    let thread = picker.read_with(cx, |p, _| {
+        use components::PickerDelegate as _;
+        p.delegate()
+            .matches()
+            .iter()
+            .find(|i| i.target == SwitchTarget::Thread(root.clone()))
+            .cloned()
+    });
+    let thread = thread.expect("the thread is listed");
+    assert_eq!(thread.workspace, key("w1"));
+    assert_eq!(thread.group, components::SwitchGroup::Recent);
+    assert_eq!(thread.kind, components::SwitchKind::Thread);
+    assert!(thread.label.ends_with(": hi"), "{}", thread.label);
+    cx.simulate_input("thread hi");
+    settle_visual_until(cx, |cx| {
+        picker.read_with(cx, |p, _| {
+            use components::PickerDelegate as _;
+            p.delegate().matches().first().map(|i| i.target.clone())
+                == Some(SwitchTarget::Thread(root.clone()))
+        })
+    });
+    cx.simulate_keystrokes("enter");
+    expect_at(&view, cx, "w1", "D1");
+    settle_visual_until(cx, |cx| {
+        view.read_with(cx, |v, cx| {
+            v.thread_panel().is_some_and(|p| p.read(cx).root() == &root)
+        })
+    });
+    view.read_with(cx, |v, cx| {
+        let p = v.thread_panel().expect("the thread panel is open again");
+        assert_eq!(p.read(cx).root(), &root);
+    });
+}
+
+/// A file shown in a viewer is listed under Recent with its name and kind.
+#[gpui::test]
+async fn a_file_opened_lately_is_in_the_switcher(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let (view, cx) = view(cx, &e);
+    wait_channels_loaded(cx);
+    open(&view, "w1", "D1", cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| {
+        components::TimelineSource::open_media(s, viewer_file("F1"), cx)
+    });
+    settle_visual_until(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.recent_targets().contains(&(
+                key("w1"),
+                SwitchTarget::File(domain::FileId(Arc::from("F1"))),
+            ))
+        })
+    });
+    open_switcher_when_ready(&view, cx);
+    let picker = view
+        .read_with(cx, |v, _| v.quick_switcher().cloned())
+        .expect("open");
+    let file = picker.read_with(cx, |p, _| {
+        use components::PickerDelegate as _;
+        p.delegate()
+            .matches()
+            .iter()
+            .find(|i| matches!(i.target, SwitchTarget::File(_)))
+            .cloned()
+    });
+    let file = file.expect("the file is listed");
+    assert_eq!(file.label.as_ref(), "F1.pdf");
+    assert_eq!(file.kind, components::SwitchKind::File);
+    assert_eq!(file.group, components::SwitchGroup::Recent);
 }
 
 /// ">" first turns the switcher into the command palette, with what follows

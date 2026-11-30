@@ -13,6 +13,11 @@ fn ws(id: &str) -> WorkspaceKey {
     WorkspaceKey::new("fake", id)
 }
 
+/// A recent conversation of workspace `w`.
+fn rc(w: &str, c: &str) -> (WorkspaceKey, SwitchTarget) {
+    (ws(w), SwitchTarget::Conversation(cid(c)))
+}
+
 fn item(w: &str, c: &str, label: &str, unread: bool) -> SwitchItem {
     SwitchItem {
         workspace: ws(w),
@@ -55,7 +60,7 @@ fn rank_prefers_recent_then_unread() {
         item("w1", "C2", "gen-b", true),
         item("w1", "C3", "gen-c", false),
     ];
-    let recent = vec![(ws("w1"), cid("C3"))];
+    let recent = vec![rc("w1", "C3")];
     let order = rank(&items, "gen", &recent);
     assert_eq!(labels(&items, &order), ["gen-c", "gen-b", "gen-a"]);
     // A better fuzzy match still beats recency.
@@ -63,7 +68,7 @@ fn rank_prefers_recent_then_unread() {
         item("w1", "C1", "general", false),
         item("w1", "C2", "big-news-gen", false),
     ];
-    let order = rank(&items, "gen", &[(ws("w1"), cid("C2"))]);
+    let order = rank(&items, "gen", &[rc("w1", "C2")]);
     assert_eq!(labels(&items, &order), ["general", "big-news-gen"]);
 }
 
@@ -76,7 +81,7 @@ fn empty_query_lists_recent() {
         item("w1", "C4", "delta", false),
     ];
     // Newest first: gamma (other workspace), then delta; then unread; then the rest in order.
-    let recent = vec![(ws("w2"), cid("C9")), (ws("w1"), cid("C4"))];
+    let recent = vec![rc("w2", "C9"), rc("w1", "C4")];
     let order = rank(&items, "", &recent);
     assert_eq!(labels(&items, &order), ["gamma", "delta", "beta", "alpha"]);
 }
@@ -85,7 +90,7 @@ fn empty_query_lists_recent() {
 fn recent_is_per_workspace() {
     // The same conversation id in two workspaces: only the recent workspace's one is recent.
     let items = vec![item("w1", "D1", "dm", false), item("w2", "D1", "dm", false)];
-    let order = rank(&items, "dm", &[(ws("w2"), cid("D1"))]);
+    let order = rank(&items, "dm", &[rc("w2", "D1")]);
     assert_eq!(order, [1, 0]);
 }
 
@@ -122,7 +127,7 @@ fn setup(cx: &mut TestAppContext) -> (Entity<QuickSwitcher>, &mut VisualTestCont
 
 fn setup_with(
     items: Vec<SwitchItem>,
-    recent: Vec<(WorkspaceKey, domain::ConversationId)>,
+    recent: Vec<(WorkspaceKey, SwitchTarget)>,
     cx: &mut TestAppContext,
 ) -> (Entity<QuickSwitcher>, &mut VisualTestContext, Events) {
     cx.update(|cx| {
@@ -246,7 +251,7 @@ fn sections_group_channels_people_and_recents(cx: &mut TestAppContext) {
         person("w1", "U1", "Ana Lopez"),
         item("w1", "C9", "opened-lately", false),
     ];
-    let (view, vcx, _) = setup_with(items, vec![(ws("w1"), cid("C9"))], cx);
+    let (view, vcx, _) = setup_with(items, vec![rc("w1", "C9")], cx);
     let groups = view.read_with(vcx, |v, _| {
         v.delegate()
             .matches()
@@ -357,6 +362,142 @@ fn at_narrows_to_people(cx: &mut TestAppContext) {
     vcx.simulate_input("ana");
     assert_eq!(shown(&view, vcx), ["ana-team", "Ana Lopez"]);
     vcx.simulate_keystrokes("backspace backspace backspace");
+    vcx.simulate_input("@ana");
+    assert_eq!(shown(&view, vcx), ["Ana Lopez"]);
+}
+
+// ---- recent threads and files ----
+
+fn pdf(id: &str, name: &str) -> domain::FileRef {
+    domain::FileRef {
+        id: domain::FileId(std::sync::Arc::from(id)),
+        name: std::sync::Arc::from(name),
+        title: None,
+        mime: std::sync::Arc::from("application/pdf"),
+        size: 10,
+        kind: domain::FileKind::Pdf,
+        thumbs: std::sync::Arc::from([]),
+        animated: [].into(),
+        download: None,
+        preview: None,
+        video: None,
+        tombstone: false,
+        lines: None,
+        ext: domain::ProviderExt::none(),
+    }
+}
+
+fn en(cx: &mut TestAppContext) -> std::sync::Arc<i18n::Localizer> {
+    cx.update(|cx| {
+        i18n::gpui::init(cx, &[components::catalog()], i18n::LocalePref::System);
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        i18n::gpui::localizer(cx)
+    })
+}
+
+#[gpui::test]
+fn thread_and_file_rows_name_their_place_and_kind(cx: &mut TestAppContext) {
+    use components::quick_switcher::{file_item, thread_item};
+    let l = en(cx);
+    let root = domain::test_support::mid("C1", "1.000000");
+    let t = thread_item(
+        ws("w1"),
+        "Example".into(),
+        root.clone(),
+        "#design",
+        Some("accent presets for the new theme editor and more words"),
+        &l,
+    );
+    assert_eq!(t.target, SwitchTarget::Thread(root.clone()));
+    assert_eq!(t.kind, SwitchKind::Thread);
+    // The first words of the root only.
+    assert_eq!(
+        t.label.as_ref(),
+        "Thread in #design: accent presets for the new theme\u{2026}"
+    );
+    let bare = thread_item(ws("w1"), "".into(), root, "#design", None, &l);
+    assert_eq!(bare.label.as_ref(), "Thread in #design");
+    let f = file_item(ws("w1"), "Example".into(), &pdf("F1", "tokens.pdf"), &l);
+    assert_eq!(f.target, SwitchTarget::File(domain::FileId("F1".into())));
+    assert_eq!(f.kind, SwitchKind::File);
+    assert_eq!(f.label.as_ref(), "tokens.pdf");
+    assert_eq!(f.context.as_deref(), Some("PDF"));
+}
+
+#[gpui::test]
+fn recent_threads_and_files_mix_with_conversations_by_recency(cx: &mut TestAppContext) {
+    use components::quick_switcher::{file_item, thread_item};
+    let l = en(cx);
+    let root = domain::test_support::mid("C1", "1.000000");
+    let file = pdf("F1", "tokens.pdf");
+    let items = vec![
+        item("w1", "C1", "general", false),
+        item("w1", "C2", "design", false),
+        thread_item(
+            ws("w1"),
+            "".into(),
+            root.clone(),
+            "#general",
+            Some("plan"),
+            &l,
+        ),
+        file_item(ws("w2"), "".into(), &file, &l),
+    ];
+    // Newest first: the file, then #design, then the thread.
+    let recent = vec![
+        (ws("w2"), SwitchTarget::File(file.id.clone())),
+        rc("w1", "C2"),
+        (ws("w1"), SwitchTarget::Thread(root)),
+    ];
+    let (view, vcx, _) = setup_with(items, recent, cx);
+    let rows = |view: &Entity<QuickSwitcher>, vcx: &mut VisualTestContext| {
+        view.read_with(vcx, |v, _| {
+            v.delegate()
+                .matches()
+                .iter()
+                .map(|i| (i.label.to_string(), i.group))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(
+        rows(&view, vcx),
+        [
+            ("general".to_string(), SwitchGroup::Channels),
+            ("tokens.pdf".to_string(), SwitchGroup::Recent),
+            ("design".to_string(), SwitchGroup::Recent),
+            ("Thread in #general: plan".to_string(), SwitchGroup::Recent),
+        ]
+    );
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(
+        vcx.debug_bounds("switcher-thread-3").is_some(),
+        "thread icon"
+    );
+    assert!(vcx.debug_bounds("switcher-file-1").is_some(), "file icon");
+    // A query matches them by their label too, still under Recent.
+    vcx.simulate_input("tokens");
+    assert_eq!(
+        rows(&view, vcx),
+        [("tokens.pdf".to_string(), SwitchGroup::Recent)]
+    );
+    vcx.simulate_keystrokes("enter");
+    view.read_with(vcx, |v, _| {
+        let c = v.delegate().chosen().expect("chosen");
+        assert_eq!(c.workspace, ws("w2"));
+        assert_eq!(c.target, SwitchTarget::File(file.id.clone()));
+    });
+}
+
+#[gpui::test]
+fn at_leaves_threads_and_files_out(cx: &mut TestAppContext) {
+    use components::quick_switcher::thread_item;
+    let l = en(cx);
+    let root = domain::test_support::mid("C1", "1.000000");
+    let items = vec![
+        person("w1", "U1", "Ana Lopez"),
+        thread_item(ws("w1"), "".into(), root, "Ana Lopez", Some("hi"), &l),
+    ];
+    let (view, vcx, _) = setup_with(items, vec![], cx);
     vcx.simulate_input("@ana");
     assert_eq!(shown(&view, vcx), ["Ana Lopez"]);
 }

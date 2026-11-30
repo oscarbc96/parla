@@ -1,8 +1,9 @@
-//! Quick switcher (`workspace::QuickSwitch`): fuzzy jump to a conversation in any workspace.
+//! Quick switcher (`workspace::QuickSwitch`): fuzzy jump to a conversation in any
+//! workspace, or back to a thread or file opened lately.
 
 use std::ops::Range;
 
-use domain::{ConversationId, ImageRef, Member, UserId};
+use domain::{ConversationId, FileId, FileKind, FileRef, ImageRef, Member, MessageId, UserId};
 use gpui::{AnyElement, App, SharedString, Window, actions, div, prelude::*};
 use i18n::Localizer;
 use settings::WorkspaceKey;
@@ -23,6 +24,10 @@ actions!(workspace, [QuickSwitch, GoBack, GoForward]);
 pub enum SwitchTarget {
     Conversation(ConversationId),
     Person(UserId),
+    /// A thread opened lately, by its root message.
+    Thread(MessageId),
+    /// A file opened lately in a viewer.
+    File(FileId),
 }
 
 /// What the switcher was opened for: the host builds the items to match, the
@@ -49,6 +54,10 @@ pub enum SwitchKind {
     Direct,
     Group,
     Person,
+    /// A thread opened lately.
+    Thread,
+    /// A file opened lately.
+    File,
 }
 
 /// The section a row is drawn under.
@@ -102,6 +111,117 @@ pub struct SwitchItem {
 /// Most matches kept; the picker shows a window of them.
 const MAX_MATCHES: usize = 50;
 
+/// Words of a thread's root shown after its place.
+const THREAD_SNIPPET_WORDS: usize = 6;
+
+/// Something opened lately, newest first: its workspace and what it is.
+pub type RecentKey = (WorkspaceKey, SwitchTarget);
+
+/// A thread opened lately, as a row: "Thread in #design: <first words>".
+/// `place` names its conversation (`#design`, a person); `snippet` is the
+/// root's plain text, when known.
+pub fn thread_item(
+    workspace: WorkspaceKey,
+    workspace_name: SharedString,
+    root: MessageId,
+    place: &str,
+    snippet: Option<&str>,
+    l: &Localizer,
+) -> SwitchItem {
+    let words: Vec<&str> = snippet.unwrap_or_default().split_whitespace().collect();
+    let label = if words.is_empty() {
+        t!(l, "switcher-thread-bare", place = place).into_owned()
+    } else {
+        let mut first = words[..words.len().min(THREAD_SNIPPET_WORDS)].join(" ");
+        if words.len() > THREAD_SNIPPET_WORDS {
+            first.push('\u{2026}');
+        }
+        t!(l, "switcher-thread", place = place, snippet = first).into_owned()
+    };
+    recent_item(
+        workspace,
+        workspace_name,
+        SwitchTarget::Thread(root),
+        label,
+        SwitchKind::Thread,
+        None,
+    )
+}
+
+/// A file opened lately, as a row: its name, and its kind in the meta.
+pub fn file_item(
+    workspace: WorkspaceKey,
+    workspace_name: SharedString,
+    file: &FileRef,
+    l: &Localizer,
+) -> SwitchItem {
+    let name = file
+        .title
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or(&file.name)
+        .to_string();
+    let kind = file_kind_label(file, l);
+    recent_item(
+        workspace,
+        workspace_name,
+        SwitchTarget::File(file.id.clone()),
+        name,
+        SwitchKind::File,
+        Some(kind.into()),
+    )
+}
+
+/// A file's kind as its row names it: image, video, PDF, ..., or else the
+/// extension in capitals ("ZIP").
+fn file_kind_label(file: &FileRef, l: &Localizer) -> String {
+    match file.kind {
+        FileKind::Image => t!(l, "switcher-file-image"),
+        FileKind::Video => t!(l, "switcher-file-video"),
+        FileKind::Audio => t!(l, "switcher-file-audio"),
+        FileKind::Pdf => t!(l, "switcher-file-pdf"),
+        FileKind::Snippet => t!(l, "switcher-file-snippet"),
+        FileKind::Other => {
+            let ext = std::path::Path::new(file.name.as_ref())
+                .extension()
+                .and_then(|e| e.to_str())
+                .filter(|e| !e.is_empty());
+            match ext {
+                Some(e) => return e.to_uppercase(),
+                None => t!(l, "switcher-file-other"),
+            }
+        }
+    }
+    .into_owned()
+}
+
+fn recent_item(
+    workspace: WorkspaceKey,
+    workspace_name: SharedString,
+    target: SwitchTarget,
+    label: String,
+    kind: SwitchKind,
+    context: Option<SharedString>,
+) -> SwitchItem {
+    SwitchItem {
+        workspace,
+        target,
+        label: label.into(),
+        workspace_name,
+        unread: false,
+        mentions: 0,
+        joined: true,
+        kind,
+        initials: SharedString::default(),
+        avatar: None,
+        presence: None,
+        context,
+        group: SwitchGroup::Recent,
+        meta: SharedString::default(),
+        highlights: Vec::new(),
+    }
+}
+
 /// A person's subtle line: their job title and local time, when known.
 pub fn person_context(
     m: &Member,
@@ -126,20 +246,16 @@ pub fn person_context(
 }
 
 /// Indices into `items`, best first: fuzzy score of the label, plus a bonus for
-/// the conversations opened lately (newest most) and for unread ones. An empty
-/// query lists recent, then unread, then the rest. Equal scores keep the order
-/// of `items`, so a caller lists the active workspace first.
-pub fn rank(
-    items: &[SwitchItem],
-    query: &str,
-    recent: &[(WorkspaceKey, ConversationId)],
-) -> Vec<usize> {
+/// what was opened lately (conversations, threads and files; newest most) and
+/// for unread ones. An empty query lists recent, then unread, then the rest.
+/// Equal scores keep the order of `items`, so a caller lists the active
+/// workspace first.
+pub fn rank(items: &[SwitchItem], query: &str, recent: &[RecentKey]) -> Vec<usize> {
     let query = query.trim();
-    let recent_pos = |it: &SwitchItem| match &it.target {
-        SwitchTarget::Conversation(c) => recent
+    let recent_pos = |it: &SwitchItem| {
+        recent
             .iter()
-            .position(|(w, rc)| *w == it.workspace && rc == c),
-        SwitchTarget::Person(_) => None,
+            .position(|(w, t)| *w == it.workspace && *t == it.target)
     };
     let mut scored: Vec<(i64, usize)> = items
         .iter()
@@ -168,17 +284,19 @@ pub fn rank(
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
-/// The section a row belongs to: a conversation opened lately is a recent, the
-/// rest are split into channels and people.
-fn group_for(it: &SwitchItem, recent: &[(WorkspaceKey, ConversationId)]) -> SwitchGroup {
-    if let SwitchTarget::Conversation(c) = &it.target
-        && recent.iter().any(|(w, rc)| *w == it.workspace && rc == c)
+/// The section a row belongs to: anything opened lately (and every thread or
+/// file row) is a recent, the rest are split into channels and people.
+fn group_for(it: &SwitchItem, recent: &[RecentKey]) -> SwitchGroup {
+    if recent
+        .iter()
+        .any(|(w, t)| *w == it.workspace && *t == it.target)
     {
         return SwitchGroup::Recent;
     }
     match it.kind {
         SwitchKind::Channel | SwitchKind::PrivateChannel => SwitchGroup::Channels,
-        _ => SwitchGroup::People,
+        SwitchKind::Thread | SwitchKind::File => SwitchGroup::Recent,
+        SwitchKind::Direct | SwitchKind::Group | SwitchKind::Person => SwitchGroup::People,
     }
 }
 
@@ -230,7 +348,7 @@ pub struct SwitchDelegate {
     items: Vec<SwitchItem>,
     /// What the provider found for the query, not already in `items`.
     found: Vec<SwitchItem>,
-    recent: Vec<(WorkspaceKey, ConversationId)>,
+    recent: Vec<RecentKey>,
     matches: Vec<SwitchItem>,
     /// How many matches each section holds, in [`SwitchGroup`] order.
     group_counts: [usize; 3],
@@ -244,7 +362,7 @@ pub struct SwitchDelegate {
 
 impl SwitchDelegate {
     /// `items` lists the active workspace first; `recent` is newest first.
-    pub fn new(items: Vec<SwitchItem>, recent: Vec<(WorkspaceKey, ConversationId)>) -> Self {
+    pub fn new(items: Vec<SwitchItem>, recent: Vec<RecentKey>) -> Self {
         let mut d = Self {
             items,
             found: Vec::new(),
@@ -342,6 +460,14 @@ impl SwitchDelegate {
             SwitchKind::Group => Icon::new(IconName::Users)
                 .size(ICON_SIZE_MD)
                 .color(color)
+                .into_any_element(),
+            SwitchKind::Thread => div()
+                .debug_selector(move || format!("switcher-thread-{i}"))
+                .child(Icon::new(IconName::Threads).size(ICON_SIZE_MD).color(color))
+                .into_any_element(),
+            SwitchKind::File => div()
+                .debug_selector(move || format!("switcher-file-{i}"))
+                .child(Icon::new(IconName::File).size(ICON_SIZE_MD).color(color))
                 .into_any_element(),
             SwitchKind::Person | SwitchKind::Direct => {
                 let initials = if it.initials.is_empty() {
