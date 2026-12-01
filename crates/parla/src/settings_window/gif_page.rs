@@ -26,9 +26,11 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text};
 use crate::plugins::browser::Listing;
-use crate::plugins::exec::{ExecResolver, UserPath};
+use crate::plugins::exec::{ExecPathProblem, ExecResolver, UserPath};
 use crate::plugins::manager::FileInstallError;
-use crate::plugins::{PluginManager, PluginStop, ProviderInfo, ProviderState, official};
+use crate::plugins::{
+    InstallFailure, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
+};
 use components::gif_picker::folder::MY_GIFS;
 use plugin_host::lifecycle::FailureReason;
 
@@ -90,6 +92,52 @@ fn file_error_text(l: &i18n::Localizer, e: FileInstallError) -> String {
     .into_owned()
 }
 
+/// Why a saved or typed program path cannot be used, in the active language.
+pub(crate) fn path_problem_text(l: &i18n::Localizer, problem: ExecPathProblem) -> String {
+    match problem {
+        ExecPathProblem::NotAbsolute => t!(l, "settings-plugin-exec-not-absolute"),
+        ExecPathProblem::NotFound => t!(l, "settings-plugin-exec-not-found"),
+        ExecPathProblem::Directory => t!(l, "settings-plugin-exec-directory"),
+        ExecPathProblem::NotExecutable => t!(l, "settings-plugin-exec-not-executable"),
+    }
+    .into_owned()
+}
+
+/// Why installing an official plugin from `card` failed, in the active
+/// language; `None` for a failure the card's generic message covers.
+pub(crate) fn install_failure_text(
+    l: &i18n::Localizer,
+    card: InstallCard,
+    failure: &InstallFailure,
+) -> Option<String> {
+    let text = match failure {
+        // The Plugins page card has the path field right below.
+        InstallFailure::ProgramMissing(program) if card == InstallCard::Github => t!(
+            l,
+            "settings-plugin-install-program-missing",
+            program = program.as_str()
+        ),
+        InstallFailure::ProgramMissing(program) => {
+            t!(
+                l,
+                "plugin-browser-program-missing",
+                program = program.as_str()
+            )
+        }
+        InstallFailure::NotInBuild => t!(l, "plugin-install-error-not-in-build"),
+        InstallFailure::Offline => t!(l, "plugin-install-error-offline"),
+        InstallFailure::NotPublished => t!(l, "plugin-install-error-not-published"),
+        InstallFailure::Download => t!(l, "plugin-install-error-download"),
+        InstallFailure::Verification => t!(l, "plugin-install-error-verification"),
+        InstallFailure::NeedsNewerApp => t!(l, "plugin-install-error-newer-app"),
+        InstallFailure::GrantChanged => t!(l, "plugin-install-error-grant-changed"),
+        InstallFailure::Blocked => t!(l, "plugin-install-error-blocked"),
+        InstallFailure::AlreadyInstalled => t!(l, "plugin-install-error-already-installed"),
+        InstallFailure::NotPending | InstallFailure::Failed => return None,
+    };
+    Some(text.into_owned())
+}
+
 /// The `gh` facts the Plugins card shows. In the app these come from the exec
 /// resolver and the plugin manager; a scenario or test sets this global to pin
 /// them instead, so nothing on screen depends on the machine's `PATH`, a real
@@ -100,6 +148,8 @@ pub struct GithubExecState {
     pub detected: Option<PathBuf>,
     /// The `exec.gh` value shown in the field; empty means "use the login PATH".
     pub user_path: String,
+    /// Why `user_path` cannot be used; `None` when it is empty or usable.
+    pub path_problem: Option<ExecPathProblem>,
     /// Whether to show Uninstall and the plugin's own settings.
     pub installed: bool,
     /// The on/off state of the plugin's switch.
@@ -1734,14 +1784,14 @@ impl SettingsView {
         // Without a pinned state the resolver reads the same settings file the
         // controls write. Its answer is the path that will be granted and run,
         // never a guess.
-        let resolved = match &pinned {
-            Some(state) => state.detected.clone(),
+        let (resolved, path_problem) = match &pinned {
+            Some(state) => (state.detected.clone(), state.path_problem),
             None => {
                 let resolver = ExecResolver::new(&self.path);
                 match resolver.user_path(GH_PLUGIN, GH_PROGRAM) {
-                    UserPath::Found(path) => Some(path),
-                    UserPath::Invalid => None,
-                    UserPath::None => resolver.resolve(GH_PLUGIN, GH_PROGRAM),
+                    UserPath::Found(path) => (Some(path), None),
+                    UserPath::Invalid(problem) => (None, Some(problem)),
+                    UserPath::None => (resolver.resolve(GH_PLUGIN, GH_PROGRAM), None),
                 }
             }
         };
@@ -1867,10 +1917,12 @@ impl SettingsView {
             .child(path_field)
             .child(save)
             .child(clear);
+        // An edit refused by Save, else why the saved path is unusable.
         let path_error = self
             .gifs
             .as_ref()
             .and_then(|u| u.path_error.clone())
+            .or_else(|| path_problem.map(|p| path_problem_text(l, p)))
             .unwrap_or_default();
         let path_block = div()
             .flex()
@@ -1908,10 +1960,16 @@ impl SettingsView {
             });
 
         // Show the actual absolute path the plugin will be allowed to run.
-        let status = resolved.as_ref().map_or_else(
-            || t!(l, "settings-plugin-gh-status-missing").into_owned(),
-            |_| t!(l, "settings-plugin-gh-status-found").into_owned(),
-        );
+        // A short tag; when gh is missing, a wrapping line under it says
+        // what to do (Install stays disabled until then).
+        let status = match (&resolved, path_problem) {
+            (Some(_), _) => t!(l, "settings-plugin-gh-status-found"),
+            (None, Some(_)) => t!(l, "settings-plugin-gh-status-invalid"),
+            (None, None) => t!(l, "settings-plugin-gh-status-not-found"),
+        }
+        .into_owned();
+        let missing_hint = (resolved.is_none() && path_problem.is_none())
+            .then(|| t!(l, "settings-plugin-gh-status-missing").into_owned());
         let status_row = div()
             .debug_selector(|| "settings-plugin-gh-status".into())
             .flex()
@@ -1931,6 +1989,18 @@ impl SettingsView {
                     .font_family(code_font.clone())
                     .text_size(metrics::FONT_SIZE_XS)
                     .child(path.display().to_string())
+            }));
+        let status_row = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_1)
+            .child(status_row)
+            .children(missing_hint.map(|hint| {
+                div()
+                    .debug_selector(|| "settings-plugin-gh-missing-hint".into())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(hint)
             }));
 
         // The three declared settings, read from the installed manifest. The
@@ -2272,10 +2342,10 @@ impl SettingsView {
         let value = input.read(cx).text().trim().to_owned();
         // Validate with the same rules the resolver uses. A bad path changes
         // nothing at all, including the previous valid override.
-        if matches!(UserPath::check(&value), UserPath::Invalid) {
+        if let UserPath::Invalid(problem) = UserPath::check(&value) {
             let l = i18n::gpui::localizer(cx);
             let ui = self.gifs.get_or_insert_with(GifUi::new);
-            ui.path_error = Some(t!(l, "settings-plugin-exec-invalid").into_owned());
+            ui.path_error = Some(path_problem_text(&l, problem));
             cx.notify();
             return;
         }
@@ -2505,15 +2575,16 @@ impl SettingsView {
             };
             let result = match handle {
                 Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
-                    Err(components::gif_picker::GifError::Failed(e.to_string()))
+                    crate::log::warn(&format!("plugin install task: {e}"));
+                    Err(InstallFailure::Failed)
                 }),
                 None => future.await,
             };
             cx.update_window(window_handle, |_, window, cx| {
                 this.update(cx, |v, cx| match result {
                     Ok(consent) => v.show_install(id, card, &consent, window, cx),
-                    Err(_) => {
-                        v.install_failed(card, cx);
+                    Err(failure) => {
+                        v.install_failed(card, Some(&failure), cx);
                         cx.notify();
                     }
                 })
@@ -2579,20 +2650,24 @@ impl SettingsView {
         let InstallPane { id, card, .. } = pane;
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
+            // `Err(None)`: the card's generic message.
             let future = async move {
                 if card == InstallCard::File {
-                    manager.commit_file_install(accepted).await.is_ok()
+                    manager
+                        .commit_file_install(accepted)
+                        .await
+                        .map_err(|_| None)
                 } else {
-                    manager.commit_install(&id, accepted).await.is_ok()
+                    manager.commit_install(&id, accepted).await.map_err(Some)
                 }
             };
-            let ok = match handle {
-                Some(handle) => handle.spawn(future).await.unwrap_or(false),
+            let result = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or(Err(None)),
                 None => future.await,
             };
             this.update(cx, |v, cx| {
-                if accepted && !ok {
-                    v.install_failed(card, cx);
+                if let (true, Err(failure)) = (accepted, &result) {
+                    v.install_failed(card, failure.as_ref(), cx);
                 } else {
                     let ui = v.gifs.get_or_insert_with(GifUi::new);
                     match card {
@@ -2613,20 +2688,31 @@ impl SettingsView {
         .detach();
     }
 
-    fn install_failed(&mut self, card: InstallCard, cx: &mut Context<Self>) {
+    /// Shows why an install failed on the card it started from: the
+    /// specific reason when there is one, else the card's generic message.
+    fn install_failed(
+        &mut self,
+        card: InstallCard,
+        failure: Option<&InstallFailure>,
+        cx: &mut Context<Self>,
+    ) {
         let l = i18n::gpui::localizer(cx);
+        let specific = failure.and_then(|f| install_failure_text(&l, card, f));
+        let generic = match card {
+            InstallCard::Gif => t!(l, "settings-gif-install-failed"),
+            InstallCard::Github => t!(l, "settings-plugin-install-failed"),
+            InstallCard::File => t!(l, "settings-plugins-file-failed"),
+            InstallCard::Browser => t!(l, "plugin-browser-install-failed"),
+        };
+        let text = specific.unwrap_or_else(|| generic.into_owned());
         let ui = self.gifs.get_or_insert_with(GifUi::new);
         match card {
-            InstallCard::Gif => ui.error = Some(t!(l, "settings-gif-install-failed").into_owned()),
-            InstallCard::Github => {
-                ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned())
-            }
-            InstallCard::File => {
-                ui.file_error = Some(t!(l, "settings-plugins-file-failed").into_owned())
-            }
+            InstallCard::Gif => ui.error = Some(text),
+            InstallCard::Github => ui.plugin_error = Some(text),
+            InstallCard::File => ui.file_error = Some(text),
             InstallCard::Browser => {
                 if let Some(b) = self.plugin_browser.as_mut() {
-                    b.error = Some(t!(l, "plugin-browser-install-failed").into_owned());
+                    b.error = Some(text);
                 }
             }
         }
@@ -2708,6 +2794,65 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn en() -> i18n::Localizer {
+        let chain = i18n::chain(
+            &i18n::LocalePref::Code("en".parse().unwrap()),
+            &[],
+            i18n::LocaleSet::embedded(),
+        );
+        i18n::Localizer::new(chain, &[crate::catalog()]).unwrap()
+    }
+
+    /// Every install failure but the catch-all has its own words, and a
+    /// missing program says what to do where the user is.
+    #[test]
+    fn install_failures_say_why() {
+        let l = en();
+        let missing = InstallFailure::ProgramMissing("gh".into());
+        let card = install_failure_text(&l, InstallCard::Github, &missing).unwrap();
+        assert!(card.contains("gh") && card.contains("below"), "{card}");
+        let browser = install_failure_text(&l, InstallCard::Browser, &missing).unwrap();
+        assert!(browser.contains("Plugins page"), "{browser}");
+        let offline = install_failure_text(&l, InstallCard::Github, &InstallFailure::Offline);
+        assert!(offline.unwrap().contains("connection"));
+        let mut seen = std::collections::HashSet::new();
+        for f in [
+            InstallFailure::NotInBuild,
+            InstallFailure::Offline,
+            InstallFailure::NotPublished,
+            InstallFailure::Download,
+            InstallFailure::Verification,
+            InstallFailure::NeedsNewerApp,
+            InstallFailure::GrantChanged,
+            InstallFailure::Blocked,
+            InstallFailure::AlreadyInstalled,
+        ] {
+            let text = install_failure_text(&l, InstallCard::Github, &f)
+                .unwrap_or_else(|| panic!("{f:?} has its own text"));
+            assert!(seen.insert(text.clone()), "{f:?}: {text}");
+        }
+        assert_eq!(
+            install_failure_text(&l, InstallCard::Github, &InstallFailure::Failed),
+            None
+        );
+    }
+
+    #[test]
+    fn path_problems_say_why() {
+        let l = en();
+        let texts: std::collections::HashSet<String> = [
+            ExecPathProblem::NotAbsolute,
+            ExecPathProblem::NotFound,
+            ExecPathProblem::Directory,
+            ExecPathProblem::NotExecutable,
+        ]
+        .into_iter()
+        .map(|p| path_problem_text(&l, p))
+        .collect();
+        assert_eq!(texts.len(), 4, "{texts:?}");
+        assert!(path_problem_text(&l, ExecPathProblem::NotAbsolute).contains("~/"));
+    }
 
     #[test]
     fn changes_name_their_settings_keys() {

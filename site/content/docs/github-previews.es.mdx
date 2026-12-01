@@ -56,15 +56,38 @@ funcionará: Parla limpia el entorno del proceso del complemento dejando solo
 `HOME`, `PATH`, `LANG`, `USER` y `XDG_*` antes de iniciar `gh`.
 
 Parla busca `gh` en `PATH` y, en macOS y Linux, en `/opt/homebrew/bin`,
-`/usr/local/bin`, `~/.local/bin` y `/home/linuxbrew/.linuxbrew/bin`. La ruta
-absoluta resuelta se muestra con la etiqueta **gh encontrado en**. Una ruta que
-definas en Ajustes prevalece sobre todas: `plugins.github-previewer.exec.gh`
-debe ser una ruta absoluta a un archivo ejecutable; una ruta relativa, un
-directorio o un archivo que no sea ejecutable se rechaza con un error bajo el
-campo y no se guarda nada. Tras actualizar o mover la CLI de GitHub, Parla
-comprueba la ruta del ejecutable en cada ejecución y te pide confirmar su nueva
-ubicación en Ajustes antes de volver a ejecutarlo; una actualización de Homebrew
-cambia el archivo real detrás de `/opt/homebrew/bin/gh`.
+`/usr/local/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, los shims
+de mise y asdf (`~/.local/share/mise/shims`, o `$MISE_DATA_DIR/shims`;
+`~/.asdf/shims`, o `$ASDF_DATA_DIR/shims`), Nix (`~/.nix-profile/bin`,
+`/run/current-system/sw/bin`, `/nix/var/nix/profiles/default/bin`), MacPorts
+(`/opt/local/bin`), `~/.cargo/bin` y `~/bin`, en ese orden. Una app abierta
+desde el Finder no ve el `PATH` de tu shell, así que estas carpetas se buscan
+aunque tu terminal encuentre `gh` en otro sitio. La ruta absoluta resuelta se
+muestra con la etiqueta **gh encontrado en**. Una ruta que definas en Ajustes
+prevalece sobre todas: `plugins.github-previewer.exec.gh` debe ser una ruta
+absoluta (un `~/` inicial es tu carpeta personal) a un archivo ejecutable; una
+ruta relativa, un archivo que no existe, una carpeta o un archivo que no sea
+ejecutable se rechaza con un error bajo el campo que dice cuál es el problema, y
+no se guarda nada. Una ruta guardada que deja de funcionar muestra el mismo
+motivo bajo el campo. Si la instalación falla, la tarjeta dice por qué: `gh` no
+encontrado, sin conexión, un paquete que falta en la versión publicada, un
+paquete que no supera la verificación o un cambio entre el diálogo e Instalar.
+Tras actualizar o mover la CLI de GitHub, Parla comprueba la ruta del ejecutable
+en cada ejecución y te pide confirmar su nueva ubicación en Ajustes antes de
+volver a ejecutarlo; una actualización de Homebrew cambia el archivo real detrás
+de `/opt/homebrew/bin/gh`.
+
+### gh instalado con mise, asdf o Nix
+
+Un `gh` instalado con Nix se encuentra en las carpetas del perfil de Nix de
+arriba. Con asdf se usa el shim de `~/.asdf/shims`. Con mise, haz de `gh` una
+herramienta global (`mise use -g gh`) para que su shim de
+`~/.local/share/mise/shims` lo ejecute desde cualquier carpeta: Parla inicia
+`gh` en una carpeta temporal vacía, así que una versión definida solo en el
+`mise.toml` de un proyecto no se aplica. Parla autoriza y ejecuta el propio
+shim, no el programa `mise` al que enlaza. En lugar del shim puedes indicar en
+Ajustes la ruta del archivo real (`mise which gh` la muestra); vuelve a
+indicarla después de actualizar `gh`.
 
 ## Enlaces con vista previa
 

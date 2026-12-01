@@ -156,38 +156,76 @@ impl Blocklist for NoBlocklist {
 
 /// Resolves an `exec` program (§7.4) at consent and again at commit.
 ///
-/// Contract: returns the absolute, canonical path (symlinks resolved) of an
-/// executable regular file, or `None`. A bare name is looked up on the
-/// login `PATH`, skipping empty, `.` and other relative entries; a name with
-/// a separator must already be absolute. [`resolve_on_path`] implements it;
-/// the app passes the login shell's `PATH`. Commit refuses a relative
-/// answer.
+/// Contract: returns the absolute path of an executable regular file, as
+/// [`check_executable`] normalises it, or `None`. A bare name is looked up
+/// on the login `PATH`, skipping empty, `.` and other relative entries; a
+/// name with a separator must already be absolute. [`resolve_on_path`]
+/// implements it; the app passes the login shell's `PATH`. Commit refuses a
+/// relative answer.
 pub type ExecResolver = Box<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+/// Why a path is not a program that can be granted and run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExecPathProblem {
+    /// A relative path (`gh`, `./gh`).
+    NotAbsolute,
+    /// Nothing is there, or a link points nowhere.
+    NotFound,
+    /// A folder, not a file.
+    Directory,
+    /// A file without execute permission (or not a regular file).
+    NotExecutable,
+}
+
+/// The path to grant and run for `p`, an absolute path to an executable
+/// regular file. Symlinks are resolved, so the grant names the real file,
+/// except for a multi-call binary reached through a link with another name
+/// (a mise shim `shims/gh` pointing at `mise`): that binary picks the tool
+/// from its own name, so the link is kept, in its canonical folder.
+pub fn check_executable(p: &Path) -> Result<PathBuf, ExecPathProblem> {
+    if !p.is_absolute() {
+        return Err(ExecPathProblem::NotAbsolute);
+    }
+    let canonical = fs::canonicalize(p).map_err(|_| ExecPathProblem::NotFound)?;
+    let md = fs::metadata(&canonical).map_err(|_| ExecPathProblem::NotFound)?;
+    if md.is_dir() {
+        return Err(ExecPathProblem::Directory);
+    }
+    if !md.is_file() {
+        return Err(ExecPathProblem::NotExecutable);
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::PermissionsExt::mode(&md.permissions()) & 0o111 == 0 {
+        return Err(ExecPathProblem::NotExecutable);
+    }
+    let (Some(name), Some(parent)) = (p.file_name(), p.parent()) else {
+        return Ok(canonical);
+    };
+    if canonical.file_name() == Some(name) {
+        return Ok(canonical);
+    }
+    match fs::canonicalize(parent) {
+        Ok(dir) => Ok(dir.join(name)),
+        Err(_) => Err(ExecPathProblem::NotFound),
+    }
+}
 
 /// [`ExecResolver`]'s contract over the `PATH` value `path`.
 pub fn resolve_on_path(program: &str, path: &OsStr) -> Option<PathBuf> {
-    fn executable(p: &Path) -> Option<PathBuf> {
-        let c = fs::canonicalize(p).ok()?;
-        let md = fs::metadata(&c).ok()?;
-        if !md.is_file() {
-            return None;
-        }
-        #[cfg(unix)]
-        if std::os::unix::fs::PermissionsExt::mode(&md.permissions()) & 0o111 == 0 {
-            return None;
-        }
-        Some(c)
-    }
     let p = Path::new(program);
     if program.is_empty() {
         return None;
     }
     if p.components().count() > 1 || p.is_absolute() {
-        return if p.is_absolute() { executable(p) } else { None };
+        return if p.is_absolute() {
+            check_executable(p).ok()
+        } else {
+            None
+        };
     }
     std::env::split_paths(path)
         .filter(|d| d.is_absolute())
-        .find_map(|d| executable(&d.join(program)))
+        .find_map(|d| check_executable(&d.join(program)).ok())
 }
 
 /// What an [`Installer`] works with.

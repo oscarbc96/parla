@@ -1156,6 +1156,64 @@ fn resolve_on_path_contract() {
     );
 }
 
+/// A version manager's shim (mise) is a symlink named `gh` to one
+/// multi-call binary that picks the tool from `argv[0]`. Resolving it to the
+/// binary would grant and run `mise`, not `gh`: the link is kept instead,
+/// and running it reaches the tool.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_multi_call_shim_resolves_to_the_link_and_runs() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let d = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(d.path()).unwrap();
+    let bin = root.join("bin");
+    let shims = root.join("shims");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&shims).unwrap();
+    let mise = bin.join("mise");
+    fs::write(
+        &mise,
+        "#!/bin/sh\ncase \"${0##*/}\" in\n  gh) echo shim-gh \"$@\" ;;\n  *) echo multi-call; exit 3 ;;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&mise, fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(&mise, shims.join("gh")).unwrap();
+    // A shim of a missing tool still needs an executable target.
+    symlink(bin.join("gone"), shims.join("dead")).unwrap();
+
+    let path = std::env::join_paths([&shims]).unwrap();
+    let found = resolve_on_path("gh", &path);
+    assert_eq!(found, Some(shims.join("gh")), "the shim, not the binary");
+    assert_eq!(resolve_on_path("dead", &path), None);
+    // An absolute shim path keeps the link too, normalised.
+    let dotted = root.join("shims/./gh");
+    assert_eq!(
+        resolve_on_path(
+            dotted.to_str().unwrap(),
+            &std::env::join_paths([""; 0]).unwrap()
+        ),
+        Some(shims.join("gh"))
+    );
+
+    let out = plugin_host::exec::run_process(
+        plugin_host::backend::ExecRequest {
+            program: "gh".into(),
+            path: found.unwrap(),
+            args: vec!["--version".into()],
+        },
+        plugin_host::exec::ExecLimits::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        out.exit_code,
+        0,
+        "{:?}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "shim-gh --version\n");
+}
+
 #[tokio::test]
 async fn commit_refuses_a_blocked_plugin() {
     let rig = Rig::new();

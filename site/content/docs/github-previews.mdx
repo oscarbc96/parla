@@ -52,14 +52,35 @@ the plugin process environment to `HOME`, `PATH`, `LANG`, `USER` and `XDG_*`
 before it starts `gh`.
 
 Parla looks for `gh` on `PATH` and, on macOS and Linux, in `/opt/homebrew/bin`,
-`/usr/local/bin`, `~/.local/bin` and `/home/linuxbrew/.linuxbrew/bin`. The
-resolved absolute path is shown with a **gh found at** label. A path you set in
-Settings wins over all of them: `plugins.github-previewer.exec.gh` must be an
-absolute path to an executable file; a relative path, a directory or a file that
-is not executable is rejected with an inline error and nothing is saved. After
-the GitHub CLI is upgraded or moved, Parla checks the executable's path on every
-run and asks you to confirm its new location in Settings before running it
-again; a Homebrew upgrade changes the real file behind `/opt/homebrew/bin/gh`.
+`/usr/local/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, the mise
+and asdf shims (`~/.local/share/mise/shims`, or `$MISE_DATA_DIR/shims`;
+`~/.asdf/shims`, or `$ASDF_DATA_DIR/shims`), Nix (`~/.nix-profile/bin`,
+`/run/current-system/sw/bin`, `/nix/var/nix/profiles/default/bin`), MacPorts
+(`/opt/local/bin`), `~/.cargo/bin` and `~/bin`, in that order. An app opened
+from the Finder does not see your shell's `PATH`, so these folders are searched
+even when your terminal finds `gh` elsewhere. The resolved absolute path is
+shown with a **gh found at** label. A path you set in Settings wins over all of
+them: `plugins.github-previewer.exec.gh` must be an absolute path (a leading
+`~/` means your home folder) to an executable file; a relative path, a missing
+file, a folder or a file that is not executable is rejected with an inline error
+that says which, and nothing is saved. A saved path that stops working shows the
+same reason under the field. If Install fails, the card says why: `gh` not
+found, no connection, a package missing from the release, a package that fails
+verification or a change between the dialog and Install. After the GitHub CLI
+is upgraded or moved, Parla checks the executable's path on every run and asks
+you to confirm its new location in Settings before running it again; a Homebrew
+upgrade changes the real file behind `/opt/homebrew/bin/gh`.
+
+### gh installed with mise, asdf or Nix
+
+A `gh` installed with Nix is found in the Nix profile folders above. With asdf,
+the shim in `~/.asdf/shims` is used. With mise, make `gh` a global tool
+(`mise use -g gh`) so its shim in `~/.local/share/mise/shims` runs it from any
+folder: Parla starts `gh` in an empty temporary folder, so a version set only
+in one project's `mise.toml` does not apply. Parla grants and runs the shim
+itself, not the `mise` program it links to. Instead of the shim, you can set
+the real file (`mise which gh` prints it) as the path in Settings; give it again
+after `gh` is upgraded.
 
 ## Links it previews
 

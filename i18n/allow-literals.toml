@@ -532,26 +532,6 @@ reason = "diagnostic detail of a plugin host error; logged, never shown: the pic
 
 [[allow]]
 path = "crates/parla/src/plugins/manager.rs"
-literal = "the plugin is not available in this build"
-reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
-
-[[allow]]
-path = "crates/parla/src/plugins/manager.rs"
-literal = "the plugins folder could not be created"
-reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
-
-[[allow]]
-path = "crates/parla/src/plugins/manager.rs"
-literal = "the plugin package could not be read"
-reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
-
-[[allow]]
-path = "crates/parla/src/plugins/manager.rs"
-literal = "the plugin download failed: {e}"
-reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
-
-[[allow]]
-path = "crates/parla/src/plugins/manager.rs"
 literal = "cannot save the plugin setting: {e}"
 reason = "diagnostic detail of a plugin host error; logged, never shown: the picker shows its own localized gif-error messages"
 
@@ -644,11 +624,6 @@ reason = "diagnostic detail of a preview or view event error; the timeline shows
 path = "crates/parla/src/plugins/manager.rs"
 literal = "{program} was not found"
 reason = "diagnostic detail of a re-grant error; the settings page shows its own localized failure message"
-
-[[allow]]
-path = "crates/parla/src/plugins/manager.rs"
-literal = "{} was not found"
-reason = "install error detail for a missing declared program; the settings card shows its own localized install-failed message"
 
 [[allow]]
 path = "crates/parla/src/plugins/manager.rs"

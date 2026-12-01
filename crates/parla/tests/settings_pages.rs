@@ -419,6 +419,7 @@ fn plugin_browser_disables_install_without_gh(cx: &mut TestAppContext) {
         cx.set_global(GithubExecState {
             detected,
             user_path: String::new(),
+            path_problem: None,
             installed: false,
             enabled: false,
         });
@@ -1389,10 +1390,12 @@ fn github_install_follows_the_resolved_gh_path() {
             secrets,
             Arc::new(parla::plugins::backend::HttpTransport::new()),
         );
-        let err = futures::executor::block_on(manager.install("github-previewer")).unwrap_err();
-        assert!(
-            format!("{err:?}").contains("gh was not found"),
-            "install refused before downloading: {err:?}"
+        // Refused before downloading, with the reason the card shows.
+        let err =
+            futures::executor::block_on(manager.prepare_install("github-previewer")).unwrap_err();
+        assert_eq!(
+            err,
+            parla::plugins::InstallFailure::ProgramMissing("gh".into())
         );
     }
 }
@@ -1477,6 +1480,78 @@ fn invalid_gh_path_shows_an_error_and_writes_nothing(cx: &mut TestAppContext) {
     );
 }
 
+/// A saved path that cannot be used says why as soon as the page opens, and
+/// the status names the saved path, not a missing gh.
+#[gpui::test]
+fn a_saved_unusable_gh_path_says_why(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    std::fs::write(
+        &paths.settings,
+        r#"{"plugins":{"github-previewer":{"exec":{"gh":"relative/gh"}}}}"#,
+    )
+    .unwrap();
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-plugin-gh-path-error").is_some(),
+        "the reason shows without pressing Save"
+    );
+    assert!(
+        vcx.debug_bounds("settings-plugin-github-install-disabled")
+            .is_some()
+    );
+}
+
+/// The same with a pinned state, as the visual scenario draws it.
+#[gpui::test]
+fn a_pinned_path_problem_shows_its_reason(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        cx.set_global(GithubExecState {
+            detected: None,
+            user_path: "gh".into(),
+            path_problem: Some(parla::plugins::exec::ExecPathProblem::NotAbsolute),
+            installed: false,
+            enabled: false,
+        })
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    assert!(vcx.debug_bounds("settings-plugin-gh-path-error").is_some());
+}
+
+/// Without gh the disabled Install explains itself: a wrapping line under
+/// the status says what to do, inside the card.
+#[gpui::test]
+fn a_missing_gh_explains_the_disabled_install(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    cx.update(|cx| {
+        cx.set_global(GithubExecState {
+            detected: None,
+            user_path: String::new(),
+            path_problem: None,
+            installed: false,
+            enabled: false,
+        })
+    });
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    let card = vcx
+        .debug_bounds("settings-plugin-github-card")
+        .expect("card");
+    let hint = vcx
+        .debug_bounds("settings-plugin-gh-missing-hint")
+        .expect("the missing gh hint is drawn");
+    assert!(
+        hint.right() <= card.right() && hint.origin.x >= card.origin.x,
+        "the hint wraps inside the card: {hint:?} in {card:?}"
+    );
+    let status = vcx.debug_bounds("settings-plugin-gh-status").unwrap();
+    assert!(status.right() <= card.right(), "{status:?} in {card:?}");
+}
+
 /// Installs the packaged previewer into a memory store with a scripted gh.
 /// Returns the store so a test can read the grant after a UI edit.
 fn install_github(
@@ -1536,6 +1611,7 @@ fn github_card_shows_a_pinned_state_without_a_resolver(cx: &mut TestAppContext) 
         cx.set_global(GithubExecState {
             detected: Some(PathBuf::from("/usr/local/bin/gh")),
             user_path: String::new(),
+            path_problem: None,
             installed: false,
             enabled: false,
         })
@@ -1564,6 +1640,7 @@ fn github_card_pinned_installed_state_keeps_the_path_field_on_one_line(cx: &mut 
         cx.set_global(GithubExecState {
             detected: Some(PathBuf::from(long)),
             user_path: long.into(),
+            path_problem: None,
             installed: true,
             enabled: true,
         })
@@ -1688,6 +1765,7 @@ fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppCon
         cx.set_global(GithubExecState {
             detected: Some(PathBuf::from("/usr/local/bin/gh")),
             user_path: String::new(),
+            path_problem: None,
             installed: true,
             enabled: true,
         });

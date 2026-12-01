@@ -20,7 +20,8 @@ pub mod ui;
 pub use plugin_host::lifecycle::FailureReason;
 
 pub use manager::{
-    GifSourceHandle, ManagerConfig, PluginManager, PluginStop, ProviderInfo, ProviderState,
+    GifSourceHandle, InstallFailure, ManagerConfig, PluginManager, PluginStop, ProviderInfo,
+    ProviderState,
 };
 
 /// Installs the GIF providers at startup. Does no work until the first picker

@@ -1893,12 +1893,96 @@ fn settings_github_previewer() {
                 cx.set_global(parla::settings_window::GithubExecState {
                     detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
                     user_path: String::new(),
+                    path_problem: None,
                     installed: false,
                     enabled: false,
                 });
             },
         );
     }
+}
+
+/// Settings › Plugins scrolled to the GitHub previewer's path field and
+/// status line, with the card's `gh` facts pinned to `state`.
+fn github_card_scrolled(name: &str, state: parla::settings_window::GithubExecState) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let state = state.clone();
+        h.app().update(|cx| {
+            cx.set_global(state);
+            cx.set_global(parla::settings_window::PinnedCatalogPackaged);
+        });
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Plugins,
+                    )
+                })
+            },
+        );
+        h.settle();
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_GH_PATH_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// How far the `gh` path scenarios scroll the Plugins page.
+const SETTINGS_GH_PATH_SCROLL: f32 = 380.0;
+
+/// The Plugins page when `gh` is not found: Install is disabled and the
+/// status line says what to do (install it or give its path).
+#[test]
+fn settings_github_previewer_missing() {
+    github_card_scrolled(
+        "settings_github_previewer_missing",
+        parla::settings_window::GithubExecState {
+            detected: None,
+            user_path: String::new(),
+            path_problem: None,
+            installed: false,
+            enabled: false,
+        },
+    );
+}
+
+/// A saved `gh` path that cannot be used (here a relative one): the status
+/// names the saved path and the reason shows under the field.
+#[test]
+fn settings_github_previewer_bad_path() {
+    github_card_scrolled(
+        "settings_github_previewer_bad_path",
+        parla::settings_window::GithubExecState {
+            detected: None,
+            user_path: "gh".into(),
+            path_problem: Some(parla::plugins::exec::ExecPathProblem::NotAbsolute),
+            installed: false,
+            enabled: false,
+        },
+    );
 }
 
 /// The installed card after the plugin went over its memory cap: the
@@ -1918,6 +2002,7 @@ fn settings_github_previewer_stopped() {
                 cx.set_global(parla::settings_window::GithubExecState {
                     detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
                     user_path: String::new(),
+                    path_problem: None,
                     installed: true,
                     enabled: true,
                 });
@@ -1952,6 +2037,7 @@ fn settings_github_previewer_installed() {
                 cx.set_global(parla::settings_window::GithubExecState {
                     detected: Some(std::path::PathBuf::from("/opt/tools/gh")),
                     user_path: "/opt/tools/gh".into(),
+                    path_problem: None,
                     installed: true,
                     enabled: true,
                 });
@@ -1973,6 +2059,7 @@ fn settings_gif_tab_order() {
             cx.set_global(parla::settings_window::GithubExecState {
                 detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
                 user_path: String::new(),
+                path_problem: None,
                 installed: true,
                 enabled: true,
             });
@@ -2047,6 +2134,7 @@ fn settings_plugin_browser() {
             cx.set_global(parla::settings_window::GithubExecState {
                 detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
                 user_path: String::new(),
+                path_problem: None,
                 installed: true,
                 enabled: true,
             });

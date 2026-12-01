@@ -56,15 +56,38 @@ testimoni de GitHub i mai el desa. Un testimoni que només hagis definit a
 deixa només `HOME`, `PATH`, `LANG`, `USER` i `XDG_*` abans d'iniciar `gh`.
 
 Parla busca `gh` a `PATH` i, a macOS i Linux, a `/opt/homebrew/bin`,
-`/usr/local/bin`, `~/.local/bin` i `/home/linuxbrew/.linuxbrew/bin`. El camí
-absolut resolt es mostra amb l'etiqueta **gh trobat a**. Un camí que defineixis
-als Paràmetres preval sobre tots: `plugins.github-previewer.exec.gh` ha de ser
-un camí absolut a un fitxer executable; un camí relatiu, una carpeta o un fitxer
-que no sigui executable es rebutja amb un error sota el camp i no es desa res.
+`/usr/local/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, els shims
+de mise i asdf (`~/.local/share/mise/shims`, o `$MISE_DATA_DIR/shims`;
+`~/.asdf/shims`, o `$ASDF_DATA_DIR/shims`), Nix (`~/.nix-profile/bin`,
+`/run/current-system/sw/bin`, `/nix/var/nix/profiles/default/bin`), MacPorts
+(`/opt/local/bin`), `~/.cargo/bin` i `~/bin`, en aquest ordre. Una app oberta
+des del Finder no veu el `PATH` del teu shell, així que aquestes carpetes es
+busquen encara que el terminal trobi `gh` en un altre lloc. El camí absolut
+resolt es mostra amb l'etiqueta **gh trobat a**. Un camí que defineixis als
+Paràmetres preval sobre tots: `plugins.github-previewer.exec.gh` ha de ser un
+camí absolut (un `~/` inicial és la teva carpeta personal) a un fitxer
+executable; un camí relatiu, un fitxer que no existeix, una carpeta o un fitxer
+que no sigui executable es rebutja amb un error sota el camp que diu quin és el
+problema, i no es desa res. Un camí desat que deixa de funcionar mostra el
+mateix motiu sota el camp. Si la instal·lació falla, la targeta diu per què:
+`gh` no trobat, sense connexió, un paquet que falta a la versió publicada, un
+paquet que no supera la verificació o un canvi entre el diàleg i Instal·la.
 Després d'actualitzar o moure la CLI de GitHub, Parla comprova el camí de
 l'executable en cada execució i et demana confirmar la nova ubicació als
 Paràmetres abans de tornar-lo a executar; una actualització de Homebrew canvia el
 fitxer real que hi ha darrere de `/opt/homebrew/bin/gh`.
+
+### gh instal·lat amb mise, asdf o Nix
+
+Un `gh` instal·lat amb Nix es troba a les carpetes del perfil de Nix d'amunt.
+Amb asdf es fa servir el shim de `~/.asdf/shims`. Amb mise, fes de `gh` una
+eina global (`mise use -g gh`) perquè el seu shim de
+`~/.local/share/mise/shims` l'executi des de qualsevol carpeta: Parla inicia
+`gh` en una carpeta temporal buida, així que una versió definida només al
+`mise.toml` d'un projecte no s'aplica. Parla autoritza i executa el shim mateix,
+no el programa `mise` al qual enllaça. En lloc del shim pots indicar als
+Paràmetres el camí del fitxer real (`mise which gh` el mostra); torna-l'hi a
+indicar després d'actualitzar `gh`.
 
 ## Enllaços que previsualitza
 
