@@ -6696,6 +6696,7 @@ dependencies = [
  "ksni",
  "libc",
  "log",
+ "lru",
  "mcp",
  "minisign",
  "minisign-verify",

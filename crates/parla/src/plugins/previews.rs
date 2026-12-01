@@ -7,6 +7,7 @@
 //! nothing is polled.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,7 @@ use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
 use domain::{Block, ContentParser, ConversationId, Inline, Message, MessageId};
 use gpui::{App, Global, SharedString, WeakEntity};
+use lru::LruCache;
 use plugin_host::renderer::MIN_CACHE_SECONDS;
 use plugin_view::{ViewEvent, ViewId, ViewTree};
 use settings::PluginsSettings;
@@ -33,6 +35,8 @@ const MAX_CARDS: usize = 6;
 const LINK_SCAN: usize = 16;
 /// Messages whose extra links were asked for that are remembered.
 const MAX_ASKED: usize = 64;
+/// Messages whose links are remembered, least recently drawn out first.
+pub const MAX_URL_ENTRIES: usize = 512;
 
 /// The plugin that creates GitHub issues from a message, and its program.
 pub const ISSUE_PLUGIN: &str = "github-previewer";
@@ -144,6 +148,48 @@ impl Asked {
     }
 }
 
+/// The links of the messages drawn lately, so a frame does not parse each
+/// visible message again to find them. An entry is of a message while its
+/// text and extension are the very ones it was read from (compared by
+/// identity, as the timeline's parse cache does) and its edit stamp is the
+/// same; the kept `Arc`s cannot be mistaken for new ones at their address.
+struct Urls(LruCache<MessageId, UrlsEntry>);
+
+struct UrlsEntry {
+    edited: Option<domain::MessageTs>,
+    text: Arc<str>,
+    ext: domain::ProviderExt,
+    urls: Arc<[SharedString]>,
+}
+
+impl Default for Urls {
+    fn default() -> Self {
+        Self(LruCache::new(
+            NonZeroUsize::new(MAX_URL_ENTRIES).expect("non-zero"),
+        ))
+    }
+}
+
+impl Urls {
+    fn get(&mut self, m: &Message) -> Option<Arc<[SharedString]>> {
+        let hit = self.0.get(&m.id)?;
+        (Arc::ptr_eq(&hit.text, &m.text) && hit.ext.ptr_eq(&m.ext) && hit.edited == m.edited)
+            .then(|| hit.urls.clone())
+    }
+
+    fn put(&mut self, m: &Message, urls: Arc<[SharedString]>) {
+        self.0.put(
+            m.id.clone(),
+            UrlsEntry {
+                edited: m.edited.clone(),
+                text: m.text.clone(),
+                ext: m.ext.clone(),
+                urls,
+            },
+        );
+    }
+}
+
 /// The links of a message that get a card: its first few, then the ones
 /// asked for, at most [`MAX_CARDS`].
 fn shown(urls: &[SharedString], asked: &[SharedString]) -> Vec<SharedString> {
@@ -183,6 +229,8 @@ fn renderer_of<'a>(
 struct Inner {
     /// See [`Asked`].
     asked: Asked,
+    /// See [`Urls`].
+    urls: Urls,
     plugins: HashMap<String, PluginCache>,
     inflight: HashSet<(String, String)>,
     /// One timer per view, at most four per plugin, panels included.
@@ -216,6 +264,24 @@ impl LinkPreviews {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The links of `m`, in document order, at most [`LINK_SCAN`]. The
+    /// timeline asks on every frame for each visible row, so the message is
+    /// parsed once and its links kept until it is edited or replaced.
+    pub fn urls(&self, m: &Message, parser: &dyn ContentParser) -> Arc<[SharedString]> {
+        if let Some(hit) = self.lock().urls.get(m) {
+            return hit;
+        }
+        // Parsed outside the lock: a parser is the provider's code.
+        let urls: Arc<[SharedString]> = Arc::from(links(&parser.parse(m), LINK_SCAN));
+        self.lock().urls.put(m, urls.clone());
+        urls
+    }
+
+    /// Messages whose links are kept (for tests: it stays bounded).
+    pub fn url_entries(&self) -> usize {
+        self.lock().urls.0.len()
+    }
+
     /// The previews of `m` to draw now, in link order, at most three.
     /// Renders are started here; their answers notify the conversation, and
     /// the next draw asks again while the row is visible.
@@ -230,7 +296,7 @@ impl LinkPreviews {
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
     ) -> Vec<LinkPreview> {
-        let urls = links(&parser.parse(m), LINK_SCAN);
+        let urls = self.urls(m, parser);
         if urls.is_empty() {
             return Vec::new();
         }
@@ -304,7 +370,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
     ) -> Option<SharedString> {
-        let urls = links(&parser.parse(m), LINK_SCAN);
+        let urls = self.urls(m, parser);
         if urls.len() <= AUTO_CARDS {
             return None;
         }
@@ -326,7 +392,7 @@ impl LinkPreviews {
         m: &Message,
         parser: &dyn ContentParser,
     ) {
-        let urls = links(&parser.parse(m), LINK_SCAN);
+        let urls = self.urls(m, parser);
         let renderers = manager.renderers(plugins);
         let mut inner = self.lock();
         let more: Vec<SharedString> = unshown(&urls, inner.asked.of(&m.id), |url| {
