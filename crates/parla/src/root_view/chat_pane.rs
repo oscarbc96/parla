@@ -100,13 +100,16 @@ impl ChatPane {
             },
         ));
         let s = session.clone();
-        let sent = conversation.clone();
         let followed = timeline.clone();
         let (edit_s, edit_c) = (session.clone(), composer.clone());
         subs.push(cx.subscribe_in(
             &composer,
             window,
-            move |_, _, ev: &ComposerEvent, window, cx| {
+            move |_, composer, ev: &ComposerEvent, window, cx| {
+                // The main window reuses this pane when the user switches
+                // conversations; send to the composer's conversation now, not
+                // the one the pane was opened on.
+                let sent = composer.read(cx).conversation().clone();
                 handle_composer_event(&s, &sent, ev, cx);
                 match ev {
                     // The user's own message scrolls the timeline to it.

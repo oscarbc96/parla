@@ -236,3 +236,57 @@ async fn up_edits_the_last_message_in_place(cx: &mut TestAppContext) {
     assert_eq!(edits, 1, "Escape sends nothing");
     assert!(cx.debug_bounds("message-editing-chip").is_none());
 }
+
+/// After switching conversations in the main window, Enter sends to the
+/// conversation on screen, not to the first one the pane was opened on
+/// (the pane and its composer are reused across switches).
+#[gpui::test]
+async fn sending_after_a_switch_goes_to_the_conversation_on_screen(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(|cx| {
+        parla::init_without_watcher(cx, ConfigPaths::at(dir.path()));
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+    });
+    std::mem::forget(dir);
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    p.add_conversation(conv("C2", "random"));
+    p.add_member(member("u1", "Me"));
+    p.push_event(domain::ProviderEvent::Connected { reconnect: false });
+    let mut registry = ProviderRegistry::new();
+    registry.add(FakeFactory::default().with_provider(p.clone()));
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store, window, cx));
+    cx.run_until_parked();
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    frames(cx);
+    session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    cx.run_until_parked();
+    frames(cx);
+    send(&view, cx, "for random");
+    session.read_with(cx, |s, _| {
+        let mine = |c: &str| {
+            s.state()
+                .windows
+                .get(&cid(c))
+                .is_some_and(|w| w.messages().iter().any(|m| &*m.text == "for random"))
+        };
+        assert!(!mine("C1"), "nothing lands in #general");
+        assert!(mine("C2"), "the message shows in #random");
+    });
+    let sends: Vec<_> = p
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            domain::test_support::Call::Send { conversation, .. } => Some(conversation),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sends,
+        vec![cid("C2")],
+        "the message goes to #random, on screen"
+    );
+}
