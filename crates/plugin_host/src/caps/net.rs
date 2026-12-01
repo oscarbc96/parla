@@ -2,6 +2,7 @@
 
 use url::{Host, Url};
 
+use super::Grant;
 use crate::manifest::NetworkHost;
 
 impl NetworkHost {
@@ -33,5 +34,52 @@ pub(super) fn https_host(url: &Url) -> Result<&str, BadUrl> {
     match url.host() {
         Some(Host::Domain(h)) => Ok(h),
         _ => Err(BadUrl::Invalid),
+    }
+}
+
+/// Whether `raw` is a URL the app may load for a plugin with `grant`: one
+/// [`https_host`] accepts, on a host of the grant's `network`. The one
+/// rule for every URL a plugin hands over (images, avatars, media items).
+pub(crate) fn granted_https(grant: &Grant, raw: &str) -> bool {
+    let Ok(url) = Url::parse(raw) else {
+        return false;
+    };
+    https_host(&url).is_ok_and(|host| grant.network.iter().any(|h| h.matches(host)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn granted_https_is_a_plain_https_url_on_a_granted_host() {
+        let mut grant = Grant::default();
+        grant
+            .network
+            .insert(NetworkHost::parse("img.example.test").unwrap());
+        for ok in [
+            "https://img.example.test/a.png",
+            "https://IMG.example.test:443/a.png",
+            "https://img.example.test./a.png",
+        ] {
+            assert!(granted_https(&grant, ok), "{ok}");
+        }
+        for bad in [
+            "https://evil.example.test/a.png",
+            "https://sub.img.example.test/a.png",
+            "https://img.example.test:8443/a.png",
+            "https://user@img.example.test/a.png",
+            "https://:pw@img.example.test/a.png",
+            "https://127.0.0.1/a.png",
+            "http://img.example.test/a.png",
+            "assets/a.png",
+            "",
+        ] {
+            assert!(!granted_https(&grant, bad), "{bad}");
+        }
+        assert!(!granted_https(
+            &Grant::default(),
+            "https://img.example.test/a.png"
+        ));
     }
 }

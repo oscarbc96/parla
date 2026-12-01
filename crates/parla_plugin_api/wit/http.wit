@@ -1,7 +1,8 @@
 /// Outbound HTTPS. Capability: `network`, with the URL's host
-/// in the grant. HTTPS only; redirects only to granted hosts; no cookies
-/// kept; the host sets `User-Agent` and refuses `Host`, `Cookie`,
-/// `User-Agent` and `Proxy-*` headers. Loopback, link-local and private
+/// in the grant. HTTPS only; redirects only to granted hosts, and a
+/// redirect to another host drops `Authorization`; no cookies kept; the
+/// host sets `User-Agent` and refuses `Host`, `Cookie`, `User-Agent` and
+/// `Proxy-*` headers. Loopback, link-local and private
 /// addresses are refused unless the card lists them. 4 concurrent, 120 per
 /// minute.
 interface http {

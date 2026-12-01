@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::parla::plugin::host::{Host, LogLevel};
 use super::parla::plugin::types::{self as error, Appearance, Density};
 use super::parla::plugin::types::{AppInfo, Timestamp, Version};
+use crate::limits::truncate;
 use crate::linker::PluginState;
 
 /// `message` is cut here; longer log calls are truncated.
@@ -68,28 +69,12 @@ impl Host for PluginState {
     }
 }
 
-/// `text` cut to `max` bytes on a char boundary.
-fn truncate(text: &str, max: usize) -> &str {
-    if text.len() <= max {
-        return text;
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn log_lines_are_cut_on_a_char_boundary() {
-        assert_eq!(truncate("abc", 4), "abc");
-        assert_eq!(truncate("abc", 3), "abc");
-        assert_eq!(truncate("aé", 2), "a");
-        assert_eq!(truncate("aéb", 2), "a");
         assert_eq!(
             truncate(&"x".repeat(MAX_LOG_BYTES + 1), MAX_LOG_BYTES).len(),
             MAX_LOG_BYTES

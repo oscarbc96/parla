@@ -3,7 +3,8 @@
 //! Every rule is enforced here, before the backend is called: https only, the
 //! grant's host, URL and header sizes, no host-set headers, a 1 MB request
 //! body, a clamped timeout, at most 4 in flight and 120 a minute per
-//! instance, redirects only to granted hosts (at most 5), no `Set-Cookie`.
+//! instance, redirects only to granted hosts (at most 5), credentials not
+//! carried to another host, no `Set-Cookie`.
 
 use std::sync::Arc;
 
@@ -79,7 +80,7 @@ async fn fetch_checked(
     let _permit = limiter.permit()?;
     let mut method = method(request.method);
     let mut url = check_url(&ctx.grant, &request.url)?;
-    let headers = check_headers(request.headers)?;
+    let mut headers = check_headers(request.headers)?;
     let mut body = request.body;
     if body.as_ref().is_some_and(|b| b.len() > MAX_REQUEST_BODY) {
         return Err(ApiError::Limit("request body".to_owned()));
@@ -107,15 +108,15 @@ async fn fetch_checked(
             return Err(ApiError::Limit("response body".to_owned()));
         }
         // Cookies are never kept or handed on.
-        let headers: Vec<(String, String)> = response
+        let received: Vec<(String, String)> = response
             .headers
             .into_iter()
             .filter(|(name, _)| !name.eq_ignore_ascii_case("set-cookie"))
             .collect();
-        let Some(next) = redirect_target(response.status, &headers, &url) else {
+        let Some(next) = redirect_target(response.status, &received, &url) else {
             return Ok(Response {
                 status: response.status,
-                headers,
+                headers: received,
                 body: response.body,
             });
         };
@@ -123,7 +124,13 @@ async fn fetch_checked(
             return Err(ApiError::Limit("http redirects".to_owned()));
         }
         redirects += 1;
-        url = check_url(&ctx.grant, &next)?;
+        let next = check_url(&ctx.grant, &next)?;
+        // A granted host is not trusted with another host's credentials.
+        // They stay dropped for the rest of the chain.
+        if next.host_str() != url.host_str() {
+            headers.retain(|(name, _)| !is_credential(name));
+        }
+        url = next;
         if response.status == 303 {
             method = HttpMethod::Get;
             body = None;
@@ -185,6 +192,15 @@ fn check_headers(headers: Vec<(String, String)>) -> Result<Vec<(String, String)>
 fn is_host_set(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(name.as_str(), "host" | "cookie" | "user-agent") || name.starts_with("proxy-")
+}
+
+/// Headers that authenticate to one host and so never follow a redirect to
+/// another. `Cookie` and `Proxy-*` are refused up front; they are listed so
+/// this stays right if that ever changes.
+fn is_credential(name: &str) -> bool {
+    ["authorization", "proxy-authorization", "cookie"]
+        .iter()
+        .any(|credential| name.eq_ignore_ascii_case(credential))
 }
 
 /// `0` means the maximum; anything above it is clamped.
@@ -444,6 +460,71 @@ mod tests {
             ApiError::Denied("network: evil.example.test".to_owned())
         );
         assert_eq!(backend.requests().len(), 1, "the redirect was not fetched");
+    }
+
+    #[test]
+    fn credentials_are_not_sent_to_another_host_on_redirect() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script(
+            302,
+            vec![(
+                "Location".to_owned(),
+                "https://other.example.test/next".to_owned(),
+            )],
+            Vec::new(),
+        );
+        backend.script(
+            302,
+            vec![(
+                "Location".to_owned(),
+                "https://api.example.test/back".to_owned(),
+            )],
+            Vec::new(),
+        );
+        backend.script(200, Vec::new(), b"ok".to_vec());
+        let mut c = ctx(backend.clone());
+        let mut grant = (*c.grant).clone();
+        grant
+            .network
+            .insert(NetworkHost::parse("other.example.test").unwrap());
+        c.grant = Arc::new(grant);
+        let mut req = request("https://api.example.test/x");
+        req.headers = vec![
+            ("Authorization".to_owned(), "Bearer a-token".to_owned()),
+            ("Accept".to_owned(), "application/json".to_owned()),
+        ];
+        let out = run(&c, req).unwrap();
+        assert_eq!(out.status, 200);
+        let requests = backend.requests();
+        let names = |i: usize| -> Vec<&str> {
+            requests[i]
+                .headers
+                .iter()
+                .map(|(n, _)| n.as_str())
+                .collect()
+        };
+        assert_eq!(names(0), ["Authorization", "Accept"]);
+        assert_eq!(requests[1].url, "https://other.example.test/next");
+        assert_eq!(names(1), ["Accept"], "the other host got the credentials");
+        // Once dropped they stay dropped, even back on the first host.
+        assert_eq!(names(2), ["Accept"]);
+    }
+
+    #[test]
+    fn credentials_are_kept_on_a_same_host_redirect() {
+        let backend = Arc::new(MemoryBackend::new());
+        backend.script(
+            307,
+            vec![("Location".to_owned(), "/next".to_owned())],
+            Vec::new(),
+        );
+        backend.script(200, Vec::new(), Vec::new());
+        let mut req = request("https://api.example.test/x");
+        req.headers = vec![("Authorization".to_owned(), "Bearer a-token".to_owned())];
+        run(&ctx(backend.clone()), req).unwrap();
+        let requests = backend.requests();
+        assert_eq!(requests[1].headers, requests[0].headers);
+        assert_eq!(requests[1].headers.len(), 1);
     }
 
     #[test]
