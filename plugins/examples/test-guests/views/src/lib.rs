@@ -158,6 +158,9 @@ impl Plugin for Views {
     }
 
     fn message_action(id: String, message: MessageRef, context: Context) -> Result<(), Error> {
+        if id == "trap" {
+            panic!("asked to trap");
+        }
         ui::copy(&format!(
             "{id}:{}:{}/{}",
             context.workspace.as_deref().unwrap_or("-"),

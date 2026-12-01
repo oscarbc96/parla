@@ -136,6 +136,15 @@ impl Harness {
         }
     }
 
+    /// Installs another package from file into the same manager.
+    fn install_again(&self, rt: &Runtime, manifest: &str, wasm_name: &str) {
+        let file = package(self._dir.path(), manifest, &wasm(wasm_name));
+        rt.block_on(async {
+            self.manager.prepare_file_install(&file).await.unwrap();
+            self.manager.commit_file_install(true).await.unwrap();
+        });
+    }
+
     fn plugins(&self) -> PluginsSettings {
         SettingsStore::load(self.paths.clone())
             .current()
@@ -334,4 +343,79 @@ fn with_messages_read_the_handoff_carries_text_and_links() {
         ]
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
     );
+}
+
+fn copy_action(rt: &Runtime, h: &Harness) -> Result<(), String> {
+    run_action(rt, h, "copy")
+}
+
+fn run_action(rt: &Runtime, h: &Harness, action: &str) -> Result<(), String> {
+    let message = MessageRef {
+        conversation: "C1".to_owned(),
+        message: "2000.000001".to_owned(),
+    };
+    let context = InvokeContext {
+        workspace: Some("W1".to_owned()),
+        conversation: Some("C1".to_owned()),
+        thread: None,
+        message: Some(message.clone()),
+    };
+    rt.block_on(h.manager.message_action(
+        &h.plugins(),
+        "views-test",
+        action,
+        message,
+        context,
+        None,
+    ))
+}
+
+fn copies(h: &Harness) -> usize {
+    h.ui.requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| matches!(r, UiRequest::Copy { .. }))
+        .count()
+}
+
+/// Uninstalling drops the loaded instance, so a later install of the same
+/// id runs its own code and grant, not the old version's.
+#[test]
+fn a_reinstalled_plugin_runs_its_new_version_and_grant() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    assert_eq!(copy_action(&rt, &h), Ok(()));
+    assert_eq!(copies(&h), 1);
+    assert_eq!(h.manager.instance_count("views-test"), 1);
+
+    rt.block_on(h.manager.uninstall("views-test", &h.plugins()))
+        .unwrap();
+    assert_eq!(h.manager.instance_count("views-test"), 0);
+
+    // v2 asks for no clipboard.
+    let v2 = ACTIONS_MANIFEST
+        .replace("version = \"0.1.0\"", "version = \"0.2.0\"")
+        .replace("clipboard_write = true\n", "");
+    h.install_again(&rt, &v2, "test_guest_views");
+    assert!(copy_action(&rt, &h).is_err(), "v2 has no clipboard grant");
+    assert_eq!(copies(&h), 1, "the v1 instance did not answer");
+}
+
+/// A plugin that crashed three times is blocked; uninstalling and
+/// installing it again starts clean.
+#[test]
+fn a_reinstalled_plugin_is_not_blocked_by_the_old_crashes() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    for _ in 0..3 {
+        assert!(run_action(&rt, &h, "trap").is_err());
+    }
+    let blocked = copy_action(&rt, &h).unwrap_err();
+    assert!(blocked.contains("keeps crashing"), "{blocked}");
+
+    rt.block_on(h.manager.uninstall("views-test", &h.plugins()))
+        .unwrap();
+    h.install_again(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    assert_eq!(copy_action(&rt, &h), Ok(()));
 }
