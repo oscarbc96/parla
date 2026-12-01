@@ -362,3 +362,45 @@ fn pending_thread_replies_stay_below_confirmed_ones() {
         .collect();
     assert_eq!(r, want);
 }
+
+#[test]
+fn reconnect_refetches_open_threads_only() {
+    let mut s = state(true);
+    open(&mut s);
+    reduce(
+        &mut s,
+        Input::RepliesLoaded {
+            root: root(),
+            page: HistoryPage {
+                messages: vec![reply_msg("2.000000", false)],
+                has_more: false,
+            },
+        },
+    );
+    // A second thread that nobody views (kept only for a pending reply).
+    let other = mid("c1", "9.000000");
+    reduce(&mut s, Input::OpenThread(other.clone()));
+    reduce(&mut s, Input::CloseThread(other.clone()));
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    let fetched: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::FetchReplies { root, after } => Some((root.clone(), after.clone())),
+            _ => None,
+        })
+        .collect();
+    // Whole thread again, so edits and reactions in the gap land too.
+    assert_eq!(fetched, vec![(root(), None)]);
+    // A first connect fetches nothing.
+    let mut s2 = state(false);
+    open(&mut s2);
+    let fx = reduce(
+        &mut s2,
+        Input::Provider(ProviderEvent::Connected { reconnect: false }),
+    );
+    assert!(!fx.iter().any(|e| matches!(e, Effect::FetchReplies { .. })));
+}

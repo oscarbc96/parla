@@ -327,6 +327,25 @@ pub(crate) fn open_as(
     fx.push(Effect::Changed(Changed::Thread(root)));
 }
 
+/// After a reconnect: fetches again the whole thread of each open pane (not
+/// only the newer replies), so replies, edits and reactions from the offline
+/// gap land. Bounded by the open panes; threads nobody views are skipped.
+pub(crate) fn refetch_open(state: &WorkspaceState, fx: &mut Vec<Effect>) {
+    let mut roots: Vec<&MessageId> = state
+        .threads
+        .iter()
+        .filter(|(_, t)| t.viewers > 0)
+        .map(|(r, _)| r)
+        .collect();
+    roots.sort();
+    for root in roots {
+        fx.push(Effect::FetchReplies {
+            root: root.clone(),
+            after: None,
+        });
+    }
+}
+
 pub(crate) fn close(state: &mut WorkspaceState, root: &MessageId, fx: &mut Vec<Effect>) {
     let drop = if let Some(t) = state.threads.get_mut(root) {
         t.viewers = t.viewers.saturating_sub(1);
