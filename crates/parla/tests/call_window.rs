@@ -37,6 +37,8 @@ struct EngineState {
     tx: Mutex<Option<mpsc::Sender<CallEvent>>>,
     frames: Mutex<Option<Arc<VideoFrames>>>,
     joins: AtomicUsize,
+    /// Each camera or screen start (true) or stop asked of the engine.
+    video_asks: Mutex<Vec<(VideoKind, bool)>>,
 }
 
 #[derive(Clone, Default)]
@@ -54,7 +56,9 @@ impl NativeHandle for FakeHandle {
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         self.0.frames.lock().unwrap().clone()
     }
-    fn set_video(&self, _: VideoKind, _: bool) {}
+    fn set_video(&self, kind: VideoKind, on: bool) {
+        self.0.video_asks.lock().unwrap().push((kind, on));
+    }
 }
 
 impl NativeEngine for FakeEngine {
@@ -64,6 +68,19 @@ impl NativeEngine for FakeEngine {
         *self.0.tx.lock().unwrap() = Some(tx);
         *self.0.frames.lock().unwrap() = Some(Arc::new(VideoFrames::default()));
         (Box::new(FakeHandle(self.0.clone())), rx)
+    }
+    fn share_sources(
+        &self,
+    ) -> Option<(Vec<components::ShareDisplay>, Vec<components::ShareWindow>)> {
+        Some((
+            vec![components::ShareDisplay {
+                id: 1,
+                width: 3024,
+                height: 1964,
+                main: true,
+            }],
+            Vec::new(),
+        ))
     }
 }
 
@@ -575,4 +592,96 @@ async fn the_mini_windows_controls_run_the_call_bar_events(cx: &mut TestAppConte
         "the mini window goes with the call"
     );
     assert!(!cx.update(|cx| manager(cx).mini_window_open()));
+}
+
+/// The open call window as a visual context, drawn.
+fn window_context(cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    let handle = cx
+        .update(|cx| cx.global::<CallManagerHandle>().0.read(cx).video_window())
+        .expect("the call window is open");
+    let vcx = gpui::VisualTestContext::from_window(handle.into(), cx).into_mut();
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx
+}
+
+fn click(vcx: &mut gpui::VisualTestContext, selector: &'static str) {
+    let b = vcx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[gpui::test]
+async fn the_viewer_switches_a_shared_screen_between_fit_and_actual_size(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::VideoStreams(vec![RemoteVideo {
+        key: TileKey::new("a-ada", VideoKind::Screen),
+        external_user_id: "u2".into(),
+    }]));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let video = cx.update(window_video);
+    let vcx = window_context(cx);
+    assert!(vcx.debug_bounds("video-screen-controls").is_some());
+    assert!(
+        vcx.debug_bounds("video-screen-full-screen").is_some(),
+        "the call window offers full screen"
+    );
+    assert_eq!(
+        video.read_with(vcx, |v, _| v.fit()),
+        components::ScreenFit::Fit
+    );
+
+    click(vcx, "video-screen-actual");
+    assert_eq!(
+        video.read_with(vcx, |v, _| v.fit()),
+        components::ScreenFit::Actual
+    );
+    click(vcx, "video-screen-fit");
+    assert_eq!(
+        video.read_with(vcx, |v, _| v.fit()),
+        components::ScreenFit::Fit
+    );
+}
+
+#[gpui::test]
+async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(
+        cx.update(|cx| window_open(cx)),
+        "Share screen opens the call window"
+    );
+    let vcx = window_context(cx);
+    assert!(vcx.debug_bounds("share-picker").is_some());
+    assert!(vcx.debug_bounds("share-display-0").is_some());
+    assert!(vcx.debug_bounds("share-pill").is_none());
+
+    click(vcx, "share-start");
+    assert!(
+        vcx.debug_bounds("share-picker").is_none(),
+        "Share closes it"
+    );
+    assert_eq!(
+        *r.engine.0.video_asks.lock().unwrap(),
+        [(VideoKind::Screen, true)]
+    );
+    assert!(
+        vcx.debug_bounds("share-pill").is_some(),
+        "the pill shows while sharing"
+    );
+
+    click(vcx, "share-stop");
+    assert_eq!(
+        *r.engine.0.video_asks.lock().unwrap(),
+        [(VideoKind::Screen, true), (VideoKind::Screen, false)]
+    );
+    assert!(vcx.debug_bounds("share-pill").is_none());
 }

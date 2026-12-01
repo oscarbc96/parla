@@ -204,6 +204,18 @@ pub async fn shareable_content(include_own_windows: bool) -> Result<ShareableCon
     imp::shareable_content(include_own_windows).await
 }
 
+/// The system's main display (the one with the menu bar), when known.
+pub fn main_display_id() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        Some(objc2_core_graphics::CGMainDisplayID())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 /// Resolves a pending open. Shared by camera and screen.
 pub struct Pending<T> {
     ready: Option<tokio::sync::oneshot::Receiver<Result<T, VideoError>>>,

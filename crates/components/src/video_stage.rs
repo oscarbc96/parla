@@ -9,6 +9,7 @@
 //! grid costs no conversion and no upload. The layout and the localised labels
 //! are computed when the model changes, not on every paint.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -239,6 +240,37 @@ impl VideoStageModel {
     }
 }
 
+/// How a shared screen is drawn: whole in its view, or one image pixel per
+/// point (cut at the view's edges).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScreenFit {
+    #[default]
+    Fit,
+    Actual,
+}
+
+/// Something the viewer of a shared screen asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenViewerEvent {
+    Fit(ScreenFit),
+    /// The call window goes full screen, or back.
+    FullScreen,
+}
+
+/// Runs a [`ScreenViewerEvent`].
+pub type OnScreenViewer = Rc<dyn Fn(ScreenViewerEvent, &mut gpui::Window, &mut App)>;
+
+/// The controls over someone else's shared screen (board ScreenShare, "When
+/// someone else shares"): Fit or Actual size, and Full screen where the
+/// stage fills a window.
+#[derive(Clone)]
+pub struct ScreenViewer {
+    pub fit: ScreenFit,
+    /// `Some(on)` offers Full screen (the call window); `None` leaves it out.
+    pub full_screen: Option<bool>,
+    pub on: OnScreenViewer,
+}
+
 /// Paints the prepared stage; `image` gives a tile's newest frame (none yet:
 /// the person's initials). `available` is the space the stage has, used to fit
 /// the camera grid in a call window.
@@ -246,6 +278,17 @@ pub fn video_stage(
     content: VideoStageContent,
     image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
     available: Size<Pixels>,
+    cx: &App,
+) -> impl IntoElement {
+    video_stage_with(content, image, available, None, cx)
+}
+
+/// [`video_stage`] with the [`ScreenViewer`] controls over a shared screen.
+pub fn video_stage_with(
+    content: VideoStageContent,
+    image: impl Fn(&SharedString) -> Option<Arc<RenderImage>>,
+    available: Size<Pixels>,
+    viewer: Option<ScreenViewer>,
     cx: &App,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -401,12 +444,18 @@ pub fn video_stage(
         } else {
             view.h(metrics::LAYOUT_VIDEO_STAGE).flex_none()
         };
+        let fit = match viewer.as_ref().map(|v| v.fit) {
+            Some(ScreenFit::Actual) => ObjectFit::None,
+            // A screen is shown whole by default: text must not be cut.
+            _ => ObjectFit::Contain,
+        };
+        let controls = viewer.map(|v| screen_controls(v, cx));
         stage = stage.child(
             view.child(match image(&s.id) {
-                // A screen is shown whole: text must not be cut.
                 Some(i) => img(i)
+                    .debug_selector(|| "video-screen-image".to_string())
                     .size_full()
-                    .object_fit(ObjectFit::Contain)
+                    .object_fit(fit)
                     .into_any_element(),
                 None => div()
                     .text_size(metrics::FONT_SIZE_SM)
@@ -414,7 +463,8 @@ pub fn video_stage(
                     .child(s.name.clone())
                     .into_any_element(),
             })
-            .child(name_tag(s.name.clone(), false, None)),
+            .child(name_tag(s.name.clone(), false, None))
+            .children(controls),
         );
     }
     if content.screen.is_some() {
@@ -519,6 +569,72 @@ pub fn video_stage(
         );
     }
     stage.child(grid)
+}
+
+/// The viewer's controls, in the screen view's bottom right corner (the
+/// name tag holds the left, the sharing pill the top): the Fit and
+/// Actual size segments and Full screen.
+fn screen_controls(v: ScreenViewer, cx: &App) -> impl IntoElement {
+    let colors = *cx.theme().colors();
+    let l = i18n::Translate::localizer(cx);
+    let fit_label = t!(l, "call-screen-fit").into_owned();
+    let segment = |id: &'static str, label: String, f: ScreenFit| {
+        let on = v.on.clone();
+        crate::controls::on_activate_app(
+            crate::settings_controls::segment(id, label, v.fit == f, &colors)
+                .role(gpui::Role::RadioButton)
+                .aria_toggled(if v.fit == f {
+                    gpui::Toggled::True
+                } else {
+                    gpui::Toggled::False
+                }),
+            move |window, cx| on(ScreenViewerEvent::Fit(f), window, cx),
+        )
+    };
+    let full = v.full_screen.map(|on_now| {
+        let on = v.on.clone();
+        let label = if on_now {
+            t!(l, "call-screen-exit-full-screen").into_owned()
+        } else {
+            t!(l, "call-screen-full-screen").into_owned()
+        };
+        crate::controls::icon_button(
+            "video-screen-full-screen",
+            IconName::Maximize,
+            label.clone(),
+            &colors,
+            move |window, cx| on(ScreenViewerEvent::FullScreen, window, cx),
+        )
+        .debug_selector(|| "video-screen-full-screen".to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label)
+    });
+    div()
+        .debug_selector(|| "video-screen-controls".to_string())
+        .absolute()
+        .bottom(metrics::SPACE_3)
+        .right(metrics::SPACE_3)
+        .flex()
+        .items_center()
+        .gap(metrics::SPACE_2)
+        .p(metrics::SPACE_1)
+        .rounded(metrics::RADIUS_LG)
+        .bg(colors.elevated_surface_background)
+        .shadow_md()
+        .child(crate::settings_controls::segmented_group(
+            "video-screen-fit",
+            fit_label.clone(),
+            [
+                segment("video-screen-fit", fit_label, ScreenFit::Fit),
+                segment(
+                    "video-screen-actual",
+                    t!(l, "call-screen-actual").into_owned(),
+                    ScreenFit::Actual,
+                ),
+            ],
+            &colors,
+        ))
+        .children(full)
 }
 
 /// A decoded frame (BGRA, as GPUI paints) as a tile's image, taking the

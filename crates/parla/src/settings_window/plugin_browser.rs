@@ -16,7 +16,7 @@ use gpui::{Context, Entity, Focusable as _, Subscription, Window, div, prelude::
 use themes::{ActiveTheme as _, metrics};
 
 use super::SettingsView;
-use super::gif_page::{GithubExecState, InstallCard};
+use super::gif_page::{GithubExecState, InstallCard, PinnedCatalogPackaged};
 use crate::plugins::PluginManager;
 use crate::plugins::browser::{
     self, Action, Chip, Listing, Tab, category_counts, shown, tab_count,
@@ -88,11 +88,13 @@ fn chip_label(chip: &Chip, l: &i18n::Localizer) -> String {
 fn listings(settings_file: &std::path::Path, l: &i18n::Localizer, cx: &gpui::App) -> Vec<Listing> {
     let manager = cx.try_global::<PluginManager>();
     let pinned = cx.try_global::<GithubExecState>();
+    let packaged = cx.has_global::<PinnedCatalogPackaged>();
     official::all()
         .map(|o| {
             let latest = o
                 .package
                 .and_then(|p| semver::Version::parse(p.version).ok())
+                .filter(|_| !packaged)
                 .or_else(|| official::manifest(o.id).map(|m| m.version.clone()));
             let installed_manifest = manager.and_then(|m| m.installed_manifest(o.id));
             let installed = match (&installed_manifest, pinned) {
@@ -106,7 +108,7 @@ fn listings(settings_file: &std::path::Path, l: &i18n::Localizer, cx: &gpui::App
                 title: o.title.to_owned(),
                 description: about(o.id, l),
                 kind: o.kind,
-                available: o.package.is_some(),
+                available: o.package.is_some() || packaged,
                 installed,
                 latest,
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),
