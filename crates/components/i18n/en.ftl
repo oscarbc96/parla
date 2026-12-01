@@ -774,6 +774,7 @@ message-action-copy-link = Copy link
 message-action-mark-unread = Mark unread
 message-action-open-window = Open in new window
 message-action-preview-links = Show link previews
+message-action-create-issue = Create issue from message
 message-action-edit = Edit message
 message-action-delete = Delete message
 message-action-remind = Remind me about this

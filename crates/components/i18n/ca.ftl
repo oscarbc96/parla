@@ -770,6 +770,7 @@ message-action-copy-link = Copia l'enllaç
 message-action-mark-unread = Marca com a no llegit
 message-action-open-window = Obre en una finestra nova
 message-action-preview-links = Mostra les previsualitzacions dels enllaços
+message-action-create-issue = Crea una incidència a partir del missatge
 message-action-edit = Edita el missatge
 message-action-delete = Elimina el missatge
 message-action-remind = Recorda-m'ho

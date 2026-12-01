@@ -1,9 +1,10 @@
 //! GitHub previewer: previews github.com links with the user's local
 //! GitHub CLI, through the host's `exec` API. The plugin has no network
 //! grant and never sees a token; every `gh` command it runs matches a shape
-//! in `plugin.toml`. All of them are reads but three, which only a submit of
-//! the panel's reply form runs: a comment on a pull request, an approval and
-//! a request for changes. The app asks the user about each of them in its own
+//! in `plugin.toml`. All of them are reads but four, which only a submit of
+//! one of its panel's forms runs: a comment on a pull request, an approval
+//! and a request for changes (the reply form), and a new issue (the issue
+//! form, [`issue`]). The app asks the user about each of them in its own
 //! confirmation window before `gh` runs; the plugin draws no confirmation.
 //!
 //! Clicks are handled without state: a node id carries what the click
@@ -22,6 +23,7 @@ use parla_plugin_sdk::{Error, Plugin, export, plugin_state};
 mod cards;
 mod gh;
 mod ids;
+mod issue;
 mod markdown;
 mod panel;
 mod strings;
@@ -47,11 +49,17 @@ const MAX_REMEMBERED: usize = 64;
 struct Views {
     links: Vec<(ViewId, String)>,
     panel: Option<(ViewId, Repo, String)>,
+    /// The "New issue" panel, reused for the next message, and the
+    /// repositories its picker offers (at most [`issue::MAX_REPOS`]).
+    issue: Option<ViewId>,
+    issue_repos: Vec<Repo>,
 }
 
 plugin_state!(static VIEWS: Views = Views {
     links: Vec::new(),
     panel: None,
+    issue: None,
+    issue_repos: Vec::new(),
 });
 
 pub struct GithubPreviewer;
@@ -79,11 +87,20 @@ impl Plugin for GithubPreviewer {
 
     fn view_event(view: ViewId, event: Event) -> Result<(), Error> {
         match event {
+            Event::Click(node) if node == ids::ISSUE_CLOSE => close(&view),
             Event::Click(node) => match ids::parse(&node) {
                 // Only a submit of the reply form posts.
                 Some(Action::Compose(..)) | None => Ok(()),
                 Some(action) => act(&view, action),
             },
+            // The app hands over the message the user picked "Create issue
+            // from message" on: only the form is opened.
+            Event::Submit(submit) if submit.form == ids::ISSUE_DRAFT => {
+                open_issue(&issue_draft(&submit.values))
+            }
+            Event::Submit(submit) if submit.form == ids::ISSUE_FORM => {
+                submit_issue(&view, &submit.values)
+            }
             Event::Submit(submit) => match ids::parse(&submit.form) {
                 Some(Action::Compose(repo, number)) => {
                     let text = submit.values.iter().find_map(|(node, value)| match value {
@@ -122,6 +139,9 @@ impl Plugin for GithubPreviewer {
                     views.links.retain(|(v, _)| *v != view);
                     if views.panel.as_ref().is_some_and(|(v, ..)| *v == view) {
                         views.panel = None;
+                    }
+                    if views.issue.as_ref() == Some(&view) {
+                        views.issue = None;
                     }
                 });
                 Ok(())
@@ -201,6 +221,122 @@ fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result
         // The form is drawn again with the reason above it; the host keeps
         // the typed text, because the field is the same.
         Err(failure) => redraw_compose(view, repo, number, Some(&panel::write_failure(&failure))),
+    }
+}
+
+/// The message the app handed over, as a filled-in form.
+fn issue_draft(values: &[(String, FieldValue)]) -> issue::Draft {
+    let text_of = |id: &str| {
+        values.iter().find_map(|(node, value)| match value {
+            FieldValue::Text(text) if node == id => Some(text.as_str()),
+            _ => None,
+        })
+    };
+    let urls: Vec<&str> = values
+        .iter()
+        .filter_map(|(node, value)| match value {
+            FieldValue::Text(url) if node == ids::ISSUE_URL => Some(url.as_str()),
+            _ => None,
+        })
+        .collect();
+    issue::Draft::from_message(
+        text_of(ids::ISSUE_TEXT).unwrap_or_default(),
+        text_of(ids::ISSUE_LINK).unwrap_or_default(),
+        &urls,
+    )
+}
+
+/// Opens the "New issue" panel, or shows the form in the one already
+/// open (a plugin may have one panel at a time in a window).
+fn open_issue(draft: &issue::Draft) -> Result<(), Error> {
+    let tree = issue::form(draft, None).build();
+    let open = VIEWS.with(|views| {
+        views
+            .issue
+            .clone()
+            .or_else(|| views.panel.as_ref().map(|(view, ..)| view.clone()))
+    });
+    let view = match open {
+        Some(view) if ui::update(&view, &tree).is_ok() => view,
+        _ => ui::open_panel(ids::ISSUE_PANEL, &tree)?,
+    };
+    VIEWS.with(|views| {
+        if views.panel.as_ref().is_some_and(|(v, ..)| *v == view) {
+            views.panel = None;
+        }
+        views.issue = Some(view);
+        views.issue_repos = draft.repos.clone();
+    });
+    Ok(())
+}
+
+fn close(view: &str) -> Result<(), Error> {
+    match ui::close(view) {
+        Err(Error::NotFound) => Ok(()),
+        other => other,
+    }
+}
+
+/// A press in the issue form. Cancel closes the panel; Create issue checks
+/// the form and runs `gh issue create`, which the app asks about first. A
+/// no, a refusal or a missing field draws the form again with a note and
+/// with what the user typed.
+fn submit_issue(view: &str, values: &[(String, FieldValue)]) -> Result<(), Error> {
+    // The picker offers what it offered when the form was opened.
+    let mut draft = issue::Draft {
+        repos: VIEWS.with(|views| views.issue_repos.clone()),
+        ..issue::Draft::default()
+    };
+    for (node, value) in values {
+        match (node.as_str(), value) {
+            (ids::ISSUE_REPO, FieldValue::Choice(slug)) => {
+                if let Some(repo) = Repo::from_slug(slug) {
+                    if !draft.repos.contains(&repo) && draft.repos.len() < issue::MAX_REPOS {
+                        draft.repos.push(repo);
+                    }
+                    draft.picked = Some(slug.clone());
+                }
+            }
+            (ids::ISSUE_REPO_TYPED, FieldValue::Text(text)) => draft.typed = text.clone(),
+            (ids::ISSUE_TITLE, FieldValue::Text(text)) => draft.title = text.clone(),
+            (ids::ISSUE_BODY, FieldValue::Text(text)) => draft.body = text.clone(),
+            _ => {}
+        }
+    }
+    // The host names the pressed button last, after the fields.
+    let pressed = match values.last() {
+        Some((node, FieldValue::Toggle(true))) => node.as_str(),
+        _ => "",
+    };
+    if pressed == ids::ISSUE_CANCEL {
+        return close(view);
+    }
+    if pressed != ids::ISSUE_CREATE {
+        return Ok(());
+    }
+    let warn = |text: &str| Notice::Warning(text.to_string());
+    let title = draft.title.trim().lines().next().unwrap_or_default().trim();
+    let checked = match draft.repo() {
+        None => Err(warn(strings::ISSUE_REPO_FIRST)),
+        Some(_) if title.is_empty() => Err(warn(strings::ISSUE_TITLE_FIRST)),
+        Some(_) if draft.body.trim().is_empty() => Err(warn(strings::ISSUE_BODY_FIRST)),
+        Some(repo) => Ok(repo),
+    };
+    let result = checked.and_then(|repo| {
+        gh::issue_create(&repo, title, &draft.body).map_err(|failure| match failure {
+            gh::Failure::Other(_) => Notice::Error(strings::ISSUE_NOT_CREATED_TEXT.to_string()),
+            other => panel::write_failure(&other),
+        })
+    });
+    match result {
+        Ok(url) => {
+            // The toast is extra: the panel shows the result too.
+            let _ = ui::toast(strings::ISSUE_CREATED, ui::ToastKind::Success);
+            let url = matches!(target::parse(&url), Some(target::Target::Issue { .. }))
+                .then_some(url.as_str());
+            update(view, &issue::created(url).build())
+        }
+        Err(notice) => update(view, &issue::form(&draft, Some(&notice)).build()),
     }
 }
 

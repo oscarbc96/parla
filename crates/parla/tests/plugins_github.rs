@@ -565,19 +565,23 @@ const REPLY_TEXT: &str = "Looks good? See #12 and https://example.test/a/b?c=1#d
 /// A `gh` for the panel: `pr view` and `pr diff` answer with the fixtures,
 /// `pr comment` and `pr review` succeed silently, or print the line in the
 /// file `refuse` and exit 1 while that file exists. Every run appends one
-/// line to the log, its arguments separated by the unit separator, so an
-/// argument with spaces stays one argument.
+/// record to the log, its arguments separated by the unit separator and runs
+/// by the record separator, so an argument with spaces or line breaks stays
+/// one argument.
 fn scripted_gh_for_writes(dir: &Path) -> PathBuf {
     let bin = dir.join("gh");
     let body = format!(
         r#"#!/bin/sh
 for a in "$@"; do printf '%s\037' "$a" >> {log}; done
-printf '\n' >> {log}
+printf '\036' >> {log}
 case "$1 $2" in
   "pr view") case "$7" in *files*) cat {panel} ;; *) cat {card} ;; esac ;;
   "pr diff") cat {diff} ;;
   "pr comment"|"pr review")
     if [ -f {refuse} ]; then cat {refuse} >&2; exit 1; fi ;;
+  "issue create")
+    if [ -f {refuse} ]; then cat {refuse} >&2; exit 1; fi
+    printf 'Creating issue in %s\n\nhttps://github.com/%s/issues/392\n' "$4" "$4" ;;
   "auth status") ;;
   *) exit 2 ;;
 esac
@@ -601,8 +605,8 @@ esac
 fn gh_calls(dir: &Path) -> Vec<Vec<String>> {
     std::fs::read_to_string(dir.join("gh-calls.log"))
         .unwrap_or_default()
-        .lines()
-        .map(|line| line.split_terminator('\u{1f}').map(str::to_owned).collect())
+        .split_terminator('\u{1e}')
+        .map(|run| run.split_terminator('\u{1f}').map(str::to_owned).collect())
         .collect()
 }
 
@@ -610,7 +614,7 @@ fn gh_calls(dir: &Path) -> Vec<Vec<String>> {
 fn gh_writes(dir: &Path) -> Vec<Vec<String>> {
     gh_calls(dir)
         .into_iter()
-        .filter(|call| matches!(call[1].as_str(), "comment" | "review"))
+        .filter(|call| matches!(call[1].as_str(), "comment" | "review" | "create"))
         .collect()
 }
 
@@ -1226,4 +1230,176 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
             .iter()
             .any(|r| matches!(r, UiRequest::OpenPanel { .. }))
     });
+}
+
+/// The message the timeline hands over for "Create issue from message".
+fn issue_draft_event() -> plugin_view::ViewEvent {
+    let text = |s: &str| plugin_view::FieldValue::Text(s.to_owned());
+    plugin_view::ViewEvent::Submit {
+        form: parla::plugins::previews::ISSUE_DRAFT_FORM.to_owned(),
+        values: vec![
+            (
+                "text".to_owned(),
+                text("Crash? #12 on start\nSee https://github.com/northwind/parla/pull/385"),
+            ),
+            (
+                "link".to_owned(),
+                text("https://example.test/archives/C1/p1700000000000100"),
+            ),
+            ("url".to_owned(), text(PR_URL)),
+        ],
+    }
+}
+
+/// A press in the issue form, as the window sends it.
+fn issue_submit(title: &str, body: &str, button: &str) -> plugin_view::ViewEvent {
+    use plugin_view::FieldValue::{Choice, Text, Toggle};
+    plugin_view::ViewEvent::Submit {
+        form: "issue-form".to_owned(),
+        values: vec![
+            ("issue-repo".to_owned(), Choice(SLUG.to_owned())),
+            ("issue-repo-typed".to_owned(), Text(String::new())),
+            ("issue-title".to_owned(), Text(title.to_owned())),
+            ("issue-body".to_owned(), Text(body.to_owned())),
+            (button.to_owned(), Toggle(true)),
+        ],
+    }
+}
+
+#[test]
+fn the_menu_offers_create_issue_only_with_the_plugin_on_and_gh_found() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh_for_writes(dir.path());
+    let h = Harness::new(package, &gh);
+    let previews = parla::plugins::previews::LinkPreviews::default();
+    // Not installed: no entry.
+    assert_eq!(previews.issue_offer(&h.manager, &h.plugins()), None);
+    h.install();
+    h.set_exec(&gh);
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+    assert_eq!(
+        previews.issue_offer(&h.manager, &h.plugins()).as_deref(),
+        Some("GitHub previewer")
+    );
+    // Turned off: no entry.
+    let mut off = h.plugins();
+    off.entries.get_mut(ID).unwrap().enabled = false;
+    assert_eq!(previews.issue_offer(&h.manager, &off), None);
+
+    // No gh: no entry (a fresh launch reads the path again).
+    let missing = dir.path().join("no-such-gh");
+    h.set_exec(&missing);
+    let relaunched = h.relaunched();
+    runtime().block_on(relaunched.refresh(&h.plugins()));
+    assert_eq!(previews.issue_offer(&relaunched, &h.plugins()), None);
+}
+
+#[test]
+fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh_for_writes(dir.path());
+    let h = Harness::new(package, &gh);
+    h.install();
+    h.set_exec(&gh);
+    let run = |view: &str, event| {
+        runtime()
+            .block_on(h.manager.view_event(&h.plugins(), view, event))
+            .unwrap_or_else(|e| panic!("view event: {e}"))
+    };
+    // The menu's entry opens the form; nothing runs and nothing is asked.
+    run(&format!("{ID}:90"), issue_draft_event());
+    let requests = h.ui.requests();
+    let Some(UiRequest::OpenPanel { panel_id, tree }) = requests.last() else {
+        panic!("no panel: {requests:?}");
+    };
+    assert_eq!(panel_id, "issue");
+    assert!(has_node(tree, "issue-form") && has_node(tree, "issue-create"));
+    assert!(gh_calls(dir.path()).is_empty());
+    assert!(h.confirmer.asked().is_empty());
+    let panel = format!("{ID}:1");
+
+    // A no in the window: gh never runs.
+    h.confirmer
+        .answer_next(write_confirm::Confirmation::Declined);
+    let body = "Steps:\n1. open\n\nhttps://example.test/archives/C1/p1700000000000100";
+    run(
+        &panel,
+        issue_submit("Crash? #12 on start", body, "issue-create"),
+    );
+    assert!(gh_calls(dir.path()).is_empty());
+    // Cancel closes the form and asks nothing.
+    run(
+        &panel,
+        issue_submit("Crash? #12 on start", body, "issue-cancel"),
+    );
+    assert!(gh_calls(dir.path()).is_empty());
+    assert_eq!(h.confirmer.asked().len(), 1);
+    assert!(
+        h.ui.requests()
+            .iter()
+            .any(|r| matches!(r, UiRequest::Close { view } if view == &panel))
+    );
+
+    // A yes: the window showed the title whole and the body as the exact
+    // text; gh got each as one argument.
+    run(
+        &panel,
+        issue_submit("Crash? #12 on start", body, "issue-create"),
+    );
+    let asked = h.confirmer.asked();
+    assert_eq!(asked.len(), 2);
+    let write_confirm::WriteAction::RunCommand { text, .. } = &asked[1].action else {
+        panic!("not a command");
+    };
+    assert_eq!(
+        asked[1].action.command_line().unwrap(),
+        "gh issue create -R northwind/parla '--title=Crash? #12 on start' --body=\u{2026}"
+    );
+    assert_eq!(text.as_deref(), Some(body));
+    assert_eq!(
+        gh_calls(dir.path()),
+        [strings(&[
+            "issue",
+            "create",
+            "-R",
+            SLUG,
+            "--title=Crash? #12 on start",
+            &format!("--body={body}"),
+        ])]
+    );
+    assert_eq!(toasts(&h.ui), ["Issue created"]);
+    let requests = h.ui.requests();
+    let Some(UiRequest::Update { tree, .. }) = requests.last() else {
+        panic!("the panel was not updated: {requests:?}");
+    };
+    assert!(
+        tree_texts(tree).contains(&"https://github.com/northwind/parla/issues/392".to_owned()),
+        "{:?}",
+        tree_texts(tree)
+    );
+    assert_eq!(h.ui.wrote(), [ID]);
+
+    // A refusal by gh is shown in the form.
+    std::fs::write(
+        dir.path().join("refuse"),
+        "issues are disabled for this repository\n",
+    )
+    .unwrap();
+    run(&panel, issue_submit("Again", "Body", "issue-create"));
+    let requests = h.ui.requests();
+    let Some(UiRequest::Update { tree, .. }) = requests.last() else {
+        panic!("the panel was not updated: {requests:?}");
+    };
+    let texts = tree_texts(tree);
+    assert!(
+        texts.contains(&"issues are disabled for this repository".to_owned()),
+        "{texts:?}"
+    );
+    assert!(has_node(tree, "issue-form"));
 }

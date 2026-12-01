@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use components::message_actions::MessageAction;
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
 use components::timeline::{LinkPreview, LinkPreviewState};
 use components::{PluginPanel, PluginPanelEvent, Timeline, TimelineSource};
@@ -583,6 +584,10 @@ struct Src {
     offer: Option<SharedString>,
     /// Messages `preview_links` was asked for.
     requested: Vec<String>,
+    /// The plugin `issue_offer` names, for every message.
+    issue: Option<SharedString>,
+    /// Messages `create_issue` was asked for.
+    issues: Vec<String>,
 }
 
 /// Plain text, plus the provider's own card for the link when one is set.
@@ -642,6 +647,12 @@ impl TimelineSource for Src {
     }
     fn preview_links(&mut self, m: &Message, _: &mut App) {
         self.requested.push(m.id.ts.0.to_string());
+    }
+    fn issue_offer(&self, _: &Message, _: &App) -> Option<SharedString> {
+        self.issue.clone()
+    }
+    fn create_issue(&mut self, m: &Message, _: &mut App) {
+        self.issues.push(m.id.ts.0.to_string());
     }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
@@ -746,6 +757,8 @@ fn timeline_with_card<'a>(
         opened: Vec::new(),
         offer: None,
         requested: Vec::new(),
+        issue: None,
+        issues: Vec::new(),
     });
     let source = src.clone();
     let (view, vcx) =
@@ -1144,4 +1157,59 @@ fn a_link_without_a_card_is_offered_to_its_previewer_in_the_menu(cx: &mut TestAp
     assert!(vcx.debug_bounds("message-actions").is_some());
     assert!(vcx.debug_bounds("message-action-PreviewLinks").is_none());
     assert!(vcx.debug_bounds("message-actions-plugin").is_none());
+}
+
+#[gpui::test]
+fn create_issue_sits_in_the_plugin_group_and_only_hands_the_message_over(cx: &mut TestAppContext) {
+    let (src, view, vcx) = timeline(cx, vec![]);
+    let link = MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("2000.000001".into()),
+    };
+    // Without the plugin (or without gh) there is no entry.
+    view.update(vcx, |t, cx| t.open_menu(link.clone(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-action-CreateIssue").is_none());
+    view.update(vcx, |t, cx| {
+        assert!(!t.actions(&link, cx).contains(&MessageAction::CreateIssue))
+    });
+
+    src.update(vcx, |s, cx| {
+        s.offer = Some("GitHub previewer".into());
+        s.issue = Some("GitHub previewer".into());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // One group headed by the plugin's name: Show link previews, then
+    // Create issue from message, before Edit and Delete.
+    view.update(vcx, |t, cx| {
+        let actions = t.actions(&link, cx);
+        let at = actions
+            .iter()
+            .position(|a| *a == MessageAction::PreviewLinks)
+            .unwrap();
+        assert_eq!(actions[at + 1], MessageAction::CreateIssue);
+        assert!(actions[at + 2..].iter().all(|a| a.group() == 2));
+    });
+    view.update(vcx, |t, cx| t.open_menu(link, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-actions-plugin").is_some());
+    click(vcx, "message-action-CreateIssue");
+    src.read_with(vcx, |s, _| {
+        assert_eq!(s.issues, ["2000.000001"]);
+        assert!(s.requested.is_empty());
+        // Nothing reaches the plugin from the timeline itself.
+        assert!(s.events.is_empty());
+    });
+
+    // A message without links still offers it, under the plugin's name.
+    let plain = MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("1000.000001".into()),
+    };
+    view.update(vcx, |t, cx| t.open_menu(plain, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("message-action-PreviewLinks").is_none());
+    assert!(vcx.debug_bounds("message-action-CreateIssue").is_some());
+    assert!(vcx.debug_bounds("message-actions-plugin").is_some());
 }

@@ -24,6 +24,8 @@ pub enum MessageAction {
     OpenInNewWindow,
     /// Ask a previewer plugin to draw the links that show no card yet.
     PreviewLinks,
+    /// Open the GitHub previewer's issue form filled in from the message.
+    CreateIssue,
     Edit,
     Delete,
 }
@@ -43,6 +45,7 @@ impl MessageAction {
             MessageAction::MarkUnread => t!(l, "message-action-mark-unread"),
             MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
             MessageAction::PreviewLinks => t!(l, "message-action-preview-links"),
+            MessageAction::CreateIssue => t!(l, "message-action-create-issue"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
         }
@@ -61,6 +64,7 @@ impl MessageAction {
             MessageAction::MarkUnread => IconName::Inbox,
             MessageAction::OpenInNewWindow => IconName::External,
             MessageAction::PreviewLinks => IconName::Eye,
+            MessageAction::CreateIssue => IconName::Plus,
             MessageAction::Edit => IconName::Pencil,
             MessageAction::Delete => IconName::Trash,
         }
@@ -82,7 +86,7 @@ impl MessageAction {
             | MessageAction::Unpin
             | MessageAction::OpenInNewWindow => 1,
             MessageAction::Edit | MessageAction::Delete => 2,
-            MessageAction::PreviewLinks => 3,
+            MessageAction::PreviewLinks | MessageAction::CreateIssue => 3,
         }
     }
 
@@ -222,6 +226,7 @@ mod tests {
             MessageAction::MarkUnread,
             MessageAction::OpenInNewWindow,
             MessageAction::PreviewLinks,
+            MessageAction::CreateIssue,
             MessageAction::Edit,
             MessageAction::Delete,
         ] {

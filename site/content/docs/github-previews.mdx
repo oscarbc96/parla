@@ -1,6 +1,6 @@
 ---
 title: GitHub previews
-description: Preview GitHub pull requests, issues, commits, files and gists with your own local GitHub CLI, and reply to or review a pull request from its panel.
+description: Preview GitHub pull requests, issues, commits, files and gists with your own local GitHub CLI, reply to or review a pull request from its panel, and create an issue from a message.
 ---
 
 **GitHub previewer** turns GitHub links in messages into previews. It is an
@@ -22,16 +22,19 @@ The card shows the same permission block before and after installing:
 - **This plugin can run these commands as you** — every `gh` command it reads
   with is listed in monospace, in the order the plugin declares it.
 - **It can also post as you, only when you press a button in its panel or
-  window. Parla asks before each post:** — the four commands that write, in
-  their own group after the reads. `--body=<your text>` is the text you typed in
-  the panel.
+  window. Parla asks before each post:** — the five commands that write, in
+  their own group after the reads. `--body=<your text>` and
+  `--title=<your text>` are the text in the panel's fields. A version of the
+  plugin with **Create issue from message** adds `gh issue create` to this
+  group, so its card and its install dialog list one more command than before.
 - **Talks to GitHub through gh, as you. Parla never sees or stores a GitHub
   token.** — previews use your local GitHub CLI and its sign-in, not a Parla
   account.
 - **Shows previews for** — pull requests, issues, commits, file links, workflow
   runs and gists, one pattern per line. Blob links of every depth are shown as
   `github.com/*/*/blob/*`.
-- **Opens a side panel** — for pull requests, with four tabs.
+- **Opens a side panel** — for pull requests, with four tabs, and the **New
+  issue** form.
 - **Copies to the clipboard when you press a copy button** — the sign-in and
   checkout commands.
 
@@ -89,7 +92,8 @@ GitHub links than that, its actions menu (**More actions** on the hover bar, or
 Enter on a selected message) has a **GitHub previewer** section with **Show
 link previews**, which draws cards for the others too, up to six per message.
 The entry is shown only while the plugin is installed and on, and only while a
-link it can preview has no card yet.
+link it can preview has no card yet. The same section has
+[**Create issue from message**](#create-an-issue-from-a-message).
 
 Links opened by the plugin's buttons go only to github.com and gist.github.com.
 
@@ -118,14 +122,16 @@ numbers, refs, paths, fragments and gist ids are checked before they reach an
 argument; injected flags and path traversal are refused. None of these
 commands writes to GitHub.
 
-The second list writes. See [Reply and review](#reply-and-review) for when
-these four commands run:
+The second list writes. See [Reply and review](#reply-and-review) and
+[Create an issue from a message](#create-an-issue-from-a-message) for when
+these five commands run:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
 gh pr review <n> -R <owner>/<repo> --approve
 gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
 ```
 
 ## The pull request panel
@@ -197,8 +203,9 @@ not signed in, that there were too many requests, that the pull request was not
 found, or the first line of what `gh` said, such as that you cannot approve your
 own pull request) and keeps your text.
 
-These are the only four commands that write, and the text is always the value of
-`--body=`, passed as one argument:
+These four commands, and `gh issue create` below, are the only ones that
+write, and the text is always the value of `--body=` (or `--title=`), passed as
+one argument:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
@@ -213,6 +220,45 @@ in its panel or window (a press of one of those buttons), never while a preview
 is drawn, when a card refreshes itself or in the background, and it asks about
 at most six of them a minute. **Open on GitHub** opens the pull request in your
 browser instead.
+
+## Create an issue from a message
+
+A message's actions menu (**More actions** on the hover bar, or Enter on a
+selected message) has **Create issue from message** in its **GitHub previewer**
+section. The entry is shown only while the plugin is installed and on and Parla
+can find `gh`.
+
+It opens the **New issue** panel, filled in from the message. Nothing is sent
+to GitHub yet:
+
+- **Repository** — the repositories of the message's GitHub links, the first
+  one picked. **Or another repository** takes any other one, typed as
+  `owner/repo`; a typed one wins. A message without GitHub links has only that
+  field.
+- **Title** — the first line of the message, up to 256 characters.
+- **Description** — the whole message and, under it, the link back to the
+  message.
+
+Change any of them, then press **Create issue**. Parla asks you first in the
+same confirmation window as for a reply: the command shows the repository and
+the title whole, for example
+`gh issue create -R owner/repo '--title=Crash on start' --body=…`, and the
+description is under **Exact text**. Only after **Allow** does Parla run:
+
+```text
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
+```
+
+The title and the description are each passed as one argument, never through a
+shell, so nothing in them is read as another argument or command. Without a
+repository, a title or a description the panel says what is missing and runs
+nothing.
+
+When `gh` creates the issue, a toast says "Issue created" and the panel shows
+the new issue's address with **Open on GitHub**. If you deny, nothing runs and
+the panel says "Not created." with your text still in the form; if `gh`
+refuses, the panel shows why, as for a reply. **Cancel** closes the panel and
+runs nothing.
 
 ## Settings
 

@@ -312,7 +312,7 @@ fn assert_all_allowed(calls: &Calls) {
 }
 
 #[test]
-fn manifest_declares_three_writes_apart_from_the_reads() {
+fn manifest_declares_five_writes_apart_from_the_reads() {
     let writes = write_shapes();
     let spelled: Vec<String> = writes.iter().map(|shape| shape.join(" ")).collect();
     assert_eq!(
@@ -322,21 +322,24 @@ fn manifest_declares_three_writes_apart_from_the_reads() {
             "pr review * -R * --approve",
             "pr review * -R * --approve --body=**",
             "pr review * -R * --request-changes --body=**",
+            "issue create -R * --title=** --body=**",
         ]
     );
-    // Free text is only ever the value of `--body=`, and no read shape has it.
+    // Free text is only ever the value of `--body=` or `--title=`, and no
+    // read shape has it.
     for shape in &writes {
         for element in shape.iter().filter(|e| e.contains("**")) {
-            assert_eq!(element, "--body=**", "{shape:?}");
+            assert!(
+                element == "--body=**" || element == "--title=**",
+                "{shape:?}"
+            );
         }
     }
     assert!(shapes().iter().flatten().all(|e| !e.contains("**")));
-    assert!(
-        manifest()["description"]
-            .as_str()
-            .unwrap()
-            .ends_with("Can comment on and review pull requests when you ask.")
-    );
+    assert!(manifest()["description"].as_str().unwrap().ends_with(
+        "Can comment on and review pull requests, and create an issue from a \
+                 message, when you ask."
+    ));
 }
 
 #[test]
@@ -2927,4 +2930,441 @@ fn the_fullest_panel_stays_under_the_tree_limits() {
         &tree,
         "Posted as you through gh. Parla asks before each post.",
     );
+}
+
+// Issues from a message.
+
+const ISSUE_PERMALINK: &str = "https://example.test/archives/C1/p1700000000000100";
+const ISSUE_TEXT: &str = "  Focus ring fails 3:1 in dark mode  \nSeen in https://github.com/northwind/parla/pull/385 \
+and https://github.com/northwind/infra/issues/7.\n-not a flag? #12 100%";
+const CREATED: &str = "https://github.com/northwind/parla/issues/392";
+
+/// What the app hands the plugin when the user picks "Create issue from
+/// message": the message text, its link and the links in it.
+fn draft_event(text: &str, link: &str, urls: &[&str]) -> Event {
+    let mut values = vec![
+        (ids::ISSUE_TEXT.to_string(), FieldValue::Text(text.into())),
+        (ids::ISSUE_LINK.to_string(), FieldValue::Text(link.into())),
+    ];
+    values.extend(
+        urls.iter()
+            .map(|u| (ids::ISSUE_URL.to_string(), FieldValue::Text((*u).into()))),
+    );
+    Event::Submit(SubmitEvent {
+        form: ids::ISSUE_DRAFT.into(),
+        values,
+    })
+}
+
+/// Opens the issue form for the fixture message; returns its panel.
+fn open_issue_form(
+    respond: impl Fn(&[String]) -> Result<ExecOutput, Error> + 'static,
+) -> (FakeHost, Calls, String) {
+    let fake = host();
+    let calls = on_gh(&fake, respond);
+    fake.set_invocation(Invocation::UserAction);
+    GithubPreviewer::view_event(
+        "github-previewer:9".into(),
+        draft_event(
+            ISSUE_TEXT,
+            ISSUE_PERMALINK,
+            &[
+                "https://github.com/northwind/parla/pull/385",
+                "https://github.com/northwind/infra/issues/7",
+                "https://gist.github.com/mvidal/0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                "https://example.test/not/github",
+            ],
+        ),
+    )
+    .unwrap();
+    let (panel, _) = fake
+        .ui_calls()
+        .iter()
+        .find_map(|call| match call {
+            UiCall::OpenPanel { panel, view, tree } => {
+                assert_eq!(panel, "issue");
+                Some((view.clone(), tree.clone()))
+            }
+            _ => None,
+        })
+        .expect("no issue panel was opened");
+    (fake, calls, panel)
+}
+
+fn gh_issue_ok(args: &[String]) -> Result<ExecOutput, Error> {
+    match args.first().map(String::as_str) {
+        Some("issue") if args[1] == "create" => ok(format!("\n{CREATED}\n")),
+        _ => gh_ok(args),
+    }
+}
+
+/// A press of `button` in the issue form, as the host sends it.
+fn submit_issue(
+    fake: &FakeHost,
+    view: &str,
+    choice: Option<&str>,
+    typed: &str,
+    title: &str,
+    body: &str,
+    button: &str,
+) -> Result<(), Error> {
+    fake.set_invocation(Invocation::UserAction);
+    let mut values = Vec::new();
+    if let Some(choice) = choice {
+        values.push((
+            ids::ISSUE_REPO.to_string(),
+            FieldValue::Choice(choice.into()),
+        ));
+    }
+    values.extend([
+        (
+            ids::ISSUE_REPO_TYPED.to_string(),
+            FieldValue::Text(typed.into()),
+        ),
+        (ids::ISSUE_TITLE.to_string(), FieldValue::Text(title.into())),
+        (ids::ISSUE_BODY.to_string(), FieldValue::Text(body.into())),
+        (button.to_string(), FieldValue::Toggle(true)),
+    ]);
+    GithubPreviewer::view_event(
+        view.into(),
+        Event::Submit(SubmitEvent {
+            form: ids::ISSUE_FORM.into(),
+            values,
+        }),
+    )
+}
+
+fn input_value(tree: &ViewTree, id: &str) -> Option<String> {
+    tree.nodes.iter().find_map(|n| match &n.kind {
+        NodeKind::Input(t) | NodeKind::Textarea(t) if n.id.as_deref() == Some(id) => {
+            Some(t.value.clone())
+        }
+        _ => None,
+    })
+}
+
+fn select_of(tree: &ViewTree, id: &str) -> Option<view::SelectInput> {
+    tree.nodes.iter().find_map(|n| match &n.kind {
+        NodeKind::Select(s) if n.id.as_deref() == Some(id) => Some(s.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_issue_form_is_prefilled_from_the_message() {
+    let (fake, calls, panel) = open_issue_form(gh_issue_ok);
+    // Drawing the form runs nothing.
+    assert!(calls.borrow().is_empty());
+    assert!(fake.exec_write_prompts().is_empty());
+    let tree = shown(&fake, &panel);
+    assert_eq!(form_ids(&tree), [ids::ISSUE_FORM]);
+    // Title: the first line, trimmed.
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_TITLE).as_deref(),
+        Some("Focus ring fails 3:1 in dark mode")
+    );
+    // Body: the whole message, then the link back to it.
+    let body = input_value(&tree, ids::ISSUE_BODY).unwrap();
+    assert!(
+        body.starts_with("Focus ring fails 3:1 in dark mode  \nSeen in"),
+        "{body}"
+    );
+    assert!(body.ends_with(&format!("\n\n{ISSUE_PERMALINK}")), "{body}");
+    // The repositories of the message's GitHub links, in order; the first
+    // is picked. Gists and other sites are not repositories.
+    let repos = select_of(&tree, ids::ISSUE_REPO).expect("a repository picker");
+    let values: Vec<&str> = repos.options.iter().map(|c| c.value.as_str()).collect();
+    assert_eq!(values, ["northwind/parla", "northwind/infra"]);
+    assert_eq!(repos.value.as_deref(), Some("northwind/parla"));
+    // Another repository can be typed.
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_REPO_TYPED).as_deref(),
+        Some("")
+    );
+    assert_text(&tree, "New issue");
+    let buttons = button_ids(&tree);
+    assert!(
+        buttons.contains(&ids::ISSUE_CREATE.to_string()),
+        "{buttons:?}"
+    );
+    assert!(
+        buttons.contains(&ids::ISSUE_CANCEL.to_string()),
+        "{buttons:?}"
+    );
+    assert_eq!(look_of(&tree, ids::ISSUE_CREATE), ButtonLook::Primary);
+}
+
+#[test]
+fn a_message_without_github_links_asks_for_the_repository() {
+    let fake = host();
+    let calls = on_gh(&fake, gh_issue_ok);
+    fake.set_invocation(Invocation::UserAction);
+    let long = "x".repeat(400);
+    GithubPreviewer::view_event(
+        "github-previewer:9".into(),
+        draft_event(&format!("\n\n{long}\nmore"), "", &[]),
+    )
+    .unwrap();
+    let Some(UiCall::OpenPanel { view, .. }) = fake.ui_calls().into_iter().next() else {
+        panic!("no panel");
+    };
+    let tree = shown(&fake, &view);
+    assert!(select_of(&tree, ids::ISSUE_REPO).is_none());
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_REPO_TYPED).as_deref(),
+        Some("")
+    );
+    // A title is at most 256 characters; no link, no trailing blank lines.
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_TITLE)
+            .unwrap()
+            .chars()
+            .count(),
+        256
+    );
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_BODY).as_deref(),
+        Some(format!("{long}\nmore").as_str())
+    );
+    assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn create_issue_runs_gh_issue_create_with_title_and_body_as_single_arguments() {
+    let (fake, calls, panel) = open_issue_form(gh_issue_ok);
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/infra"),
+        "",
+        &format!("  {AWKWARD}  "),
+        AWKWARD,
+        ids::ISSUE_CREATE,
+    )
+    .unwrap();
+    // One run, asked about first, every text one argument with its flag:
+    // the title is trimmed and keeps only its first line.
+    let wanted = args(&[
+        "issue",
+        "create",
+        "-R",
+        "northwind/infra",
+        "--title=-why? see #12 at https://example.test/a/../b, 100% sure",
+        &format!("--body={AWKWARD}"),
+    ]);
+    assert_eq!(*calls.borrow(), std::slice::from_ref(&wanted));
+    assert_eq!(fake.exec_write_prompts(), std::slice::from_ref(&wanted));
+    assert!(matches_a_write_shape(&wanted));
+    assert_eq!(
+        fake.toasts(),
+        [("Issue created".to_string(), ToastKind::Success)]
+    );
+    // The panel now shows the new issue's address and opens it.
+    let tree = shown(&fake, &panel);
+    assert_text(&tree, CREATED);
+    assert!(form_ids(&tree).is_empty());
+    let open = ids::open(CREATED);
+    assert!(button_ids(&tree).contains(&open), "{:?}", button_ids(&tree));
+    click(&fake, &panel, &open).unwrap();
+    assert!(fake.ui_calls().contains(&UiCall::OpenUrl {
+        url: CREATED.to_string()
+    }));
+}
+
+#[test]
+fn a_typed_repository_wins_and_is_checked() {
+    let (fake, calls, panel) = open_issue_form(gh_issue_ok);
+    for bad in ["northwind", "north wind/parla", "-R/x", "a/b/c", "../x"] {
+        submit_issue(
+            &fake,
+            &panel,
+            Some("northwind/parla"),
+            bad,
+            "Title",
+            "Body",
+            ids::ISSUE_CREATE,
+        )
+        .unwrap();
+        assert!(calls.borrow().is_empty(), "{bad}: gh ran");
+        assert_eq!(
+            callouts(&shown(&fake, &panel)),
+            [(Tone::Warning, strings::ISSUE_REPO_FIRST.to_string())],
+            "{bad}"
+        );
+    }
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/parla"),
+        " oscar/tools ",
+        "Title",
+        "Body",
+        ids::ISSUE_CREATE,
+    )
+    .unwrap();
+    assert_eq!(calls.borrow()[0][3], "oscar/tools");
+}
+
+#[test]
+fn an_empty_title_or_body_runs_nothing() {
+    let (fake, calls, panel) = open_issue_form(gh_issue_ok);
+    for (title, body, warning) in [
+        ("  ", "Body", strings::ISSUE_TITLE_FIRST),
+        ("Title", " \n ", strings::ISSUE_BODY_FIRST),
+    ] {
+        submit_issue(
+            &fake,
+            &panel,
+            Some("northwind/parla"),
+            "",
+            title,
+            body,
+            ids::ISSUE_CREATE,
+        )
+        .unwrap();
+        assert!(calls.borrow().is_empty());
+        let tree = shown(&fake, &panel);
+        assert_eq!(callouts(&tree), [(Tone::Warning, warning.to_string())]);
+        // The fields keep what was typed.
+        assert_eq!(input_value(&tree, ids::ISSUE_TITLE).as_deref(), Some(title));
+        assert_eq!(input_value(&tree, ids::ISSUE_BODY).as_deref(), Some(body));
+    }
+    assert!(fake.exec_write_prompts().is_empty());
+}
+
+#[test]
+fn a_declined_issue_runs_nothing_and_cancel_closes_the_form() {
+    let (fake, calls, panel) = open_issue_form(gh_issue_ok);
+    fake.answer_exec_writes(false);
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/parla"),
+        "",
+        "Title",
+        "Body",
+        ids::ISSUE_CREATE,
+    )
+    .unwrap();
+    assert!(calls.borrow().is_empty(), "gh ran after a no");
+    assert_eq!(fake.exec_write_prompts().len(), 1);
+    assert!(fake.toasts().is_empty());
+    let tree = shown(&fake, &panel);
+    assert_eq!(
+        callouts(&tree),
+        [(Tone::Muted, strings::ISSUE_NOT_CREATED_DECLINED.to_string())]
+    );
+    assert_eq!(form_ids(&tree), [ids::ISSUE_FORM]);
+    assert_eq!(
+        input_value(&tree, ids::ISSUE_TITLE).as_deref(),
+        Some("Title")
+    );
+
+    // Cancel closes the panel and asks nothing.
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/parla"),
+        "",
+        "Title",
+        "Body",
+        ids::ISSUE_CANCEL,
+    )
+    .unwrap();
+    assert!(calls.borrow().is_empty());
+    assert_eq!(fake.exec_write_prompts().len(), 1);
+    assert!(
+        fake.ui_calls()
+            .iter()
+            .any(|c| matches!(c, UiCall::Close { view } if view == &panel)),
+        "{:?}",
+        fake.ui_calls()
+    );
+}
+
+#[test]
+fn a_refused_issue_shows_why_and_keeps_the_form() {
+    let (fake, calls, panel) = open_issue_form(|args| {
+        if args[0] == "issue" {
+            exit(
+                1,
+                "\nGraphQL: Could not resolve to a Repository (repository)\n",
+            )
+        } else {
+            gh_ok(args)
+        }
+    });
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/parla"),
+        "",
+        "Title",
+        "Body",
+        ids::ISSUE_CREATE,
+    )
+    .unwrap();
+    assert_eq!(calls.borrow().len(), 1);
+    assert!(fake.toasts().is_empty());
+    let tree = shown(&fake, &panel);
+    assert_eq!(
+        callouts(&tree),
+        [(Tone::Danger, strings::NOT_FOUND.to_string())]
+    );
+    assert_text(&tree, strings::ISSUE_NOT_CREATED);
+    assert_eq!(form_ids(&tree), [ids::ISSUE_FORM]);
+    assert_eq!(input_value(&tree, ids::ISSUE_BODY).as_deref(), Some("Body"));
+
+    let (fake, _, panel) = open_issue_form(|args| {
+        if args[0] == "issue" {
+            exit(1, "issues are disabled for this repository\n")
+        } else {
+            gh_ok(args)
+        }
+    });
+    submit_issue(
+        &fake,
+        &panel,
+        Some("northwind/parla"),
+        "",
+        "T",
+        "B",
+        ids::ISSUE_CREATE,
+    )
+    .unwrap();
+    assert_eq!(
+        callouts(&shown(&fake, &panel)),
+        [(
+            Tone::Danger,
+            "issues are disabled for this repository".to_string()
+        )]
+    );
+}
+
+#[test]
+fn issue_states_are_valid_trees() {
+    let draft = issue::Draft::from_message(ISSUE_TEXT, ISSUE_PERMALINK, &[PR_URL, ISSUE_URL]);
+    for notice in [
+        None,
+        Some(Notice::Warning(strings::ISSUE_TITLE_FIRST.into())),
+        Some(Notice::Error("x".repeat(200))),
+        Some(Notice::Declined),
+    ] {
+        view::validate(&issue::form(&draft, notice.as_ref()).build()).unwrap();
+    }
+    view::validate(&issue::created(Some(CREATED)).build()).unwrap();
+    view::validate(&issue::created(None).build()).unwrap();
+    // The biggest message still fits.
+    let huge = "y".repeat(70_000);
+    let draft = issue::Draft::from_message(&huge, ISSUE_PERMALINK, &[]);
+    assert!(draft.body.len() <= issue::MAX_BODY_BYTES);
+    view::validate(&issue::form(&draft, None).build()).unwrap();
+}
+
+fn button_ids(tree: &ViewTree) -> Vec<String> {
+    tree.nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::Button(_)))
+        .filter_map(|n| n.id.clone())
+        .collect()
 }

@@ -34,6 +34,16 @@ const LINK_SCAN: usize = 16;
 /// Messages whose extra links were asked for that are remembered.
 const MAX_ASKED: usize = 64;
 
+/// The plugin that creates GitHub issues from a message, and its program.
+pub const ISSUE_PLUGIN: &str = "github-previewer";
+pub const ISSUE_PROGRAM: &str = "gh";
+/// What the app hands that plugin (its `issue-draft` form): the message's
+/// text, its link and each of its links.
+pub const ISSUE_DRAFT_FORM: &str = "issue-draft";
+pub const ISSUE_DRAFT_TEXT: &str = "text";
+pub const ISSUE_DRAFT_LINK: &str = "link";
+pub const ISSUE_DRAFT_URL: &str = "url";
+
 /// The state kept for one URL.
 #[derive(Clone)]
 struct Entry {
@@ -328,6 +338,53 @@ impl LinkPreviews {
         inner.asked.add(&m.id, more);
     }
 
+    /// The name of the plugin that can create an issue from a message, for
+    /// the message's menu: the GitHub previewer, installed and on, with the
+    /// `gh issue create` write in its manifest (an older package has none)
+    /// and a `gh` that can be run.
+    pub fn issue_offer(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+    ) -> Option<SharedString> {
+        let renderers = manager.renderers(plugins);
+        let (id, manifest) = renderers.iter().find(|(id, _)| id == ISSUE_PLUGIN)?;
+        let writes = manifest
+            .capabilities
+            .exec
+            .iter()
+            .filter(|rule| rule.program == ISSUE_PROGRAM)
+            .flat_map(|rule| &rule.write);
+        let creates = writes.into_iter().any(|shape| {
+            use plugin_host::manifest::ArgPattern::Literal;
+            matches!(
+                shape.0.as_slice(),
+                [Literal(a), Literal(b), ..] if a == "issue" && b == "create"
+            )
+        });
+        (creates && manager.program_found(id, ISSUE_PROGRAM)).then(|| plugin_label(id, manifest))
+    }
+
+    /// Hands `m` to the issue plugin, which opens its issue form filled in
+    /// from it. A view event like a press in one of its views: the plugin
+    /// may open a panel, and nothing is created until the user presses
+    /// Create issue in that form and allows the write.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_issue(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        m: &Message,
+        parser: &dyn ContentParser,
+        link: Option<String>,
+        this: WeakEntity<WorkspaceSession>,
+        cx: &mut App,
+    ) {
+        let event = issue_draft(m, parser, link.as_deref());
+        let view = super::ui::next_view_id(ISSUE_PLUGIN);
+        self.event(manager, plugins, &view, event, this, cx);
+    }
+
     /// Starts one render unless that URL is already being rendered.
     fn start(
         &self,
@@ -557,6 +614,33 @@ fn plugin_label(id: &str, manifest: &plugin_host::manifest::Manifest) -> SharedS
     }
 }
 
+/// The `issue-draft` form for `m`: its text (the provider's plain text),
+/// the link to it and its http(s) links, in order.
+pub fn issue_draft(m: &Message, parser: &dyn ContentParser, link: Option<&str>) -> ViewEvent {
+    use plugin_view::FieldValue::Text;
+    let text = if m.plain.trim().is_empty() {
+        &m.text
+    } else {
+        &m.plain
+    };
+    let mut values = vec![
+        (ISSUE_DRAFT_TEXT.to_owned(), Text(text.to_string())),
+        (
+            ISSUE_DRAFT_LINK.to_owned(),
+            Text(link.unwrap_or_default().to_owned()),
+        ),
+    ];
+    values.extend(
+        links(&parser.parse(m), LINK_SCAN)
+            .into_iter()
+            .map(|url| (ISSUE_DRAFT_URL.to_owned(), Text(url.to_string()))),
+    );
+    ViewEvent::Submit {
+        form: ISSUE_DRAFT_FORM.to_owned(),
+        values,
+    }
+}
+
 fn plugins_fallback() -> PluginsSettings {
     PluginsSettings::default()
 }
@@ -656,6 +740,59 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0], "https://github.com/o/r/pull/1");
         assert_eq!(out[1], "http://github.com/o/r/issues/3");
+    }
+
+    #[test]
+    fn an_issue_draft_carries_the_text_the_link_and_the_links() {
+        use domain::{RichText, Style};
+        struct Parser;
+        impl ContentParser for Parser {
+            fn parse(&self, _: &Message) -> RichText {
+                let link = |url: &str| Inline::Link {
+                    url: url.into(),
+                    label: None,
+                    style: Style::default(),
+                };
+                RichText {
+                    blocks: Arc::from(vec![Block::Paragraph(vec![
+                        link("https://github.com/o/r/pull/1"),
+                        link("mailto:a@b.test"),
+                        link("https://example.test/x"),
+                    ])]),
+                }
+            }
+        }
+        let mut m = domain::test_support::msg("C1", "1.000001", "<https://github.com/o/r/pull/1>");
+        m.plain = "Crash on start\nhttps://github.com/o/r/pull/1".into();
+        let text = |s: &str| plugin_view::FieldValue::Text(s.to_owned());
+        let ViewEvent::Submit { form, values } =
+            issue_draft(&m, &Parser, Some("https://example.test/archives/C1/p1"))
+        else {
+            panic!("not a submit");
+        };
+        assert_eq!(form, ISSUE_DRAFT_FORM);
+        assert_eq!(
+            values,
+            [
+                (
+                    "text".to_owned(),
+                    text("Crash on start\nhttps://github.com/o/r/pull/1")
+                ),
+                (
+                    "link".to_owned(),
+                    text("https://example.test/archives/C1/p1")
+                ),
+                ("url".to_owned(), text("https://github.com/o/r/pull/1")),
+                ("url".to_owned(), text("https://example.test/x")),
+            ]
+        );
+        // No plain text: the message text; no link: an empty one.
+        m.plain = "".into();
+        let ViewEvent::Submit { values, .. } = issue_draft(&m, &Parser, None) else {
+            panic!("not a submit");
+        };
+        assert_eq!(values[0].1, text("<https://github.com/o/r/pull/1>"));
+        assert_eq!(values[1].1, text(""));
     }
 
     #[test]

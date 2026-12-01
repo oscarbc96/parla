@@ -103,6 +103,26 @@ pub const CHANGES_REQUESTED: &str = "Changes requested";
 pub const NOT_POSTED: &str = "Not posted";
 pub const NOT_POSTED_TEXT: &str = "gh could not post this. Try again.";
 pub const TEXT_TOO_LONG: &str = "This text is too long to post";
+pub const ISSUE_HEADING: &str = "New issue";
+pub const ISSUE_INTRO: &str =
+    "Filled in from the message. Created as you through gh; Parla asks before it runs.";
+pub const ISSUE_REPO_LABEL: &str = "Repository";
+pub const ISSUE_REPO_OTHER: &str = "Or another repository";
+pub const ISSUE_REPO_PLACEHOLDER: &str = "owner/repo";
+pub const ISSUE_TITLE_LABEL: &str = "Title";
+pub const ISSUE_BODY_LABEL: &str = "Description";
+pub const ISSUE_CREATE: &str = "Create issue";
+pub const ISSUE_CANCEL: &str = "Cancel";
+pub const ISSUE_CLOSE: &str = "Close";
+pub const ISSUE_REPO_FIRST: &str = "Choose a repository, or type one as owner/repo.";
+pub const ISSUE_TITLE_FIRST: &str = "Write a title first.";
+pub const ISSUE_BODY_FIRST: &str = "Write a description first.";
+pub const ISSUE_NOT_CREATED: &str = "Not created";
+/// After a no in the app's confirmation.
+pub const ISSUE_NOT_CREATED_DECLINED: &str = "Not created.";
+pub const ISSUE_NOT_CREATED_TEXT: &str = "gh could not create the issue. Try again.";
+pub const ISSUE_CREATED: &str = "Issue created";
+pub const ISSUE_CREATED_TEXT: &str = "gh created the issue as you.";
 pub const DIFF_UNAVAILABLE: &str =
     "The diff is too large or could not be loaded. Open the pull request on GitHub to see it.";
 pub const DIFF_CUT: &str = "This diff was cut short. See the rest on GitHub.";

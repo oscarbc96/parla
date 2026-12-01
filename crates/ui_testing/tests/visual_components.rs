@@ -1456,6 +1456,34 @@ fn plugin_window() {
     }
 }
 
+/// The GitHub previewer's "New issue" panel, at the width of a side panel:
+/// the form "Create issue from message" opens, filled in from the message.
+#[test]
+fn plugin_panel_issue() {
+    use gpui::AppContext as _;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_DETAIL_PANEL.into(),
+            themes::metrics::LAYOUT_WINDOW_POPOUT_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut panel = components::PluginPanel::new(
+                        "github-previewer:1".into(),
+                        "GitHub previewer".into(),
+                        "New issue".into(),
+                        cx,
+                    );
+                    panel.set_tree(scenario::plugin_issue_form_tree(), cx);
+                    panel
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "plugin_panel_issue", &v, &img, Tolerance::default());
+    }
+}
+
 /// Names for the audit log stage.
 struct StageNames;
 
