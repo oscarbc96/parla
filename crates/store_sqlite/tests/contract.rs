@@ -90,4 +90,5 @@ case!(
     read_marker_at_latest_clears_stored_counts,
     read_marker_below_latest_keeps_stored_counts,
     mark_unread_survives_a_reload,
+    live_post_unread_survives_a_reload,
 );

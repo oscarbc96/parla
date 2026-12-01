@@ -96,9 +96,9 @@ pub(crate) fn counts_loaded(
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
-/// A live post by someone else: update unread/mentions. Returns nothing; the
-/// caller follows with `maybe_mark_read`.
-pub(crate) fn on_live_post(state: &mut WorkspaceState, m: &Message) {
+/// A live post by someone else: update unread/mentions. Returns nothing;
+/// `live_post` follows with `maybe_mark_read`.
+fn on_live_post(state: &mut WorkspaceState, m: &Message) {
     let Some(me) = state.self_user.clone() else {
         return;
     };
@@ -115,6 +115,46 @@ pub(crate) fn on_live_post(state: &mut WorkspaceState, m: &Message) {
     if counts_as_mention(m, &me, conv, &state.user_groups) {
         conv.mentions += 1;
     }
+}
+
+/// A live post reached `m`'s conversation: count it, mark it read if the user
+/// is looking at it, and store the row when it stays unread with a changed
+/// badge. The stored row paints the sidebar after a restart, and the message
+/// write alone never raises its `unread`, `mentions` or `latest`.
+///
+/// One row write per change of the badge, not per post: more posts in a
+/// conversation already stored as unread write nothing, so the stored `latest`
+/// may trail them (`store_marker` covers the marker that would trip on it).
+pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Effect>) {
+    let c = &m.id.conversation;
+    let badge = |s: &WorkspaceState| s.conversations.get(c).map(|x| (x.unread, x.mentions));
+    let before = badge(state);
+    on_live_post(state, m);
+    maybe_mark_read(state, c, fx);
+    if badge(state) != before
+        && let Some(conv) = state.conversations.get(c).filter(|x| x.unread)
+    {
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![
+            conv.clone(),
+        ])));
+    }
+}
+
+/// Stores a read marker that came from the provider. A store clears the
+/// counts of a marker that reaches its stored `latest`, which trails live
+/// posts (`live_post`); a conversation the marker leaves unread stores its
+/// whole row instead, so the cache does not paint it as read.
+pub(crate) fn store_marker(
+    state: &WorkspaceState,
+    conversation: ConversationId,
+    ts: MessageTs,
+    fx: &mut Vec<Effect>,
+) {
+    let op = match state.conversations.get(&conversation).filter(|c| c.unread) {
+        Some(conv) => PersistOp::Conversations(vec![conv.clone()]),
+        None => PersistOp::ReadMarker { conversation, ts },
+    };
+    fx.push(Effect::Persist(op));
 }
 
 fn is_attentive(state: &WorkspaceState, c: &ConversationId) -> bool {
