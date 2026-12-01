@@ -519,8 +519,10 @@ async fn scrolling_down_from_an_island_does_not_jump_the_hole(cx: &mut TestAppCo
     assert_eq!(held(gaps()), pair("45.000000", "101.000000"));
     // The bottom of the island: what follows comes from the provider.
     s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
-    settle_until(cx, |_| held(gaps()) != pair("45.000000", "101.000000"));
-    assert_eq!(held(gaps()), pair("95.000000", "101.000000"));
+    // The page is two store writes: the page (closes 46..95 and records the
+    // hole above it, leaving the zero-width (45,46) for a moment) and then
+    // `CloseGap(45,95)`. Wait for the settled state, not the first change.
+    settle_until(cx, |_| held(gaps()) == pair("95.000000", "101.000000"));
     let newest = s.read_with(cx, |s, _| {
         s.state().windows[&cid("C1")]
             .messages()
