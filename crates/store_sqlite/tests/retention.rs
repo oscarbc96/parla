@@ -307,3 +307,32 @@ async fn vacuum_chunk_is_bounded_and_repeats_to_empty() {
     while s.vacuum_chunk(&w()).await.unwrap() > 0 {}
     assert_eq!(free(&s).await, 0);
 }
+
+/// Rows of a conversation opened lately are never deleted, so the scan must
+/// not read them: every launch would otherwise walk them again and queue a
+/// chunk of no-op deletes per thousand ahead of live writes.
+#[tokio::test]
+async fn prune_does_not_scan_recently_opened_conversations() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    sql(
+        &s,
+        "INSERT INTO conversations (id, kind, name, last_opened_ms) VALUES \
+           ('HOT',0,'h',99*86400000), ('COLD',0,'c',NULL); \
+         INSERT INTO opened (conversation_id, at_ms) VALUES ('HOT2', 99*86400000); \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 2000) \
+           SELECT 'HOT', printf('%d.000001', 1000+i), (1000+i)*1000000, 'w', 'w' FROM n; \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 1000) \
+           SELECT 'HOT2', printf('%d.000001', 1000+i), (1000+i)*1000000, 'w', 'w' FROM n; \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 10) \
+           SELECT 'COLD', printf('%d.000001', 1000+i*7), (1000+i*7)*1000000, 'w', 'w' FROM n;",
+    )
+    .await;
+    let (deleted, chunks, scanned) = s.prune_stats(&w(), NOW, 30).await.unwrap();
+    assert_eq!(deleted, 10);
+    assert_eq!(n(&s, "messages").await, 3000);
+    assert_eq!((chunks, scanned), (1, 10), "chunks, rows scanned");
+}
