@@ -405,7 +405,13 @@ impl<S: FilesSource> FilesTab<S> {
 
     /// The thumbnail row `f` shows: the preview the timeline shows (so a
     /// cached one is reused), when the setting allows it.
-    fn thumbnail(&mut self, f: &FileRef, inline: InlineImages, cx: &App) -> Option<ImageRef> {
+    fn thumbnail(
+        &mut self,
+        f: &FileRef,
+        inline: InlineImages,
+        window: gpui::WindowId,
+        cx: &App,
+    ) -> Option<ImageRef> {
         if f.kind != FileKind::Image || f.tombstone {
             return None;
         }
@@ -414,8 +420,7 @@ impl<S: FilesSource> FilesTab<S> {
             InlineImages::Always => true,
             InlineImages::Never => false,
             InlineImages::OnClick => *self.cached_thumbs.entry(f.id.clone()).or_insert_with(|| {
-                cx.try_global::<crate::media::ImageCache>()
-                    .is_some_and(|c| c.on_disk(&src))
+                crate::media::image_cache(Some(window), cx).is_some_and(|c| c.on_disk(&src))
             }),
         };
         show.then_some(src)
@@ -493,7 +498,7 @@ impl<S: FilesSource> FilesTab<S> {
             };
             let name = display_name(f);
             let meta = self.metas.get(i).cloned().unwrap_or_default();
-            let thumb = self.thumbnail(f, inline, cx);
+            let thumb = self.thumbnail(f, inline, window.window_handle().window_id(), cx);
             let lead = match thumb {
                 Some(src) => {
                     let key = format!("files-thumb-{i}");

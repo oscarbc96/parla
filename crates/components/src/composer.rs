@@ -2745,7 +2745,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             let image = item
                 .image
                 .clone()
-                .filter(|_| cx.has_global::<crate::media::ImageCache>());
+                .filter(|_| crate::media::has_image_cache(cx));
             let alt = item.label.clone();
             let mut row = div()
                 .id(("completion", i))

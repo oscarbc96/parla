@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use domain::ImageRef;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use gpui::{App, AsyncApp, BorrowAppContext, Global, Pixels, RenderImage, Size};
+use gpui::{App, AsyncApp, Global, Pixels, RenderImage, Size};
 use lru::LruCache;
 
 use super::anim::Animation;
@@ -177,6 +177,9 @@ struct Entry {
 }
 
 pub struct ImageCache {
+    /// Unique per cache, so a background load finishes into the cache that
+    /// started it ([`super::caches`]).
+    id: u64,
     fetcher: Arc<dyn MediaFetcher>,
     /// `<cache_dir>/media/<provider>/<workspace>`.
     disk: PathBuf,
@@ -213,7 +216,9 @@ fn device_px(v: Pixels, scale: f32) -> u32 {
 
 impl ImageCache {
     pub fn new(fetcher: Arc<dyn MediaFetcher>, disk: PathBuf, budget_bytes: usize) -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             fetcher,
             disk_budget: Arc::new(DiskBudget::new(disk.clone(), DISK_CAP_BYTES)),
             disk,
@@ -227,6 +232,11 @@ impl ImageCache {
             on_failure: None,
             on_success: None,
         }
+    }
+
+    /// This cache's unique id.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// Reports every loaded image to `hook`.
@@ -272,6 +282,7 @@ impl ImageCache {
             }
         }
         if self.inflight.insert(key) {
+            let id = self.id;
             let disk_budget = self.disk_budget.clone();
             let path = self.disk.join(format!("{:032x}", key.src));
             let src = src.clone();
@@ -285,9 +296,13 @@ impl ImageCache {
                     None => {
                         let url = k.src;
                         let dl = cx.update(|cx| {
-                            cx.update_global::<ImageCache, _>(|c, _| c.download(url, &src))
+                            super::caches::with_cache_id(id, cx, |c, _| c.download(url, &src))
                         });
-                        let got = dl.await;
+                        // The cache went away (its workspace signed out).
+                        let got = match dl {
+                            Some(dl) => dl.await,
+                            None => return,
+                        };
                         let got = got.map(|a| Arc::try_unwrap(a).unwrap_or_else(|a| (*a).clone()));
                         (got, false)
                     }
@@ -320,9 +335,7 @@ impl ImageCache {
                     }
                 };
                 cx.update(|cx| {
-                    if cx.has_global::<ImageCache>() {
-                        cx.update_global::<ImageCache, _>(|c, _| c.finish(k, result));
-                    }
+                    super::caches::with_cache_id(id, cx, |c, _| c.finish(k, result));
                     cx.refresh_windows();
                 });
             })
@@ -382,6 +395,17 @@ impl ImageCache {
             self.used -= old.bytes;
         }
         self.evict();
+    }
+
+    /// Drops the least recently used entry, keeping the newest one; returns
+    /// the bytes freed.
+    pub(crate) fn evict_one(&mut self) -> Option<usize> {
+        if self.lru.len() <= 1 {
+            return None;
+        }
+        let (_, e) = self.lru.pop_lru()?;
+        self.used -= e.bytes;
+        Some(e.bytes)
     }
 
     fn evict(&mut self) {

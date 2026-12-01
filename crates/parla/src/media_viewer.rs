@@ -38,6 +38,11 @@ pub trait ViewerHost {
     fn watch(&self, _window: &mut Window, _cx: &mut Context<MediaViewer>) -> Option<Subscription> {
         None
     }
+    /// The workspace the files belong to: they load through its image cache.
+    /// `None`: the active workspace's.
+    fn workspace(&self, _cx: &App) -> Option<settings::WorkspaceKey> {
+        None
+    }
 }
 
 /// The file is still in the workspace: its message is loaded with it, or the
@@ -64,6 +69,10 @@ impl ViewerHost for gpui::WeakEntity<crate::session::WorkspaceSession> {
         if self.update(cx, |s, cx| s.jump_to(id, cx)).is_ok() {
             cx.activate(true);
         }
+    }
+
+    fn workspace(&self, cx: &App) -> Option<settings::WorkspaceKey> {
+        Some(self.upgrade()?.read(cx).provider.workspace().clone())
     }
 
     fn watch(&self, window: &mut Window, cx: &mut Context<MediaViewer>) -> Option<Subscription> {
@@ -1131,16 +1140,19 @@ pub fn close(cx: &mut App) {
 }
 
 /// Opens the viewer on `gallery`, or shows it in the viewer already open.
-/// Images load through the active workspace's [`components::media::ImageCache`]
-/// (its fetcher and disk cache); without one nothing opens.
+/// Images load through the [`components::media::ImageCache`] of the host's
+/// workspace (its fetcher and disk cache); without one nothing opens.
 pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
     if gallery.is_empty() {
         return;
     }
+    let ws = host.workspace(cx);
     let images = |cx: &App| {
-        cx.try_global::<components::media::ImageCache>().map(|c| {
-            ViewerCache::with_budget(c.fetcher(), c.disk_dir().to_path_buf(), c.disk_budget())
-        })
+        match &ws {
+            Some(ws) => components::media::image_cache_of(ws, cx),
+            None => components::media::image_cache(None, cx),
+        }
+        .map(|c| ViewerCache::with_budget(c.fetcher(), c.disk_dir().to_path_buf(), c.disk_budget()))
     };
     let Some(first) = images(cx) else {
         return;

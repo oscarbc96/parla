@@ -468,18 +468,18 @@ impl RenderOnce for AvatarFace {
                 colour
             }
         };
-        let loaded = match (&self.image, cx.has_global::<crate::media::ImageCache>()) {
-            (Some(src), true) => {
+        let loaded = match &self.image {
+            Some(src) => {
                 let scale = window.scale_factor();
                 let boxed = gpui::size(self.size, self.size);
-                match cx.update_global::<crate::media::ImageCache, _>(|c, cx| {
-                    c.get(src, boxed, scale, cx)
-                }) {
-                    crate::media::ImageState::Ready(image) => Some(image),
+                let win = Some(window.window_handle().window_id());
+                match crate::media::with_image_cache(win, cx, |c, cx| c.get(src, boxed, scale, cx))
+                {
+                    Some(crate::media::ImageState::Ready(image)) => Some(image),
                     _ => None,
                 }
             }
-            _ => None,
+            None => None,
         };
         if let Some(image) = loaded {
             return div()

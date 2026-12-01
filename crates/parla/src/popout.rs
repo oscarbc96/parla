@@ -738,6 +738,12 @@ fn open_inner(
         .open_window(
             crate::window_options::popout(bounds, matches!(target, PopOutTarget::Thread { .. })),
             move |window, cx| {
+                // Its images load through its own workspace, not the active
+                // one: bound before the first draw.
+                if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
+                    let id = window.window_handle().window_id();
+                    wh.update(cx, |w, cx| w.bind_media_window(&wsk, id, cx));
+                }
                 let view = build_view(t.clone(), wsk.clone(), sess.clone(), window, cx);
                 let title = view.read(cx).title(cx);
                 window.set_window_title(&title);
@@ -750,6 +756,7 @@ fn open_inner(
         target: target.clone(),
         handle: opened,
     });
+    let window_id = opened.window_id();
     if let Some(wh) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) {
         wh.update(cx, |w, cx| w.popout_opened(&ws, cx));
     }
@@ -764,6 +771,7 @@ fn open_inner(
                 task.detach();
             }
             view.release_thread(cx);
+            crate::media::unbind_window(cx, window_id);
             let quitting = cx
                 .try_global::<PopoutRegistry>()
                 .is_some_and(|r| r.quitting);

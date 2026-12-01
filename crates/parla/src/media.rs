@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use components::media::{DISK_CAP_BYTES, ImageCache, MediaError, MediaFetcher, prune_disk_cache};
+use components::media::{
+    DISK_CAP_BYTES, ImageCache, ImageCaches, MediaError, MediaFetcher, prune_disk_cache,
+};
 use domain::{ChatProvider, ImageRef, ProviderError};
 use futures::future::BoxFuture;
 use gpui::App;
@@ -188,8 +190,10 @@ fn component(s: &str) -> String {
         .collect()
 }
 
-/// Registers the [`ImageCache`] global for the active workspace. Call from the
-/// session wiring once the provider is up.
+/// Registers (or replaces) the [`ImageCache`] of workspace `ws` in the
+/// [`ImageCaches`] global: it fetches through `provider` into `ws`'s folder.
+/// The caches share one decoded-bytes budget, `image_cache_mb` of the active
+/// workspace ([`activate`]).
 pub fn install(
     cx: &mut App,
     provider: Arc<dyn ChatProvider>,
@@ -199,14 +203,64 @@ pub fn install(
 ) {
     let handle = crate::runtime::handle(cx);
     let dir = workspace_media_dir(cache_root, ws);
-    let budget = image_cache_mb as usize * 1024 * 1024;
+    let budget = mb_bytes(image_cache_mb);
     let report = Arc::new(LoadLog::default());
     let (fail, ok) = (report.clone(), report);
-    cx.set_global(
-        ImageCache::new(Arc::new(Fetcher::new(provider, handle)), dir, budget)
-            .with_failure_hook(Arc::new(move |e| fail.failed(e.kind(), Instant::now())))
-            .with_success_hook(Arc::new(move || ok.loaded())),
-    );
+    let cache = ImageCache::new(Arc::new(Fetcher::new(provider, handle)), dir, budget)
+        .with_failure_hook(Arc::new(move |e| fail.failed(e.kind(), Instant::now())))
+        .with_success_hook(Arc::new(move || ok.loaded()));
+    caches(cx, budget).insert(ws.clone(), cache);
+}
+
+fn mb_bytes(mb: u32) -> usize {
+    mb as usize * 1024 * 1024
+}
+
+fn caches(cx: &mut App, budget: usize) -> &mut ImageCaches {
+    if !cx.has_global::<ImageCaches>() {
+        cx.set_global(ImageCaches::new(budget));
+    }
+    cx.global_mut::<ImageCaches>()
+}
+
+/// Whether workspace `ws` has an image cache.
+pub fn installed(ws: &settings::WorkspaceKey, cx: &App) -> bool {
+    cx.try_global::<ImageCaches>()
+        .is_some_and(|r| r.contains(ws))
+}
+
+/// Windows without a binding (the main window) now show `ws`; the shared
+/// budget follows its `image_cache_mb`. Caches no window shows are dropped.
+pub fn activate(cx: &mut App, ws: Option<&settings::WorkspaceKey>, image_cache_mb: u32) {
+    let r = caches(cx, mb_bytes(image_cache_mb));
+    r.set_budget(mb_bytes(image_cache_mb));
+    r.set_active(ws.cloned());
+    r.drop_unused();
+}
+
+/// `window` (a pop-out) shows workspace `ws`: its images load through `ws`'s
+/// cache whichever workspace is active.
+pub fn bind_window(cx: &mut App, window: gpui::WindowId, ws: &settings::WorkspaceKey) {
+    if cx.has_global::<ImageCaches>() {
+        cx.global_mut::<ImageCaches>()
+            .bind_window(window, ws.clone());
+    }
+}
+
+/// `window` closed: forget its binding and drop caches no window shows.
+pub fn unbind_window(cx: &mut App, window: gpui::WindowId) {
+    if cx.has_global::<ImageCaches>() {
+        let r = cx.global_mut::<ImageCaches>();
+        r.unbind_window(window);
+        r.drop_unused();
+    }
+}
+
+/// Drops the cache of `ws` (its session stopped).
+pub fn remove(cx: &mut App, ws: &settings::WorkspaceKey) {
+    if cx.has_global::<ImageCaches>() {
+        cx.global_mut::<ImageCaches>().remove(ws);
+    }
 }
 
 /// Logs image load outcomes at info: a failure kind at most once a minute, the

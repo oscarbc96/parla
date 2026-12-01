@@ -2670,7 +2670,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             |src: &ImageRef, alt: &str| crate::media::image_hook_dimmed(src, alt, strength);
         let dimmed_emoji =
             |src: &ImageRef, alt: &str| crate::media::emoji_hook_dimmed(src, alt, strength);
-        if cx.has_global::<crate::media::ImageCache>() {
+        if crate::media::has_image_cache(cx) {
             if strength < 1.0 {
                 rcx.image = Some(&dimmed_image);
                 rcx.emoji = Some(&dimmed_emoji);

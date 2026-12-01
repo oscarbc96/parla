@@ -1,4 +1,4 @@
-//! The element that shows an image from the [`ImageCache`].
+//! The element that shows an image from its workspace's [`super::ImageCache`].
 
 use domain::ImageRef;
 use gpui::prelude::*;
@@ -12,10 +12,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::anim::{Animation, should_play};
-use super::cache::{ImageCache, ImageState};
+use super::cache::ImageState;
+use super::caches::{with_image_cache, with_wake_grid};
 
-/// An image fit into a `max_w` x `max_h` box. Without an [`ImageCache`] global
-/// (tests, early startup) it falls back to its alt text.
+/// An image fit into a `max_w` x `max_h` box, loaded through the cache of the
+/// workspace its window shows. Without one (tests, early startup) it falls
+/// back to its alt text.
 #[derive(IntoElement)]
 pub struct MediaImage {
     src: ImageRef,
@@ -113,12 +115,13 @@ fn fit_logical(w: f32, h: f32, mw: f32, mh: f32) -> (f32, f32) {
 
 impl RenderOnce for MediaImage {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if !cx.has_global::<ImageCache>() {
-            return self.placeholder(Some(self.alt_text(cx))).into_any_element();
-        }
         let scale = window.scale_factor();
         let boxed = size(px(self.max.0), px(self.max.1));
-        let state = cx.update_global::<ImageCache, _>(|c, cx| c.get(&self.src, boxed, scale, cx));
+        let win = Some(window.window_handle().window_id());
+        let Some(state) = with_image_cache(win, cx, |c, cx| c.get(&self.src, boxed, scale, cx))
+        else {
+            return self.placeholder(Some(self.alt_text(cx))).into_any_element();
+        };
         match state {
             ImageState::Loading => self.placeholder(None).into_any_element(),
             ImageState::Failed => self.placeholder(Some(self.alt_text(cx))).into_any_element(),
@@ -132,7 +135,7 @@ impl RenderOnce for MediaImage {
                 };
                 let cover = self.cover;
                 let mode = self.autoplay.unwrap_or_else(|| autoplay_setting(cx));
-                let anim = animation_for(cx, &self.src, boxed, scale, mode);
+                let anim = animation_for(win, cx, &self.src, boxed, scale, mode);
                 match anim {
                     None => img(image)
                         .w(px(w))
@@ -211,7 +214,8 @@ pub fn autoplay_setting(cx: &App) -> GifAutoplay {
 /// the cap (not the GIF's own frame time) bounds the CPU cost.
 fn wake_after(cx: &mut App, d: Duration) {
     const GRID: Duration = Duration::from_millis(100);
-    if !cx.has_global::<ImageCache>() {
+    let now = cx.background_executor().now();
+    let Some(epoch) = with_wake_grid(cx, |g| g.grid_epoch(now)) else {
         // No shared grid to join (no workspace's cache is installed): one
         // timer per painted frame, which only this animation's repaint re-arms.
         let d = d.max(GRID);
@@ -221,19 +225,17 @@ fn wake_after(cx: &mut App, d: Duration) {
         })
         .detach();
         return;
-    }
-    let now = cx.background_executor().now();
-    let epoch = cx.update_global::<ImageCache, _>(|c, _| c.grid_epoch(now));
+    };
     let steps = (now + d).saturating_duration_since(epoch).as_nanos() / GRID.as_nanos() + 1;
     let due = epoch + GRID * steps as u32;
     let d = due.saturating_duration_since(now);
-    if !cx.update_global::<ImageCache, _>(|c, _| c.arm_wake(due)) {
+    if !with_wake_grid(cx, |g| g.arm_wake(due)).unwrap_or(false) {
         return;
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(d).await;
         cx.update(|cx| {
-            if cx.update_global::<ImageCache, _>(|c, _| c.take_wake(due)) {
+            if with_wake_grid(cx, |g| g.take_wake(due)).unwrap_or(false) {
                 cx.refresh_windows();
             }
         });
@@ -279,6 +281,7 @@ pub fn emoji_hook_dimmed(src: &ImageRef, alt: &str, strength: f32) -> AnyElement
 /// The animation to drive for `src`, or `None` when it must stay on its first
 /// frame: autoplay is off or the app runs with frozen motion.
 pub fn animation_for(
+    window: Option<gpui::WindowId>,
     cx: &mut App,
     src: &ImageRef,
     boxed: Size<Pixels>,
@@ -288,7 +291,7 @@ pub fn animation_for(
     if autoplay == GifAutoplay::Never || crate::motion(cx) == crate::Motion::Frozen {
         return None;
     }
-    cx.update_global::<ImageCache, _>(|c, _| c.animation(src, boxed, scale))
+    with_image_cache(window, cx, |c, _| c.animation(src, boxed, scale)).flatten()
 }
 
 #[cfg(test)]

@@ -323,8 +323,13 @@ impl Workspaces {
         if self.active.is_none() {
             self.active = Some(key.clone());
         }
+        // A new session has a new provider: replace the cache of a workspace
+        // that is shown (active, or in a pop-out).
         if self.active.as_ref() == Some(&key) {
-            self.install_media(&key, cx);
+            self.install_media(&key, true, cx);
+            self.activate_media(&key, cx);
+        } else if crate::media::installed(&key, cx) {
+            self.install_media(&key, true, cx);
         }
         self.refresh_timer(&key, cx);
         // Before `process_pending`: a queued link opens in the window, which
@@ -399,7 +404,12 @@ impl Workspaces {
         self.pending_links = keep;
     }
 
-    fn install_media(&self, key: &WorkspaceKey, cx: &mut Context<Self>) {
+    /// Installs the image cache of `key`; `replace` swaps an existing one
+    /// (a new provider), else an existing one is kept with its decoded images.
+    fn install_media(&self, key: &WorkspaceKey, replace: bool, cx: &mut App) {
+        if !replace && crate::media::installed(key, cx) {
+            return;
+        }
         let Some(e) = self.entries.iter().find(|e| &e.key == key) else {
             return;
         };
@@ -409,6 +419,25 @@ impl Workspaces {
             .as_ref()
             .map_or_else(settings::paths::cache_dir, |d| d.cache.clone());
         crate::media::install(cx, e.provider.clone(), key, &cache, mb);
+    }
+
+    /// Makes `key`'s image cache the one windows without a binding (the main
+    /// window) read; drops the caches no window shows.
+    fn activate_media(&self, key: &WorkspaceKey, cx: &mut App) {
+        let mb = self
+            .entries
+            .iter()
+            .find(|e| &e.key == key)
+            .map(|e| e.session.read(cx).settings(cx).performance.image_cache_mb);
+        let mb = mb.unwrap_or(settings::PerformanceSettings::default().image_cache_mb);
+        crate::media::activate(cx, Some(key), mb);
+    }
+
+    /// A pop-out of `key` opened in `window`: it loads images through `key`'s
+    /// cache (installed if missing), whichever workspace is active.
+    pub fn bind_media_window(&self, key: &WorkspaceKey, window: gpui::WindowId, cx: &mut App) {
+        self.install_media(key, false, cx);
+        crate::media::bind_window(cx, window, key);
     }
 
     /// Makes `key` the active workspace: cancels its lean timer, wakes it if
@@ -423,12 +452,14 @@ impl Workspaces {
             self.refresh_timer(&prev, cx);
         }
         self.refresh_timer(key, cx);
-        // Reinstalling replaces the image cache and drops its decoded entries.
+        // The previous workspace's cache goes (with its decoded images)
+        // unless a pop-out still shows it.
         if changed {
             // The viewer shows another workspace's files: it never carries over.
             crate::media_viewer::close(cx);
             crate::code_viewer::close(cx);
-            self.install_media(key, cx);
+            self.install_media(key, false, cx);
+            self.activate_media(key, cx);
         }
         self.write_active(key, cx);
         cx.emit(WorkspacesEvent::Activated(key.clone()));
@@ -624,6 +655,7 @@ impl Workspaces {
     fn stop(&mut self, key: &WorkspaceKey, cx: &mut App) {
         self.bump_start_gen(key);
         self.entries.retain(|e| &e.key != key);
+        crate::media::remove(cx, key);
         self.deferred.retain(|(p, _)| p.workspace() != key);
         self.registry.set_running(key, false);
         if let Some(n) = cx
