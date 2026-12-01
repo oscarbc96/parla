@@ -264,6 +264,211 @@ fn window_caps_and_flags_more() {
     assert!(s.windows[&cid("c1")].has_more_before());
 }
 
+fn full_window(cap: usize, from: u32, to: u32) -> WorkspaceState {
+    let mut s = state(cap);
+    reduce(&mut s, Input::Open(cid("c1")));
+    history(&mut s, from, to, true);
+    s
+}
+fn history(s: &mut WorkspaceState, from: u32, to: u32, has_more: bool) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: (from..=to)
+                    .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
+                    .collect(),
+                has_more,
+            },
+        },
+    )
+}
+
+/// A page of older messages stays in a full window: the newest rows make
+/// room and the window is detached from the live end.
+#[test]
+fn older_page_into_a_full_window_is_kept() {
+    let mut s = full_window(3, 10, 12);
+    let rev = s.windows[&cid("c1")].revision();
+    history(&mut s, 8, 9, true);
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(texts(&s, "c1"), ["8", "9", "10"]);
+    assert!(w.has_more_before() && w.has_more_after() && !w.is_live());
+    assert_ne!(w.revision(), rev);
+    // The last older page ends the history without losing its rows.
+    history(&mut s, 6, 7, false);
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(texts(&s, "c1"), ["6", "7", "8"]);
+    assert!(!w.has_more_before() && w.has_more_after());
+}
+
+/// A first page larger than the window, or a newer page, still keeps the
+/// newest rows and leaves the window live.
+#[test]
+fn newest_page_into_a_window_stays_live() {
+    let mut s = full_window(3, 10, 14);
+    assert_eq!(texts(&s, "c1"), ["12", "13", "14"]);
+    history(&mut s, 13, 16, true);
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(texts(&s, "c1"), ["14", "15", "16"]);
+    assert!(w.is_live() && w.has_more_before());
+}
+
+/// After older pages detached the window, scrolling back down loads newer
+/// pages until it is live again, and live posts wait for that.
+#[test]
+fn window_detached_by_older_pages_returns_to_live() {
+    let mut s = full_window(3, 10, 12);
+    history(&mut s, 8, 9, true);
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "13.000000", "13"))),
+    );
+    assert_eq!(texts(&s, "c1"), ["8", "9", "10"]);
+    let fx = reduce(
+        &mut s,
+        Input::Focus {
+            conversation: Some(cid("c1")),
+            at_bottom: true,
+            window_active: true,
+        },
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::FetchNewer { conversation, after }
+            if *conversation == cid("c1") && *after == ts("10.000000")
+    )));
+    let newer = |from: u32, to: u32, has_more| Input::NewerLoaded {
+        conversation: cid("c1"),
+        page: HistoryPage {
+            messages: (from..=to)
+                .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
+                .collect(),
+            has_more,
+        },
+    };
+    reduce(&mut s, newer(11, 12, true));
+    assert_eq!(texts(&s, "c1"), ["10", "11", "12"]);
+    assert!(!s.windows[&cid("c1")].is_live());
+    reduce(&mut s, newer(13, 13, false));
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(texts(&s, "c1"), ["11", "12", "13"]);
+    assert!(w.is_live() && w.has_more_before());
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "14.000000", "14"))),
+    );
+    assert_eq!(texts(&s, "c1"), ["12", "13", "14"]);
+}
+
+fn states(s: &WorkspaceState) -> Vec<(String, bool)> {
+    s.windows[&cid("c1")]
+        .messages()
+        .iter()
+        .map(|m| (m.text.to_string(), m.state == DeliveryState::Delivered))
+        .collect()
+}
+fn row(text: &str, delivered: bool) -> (String, bool) {
+    (text.to_string(), delivered)
+}
+
+/// Unsent rows are the user's: an older page makes room by dropping the
+/// newest confirmed rows, never a pending or failed send.
+#[test]
+fn older_page_keeps_unsent_rows() {
+    let mut s = full_window(3, 10, 11);
+    send(&mut s, "mine", "k1");
+    history(&mut s, 8, 9, true);
+    assert_eq!(
+        states(&s),
+        [row("8", true), row("9", true), row("mine", false)]
+    );
+    assert!(s.windows[&cid("c1")].has_more_after());
+    // A failed send stays in place, to retry.
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c1"),
+            id: cmid("k1"),
+            result: Err(domain::ProviderError::Other("boom".into())),
+        },
+    );
+    let w = &s.windows[&cid("c1")];
+    assert_eq!(
+        w.messages().last().map(|m| m.state.clone()),
+        Some(DeliveryState::Failed("boom".into()))
+    );
+    // A page larger than the room left keeps its oldest rows, without a hole.
+    history(&mut s, 5, 7, true);
+    assert_eq!(
+        states(&s),
+        [row("5", true), row("6", true), row("mine", false)]
+    );
+}
+
+/// A send that finishes while the window is detached settles its row: it
+/// is no longer shown as unsent, the held history keeps no hole, and the
+/// message is there once the window is live again.
+#[test]
+fn send_finishing_while_detached_settles_its_row() {
+    let mut s = full_window(3, 10, 11);
+    send(&mut s, "mine", "k1");
+    history(&mut s, 8, 9, true);
+    let fx = reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c1"),
+            id: cmid("k1"),
+            result: Ok(echo("mine", "101.000001", "k1")),
+        },
+    );
+    assert!(changed(&fx, &Changed::Timeline(cid("c1"))));
+    assert_eq!(states(&s), [row("8", true), row("9", true)]);
+    let w = &s.windows[&cid("c1")];
+    assert!(w.has_more_after());
+    assert_eq!(w.newest_delivered_ts(), Some(&ts("9.000000")));
+    reduce(
+        &mut s,
+        Input::NewerLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![
+                    msg("c1", "10.000000", "10"),
+                    msg("c1", "11.000000", "11"),
+                    echo("mine", "101.000001", "k1"),
+                ],
+                has_more: false,
+            },
+        },
+    );
+    assert_eq!(
+        states(&s),
+        [row("10", true), row("11", true), row("mine", true)]
+    );
+    assert!(s.windows[&cid("c1")].is_live());
+}
+
+/// A gap page older than everything held is kept the same way.
+#[test]
+fn gap_page_older_than_a_full_window_is_kept() {
+    let mut s = full_window(3, 10, 12);
+    reduce(
+        &mut s,
+        Input::GapPageLoaded {
+            conversation: cid("c1"),
+            after: Some(ts("5.000000")),
+            before: ts("10.000000"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "8.000000", "8"), msg("c1", "9.000000", "9")],
+                has_more: false,
+            },
+        },
+    );
+    assert_eq!(texts(&s, "c1"), ["8", "9", "10"]);
+    assert!(s.windows[&cid("c1")].has_more_after());
+}
+
 #[test]
 fn edit_and_delete_in_window() {
     let mut s = state(200);
