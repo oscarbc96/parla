@@ -133,6 +133,10 @@ Els teus enllaços viuen a `keymap.json`, un array d'objectes de context i enlla
 ]
 ```
 
+Un bloc amb un `context` buit o que no sigui una expressió de context vàlida (per
+exemple `"Composer &&"`) s'ignora i Parla mostra un avís; omet `context` per a un
+enllaç global.
+
 `null` treu un enllaç predeterminat. Els comentaris es conserven quan Parla escriu
 el fitxer. Els canvis s'apliquen a l'instant.
 

@@ -359,3 +359,21 @@ fn keymap_writes_follow_a_symlink() {
             .contains("app::Quit")
     );
 }
+
+#[test]
+fn bad_context_drops_the_binding_instead_of_going_global() {
+    for ctx in ["Composer &&", ""] {
+        let user = parse(&format!(
+            r#"[{{"context":"{ctx}","bindings":{{"j":"app::OpenSettings"}}}}]"#
+        ));
+        let (bindings, warnings) = resolve_bindings(&[], &user, &known);
+        assert!(bindings.is_empty(), "context {ctx:?} must not bind");
+        assert_eq!(
+            warnings,
+            vec![KeymapWarning::BadContext {
+                context: ctx.into(),
+                keystrokes: "j".into()
+            }]
+        );
+    }
+}

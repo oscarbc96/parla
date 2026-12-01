@@ -127,6 +127,7 @@ mcp-notice-socket-unsafe = MCP: the folder { $path } is not private to your user
 mcp-notice-audit = MCP: the audit log cannot be opened. Run "Rebuild audit log" to start a new one.
 warning-keymap = keymap: { $detail }
 warning-keymap-bad-keystrokes = keymap: bad keystrokes { $keystrokes }
+warning-keymap-bad-context = keymap: bad context "{ $context }" for { $keystrokes }, binding ignored
 
 ## Files
 file-error-no-download = This file cannot be downloaded

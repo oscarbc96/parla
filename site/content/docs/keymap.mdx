@@ -133,6 +133,10 @@ Your bindings live in `keymap.json`, an array of context and binding objects:
 ]
 ```
 
+A block whose `context` is empty or not a valid context expression (for example
+`"Composer &&"`) is ignored and Parla shows a warning; leave `context` out for a
+global binding.
+
 `null` removes a default binding. Comments are kept when Parla writes the file.
 Changes apply at once.
 

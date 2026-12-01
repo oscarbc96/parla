@@ -133,6 +133,10 @@ Tus enlaces viven en `keymap.json`, un array de objetos de contexto y enlaces:
 ]
 ```
 
+Un bloque cuyo `context` esté vacío o no sea una expresión de contexto válida (por
+ejemplo `"Composer &&"`) se ignora y Parla muestra un aviso; omite `context` para
+un atajo global.
+
 `null` quita un enlace predeterminado. Los comentarios se conservan cuando Parla
 escribe el archivo. Los cambios se aplican al instante.
 
