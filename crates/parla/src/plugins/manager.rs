@@ -449,6 +449,40 @@ impl State {
     }
 }
 
+/// Why installing an official plugin did not happen. Nothing was
+/// installed. The settings page words each one; the underlying error is
+/// logged where it happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstallFailure {
+    /// A program the plugin runs (`gh`) was not found, or its saved path is
+    /// unusable.
+    ProgramMissing(String),
+    /// This build carries no package for the plugin.
+    NotInBuild,
+    /// The download could not reach the server.
+    Offline,
+    /// The release has no such package (HTTP 404).
+    NotPublished,
+    /// Any other download failure (server error, too large, bad response).
+    Download,
+    /// The downloaded package did not match this build's checksum or is
+    /// not a valid package.
+    Verification,
+    /// The plugin needs a newer Parla.
+    NeedsNewerApp,
+    /// What the plugin may do, or where its program is, changed between the
+    /// dialog and Install.
+    GrantChanged,
+    /// The plugin index blocks it.
+    Blocked,
+    /// It is already installed.
+    AlreadyInstalled,
+    /// Nothing waits for the install dialog's answer.
+    NotPending,
+    /// The plugins folder, store or installer failed.
+    Failed,
+}
+
 /// Why a package chosen with "Install from file…" was refused. Nothing was
 /// installed. The settings page words each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -625,57 +659,62 @@ impl PluginManager {
     /// then [`Self::commit_install`] with the manifest's own capabilities.
     /// For a caller that cannot show the install dialog (the GIF picker).
     pub async fn install(&self, id: &str) -> Result<(), GifError> {
-        self.prepare_install(id).await?;
-        self.commit_install(id, true).await
+        let gif_error = |e: InstallFailure| GifError::Failed(format!("{e:?}"));
+        self.prepare_install(id).await.map_err(gif_error)?;
+        self.commit_install(id, true).await.map_err(gif_error)
     }
 
     /// Downloads, verifies and stages official plugin `id`, and returns what
     /// the install dialog shows. Nothing is installed: the staged package
     /// waits for [`Self::commit_install`]. A second prepare for the same
     /// plugin replaces the first.
-    pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, GifError> {
-        let official = official::get(id).ok_or(GifError::NeedsSetup)?;
+    pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, InstallFailure> {
+        let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
         let Some(package) = official.package.filter(|_| self.state.config.packages) else {
-            return Err(GifError::Failed(
-                "the plugin is not available in this build".to_owned(),
-            ));
+            crate::log::warn(&format!("plugin {id}: no package in this build"));
+            return Err(InstallFailure::NotInBuild);
         };
         // The UI disables Install until every declared program resolves. Do
         // the same check here: a missing gh must not download or stage a
         // package that cannot be granted.
         if official.kind == official::OfficialKind::Renderer {
             let resolver = super::exec::ExecResolver::new(&self.state.config.settings_file);
-            for rule in &official::manifest(id)
-                .ok_or(GifError::NeedsSetup)?
-                .capabilities
-                .exec
-            {
+            let manifest = official::manifest(id).ok_or(InstallFailure::NotInBuild)?;
+            for rule in &manifest.capabilities.exec {
                 if resolver.resolve(id, &rule.program).is_none() {
-                    return Err(GifError::Failed(format!("{} was not found", rule.program)));
+                    crate::log::warn(&format!(
+                        "plugin {id}: {} not found: {:?}",
+                        rule.program,
+                        resolver.user_path(id, &rule.program)
+                    ));
+                    return Err(InstallFailure::ProgramMissing(rule.program.clone()));
                 }
             }
         }
         // An earlier staged package for this plugin goes first.
         self.drop_pending(official.id);
         let bytes = self.download(official.id, package).await?;
-        self.ensure_installer().await?;
+        self.ensure_installer().await.map_err(|e| {
+            crate::log::warn(&format!("plugin {id}: installer: {e:?}"));
+            InstallFailure::Failed
+        })?;
         std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
             crate::log::warn(&format!(
                 "gif plugins: cannot create the plugins folder: {e}"
             ));
-            GifError::Failed("the plugins folder could not be created".to_owned())
+            InstallFailure::Failed
         })?;
         let guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_ref() else {
-            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+            return Err(InstallFailure::Failed);
         };
         let staged = installer
             .stage_from_bytes(&bytes, package.sha256)
-            .map_err(install_error)?;
+            .map_err(|e| install_failure(id, e))?;
         let consent = installer
             .consent_request(&staged)
             .await
-            .map_err(install_error)?;
+            .map_err(|e| install_failure(id, e))?;
         drop(guard);
         let previous = self
             .state
@@ -699,7 +738,7 @@ impl PluginManager {
     /// Answers the install dialog for `id`: `accepted` commits the staged
     /// package with the grant the dialog showed; otherwise the staged
     /// package is dropped and nothing is written.
-    pub async fn commit_install(&self, id: &str, accepted: bool) -> Result<(), GifError> {
+    pub async fn commit_install(&self, id: &str, accepted: bool) -> Result<(), InstallFailure> {
         let pending = self
             .state
             .pending
@@ -707,7 +746,7 @@ impl PluginManager {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
         let Some((staged, grant)) = pending else {
-            return Err(GifError::Failed("no-pending-install".to_owned()));
+            return Err(InstallFailure::NotPending);
         };
         if !accepted {
             drop(staged);
@@ -715,12 +754,12 @@ impl PluginManager {
         }
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
-            return Err(GifError::Failed("the installer is unavailable".to_owned()));
+            return Err(InstallFailure::Failed);
         };
         installer
             .commit(staged, grant)
             .await
-            .map_err(install_error)?;
+            .map_err(|e| install_failure(id, e))?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
         Ok(())
@@ -893,13 +932,13 @@ impl PluginManager {
         }
     }
 
-    async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, GifError> {
+    async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, InstallFailure> {
         #[cfg(debug_assertions)]
         if let Some(dir) = std::env::var_os(OFFICIAL_PLUGINS_DIR) {
             let path = PathBuf::from(dir).join(package.file);
             return std::fs::read(&path).map_err(|e| {
                 crate::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
-                GifError::Failed("the plugin package could not be read".to_owned())
+                InstallFailure::Download
             });
         }
         let url = format!(
@@ -910,7 +949,7 @@ impl PluginManager {
         );
         self.state.config.downloader.fetch(&url).await.map_err(|e| {
             crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
-            GifError::Failed(format!("the plugin download failed: {e}"))
+            download_failure(&e)
         })
     }
 
@@ -1371,6 +1410,32 @@ fn file_install_error(e: plugin_host::install::InstallError) -> FileInstallError
         E::NeedsNewerApp { .. } => FileInstallError::NeedsNewerApp,
         E::AlreadyInstalled { .. } | E::FolderExists(_) => FileInstallError::AlreadyInstalled,
         _ => FileInstallError::Failed,
+    }
+}
+
+/// What the settings page says about a failed download.
+fn download_failure(e: &super::download::DownloadError) -> InstallFailure {
+    use super::download::DownloadError as D;
+    match e {
+        D::Offline => InstallFailure::Offline,
+        D::Status(404) => InstallFailure::NotPublished,
+        D::Status(_) | D::TooLarge | D::Invalid => InstallFailure::Download,
+    }
+}
+
+/// What the settings page says about a failed stage, consent or commit; the
+/// error itself goes to the log.
+fn install_failure(id: &str, e: plugin_host::install::InstallError) -> InstallFailure {
+    use plugin_host::install::InstallError as E;
+    crate::log::warn(&format!("plugin {id}: install failed: {e}"));
+    match e {
+        E::Package(_) => InstallFailure::Verification,
+        E::NeedsNewerApp { .. } => InstallFailure::NeedsNewerApp,
+        E::GrantMismatch => InstallFailure::GrantChanged,
+        E::ExecNotFound(program) => InstallFailure::ProgramMissing(program),
+        E::Blocked(_) => InstallFailure::Blocked,
+        E::AlreadyInstalled { .. } | E::FolderExists(_) => InstallFailure::AlreadyInstalled,
+        E::NotInstalled | E::Io(_) | E::Settings(_) | E::Store(_) => InstallFailure::Failed,
     }
 }
 
@@ -2021,6 +2086,46 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failed install names its cause for the settings page instead of
+    /// one generic message.
+    #[test]
+    fn install_failures_keep_their_cause() {
+        use super::super::download::DownloadError as D;
+        use plugin_host::install::InstallError as E;
+        assert_eq!(download_failure(&D::Offline), InstallFailure::Offline);
+        assert_eq!(
+            download_failure(&D::Status(404)),
+            InstallFailure::NotPublished
+        );
+        assert_eq!(download_failure(&D::Status(500)), InstallFailure::Download);
+        assert_eq!(download_failure(&D::Invalid), InstallFailure::Download);
+        let id = "github-previewer";
+        assert_eq!(
+            install_failure(id, E::ExecNotFound("gh".into())),
+            InstallFailure::ProgramMissing("gh".into())
+        );
+        assert_eq!(
+            install_failure(id, E::GrantMismatch),
+            InstallFailure::GrantChanged
+        );
+        assert_eq!(
+            install_failure(
+                id,
+                E::Package(plugin_host::package::PackageError::HashMismatch)
+            ),
+            InstallFailure::Verification
+        );
+        assert_eq!(
+            install_failure(
+                id,
+                E::NeedsNewerApp {
+                    min: semver::Version::new(9, 0, 0)
+                }
+            ),
+            InstallFailure::NeedsNewerApp
+        );
+    }
 
     /// The app binary answers a doubled subcommand with its usage text, so
     /// every plugin compile fails: both ways of naming the compiler pass the
