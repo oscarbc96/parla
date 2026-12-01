@@ -138,6 +138,11 @@ impl Store for MemoryStore {
             }
             PersistOp::ReadMarker { conversation, ts } => {
                 if let Some(c) = w.conversations.get_mut(&conversation) {
+                    // A marker that reaches `latest` leaves nothing unread.
+                    if c.latest.as_ref().is_none_or(|l| *l <= ts) {
+                        c.unread = false;
+                        c.mentions = 0;
+                    }
                     c.last_read = Some(ts);
                 }
             }

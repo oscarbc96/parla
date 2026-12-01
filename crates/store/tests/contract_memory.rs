@@ -44,4 +44,6 @@ case!(
     conversation_files_pages_are_bounded,
     conversation_files_ties_never_skip,
     unparsable_ts_messages_stay_distinct,
+    read_marker_at_latest_clears_stored_counts,
+    read_marker_below_latest_keeps_stored_counts,
 );

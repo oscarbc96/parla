@@ -1264,3 +1264,55 @@ pub async fn unparsable_ts_messages_stay_distinct(s: &dyn Store) {
     }
     assert_eq!(seen, ["xyz", "6.000001"]);
 }
+
+async fn put_unread_conv(s: &dyn Store, w: &WorkspaceKey, latest: Option<&str>) {
+    let mut c = conv("C1", "C1");
+    c.latest = latest.map(ts);
+    c.last_read = Some(ts("1.000000"));
+    c.unread = true;
+    c.mentions = 3;
+    s.apply(w, PersistOp::Conversations(vec![c])).await.unwrap();
+}
+
+async fn mark(s: &dyn Store, w: &WorkspaceKey, t: &str) {
+    s.apply(
+        w,
+        PersistOp::ReadMarker {
+            conversation: cid("C1"),
+            ts: ts(t),
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// A read marker at or past the stored `latest` clears the stored counts, so
+/// the next cache paint does not show a conversation read before quitting as
+/// unread.
+pub async fn read_marker_at_latest_clears_stored_counts(s: &dyn Store) {
+    let w = ws("a");
+    // 10 > 5 by time, not by text.
+    for (latest, marker) in [
+        (Some("5.000000"), "5.000000"),
+        (Some("5.000000"), "10.000000"),
+        (None, "5.000000"),
+    ] {
+        put_unread_conv(s, &w, latest).await;
+        mark(s, &w, marker).await;
+        let got = s.conversations(&w).await.unwrap();
+        assert_eq!(got[0].last_read, Some(ts(marker)));
+        assert!(!got[0].unread, "latest {latest:?}, marker {marker}");
+        assert_eq!(got[0].mentions, 0, "latest {latest:?}, marker {marker}");
+    }
+}
+
+/// A marker short of the stored `latest` leaves messages unread: the counts stay.
+pub async fn read_marker_below_latest_keeps_stored_counts(s: &dyn Store) {
+    let w = ws("a");
+    put_unread_conv(s, &w, Some("10.000000")).await;
+    mark(s, &w, "5.000000").await;
+    let got = s.conversations(&w).await.unwrap();
+    assert_eq!(got[0].last_read, Some(ts("5.000000")));
+    assert!(got[0].unread);
+    assert_eq!(got[0].mentions, 3);
+}
