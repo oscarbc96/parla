@@ -43,6 +43,16 @@ under the video. The video
 is never shown in both places at once. There is no default shortcut for the
 window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
 
+On macOS the call window's title strip has two more controls. **Keep on top**
+keeps the call window above other apps' windows while it is on; it stays on for
+the rest of the session, also for the next call. **Mini window** swaps the call
+window for a small window in the bottom right corner of the screen that always
+stays on top: it shows the person speaking (their camera, or their initials when
+they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
+**Back to the call window** button in the corner closes it and opens the call
+window again. The mini window closes with the call. Both have actions you can
+bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
+
 A screen share is your whole main display. Parla leaves its own windows out, so
 they never appear in the share.
 

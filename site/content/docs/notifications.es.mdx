@@ -128,6 +128,16 @@ llegando. Elige **Abrir Parla** en el icono para volver a mostrar la ventana.
 Define `"tray": false` en `settings.json` para quitar el icono y salir cuando se
 cierre la última ventana.
 
+En Linux el icono va en la bandeja del sistema, como StatusNotifierItem: el panel
+de KDE lo muestra, y GNOME también con la extensión AppIndicator. Es el icono de
+la app, con un punto del color de la insignia cuando algo te menciona, y su menú
+tiene las mismas entradas sin los atajos de teclado; hacer clic en el icono abre
+Parla. Cerrar la ventana mantiene Parla en marcha en la bandeja, y **Abrir
+Parla** abre una ventana nueva. Linux no tiene Dock, así que Ajustes, General
+muestra **Icono de la bandeja** en su lugar, un interruptor para el icono. Sin
+un anfitrión de bandeja, cerrar la última ventana sale de Parla, como con el
+icono desactivado.
+
 En macOS, **Dock y barra de menús** en Ajustes, General elige si el icono del Dock
 se muestra siempre, solo mientras hay una ventana abierta o nunca. Las dos
 últimas opciones necesitan el icono de la barra de menús.

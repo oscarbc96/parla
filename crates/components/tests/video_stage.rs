@@ -242,3 +242,30 @@ fn a_strip_scrolls_only_when_its_tiles_do_not_fit() {
     );
     assert!(!video_strip(2, px(440.0)).overflows, "two fit");
 }
+
+#[test]
+fn the_mini_window_shows_the_speaker_alone() {
+    let m = VideoStageModel {
+        cameras: vec![own(), tile("a", false), tile("b", true)],
+        screen: Some(tile("s", false)),
+        fill: false,
+    };
+    let only = m.speaker_only();
+    assert_eq!(only.cameras, vec![tile("b", true)], "the speaker");
+    assert!(only.screen.is_none() && only.fill);
+
+    let quiet = VideoStageModel {
+        cameras: vec![own(), tile("a", false), tile("c", false)],
+        ..Default::default()
+    };
+    assert_eq!(
+        quiet.speaker_only().cameras,
+        vec![tile("a", false)],
+        "nobody speaks: the first other camera"
+    );
+    let alone = VideoStageModel {
+        cameras: vec![own()],
+        ..Default::default()
+    };
+    assert!(alone.speaker_only().is_empty(), "never the self view");
+}

@@ -17,6 +17,9 @@ use crate::message_row::PreviewLine;
 use crate::saved_view::list_note;
 use crate::send_later::SendLaterConfig;
 
+mod later;
+pub use later::{LaterGroup, LaterItem, LaterRow, later_aside_fits, later_groups};
+
 gpui::actions!(workspace, [AllUnreads, AllMentions, AllScheduled]);
 
 /// Key context of the views.
@@ -115,6 +118,13 @@ pub trait AggregateSource {
     ) -> Vec<PreviewLine> {
         Vec::new()
     }
+    /// Every workspace's saved ("Later") items, in workspace order, for the
+    /// aside beside All unreads.
+    fn later(&self, _cx: &App) -> Vec<LaterItem> {
+        Vec::new()
+    }
+    /// Asks every workspace to load its saved list (All unreads opened).
+    fn load_later(&mut self, _cx: &mut App) {}
     /// Zone and clock for the times shown.
     fn config(&self, cx: &App) -> SendLaterConfig;
 }
@@ -264,6 +274,10 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     /// Folded groups, and groups showing all their previews.
     collapsed: HashSet<GroupKey>,
     expanded: HashSet<GroupKey>,
+    /// The Later aside's groups (All unreads only), done items included.
+    later: Vec<LaterGroup>,
+    /// The aside's Done chip is on (else In progress).
+    later_done: bool,
     focus: FocusHandle,
     _observe: Subscription,
 }
@@ -289,14 +303,20 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             ws_menu_just_closed: false,
             collapsed: HashSet::new(),
             expanded: HashSet::new(),
+            later: Vec::new(),
+            later_done: false,
             focus: cx.focus_handle(),
             _observe: observe,
         };
+        if kind == AggregateKind::Unreads {
+            this.session.update(cx, |s, cx| s.load_later(cx));
+        }
         let (mut rows, tags, counts) = this.read(cx);
         this.fill_previews(&mut rows, cx);
         this.rows = rows;
         this.workspaces = tags;
         this.counts = counts;
+        this.later = this.read_later(cx);
         this
     }
 
@@ -465,6 +485,11 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let (mut rows, tags, counts) = self.read(cx);
         self.fill_previews(&mut rows, cx);
+        let later = self.read_later(cx);
+        if later != self.later {
+            self.later = later;
+            cx.notify();
+        }
         if rows != self.rows || tags != self.workspaces || counts != self.counts {
             self.rows = rows;
             self.workspaces = tags;
@@ -720,7 +745,7 @@ pub(crate) fn button(
 fn chip(
     id: &'static str,
     on: bool,
-    icon: crate::icon::IconName,
+    icon: Option<crate::icon::IconName>,
     label: SharedString,
     trailing: Option<crate::icon::IconName>,
     theme: &themes::Theme,
@@ -762,7 +787,7 @@ fn chip(
         .focusable()
         .focus_visible(crate::controls::focus_style(colors))
         .role(gpui::Role::Button)
-        .child(crate::icon::Icon::new(icon).size(m::ICON_SIZE_SM).color(fg))
+        .children(icon.map(|i| crate::icon::Icon::new(i).size(m::ICON_SIZE_SM).color(fg)))
         .child(label)
         .children(trailing.map(|t| crate::icon::Icon::new(t).size(m::ICON_SIZE_SM).color(fg)))
 }
@@ -865,7 +890,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
         let c = chip(
             "aggregate-chip-workspaces",
             true,
-            crate::icon::IconName::Layers,
+            Some(crate::icon::IconName::Layers),
             label,
             Some(crate::icon::IconName::ChevDown),
             theme,
@@ -955,7 +980,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
 }
 
 impl<S: AggregateSource + 'static> Render for AggregateView<S> {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use themes::metrics as m;
         let theme = cx.theme().clone();
         let colors = theme.colors();
@@ -1432,7 +1457,7 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             let c = chip(
                 "aggregate-chip-mentions",
                 on,
-                crate::icon::IconName::Filter,
+                Some(crate::icon::IconName::Filter),
                 t!(cx, "aggregate-mentions-only").into_owned().into(),
                 None,
                 &theme,
@@ -1441,6 +1466,9 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             crate::controls::on_activate(c, cx, move |this, _, cx| this.set_mentions_only(!on, cx))
         });
         let tabs = activity.then(|| self.tabs(&theme, cx));
+        // The Later aside beside All unreads, when the window has room for it.
+        let aside = (unreads && later_aside_fits(window.viewport_size().width))
+            .then(|| self.later_aside(&theme, cx));
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
@@ -1498,6 +1526,6 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             )
             .children(tabs)
             .children(confirm)
-            .child(body)
+            .child(div().flex().flex_1().min_h_0().child(body).children(aside))
     }
 }

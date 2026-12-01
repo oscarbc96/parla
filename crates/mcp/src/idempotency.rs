@@ -3,9 +3,12 @@
 //! for 10 minutes. A key is claimed before the user is asked, so a concurrent
 //! retry waits for the first call and then replays its result. Keys outlive
 //! the connection, so a retry after a shim reconnect is still recognised.
+//! A result is stored with a fingerprint of its request: a key reused for a
+//! different request is refused, never answered with the first result.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, VecDeque, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -19,7 +22,31 @@ pub const MAX_CLIENTS: usize = 64;
 pub const TTL: Duration = Duration::from_secs(10 * 60);
 pub const MAX_KEY_LEN: usize = 64;
 
-type Stored = Option<(Instant, Value)>;
+/// What a request asked for, so a reused key is told apart from a retry.
+/// Only compared within this process, so the hasher need not be stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint(u64);
+
+impl Fingerprint {
+    pub fn of(request: &impl Hash) -> Fingerprint {
+        let mut h = DefaultHasher::new();
+        request.hash(&mut h);
+        Fingerprint(h.finish())
+    }
+}
+
+/// What a held key says about a request.
+#[derive(Debug, PartialEq)]
+pub enum Replay {
+    /// Nothing stored (or it expired): do the write.
+    Fresh,
+    /// The same request already ran: this is its result.
+    Stored(Value),
+    /// The key holds the result of a different request.
+    Mismatch,
+}
+
+type Stored = Option<(Instant, Fingerprint, Value)>;
 
 /// One key's claim: empty until the first call stores its result.
 #[derive(Default)]
@@ -38,22 +65,24 @@ impl Slot {
         Arc::strong_count(&self.0) == 1
             && self.0.try_lock().is_ok_and(|s| {
                 s.as_ref()
-                    .is_none_or(|(at, _)| now.saturating_duration_since(*at) >= TTL)
+                    .is_none_or(|(at, ..)| now.saturating_duration_since(*at) >= TTL)
             })
     }
 }
 
 impl Held {
-    /// The stored result, when it was stored less than [`TTL`] ago.
-    pub fn replay(&self, now: Instant) -> Option<Value> {
-        self.0
-            .as_ref()
-            .filter(|(at, _)| now.saturating_duration_since(*at) < TTL)
-            .map(|(_, v)| v.clone())
+    /// The result stored less than [`TTL`] ago, when it answers `request`.
+    pub fn replay(&self, request: Fingerprint, now: Instant) -> Replay {
+        match self.0.as_ref() {
+            Some((at, _, _)) if now.saturating_duration_since(*at) >= TTL => Replay::Fresh,
+            Some((_, stored, v)) if *stored == request => Replay::Stored(v.clone()),
+            Some(_) => Replay::Mismatch,
+            None => Replay::Fresh,
+        }
     }
 
-    pub fn store(&mut self, result: Value, now: Instant) {
-        *self.0 = Some((now, result));
+    pub fn store(&mut self, request: Fingerprint, result: Value, now: Instant) {
+        *self.0 = Some((now, request, result));
     }
 }
 

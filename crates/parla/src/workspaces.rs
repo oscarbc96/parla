@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    AggregateSource, MentionItem, MentionLine, ScheduledItem, SendLaterConfig, UnreadItem,
-    WorkspaceTag,
+    AggregateSource, LaterItem, MentionItem, MentionLine, PreviewCache, ScheduledItem,
+    SendLaterConfig, UnreadItem, WorkspaceTag,
 };
 use domain::{
     AccountInfo, ChatProvider, Input, ProviderError, WorkspaceRef, all_mentions, all_scheduled,
@@ -50,6 +50,9 @@ struct Entry {
     provider: Arc<dyn ChatProvider>,
     /// The one-shot lean timer, while the workspace is hidden.
     timer: Option<Task<()>>,
+    /// Preview texts of its rows in the Later aside (bounded; per workspace,
+    /// since message ids repeat across workspaces).
+    later_previews: PreviewCache,
 }
 
 pub struct Workspaces {
@@ -307,7 +310,9 @@ impl Workspaces {
                 use crate::session::SessionEvent as E;
                 match ev {
                     E::LatePrompt => cx.emit(WorkspacesEvent::LatePrompt(late_key.clone())),
-                    E::Conversations | E::Scheduled | E::Members | E::Lean => cx.notify(),
+                    E::Conversations | E::Scheduled | E::Members | E::Lean | E::Saved => {
+                        cx.notify()
+                    }
                     _ => {}
                 }
             },
@@ -319,6 +324,7 @@ impl Workspaces {
             session,
             provider,
             timer: None,
+            later_previews: PreviewCache::default(),
         });
         if self.active.is_none() {
             self.active = Some(key.clone());
@@ -1118,6 +1124,41 @@ impl AggregateSource for Workspaces {
         cx: &App,
     ) -> Vec<components::PreviewLine> {
         self.preview_lines(workspace, conversation, cx)
+    }
+
+    fn later(&self, cx: &App) -> Vec<LaterItem> {
+        let mut out = Vec::new();
+        for e in &self.entries {
+            let s = e.session.read(cx);
+            let Some(page) = components::CollectionsSource::saved(s) else {
+                continue;
+            };
+            let tag = self.tag(&e.key, cx);
+            for i in &page.items {
+                out.push(LaterItem {
+                    workspace: tag.clone(),
+                    preview: components::preview(s, &i.message, &e.later_previews, cx),
+                    conversation: components::CollectionsSource::conversation_label(
+                        s,
+                        &i.message.conversation,
+                        cx,
+                    )
+                    .into(),
+                    saved_at: i.saved_at,
+                    due: i.due,
+                    done: i.done,
+                });
+            }
+        }
+        out
+    }
+
+    fn load_later(&mut self, cx: &mut App) {
+        for e in &self.entries {
+            if e.session.read(cx).state().caps.saved {
+                e.session.update(cx, |s, cx| s.apply(Input::OpenSaved, cx));
+            }
+        }
     }
 
     fn mark_all_read(&mut self, cx: &mut App) {

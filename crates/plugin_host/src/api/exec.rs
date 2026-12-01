@@ -1,7 +1,7 @@
 //! `parla:plugin/exec`: one local program with fixed commands (spec 7.4).
 //!
 //! Checked here, before the backend runs anything: the argument count and
-//! sizes, the grant (the program, where it resolves now against where it
+//! sizes and the length of the program name, the grant (the program, where it resolves now against where it
 //! resolved at consent, and the argument shapes), and at most 2 runs at a
 //! time and 30 a minute per instance. A run whose arguments are only a
 //! `write` shape changes something outside Parla: it is refused unless the
@@ -10,7 +10,10 @@
 //! is stopped while they read), and at most 6 of them are asked about a
 //! minute. Every run is written to the instance log: the
 //! program, its arguments, the exit code and the duration, never the output
-//! and never the free text of a write.
+//! and never the free text of a write. The line is bounded whatever the
+//! guest passes: at most [`MAX_ARGS`] arguments (then `+N more`), a size in
+//! place of an oversized argument or program name, and
+//! [`MAX_LOG_LINE_BYTES`] in all.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -31,6 +34,10 @@ pub const MAX_ARGS: usize = 32;
 /// Longest one argument, but the free text of a write shape (`--flag=**`),
 /// which is at most [`MAX_TEXT_ARG_BYTES`](crate::manifest::MAX_TEXT_ARG_BYTES).
 pub const MAX_ARG_BYTES: usize = 1024;
+/// Longest program name: a bare file name, never a path.
+pub const MAX_PROGRAM_BYTES: usize = 255;
+/// Longest line one run writes to the instance log, before its outcome.
+pub const MAX_LOG_LINE_BYTES: usize = 4096;
 
 /// The fixed part of one `run`, owned so no store borrow spans an await.
 pub(crate) struct ExecContext {
@@ -125,24 +132,53 @@ fn write_run(shape: &crate::manifest::ArgShape, program: &str, args: &[String]) 
     }
 }
 
+/// What the instance log shows for one value: itself, or its size when it
+/// is over `max` bytes.
+fn shown(value: &str, max: usize) -> String {
+    if value.len() > max {
+        format!("<{} bytes>", value.len())
+    } else {
+        value.to_owned()
+    }
+}
+
+/// `line` cut to [`MAX_LOG_LINE_BYTES`], on a character boundary.
+fn bounded(mut line: String) -> String {
+    const MARK: &str = "\u{2026}";
+    if line.len() > MAX_LOG_LINE_BYTES {
+        let mut end = MAX_LOG_LINE_BYTES - MARK.len();
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+        line.push_str(MARK);
+    }
+    line
+}
+
 /// `exec <program> [args]` for the instance log. The free text of a write
-/// (what the user typed) is logged as its size, never its content.
+/// (what the user typed) is logged as its size, never its content. Bounded
+/// for any input: a call over the limits is refused, but still logged.
 fn log_line(grant: &Grant, program: &str, args: &[String]) -> String {
-    let Some(shape) = write_shape(grant, program, args) else {
+    let name = shown(program, MAX_PROGRAM_BYTES);
+    // A call over the limits matches no shape and is not looked up.
+    let shape = (program.len() <= MAX_PROGRAM_BYTES && args.len() <= MAX_ARGS)
+        .then(|| write_shape(grant, program, args))
+        .flatten();
+    let Some(shape) = shape else {
         // Never the whole of an argument that is over the limit.
-        let shown: Vec<String> = args
+        let list: Vec<String> = args
             .iter()
-            .map(|a| {
-                if a.len() > MAX_ARG_BYTES {
-                    format!("<{} bytes>", a.len())
-                } else {
-                    a.clone()
-                }
-            })
+            .take(MAX_ARGS)
+            .map(|a| shown(a, MAX_ARG_BYTES))
             .collect();
-        return format!("exec {program} {shown:?}");
+        let more = match args.len().saturating_sub(MAX_ARGS) {
+            0 => String::new(),
+            n => format!(" +{n} more"),
+        };
+        return bounded(format!("exec {name} {list:?}{more}"));
     };
-    let shown: Vec<String> = shape
+    let list: Vec<String> = shape
         .0
         .iter()
         .zip(args)
@@ -150,10 +186,10 @@ fn log_line(grant: &Grant, program: &str, args: &[String]) -> String {
             ArgPattern::Text(prefix) => {
                 format!("{prefix}<{} bytes>", arg.len() - prefix.len())
             }
-            _ => arg.clone(),
+            _ => shown(arg, MAX_ARG_BYTES),
         })
         .collect();
-    format!("exec {program} {shown:?}")
+    bounded(format!("exec {name} {list:?}"))
 }
 
 pub(crate) async fn run(
@@ -161,6 +197,9 @@ pub(crate) async fn run(
     program: String,
     args: Vec<String>,
 ) -> Result<crate::backend::ExecOutput, ApiError> {
+    if program.len() > MAX_PROGRAM_BYTES {
+        return Err(ApiError::Limit("exec program".to_owned()));
+    }
     if args.len() > MAX_ARGS {
         return Err(ApiError::Limit("exec arguments".to_owned()));
     }
@@ -751,5 +790,47 @@ mod tests {
         let long = "x".repeat(MAX_ARG_BYTES + 1);
         let line = log_line(&grant(), "tool", &args(&["show", &long]));
         assert_eq!(line, r#"exec tool ["show", "<1025 bytes>"]"#);
+    }
+
+    #[test]
+    fn a_huge_call_is_refused_and_its_log_line_is_bounded() {
+        let backend = backend();
+        let many: Vec<String> = std::iter::repeat_n("x".to_owned(), 100_000).collect();
+        let line = log_line(&grant(), "tool", &many);
+        assert!(line.len() <= MAX_LOG_LINE_BYTES, "{}", line.len());
+        assert!(line.contains("+99968 more"), "{line}");
+        let err = rt()
+            .block_on(run(ctx(&backend, grant()), "tool".to_owned(), many))
+            .unwrap_err();
+        assert_eq!(err, ApiError::Limit("exec arguments".to_owned()));
+
+        let program = "p".repeat(1 << 20);
+        let args = vec!["show".to_owned(), "12".to_owned()];
+        let line = log_line(&grant(), &program, &args);
+        assert!(line.len() <= MAX_LOG_LINE_BYTES, "{}", line.len());
+        assert!(line.contains("<1048576 bytes>"), "{line}");
+        let err = rt()
+            .block_on(run(ctx(&backend, grant()), program, args))
+            .unwrap_err();
+        assert_eq!(err, ApiError::Limit("exec program".to_owned()));
+        assert!(backend.exec_requests().is_empty());
+
+        // Arguments that each fit but together do not: the line is still cut.
+        let fits = "\n".repeat(MAX_ARG_BYTES);
+        let full: Vec<String> = std::iter::repeat_n(fits, MAX_ARGS).collect();
+        let line = log_line(&grant(), "tool", &full);
+        assert!(line.len() <= MAX_LOG_LINE_BYTES, "{}", line.len());
+
+        // A write shape's other arguments are capped like any argument.
+        let long = "1".repeat(MAX_ARG_BYTES + 1);
+        let line = log_line(
+            &grant(),
+            "tool",
+            &["post".to_owned(), long, "--body=x".to_owned()],
+        );
+        assert_eq!(
+            line,
+            r#"exec tool ["post", "<1025 bytes>", "--body=<1 bytes>"]"#
+        );
     }
 }

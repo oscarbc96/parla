@@ -20,7 +20,7 @@ use crate::{
     confirm::{Confirmation, WriteAction, WriteRequest},
     dto::{ReactionOut, ScheduledOut, SendOut, StatusOut},
     errors::ToolFailure,
-    idempotency::MAX_KEY_LEN,
+    idempotency::{Fingerprint, MAX_KEY_LEN, Replay},
     ids::{parse_timestamp, parse_workspace},
     limits::PendingGuard,
     policy::{Policy, SessionScope, WriteMode},
@@ -49,7 +49,8 @@ pub struct SendMessageArgs {
     /// With `thread_ts`: also show the reply in the conversation.
     pub also_send_to_conversation: Option<bool>,
     /// A key you choose (up to 64 characters): repeating the call with the
-    /// same key returns the first result instead of sending again.
+    /// same key returns the first result instead of sending again. A key
+    /// reused for a different message is an error.
     pub idempotency_key: Option<String>,
 }
 
@@ -281,6 +282,15 @@ impl Shared {
                 "this workspace has no threads, so also_send_to_conversation does not apply",
             ));
         }
+        let c = t.conversation.as_ref().expect("conversation target");
+        // The resolved target, so two spellings of one conversation match.
+        let request = Fingerprint::of(&(
+            t.ws.to_string(),
+            c.id.0.to_string(),
+            args.thread_ts.as_deref(),
+            broadcast,
+            args.text.as_str(),
+        ));
         // Claim the key first: a concurrent retry waits here, then replays.
         let mut claim = None;
         if let Some(k) = &args.idempotency_key {
@@ -289,13 +299,19 @@ impl Shared {
                 .slot(&client.name, k, Instant::now())
                 .acquire()
                 .await;
-            if let Some(stored) = held.replay(Instant::now()) {
-                span.note("idempotent_replay");
-                return Ok(ok_result(&stored));
+            match held.replay(request, Instant::now()) {
+                Replay::Stored(stored) => {
+                    span.note("idempotent_replay");
+                    return Ok(ok_result(&stored));
+                }
+                Replay::Mismatch => {
+                    return Err(ToolFailure::bad_argument(
+                        "idempotency_key was already used for a different message",
+                    ));
+                }
+                Replay::Fresh => claim = Some(held),
             }
-            claim = Some(held);
         }
-        let c = t.conversation.as_ref().expect("conversation target");
         let _slot = self
             .settle(
                 span,
@@ -335,7 +351,7 @@ impl Shared {
         };
         let value = serde_json::to_value(&out).unwrap_or(Value::Null);
         if let Some(held) = claim.as_mut() {
-            held.store(value.clone(), Instant::now());
+            held.store(request, value.clone(), Instant::now());
         }
         Ok(ok_result(&value))
     }

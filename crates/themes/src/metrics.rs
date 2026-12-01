@@ -287,6 +287,9 @@ pub const LAYOUT_AVATAR_RING: Pixels = px(44.0);
 /// Token `layout.people-panel`.
 pub const LAYOUT_PEOPLE_PANEL: Pixels = px(480.0);
 
+/// Token `layout.later-aside`.
+pub const LAYOUT_LATER_ASIDE: Pixels = px(380.0);
+
 /// Token `layout.preset-row`.
 pub const LAYOUT_PRESET_ROW: Pixels = px(40.0);
 
@@ -437,6 +440,15 @@ pub const LAYOUT_CALL_TILE: Pixels = px(32.0);
 
 /// Token `layout.call-control`.
 pub const LAYOUT_CALL_CONTROL: Pixels = px(44.0);
+
+/// Token `layout.call-mini-width`.
+pub const LAYOUT_CALL_MINI_WIDTH: Pixels = px(320.0);
+
+/// Token `layout.call-mini-height`.
+pub const LAYOUT_CALL_MINI_HEIGHT: Pixels = px(200.0);
+
+/// Token `layout.call-mini-bar-height`.
+pub const LAYOUT_CALL_MINI_BAR_HEIGHT: Pixels = px(50.0);
 
 /// Token `layout.dialog-md`.
 pub const LAYOUT_DIALOG_MD: Pixels = px(520.0);

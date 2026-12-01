@@ -99,6 +99,12 @@ pub struct MemberRow {
     pub bot: bool,
     /// The person's picture (initials while it loads and when there is none).
     pub avatar: Option<domain::ImageRef>,
+    /// `name` in lower case, made once when the row is built: the sort and the
+    /// filter compare it instead of lowercasing per comparison. Shared, so a
+    /// cloned row allocates nothing for it.
+    name_key: Arc<str>,
+    /// `title` in lower case, for the filter.
+    title_key: Option<Arc<str>>,
 }
 
 /// The members tab's people.
@@ -196,13 +202,15 @@ pub fn member_rows(state: &WorkspaceState, c: &Conversation, l: &Localizer) -> M
             } else {
                 base
             };
+            let title = state
+                .profiles
+                .get(&id)
+                .and_then(|p| p.title.as_deref())
+                .filter(|t| !t.is_empty());
             Some(MemberRow {
-                title: state
-                    .profiles
-                    .get(&id)
-                    .and_then(|p| p.title.as_deref())
-                    .filter(|t| !t.is_empty())
-                    .map(str::to_string),
+                name_key: name.to_lowercase().into(),
+                title_key: title.map(|t| t.to_lowercase().into()),
+                title: title.map(str::to_string),
                 active: state.presence.get(&id).copied(),
                 bot: m.is_bot,
                 avatar: m.avatar_for(themes::metrics::SPACE_9.as_f32()).cloned(),
@@ -211,12 +219,15 @@ pub fn member_rows(state: &WorkspaceState, c: &Conversation, l: &Localizer) -> M
             })
         })
         .collect();
-    let me = state.self_user.clone();
-    rows.sort_by(|a, b| {
-        let key = |r: &MemberRow| (Some(&r.id) != me.as_ref(), r.active != Some(true));
-        key(a)
-            .cmp(&key(b))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    let me = state.self_user.as_ref();
+    // One key per row (the lower-case name is shared, not copied); stable, so
+    // equal names keep the provider's order.
+    rows.sort_by_cached_key(|r| {
+        (
+            Some(&r.id) != me,
+            r.active != Some(true),
+            r.name_key.clone(),
+        )
     });
     MemberList {
         total: rows.len(),
@@ -228,14 +239,15 @@ pub fn member_rows(state: &WorkspaceState, c: &Conversation, l: &Localizer) -> M
 /// The rows whose name or title contains `query`, ignoring case; a blank query
 /// keeps every row.
 pub fn filter_members<'a>(rows: &'a [MemberRow], query: &str) -> Vec<&'a MemberRow> {
-    let q = query.trim().to_lowercase();
+    let q = query.trim();
+    if q.is_empty() {
+        return rows.iter().collect();
+    }
+    let q = q.to_lowercase();
     rows.iter()
         .filter(|r| {
-            q.is_empty()
-                || r.name.to_lowercase().contains(&q)
-                || r.title
-                    .as_ref()
-                    .is_some_and(|t| t.to_lowercase().contains(&q))
+            r.name_key.contains(q.as_str())
+                || r.title_key.as_ref().is_some_and(|t| t.contains(q.as_str()))
         })
         .collect()
 }

@@ -114,8 +114,11 @@ impl SettingsStore {
 
     /// Settings with the workspace's file (`workspaces/<provider>/<id>.json`) layered
     /// on top. Falls back to `current()` if the workspace file is invalid.
-    /// The result is cached until the generation moves, so repeated calls do no
-    /// disk IO; a fallback is never cached, so a fixed file is picked up.
+    /// The result, fallback included, is cached until the generation moves, so
+    /// repeated calls do no disk IO. A fixed file is picked up because fixing it
+    /// moves the generation: the watcher reports a workspace file through
+    /// [`note_workspace_changed`](Self::note_workspace_changed), and
+    /// [`reload`](Self::reload) counts a `settings.json` that parses again.
     pub fn for_workspace(&self, key: &WorkspaceKey) -> Settings {
         let mut cache = self
             .workspace_cache
@@ -127,13 +130,11 @@ impl SettingsStore {
         if let Some(s) = cache.1.get(key) {
             return s.clone();
         }
-        match self.read_workspace(key) {
-            Some(s) => {
-                cache.1.insert(key.clone(), s.clone());
-                s
-            }
-            None => self.current.clone(),
-        }
+        let s = self
+            .read_workspace(key)
+            .unwrap_or_else(|| self.current.clone());
+        cache.1.insert(key.clone(), s.clone());
+        s
     }
 
     fn read_workspace(&self, key: &WorkspaceKey) -> Option<Settings> {

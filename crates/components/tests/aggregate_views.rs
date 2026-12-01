@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use components::{
     AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget, AggregateView,
-    MentionItem, MentionLine, PreviewLine, ScheduledItem, SendLaterConfig, UnreadItem,
-    WorkspaceTag,
+    LaterItem, MentionItem, MentionLine, Preview, PreviewLine, ScheduledItem, SendLaterConfig,
+    UnreadItem, WorkspaceTag,
 };
 use domain::test_support::{cid, ts};
 use domain::{FixedNow, LocalScheduleState, MessageId, ScheduleId};
@@ -48,6 +48,8 @@ struct Src {
     marked_one: Vec<(WorkspaceKey, domain::ConversationId, domain::MessageTs)>,
     previews: std::collections::HashMap<domain::ConversationId, Vec<PreviewLine>>,
     preview_reads: std::cell::Cell<u32>,
+    later: Vec<LaterItem>,
+    later_loads: u32,
 }
 
 impl AggregateSource for Src {
@@ -75,6 +77,12 @@ impl AggregateSource for Src {
     fn previews(&self, _: &WorkspaceKey, c: &domain::ConversationId, _: &App) -> Vec<PreviewLine> {
         self.preview_reads.set(self.preview_reads.get() + 1);
         self.previews.get(c).cloned().unwrap_or_default()
+    }
+    fn later(&self, _: &App) -> Vec<LaterItem> {
+        self.later.clone()
+    }
+    fn load_later(&mut self, _: &mut App) {
+        self.later_loads += 1;
     }
     fn config(&self, _: &App) -> SendLaterConfig {
         SendLaterConfig {
@@ -672,4 +680,181 @@ fn muted_and_kind_reach_the_rows(cx: &mut TestAppContext) {
     assert!(rows[0].muted, "a muted row draws its badge grey");
     assert_eq!(rows[0].kind, Some(domain::ConversationKind::Channel));
     assert!(vcx.debug_bounds("aggregate-badge-0").is_some());
+}
+
+fn later(
+    ws: &str,
+    name: &str,
+    c: &str,
+    t: &str,
+    saved_at: i64,
+    due: Option<i64>,
+    done: bool,
+) -> LaterItem {
+    let message = MessageId {
+        conversation: cid(c),
+        ts: ts(t),
+    };
+    LaterItem {
+        workspace: tag(ws, name),
+        preview: Preview {
+            message,
+            author: "Ana".into(),
+            text: format!("saved {t}"),
+            time: String::new(),
+            loading: false,
+        },
+        conversation: format!("#{c}").into(),
+        saved_at,
+        due,
+        done,
+    }
+}
+
+/// Message timestamps of the shown Later groups, by workspace name.
+fn later_shown(
+    v: &Entity<AggregateView<Src>>,
+    cx: &mut VisualTestContext,
+) -> Vec<(String, Vec<String>)> {
+    v.read_with(cx, |v, _| {
+        v.later_shown()
+            .into_iter()
+            .map(|g| {
+                (
+                    g.workspace.name.to_string(),
+                    g.rows
+                        .iter()
+                        .map(|r| r.item.preview.message.ts.0.to_string())
+                        .collect(),
+                )
+            })
+            .collect()
+    })
+}
+
+fn later_src() -> Src {
+    Src {
+        unreads: vec![unread("w1", "Alpha", "C1", 0, "8.000001")],
+        later: vec![
+            // Alpha: two without a due date, one due later, one overdue, one done.
+            later("w1", "Alpha", "C1", "1.000001", 100, None, false),
+            later("w2", "Beta", "C2", "2.000001", 300, None, false),
+            later("w1", "Alpha", "C1", "3.000001", 500, None, false),
+            later(
+                "w1",
+                "Alpha",
+                "C1",
+                "4.000001",
+                50,
+                Some(NOW + 3_600),
+                false,
+            ),
+            later(
+                "w1",
+                "Alpha",
+                "C1",
+                "5.000001",
+                40,
+                Some(NOW - 3_600),
+                false,
+            ),
+            later("w2", "Beta", "C2", "6.000001", 900, None, true),
+        ],
+        ..Default::default()
+    }
+}
+
+#[gpui::test]
+fn later_aside_groups_every_workspace_due_first_then_newest(cx: &mut TestAppContext) {
+    let (src, v, _e, vcx) = setup(cx, AggregateKind::Unreads, later_src());
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.later_loads),
+        1,
+        "All unreads asks every workspace for its Later list"
+    );
+    assert_eq!(
+        later_shown(&v, vcx),
+        [
+            (
+                "Alpha".to_string(),
+                vec!["5.000001", "4.000001", "3.000001", "1.000001"]
+                    .into_iter()
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+            ),
+            ("Beta".to_string(), vec!["2.000001".to_string()]),
+        ],
+        "grouped by workspace in source order; due soonest first, then newest saved; done hidden"
+    );
+    let overdue = v.read_with(vcx, |v, _| {
+        let g = v.later_shown();
+        (
+            g[0].rows[0].overdue,
+            g[0].rows[0].due.clone(),
+            g[0].rows[1].overdue,
+        )
+    });
+    assert!(overdue.0, "past due and not done: overdue");
+    assert!(overdue.1.is_some_and(|d| d.starts_with("Overdue")));
+    assert!(!overdue.2);
+    // The Done chip shows only the done items.
+    vcx.run_until_parked();
+    let done = vcx.debug_bounds("later-chip-done").expect("Done chip");
+    vcx.simulate_click(done.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(v.read_with(vcx, |v, _| v.later_done()));
+    assert_eq!(
+        later_shown(&v, vcx),
+        [("Beta".to_string(), vec!["6.000001".to_string()])]
+    );
+}
+
+#[gpui::test]
+fn later_aside_row_opens_its_message_in_its_workspace(cx: &mut TestAppContext) {
+    let (_s, _v, events, vcx) = setup(cx, AggregateKind::Unreads, later_src());
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("later-aside").is_some(),
+        "a wide window shows the aside"
+    );
+    // Group 1 (Beta), row 0.
+    let row = vcx.debug_bounds("later-row-1-0").expect("Beta's row");
+    vcx.simulate_click(row.center(), gpui::Modifiers::none());
+    assert_eq!(
+        *events.borrow(),
+        [AggregateEvent::Open {
+            workspace: WorkspaceKey::new("fake", "w2"),
+            target: AggregateTarget::Message(MessageId {
+                conversation: cid("C2"),
+                ts: ts("2.000001"),
+            }),
+        }]
+    );
+}
+
+#[gpui::test]
+fn later_aside_hides_in_a_narrow_window(cx: &mut TestAppContext) {
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, later_src());
+    vcx.simulate_resize(gpui::size(gpui::px(1000.0), gpui::px(800.0)));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("later-aside").is_none(),
+        "too narrow: no aside"
+    );
+    assert!(
+        vcx.debug_bounds("aggregate-row-0").is_some(),
+        "the unreads still show"
+    );
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("later-aside").is_some());
+}
+
+#[gpui::test]
+fn later_aside_only_beside_unreads(cx: &mut TestAppContext) {
+    let (src, _v, _e, vcx) = setup(cx, AggregateKind::Mentions, later_src());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("later-aside").is_none());
+    assert_eq!(src.read_with(vcx, |s, _| s.later_loads), 0);
 }

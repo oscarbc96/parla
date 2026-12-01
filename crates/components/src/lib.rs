@@ -10,6 +10,7 @@ pub mod badge;
 pub mod bookmarks_bar;
 pub mod call_bar;
 pub mod call_card;
+pub mod call_mini;
 pub mod channel_admin;
 pub mod channel_details;
 pub mod clip;
@@ -93,8 +94,9 @@ pub mod workspace_picker;
 
 pub use aggregate_views::{
     ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, MentionItem, MentionLine, PAGE,
-    PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag, mention_spans,
+    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
+    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
+    later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
@@ -102,9 +104,11 @@ pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
     DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_title, call_title_strip, elapsed_label,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_title, call_title_strip,
+    elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
+pub use call_mini::{CallMini, CallMiniLayout, MiniFace, call_window_tools};
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
     ConfirmDialog, ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview,
@@ -182,7 +186,9 @@ pub use rich_text::{
     TextNode, break_long_tokens, build_nodes, render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
-pub use saved_view::{CollectionEvent, CollectionsSource, Preview, SavedRow, SavedView, preview};
+pub use saved_view::{
+    CollectionEvent, CollectionsSource, Preview, PreviewCache, SavedRow, SavedView, preview,
+};
 pub use scheduled_view::{
     DayGroup, ScheduledEvent, ScheduledFilter, ScheduledRow, ScheduledSource, ScheduledView,
 };

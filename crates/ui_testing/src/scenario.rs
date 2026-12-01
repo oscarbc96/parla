@@ -169,6 +169,8 @@ pub struct Aggregate {
     pub confirm: bool,
     /// Unread previews by conversation.
     pub previews: Vec<(domain::ConversationId, Vec<components::PreviewLine>)>,
+    /// Saved items of every workspace, for the Later aside (wide stage).
+    pub later: Vec<components::LaterItem>,
 }
 
 /// State of an upload chip.
@@ -902,6 +904,22 @@ fn call_video_live() -> Scenario {
         icon: None,
         rail: None,
     });
+    s
+}
+
+/// The call window with Keep on top on, at its minimum size.
+fn call_window_on_top() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_window_on_top";
+    s
+}
+
+/// The mini call window: Bob Reyes speaking (no camera, so his initials),
+/// the call's title, Mute, the camera and Leave.
+fn call_mini_window() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_mini_window";
+    s.video = None;
     s
 }
 
@@ -4130,7 +4148,84 @@ fn aggregate(name: &'static str, kind: components::AggregateKind) -> Scenario {
         ],
         confirm: false,
         previews: Vec::new(),
+        later: Vec::new(),
     });
+    s
+}
+
+/// "All unreads" in a wide window: the Later aside beside it, with every
+/// workspace's saved items grouped by workspace, due ones first.
+fn all_unreads_later() -> Scenario {
+    let mut s = aggregate("all_unreads_later", components::AggregateKind::Unreads);
+    let (a, b) = (
+        tag("w1", "Example Workspace", Some("#3b82f6")),
+        tag("w2", "Globex Labs", None),
+    );
+    let item = |ws: &components::WorkspaceTag,
+                t: &str,
+                who: &str,
+                to: &str,
+                text: &str,
+                saved: u64,
+                due: Option<u64>,
+                done: bool| components::LaterItem {
+        workspace: ws.clone(),
+        preview: components::Preview {
+            message: mid("C9", t),
+            author: who.to_string().into(),
+            text: text.to_string(),
+            time: String::new(),
+            loading: false,
+        },
+        conversation: to.to_string().into(),
+        saved_at: saved as i64,
+        due: due.map(|d| d as i64),
+        done,
+    };
+    if let Some(agg) = s.aggregate.as_mut() {
+        agg.later = vec![
+            item(
+                &a,
+                "1700000010.000001",
+                "Ana Reyes",
+                "#design",
+                "Sign off the sidebar contrast numbers.",
+                NOW_SECS - DAY,
+                Some(NOW_SECS - 1_800),
+                false,
+            ),
+            item(
+                &b,
+                "1700000020.000001",
+                "Dana Kim",
+                "#field-notes",
+                "Interview notes from the site visit.",
+                NOW_SECS - 3_600,
+                None,
+                false,
+            ),
+            item(
+                &a,
+                "1700000030.000001",
+                "Ben Okafor",
+                "#launch",
+                "Draft the release note for theme presets.",
+                NOW_SECS - 2 * DAY,
+                Some(NOW_SECS + DAY),
+                false,
+            ),
+            item(
+                &b,
+                "1700000050.000001",
+                "Dana Kim",
+                "#support",
+                "Closed: the export bug.",
+                NOW_SECS - 600,
+                None,
+                true,
+            ),
+        ];
+    }
     s
 }
 
@@ -4412,6 +4507,8 @@ pub fn all() -> Vec<Scenario> {
         call_video("call_video_screen", true),
         call_video_live(),
         call_window_screen(),
+        call_window_on_top(),
+        call_mini_window(),
         huddle_start(),
         channel_admin(
             "channel_create",
@@ -4535,6 +4632,7 @@ pub fn all() -> Vec<Scenario> {
         aggregate("all_mentions", components::AggregateKind::Mentions),
         aggregate("all_scheduled", components::AggregateKind::Scheduled),
         all_unreads_previews(),
+        all_unreads_later(),
         {
             let mut s = aggregate("all_unreads_confirm", components::AggregateKind::Unreads);
             if let Some(a) = s.aggregate.as_mut() {

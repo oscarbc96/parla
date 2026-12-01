@@ -587,6 +587,7 @@ plain_tests!(
     all_scheduled,
     all_unreads_confirm,
     all_unreads_previews,
+    all_unreads_later,
     composer_mention_picker,
     composer_mention_groups,
     composer_channel_picker,
@@ -617,6 +618,23 @@ plain_tests!(
 fn call_window_screen() {
     run("call_window_screen", || StageOptions {
         call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_window_on_top() {
+    run("call_window_on_top", || StageOptions {
+        call_window: true,
+        keep_on_top: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_mini_window() {
+    run("call_mini_window", || StageOptions {
+        call_mini: true,
         ..Default::default()
     });
 }
@@ -2389,6 +2407,37 @@ fn shortcuts_sheet() {
 fn settings_general() {
     for v in Variant::defaults() {
         settings_general_capture(&v, "settings_general", false);
+    }
+}
+
+/// The General page as Linux shows it: the tray icon switch in place of the
+/// Dock cards. At the minimum size, which keeps the PNG small.
+#[test]
+fn settings_general_linux_tray() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::General,
+                    )
+                    .with_desktop_icon(parla::settings_window::DesktopIcon::Tray)
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_general_linux_tray",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
     }
 }
 

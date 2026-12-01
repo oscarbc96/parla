@@ -228,6 +228,8 @@ action-call-toggle-mute = Silenciar o activar el micrófono
 action-call-leave = Salir del huddle
 action-call-show-window = Mostrar la ventana de la llamada
 action-call-toggle-video-window = Mostrar u ocultar la ventana de la llamada
+action-call-toggle-keep-on-top = Mantener o no la ventana de la llamada en primer plano
+action-call-show-mini-window = Mostrar la ventana mini de la llamada
 
 ## Llamadas
 ring-title = { $caller } te llama a un huddle
@@ -338,6 +340,7 @@ settings-startup-title = Inicio
 settings-startup-desc = Parla no usa CPU en reposo, así que es seguro dejarlo abierto.
 settings-login-label = Abrir Parla al iniciar sesión
 settings-login-help = Se inicia oculto en la barra de menús
+settings-login-help-tray = Se inicia oculto en la bandeja del sistema
 settings-restore-label = Restaurar las ventanas de la última sesión
 settings-restore-help = Se aplica la próxima vez que se inicie Parla.
 settings-dock-title = Dock y barra de menús
@@ -348,6 +351,10 @@ settings-dock-window = Dock con ventana
 settings-dock-window-desc = Icono en el Dock solo mientras hay una ventana abierta.
 settings-dock-never = Solo barra de menús
 settings-dock-never-desc = Sin icono en el Dock.
+settings-tray-title = Icono de la bandeja
+settings-tray-desc = Linux no tiene Dock: el icono de Parla vive en la bandeja del sistema.
+settings-tray-label = Mostrar Parla en la bandeja del sistema
+settings-tray-help = Al cerrar la ventana, Parla sigue funcionando ahí.
 settings-messages-title = Mensajes
 settings-messages-desc = Cómo se muestran la hora y los archivos multimedia en las conversaciones.
 settings-clock-label = Reloj

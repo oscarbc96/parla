@@ -445,6 +445,22 @@ fn tampered_cwasm_is_recompiled() {
     assert_eq!(fx.children().len(), 3);
 }
 
+/// The cache key is (id, version, engine): another package installed under
+/// the same id and version must not get the code compiled for the first.
+#[test]
+fn another_wasm_under_the_same_version_is_recompiled() {
+    let fx = Fixture::new();
+    let cache = fx.cache();
+    let first = cache.load("x", "1.0.0", &guest("loop")).unwrap();
+    assert_eq!(fx.children().len(), 1);
+    let second = cache.load("x", "1.0.0", &guest("alloc")).unwrap();
+    assert_eq!(fx.children().len(), 2, "compiled again for the other wasm");
+    assert_ne!(first, second, "never the first package's code");
+    // The same wasm again is served from the cache.
+    assert_eq!(cache.load("x", "1.0.0", &guest("alloc")).unwrap(), second);
+    assert_eq!(fx.children().len(), 2);
+}
+
 #[test]
 fn precompile_runs_in_child_process() {
     let fx = Fixture::new();

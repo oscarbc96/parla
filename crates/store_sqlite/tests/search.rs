@@ -112,3 +112,38 @@ async fn fts_text_unreadable_on_disk() {
     let marker = b"zyxwvutsrqponmlk";
     assert!(!bytes.windows(marker.len()).any(|x| x == marker));
 }
+
+/// The index (unicode61) splits `well-known` into `well` + `known`; the
+/// snippet has to find the hit the same way, not fall back to the first words.
+#[tokio::test]
+async fn snippet_shows_hit_inside_punctuated_word() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    let lead: Vec<String> = (1..=20).map(|i| format!("w{i}")).collect();
+    let lead = lead.join(" ");
+    put(
+        &s,
+        vec![
+            msg("C1", "1.000000", &format!("{lead} well-known tail")),
+            msg("C1", "2.000000", &format!("{lead} foo.bar tail")),
+            msg("C1", "3.000000", &format!("{lead} user@host tail")),
+            msg("C1", "4.000000", &format!("{lead} alpha/bravo tail")),
+        ],
+    )
+    .await;
+    for (query, word) in [
+        ("known", "well-known"),
+        ("bar", "foo.bar"),
+        ("host", "user@host"),
+        ("brav*", "alpha/bravo"),
+        ("well-known", "well-known"),
+    ] {
+        let hits = s.search(&w(), query, 10).await.unwrap();
+        assert_eq!(hits.len(), 1, "query {query}");
+        assert!(
+            hits[0].snippet.contains(word),
+            "query {query}: snippet {:?} omits {word}",
+            hits[0].snippet
+        );
+    }
+}

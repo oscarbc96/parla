@@ -266,6 +266,49 @@ pub fn set_dock_visible(visible: bool) {
     NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
 }
 
+/// Sets the NSWindow level of a GPUI window: `NSFloatingWindowLevel` (above
+/// other apps' normal windows, also on every Space and over full-screen apps)
+/// or `NSNormalWindowLevel`. Windows without an AppKit view (tests) are left
+/// alone.
+pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    // NSNormalWindowLevel, NSFloatingWindowLevel
+    const NORMAL: isize = 0;
+    const FLOATING: isize = 3;
+    // NSWindowCollectionBehaviorCanJoinAllSpaces | FullScreenAuxiliary
+    const ON_TOP_SPACES: usize = (1 << 0) | (1 << 8);
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return;
+    };
+    let view = h.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: the view is the live content view of a GPUI window on the main
+    // thread; `window`, `setLevel:` and `setCollectionBehavior:` are plain
+    // NSView / NSWindow messages with value arguments.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            return;
+        }
+        let level = if on_top { FLOATING } else { NORMAL };
+        let _: () = msg_send![ns_window, setLevel: level];
+        let behavior: usize = msg_send![ns_window, collectionBehavior];
+        let behavior = if on_top {
+            behavior | ON_TOP_SPACES
+        } else {
+            behavior & !ON_TOP_SPACES
+        };
+        let _: () = msg_send![ns_window, setCollectionBehavior: behavior];
+    }
+}
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;

@@ -227,14 +227,18 @@ impl SignIn for SlackSignIn {
     ) -> Task<Result<SignInResult, SignInError>> {
         match option {
             OPTION_PASTE => {
-                let get = |id: &str| {
-                    values
-                        .iter()
-                        .find(|(k, _)| k == id)
-                        .map(|(_, v)| v.clone())
-                        .unwrap_or_default()
+                // Moved out of `values`, not cloned, so no unwiped copy is left behind.
+                let mut values = values;
+                let mut take = |id: &str| {
+                    zeroize::Zeroizing::new(
+                        values
+                            .iter_mut()
+                            .find(|(k, _)| k == id)
+                            .map(|(_, v)| std::mem::take(v))
+                            .unwrap_or_default(),
+                    )
                 };
-                let (cookie, config) = (get("cookie"), get("config"));
+                let (cookie, config) = (take("cookie"), take("config"));
                 let backend = self.backend.clone();
                 let path = self.accounts_path.clone();
                 let rt = self.rt.clone();
@@ -786,7 +790,7 @@ impl slack_auth::webview::TeamLookup for HandoffLookup {
         cookie: &slack_api::SessionCookie,
     ) -> futures::future::LocalBoxFuture<'_, Option<String>> {
         let domain = domain.to_string();
-        let line = zeroize::Zeroizing::new(cookie.header_value().to_string());
+        let line = zeroize::Zeroizing::new(cookie.header_value());
         let rt = self.rt.clone();
         Box::pin(async move {
             rt.spawn(async move {

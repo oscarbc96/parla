@@ -1212,3 +1212,44 @@ pub async fn conversation_files_ties_never_skip(s: &dyn Store) {
     }
     assert_eq!(seen, ["C", "B", "A"]);
 }
+
+/// Unparsable timestamps (a pending local id) share one numeric sort key but
+/// stay distinct messages: a thread root matches by its own text, and paging
+/// the channel one message at a time in either direction sees each of them.
+pub async fn unparsable_ts_messages_stay_distinct(s: &dyn Store) {
+    let w = ws("a");
+    let c = cid("C1");
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            msg("C1", "abc", "a"),
+            msg("C1", "xyz", "x"),
+            msg("C1", "6.000001", "six"),
+        ],
+    )
+    .await;
+    let thread = s.thread(&w, &c, &ts("abc"), 10).await.unwrap();
+    assert_eq!(tss(&thread), ["abc"]);
+
+    let mut seen = Vec::new();
+    let mut cursor = None;
+    for _ in 0..5 {
+        let page = s.messages_before(&w, &c, cursor, 1).await.unwrap();
+        let Some(m) = page.first() else { break };
+        seen.push(m.id.ts.0.to_string());
+        cursor = Some(m.id.ts.clone());
+    }
+    assert_eq!(seen, ["6.000001", "xyz", "abc"]);
+
+    let mut seen = Vec::new();
+    let mut cursor = ts("abc");
+    for _ in 0..5 {
+        let page = s.messages_after(&w, &c, &cursor, 1).await.unwrap();
+        let Some(m) = page.first() else { break };
+        seen.push(m.id.ts.0.to_string());
+        cursor = m.id.ts.clone();
+    }
+    assert_eq!(seen, ["xyz", "6.000001"]);
+}

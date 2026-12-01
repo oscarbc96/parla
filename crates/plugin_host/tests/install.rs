@@ -257,16 +257,26 @@ impl AppStore for FlakyStore {
 struct FakeQueue {
     queued: Mutex<Vec<(String, String, PathBuf)>>,
     forgotten: Mutex<Vec<(String, String)>>,
+    /// Both kinds of job, in the order they arrived.
+    events: Mutex<Vec<String>>,
 }
 
 impl PrecompileQueue for FakeQueue {
     fn queue(&self, id: &PluginId, version: &str, wasm: PathBuf) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("compile {id} {version}"));
         self.queued
             .lock()
             .unwrap()
             .push((id.to_string(), version.to_owned(), wasm));
     }
     fn forget(&self, id: &PluginId, version: &str) {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("forget {id} {version}"));
         self.forgotten
             .lock()
             .unwrap()
@@ -612,9 +622,14 @@ async fn uninstall_removes_dir_rows_secrets_and_storage() {
         None
     );
     assert_eq!(*rig.secrets.removed.lock().unwrap(), ["hello-plugin"]);
+    // Once by the install (before its compile), once by the uninstall.
     assert_eq!(
-        *rig.queue.forgotten.lock().unwrap(),
-        [("hello-plugin".to_owned(), "0.1.0".to_owned())]
+        *rig.queue.events.lock().unwrap(),
+        [
+            "forget hello-plugin 0.1.0",
+            "compile hello-plugin 0.1.0",
+            "forget hello-plugin 0.1.0"
+        ]
     );
     assert!(inst.installed().is_empty());
     assert!(inst.lifecycle(&id()).is_none());
@@ -1170,4 +1185,90 @@ async fn load_keeps_a_live_staging_folder() {
     let grant = inst.consent_request(&staged).await.unwrap().grant;
     inst.commit(staged, grant).await.unwrap();
     assert_eq!(entries(&rig.plugins), ["hello-plugin"]);
+}
+
+/// Breaks the installed plugin on disk and returns an installer whose load
+/// found it changed.
+async fn broken_install(rig: &Rig) -> Installer {
+    let mut inst = rig.installer();
+    rig.install(&mut inst).await;
+    fs::write(
+        rig.version_dir().join("plugin.wasm"),
+        b"\0asm\x0d\0\x01\0\0",
+    )
+    .unwrap();
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert_eq!(out, [LoadOutcome::ChangedOnDisk(id())]);
+    fresh
+}
+
+/// Same id, version and authors as [`MANIFEST`], other content.
+fn lookalike() -> String {
+    MANIFEST.replace("title = \"Say hello\"", "title = \"Say goodbye\"")
+}
+
+/// A package installed over a broken row of the same id and version must not
+/// run the `.cwasm` compiled for the earlier one: the commit drops it before
+/// it queues the new compile.
+#[tokio::test]
+async fn install_over_a_broken_row_forgets_the_old_cwasm_first() {
+    let rig = Rig::new();
+    let mut fresh = broken_install(&rig).await;
+    rig.queue.events.lock().unwrap().clear();
+
+    rig.install_manifest(&mut fresh, &lookalike())
+        .await
+        .unwrap();
+    assert_eq!(
+        *rig.queue.events.lock().unwrap(),
+        ["forget hello-plugin 0.1.0", "compile hello-plugin 0.1.0"]
+    );
+}
+
+/// A file names its own authors, so they prove nothing: another package
+/// sideloaded over a broken row with the same id and authors gets neither
+/// the keychain secrets nor the storage of the plugin that was there.
+#[tokio::test]
+async fn a_lookalike_file_over_a_broken_row_gets_no_secrets_or_storage() {
+    let rig = Rig::new();
+    let mut fresh = broken_install(&rig).await;
+    rig.set_kv().await;
+    assert!(rig.secrets.removed.lock().unwrap().is_empty());
+
+    let staged = fresh
+        .stage_from_file(&rig.file(&package(&lookalike())))
+        .unwrap();
+    let consent = fresh.consent_request(&staged).await.unwrap();
+    assert!(!consent.reuses_data, "other files: the data is not reused");
+    fresh.commit(staged, consent.grant).await.unwrap();
+
+    assert_eq!(*rig.secrets.removed.lock().unwrap(), ["hello-plugin"]);
+    assert_eq!(rig.kv().await, None, "storage dropped");
+    assert_eq!(
+        *rig.settings.resets.lock().unwrap().last().unwrap(),
+        "hello-plugin"
+    );
+}
+
+/// The very package that was installed keeps its storage over a broken row
+/// (its files match the row's digest), but the secrets go all the same.
+#[tokio::test]
+async fn the_same_file_over_a_broken_row_keeps_storage_but_not_secrets() {
+    let rig = Rig::new();
+    let mut fresh = broken_install(&rig).await;
+    rig.set_kv().await;
+
+    let staged = fresh
+        .stage_from_file(&rig.file(&package(MANIFEST)))
+        .unwrap();
+    let consent = fresh.consent_request(&staged).await.unwrap();
+    assert!(consent.reuses_data);
+    fresh.commit(staged, consent.grant).await.unwrap();
+
+    assert_eq!(rig.kv().await.as_deref(), Some(&b"v"[..]));
+    assert_eq!(*rig.secrets.removed.lock().unwrap(), ["hello-plugin"]);
 }
