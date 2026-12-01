@@ -15,7 +15,7 @@ use themes::{ActiveTheme as _, parla_tokens};
 
 use crate::conversation_menu::{level_label, with_level};
 use crate::dnd_menu::{PauseChoice, PauseRow, parse_custom_minutes, pause_rows};
-use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT};
+use crate::emoji_picker::{Confirm, Dismiss, KEY_CONTEXT, SelectNext, SelectPrev};
 use crate::icon::{Icon, IconName};
 use crate::send_later::SendLaterConfig;
 use crate::text_input::TextInput;
@@ -84,6 +84,17 @@ pub enum MenuKind {
     /// A sidebar row's menu: the host's entries around the notification rows
     /// (Notifications opens the levels, then Mute).
     Row(ConversationId),
+}
+
+/// A row of a row menu the arrows move through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Nav {
+    /// A host entry, by its index.
+    Extra(usize),
+    /// Notifications: opens the levels.
+    Levels,
+    Mute,
+    Level(NotifyLevel),
 }
 
 /// The levels drawn as radios, in the board's order. `Default` is not one of
@@ -205,8 +216,12 @@ pub struct NotifyMenu<S: NotifyControls + 'static> {
     kind: MenuKind,
     extra: Vec<MenuExtra>,
     custom: Option<Entity<TextInput>>,
+    /// A row menu without the Notifications row (Mute stays).
+    no_levels: bool,
     /// A row menu showing the notification levels instead of its entries.
     levels_open: bool,
+    /// The row the arrows marked: an index into [`Self::nav`].
+    highlight: Option<usize>,
     /// The Sound choices are shown under the Sound row.
     sound_open: bool,
     focus: FocusHandle,
@@ -240,7 +255,9 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             kind,
             extra,
             custom: None,
+            no_levels: false,
             levels_open: false,
+            highlight: None,
             sound_open: false,
             focus: cx.focus_handle(),
             _sub: None,
@@ -468,6 +485,7 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     /// One host entry, with its icon when it has one, and the divider above
     /// it when it asks for one.
     fn extra_rows(&self, ix: usize, e: &MenuExtra, out: &mut Vec<AnyElement>, cx: &Context<Self>) {
+        let marked = self.highlighted() == Some(Nav::Extra(ix));
         if e.divider_before {
             out.push(
                 div()
@@ -499,8 +517,10 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
             ),
             None => item(id, label, false, cx).when_some(danger, |d, c| d.text_color(c)),
         };
+        let active = cx.theme().colors().element_active;
         out.push(
-            row.on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
+            row.when(marked, |d| d.bg(active))
+                .on_click(cx.listener(move |this, _, window, cx| this.run_extra(ix, window, cx)))
                 .into_any_element(),
         );
     }
@@ -508,7 +528,76 @@ impl<S: NotifyControls + 'static> NotifyMenu<S> {
     /// A row menu: switches to the notification levels (`true`) or back.
     pub fn show_levels(&mut self, open: bool, cx: &mut Context<Self>) {
         self.levels_open = open;
+        // Into the levels unmarked; back out on the Notifications row.
+        self.highlight = None;
+        if !open {
+            self.highlight = self.nav().iter().position(|n| *n == Nav::Levels);
+        }
         cx.notify();
+    }
+
+    /// Leaves the Notifications row out of a row menu (a direct message's
+    /// title menu); Mute stays.
+    pub fn hide_levels(&mut self, cx: &mut Context<Self>) {
+        self.no_levels = true;
+        self.highlight = None;
+        cx.notify();
+    }
+
+    /// The rows the arrows move through, in the order drawn: a row menu's
+    /// entries and notification rows, or its levels while they are open.
+    /// Other menus have none.
+    fn nav(&self) -> Vec<Nav> {
+        if !matches!(self.kind, MenuKind::Row(_)) {
+            return Vec::new();
+        }
+        if self.levels_open {
+            return RADIO_LEVELS.into_iter().map(Nav::Level).collect();
+        }
+        let extras = |after: bool| {
+            self.extra
+                .iter()
+                .enumerate()
+                .filter(move |(_, e)| e.after == after)
+                .map(|(ix, _)| Nav::Extra(ix))
+        };
+        extras(false)
+            .chain((!self.no_levels).then_some(Nav::Levels))
+            .chain([Nav::Mute])
+            .chain(extras(true))
+            .collect()
+    }
+
+    /// The row the arrows marked, if any.
+    fn highlighted(&self) -> Option<Nav> {
+        self.highlight.and_then(|i| self.nav().get(i).copied())
+    }
+
+    /// Moves the mark `by` rows, wrapping round; the first press marks the
+    /// first (down) or the last (up) row.
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let n = self.nav().len() as isize;
+        if n == 0 {
+            return;
+        }
+        let next = match self.highlight {
+            None if by > 0 => 0,
+            None => n - 1,
+            Some(i) => (i as isize + by).rem_euclid(n),
+        };
+        self.highlight = Some(next as usize);
+        cx.notify();
+    }
+
+    /// Enter: runs the marked row; without one, submits the custom pause.
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.highlighted() {
+            Some(Nav::Extra(ix)) => self.run_extra(ix, window, cx),
+            Some(Nav::Levels) => self.show_levels(true, cx),
+            Some(Nav::Mute) => self.toggle_mute(cx),
+            Some(Nav::Level(level)) => self.choose_level(level, cx),
+            None => self.submit_custom(cx),
+        }
     }
 
     /// True while a row menu shows the notification levels.
@@ -544,6 +633,7 @@ fn item(
     div()
         .id(id)
         .debug_selector(move || sel)
+        .role(gpui::Role::MenuItem)
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
@@ -646,9 +736,11 @@ pub(crate) fn radio_item(
 /// when it follows the setting) is chosen, the setting's level is tagged.
 fn level_radios<S: NotifyControls + 'static>(
     current: NotifyLevel,
+    marked: Option<NotifyLevel>,
     out: &mut Vec<AnyElement>,
     cx: &Context<NotifyMenu<S>>,
 ) {
+    let active = cx.theme().colors().element_active;
     let default = default_level(cx);
     let chosen = if current == NotifyLevel::Default {
         default
@@ -667,6 +759,7 @@ fn level_radios<S: NotifyControls + 'static>(
                 (level == default).then(|| tag.clone()),
                 cx,
             )
+            .when(marked == Some(level) && chosen != level, |d| d.bg(active))
             .on_click(cx.listener(move |this, _, _, cx| this.choose_level(level, cx)))
             .into_any_element(),
         );
@@ -704,6 +797,7 @@ pub(crate) fn icon_item_tinted(
     div()
         .id(id)
         .debug_selector(move || sel)
+        .role(gpui::Role::MenuItem)
         .flex()
         .items_center()
         .gap(themes::metrics::SPACE_5)
@@ -917,25 +1011,35 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 for (ix, e) in self.extra.iter().enumerate().filter(|(_, e)| !e.after) {
                     self.extra_rows(ix, e, &mut out, cx);
                 }
-                out.push(
-                    icon_item(
-                        "notify-levels",
-                        IconName::Bell,
-                        t!(l, "notify-menu-notifications").into_owned(),
-                        Some(level_label(prefs.level, l)),
-                        true,
-                        cx,
-                    )
-                    .when(self.levels_open, |d| d.bg(colors.element_active))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let open = !this.levels_open;
-                        this.show_levels(open, cx)
-                    }))
-                    .into_any_element(),
-                );
+                let marked = self.highlighted();
+                if !self.no_levels {
+                    out.push(
+                        icon_item(
+                            "notify-levels",
+                            IconName::Bell,
+                            t!(l, "notify-menu-notifications").into_owned(),
+                            Some(level_label(prefs.level, l)),
+                            true,
+                            cx,
+                        )
+                        .aria_expanded(self.levels_open)
+                        .when(self.levels_open || marked == Some(Nav::Levels), |d| {
+                            d.bg(colors.element_active)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let open = !this.levels_open;
+                            this.show_levels(open, cx)
+                        }))
+                        .into_any_element(),
+                    );
+                }
                 if self.levels_open {
                     let mut levels = vec![heading(t!(l, "notify-level-title").into_owned(), cx)];
-                    level_radios(prefs.level, &mut levels, cx);
+                    let marked = match self.highlighted() {
+                        Some(Nav::Level(level)) => Some(level),
+                        _ => None,
+                    };
+                    level_radios(prefs.level, marked, &mut levels, cx);
                     sub = Some(levels);
                 }
                 let label = self.mute_label(prefs.muted, cx);
@@ -946,6 +1050,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
                 };
                 out.push(
                     icon_item("notify-mute", icon, label, None, false, cx)
+                        .when(marked == Some(Nav::Mute), |d| d.bg(colors.element_active))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx)))
                         .into_any_element(),
                 );
@@ -959,7 +1064,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             MenuKind::Conversation(_) => {
                 let prefs = self.prefs(cx).map(|(_, p)| p).unwrap_or_default();
                 out.push(heading(t!(l, "notify-level-title").into_owned(), cx));
-                level_radios(prefs.level, &mut out, cx);
+                level_radios(prefs.level, None, &mut out, cx);
                 out.push(separator(cx));
                 let extras = self.extras(cx).map(|(_, e)| e).unwrap_or_default();
                 out.push(
@@ -1045,6 +1150,7 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             div()
                 .id(id)
                 .debug_selector(move || id.into())
+                .role(gpui::Role::Menu)
                 .occlude()
                 .w(themes::metrics::LAYOUT_POPOVER_SM)
                 .p(themes::metrics::SPACE_3)
@@ -1063,7 +1169,9 @@ impl<S: NotifyControls + 'static> Render for NotifyMenu<S> {
             .id("notify-menu-root")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &Confirm, _, cx| this.submit_custom(cx)))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.step(-1, cx)))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
                 // Escape steps back out of the levels first, then closes.
                 if this.levels_open {

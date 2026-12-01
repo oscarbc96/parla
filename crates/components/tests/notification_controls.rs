@@ -453,6 +453,57 @@ fn row_menu_notifications_drill_into_levels_and_mute_toggles(cx: &mut TestAppCon
     assert_eq!(got.level, NotifyLevel::Nothing);
 }
 
+/// The arrows move through a row menu's entries in the order drawn (wrapping
+/// round), Enter runs the one marked, and Enter on Notifications opens the
+/// levels, where the arrows move through the levels.
+#[gpui::test]
+fn row_menu_arrows_move_and_enter_runs_the_entry(cx: &mut TestAppContext) {
+    for (keys, want) in [
+        ("down enter", Some("details")),
+        ("down down enter", Some("star")),
+        ("down down down down down enter", Some("read")),
+        ("up enter", Some("popout")),
+        ("up up up up up up up enter", Some("popout")),
+        ("down down down down enter", None),
+    ] {
+        let calls = Rc::<RefCell<Calls>>::default();
+        let ran = Rc::default();
+        let (_m, vcx) = setup(cx, src(&calls), MenuKind::Row(cid("C1")), row_extras(&ran));
+        vcx.simulate_keystrokes(keys);
+        match want {
+            Some(w) => assert_eq!(*ran.borrow(), [w], "{keys}"),
+            // The fourth entry is Mute.
+            None => {
+                assert!(ran.borrow().is_empty(), "{keys}");
+                assert!(calls.borrow().prefs[0].1.muted, "{keys}");
+            }
+        }
+    }
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    let (m, vcx) = setup(cx, src(&calls), MenuKind::Row(cid("C1")), row_extras(&ran));
+    vcx.simulate_keystrokes("down down down enter");
+    assert!(m.read_with(vcx, |m, _| m.levels_open()));
+    vcx.simulate_keystrokes("down down down enter");
+    assert_eq!(calls.borrow().prefs[0].1.level, NotifyLevel::Nothing);
+}
+
+/// A menu without the levels (a direct message's title menu) keeps Mute and
+/// the arrows skip the missing row.
+#[gpui::test]
+fn row_menu_without_levels_keeps_mute(cx: &mut TestAppContext) {
+    let calls = Rc::<RefCell<Calls>>::default();
+    let ran = Rc::default();
+    let (m, vcx) = setup(cx, src(&calls), MenuKind::Row(cid("C1")), row_extras(&ran));
+    m.update(vcx, |m, cx| m.hide_levels(cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("notify-levels").is_none());
+    assert!(vcx.debug_bounds("notify-mute").is_some());
+    vcx.simulate_keystrokes("down down down enter");
+    assert!(ran.borrow().is_empty());
+    assert!(calls.borrow().prefs[0].1.muted);
+}
+
 #[gpui::test]
 fn escape_in_the_levels_goes_back_then_closes(cx: &mut TestAppContext) {
     let calls = Rc::<RefCell<Calls>>::default();

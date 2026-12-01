@@ -56,6 +56,10 @@ pub struct StageOptions {
     pub menu: Option<(components::MenuKind, (f32, f32))>,
     /// Open the menu's notification levels (a row menu's submenu).
     pub menu_levels: bool,
+    /// `menu` is the header's title menu: a `Row` menu with the title
+    /// menu's entries (a direct message's without the levels), and the
+    /// header's title drawn pressed.
+    pub title_menu: bool,
     /// Show the scenario's thread as the pop-out window does: `banner` is the
     /// window header, the panel's own header is off.
     pub popout: bool,
@@ -593,6 +597,8 @@ pub struct Stage {
     switcher: Option<Entity<components::QuickSwitcher>>,
     command_palette: Option<Entity<components::CommandPalette>>,
     menu: Option<StageMenu>,
+    /// `menu` is the header's title menu.
+    title_menu: bool,
     rail_scroll: components::rail::RailScroll,
     /// The body is a call window (video over the call's controls).
     call_window: bool,
@@ -660,6 +666,7 @@ impl Stage {
                 switcher: None,
                 command_palette: None,
                 menu: None,
+                title_menu: false,
             };
         }
         if let Some(choices) = &s.workspace_picker {
@@ -690,6 +697,7 @@ impl Stage {
                 switcher: None,
                 command_palette: None,
                 menu: None,
+                title_menu: false,
             };
         }
         let session = cx.new(|_| ScenarioSession::new(s));
@@ -1029,6 +1037,7 @@ impl Stage {
                 switcher: None,
                 command_palette: None,
                 menu: None,
+                title_menu: false,
             };
         }
         let search = s.search.as_ref().map(|st| {
@@ -1093,6 +1102,9 @@ impl Stage {
             // The remove entry belongs to the rail's workspace menu only.
             let extra = match &kind {
                 components::MenuKind::Workspace => extra,
+                components::MenuKind::Row(c) if opts.title_menu => {
+                    title_menu_extras(ss.read(cx), c)
+                }
                 // The sidebar row menu, as the app builds it (English labels:
                 // the app's own strings live in its catalog).
                 components::MenuKind::Row(c) => {
@@ -1129,9 +1141,23 @@ impl Stage {
                 ],
                 _ => Vec::new(),
             };
+            // A direct message's title menu has no Notifications row.
+            let direct = opts.title_menu
+                && match &kind {
+                    components::MenuKind::Row(c) => ss
+                        .read(cx)
+                        .state()
+                        .conversations
+                        .get(c)
+                        .is_some_and(|c| c.kind == domain::ConversationKind::Direct),
+                    _ => false,
+                };
             let m = cx.new(|cx| components::NotifyMenu::new(ss, kind, extra, window, cx));
             if opts.menu_levels {
                 m.update(cx, |m, cx| m.show_levels(true, cx));
+            }
+            if direct {
+                m.update(cx, |m, cx| m.hide_levels(cx));
             }
             (m, at)
         });
@@ -1154,6 +1180,7 @@ impl Stage {
             switcher,
             command_palette,
             menu,
+            title_menu: opts.title_menu,
             body: Body::Workspace {
                 sidebar,
                 timeline,
@@ -1430,6 +1457,9 @@ impl Render for Stage {
                             more_menu: show_details.then(|| -> components::NotifyMenuFn {
                                 std::rc::Rc::new(|_, _, _, _| {})
                             }),
+                            // The app always offers the title menu.
+                            title_menu: Some(std::rc::Rc::new(|_, _, _, _| {})),
+                            title_menu_open: self.title_menu && self.menu.is_some(),
                             tab: if files.is_some() {
                                 components::ConversationTab::Files
                             } else {
@@ -1818,6 +1848,58 @@ pub const SEARCH_STAGE_WIDTH: f32 = 1280.0;
 pub const SEARCH_STAGE_HEIGHT: f32 = 480.0;
 
 /// A header action that does nothing: scenarios only draw the buttons.
+/// The title menu's entries as the app builds them for `c` (English labels:
+/// the app's own strings live in its catalog): a channel's details, star,
+/// link, pop out and leave; a direct message's profile, link and pop out.
+fn title_menu_extras(
+    s: &ScenarioSession,
+    c: &domain::ConversationId,
+) -> Vec<components::MenuExtra> {
+    let noop = || -> components::ExtraActionFn { Rc::new(|_, _| {}) };
+    let direct = s
+        .state()
+        .conversations
+        .get(c)
+        .is_some_and(|c| c.kind == domain::ConversationKind::Direct);
+    let mut out = if direct {
+        vec![components::MenuExtra::new("View profile", noop()).icon(components::IconName::User)]
+    } else {
+        let starred = s.state().starred.contains(c);
+        vec![
+            components::MenuExtra::new("View channel details", noop())
+                .icon(components::IconName::Info),
+            components::MenuExtra::new(
+                if starred {
+                    "Unstar channel"
+                } else {
+                    "Star channel"
+                },
+                noop(),
+            )
+            .icon(components::IconName::Star),
+        ]
+    };
+    out.extend([
+        components::MenuExtra::new("Copy link", noop())
+            .icon(components::IconName::Copy)
+            .after_notifications(),
+        components::MenuExtra::new("Open in new window", noop())
+            .icon(components::IconName::External)
+            .shortcut(Some("cmd-shift-o".into()))
+            .after_notifications(),
+    ]);
+    if !direct {
+        out.push(
+            components::MenuExtra::new("Leave channel", noop())
+                .icon(components::IconName::Logout)
+                .after_notifications()
+                .danger()
+                .divider_before(),
+        );
+    }
+    out
+}
+
 fn noop_toggle() -> components::ToggleFn {
     std::rc::Rc::new(|_, _, _| {})
 }

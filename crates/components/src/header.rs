@@ -202,6 +202,12 @@ pub struct HeaderActions {
     /// The More button: opens the conversation's action menu (details, pop out)
     /// under the button. It does not repeat the notification controls.
     pub more_menu: Option<NotifyMenuFn>,
+    /// The title menu: the conversation's name and a chevron open its
+    /// actions (details, notifications, star, link, pop out, mute, leave)
+    /// under the name. Without it the name is plain text.
+    pub title_menu: Option<NotifyMenuFn>,
+    /// The title menu is open: the name button reads as expanded.
+    pub title_menu_open: bool,
     /// The pins button (present only when the provider has pins): toggles the
     /// conversation's pins popover.
     pub pins: Option<PinsFn>,
@@ -269,6 +275,9 @@ fn track_bounds(el: gpui::Stateful<gpui::Div>, anchor: Anchor) -> gpui::Stateful
     el.relative().child(
         gpui::canvas(|_, _, _| (), move |bounds, _, _, _| anchor.set(bounds))
             .absolute()
+            // From the border box, not inside the element's padding.
+            .top_0()
+            .left_0()
             .size_full(),
     )
 }
@@ -367,6 +376,85 @@ fn outlined_button(
     )
 }
 
+/// The conversation's kind icon and name. With a title menu they are its
+/// button, with a chevron after the name (board Main): a tab stop with the
+/// focus ring that a click, Enter or Space opens the menu under.
+fn title_name(
+    c: &Conversation,
+    kind_icon: Option<crate::icon::IconName>,
+    name: &str,
+    colors: &themes::ThemeColors,
+    tokens: &themes::ParlaTokens,
+    actions: &HeaderActions,
+    l: &i18n::Localizer,
+) -> AnyElement {
+    use crate::icon::{Icon, IconName};
+    let parts = div()
+        .flex()
+        .items_center()
+        .gap(themes::metrics::SPACE_3)
+        .min_w_0()
+        .when_some(kind_icon, |d, icon| {
+            d.child(
+                Icon::new(icon)
+                    .size(themes::metrics::ICON_SIZE_LG)
+                    .color(colors.text_muted),
+            )
+        })
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(themes::metrics::FONT_SIZE_XL)
+                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
+                .child(name.to_string()),
+        );
+    let Some(open) = actions.title_menu.clone() else {
+        return parts.into_any_element();
+    };
+    let id = c.id.clone();
+    let anchor: Anchor = Anchor::default();
+    let at = anchor.clone();
+    let hover = colors.element_hover;
+    let button = crate::controls::on_activate_app(
+        div()
+            .id("header-title-menu")
+            .debug_selector(|| "header-title-menu".into())
+            .role(gpui::Role::Button)
+            .aria_label(t!(l, "header-title-menu", name = name.to_string()).into_owned())
+            .aria_expanded(actions.title_menu_open)
+            .flex()
+            .items_center()
+            .gap(themes::metrics::SPACE_2)
+            .min_w_0()
+            // The ground reaches past the name; the name stays where it was.
+            .ml(-themes::metrics::SPACE_2)
+            .px(themes::metrics::SPACE_2)
+            .rounded(themes::metrics::RADIUS_SM)
+            .cursor_pointer()
+            .tab_stop(true)
+            .focusable()
+            .focus_visible(crate::controls::focus_style(colors))
+            .hover(move |d| d.bg(hover))
+            .when(actions.title_menu_open, |d| d.bg(hover))
+            .child(parts)
+            .child(
+                div()
+                    .debug_selector(|| "header-title-chevron".into())
+                    .flex_none()
+                    .child(
+                        Icon::new(IconName::ChevDown)
+                            .size(themes::metrics::ICON_SIZE_SM)
+                            .color(tokens.text_subtle),
+                    ),
+            ),
+        move |window, cx| open(&id, menu_anchor(at.get()), window, cx),
+    );
+    track_bounds(button, anchor).into_any_element()
+}
+
 /// The header element for `c`.
 pub fn conversation_header(
     source: &dyn TimelineSource,
@@ -430,23 +518,7 @@ pub fn conversation_header(
                 tokens.presence_away,
             ))
         })
-        .when_some(kind_icon, |d, icon| {
-            d.child(
-                Icon::new(icon)
-                    .size(themes::metrics::ICON_SIZE_LG)
-                    .color(colors.text_muted),
-            )
-        })
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(themes::metrics::FONT_SIZE_XL)
-                .font_weight(themes::metrics::FONT_WEIGHT_BOLD)
-                .child(name.to_string()),
-        );
+        .child(title_name(c, kind_icon, name, colors, &tokens, actions, &l));
     if let Some(toggle) = actions.star.clone() {
         let id = c.id.clone();
         let label = if actions.starred {

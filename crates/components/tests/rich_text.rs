@@ -986,6 +986,66 @@ fn header_menus_anchor_to_their_own_button(cx: &mut TestAppContext) {
     }
 }
 
+/// The conversation's name with a chevron is the title menu's button: a
+/// click, Enter or Space opens the menu under it for that conversation;
+/// without the action there is no chevron and the name is plain text.
+#[gpui::test]
+fn header_title_opens_the_title_menu_under_itself(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    for kind in [
+        domain::ConversationKind::Channel,
+        domain::ConversationKind::Direct,
+    ] {
+        type Log = Rc<RefCell<Vec<(String, gpui::Point<gpui::Pixels>)>>>;
+        let log: Log = Rc::default();
+        let l = log.clone();
+        let actions = components::HeaderActions {
+            title_menu: Some(Rc::new(move |id, at, _, _| {
+                l.borrow_mut().push((id.0.to_string(), at))
+            })),
+            ..Default::default()
+        };
+        let mut conversation = domain::test_support::conv("C1", "general");
+        conversation.kind = kind;
+        let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+            src: src(),
+            conversation,
+            actions,
+            offset: 40.0,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let b = cx
+            .debug_bounds("header-title-menu")
+            .expect("the title is a button");
+        let chev = cx
+            .debug_bounds("header-title-chevron")
+            .expect("a chevron after the name");
+        assert!(b.contains(&chev.center()), "the chevron is in the button");
+        cx.simulate_click(b.center(), gpui::Modifiers::none());
+        let want = ("C1".to_string(), components::header::menu_anchor(b));
+        assert_eq!(*log.borrow(), std::slice::from_ref(&want));
+        // The keyboard: the title is the header's first tab stop.
+        cx.simulate_keystrokes("tab enter space");
+        assert_eq!(*log.borrow(), [want.clone(), want.clone(), want]);
+    }
+    let (_v, cx) = cx.add_window_view(|_, _| HeaderHost {
+        src: src(),
+        conversation: domain::test_support::conv("C1", "general"),
+        actions: Default::default(),
+        offset: 0.0,
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("header-title-menu").is_none());
+    assert!(cx.debug_bounds("header-title-chevron").is_none());
+}
+
 /// Rendering a row must not copy the workspace's whole emoji table: a
 /// workspace has thousands of them and every visible row renders every frame.
 #[gpui::test]
