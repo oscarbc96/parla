@@ -233,6 +233,23 @@ fn short_gif_replays_from_memory() {
     assert_eq!(a.memory_bytes(), 3 * 256);
 }
 
+#[test]
+fn one_frame_gif_stops_ticking_after_the_first_pass() {
+    let mut a = Animation::new(gif(1), 8, 8).unwrap();
+    let mut now = Instant::now();
+    a.tick(now, true);
+    now += Duration::from_millis(150);
+    assert_eq!(a.tick(now, true), None, "nothing to advance, so no wake");
+    now += Duration::from_millis(150);
+    assert_eq!(a.tick(now, true), None);
+}
+
+#[test]
+fn decode_marks_only_multi_frame_gifs_as_animated() {
+    assert!(!decode(&gif(1), 8, 8).unwrap().gif);
+    assert!(decode(&gif(2), 8, 8).unwrap().gif);
+}
+
 #[gpui::test]
 fn gif_frames_count_against_the_image_budget(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

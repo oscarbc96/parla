@@ -209,6 +209,10 @@ impl Animation {
         if elapsed >= self.delay() {
             self.advance();
             self.shown_at = Some(now);
+            // A single frame, fully read, has nothing left to advance.
+            if self.mode == Mode::Complete && self.cache.len() == 1 {
+                return None;
+            }
             return Some(self.delay());
         }
         Some(self.delay() - elapsed)
