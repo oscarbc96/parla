@@ -229,6 +229,8 @@ pub struct PluginStop {
 struct Loaded {
     instance: PluginInstance,
     entry: String,
+    /// The installed version it was built from.
+    version: String,
 }
 
 /// Three crashes in a row within a minute stop the retries.
@@ -763,6 +765,7 @@ impl PluginManager {
             .map_err(|e| install_failure(id, e))?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
+        self.drop_slot(id);
         Ok(())
     }
 
@@ -849,6 +852,7 @@ impl PluginManager {
             drop(staged);
             return Ok(());
         }
+        let installed_id = staged.manifest().id.to_string();
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(FileInstallError::Failed);
@@ -859,6 +863,7 @@ impl PluginManager {
             .map_err(file_install_error)?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
+        self.drop_slot(&installed_id);
         Ok(())
     }
 
@@ -922,6 +927,7 @@ impl PluginManager {
         self.state.capture(installer);
         self.state.remove_installed(id);
         self.forget_stop(id);
+        self.drop_slot(id);
         self.state
             .keys
             .lock()
@@ -1126,7 +1132,10 @@ impl PluginManager {
         {
             *guard = None;
         }
-        if guard.as_ref().is_some_and(|loaded| loaded.entry != entry) {
+        if guard
+            .as_ref()
+            .is_some_and(|loaded| loaded.entry != entry || loaded.version != installed.version)
+        {
             // The plugin's settings changed: a new instance reads them.
             *guard = None;
         }
@@ -1232,6 +1241,11 @@ impl PluginManager {
     /// and any instance, so the next use loads the plugin fresh.
     pub fn restart(&self, id: &str) {
         self.forget_stop(id);
+        self.drop_slot(id);
+    }
+
+    /// Drops `id`'s instance, crash counter and block.
+    fn drop_slot(&self, id: &str) {
         self.state
             .slots
             .lock()
@@ -1394,6 +1408,7 @@ impl PluginManager {
         Ok(Loaded {
             instance,
             entry: entry_fingerprint(plugins, id),
+            version: installed.version.clone(),
         })
     }
 }
@@ -2004,10 +2019,9 @@ impl PluginManager {
         if guard.as_ref().is_none_or(|l| l.instance.trapped()) {
             *guard = None;
         }
-        if guard
-            .as_ref()
-            .is_some_and(|l| l.entry != entry_fingerprint(plugins, id))
-        {
+        if guard.as_ref().is_some_and(|l| {
+            l.entry != entry_fingerprint(plugins, id) || l.version != installed.version
+        }) {
             *guard = None;
         }
         if guard.is_none() {
