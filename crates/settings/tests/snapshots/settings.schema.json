@@ -763,6 +763,16 @@
           "description": "Anthropic's cloud API, at its official host only. Sends messages to\nAnthropic; selectable only after the user consents (`cloud_consent`).",
           "type": "string",
           "const": "anthropic"
+        },
+        {
+          "description": "OpenAI's cloud API, at its official host only; after consent.",
+          "type": "string",
+          "const": "openai"
+        },
+        {
+          "description": "Google's Gemini API, at its official host only; after consent.",
+          "type": "string",
+          "const": "google"
         }
       ]
     },

@@ -1,12 +1,12 @@
 ---
 title: AI
-description: Connect Parla to a model on your computer (Ollama, LM Studio, OpenAI-compatible) or, after you opt in, to Anthropic. Off by default.
+description: Connect Parla to a model on your computer (Ollama, LM Studio, OpenAI-compatible) or, after you opt in, to Anthropic, OpenAI or Google.
 ---
 
 Parla's AI features (catch-up, summaries and Ask) use a language model of your
 choice. They are off until you turn them on. The model can run on your own
 computer, with Ollama, LM Studio or any server that speaks the OpenAI-compatible
-API, or, once you opt in, in Anthropic's cloud. Parla has no AI service of its
+API, or, once you opt in, in the cloud of Anthropic, OpenAI or Google. Parla has no AI service of its
 own and sends nothing to one.
 
 ## Set up Ollama
@@ -46,30 +46,36 @@ redirect names. Parla never logs it. If the server refuses the key, Test
 connection shows **refused the key**; its **AI settings** button takes you to
 the **API key** field.
 
-## Use Anthropic (cloud, opt-in)
+## Use a cloud provider (opt-in)
 
-Anthropic is a cloud provider: when you use catch-up or Ask with it, the
-messages they read leave your computer for Anthropic. Parla asks before that
-can happen.
+Anthropic, OpenAI and Google are cloud providers: when you use catch-up or Ask
+with one of them, the messages they read leave your computer for that company.
+Parla asks before that can happen, once for each of them.
 
-1. Create an API key in your Anthropic account.
-2. In **Settings > AI**, turn on **Use AI features** and press the
-   **Anthropic** card (tagged **Remote**).
-3. The first time, a dialog asks **Send messages to Anthropic?** It says what
-   is sent and gives Anthropic's privacy policy address
-   (`https://www.anthropic.com/legal/privacy`). Press **Use Anthropic** to
-   agree; **Cancel** leaves the provider as it was. You are asked once per
-   cloud provider; the answer is saved as `ai.cloud_consent`.
+1. Create an API key in your account with that company.
+2. In **Settings > AI**, turn on **Use AI features** and press the provider's
+   card (tagged **Remote**).
+3. The first time, a dialog asks, for example, **Send messages to Anthropic?**
+   It says what is sent and gives the company's privacy policy address. Press
+   **Use Anthropic** (or **Use OpenAI**, **Use Google**) to agree; **Cancel**
+   leaves the provider as it was. Agreeing to one provider is not agreeing to
+   another; the answers are saved as `ai.cloud_consent`.
 4. Paste the key in **API key** and press **Save**, then pick the **Chat model**
-   (the list comes from Anthropic's model list) and press **Test connection**.
+   (the list comes from the provider's own model list) and press **Test
+   connection**.
 
-The endpoint is fixed to `https://api.anthropic.com/v1`; there is no endpoint
-field, and an `ai.endpoint` written by hand is ignored. The key is kept in your
-system keychain under `ai/anthropic`, never in `settings.json`, and is sent
-only to `api.anthropic.com`, in the `x-api-key` header, never to a local server
-or a redirect. Anthropic has no embeddings API, so the **Embeddings model** row
-is hidden while Anthropic is chosen. OpenAI and Google are listed as **Not
-available yet**.
+| Provider  | Address (fixed)                                    | Key sent as             | Key name       | Privacy policy                               |
+| --------- | -------------------------------------------------- | ----------------------- | -------------- | -------------------------------------------- |
+| Anthropic | `https://api.anthropic.com/v1`                     | `x-api-key` header      | `ai/anthropic` | `https://www.anthropic.com/legal/privacy`    |
+| OpenAI    | `https://api.openai.com/v1`                        | `Authorization: Bearer` | `ai/openai`    | `https://openai.com/policies/privacy-policy` |
+| Google    | `https://generativelanguage.googleapis.com/v1beta` | `x-goog-api-key` header | `ai/google`    | `https://policies.google.com/privacy`        |
+
+A cloud provider's address is fixed: there is no endpoint field, and an
+`ai.endpoint` written by hand is ignored. Each key is kept in your system
+keychain under its name, never in `settings.json`, and is sent only to its own
+provider's address, never to another provider, a local server or a redirect;
+Google's key is never put in the URL. Anthropic has no embeddings API, so the
+**Embeddings model** row is hidden while Anthropic is chosen.
 
 ## The AI page
 
@@ -77,8 +83,8 @@ available yet**.
   contact any model server, not even to list models.
 - **Provider** chooses the server. The first row holds the servers on your
   computer; choosing one also sets its default local endpoint. The second row
-  holds the cloud providers, tagged **Remote**: Anthropic (after the consent
-  dialog), and OpenAI and Google, listed as **Not available yet**.
+  holds the cloud providers, tagged **Remote**: Anthropic, OpenAI and Google,
+  each chosen after its consent dialog.
 - **Chat model** and **Embeddings model** list the models the server reported
   when the page opened. **Refresh** asks again; Parla never asks on a timer.
 - **Test connection** lists the models and checks that the chosen chat model is
@@ -209,20 +215,23 @@ an endpoint on another machine, the page warns you that text sent to AI
 features leaves your computer. Requests never follow a redirect and never go
 through a proxy, so they reach only the address you typed.
 
-With a cloud provider (Anthropic), this is what is sent, where and when:
+With a cloud provider (Anthropic, OpenAI or Google), this is what is sent,
+where and when:
 
 - **What**: for catch-up, the unread messages it reads (their text, author
   names and conversation names, within the limits above); for Ask, your
   question, earlier questions and answers of the same conversation, and what
   Parla's read tools return (messages, conversation and people names, direct
   messages included); and the API key.
-- **Where**: only to `api.anthropic.com`, over HTTPS.
+- **Where**: only to the chosen provider's address in the table above
+  (`api.anthropic.com`, `api.openai.com` or
+  `generativelanguage.googleapis.com`), over HTTPS.
 - **When**: only when you open catch-up, pick a period, press **Regenerate**
   or ask a question, plus the model list when the AI page opens, **Refresh**
   and **Test connection** (which send the key but no messages). Nothing is sent
   while AI is off, or before you agree in the consent dialog.
 
-Anthropic handles what it receives under its own privacy policy. **Delete all
+Each company handles what it receives under its own privacy policy. **Delete all
 data** removes the API keys and the cloud consent, even when you keep your
 settings; kept settings then go back to Ollama with no model chosen. A
 `settings.json` that names a cloud provider without its consent works the same
@@ -230,13 +239,13 @@ way: Parla reads it as Ollama and sends nothing to that provider.
 
 The settings are saved in `settings.json` under `ai`:
 
-| Key                   | Meaning                                                            |
-| --------------------- | ------------------------------------------------------------------ |
-| `ai.enabled`          | The master switch, `false` by default                              |
-| `ai.provider`         | `ollama` (default), `lmstudio`, `openai_compatible` or `anthropic` |
-| `ai.endpoint`         | The server address, `http://localhost:11434` by default            |
-| `ai.model`            | The chat model, as the server names it, or `null`                  |
-| `ai.embeddings_model` | The model for semantic search, or `null`                           |
-| `ai.cloud_consent`    | The cloud providers you agreed to, such as `["anthropic"]`         |
+| Key                   | Meaning                                                                                |
+| --------------------- | -------------------------------------------------------------------------------------- |
+| `ai.enabled`          | The master switch, `false` by default                                                  |
+| `ai.provider`         | `ollama` (default), `lmstudio`, `openai_compatible`, `anthropic`, `openai` or `google` |
+| `ai.endpoint`         | The server address, `http://localhost:11434` by default                                |
+| `ai.model`            | The chat model, as the server names it, or `null`                                      |
+| `ai.embeddings_model` | The model for semantic search, or `null`                                               |
+| `ai.cloud_consent`    | The cloud providers you agreed to, such as `["anthropic", "google"]`                   |
 
 The API key is not a setting: it is never written to `settings.json`.

@@ -546,14 +546,22 @@ pub enum AiProvider {
     /// Anthropic; selectable only after the user consents (`cloud_consent`).
     #[serde(rename = "anthropic")]
     Anthropic,
+    /// OpenAI's cloud API, at its official host only; after consent.
+    #[serde(rename = "openai")]
+    OpenAi,
+    /// Google's Gemini API, at its official host only; after consent.
+    #[serde(rename = "google")]
+    Google,
 }
 
 impl AiProvider {
-    pub const ALL: [AiProvider; 4] = [
+    pub const ALL: [AiProvider; 6] = [
         AiProvider::Ollama,
         AiProvider::LmStudio,
         AiProvider::OpenAiCompatible,
         AiProvider::Anthropic,
+        AiProvider::OpenAi,
+        AiProvider::Google,
     ];
 
     /// The settings value (`"ollama"`, `"anthropic"`, ...), as
@@ -564,13 +572,18 @@ impl AiProvider {
             AiProvider::LmStudio => "lmstudio",
             AiProvider::OpenAiCompatible => "openai_compatible",
             AiProvider::Anthropic => "anthropic",
+            AiProvider::OpenAi => "openai",
+            AiProvider::Google => "google",
         }
     }
 
     /// Whether the provider is a company's cloud API: messages leave the
     /// computer for that company, so it needs the user's consent.
     pub fn is_cloud(self) -> bool {
-        matches!(self, AiProvider::Anthropic)
+        matches!(
+            self,
+            AiProvider::Anthropic | AiProvider::OpenAi | AiProvider::Google
+        )
     }
 
     /// Where the provider listens: this machine for a local server, the
@@ -581,6 +594,8 @@ impl AiProvider {
             AiProvider::LmStudio => "http://localhost:1234/v1",
             AiProvider::OpenAiCompatible => "http://localhost:8080/v1",
             AiProvider::Anthropic => "https://api.anthropic.com/v1",
+            AiProvider::OpenAi => "https://api.openai.com/v1",
+            AiProvider::Google => "https://generativelanguage.googleapis.com/v1beta",
         }
     }
 }

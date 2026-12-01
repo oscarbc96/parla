@@ -580,7 +580,6 @@ settings-ai-provider-google = Google
 settings-ai-tag-local = Local
 settings-ai-tag-custom = Custom
 settings-ai-tag-remote = Remote
-settings-ai-not-available = Not available yet
 settings-ai-connection-title = Connection
 settings-ai-connection-desc = Where the server listens and which models it uses.
 settings-ai-endpoint = Endpoint

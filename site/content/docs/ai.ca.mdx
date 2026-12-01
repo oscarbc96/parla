@@ -1,12 +1,12 @@
 ---
 title: IA
-description: Connecta Parla amb un model al teu ordinador (Ollama, LM Studio, compatible amb OpenAI) o, si ho acceptes, amb Anthropic. Desactivat per defecte.
+description: Connecta Parla amb un model al teu ordinador (Ollama, LM Studio, compatible amb OpenAI) o, si ho acceptes, amb Anthropic, OpenAI o Google.
 ---
 
 Les funcions d'IA de Parla (posada al dia, resums i Pregunta) fan servir el
 model de llenguatge que triïs. Estan desactivades fins que les activis. El model
 pot executar-se al teu ordinador, amb Ollama, LM Studio o qualsevol servidor que
-parli l'API compatible amb OpenAI, o, si ho acceptes, al núvol d'Anthropic.
+parli l'API compatible amb OpenAI, o, si ho acceptes, al núvol d'Anthropic, OpenAI o Google.
 Parla no té cap servei d'IA propi ni n'hi envia res.
 
 ## Configura Ollama
@@ -47,32 +47,38 @@ endpoint, a Ollama o LM Studio, ni a l'adreça d'una redirecció. Parla mai no l
 registra. Si el servidor rebutja la clau, Prova la connexió mostra **ha rebutjat
 la clau**; el seu botó **Paràmetres d'IA** et porta al camp **Clau d'API**.
 
-## Fes servir Anthropic (núvol, amb el teu permís)
+## Fes servir un proveïdor al núvol (amb el teu permís)
 
-Anthropic és un proveïdor al núvol: quan fas servir la posada al dia o Pregunta
-amb ell, els missatges que llegeixen surten del teu ordinador cap a Anthropic.
-Parla t'ho pregunta abans que pugui passar.
+Anthropic, OpenAI i Google són proveïdors al núvol: quan fas servir la posada
+al dia o Pregunta amb un d'ells, els missatges que llegeixen surten del teu
+ordinador cap a aquesta empresa. Parla t'ho pregunta abans que pugui passar, un
+cop per a cadascun.
 
-1. Crea una clau d'API al teu compte d'Anthropic.
+1. Crea una clau d'API al teu compte d'aquesta empresa.
 2. A **Paràmetres > IA**, activa **Fes servir les funcions d'IA** i prem la
-   targeta **Anthropic** (marcada com a **Remot**).
-3. La primera vegada, un diàleg pregunta **Vols enviar missatges a
-   Anthropic?** Diu què s'envia i dona l'adreça de la política de privadesa
-   d'Anthropic (`https://www.anthropic.com/legal/privacy`). Prem **Fes servir
-   Anthropic** per acceptar; **Cancel·la** deixa el proveïdor com era. Es
-   pregunta un cop per proveïdor al núvol; la resposta es desa com a
-   `ai.cloud_consent`.
+   targeta del proveïdor (marcada com a **Remot**).
+3. La primera vegada, un diàleg pregunta, per exemple, **Vols enviar missatges
+   a Anthropic?** Diu què s'envia i dona l'adreça de la política de privadesa
+   de l'empresa. Prem **Fes servir Anthropic** (o **Fes servir OpenAI**, **Fes
+   servir Google**) per acceptar; **Cancel·la** deixa el proveïdor com era.
+   Acceptar un proveïdor no és acceptar-ne un altre; les respostes es desen com
+   a `ai.cloud_consent`.
 4. Enganxa la clau a **Clau d'API** i prem **Desa**, tria el **Model de xat**
-   (la llista ve de la llista de models d'Anthropic) i prem **Prova la
+   (la llista ve de la llista de models del mateix proveïdor) i prem **Prova la
    connexió**.
 
-L'endpoint és sempre `https://api.anthropic.com/v1`; no hi ha camp d'endpoint,
-i un `ai.endpoint` escrit a mà s'ignora. La clau es desa al clauer del sistema
-com a `ai/anthropic`, mai a `settings.json`, i només s'envia a
-`api.anthropic.com`, a la capçalera `x-api-key`, mai a un servidor local ni a
-una redirecció. Anthropic no té API d'embeddings, així que la fila **Model
-d'embeddings** s'amaga mentre Anthropic està triat. OpenAI i Google surten com
-a **Encara no disponible**.
+| Proveïdor | Adreça (fixa)                                      | La clau va a               | Nom de la clau | Política de privadesa                        |
+| --------- | -------------------------------------------------- | -------------------------- | -------------- | -------------------------------------------- |
+| Anthropic | `https://api.anthropic.com/v1`                     | capçalera `x-api-key`      | `ai/anthropic` | `https://www.anthropic.com/legal/privacy`    |
+| OpenAI    | `https://api.openai.com/v1`                        | `Authorization: Bearer`    | `ai/openai`    | `https://openai.com/policies/privacy-policy` |
+| Google    | `https://generativelanguage.googleapis.com/v1beta` | capçalera `x-goog-api-key` | `ai/google`    | `https://policies.google.com/privacy`        |
+
+L'adreça d'un proveïdor al núvol és fixa: no hi ha camp d'endpoint, i un
+`ai.endpoint` escrit a mà s'ignora. Cada clau es desa al clauer del sistema amb
+el seu nom, mai a `settings.json`, i només s'envia a l'adreça del seu propi
+proveïdor, mai a un altre proveïdor, a un servidor local ni a una redirecció;
+la clau de Google mai no va a l'URL. Anthropic no té API d'embeddings, així que
+la fila **Model d'embeddings** s'amaga mentre Anthropic està triat.
 
 ## La pàgina d'IA
 
@@ -81,9 +87,8 @@ a **Encara no disponible**.
   llistar-los.
 - **Proveïdor** tria el servidor. La primera fila té els servidors del teu
   ordinador; en triar-ne un també es fixa el seu endpoint local per defecte. La
-  segona fila té els proveïdors al núvol, marcats com a **Remot**: Anthropic
-  (després del diàleg de permís), i OpenAI i Google, que surten com a **Encara
-  no disponible**.
+  segona fila té els proveïdors al núvol, marcats com a **Remot**: Anthropic,
+  OpenAI i Google, cadascun després del seu diàleg de permís.
 - **Model de xat** i **Model d'embeddings** llisten els models que el servidor
   va indicar en obrir la pàgina. **Actualitza** torna a preguntar; Parla mai no
   pregunta amb un temporitzador.
@@ -226,21 +231,24 @@ enviïs a les funcions d'IA surt del teu ordinador. Les peticions mai no segueix
 una redirecció ni passen per un proxy, així que només arriben a l'adreça que has
 escrit.
 
-Amb un proveïdor al núvol (Anthropic), això és el que s'envia, on i quan:
+Amb un proveïdor al núvol (Anthropic, OpenAI o Google), això és el que s'envia,
+on i quan:
 
 - **Què**: a la posada al dia, els missatges no llegits que llegeix (el text,
   els noms dels autors i de les converses, dins dels límits de dalt); a
   Pregunta, la teva pregunta, les preguntes i respostes anteriors de la mateixa
   conversa i el que retornen les eines de lectura de Parla (missatges, noms de
   converses i de persones, missatges directes inclosos); i la clau d'API.
-- **On**: només a `api.anthropic.com`, per HTTPS.
+- **On**: només a l'adreça del proveïdor triat a la taula de dalt
+  (`api.anthropic.com`, `api.openai.com` o
+  `generativelanguage.googleapis.com`), per HTTPS.
 - **Quan**: només quan obres la posada al dia, tries un període, prems
   **Regenera** o fas una pregunta, a més de la llista de models en obrir la
   pàgina d'IA, **Actualitza** i **Prova la connexió** (que envien la clau però
   cap missatge). No s'envia res mentre la IA està desactivada ni abans que
   acceptis al diàleg de permís.
 
-Anthropic tracta el que rep segons la seva pròpia política de privadesa.
+Cada empresa tracta el que rep segons la seva pròpia política de privadesa.
 **Elimina totes les dades** esborra les claus d'API i el permís per al núvol,
 encara que conservis els paràmetres; els paràmetres conservats tornen a Ollama
 sense cap model triat. Un `settings.json` que anomena un proveïdor al núvol
@@ -249,13 +257,13 @@ a aquest proveïdor.
 
 Els paràmetres es desen a `settings.json` sota `ai`:
 
-| Clau                  | Significat                                                            |
-| --------------------- | --------------------------------------------------------------------- |
-| `ai.enabled`          | L'interruptor general, `false` per defecte                            |
-| `ai.provider`         | `ollama` (per defecte), `lmstudio`, `openai_compatible` o `anthropic` |
-| `ai.endpoint`         | L'adreça del servidor, `http://localhost:11434` per defecte           |
-| `ai.model`            | El model de xat, tal com l'anomena el servidor, o `null`              |
-| `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                           |
-| `ai.cloud_consent`    | Els proveïdors al núvol que has acceptat, com `["anthropic"]`         |
+| Clau                  | Significat                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------- |
+| `ai.enabled`          | L'interruptor general, `false` per defecte                                                |
+| `ai.provider`         | `ollama` (per defecte), `lmstudio`, `openai_compatible`, `anthropic`, `openai` o `google` |
+| `ai.endpoint`         | L'adreça del servidor, `http://localhost:11434` per defecte                               |
+| `ai.model`            | El model de xat, tal com l'anomena el servidor, o `null`                                  |
+| `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                                               |
+| `ai.cloud_consent`    | Els proveïdors al núvol que has acceptat, com `["anthropic", "google"]`                   |
 
 La clau d'API no és un paràmetre: mai no s'escriu a `settings.json`.

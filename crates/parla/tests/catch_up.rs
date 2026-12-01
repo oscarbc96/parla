@@ -461,6 +461,36 @@ async fn an_openai_compatible_server_gets_its_saved_key(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+async fn google_gets_its_own_key_and_the_chip_names_google(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(
+        cx,
+        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "google",
+            "cloud_consent": ["google"], "model": "gemini-2.5-flash" } }"#,
+        &fake,
+    );
+    let secrets = cx.update(|cx| cx.global::<AppSecrets>().clone());
+    for (name, key) in [("ai/google", "AIza-test"), ("ai/anthropic", "sk-ant-test")] {
+        futures::executor::block_on(secrets.set(name, domain::SecretText::new(key))).unwrap();
+    }
+    let (view, cx) = window(cx, provider());
+    open(&view, cx);
+    assert_eq!(status(&view, cx), CatchUpStatus::Ready);
+    let data = view.read_with(cx, |v, cx| {
+        v.catch_up_view().unwrap().read(cx).data().clone()
+    });
+    assert!(!data.local);
+    assert_eq!(data.company.as_deref(), Some("Google"));
+    assert!(
+        fake.keys
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|k| k.as_deref() == Some("AIza-test"))
+    );
+}
+
+#[gpui::test]
 async fn anthropic_gets_its_key_and_the_chip_names_the_company(cx: &mut TestAppContext) {
     let fake = Fake::new(Mode::Answer);
     let _dir = init(

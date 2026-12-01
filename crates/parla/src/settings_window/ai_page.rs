@@ -1,7 +1,7 @@
 //! The AI page of the Settings window (the SettingsAI board): the master
 //! switch, the provider (the local servers Ollama, LM Studio and any
-//! OpenAI-compatible endpoint, then the Remote cloud cards: Anthropic, with
-//! OpenAI and Google not offered yet), the endpoint (local servers only; a
+//! OpenAI-compatible endpoint, then the Remote cloud cards: Anthropic, OpenAI
+//! and Google), the endpoint (local servers only; a
 //! cloud provider's host is fixed), the API key, the chat and embeddings
 //! models, Test connection with the provider error card, and the privacy note.
 //!
@@ -115,22 +115,17 @@ pub(super) struct AiUi {
     _key_task: Option<Task<()>>,
 }
 
-/// The cloud providers the board lists that this version does not offer yet.
-const UNAVAILABLE: [(&str, &str); 2] = [
-    ("openai", "settings-ai-provider-openai"),
-    ("google", "settings-ai-provider-google"),
-];
-
 fn provider_icon(p: AiProvider) -> IconName {
     match p {
         AiProvider::Ollama => IconName::Server,
         AiProvider::LmStudio => IconName::Monitor,
         AiProvider::OpenAiCompatible => IconName::Link,
-        AiProvider::Anthropic => IconName::Globe,
+        AiProvider::Anthropic | AiProvider::OpenAi | AiProvider::Google => IconName::Globe,
     }
 }
 
-/// Whether the provider has an embeddings API (Anthropic has none).
+/// Whether the provider has an embeddings API Parla uses (Anthropic has
+/// none).
 fn offers_embeddings(p: AiProvider) -> bool {
     p != AiProvider::Anthropic
 }
@@ -140,6 +135,8 @@ fn offers_embeddings(p: AiProvider) -> bool {
 fn privacy_policy(p: AiProvider) -> &'static str {
     match p {
         AiProvider::Anthropic => "https://www.anthropic.com/legal/privacy",
+        AiProvider::OpenAi => "https://openai.com/policies/privacy-policy",
+        AiProvider::Google => "https://policies.google.com/privacy",
         AiProvider::Ollama | AiProvider::LmStudio | AiProvider::OpenAiCompatible => "",
     }
 }
@@ -579,35 +576,6 @@ impl SettingsView {
             } else {
                 local_grid = local_grid.child(card);
             }
-        }
-        for (id, name) in UNAVAILABLE {
-            let art = div()
-                .flex()
-                .items_center()
-                .gap(metrics::SPACE_3)
-                .child(
-                    Icon::new(IconName::Globe)
-                        .size(metrics::ICON_SIZE_MD)
-                        .color(subtle),
-                )
-                .child(tag(
-                    t!(l, "settings-ai-tag-remote").into_owned(),
-                    tokens.warning_soft,
-                    colors.text,
-                ))
-                .into_any_element();
-            let card = choice_card_with_art(
-                format!("settings-ai-provider-{id}-unavailable"),
-                l.format("parla", name, None).into_owned(),
-                t!(l, "settings-ai-not-available").into_owned(),
-                Some(art),
-                false,
-                &colors,
-                subtle,
-            )
-            .debug_selector(move || format!("settings-ai-provider-{id}-unavailable"))
-            .aria_label(l.format("parla", name, None).into_owned());
-            cloud_grid = cloud_grid.child(disabled(card, l).opacity(0.6));
         }
         let providers_body = div()
             .flex()

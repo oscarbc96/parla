@@ -5,7 +5,10 @@
 //! events, `/embeddings`) that LM Studio and other local servers offer.
 //! The cloud APIs are spoken too, each only at its official host: the
 //! Anthropic Messages API (`/v1/models`, `/v1/messages` as server-sent
-//! events, the key in `x-api-key`).
+//! events, the key in `x-api-key`), OpenAI's own API (the OpenAI-compatible
+//! client at api.openai.com, a key required) and the Gemini API
+//! (`models`, `:streamGenerateContent`, `:batchEmbedContents`, the key in
+//! `x-goog-api-key`, never in the URL).
 //!
 //! Every request has bounded timeouts and a bounded response size, never
 //! follows a redirect and never goes through a proxy, so a request reaches
@@ -21,6 +24,7 @@ use zeroize::Zeroizing;
 
 pub mod agent;
 mod anthropic;
+mod google;
 mod http;
 mod ollama;
 mod openai;
@@ -39,6 +43,12 @@ pub enum Backend {
     /// The Anthropic Messages API; the endpoint includes `/v1`. A key is
     /// required and sent in `x-api-key`, never as a bearer token.
     Anthropic,
+    /// OpenAI's own API, spoken by the OpenAI-compatible client; the
+    /// endpoint includes `/v1`. A key is required (a bearer token).
+    OpenAi,
+    /// Google's Gemini API; the endpoint includes `/v1beta`. A key is
+    /// required and sent in `x-goog-api-key`.
+    Google,
 }
 
 impl Backend {
@@ -48,13 +58,15 @@ impl Backend {
             Backend::Ollama => "http://localhost:11434",
             Backend::OpenAiCompatible => "http://localhost:1234/v1",
             Backend::Anthropic => "https://api.anthropic.com/v1",
+            Backend::OpenAi => "https://api.openai.com/v1",
+            Backend::Google => "https://generativelanguage.googleapis.com/v1beta",
         }
     }
 
     /// Whether the backend is a company's cloud API rather than a server the
     /// user runs.
     pub fn is_cloud(self) -> bool {
-        matches!(self, Backend::Anthropic)
+        matches!(self, Backend::Anthropic | Backend::OpenAi | Backend::Google)
     }
 }
 
@@ -92,7 +104,7 @@ pub struct ClientConfig {
     /// `http` or `https` URL of the server (see [`Backend`]).
     pub endpoint: String,
     /// Sent as a bearer token to an OpenAI-compatible endpoint, in
-    /// `x-api-key` to Anthropic; never logged.
+    /// `x-api-key` to Anthropic, in `x-goog-api-key` to Google; never logged.
     pub api_key: Option<Zeroizing<String>>,
     pub limits: Limits,
 }
@@ -225,7 +237,8 @@ pub fn client(config: ClientConfig) -> Result<Arc<dyn AiClient>, AiError> {
     let http = http::Http::new(&config)?;
     Ok(match config.backend {
         Backend::Ollama => Arc::new(ollama::Ollama { http }),
-        Backend::OpenAiCompatible => Arc::new(openai::OpenAi { http }),
+        Backend::OpenAiCompatible | Backend::OpenAi => Arc::new(openai::OpenAi { http }),
+        Backend::Google => Arc::new(google::Google { http }),
         Backend::Anthropic => Arc::new(anthropic::Anthropic { http }),
     })
 }

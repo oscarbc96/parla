@@ -337,6 +337,35 @@ fn anthropic_is_a_cloud_provider_at_its_official_host() {
 }
 
 #[test]
+fn openai_and_google_are_cloud_providers_at_their_official_hosts() {
+    for (text, provider, endpoint) in [
+        ("openai", AiProvider::OpenAi, "https://api.openai.com/v1"),
+        (
+            "google",
+            AiProvider::Google,
+            "https://generativelanguage.googleapis.com/v1beta",
+        ),
+    ] {
+        let u = user_owned(format!(
+            r#"{{"ai":{{"provider":"{text}","cloud_consent":["{text}"],"model":"m"}}}}"#
+        ));
+        let s = parse_layers(&[default_layer(), u.layer()]).unwrap();
+        assert_eq!(s.ai.provider, provider);
+        assert_eq!(provider.id(), text);
+        assert!(provider.is_cloud());
+        assert_eq!(provider.default_endpoint(), endpoint);
+        assert_eq!(s.ai.model.as_deref(), Some("m"));
+        // Consent for another provider is not consent for this one.
+        let u = user_owned(format!(
+            r#"{{"ai":{{"provider":"{text}","cloud_consent":["anthropic"],"model":"m"}}}}"#
+        ));
+        let s = parse_layers(&[default_layer(), u.layer()]).unwrap();
+        assert_eq!(s.ai.provider, AiProvider::Ollama);
+        assert_eq!(s.ai.model, None);
+    }
+}
+
+#[test]
 fn a_cloud_provider_without_consent_reads_as_ollama() {
     // A file that names a cloud provider the user never agreed to (hand
     // edited, or the consent withdrawn) sends nothing there: the provider,

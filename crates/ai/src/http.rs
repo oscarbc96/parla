@@ -60,14 +60,26 @@ impl Http {
                 .header("x-api-key", key.as_str())
                 .header("anthropic-version", ANTHROPIC_VERSION),
             (Backend::Anthropic, None) => req.header("anthropic-version", ANTHROPIC_VERSION),
+            (Backend::Google, Some(key)) => req.header("x-goog-api-key", key.as_str()),
+            (Backend::Google, None) => req,
             (_, Some(key)) => req.bearer_auth(key.as_str()),
             (_, None) => req,
         }
     }
 
-    /// Whether a non-empty key is set; a cloud API is never asked without one.
-    pub(crate) fn has_key(&self) -> bool {
+    /// Whether a non-empty key is set.
+    fn has_key(&self) -> bool {
         self.api_key.as_ref().is_some_and(|k| !k.is_empty())
+    }
+
+    /// A cloud API is never asked without a key: `Unauthorized` before any
+    /// request.
+    pub(crate) fn ready(&self) -> Result<(), AiError> {
+        if self.backend.is_cloud() && !self.has_key() {
+            Err(AiError::Unauthorized)
+        } else {
+            Ok(())
+        }
     }
 
     pub(crate) fn get(&self, path: &str) -> reqwest::RequestBuilder {
@@ -120,9 +132,12 @@ pub(crate) async fn send(
     if matches!(
         status,
         StatusCode::TOO_MANY_REQUESTS | StatusCode::BAD_REQUEST
-    ) && quota_spent(resp).await
-    {
-        return Err(AiError::QuotaExceeded);
+    ) {
+        match error_kind(resp).await {
+            Some(BodyKind::Quota) => return Err(AiError::QuotaExceeded),
+            Some(BodyKind::BadKey) => return Err(AiError::Unauthorized),
+            None => {}
+        }
     }
     Err(match (status, model) {
         (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => AiError::Unauthorized,
@@ -146,10 +161,17 @@ fn retry_after(resp: &reqwest::Response) -> Option<std::time::Duration> {
     Some(std::time::Duration::from_secs(secs.min(24 * 60 * 60)))
 }
 
-/// Whether an error body says the account's credit or quota is spent: the
-/// error codes the cloud APIs use for it. Only a small prefix is read, and
-/// nothing of it is kept.
-async fn quota_spent(mut resp: reqwest::Response) -> bool {
+/// What an error body says, when it names one of the failures below.
+enum BodyKind {
+    /// The account's credit or quota is spent.
+    Quota,
+    /// The key is not valid (Gemini answers 400 for it).
+    BadKey,
+}
+
+/// Reads what an error body says, by the error codes the cloud APIs use.
+/// Only a small prefix is read, and nothing of it is kept.
+async fn error_kind(mut resp: reqwest::Response) -> Option<BodyKind> {
     let mut body = Vec::new();
     while body.len() < MAX_ERROR_BYTES {
         match resp.chunk().await {
@@ -159,8 +181,14 @@ async fn quota_spent(mut resp: reqwest::Response) -> bool {
     }
     body.truncate(MAX_ERROR_BYTES);
     let text = String::from_utf8_lossy(&body).to_ascii_lowercase();
-    const MARKERS: [&str; 3] = ["insufficient_quota", "credit balance", "billing"];
-    MARKERS.iter().any(|m| text.contains(m))
+    const QUOTA: [&str; 3] = ["insufficient_quota", "credit balance", "billing"];
+    if QUOTA.iter().any(|m| text.contains(m)) {
+        Some(BodyKind::Quota)
+    } else if text.contains("api_key_invalid") {
+        Some(BodyKind::BadKey)
+    } else {
+        None
+    }
 }
 
 /// Reads the whole body, at most `max` bytes, and parses it.

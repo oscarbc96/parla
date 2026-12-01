@@ -1,6 +1,7 @@
 //! The OpenAI-compatible API under the endpoint's version path:
 //! `GET /models`, `POST /chat/completions` (server-sent events) and
-//! `POST /embeddings`. LM Studio speaks it.
+//! `POST /embeddings`. LM Studio speaks it, and so does OpenAI's own API
+//! (where a key is required).
 
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -202,6 +203,7 @@ fn event_line(line: &str) -> Result<Line, AiError> {
 impl AiClient for OpenAi {
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<Model>, AiError>> {
         async move {
+            self.http.ready()?;
             let resp = http::send(self.http.get("/models"), None).await?;
             let models: Models = http::json(resp, self.http.limits.max_body_bytes).await?;
             Ok(models
@@ -220,6 +222,7 @@ impl AiClient for OpenAi {
                 .iter()
                 .map(|m| serde_json::json!({ "role": m.role.wire(), "content": m.content }))
                 .collect();
+            self.http.ready()?;
             let body = serde_json::json!({
                 "model": request.model,
                 "messages": messages,
@@ -237,6 +240,7 @@ impl AiClient for OpenAi {
 
     fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
         async move {
+            self.http.ready()?;
             let messages: Vec<_> = request.messages.iter().map(turn_json).collect();
             let mut body = serde_json::json!({
                 "model": request.model,
@@ -263,6 +267,7 @@ impl AiClient for OpenAi {
     ) -> BoxFuture<'_, Result<Vec<Vec<f32>>, AiError>> {
         let model = model.to_owned();
         async move {
+            self.http.ready()?;
             let body = serde_json::json!({ "model": model, "input": inputs });
             let resp = http::send(self.http.post("/embeddings", &body, true), Some(&model)).await?;
             let out: Embeddings = http::json(resp, self.http.limits.max_body_bytes).await?;
