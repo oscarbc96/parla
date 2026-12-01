@@ -348,3 +348,49 @@ fn mark_unread_skips_unconfirmed_rows() {
     );
     assert_eq!(s.conversations[&cid("c1")].last_read, Some(ts("10.000000")));
 }
+
+/// A conversation that was never opened: only the provider's counts are known.
+fn unopened_with_three_mentions() -> WorkspaceState {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(
+        &mut s,
+        Input::CountsLoaded(vec![ConversationCounts {
+            conversation: cid("c1"),
+            latest: Some(ts("10.000000")),
+            last_read: Some(ts("2.000000")),
+            unread: true,
+            mentions: 3,
+        }]),
+    );
+    assert!(!s.windows.contains_key(&cid("c1")));
+    s
+}
+fn read_elsewhere(s: &mut WorkspaceState, t: &str) -> Vec<Effect> {
+    reduce(
+        s,
+        Input::Provider(ProviderEvent::ReadMarker {
+            conversation: cid("c1"),
+            ts: ts(t),
+        }),
+    )
+}
+
+#[test]
+fn marker_below_latest_keeps_mentions_of_an_unopened_conversation() {
+    let mut s = unopened_with_three_mentions();
+    read_elsewhere(&mut s, "5.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(c.unread);
+    assert_eq!(c.last_read, Some(ts("5.000000")));
+    assert!(c.mentions > 0, "mentions dropped to {}", c.mentions);
+    assert!(c.mentions <= 3);
+}
+
+#[test]
+fn marker_at_latest_clears_mentions_of_an_unopened_conversation() {
+    let mut s = unopened_with_three_mentions();
+    read_elsewhere(&mut s, "10.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(!c.unread);
+    assert_eq!(c.mentions, 0);
+}
