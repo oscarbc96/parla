@@ -196,6 +196,43 @@ fn parse_gist(segments: &[&str]) -> Option<Target> {
 
 /// An owner or repository name: 1 to 100 of `A-Z a-z 0-9 . _ -`, not
 /// starting with `-` (a flag) or `.`, and without `..`.
+/// Paths of github.com that are not a repository.
+const NOT_OWNERS: [&str; 12] = [
+    "orgs",
+    "settings",
+    "features",
+    "marketplace",
+    "notifications",
+    "topics",
+    "collections",
+    "sponsors",
+    "login",
+    "search",
+    "explore",
+    "apps",
+];
+
+/// The repository a github.com link is in: `github.com/<owner>/<repo>`
+/// followed by anything. Checked like [`parse`]; gists have none.
+pub fn repo_of(url: &str) -> Option<Repo> {
+    if url.len() > MAX_URL || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    let rest = strip_scheme(url)?;
+    let rest = rest.split(['#', '?']).next().unwrap_or(rest);
+    let (host, path) = rest.split_once('/')?;
+    if !host.eq_ignore_ascii_case("github.com") {
+        return None;
+    }
+    let mut segments = path.split('/');
+    let (owner, name) = (segments.next()?, segments.next()?);
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    (name_ok(owner) && name_ok(name) && !NOT_OWNERS.contains(&owner)).then(|| Repo {
+        owner: owner.into(),
+        name: name.into(),
+    })
+}
+
 pub fn name_ok(s: &str) -> bool {
     (1..=100).contains(&s.len())
         && s.bytes()

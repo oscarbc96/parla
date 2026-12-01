@@ -1,6 +1,6 @@
 ---
 title: Previsualitzacions de GitHub
-description: Previsualitza pull requests, issues, commits, fitxers i gists de GitHub amb la teva GitHub CLI local, i respon o revisa un pull request des del seu panell.
+description: Previsualitza pull requests, issues, commits, fitxers i gists de GitHub amb la teva GitHub CLI local, respon o revisa un pull request des del seu panell, i crea una issue a partir d'un missatge.
 ---
 
 **GitHub previewer** converteix els enllaços de GitHub dels missatges en
@@ -24,9 +24,12 @@ La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
   `gh` amb què llegeix apareix en monoespai, en l'ordre que declara el
   connector.
 - **També pot publicar en nom teu, només quan prems un botó del seu panell o
-  finestra. Parla pregunta abans de cada publicació:** — les quatre comandes que
-  escriuen, en un grup propi després de les lectures. `--body=<el teu text>` és
-  el text que has escrit al panell.
+  finestra. Parla pregunta abans de cada publicació:** — les cinc comandes que
+  escriuen, en un grup propi després de les lectures. `--body=<el teu text>` i
+  `--title=<el teu text>` són el text dels camps del panell. Una versió del
+  connector amb **Crea una incidència a partir del missatge** afegeix
+  `gh issue create` a aquest grup, així que la seva targeta i el seu diàleg
+  d'instal·lació mostren una comanda més que abans.
 - **Es comunica amb GitHub mitjançant gh, com tu. Parla mai no veu ni desa un
   testimoni de GitHub.** — les previsualitzacions usen la teva CLI de GitHub
   local i la seva sessió, no un compte de Parla.
@@ -34,7 +37,8 @@ La targeta mostra el mateix bloc de permisos abans i després d'instal·lar:
   fitxers, execucions de fluxos de treball i gists, un patró per línia. Els
   enllaços `blob` de qualsevol profunditat es mostren com a
   `github.com/*/*/blob/*`.
-- **Obre un panell lateral** — per als pull requests, amb quatre pestanyes.
+- **Obre un panell lateral** — per als pull requests, amb quatre pestanyes, i el
+  formulari **New issue**.
 - **Copia al porta-retalls quan premes un botó de copiar** — les ordres
   d'inici de sessió i de checkout.
 
@@ -96,7 +100,8 @@ flotant, o Retorn sobre un missatge seleccionat) té una secció **GitHub
 previewer** amb **Mostra les previsualitzacions dels enllaços**, que dibuixa
 targetes també per als altres, fins a sis per missatge. L'opció només apareix
 mentre el connector està instal·lat i activat, i només mentre un enllaç que pot
-previsualitzar no té targeta.
+previsualitzar no té targeta. La mateixa secció té
+[**Crea una incidència a partir del missatge**](#crear-una-issue-a-partir-dun-missatge).
 
 Els enllaços que obren els botons del connector només van a github.com i
 gist.github.com.
@@ -129,13 +134,15 @@ d'arribar a un argument; es refusen les opcions injectades i els intents de
 sortir del camí. Cap d'aquestes ordres escriu a GitHub.
 
 La segona llista escriu. Consulta [Respondre i revisar](#respondre-i-revisar)
-per saber quan s'executen aquestes quatre ordres:
+i [Crear una issue a partir d'un missatge](#crear-una-issue-a-partir-dun-missatge)
+per saber quan s'executen aquestes cinc ordres:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
 gh pr review <n> -R <owner>/<repo> --approve
 gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
 ```
 
 ## El panell del pull request
@@ -212,8 +219,9 @@ a obtenir. Quan no ho accepta, el panell mostra el motiu damunt del camp (que
 request, o la primera línia del que ha dit `gh`, per exemple que no pots aprovar
 el teu propi pull request) i conserva el teu text.
 
-Aquestes són les úniques quatre ordres que escriuen, i el text és sempre el
-valor de `--body=`, passat com un sol argument:
+Aquestes quatre ordres, i `gh issue create` més avall, són les úniques que
+escriuen, i el text és sempre el valor de `--body=` (o `--title=`), passat com
+un sol argument:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
@@ -228,6 +236,46 @@ atén alguna cosa que acabes de fer al seu panell o finestra (prémer un d'aques
 botons), mai mentre es dibuixa una previsualització, quan una targeta
 s'actualitza sola o en segon pla, i pregunta per sis d'elles per minut com a
 màxim. **Open on GitHub** obre el pull request al navegador.
+
+## Crear una issue a partir d'un missatge
+
+El menú d'accions d'un missatge (**Més accions** a la barra flotant, o Retorn
+sobre un missatge seleccionat) té **Crea una incidència a partir del missatge**
+a la secció **GitHub previewer**. L'opció només apareix mentre el connector
+està instal·lat i activat i Parla troba `gh`.
+
+Obre el panell **New issue**, emplenat a partir del missatge. Encara no s'envia
+res a GitHub:
+
+- **Repository** (repositori) — els repositoris dels enllaços de GitHub del
+  missatge, amb el primer triat. **Or another repository** n'accepta
+  qualsevol altre, escrit com a `owner/repo`; un d'escrit té prioritat. Un
+  missatge sense enllaços de GitHub només té aquest camp.
+- **Title** (títol) — la primera línia del missatge, fins a 256 caràcters.
+- **Description** (descripció) — el missatge sencer i, a sota, l'enllaç de
+  tornada al missatge.
+
+Canvia el que vulguis i prem **Create issue**. Parla et pregunta abans a la
+mateixa finestra de confirmació que per a una resposta: la comanda mostra el
+repositori i el títol sencers, per exemple
+`gh issue create -R owner/repo '--title=Crash on start' --body=…`, i la
+descripció apareix sota **Text exacte**. Només després de **Permet** Parla
+executa:
+
+```text
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
+```
+
+El títol i la descripció es passen cadascun com un sol argument, mai a través
+d'un shell, així que res del que contenen es llegeix com un altre argument o
+una altra ordre. Sense repositori, títol o descripció, el panell diu què hi
+falta i no executa res.
+
+Quan `gh` crea la issue, un avís diu «Issue created» i el panell mostra
+l'adreça de la nova issue amb **Open on GitHub**. Si ho denegues, no s'executa
+res i el panell diu «Not created.» amb el teu text encara al formulari; si
+`gh` la refusa, el panell mostra el motiu, com en una resposta. **Cancel**
+tanca el panell i no executa res.
 
 ## Paràmetres
 

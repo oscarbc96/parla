@@ -95,15 +95,23 @@ fn write_shape<'a>(
 }
 
 /// The write as the user is asked about it: the arguments with the free
-/// text taken out, and the text by itself.
+/// text taken out, and the text by itself. A shape with more than one free
+/// text (`--title=** --body=**`) keeps the earlier ones in the arguments,
+/// where the prompt shows them whole, and takes out only the last: every
+/// text the program gets is shown.
 fn write_run(shape: &crate::manifest::ArgShape, program: &str, args: &[String]) -> WriteRun {
+    let last = shape
+        .0
+        .iter()
+        .rposition(|pattern| matches!(pattern, ArgPattern::Text(_)));
     let mut text = None;
     let shown = shape
         .0
         .iter()
         .zip(args)
-        .map(|(pattern, arg)| match pattern {
-            ArgPattern::Text(prefix) => {
+        .enumerate()
+        .map(|(i, (pattern, arg))| match pattern {
+            ArgPattern::Text(prefix) if Some(i) == last => {
                 text = Some(arg[prefix.len()..].to_owned());
                 format!("{prefix}{}", WriteRun::TEXT_MARK)
             }
@@ -695,6 +703,42 @@ mod tests {
             backend.exec_requests().len(),
             crate::context::EXEC_WRITES_PER_MINUTE as usize + 1
         );
+    }
+
+    #[test]
+    fn a_write_with_two_texts_shows_both_to_the_user() {
+        let issue = shape(&["issue", "create", "-R", "*", "--title=**", "--body=**"]);
+        let args: Vec<String> = [
+            "issue",
+            "create",
+            "-R",
+            "o/r",
+            "--title=Crash? #12",
+            "--body=Steps\n1. open",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let run = write_run(&issue, "gh", &args);
+        assert_eq!(
+            run.args,
+            [
+                "issue",
+                "create",
+                "-R",
+                "o/r",
+                "--title=Crash? #12",
+                "--body=\u{2026}"
+            ]
+        );
+        assert_eq!(run.text.as_deref(), Some("Steps\n1. open"));
+        // One text: taken out, as before.
+        let one = write_run(
+            &shape(&["post", "*", "--body=**"]),
+            "tool",
+            &["post", "1", "--body=hi"].map(str::to_owned),
+        );
+        assert_eq!(one.args, ["post", "1", "--body=\u{2026}"]);
+        assert_eq!(one.text.as_deref(), Some("hi"));
     }
 
     #[test]

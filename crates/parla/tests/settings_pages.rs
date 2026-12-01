@@ -1219,6 +1219,7 @@ fn github_permission_block_comes_from_the_manifest() {
             "gh pr review * -R * --approve",
             "gh pr review * -R * --approve --body=<your text>",
             "gh pr review * -R * --request-changes --body=<your text>",
+            "gh issue create -R * --title=<your text> --body=<your text>",
         ]
     );
     assert!(

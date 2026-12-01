@@ -3353,6 +3353,28 @@ impl TimelineSource for WorkspaceSession {
         self.defer_to(cx, |_, cx| cx.notify());
     }
 
+    fn issue_offer(&self, _m: &Message, cx: &App) -> Option<gpui::SharedString> {
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?;
+        let service = cx.try_global::<crate::plugins::previews::LinkPreviews>()?;
+        service.issue_offer(manager, &self.settings(cx).plugins)
+    }
+
+    fn create_issue(&mut self, m: &Message, cx: &mut App) {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return;
+        };
+        let Some(service) = cx
+            .try_global::<crate::plugins::previews::LinkPreviews>()
+            .cloned()
+        else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let link = self.provider.web_url(&m.id);
+        let this = self.this.clone();
+        service.create_issue(&manager, &plugins, m, self.content.as_ref(), link, this, cx);
+    }
+
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
     }

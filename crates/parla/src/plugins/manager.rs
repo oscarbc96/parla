@@ -67,6 +67,16 @@ const CRASH_WINDOW: Duration = Duration::from_secs(60);
 const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
 /// Debug builds read packages from here when set (`mise run plugins:package`).
 const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_PLUGINS_DIR";
+/// How long [`PluginManager::program_found`] keeps its answer.
+pub const PROGRAM_FOUND_FOR: Duration = Duration::from_secs(30);
+
+/// One answer of [`PluginManager::program_found`].
+struct Found {
+    plugin: String,
+    program: String,
+    at: Instant,
+    found: bool,
+}
 
 /// Where the manager works and how it names itself to the plugins.
 #[derive(Clone)]
@@ -376,6 +386,8 @@ struct State {
     /// id, so at most one entry per plugin).
     stops: Mutex<HashMap<&'static str, PluginStop>>,
     loaded: AtomicBool,
+    /// The last answer of [`PluginManager::program_found`]. One entry.
+    found: Mutex<Option<Found>>,
 }
 
 impl State {
@@ -500,6 +512,7 @@ impl PluginManager {
                 pending_file: Mutex::new(None),
                 stops: Mutex::new(HashMap::new()),
                 loaded: AtomicBool::new(false),
+                found: Mutex::new(None),
             }),
             secrets,
             secret_remover,
@@ -1477,6 +1490,36 @@ impl PluginManager {
             })
             .map(|(id, p)| (id.clone(), p.manifest.clone()))
             .collect()
+    }
+
+    /// Whether `program` of plugin `id` can be run now: the user's path or
+    /// the login `PATH` names an executable. Menus ask while they are drawn,
+    /// so the answer is kept for [`PROGRAM_FOUND_FOR`] (one entry); nothing
+    /// is checked in the background.
+    pub fn program_found(&self, id: &str, program: &str) -> bool {
+        let now = Instant::now();
+        let mut last = self
+            .state
+            .found
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(f) = last.as_ref()
+            && f.plugin == id
+            && f.program == program
+            && now.duration_since(f.at) < PROGRAM_FOUND_FOR
+        {
+            return f.found;
+        }
+        let found = ExecResolver::new(&self.state.config.settings_file)
+            .resolve(id, program)
+            .is_some();
+        *last = Some(Found {
+            plugin: id.to_owned(),
+            program: program.to_owned(),
+            at: now,
+            found,
+        });
+        found
     }
 
     /// The installed manifest of `id`, when the package is loaded. The

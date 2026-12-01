@@ -1,7 +1,7 @@
 //! Running the user's `gh`. Only the argument lists built here are ever
 //! run, and each one matches a shape in `plugin.toml`: the reads an `allow`
-//! shape, the three writes ([`pr_comment`], [`pr_review`]) a `write` shape,
-//! which the host runs only while a user action is handled.
+//! shape, the writes ([`pr_comment`], [`pr_review`], [`issue_create`]) a
+//! `write` shape, which the host runs only while a user action is handled.
 
 use parla_plugin_sdk::Error;
 use parla_plugin_sdk::host::exec;
@@ -65,6 +65,32 @@ pub fn pr_comment(repo: &Repo, number: &str, body: &str) -> Result<(), Failure> 
         repo.slug(),
         format!("--body={body}"),
     ])
+    .map(drop)
+}
+
+/// `gh issue create`: opens an issue in `repo` as the user and gives back
+/// its address, the last line gh prints. Title and body are trimmed; each
+/// is one argument with its flag, so nothing in them is read as another
+/// argument. An empty one runs nothing.
+pub fn issue_create(repo: &Repo, title: &str, body: &str) -> Result<String, Failure> {
+    let (title, body) = (title.trim(), body.trim());
+    if title.is_empty() || body.is_empty() {
+        return Err(Failure::Other(None));
+    }
+    let out = write(vec![
+        "issue".into(),
+        "create".into(),
+        "-R".into(),
+        repo.slug(),
+        format!("--title={title}"),
+        format!("--body={body}"),
+    ])?;
+    Ok(String::from_utf8_lossy(&out)
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_owned())
 }
 
 /// `gh pr review`: approves or requests changes as the user. The body is
@@ -93,12 +119,13 @@ pub fn pr_review(
     // The text is one argument with its flag, so nothing in it is read as
     // another argument.
     args.extend(body.map(|body| format!("--body={body}")));
-    write(args)
+    write(args).map(drop)
 }
 
-/// Runs one write. The host asks the user first and answers `cancelled`
-/// for a no. A refusal by gh keeps gh's own first line.
-fn write(args: Vec<String>) -> Result<(), Failure> {
+/// Runs one write and gives back what gh printed. The host asks the user
+/// first and answers `cancelled` for a no. A refusal by gh keeps gh's own
+/// first line.
+fn write(args: Vec<String>) -> Result<Vec<u8>, Failure> {
     let out = exec::run(PROGRAM, &args).map_err(|error| match error {
         Error::Cancelled => Failure::Declined,
         // A host with nobody to ask refuses every write.
@@ -106,7 +133,7 @@ fn write(args: Vec<String>) -> Result<(), Failure> {
         other => host_failure(other),
     })?;
     if out.exit_code == 0 {
-        return Ok(());
+        return Ok(out.stdout);
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
     if let Some(known) = known(out.exit_code, &stderr.to_lowercase()) {

@@ -1891,6 +1891,79 @@ fn plugin_panel_markdown() -> Scenario {
 }
 
 /// The tree of the PR panel's Files tab, for the plugin window scenario.
+/// The GitHub previewer's "New issue" panel as the plugin draws it after
+/// "Create issue from message": the repository picker with the message's
+/// repositories, a field for another one, the title and the description
+/// filled in from the message, and Create issue.
+pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
+    let mut t = TreeBuilder::new(ViewNodeKind::Column);
+    t.nodes[0].id = Some("issue".into());
+    t.add(0, vheading("New issue"));
+    t.add(
+        0,
+        vcaption(
+            "Filled in from the message. Created as you through gh; Parla asks before it runs.",
+        ),
+    );
+    let form = t.id(0, "issue-form", ViewNodeKind::Form);
+    let repo = |value: &str| plugin_view::Choice {
+        value: value.into(),
+        label: value.into(),
+    };
+    t.id(
+        form,
+        "issue-repo",
+        ViewNodeKind::Select(plugin_view::SelectInput {
+            label: "Repository".into(),
+            options: vec![repo("northwind/parla"), repo("northwind/infra")],
+            value: Some("northwind/parla".into()),
+        }),
+    );
+    t.id(
+        form,
+        "issue-repo-typed",
+        ViewNodeKind::Input(plugin_view::TextInput {
+            label: "Or another repository".into(),
+            value: String::new(),
+            placeholder: Some("owner/repo".into()),
+        }),
+    );
+    t.id(
+        form,
+        "issue-title",
+        ViewNodeKind::Input(plugin_view::TextInput {
+            label: "Title".into(),
+            value: "Focus ring fails 3:1 on the orange accent in dark mode".into(),
+            placeholder: None,
+        }),
+    );
+    t.id(
+        form,
+        "issue-body",
+        ViewNodeKind::Textarea(plugin_view::TextInput {
+            label: "Description".into(),
+            value: "Focus ring fails 3:1 on the orange accent in dark mode\n\
+                    Seen on the composer send button, see \
+                    https://github.com/northwind/parla/pull/385\n\n\
+                    https://example.test/archives/C1/p1700000000000100"
+                .into(),
+            placeholder: None,
+        }),
+    );
+    let buttons = t.add(form, ViewNodeKind::Row);
+    t.id(
+        buttons,
+        "issue-create",
+        vbutton("Create issue", ButtonLook::Primary),
+    );
+    t.id(
+        buttons,
+        "issue-cancel",
+        vbutton("Cancel", ButtonLook::Ghost),
+    );
+    t.arc()
+}
+
 pub fn plugin_window_tree() -> Arc<ViewTree> {
     plugin_panel_tree()
 }

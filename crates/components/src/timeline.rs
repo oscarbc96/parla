@@ -168,6 +168,15 @@ pub trait TimelineSource {
     /// Draws cards for the links of `m` that show none yet (the menu's
     /// preview action); the source notifies when they change.
     fn preview_links(&mut self, _m: &Message, _cx: &mut App) {}
+    /// The name of the plugin that can create an issue from `m` (its
+    /// issue form); the message's menu then offers "Create issue from
+    /// message" in that plugin's group.
+    fn issue_offer(&self, _m: &Message, _cx: &App) -> Option<SharedString> {
+        None
+    }
+    /// Opens that plugin's issue form filled in from `m`. Nothing is created
+    /// until the user presses Create issue there and allows it.
+    fn create_issue(&mut self, _m: &Message, _cx: &mut App) {}
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
@@ -1824,13 +1833,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 .map_or(0, |i| i + 1);
             out.insert(at, MessageAction::RemindMe);
         }
-        if !out.is_empty() && s.preview_offer(&m, cx).is_some() {
+        if !out.is_empty() {
             // The plugins' group, before Edit and Delete (board GithubPreview).
-            let at = out
+            let mut at = out
                 .iter()
                 .position(|a| matches!(a, MessageAction::Edit | MessageAction::Delete))
                 .unwrap_or(out.len());
-            out.insert(at, MessageAction::PreviewLinks);
+            if s.preview_offer(&m, cx).is_some() {
+                out.insert(at, MessageAction::PreviewLinks);
+                at += 1;
+            }
+            if s.issue_offer(&m, cx).is_some() {
+                out.insert(at, MessageAction::CreateIssue);
+            }
         }
         out
     }
@@ -1935,6 +1950,11 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             MessageAction::PreviewLinks => {
                 if let Some(m) = self.find(&id, cx) {
                     self.session.update(cx, |s, cx| s.preview_links(&m, cx));
+                }
+            }
+            MessageAction::CreateIssue => {
+                if let Some(m) = self.find(&id, cx) {
+                    self.session.update(cx, |s, cx| s.create_issue(&m, cx));
                 }
             }
             MessageAction::Edit => {
@@ -2312,10 +2332,15 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .into_any_element(),
                 );
             }
-            if a == MessageAction::PreviewLinks
-                && let Some(plugin) = self
-                    .find(id, cx)
-                    .and_then(|m| self.session.read(cx).preview_offer(&m, cx))
+            if a.group() == 3
+                && group != Some(3)
+                && let Some(plugin) = self.find(id, cx).and_then(|m| {
+                    let s = self.session.read(cx);
+                    match a {
+                        MessageAction::PreviewLinks => s.preview_offer(&m, cx),
+                        _ => s.issue_offer(&m, cx),
+                    }
+                })
             {
                 // The plugins' group is headed by the plugin's own name.
                 rows.push(
@@ -3278,7 +3303,10 @@ fn action_shortcut(
         MessageAction::MarkUnread => window.bindings_for_action_in(&MarkUnread, focus),
         MessageAction::Edit => window.bindings_for_action_in(&EditMessage, focus),
         MessageAction::Delete => window.bindings_for_action_in(&DeleteMessage, focus),
-        MessageAction::RemindMe | MessageAction::OpenInNewWindow | MessageAction::PreviewLinks => {
+        MessageAction::RemindMe
+        | MessageAction::OpenInNewWindow
+        | MessageAction::PreviewLinks
+        | MessageAction::CreateIssue => {
             return None;
         }
     };

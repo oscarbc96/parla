@@ -4,8 +4,8 @@ A Parla renderer and side panel that previews github.com links with the
 **local GitHub CLI**. The plugin itself has no network grant (`network = []`)
 and never sees a GitHub token: everything goes through the host's `exec` API
 to `gh`, with the user's own sign-in. It reads, and it can post three things
-on a pull request when the user presses a button in its panel: a comment, an
-approval and a request for changes.
+on a pull request when the user presses a button in its panel (a comment, an
+approval and a request for changes) and create an issue from a message.
 
 ## What it shows
 
@@ -33,6 +33,14 @@ were. A success shows a toast and loads the pull request again; a
 refusal by gh shows gh's own first line above the form and keeps the text. Diffs are cut to fit
 the host's view limits of 2,000 nodes and 256 KB, with a note when files or
 lines were left out.
+
+**Create issue from message**, in the GitHub previewer section of a message's
+actions menu, hands the plugin the message's text, its link and its links (an
+`issue-draft` submit). The plugin only opens its **New issue** panel with a
+form filled in from them: the repositories of the message's GitHub links (or
+one typed as `owner/repo`), the first line as the title, the message and its
+link as the description. **Create issue** runs `gh issue create`, after the same
+confirmation as a reply; the panel then shows the new issue's address.
 
 The description, the comments and the reviews are GitHub-flavoured markdown
 and are drawn with the view toolkit (`src/markdown.rs`, parsed with
@@ -79,11 +87,13 @@ gh pr comment <n> -R <owner>/<repo> --body=<your text>
 gh pr review <n> -R <owner>/<repo> --approve
 gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
 ```
 
-`--body=**` in the manifest is free text: the text travels as the value of
-that one flag, in one argument, so nothing in it can become another argument
-or flag. The form's id carries the repository, the number and the action and
+`--body=**` and `--title=**` in the manifest are free text: each text travels
+as the value of that one flag, in one argument, so nothing in it can become
+another argument or flag. With two texts, the confirmation shows the title in
+the command and the body as the exact text. The form's id carries the repository, the number and the action and
 is checked again when the submit arrives; the text comes only from the form.
 
 ## Settings

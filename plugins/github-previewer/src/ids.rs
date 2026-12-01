@@ -19,6 +19,26 @@ pub const REPLY: &str = "reply";
 pub const APPROVE: &str = "approve";
 pub const REQUEST_CHANGES: &str = "request-changes";
 
+/// The form the app hands the plugin when the user picks "Create issue
+/// from message" in a message's menu: the message's text, its link and the
+/// links in it. Nothing is created from it; it only opens the issue form.
+pub const ISSUE_DRAFT: &str = "issue-draft";
+pub const ISSUE_TEXT: &str = "text";
+pub const ISSUE_LINK: &str = "link";
+/// One per link of the message, in order.
+pub const ISSUE_URL: &str = "url";
+
+/// The issue form in the "New issue" panel, its fields and its buttons.
+pub const ISSUE_PANEL: &str = "issue";
+pub const ISSUE_FORM: &str = "issue-form";
+pub const ISSUE_REPO: &str = "issue-repo";
+pub const ISSUE_REPO_TYPED: &str = "issue-repo-typed";
+pub const ISSUE_TITLE: &str = "issue-title";
+pub const ISSUE_BODY: &str = "issue-body";
+pub const ISSUE_CREATE: &str = "issue-create";
+pub const ISSUE_CANCEL: &str = "issue-cancel";
+pub const ISSUE_CLOSE: &str = "issue-close";
+
 /// What a submit of the reply form posts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Post {

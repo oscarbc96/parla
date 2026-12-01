@@ -1,6 +1,6 @@
 ---
 title: Vistas previas de GitHub
-description: Muestra vistas previas de pull requests, issues, commits, archivos y gists de GitHub con tu GitHub CLI local, y responde o revisa un pull request desde su panel.
+description: Muestra vistas previas de pull requests, issues, commits, archivos y gists de GitHub con tu GitHub CLI local, responde o revisa un pull request desde su panel, y crea una issue a partir de un mensaje.
 ---
 
 **GitHub previewer** convierte los enlaces de GitHub en los mensajes en vistas
@@ -24,9 +24,12 @@ La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
   `gh` con el que lee aparece en monoespacio, en el orden que declara el
   complemento.
 - **También puede publicar en tu nombre, solo cuando pulsas un botón de su
-  panel o ventana. Parla pregunta antes de cada publicación:** — los cuatro
+  panel o ventana. Parla pregunta antes de cada publicación:** — los cinco
   comandos que escriben, en su propio grupo después de las lecturas.
-  `--body=<tu texto>` es el texto que escribiste en el panel.
+  `--body=<tu texto>` y `--title=<tu texto>` son el texto de los campos del
+  panel. Una versión del complemento con **Crear una incidencia a partir del
+  mensaje** añade `gh issue create` a este grupo, así que su tarjeta y su
+  diálogo de instalación muestran un comando más que antes.
 - **Se comunica con GitHub mediante gh, como tú. Parla nunca ve ni guarda un
   token de GitHub.** — las vistas previas usan tu CLI de GitHub local y su
   sesión, no una cuenta de Parla.
@@ -34,7 +37,8 @@ La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
   archivos, ejecuciones de flujos de trabajo y gists, un patrón por línea. Los
   enlaces `blob` de cualquier profundidad se muestran como
   `github.com/*/*/blob/*`.
-- **Abre un panel lateral** — para los pull requests, con cuatro pestañas.
+- **Abre un panel lateral** — para los pull requests, con cuatro pestañas, y el
+  formulario **New issue**.
 - **Copia al portapapeles cuando pulsas un botón de copiar** — los comandos de
   inicio de sesión y de checkout.
 
@@ -96,7 +100,8 @@ flotante, o Intro sobre un mensaje seleccionado) tiene una sección **GitHub
 previewer** con **Mostrar las vistas previas de los enlaces**, que dibuja
 tarjetas también para los demás, hasta seis por mensaje. La opción solo aparece
 mientras el complemento está instalado y activado, y solo mientras un enlace
-que puede previsualizar no tiene tarjeta.
+que puede previsualizar no tiene tarjeta. La misma sección tiene
+[**Crear una incidencia a partir del mensaje**](#crear-una-issue-a-partir-de-un-mensaje).
 
 Los enlaces que abren los botones del complemento van solo a github.com y
 gist.github.com.
@@ -129,13 +134,15 @@ comprueban antes de llegar a un argumento; se rechazan las opciones inyectadas y
 los intentos de salir de la ruta. Ninguno de estos comandos escribe en GitHub.
 
 La segunda lista escribe. Consulta [Responder y revisar](#responder-y-revisar)
-para saber cuándo se ejecutan estos cuatro comandos:
+y [Crear una issue a partir de un mensaje](#crear-una-issue-a-partir-de-un-mensaje)
+para saber cuándo se ejecutan estos cinco comandos:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
 gh pr review <n> -R <owner>/<repo> --approve
 gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
 gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
 ```
 
 ## El panel del pull request
@@ -212,8 +219,9 @@ a obtener. Cuando no lo acepta, el panel muestra el motivo encima del campo (que
 request, o la primera línea de lo que dijo `gh`, por ejemplo que no puedes
 aprobar tu propio pull request) y conserva tu texto.
 
-Estos son los únicos cuatro comandos que escriben, y el texto es siempre el
-valor de `--body=`, pasado como un solo argumento:
+Estos cuatro comandos, y `gh issue create` más abajo, son los únicos que
+escriben, y el texto es siempre el valor de `--body=` (o `--title=`), pasado
+como un solo argumento:
 
 ```text
 gh pr comment <n> -R <owner>/<repo> --body=<your text>
@@ -228,6 +236,46 @@ complemento atiende algo que acabas de hacer en su panel o ventana (pulsar uno
 de esos botones), nunca mientras se dibuja una vista previa, cuando una tarjeta
 se actualiza sola o en segundo plano, y pregunta por seis de ellos por minuto
 como máximo. **Open on GitHub** abre el pull request en tu navegador.
+
+## Crear una issue a partir de un mensaje
+
+El menú de acciones de un mensaje (**Más acciones** en la barra flotante, o
+Intro sobre un mensaje seleccionado) tiene **Crear una incidencia a partir del
+mensaje** en su sección **GitHub previewer**. La opción solo aparece mientras el
+complemento está instalado y activado y Parla encuentra `gh`.
+
+Abre el panel **New issue**, rellenado a partir del mensaje. Todavía no se envía
+nada a GitHub:
+
+- **Repository** (repositorio) — los repositorios de los enlaces de GitHub del
+  mensaje, con el primero elegido. **Or another repository** acepta cualquier
+  otro, escrito como `owner/repo`; uno escrito tiene prioridad. Un mensaje sin
+  enlaces de GitHub solo tiene ese campo.
+- **Title** (título) — la primera línea del mensaje, hasta 256 caracteres.
+- **Description** (descripción) — el mensaje entero y, debajo, el enlace de
+  vuelta al mensaje.
+
+Cambia lo que quieras y pulsa **Create issue**. Parla te pregunta antes en la
+misma ventana de confirmación que para una respuesta: el comando muestra el
+repositorio y el título enteros, por ejemplo
+`gh issue create -R owner/repo '--title=Crash on start' --body=…`, y la
+descripción aparece bajo **Texto exacto**. Solo después de **Permitir** Parla
+ejecuta:
+
+```text
+gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
+```
+
+El título y la descripción se pasan cada uno como un solo argumento, nunca a
+través de un shell, así que nada de lo que contienen se lee como otro argumento
+u otra orden. Sin repositorio, título o descripción, el panel dice lo que falta
+y no ejecuta nada.
+
+Cuando `gh` crea la issue, un aviso dice «Issue created» y el panel muestra la
+dirección de la nueva issue con **Open on GitHub**. Si deniegas, no se ejecuta
+nada y el panel dice «Not created.» con tu texto todavía en el formulario; si
+`gh` la rechaza, el panel muestra el motivo, como en una respuesta. **Cancel**
+cierra el panel y no ejecuta nada.
 
 ## Ajustes
 
