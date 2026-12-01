@@ -275,10 +275,14 @@ pub(crate) fn finished(
 }
 
 pub(crate) fn loaded(state: &mut WorkspaceState, items: Vec<OutboxItem>, fx: &mut Vec<Effect>) {
-    state.outbox.clear();
-    state.inflight.clear();
+    // A merge, not a replace: bootstrap can succeed again in one session
+    // (retry, cache rebuild), and what this session already holds (sends in
+    // flight, offline sends the store never saw) is newer than the stored rows.
     for mut i in items {
-        if i.state == OutboxState::Sending {
+        if state.outbox.iter().any(|x| x.id == i.id) {
+            continue;
+        }
+        if i.state == OutboxState::Sending && !state.inflight.contains(&i.id) {
             i.state = OutboxState::Failed(RESTART_REASON.to_string());
             fx.push(Effect::Outbox(OutboxOp::Put(i.clone())));
         }

@@ -240,6 +240,44 @@ fn sending_at_restart_becomes_failed_not_resent() {
 }
 
 #[test]
+fn reload_keeps_an_in_flight_send_in_flight() {
+    let mut s = state(true);
+    let fx = send(&mut s, "a", 10);
+    assert_eq!(calls(&fx), [cmid("a")]);
+    let stored = item(&s, "a").unwrap();
+    assert_eq!(stored.state, OutboxState::Sending);
+    let fx = reduce(&mut s, Input::OutboxLoaded(vec![stored]));
+    assert_eq!(item(&s, "a").unwrap().state, OutboxState::Sending);
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Outbox(domain::OutboxOp::Put(_))))
+    );
+    assert!(calls(&fx).is_empty());
+    let fx = finish(&mut s, "a", Ok(delivered("a", "100.000001")));
+    assert!(removed(&fx, "a") == 1);
+}
+
+#[test]
+fn reload_keeps_offline_sends_the_store_never_saw() {
+    let mut s = state(false);
+    send(&mut s, "a", 10);
+    reduce(&mut s, Input::OutboxLoaded(vec![]));
+    assert_eq!(item(&s, "a").unwrap().state, OutboxState::Queued);
+    assert_eq!(s.outbox().len(), 1);
+    assert_eq!(s.windows[&cid("c1")].messages().len(), 1);
+}
+
+#[test]
+fn reload_does_not_duplicate_known_items() {
+    let mut s = state(false);
+    send(&mut s, "a", 10);
+    let stored = item(&s, "a").unwrap();
+    reduce(&mut s, Input::OutboxLoaded(vec![stored]));
+    assert_eq!(s.outbox().len(), 1);
+    assert_eq!(s.windows[&cid("c1")].messages().len(), 1);
+}
+
+#[test]
 fn echo_during_flush_dedupes() {
     let mut s = state(false);
     send(&mut s, "a", 10);
