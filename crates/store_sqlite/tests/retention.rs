@@ -167,3 +167,113 @@ async fn zero_retention_days_is_clamped_to_one_day() {
     assert_eq!(s.prune(&w(), NOW, 0).await.unwrap(), 1);
     assert_eq!(n(&s, "messages").await, 1);
 }
+
+/// Old rows in a conversation nobody opened lately (pruned) interleaved, in
+/// time order, with old rows of one opened yesterday (kept), plus one fresh
+/// row. More rows than two prune chunks.
+const OLD_ROWS: i64 = 2500;
+const KEPT_ROWS: i64 = 700;
+
+async fn seed_many(s: &SqliteStore) {
+    sql(
+        s,
+        "INSERT INTO conversations (id, kind, name, last_opened_ms) VALUES \
+           ('OLD',0,'o',NULL), ('KEEP',0,'k',99*86400000); \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 2500) \
+           SELECT 'OLD', printf('%d.000001', 1000+i), (1000+i)*1000000, 'oldword', 'oldword' FROM n; \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 700) \
+           SELECT 'KEEP', printf('%d.000001', 1000+i*3), (1000+i*3)*1000000, 'oldword', 'oldword' FROM n;",
+    )
+    .await;
+    put(s, "OLD", &format!("{}.000001", 99 * 86_400), "fresh").await;
+}
+
+async fn count(s: &SqliteStore, q: &'static str) -> i64 {
+    s.read(&w(), move |c, _| {
+        c.query_row(q, [], |r| r.get(0))
+            .map_err(|e| StoreError::Other(e.to_string()))
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn prune_over_many_chunks_deletes_all_and_keeps_fts_consistent() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    seed_many(&s).await;
+    assert_eq!(s.prune(&w(), NOW, 30).await.unwrap(), OLD_ROWS as u64);
+    assert_eq!(n(&s, "messages").await, KEPT_ROWS + 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM messages WHERE conversation_id = 'KEEP'"
+        )
+        .await,
+        KEPT_ROWS
+    );
+    // The index follows the rows: no entry left for a deleted message.
+    assert_eq!(n(&s, "messages_fts_map").await, KEPT_ROWS + 1);
+    assert_eq!(
+        count(
+            &s,
+            "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'oldword'"
+        )
+        .await,
+        KEPT_ROWS
+    );
+    let hits = s.search(&w(), "fresh", 10).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    // Nothing left to do on a second pass.
+    assert_eq!(s.prune(&w(), NOW, 30).await.unwrap(), 0);
+}
+
+/// A write queued while the prune runs gets its turn before the prune is
+/// done: the prune is several short write jobs, not one long one.
+#[tokio::test]
+async fn prune_lets_other_writes_in_between_chunks() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    seed_many(&s).await;
+    // Queued on its first poll, which `join!` does right after the prune's.
+    let probe = async {
+        s.write(&w(), |c, _| {
+            c.query_row(
+                "SELECT count(*) FROM messages WHERE conversation_id = 'OLD' AND plain = 'oldword'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(|e| StoreError::Other(e.to_string()))
+        })
+        .await
+        .unwrap()
+    };
+    let ws = w();
+    let (deleted, left_when_probed) = tokio::join!(s.prune(&ws, NOW, 30), probe);
+    assert_eq!(deleted.unwrap(), OLD_ROWS as u64);
+    assert!(
+        left_when_probed > 0 && left_when_probed < OLD_ROWS,
+        "the write ran with {left_when_probed} of {OLD_ROWS} old rows left"
+    );
+}
+
+/// Each chunk is a range read of the `(ts_key, ts)` index and its deletes go
+/// by primary key: no walk or sort of the whole messages table.
+#[tokio::test]
+async fn prune_reads_and_deletes_by_index() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    let plan = s.explain_prune(&w()).await.unwrap().join(" | ");
+    assert!(
+        plan.contains("USING COVERING INDEX messages_ts"),
+        "plan: {plan}"
+    );
+    assert!(
+        plan.contains("SEARCH messages USING PRIMARY KEY (conversation_id=? AND ts=?)"),
+        "plan: {plan}"
+    );
+    assert!(!plan.contains("SCAN messages"), "scans: {plan}");
+    assert!(!plan.contains("USE TEMP B-TREE"), "sorts: {plan}");
+}
