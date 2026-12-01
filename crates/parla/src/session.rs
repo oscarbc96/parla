@@ -3822,6 +3822,31 @@ impl ComposerSource for WorkspaceSession {
         });
     }
 
+    /// Sends a My GIFs file on its own. The user's file is read where it is:
+    /// the upload path removes only files under its own temp folder.
+    fn send_local_file(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        path: std::path::PathBuf,
+        cx: &mut App,
+    ) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.defer_to(cx, move |s, cx| {
+            s.adopt_upload(
+                c,
+                thread,
+                path,
+                name,
+                crate::files::Adopt::SendAlone { text: None },
+                cx,
+            )
+        });
+    }
+
     /// Downloads the picked GIF and hands it to the upload path. False when the
     /// session cannot take it (link mode, no file capability, offline, or a URL
     /// outside the enabled providers' hosts): the composer sends the link.

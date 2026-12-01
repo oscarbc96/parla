@@ -477,6 +477,7 @@ impl MediaFetcher for IconFetcher {
         let avatar = match src {
             ImageRef::Web(u) => u.strip_prefix("https://avatars.example.test/"),
             ImageRef::Provider(u) => u.0.strip_prefix("https://avatars.example.test/"),
+            ImageRef::Local(_) => None,
         };
         if let Some(name) = avatar {
             // `edge-*`: a flat picture with dark blue corners, so a square
@@ -522,6 +523,8 @@ impl MediaFetcher for IconFetcher {
         let gif = match src {
             ImageRef::Web(u) => u.strip_prefix("https://gifs.example.test/"),
             ImageRef::Provider(u) => u.0.strip_prefix("https://gifs.example.test/"),
+            // My GIFs files in scenarios: the same pictures, nothing is read.
+            ImageRef::Local(p) => p.strip_prefix("/example/Pictures/GIFs/"),
         };
         if let Some(id) = gif {
             // GIF tiles: a flat picture with two diagonal bands and a disc, a

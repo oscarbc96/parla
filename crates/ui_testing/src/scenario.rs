@@ -2603,6 +2603,61 @@ fn gif_picker_install_card() -> Scenario {
     )
 }
 
+/// The GIF picker on My GIFs, first in the user's tab order: a pinned
+/// listing of the user's folder (no folder is read: the stage answers the
+/// local thumbnails with its GIF fixtures) and the "from your folder" footer.
+fn gif_picker_my_gifs() -> Scenario {
+    use components::gif_picker::fake::{local_item, my_gifs_tab, page, ready_tab};
+    let local = |stem: &str, w: u32, h: u32| {
+        let mut item = local_item(std::path::Path::new(&format!(
+            "/example/Pictures/GIFs/{stem}.gif"
+        )));
+        (item.width, item.height) = (w, h);
+        item
+    };
+    composer(
+        "gif_picker_my_gifs",
+        Some(Draft {
+            text: "Here comes the reaction ".into(),
+            gif_picker: Some(GifPickerOpen {
+                tabs: vec![
+                    my_gifs_tab("My GIFs"),
+                    ready_tab("one", "Example GIFs"),
+                    ready_tab("two", "Studio GIFs"),
+                ],
+                page: page(
+                    vec![
+                        local("ship-it", 4, 3),
+                        local("party-parrot", 1, 1),
+                        local("deploy-friday", 16, 9),
+                        local("coffee-first", 3, 4),
+                        local("rubber-duck", 4, 3),
+                        local("lgtm", 1, 1),
+                    ],
+                    None,
+                ),
+            }),
+            ..Default::default()
+        }),
+    )
+}
+
+/// The GIF picker on My GIFs before a folder is chosen: "Choose a folder".
+fn gif_picker_choose_folder() -> Scenario {
+    use components::gif_picker::fake::{folder_tab, page, ready_tab};
+    composer(
+        "gif_picker_choose_folder",
+        Some(Draft {
+            text: "Here comes the reaction ".into(),
+            gif_picker: Some(GifPickerOpen {
+                tabs: vec![folder_tab("My GIFs"), ready_tab("one", "Example GIFs")],
+                page: page(Vec::new(), None),
+            }),
+            ..Default::default()
+        }),
+    )
+}
+
 /// The GIF picker with a search that found nothing.
 fn gif_picker_empty() -> Scenario {
     use components::gif_picker::fake::{page, ready_tab};
@@ -4602,6 +4657,8 @@ pub fn all() -> Vec<Scenario> {
         gif_picker_setup_card(),
         gif_picker_install_card(),
         gif_picker_empty(),
+        gif_picker_my_gifs(),
+        gif_picker_choose_folder(),
         composer(
             "composer_multiline",
             Some(Draft {

@@ -104,6 +104,8 @@ enum Stage {
     Setup,
     Install,
     Unavailable,
+    /// My GIFs without a folder: "Choose a folder".
+    Folder,
 }
 
 pub struct GifPicker {
@@ -134,6 +136,8 @@ pub struct GifPicker {
     install_error: Option<GifError>,
     install_task: Option<gpui::Task<()>>,
     refresh_task: Option<gpui::Task<()>>,
+    folder_task: Option<gpui::Task<()>>,
+    folder_error: Option<GifError>,
     _search: Subscription,
 }
 
@@ -201,6 +205,8 @@ impl GifPicker {
             install_error: None,
             install_task: None,
             refresh_task: None,
+            folder_task: None,
+            folder_error: None,
             _search: sub,
         };
         picker.reload(cx);
@@ -287,6 +293,11 @@ impl GifPicker {
         self.stage == Stage::Unavailable
     }
 
+    /// The "Choose a folder" state of My GIFs is what the body shows.
+    pub fn folder_shown(&self) -> bool {
+        self.stage == Stage::Folder
+    }
+
     /// The search box's focus handle (the picker's own).
     pub fn search_focus(&self, cx: &App) -> FocusHandle {
         self.search.read(cx).focus_handle(cx)
@@ -365,6 +376,10 @@ impl GifPicker {
             }
             Some(tab) if tab.state == GifTabState::Unavailable => {
                 self.stage = Stage::Unavailable;
+                cx.notify();
+            }
+            Some(tab) if tab.state == GifTabState::NeedsFolder => {
+                self.stage = Stage::Folder;
                 cx.notify();
             }
             Some(_) => {
@@ -519,14 +534,16 @@ impl GifPicker {
     pub fn tile_image(&self, index: usize) -> Option<MediaImage> {
         let item = self.items.get(index)?;
         let (w, h) = tile_box(item);
+        // A file from the user's folder is its own thumbnail.
+        let src = match &item.local {
+            Some(path) => ImageRef::Local(std::sync::Arc::from(path.to_string_lossy().as_ref())),
+            None => ImageRef::Web(std::sync::Arc::from(item.preview_url.as_ref())),
+        };
         Some(
-            MediaImage::new(
-                ImageRef::Web(std::sync::Arc::from(item.preview_url.as_ref())),
-                item.title.to_string(),
-            )
-            .max_size(w.as_f32(), h.as_f32())
-            .cover()
-            .autoplay(self.tile_autoplay(index)),
+            MediaImage::new(src, item.title.to_string())
+                .max_size(w.as_f32(), h.as_f32())
+                .cover()
+                .autoplay(self.tile_autoplay(index)),
         )
     }
 
@@ -583,6 +600,42 @@ impl GifPicker {
                 cx.notify();
             }
         }
+    }
+
+    /// Asks the source for a folder for My GIFs; a chosen one makes the tab
+    /// list it.
+    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        if self.folder_task.is_some() {
+            return;
+        }
+        let (Some(source), Some(tab)) = (self.source.clone(), self.tabs.get(self.tab).cloned())
+        else {
+            return;
+        };
+        self.folder_error = None;
+        let task = source.choose_folder(tab.id.as_ref(), cx);
+        let id = tab.id.clone();
+        self.folder_task = Some(cx.spawn(async move |this, cx| {
+            let answer = task.await;
+            this.update(cx, |this, cx| {
+                this.folder_task = None;
+                match answer {
+                    Ok(true) => {
+                        if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == id) {
+                            tab.state = GifTabState::Ready;
+                        }
+                        this.reload(cx);
+                    }
+                    Ok(false) => cx.notify(),
+                    Err(error) => {
+                        this.folder_error = Some(error);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     /// Downloads and installs the plugin of the current tab, then reloads it
@@ -912,6 +965,44 @@ impl GifPicker {
             .into_any_element()
     }
 
+    fn render_folder(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let theme = cx.theme().clone();
+        let colors = theme.colors();
+        let l = i18n::gpui::localizer(cx);
+        let busy = self.folder_task.is_some();
+        crate::controls::empty_state(
+            t!(l, "gif-folder-title").into_owned(),
+            t!(l, "gif-folder-hint").into_owned(),
+            colors,
+        )
+        .debug_selector(|| "gif-folder-empty".into())
+        .flex_1()
+        .children(self.folder_error.as_ref().map(|_| {
+            div()
+                .debug_selector(|| "gif-folder-error".into())
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(theme.status().error)
+                .child(t!(l, "gif-folder-failed").into_owned())
+        }))
+        .child(
+            div()
+                .pt(metrics::SPACE_2)
+                .child(crate::controls::on_activate(
+                    crate::controls::button(
+                        "gif-choose-folder",
+                        t!(l, "gif-folder-choose").into_owned(),
+                        crate::controls::ButtonKind::Primary,
+                        !busy,
+                        colors,
+                    )
+                    .debug_selector(|| "gif-choose-folder".into()),
+                    cx,
+                    |this, _, cx| this.choose_folder(cx),
+                )),
+        )
+        .into_any_element()
+    }
+
     fn render_unavailable(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let colors = cx.theme().colors();
         let l = i18n::gpui::localizer(cx);
@@ -936,6 +1027,7 @@ fn placeholder_item(i: usize) -> GifItem {
         bytes: 0,
         title: SharedString::default(),
         attribution: None,
+        local: None,
     }
 }
 
@@ -1052,6 +1144,7 @@ impl Render for GifPicker {
             Stage::Setup => self.render_setup(cx),
             Stage::Install => self.render_install(cx),
             Stage::Unavailable => self.render_unavailable(cx),
+            Stage::Folder => self.render_folder(cx),
         };
 
         let selected = self.selected_item().map(|i| i.title.clone());
@@ -1085,13 +1178,22 @@ impl Render for GifPicker {
                         .flex_none()
                         .text_size(metrics::FONT_SIZE_2XS)
                         .text_color(tokens.text_subtle)
-                        .child(t!(l, "gif-hint").into_owned()),
+                        .child(if tab.id.as_ref() == super::folder::MY_GIFS {
+                            t!(l, "gif-folder-keys").into_owned()
+                        } else {
+                            t!(l, "gif-hint").into_owned()
+                        }),
                 ),
         );
         // Rating, how it is sent and the provider's credit, on one line.
-        let policy = Some(match cx.try_global::<settings::SettingsStore>() {
-            Some(s) => policy_line(&s.current().gifs, &l),
-            None => policy_line(&settings::GifSettings::default(), &l),
+        // Files from the user's folder have no rating and always upload.
+        let policy = Some(if tab.id.as_ref() == super::folder::MY_GIFS {
+            t!(l, "gif-folder-policy").into_owned()
+        } else {
+            match cx.try_global::<settings::SettingsStore>() {
+                Some(s) => policy_line(&s.current().gifs, &l),
+                None => policy_line(&settings::GifSettings::default(), &l),
+            }
         });
         let line = match (policy, attribution) {
             (Some(p), Some(a)) => Some([p, a.to_string()].join(" \u{b7} ")),

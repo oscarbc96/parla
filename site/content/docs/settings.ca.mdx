@@ -222,6 +222,16 @@ desenvolupament), mai a `settings.json`. La pàgina indica els hosts amb què pa
 cada proveïdor i enllaça on s'obté una clau. **Desinstal·la** esborra el
 complement, la seva clau i els seus ajustos desats.
 
+La targeta de cada plugin instal·lat mostra la seva versió i, quan aquesta
+versió de Parla porta un paquet més nou, una etiqueta **Actualitza a x.y.z** que
+obre el diàleg d'instal·lació. La targeta d'un proveïdor de GIF també indica què
+pot fer servir el plugin, com l'explorador de plugins.
+
+Sota els proveïdors, **Ordre de les pestanyes** llista les pestanyes del
+selector de GIF, Els meus GIF inclosa, amb fletxes que en pugen o baixen una;
+escriu `gifs.providers`. **Carpeta d'Els meus GIF** mostra la carpeta que llegeix
+la pestanya Els meus GIF, amb **Tria…** i **Treu**.
+
 **Instal·la** en aquesta pàgina obre el diàleg d'instal·lació abans
 d'instal·lar res. Mostra el nom, la versió i l'origen del complement, si se n'ha
 verificat la suma de verificació, una fila per permís amb el seu risc (Baix,
@@ -229,13 +239,14 @@ Mitjà o Escriu), el límit de memòria i el `plugin.toml` del complement, nomé
 lectura. **Instal·la** al diàleg (o Retorn) l'instal·la amb exactament aquests
 permisos; **Cancel·la** (o Escape) esborra el paquet baixat i no canvia res.
 
-| Clau                               | Què fa                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------- |
-| `gifs.providers`                   | Les pestanyes de proveïdors, en ordre. Els ids que no són oficials s'ometen         |
-| `plugins.<id>.enabled`             | Si el proveïdor `<id>` s'executa. Els proveïdors oficials comencen apagats          |
-| `plugins.github-previewer.exec.gh` | Camí absolut a la CLI de GitHub local en lloc de detectar-la                        |
-| `gifs.rating`                      | Classificació màxima que mostrar: `g`, `pg`, `pg-13` o `r`                          |
-| `gifs.send_as`                     | `upload` (per defecte) baixa el GIF i l'envia com a fitxer; `link` n'envia l'adreça |
+| Clau                               | Què fa                                                                                          |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `gifs.providers`                   | Les pestanyes del selector, en ordre: ids de proveïdors oficials i `my-gifs`; la resta s'omet   |
+| `gifs.folder`                      | La carpeta que mostra la pestanya Els meus GIF, per exemple `~/Pictures/GIFs`; `null` per a cap |
+| `plugins.<id>.enabled`             | Si el proveïdor `<id>` s'executa. Els proveïdors oficials comencen apagats                      |
+| `plugins.github-previewer.exec.gh` | Camí absolut a la CLI de GitHub local en lloc de detectar-la                                    |
+| `gifs.rating`                      | Classificació màxima que mostrar: `g`, `pg`, `pg-13` o `r`                                      |
+| `gifs.send_as`                     | `upload` (per defecte) baixa el GIF i l'envia com a fitxer; `link` n'envia l'adreça             |
 
 ## IA i MCP
 

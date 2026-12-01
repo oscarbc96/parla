@@ -399,7 +399,7 @@ pub struct GifSettings {
 impl Default for GifSettings {
     fn default() -> Self {
         Self {
-            providers: vec!["giphy".into(), "klipy".into()],
+            providers: vec!["giphy".into(), "klipy".into(), "my-gifs".into()],
             rating: "pg-13".into(),
             send_as: GifSendAs::Upload,
             folder: None,

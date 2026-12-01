@@ -475,6 +475,17 @@ fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
         vcx.debug_bounds("settings-gif-klipy-install").is_some(),
         "a missing plugin offers Install"
     );
+    // The installed card names its version and what the plugin may do.
+    assert!(vcx.debug_bounds("settings-gif-giphy-version").is_some());
+    assert!(vcx.debug_bounds("settings-gif-giphy-chip-0").is_some());
+    assert!(
+        vcx.debug_bounds("settings-gif-giphy-update").is_none(),
+        "the installed package is the catalog's"
+    );
+    assert!(
+        vcx.debug_bounds("settings-gif-klipy-version").is_none(),
+        "a missing plugin has no version"
+    );
     click(vcx, "settings-gif-giphy-enabled");
     click(vcx, "settings-gif-rating-g");
     click(vcx, "settings-gif-send-link");
@@ -1817,4 +1828,109 @@ fn install_from_file_refuses_a_bad_package(cx: &mut TestAppContext) {
         vcx.debug_bounds("settings-plugins-file-error").is_some()
     });
     assert!(vcx.update(|_, cx| view.read(cx).install_dialog().is_none()));
+}
+
+/// The tab order list: Up and Down swap a provider with its neighbour and
+/// stop at the ends.
+#[test]
+fn moving_a_gif_provider_swaps_it_with_its_neighbour() {
+    use parla::settings_window::move_provider;
+    let list: Vec<String> = ["giphy", "klipy", "my-gifs"].map(String::from).to_vec();
+    assert_eq!(
+        move_provider(&list, "my-gifs", -1),
+        ["giphy", "my-gifs", "klipy"]
+    );
+    assert_eq!(
+        move_provider(&list, "giphy", 1),
+        ["klipy", "giphy", "my-gifs"]
+    );
+    assert_eq!(
+        move_provider(&list, "giphy", -1),
+        list,
+        "the first stays first"
+    );
+    assert_eq!(
+        move_provider(&list, "my-gifs", 1),
+        list,
+        "the last stays last"
+    );
+    assert_eq!(move_provider(&list, "nope", 1), list);
+}
+
+/// Settings › Plugins lists the picker's tabs in order, My GIFs among them,
+/// and the arrows write `gifs.providers`.
+#[gpui::test]
+fn gif_tab_order_arrows_write_the_providers(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
+    for id in ["giphy", "klipy", "my-gifs"] {
+        let key = Box::leak(format!("settings-gif-order-{id}").into_boxed_str());
+        assert!(vcx.debug_bounds(key).is_some(), "{id} is listed");
+    }
+    click(vcx, "settings-gif-order-my-gifs-up");
+    reload(vcx);
+    assert_eq!(live(vcx).gifs.providers, ["giphy", "my-gifs", "klipy"]);
+    click(vcx, "settings-gif-order-giphy-down");
+    reload(vcx);
+    assert_eq!(live(vcx).gifs.providers, ["my-gifs", "giphy", "klipy"]);
+}
+
+/// The My GIFs folder row shows the chosen folder and Clear removes it.
+#[gpui::test]
+fn my_gifs_folder_row_shows_and_clears_the_folder(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(&paths.settings, r#"{"gifs": {"folder": "/gifs/here"}}"#).unwrap();
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    reload(vcx);
+    assert_eq!(live(vcx).gifs.folder.as_deref(), Some("/gifs/here"));
+    view.update(vcx, |_, cx| cx.notify());
+    draw(vcx);
+    assert!(vcx.debug_bounds("settings-gif-folder-path").is_some());
+    assert!(vcx.debug_bounds("settings-gif-folder-choose").is_some());
+    click(vcx, "settings-gif-folder-clear");
+    reload(vcx);
+    assert_eq!(live(vcx).gifs.folder, None);
+    view.update(vcx, |_, cx| cx.notify());
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("settings-gif-folder-clear").is_none(),
+        "nothing to clear"
+    );
+}
+
+/// The picker's tabs follow `gifs.providers`, My GIFs included: without a
+/// folder it asks for one, with a folder it lists it.
+#[gpui::test]
+fn picker_tabs_follow_the_order_with_my_gifs(cx: &mut TestAppContext) {
+    use components::gif_picker::{GifSource as _, GifTabState};
+    let (_dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    std::fs::write(
+        &paths.settings,
+        r#"{"gifs": {"providers": ["my-gifs", "giphy"]}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| cx.global_mut::<SettingsStore>().reload());
+    let tabs = cx.update(|cx| {
+        let manager = cx.global::<PluginManager>().clone();
+        parla::plugins::GifSourceHandle::new(manager).tabs(cx)
+    });
+    let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_ref()).collect();
+    assert_eq!(ids, ["my-gifs", "giphy"]);
+    assert_eq!(tabs[0].title.as_ref(), "My GIFs");
+    assert_eq!(tabs[0].state, GifTabState::NeedsFolder);
+
+    std::fs::write(
+        &paths.settings,
+        r#"{"gifs": {"providers": ["giphy", "my-gifs"], "folder": "/gifs/here"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| cx.global_mut::<SettingsStore>().reload());
+    let tabs = cx.update(|cx| {
+        let manager = cx.global::<PluginManager>().clone();
+        parla::plugins::GifSourceHandle::new(manager).tabs(cx)
+    });
+    let ids: Vec<&str> = tabs.iter().map(|t| t.id.as_ref()).collect();
+    assert_eq!(ids, ["giphy", "my-gifs"]);
+    assert_eq!(tabs[1].state, GifTabState::Ready);
 }

@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use components::gif_picker::fake::{
-    FakeGifSource, item, not_installed_tab, page, ready_tab, setup_tab, unavailable_tab,
+    FakeGifSource, folder_tab, item, local_item, my_gifs_tab, not_installed_tab, page, ready_tab,
+    setup_tab, unavailable_tab,
 };
 use components::gif_picker::{GifError, GifPicker, GifSources, GifTab, MAX_ITEMS, SEARCH_DEBOUNCE};
 use components::{Composer, ComposerEvent, ComposerSource};
@@ -24,7 +25,12 @@ struct Src {
     /// Whether the session takes an uploaded GIF instead of sending the link.
     takes_gif_upload: bool,
     gif_uploads: Uploads,
+    /// `stage <path>` and `send` per call, in order.
+    files: Files,
 }
+
+/// What the session was asked to do with local files.
+type Files = Rc<RefCell<Vec<String>>>;
 
 impl ComposerSource for Src {
     fn window(&self, _: &ConversationId) -> Option<&MessageWindow> {
@@ -57,6 +63,39 @@ impl ComposerSource for Src {
             .push((item.id.to_string(), send));
         self.takes_gif_upload
     }
+    fn stage(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        paths: Vec<std::path::PathBuf>,
+        _cx: &mut gpui::App,
+    ) {
+        for p in paths {
+            self.files
+                .borrow_mut()
+                .push(format!("stage {}", p.display()));
+        }
+    }
+    fn send_staged(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _text: Option<String>,
+        _cx: &mut gpui::App,
+    ) {
+        self.files.borrow_mut().push("send".into());
+    }
+    fn send_local_file(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        path: std::path::PathBuf,
+        _cx: &mut gpui::App,
+    ) {
+        self.files
+            .borrow_mut()
+            .push(format!("send alone {}", path.display()));
+    }
 }
 
 type Events = Rc<RefCell<Vec<ComposerEvent>>>;
@@ -87,6 +126,23 @@ fn setup_with(
     Rc<RefCell<Vec<String>>>,
     &mut VisualTestContext,
 ) {
+    setup_full(cx, fake, caps, uploads, Rc::default())
+}
+
+/// Like [`setup_with`], recording the local files the session is handed.
+#[allow(clippy::type_complexity)]
+fn setup_full(
+    cx: &mut TestAppContext,
+    fake: Option<FakeGifSource>,
+    caps: Capabilities,
+    uploads: Uploads,
+    files: Files,
+) -> (
+    Entity<Composer<Src>>,
+    Events,
+    Rc<RefCell<Vec<String>>>,
+    &mut VisualTestContext,
+) {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -102,6 +158,7 @@ fn setup_with(
         slashes: s,
         takes_gif_upload: true,
         gif_uploads: uploads,
+        files,
     });
     let (view, vcx) = cx.add_window_view(move |_w, cx| Composer::new(src, cid("C1"), cx));
     let events: Events = Rc::default();
@@ -751,4 +808,149 @@ fn the_footer_states_the_rating_and_how_gifs_are_sent() {
     s.rating = "g".into();
     s.send_as = settings::GifSendAs::Upload;
     assert_eq!(policy_line(&s, &l), "Rated G \u{b7} uploaded as a file");
+}
+
+/// A folder with two GIFs for the My GIFs tab, as its listing returns them.
+fn my_gifs() -> (tempfile::TempDir, Vec<components::gif_picker::GifItem>) {
+    let dir = tempfile::tempdir().unwrap();
+    let items = ["party.gif", "ship-it.gif"]
+        .iter()
+        .map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"GIF89a\x04\x00\x03\x00").unwrap();
+            local_item(&path)
+        })
+        .collect();
+    (dir, items)
+}
+
+/// My GIFs without a folder: the empty state with "Choose a folder", which
+/// asks the source; a chosen folder makes the tab load the folder.
+#[gpui::test]
+fn my_gifs_without_a_folder_offers_to_choose_one(cx: &mut TestAppContext) {
+    let fake = FakeGifSource::new(vec![folder_tab("My GIFs")])
+        .with_folder_result(Ok(true))
+        .with_answer(Ok(page(three(), None)));
+    let handle = fake.clone();
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    let p = picker(&v, vcx);
+    assert!(p.read_with(vcx, |p, _| p.folder_shown()));
+    assert!(vcx.debug_bounds("gif-folder-empty").is_some());
+    assert!(handle.state().requests.is_empty(), "nothing to list yet");
+    click(vcx, "gif-choose-folder");
+    assert_eq!(handle.state().folder_choices, 1);
+    assert!(!p.read_with(vcx, |p, _| p.folder_shown()));
+    assert_eq!(handle.state().requests.len(), 1, "the folder is listed");
+    assert_eq!(p.read_with(vcx, |p, _| p.items().len()), 3);
+}
+
+/// A cancelled folder dialog leaves the empty state as it was.
+#[gpui::test]
+fn a_cancelled_folder_choice_keeps_the_empty_state(cx: &mut TestAppContext) {
+    let fake = FakeGifSource::new(vec![folder_tab("My GIFs")]).with_folder_result(Ok(false));
+    let handle = fake.clone();
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    click(vcx, "gif-choose-folder");
+    assert_eq!(handle.state().folder_choices, 1);
+    assert!(picker(&v, vcx).read_with(vcx, |p, _| p.folder_shown()));
+    assert!(handle.state().requests.is_empty());
+}
+
+/// Enter on a GIF from the folder uploads only that file, as a message of its
+/// own: the draft's text and the files already attached to it stay.
+#[gpui::test]
+fn enter_on_a_local_gif_sends_only_that_file(cx: &mut TestAppContext) {
+    let (dir, items) = my_gifs();
+    let fake = FakeGifSource::new(vec![my_gifs_tab("My GIFs")]).with_answer(Ok(page(items, None)));
+    let files: Files = Rc::default();
+    let caps = Capabilities {
+        files: true,
+        ..Default::default()
+    };
+    let (v, events, _s, vcx) = setup_full(cx, Some(fake), caps, Rc::default(), files.clone());
+    let attachment = dir.path().join("notes.txt");
+    std::fs::write(&attachment, "draft attachment").unwrap();
+    let a = attachment.clone();
+    v.update(vcx, |c, cx| c.attach_paths(vec![a], cx));
+    vcx.simulate_input("keep me ");
+    open(&v, vcx);
+    press(vcx, "down");
+    press(vcx, "enter");
+    let gif = dir.path().join("party.gif");
+    assert_eq!(
+        files.borrow().as_slice(),
+        &[
+            format!("stage {}", attachment.display()),
+            format!("send alone {}", gif.display()),
+        ],
+        "one upload with only the GIF; the draft's attachment is not sent"
+    );
+    assert!(events.borrow().is_empty(), "no link message");
+    assert_eq!(text(&v, vcx), "keep me ", "the draft text stays");
+    assert!(v.read_with(vcx, |c, _| c.gif_picker().is_none()));
+}
+
+/// Tiles from the folder go through the media pipeline like provider tiles:
+/// a still frame, and only the focused tile plays (others on hover), so an
+/// open picker does no idle repainting.
+#[gpui::test]
+fn local_tiles_play_only_when_focused(cx: &mut TestAppContext) {
+    use settings::GifAutoplay;
+    let (dir, items) = my_gifs();
+    let fake = FakeGifSource::new(vec![my_gifs_tab("My GIFs")]).with_answer(Ok(page(items, None)));
+    let (v, _e, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    let p = picker(&v, vcx);
+    let tiles: Vec<_> = p.read_with(vcx, |p, _| {
+        (0..2)
+            .map(|i| {
+                let t = p.tile_image(i).expect("a local tile is a media image");
+                (t.source().clone(), t.autoplay_mode())
+            })
+            .collect()
+    });
+    let local = |name: &str| {
+        domain::ImageRef::Local(std::sync::Arc::from(
+            dir.path().join(name).to_string_lossy().as_ref(),
+        ))
+    };
+    assert_eq!(
+        tiles,
+        vec![
+            (local("party.gif"), Some(GifAutoplay::Visible)),
+            (local("ship-it.gif"), Some(GifAutoplay::Hover)),
+        ]
+    );
+    press(vcx, "down");
+    press(vcx, "right");
+    let second = p.read_with(vcx, |p, _| p.tile_image(1).and_then(|t| t.autoplay_mode()));
+    assert_eq!(second, Some(GifAutoplay::Visible));
+}
+
+/// Shift-Enter on a GIF from the folder attaches the file to the draft: a
+/// local file has no link to insert.
+#[gpui::test]
+fn shift_enter_on_a_local_gif_attaches_it_to_the_draft(cx: &mut TestAppContext) {
+    let (dir, items) = my_gifs();
+    let fake = FakeGifSource::new(vec![my_gifs_tab("My GIFs")]).with_answer(Ok(page(items, None)));
+    let files: Files = Rc::default();
+    let caps = Capabilities {
+        files: true,
+        ..Default::default()
+    };
+    let (v, events, _s, vcx) = setup_full(cx, Some(fake), caps, Rc::default(), files.clone());
+    open(&v, vcx);
+    press(vcx, "down");
+    press(vcx, "right");
+    press(vcx, "shift-enter");
+    let path = dir.path().join("ship-it.gif");
+    assert_eq!(
+        files.borrow().as_slice(),
+        &[format!("stage {}", path.display())],
+        "attached, not sent"
+    );
+    assert!(events.borrow().is_empty());
+    assert_eq!(text(&v, vcx), "", "no link in the draft");
 }

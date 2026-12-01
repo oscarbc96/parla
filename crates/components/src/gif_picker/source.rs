@@ -19,6 +19,8 @@ pub enum GifTabState {
     NotInstalled,
     /// This build carries no package for the plugin.
     Unavailable,
+    /// My GIFs without a folder: the tab offers to choose one.
+    NeedsFolder,
 }
 
 /// One provider tab, in `gifs.providers` order.
@@ -53,6 +55,10 @@ pub struct GifItem {
     pub title: SharedString,
     /// For example "Powered by ..."; shown under the grid.
     pub attribution: Option<SharedString>,
+    /// A file in the user's GIF folder (My GIFs): its thumbnail is the file,
+    /// Enter uploads it and Shift-Enter attaches it to the draft. The URLs
+    /// are empty then.
+    pub local: Option<std::path::PathBuf>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,6 +102,13 @@ pub trait GifSource: Send + Sync + 'static {
     /// the picker opens; the default does nothing.
     fn refresh(&self, _cx: &mut App) -> Task<()> {
         Task::ready(())
+    }
+    /// The user pressed "Choose a folder" on a [`GifTabState::NeedsFolder`]
+    /// tab: ask for a folder and store it as `gifs.folder`. `Ok(true)` when
+    /// one was chosen (the tab then lists it), `Ok(false)` when the dialog
+    /// was cancelled. The default chooses nothing.
+    fn choose_folder(&self, _tab: &str, _cx: &mut App) -> Task<Result<bool, GifError>> {
+        Task::ready(Ok(false))
     }
     /// The picker closed: idle provider instances may be dropped.
     fn closed(&self, cx: &mut App);

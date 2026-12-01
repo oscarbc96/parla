@@ -9,7 +9,7 @@
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
-# unused-ok: gif-provider-giphy-description gif-provider-klipy-description
+# unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
 
 ## Actions (titles in the command palette and the keymap docs)
 action-sidebar-select-next = Select next conversation
@@ -317,6 +317,13 @@ gif-install-hosts = Talks to: { $hosts }
 gif-install-verified = Downloaded from the Parla release and verified before it is installed.
 gif-install-failed = Could not install { $title }. Check your connection and try again.
 gif-unavailable = This GIF provider is not available in this build.
+gif-my-gifs = My GIFs
+gif-folder-title = Choose a folder for My GIFs
+gif-folder-hint = The tab lists the newest GIFs in it each time you open it.
+gif-folder-choose = Choose a folder…
+gif-folder-failed = The folder could not be saved.
+gif-folder-keys = Enter to send, Shift-Enter to attach
+gif-folder-policy = From your folder · uploaded as a file
 gif-provider-giphy-description = Search and share GIFs from GIPHY.
 gif-provider-klipy-description = Search and share GIFs from KLIPY.
 

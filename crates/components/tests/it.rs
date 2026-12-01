@@ -34,6 +34,7 @@ mod files;
 mod files_tab;
 mod format_toolbar;
 mod fuzzy_score;
+mod gif_folder;
 mod gif_picker;
 mod glyph_guard;
 mod group_mentions;

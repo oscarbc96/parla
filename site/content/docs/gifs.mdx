@@ -43,7 +43,32 @@ a set-up card in its tab:
 
 The key is stored in the system keychain of your computer, not in Parla's
 settings file and not in its logs. The card lists the hosts the provider talks
-to. In Settings, `gifs.providers` chooses which providers the picker offers.
+to. In Settings, `gifs.providers` chooses which providers the picker offers, in
+which order.
+
+## My GIFs
+
+The **My GIFs** tab lists GIF files from a folder on your computer. Until you
+pick one it shows **Choose a folder…**; the folder you choose is saved as
+`gifs.folder`, and you can change or clear it in **Settings, Plugins**. Each
+time you open the tab, Parla reads the newest 200 GIFs in that folder (not its
+subfolders); it does not watch the folder in between. The search box filters
+them by file name.
+
+- **Enter** uploads the focused file as a message of its own, through the
+  normal file upload.
+- **Shift-Enter** attaches the file to your draft instead: a file on your
+  computer has no link to insert.
+
+Nothing from this tab goes to a GIF provider, and the content rating does not
+apply to it.
+
+## Tab order
+
+The picker's tabs follow `gifs.providers`, which lists `giphy`, `klipy` and
+`my-gifs` by default. **Settings, Plugins** shows the list under **Tab order**,
+with arrows that move a tab up or down. A provider left out of the list has no
+tab; add `my-gifs` to a list you wrote yourself to get the My GIFs tab.
 
 ## What is sent
 

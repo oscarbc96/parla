@@ -8,6 +8,9 @@ use crate::ids::{ConversationId, RemoteUrl, UserId};
 pub enum ImageRef {
     Provider(RemoteUrl),
     Web(Arc<str>),
+    /// An absolute path to a file the user chose on this computer (the My
+    /// GIFs folder). Never made from provider or message content.
+    Local(Arc<str>),
 }
 
 /// `unicode` is set for standard emoji, `None` for custom (looked up by `shortcode`).

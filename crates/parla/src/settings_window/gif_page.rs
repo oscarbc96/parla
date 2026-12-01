@@ -25,9 +25,11 @@ use settings::{GifSendAs, Settings};
 use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text};
+use crate::plugins::browser::Listing;
 use crate::plugins::exec::{ExecResolver, UserPath};
 use crate::plugins::manager::FileInstallError;
 use crate::plugins::{PluginManager, PluginStop, ProviderInfo, ProviderState, official};
+use components::gif_picker::folder::MY_GIFS;
 use plugin_host::lifecycle::FailureReason;
 
 const GH_PLUGIN: &str = "github-previewer";
@@ -162,6 +164,10 @@ pub enum GifChange {
     Rating(&'static str),
     /// `gifs.send_as`.
     SendAs(GifSendAs),
+    /// `gifs.folder`: the My GIFs folder, `None` for none.
+    Folder(Option<String>),
+    /// `gifs.providers`: the picker's tabs, in order.
+    Providers(Vec<String>),
 }
 
 impl GifChange {
@@ -170,6 +176,8 @@ impl GifChange {
             Self::Enabled(id, _) => vec!["plugins".into(), id.clone(), "enabled".into()],
             Self::Rating(_) => vec!["gifs".into(), "rating".into()],
             Self::SendAs(_) => vec!["gifs".into(), "send_as".into()],
+            Self::Folder(_) => vec!["gifs".into(), "folder".into()],
+            Self::Providers(_) => vec!["gifs".into(), "providers".into()],
         }
     }
 
@@ -178,6 +186,8 @@ impl GifChange {
             Self::Enabled(_, on) => json_text(on),
             Self::Rating(value) => json_text(value),
             Self::SendAs(value) => json_text(value),
+            Self::Folder(value) => json_text(value),
+            Self::Providers(value) => json_text(value),
         }
     }
 }
@@ -277,6 +287,32 @@ impl SettingChange for PluginChange {
     fn raw_json(&self) -> String {
         PluginChange::raw_json(self)
     }
+}
+
+/// `list` with `id` moved `delta` places (-1 up, 1 down). Unchanged at the
+/// ends or when `id` is not in it.
+pub fn move_provider(list: &[String], id: &str, delta: isize) -> Vec<String> {
+    let mut out = list.to_vec();
+    let Some(from) = out.iter().position(|p| p == id) else {
+        return out;
+    };
+    let to = from as isize + delta;
+    if to < 0 || to as usize >= out.len() {
+        return out;
+    }
+    out.swap(from, to as usize);
+    out
+}
+
+/// The tab title of `gifs.providers` entry `id`, or `None` for an id the
+/// picker does not know (it shows no tab for it).
+fn provider_title(id: &str, l: &i18n::Localizer) -> Option<String> {
+    if id == MY_GIFS {
+        return Some(l.format("components", "gif-my-gifs", None).into_owned());
+    }
+    official::get(id)
+        .filter(|o| o.kind == official::OfficialKind::Media)
+        .map(|o| o.title.to_owned())
 }
 
 /// The key fields of the page, made on first use, and the last key failure.
@@ -519,6 +555,9 @@ impl SettingsView {
         let subtle = tokens.text_subtle;
         let s = self.settings(cx);
         let rows = rows(&s, cx);
+        // Versions, updates and capability chips, as the plugin browser
+        // shows them.
+        let listings = super::plugin_browser::listings(&self.path, l, cx);
 
         // Read every provider's key names once, so "Key saved" is true; the
         // answer comes back on the main thread through the secrets store.
@@ -681,6 +720,20 @@ impl SettingsView {
             let stopped = plugin_stop(&id, cx)
                 .filter(|_| r.installed)
                 .map(|stop| self.stopped_block(&id, &r.title, &stop, l, cx));
+            let listing = listings
+                .iter()
+                .find(|x| x.id == id)
+                .filter(|x| r.installed && x.installed.is_some());
+            let (version, update) = self.plugin_version(&id, listing, InstallCard::Gif, l, cx);
+            let chips = listing.filter(|x| !x.chips.is_empty()).map(|x| {
+                div().flex().flex_wrap().gap(metrics::SPACE_2).children(
+                    x.chips.iter().enumerate().map(|(i, chip)| {
+                        let selector = id.clone();
+                        super::plugin_browser::capability_chip(chip, l, cx)
+                            .debug_selector(move || format!("settings-gif-{selector}-chip-{i}"))
+                    }),
+                )
+            });
             let mut card = div()
                 .flex()
                 .flex_col()
@@ -697,10 +750,21 @@ impl SettingsView {
                         .gap(metrics::SPACE_3)
                         .child(
                             div()
+                                .flex()
+                                .flex_wrap()
                                 .flex_1()
-                                .text_size(metrics::FONT_SIZE_MD)
-                                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                .child(r.title.clone()),
+                                .min_w_0()
+                                .items_center()
+                                .gap_x(metrics::SPACE_3)
+                                .gap_y(metrics::SPACE_1)
+                                .child(
+                                    div()
+                                        .text_size(metrics::FONT_SIZE_MD)
+                                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                        .child(r.title.clone()),
+                                )
+                                .children(version)
+                                .children(update),
                         )
                         .children((r.key_saved == Some(true)).then(|| {
                             tag(
@@ -711,6 +775,7 @@ impl SettingsView {
                         }))
                         .child(manage),
                 )
+                .children(chips)
                 .children(stopped)
                 .child(settings_row(
                     t!(l, "settings-gif-enabled").into_owned(),
@@ -816,6 +881,8 @@ impl SettingsView {
             ],
             &colors,
         );
+        let order = self.gif_order(&s, l, cx);
+        let folder = self.gif_folder_row(&s, l, cx);
         let sending = div()
             .flex()
             .flex_col()
@@ -900,7 +967,7 @@ impl SettingsView {
                 l,
                 "settings-gif-providers-title",
                 "settings-gif-providers-desc",
-                providers.child(
+                providers.child(order).child(folder).child(
                     div()
                         .flex()
                         .flex_col()
@@ -924,6 +991,297 @@ impl SettingsView {
                 cx,
             ))
             .pb(metrics::SPACE_8)
+    }
+
+    /// An installed card's "v1.2.0" and, when the catalog is newer, its
+    /// "Update to x.y.z" chip, which runs the install consent flow
+    /// (`settings-<card>-<id>-version` and `-update`).
+    fn plugin_version(
+        &self,
+        id: &str,
+        listing: Option<&Listing>,
+        card: InstallCard,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> (Option<gpui::Div>, Option<gpui::Stateful<gpui::Div>>) {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let prefix = match card {
+            InstallCard::Github => "settings-plugin",
+            _ => "settings-gif",
+        };
+        let version = listing.and_then(|x| x.installed.as_ref()).map(|v| {
+            let selector = format!("{prefix}-{id}-version");
+            div()
+                .debug_selector(move || selector.clone())
+                .flex_none()
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(t!(l, "settings-gif-version", version = v.to_string()).into_owned())
+        });
+        let update = listing
+            .filter(|x| x.outdated())
+            .and_then(|x| x.latest.as_ref())
+            .map(|latest| {
+                let selector = format!("{prefix}-{id}-update");
+                let target = id.to_owned();
+                self.wire(
+                    div()
+                        .id(gpui::SharedString::from(selector.clone()))
+                        .debug_selector(move || selector.clone())
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .h(metrics::SPACE_7)
+                        .px(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_FULL)
+                        .bg(colors.accent_soft)
+                        .text_color(tokens.accent_soft_text)
+                        .text_size(metrics::FONT_SIZE_2XS)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .cursor_pointer()
+                        .tab_stop(true)
+                        .focusable()
+                        .role(gpui::Role::Button)
+                        .child(
+                            t!(l, "settings-gif-update", version = latest.to_string()).into_owned(),
+                        ),
+                    cx,
+                    move |v, window, cx| {
+                        if cx.try_global::<PluginManager>().is_some() {
+                            v.ask_install(target.clone(), card, window, cx);
+                        }
+                    },
+                )
+            });
+        (version, update)
+    }
+
+    /// The picker's tabs in `gifs.providers` order (board SettingsPlugins,
+    /// "GIF providers · tab order"): each row moves up or down one place.
+    fn gif_order(&self, s: &Settings, l: &i18n::Localizer, cx: &mut Context<Self>) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let subtle = themes::parla_tokens(cx.theme()).text_subtle;
+        let shown: Vec<(String, String)> = s
+            .gifs
+            .providers
+            .iter()
+            .filter_map(|id| provider_title(id, l).map(|t| (id.clone(), t)))
+            .collect();
+        let last = shown.len().saturating_sub(1);
+        let mut list = div()
+            .debug_selector(|| "settings-gif-order".into())
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2);
+        for (i, (id, title)) in shown.into_iter().enumerate() {
+            let arrow = |delta: isize, cx: &mut Context<Self>| -> gpui::AnyElement {
+                let edge = if delta < 0 { i == 0 } else { i == last };
+                if edge {
+                    // Keeps the column of arrows aligned.
+                    return div()
+                        .flex_none()
+                        .size(metrics::LAYOUT_ICON_BUTTON_SM)
+                        .into_any_element();
+                }
+                let (icon, word, label) = if delta < 0 {
+                    (
+                        components::icon::IconName::ArrowUp,
+                        "up",
+                        t!(l, "settings-gif-order-up", title = title.clone()).into_owned(),
+                    )
+                } else {
+                    (
+                        components::icon::IconName::ArrowDown,
+                        "down",
+                        t!(l, "settings-gif-order-down", title = title.clone()).into_owned(),
+                    )
+                };
+                let view = cx.entity().downgrade();
+                let target = id.clone();
+                let selector = format!("settings-gif-order-{id}-{word}");
+                components::controls::icon_button_sized(
+                    selector.clone(),
+                    icon,
+                    label,
+                    components::controls::IconButtonSize::Small,
+                    &colors,
+                    move |_, cx| {
+                        view.update(cx, |v, cx| {
+                            let now = v.settings(cx).gifs.providers;
+                            let moved = move_provider(&now, &target, delta);
+                            if moved != now {
+                                v.apply(GifChange::Providers(moved), cx);
+                            }
+                        })
+                        .ok();
+                    },
+                )
+                .debug_selector(move || selector.clone())
+                .into_any_element()
+            };
+            let up = arrow(-1, cx);
+            let down = arrow(1, cx);
+            let selector = id.clone();
+            list = list.child(
+                div()
+                    .debug_selector(move || format!("settings-gif-order-{selector}"))
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .px(metrics::SPACE_5)
+                    .py(metrics::SPACE_1)
+                    .rounded(metrics::RADIUS_MD)
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface_background)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(subtle)
+                            .child((i + 1).to_string()),
+                    )
+                    .child(up)
+                    .child(down),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_3)
+            .pt(metrics::SPACE_5)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                    .child(t!(l, "settings-gif-order-title").into_owned()),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-gif-order-desc").into_owned()),
+            )
+            .child(list)
+    }
+
+    /// The My GIFs folder: its path (or none), Choose… and Clear.
+    fn gif_folder_row(
+        &self,
+        s: &Settings,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let folder = s.gifs.folder.clone().filter(|f| !f.trim().is_empty());
+        let code_font = components::live_settings::code_font(cx);
+        let path = div()
+            .debug_selector(|| "settings-gif-folder-path".into())
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_3)
+            .min_w_0()
+            .w(metrics::LAYOUT_FIELD_MD)
+            .min_h(metrics::SPACE_10)
+            .px(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(tokens.border_control)
+            .bg(colors.surface_background)
+            .text_size(metrics::FONT_SIZE_SM)
+            .child(
+                components::icon::Icon::new(components::icon::IconName::Folder)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(colors.text_muted),
+            )
+            .child(match &folder {
+                Some(f) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(code_font)
+                    .child(f.clone()),
+                None => div()
+                    .flex_1()
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "settings-gif-folder-none").into_owned()),
+            });
+        let choose = self.wire(
+            compact(button(
+                "settings-gif-folder-choose",
+                t!(l, "settings-gif-folder-choose").into_owned(),
+                ButtonKind::Secondary,
+                true,
+                &colors,
+            ))
+            .debug_selector(|| "settings-gif-folder-choose".into()),
+            cx,
+            |v, _, cx| v.pick_gif_folder(cx),
+        );
+        let clear = folder.is_some().then(|| {
+            self.wire(
+                compact(button(
+                    "settings-gif-folder-clear",
+                    t!(l, "settings-gif-folder-clear").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .debug_selector(|| "settings-gif-folder-clear".into()),
+                cx,
+                |v, _, cx| v.apply(GifChange::Folder(None), cx),
+            )
+        });
+        div().pt(metrics::SPACE_3).child(settings_row(
+            t!(l, "settings-gif-folder").into_owned(),
+            Some(t!(l, "settings-gif-folder-help").into_owned().into()),
+            div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(metrics::SPACE_2)
+                .child(path)
+                .child(
+                    div()
+                        .flex()
+                        .gap(metrics::SPACE_3)
+                        .child(choose)
+                        .children(clear),
+                ),
+            &colors,
+            tokens.text_subtle,
+        ))
+    }
+
+    /// Asks for the My GIFs folder and writes `gifs.folder`.
+    fn pick_gif_folder(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let folder = dir.to_string_lossy().into_owned();
+                this.update(cx, |v, cx| v.apply(GifChange::Folder(Some(folder)), cx))
+                    .ok();
+            }
+        })
+        .detach();
     }
 
     /// "Browse plugins": opens the plugin browser over this page.
@@ -1795,6 +2153,13 @@ impl SettingsView {
                 )
             });
 
+        let listings = super::plugin_browser::listings(&self.path, l, cx);
+        let gh_listing = listings
+            .iter()
+            .find(|x| x.id == GH_PLUGIN)
+            .filter(|x| installed && x.installed.is_some());
+        let (gh_version, gh_update) =
+            self.plugin_version(GH_PLUGIN, gh_listing, InstallCard::Github, l, cx);
         let stopped = plugin_stop(GH_PLUGIN, cx)
             .filter(|_| installed)
             .map(|stop| {
@@ -1818,10 +2183,21 @@ impl SettingsView {
                     .gap(metrics::SPACE_3)
                     .child(
                         div()
+                            .flex()
+                            .flex_wrap()
                             .flex_1()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(t!(l, "settings-plugin-github-title").into_owned()),
+                            .min_w_0()
+                            .items_center()
+                            .gap_x(metrics::SPACE_3)
+                            .gap_y(metrics::SPACE_1)
+                            .child(
+                                div()
+                                    .text_size(metrics::FONT_SIZE_MD)
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(t!(l, "settings-plugin-github-title").into_owned()),
+                            )
+                            .children(gh_version)
+                            .children(gh_update),
                     )
                     .child(manage),
             )
@@ -2344,5 +2720,12 @@ mod tests {
         let s = GifChange::SendAs(GifSendAs::Upload);
         assert_eq!(s.key_path(), vec!["gifs", "send_as"]);
         assert_eq!(s.raw_json(), "\"upload\"");
+        let f = GifChange::Folder(Some("/gifs".into()));
+        assert_eq!(f.key_path(), vec!["gifs", "folder"]);
+        assert_eq!(f.raw_json(), "\"/gifs\"");
+        assert_eq!(GifChange::Folder(None).raw_json(), "null");
+        let p = GifChange::Providers(vec!["my-gifs".into(), "giphy".into()]);
+        assert_eq!(p.key_path(), vec!["gifs", "providers"]);
+        assert_eq!(p.raw_json(), "[\"my-gifs\",\"giphy\"]");
     }
 }

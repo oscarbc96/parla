@@ -80,6 +80,11 @@ impl MediaImage {
         self
     }
 
+    /// The image this element shows.
+    pub fn source(&self) -> &ImageRef {
+        &self.src
+    }
+
     /// The autoplay override this image was built with (a test hook for the
     /// picker's focused tile).
     pub fn autoplay_mode(&self) -> Option<GifAutoplay> {

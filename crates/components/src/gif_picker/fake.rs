@@ -35,6 +35,10 @@ pub struct FakeState {
     pub installs: Vec<String>,
     /// The answer to the next `install`; `Ok` when unset.
     pub install_result: Option<Result<(), GifError>>,
+    /// Calls to `choose_folder`.
+    pub folder_choices: usize,
+    /// The answer to the next `choose_folder`; `Ok(false)` when unset.
+    pub folder_result: Option<Result<bool, GifError>>,
     /// Calls to `closed`.
     pub closed: usize,
 }
@@ -66,6 +70,12 @@ impl FakeGifSource {
     /// Queues the answer to the next `install`.
     pub fn with_install_result(self, result: Result<(), GifError>) -> Self {
         self.state().install_result = Some(result);
+        self
+    }
+
+    /// Queues the answer to the next `choose_folder`.
+    pub fn with_folder_result(self, result: Result<bool, GifError>) -> Self {
+        self.state().folder_result = Some(result);
         self
     }
 
@@ -117,6 +127,18 @@ impl GifSource for FakeGifSource {
             && let Some(t) = state.tabs.iter_mut().find(|t| t.id.as_ref() == tab)
         {
             t.state = GifTabState::NeedsSetup;
+        }
+        Task::ready(answer)
+    }
+
+    fn choose_folder(&self, tab: &str, _: &mut App) -> Task<Result<bool, GifError>> {
+        let mut state = self.state();
+        state.folder_choices += 1;
+        let answer = state.folder_result.take().unwrap_or(Ok(false));
+        if answer == Ok(true)
+            && let Some(t) = state.tabs.iter_mut().find(|t| t.id.as_ref() == tab)
+        {
+            t.state = GifTabState::Ready;
         }
         Task::ready(answer)
     }
@@ -173,7 +195,33 @@ pub fn item(id: &str, title: &str, width: u32, height: u32) -> GifItem {
         bytes: 0,
         title: title.into(),
         attribution: None,
+        local: None,
     }
+}
+
+/// My GIFs with a folder: it lists the folder's files.
+pub fn my_gifs_tab(title: &str) -> GifTab {
+    GifTab {
+        id: super::folder::MY_GIFS.into(),
+        title: title.into(),
+        description: SharedString::default(),
+        state: GifTabState::Ready,
+        hosts: Vec::new(),
+        key_url: None,
+    }
+}
+
+/// My GIFs before a folder is chosen.
+pub fn folder_tab(title: &str) -> GifTab {
+    GifTab {
+        state: GifTabState::NeedsFolder,
+        ..my_gifs_tab(title)
+    }
+}
+
+/// The item of the GIF file at `path` (not read).
+pub fn local_item(path: &std::path::Path) -> GifItem {
+    super::folder::local_item_at(path)
 }
 
 /// `items` in a page whose next cursor is `next`.

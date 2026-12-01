@@ -45,7 +45,33 @@ pestanya:
 
 La clau es desa al clauer del sistema, no a l'arxiu d'ajustos de Parla ni als
 seus registres. La targeta indica els servidors amb què parla el proveïdor. Als
-Paràmetres, `gifs.providers` tria quins proveïdors ofereix el selector.
+Paràmetres, `gifs.providers` tria quins proveïdors ofereix el selector i en
+quin ordre.
+
+## Els meus GIF
+
+La pestanya **Els meus GIF** mostra arxius GIF d'una carpeta del teu ordinador.
+Fins que en tries una, mostra **Tria una carpeta…**; la carpeta que tries es
+desa com a `gifs.folder`, i la pots canviar o treure a **Paràmetres, Plugins**.
+Cada cop que obres la pestanya, Parla llegeix els 200 GIF més recents d'aquesta
+carpeta (no de les subcarpetes); no la vigila entremig. El quadre de cerca els
+filtra pel nom de l'arxiu.
+
+- **Retorn** puja l'arxiu seleccionat com a missatge propi, per la pujada
+  d'arxius normal.
+- **Maj-Retorn** adjunta l'arxiu a l'esborrany: un arxiu del teu ordinador no
+  té cap enllaç per inserir.
+
+Res d'aquesta pestanya va a un proveïdor de GIF, i la classificació de
+contingut no s'hi aplica.
+
+## Ordre de les pestanyes
+
+Les pestanyes del selector segueixen `gifs.providers`, que per defecte inclou
+`giphy`, `klipy` i `my-gifs`. **Paràmetres, Plugins** mostra la llista a
+**Ordre de les pestanyes**, amb fletxes que pugen o baixen una pestanya. Un
+proveïdor que no és a la llista no té pestanya; afegeix `my-gifs` a una llista
+que hagis escrit tu per tenir la pestanya Els meus GIF.
 
 ## Què s'envia
 
