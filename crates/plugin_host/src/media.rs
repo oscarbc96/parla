@@ -7,11 +7,11 @@
 
 use std::time::Duration;
 
-use url::{Host, Url};
 use wasmtime::component::Val;
 
-use crate::caps::Grant;
+use crate::caps::{Grant, granted_https};
 use crate::engine::{CallError, PluginEngine, PluginInstance};
+use crate::limits::truncate;
 
 /// Deadline of one `media-provider` call.
 pub const MEDIA_DEADLINE: Duration = Duration::from_secs(5);
@@ -151,7 +151,7 @@ pub async fn search(
 ) -> Result<MediaPage, MediaError> {
     let params = vec![
         Val::String(provider_id.to_owned()),
-        Val::String(cut(query, MAX_QUERY_BYTES).to_owned()),
+        Val::String(truncate(query, MAX_QUERY_BYTES).to_owned()),
         cursor_val(cursor),
         Val::U32(clamp_limit(limit)),
         Val::Enum(max_rating.wit().to_owned()),
@@ -283,7 +283,8 @@ fn item_from_val(
     }
     let preview_url = as_str(field(fields, "preview-url")?)?.to_owned();
     let full_url = as_str(field(fields, "full-url")?)?.to_owned();
-    if !on_grant(grant, &preview_url) || !on_grant(grant, &full_url) {
+    // Both URLs: https on a granted host, no port, user info or IP.
+    if !granted_https(grant, &preview_url) || !granted_https(grant, &full_url) {
         return None;
     }
     let width = as_u32(field(fields, "width")?)?;
@@ -300,9 +301,9 @@ fn item_from_val(
     }
     let mime_type = as_str(field(fields, "mime-type")?)?.to_owned();
     let bytes = as_u64(field(fields, "bytes")?)?;
-    let title = cut(as_str(field(fields, "title")?)?, MAX_TITLE_BYTES).to_owned();
+    let title = truncate(as_str(field(fields, "title")?)?, MAX_TITLE_BYTES).to_owned();
     let attribution = match field(fields, "attribution") {
-        Some(Val::Option(Some(v))) => Some(cut(as_str(v)?, MAX_ATTRIBUTION_BYTES).to_owned()),
+        Some(Val::Option(Some(v))) => Some(truncate(as_str(v)?, MAX_ATTRIBUTION_BYTES).to_owned()),
         _ => None,
     };
     Some(MediaItem {
@@ -351,38 +352,12 @@ fn as_enum(value: &Val) -> Option<&str> {
     }
 }
 
-/// Both URLs must be https on a named host the grant covers.
-fn on_grant(grant: &Grant, url: &str) -> bool {
-    let Ok(url) = Url::parse(url) else {
-        return false;
-    };
-    if url.scheme() != "https" {
-        return false;
-    }
-    match url.host() {
-        Some(Host::Domain(host)) => grant.network.iter().any(|h| h.matches(host)),
-        _ => false,
-    }
-}
-
 fn cursor_val(cursor: Option<&str>) -> Val {
     Val::Option(cursor.map(|c| Box::new(Val::String(c.to_owned()))))
 }
 
 fn clamp_limit(limit: u32) -> u32 {
     limit.clamp(*LIMIT_RANGE.start(), *LIMIT_RANGE.end())
-}
-
-/// `text` cut to `max` bytes on a char boundary.
-fn cut(text: &str, max: usize) -> &str {
-    if text.len() <= max {
-        return text;
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }
 
 #[cfg(test)]
@@ -406,11 +381,46 @@ mod tests {
         assert_eq!(clamp_limit(500), 50);
     }
 
+    fn item_val(preview: &str, full: &str) -> Val {
+        let s = |v: &str| Val::String(v.to_owned());
+        Val::Record(vec![
+            ("id".to_owned(), s("a")),
+            ("preview-url".to_owned(), s(preview)),
+            ("full-url".to_owned(), s(full)),
+            ("mime-type".to_owned(), s("image/gif")),
+            ("width".to_owned(), Val::U32(10)),
+            ("height".to_owned(), Val::U32(10)),
+            ("bytes".to_owned(), Val::U64(1000)),
+            ("title".to_owned(), s("A cat")),
+            ("rating".to_owned(), Val::Enum("g".to_owned())),
+            ("attribution".to_owned(), Val::Option(None)),
+        ])
+    }
+
     #[test]
-    fn cutting_respects_char_boundaries() {
-        let text = "aaaaé";
-        assert_eq!(cut(text, 5), "aaaa");
-        assert_eq!(cut(text, 6), text);
-        assert_eq!(cut(text, 100), text);
+    fn item_urls_must_be_plain_https_on_a_granted_host() {
+        let mut grant = Grant::default();
+        grant
+            .network
+            .insert(crate::manifest::NetworkHost::parse("img.example.test").unwrap());
+        let ok = "https://img.example.test/a.gif";
+        assert!(item_from_val(&item_val(ok, ok), &grant, None).is_some());
+        for bad in [
+            "https://img.example.test:8443/a.gif",
+            "https://user@img.example.test/a.gif",
+            "https://:pw@img.example.test/a.gif",
+            "https://evil.example.test/a.gif",
+            "http://img.example.test/a.gif",
+            "https://127.0.0.1/a.gif",
+        ] {
+            assert!(
+                item_from_val(&item_val(bad, ok), &grant, None).is_none(),
+                "preview {bad}"
+            );
+            assert!(
+                item_from_val(&item_val(ok, bad), &grant, None).is_none(),
+                "full {bad}"
+            );
+        }
     }
 }

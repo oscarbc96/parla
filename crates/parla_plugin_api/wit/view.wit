@@ -35,7 +35,8 @@
 ///    each has an accessible name.
 /// 10. Images: an `image` `src` is a bundled `assets/` path (relative, no
 ///    `..` segment) or an `https://` URL; the host also requires the URL's
-///    host to be in the plugin's `network` grant.
+///    host to be in the plugin's `network` grant, with no port, user
+///    info or IP address. An `avatar` `url` is always such a URL.
 interface view {
   use types.{node-id, conversation-target, user-target};
 

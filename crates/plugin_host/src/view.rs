@@ -6,11 +6,10 @@
 
 use plugin_view as pv;
 use plugin_view::{ViewError, ViewEvent, ViewTree};
-use url::{Host, Url};
 
 use crate::api::parla::plugin::{types as wit_types, view as wit};
 use crate::backend::ApiError;
-use crate::caps::Grant;
+use crate::caps::{Grant, granted_https};
 
 /// One message: its conversation and its id there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,34 +29,32 @@ pub struct InvokeContext {
 
 /// Validates `tree` (rules 1 to 10, in order) for a plugin with `grant`:
 /// an `https://` image must be on a host of the grant's `network`; bundled
-/// `assets/` paths need no grant.
+/// `assets/` paths need no grant. An avatar `url` has no bundled form, so it
+/// is always an https URL on a granted host.
 pub fn check_tree(tree: &ViewTree, grant: &Grant) -> Result<(), ViewError> {
     pv::validate(tree)?;
     for (i, node) in tree.nodes.iter().enumerate() {
-        if let pv::NodeKind::Image(image) = &node.kind
-            && image.src.starts_with("https://")
-            && !image_host_granted(grant, &image.src)
-        {
+        let (what, granted) = match &node.kind {
+            pv::NodeKind::Image(image) => (
+                "image",
+                !image.src.starts_with("https://") || granted_https(grant, &image.src),
+            ),
+            pv::NodeKind::Avatar(avatar) => (
+                "avatar",
+                avatar
+                    .url
+                    .as_deref()
+                    .is_none_or(|url| granted_https(grant, url)),
+            ),
+            _ => continue,
+        };
+        if !granted {
             return Err(ViewError::Invalid(format!(
-                "rule 10: node {i} image is not on a host the plugin may reach"
+                "rule 10: node {i} {what} is not on a host the plugin may reach"
             )));
         }
     }
     Ok(())
-}
-
-/// An https URL on a named host the grant covers, without a port or user.
-fn image_host_granted(grant: &Grant, src: &str) -> bool {
-    let Ok(url) = Url::parse(src) else {
-        return false;
-    };
-    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() {
-        return false;
-    }
-    match url.host() {
-        Some(Host::Domain(host)) => grant.network.iter().any(|h| h.matches(host)),
-        _ => false,
-    }
 }
 
 /// A broken tree as the host call error the guest sees.
@@ -373,6 +370,7 @@ mod tests {
             "https://evil.example.test/a.png",
             "https://img.example.test:8443/a.png",
             "https://user@img.example.test/a.png",
+            "https://:pw@img.example.test/a.png",
             "https://127.0.0.1/a.png",
             "http://img.example.test/a.png",
             "assets/../secret.png",
@@ -383,6 +381,40 @@ mod tests {
                 "{src}: {err:?}"
             );
             // The text never repeats the URL.
+            assert!(!err.message().contains("example.test"), "{err:?}");
+        }
+    }
+
+    fn avatar(url: Option<&str>) -> ViewTree {
+        ViewTree {
+            nodes: vec![pv::Node {
+                id: None,
+                parent: None,
+                kind: pv::NodeKind::Avatar(pv::AvatarBlock {
+                    name: "Ada".to_owned(),
+                    url: url.map(str::to_owned),
+                }),
+            }],
+        }
+    }
+
+    #[test]
+    fn an_avatar_url_needs_a_granted_host() {
+        let g = grant(&["img.example.test"]);
+        check_tree(&avatar(None), &g).unwrap();
+        check_tree(&avatar(Some("https://img.example.test/a.png")), &g).unwrap();
+        for url in [
+            "https://evil.example.test/a.png",
+            "https://img.example.test:8443/a.png",
+            "https://:pw@img.example.test/a.png",
+            "http://img.example.test/a.png",
+            "assets/a.png",
+        ] {
+            let err = check_tree(&avatar(Some(url)), &g).unwrap_err();
+            assert!(
+                matches!(&err, ViewError::Invalid(why) if why.starts_with("rule 10:")),
+                "{url}: {err:?}"
+            );
             assert!(!err.message().contains("example.test"), "{err:?}");
         }
     }

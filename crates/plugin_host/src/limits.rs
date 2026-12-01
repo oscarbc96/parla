@@ -148,3 +148,30 @@ mod tests {
         assert!(l.refused());
     }
 }
+
+/// `text` cut to `max` bytes on a char boundary.
+pub(crate) fn truncate(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(test)]
+mod truncate_tests {
+    use super::truncate;
+
+    #[test]
+    fn truncating_respects_char_boundaries() {
+        assert_eq!(truncate("abc", 4), "abc");
+        assert_eq!(truncate("abc", 3), "abc");
+        assert_eq!(truncate("aé", 2), "a");
+        assert_eq!(truncate("aéb", 2), "a");
+        assert_eq!(truncate("aaaaé", 5), "aaaa");
+        assert_eq!(truncate("aaaaé", 6), "aaaaé");
+    }
+}
