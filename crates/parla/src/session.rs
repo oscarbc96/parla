@@ -2496,6 +2496,13 @@ impl WorkspaceSession {
                         // the newest messages instead of a bottom that never
                         // loads, unless the window moved on meanwhile.
                         Ok(None) => {
+                            s.apply(
+                                Input::NewerFailed {
+                                    conversation: conversation.clone(),
+                                    after: after.clone(),
+                                },
+                                cx,
+                            );
                             let stuck = s.state.windows.get(&conversation).is_some_and(|w| {
                                 !w.is_live() && w.newest_delivered_ts() == Some(&after)
                             });
@@ -2503,7 +2510,13 @@ impl WorkspaceSession {
                                 s.jump_to_latest(conversation, cx);
                             }
                         }
-                        Err(_) => {}
+                        Err(_) => s.apply(
+                            Input::NewerFailed {
+                                conversation,
+                                after,
+                            },
+                            cx,
+                        ),
                     },
                 );
             }

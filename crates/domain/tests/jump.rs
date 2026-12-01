@@ -235,3 +235,51 @@ fn detached_window_respects_capacity() {
     );
     assert_eq!(s.windows[&cid("c1")].messages().len(), 10);
 }
+
+fn bottom() -> Input {
+    Input::Focus {
+        conversation: Some(cid("c1")),
+        at_bottom: true,
+        window_active: true,
+    }
+}
+fn fetches(fx: &[Effect]) -> usize {
+    fx.iter()
+        .filter(|e| matches!(e, Effect::FetchNewer { .. }))
+        .count()
+}
+
+#[test]
+fn newer_fetch_is_not_repeated_while_in_flight() {
+    let mut s = state(200, 100);
+    detach(&mut s, 10, 5, 15);
+    assert_eq!(fetches(&reduce(&mut s, bottom())), 1);
+    assert_eq!(fetches(&reduce(&mut s, bottom())), 0);
+    reduce(
+        &mut s,
+        Input::NewerLoaded {
+            conversation: cid("c1"),
+            after: ts(&t(15)),
+            page: HistoryPage {
+                messages: (16..=25).map(m).collect(),
+                has_more: true,
+            },
+        },
+    );
+    assert_eq!(fetches(&reduce(&mut s, bottom())), 1);
+}
+
+#[test]
+fn newer_fetch_can_retry_after_failure() {
+    let mut s = state(200, 100);
+    detach(&mut s, 10, 5, 15);
+    assert_eq!(fetches(&reduce(&mut s, bottom())), 1);
+    reduce(
+        &mut s,
+        Input::NewerFailed {
+            conversation: cid("c1"),
+            after: ts(&t(15)),
+        },
+    );
+    assert_eq!(fetches(&reduce(&mut s, bottom())), 1);
+}

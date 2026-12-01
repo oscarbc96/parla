@@ -231,7 +231,9 @@ pub(crate) fn focus(
             if at_bottom
                 && let Some(w) = state.windows.get(&c).filter(|w| !w.is_live())
                 && let Some(after) = w.newest_delivered_ts().cloned()
+                && state.newer_inflight.get(&c) != Some(&after)
             {
+                state.newer_inflight.insert(c.clone(), after.clone());
                 fx.push(Effect::FetchNewer {
                     conversation: c,
                     after,
