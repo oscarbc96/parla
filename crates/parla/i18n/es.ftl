@@ -110,6 +110,7 @@ mcp-notice-socket-unsafe = MCP: la carpeta { $path } no es privada para tu usuar
 mcp-notice-audit = MCP: no se puede abrir el registro de auditoría. Ejecuta "Reconstruir el registro de auditoría" para empezar uno nuevo.
 warning-keymap = mapa de teclas: { $detail }
 warning-keymap-bad-keystrokes = mapa de teclas: pulsaciones no válidas { $keystrokes }
+warning-keymap-bad-context = mapa de teclas: contexto no válido "{ $context }" para { $keystrokes }, enlace ignorado
 
 ## Archivos
 file-error-no-download = Este archivo no se puede descargar

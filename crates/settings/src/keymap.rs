@@ -46,6 +46,12 @@ pub enum KeymapWarning {
     UnknownAction {
         action: String,
     },
+    /// The block's `context` does not parse (or is empty), so its binding is
+    /// dropped rather than bound everywhere.
+    BadContext {
+        context: String,
+        keystrokes: String,
+    },
 }
 
 /// Parse a keymap file (JSONC). An empty file is an empty keymap.
@@ -121,6 +127,16 @@ fn valid_keystrokes(keystrokes: &str, os: KeymapOS) -> bool {
     any
 }
 
+#[cfg(feature = "gpui")]
+fn valid_context(context: &str) -> bool {
+    !context.trim().is_empty() && gpui::KeyBindingContextPredicate::parse(context).is_ok()
+}
+
+#[cfg(not(feature = "gpui"))]
+fn valid_context(context: &str) -> bool {
+    !context.trim().is_empty()
+}
+
 #[cfg(not(feature = "gpui"))]
 fn valid_keystrokes(keystrokes: &str, _os: KeymapOS) -> bool {
     !keystrokes.trim().is_empty()
@@ -193,6 +209,13 @@ pub fn resolve_bindings_with_os(
         let (nulls, binds): (Vec<_>, Vec<_>) =
             block.bindings.iter().partition(|(_, a)| a.is_empty());
         for (keystrokes, action) in nulls.into_iter().chain(binds) {
+            if let Some(context) = block.context.as_deref().filter(|c| !valid_context(c)) {
+                warnings.push(KeymapWarning::BadContext {
+                    context: context.to_string(),
+                    keystrokes: keystrokes.clone(),
+                });
+                continue;
+            }
             if !valid_keystrokes(keystrokes, os) {
                 warnings.push(KeymapWarning::BadKeystroke {
                     keystrokes: keystrokes.clone(),

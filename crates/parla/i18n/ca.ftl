@@ -110,6 +110,7 @@ mcp-notice-socket-unsafe = MCP: la carpeta { $path } no és privada per al teu u
 mcp-notice-audit = MCP: no es pot obrir el registre d'auditoria. Executa "Reconstrueix el registre d'auditoria" per començar-ne un de nou.
 warning-keymap = mapa de tecles: { $detail }
 warning-keymap-bad-keystrokes = mapa de tecles: tecles no vàlides { $keystrokes }
+warning-keymap-bad-context = mapa de tecles: context no vàlid "{ $context }" per a { $keystrokes }, enllaç ignorat
 
 ## Fitxers
 file-error-no-download = Aquest fitxer no es pot baixar

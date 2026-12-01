@@ -332,22 +332,35 @@ fn bind_keymap(cx: &mut App, paths: &ConfigPaths) -> Vec<String> {
     });
     let (bindings, dropped) = resolve_bindings(&default, &user, &actions::is_known);
     let l = i18n::gpui::localizer(cx);
-    warnings.extend(
-        dropped
-            .iter()
-            .map(|w| t!(l, "warning-keymap", detail = format!("{w:?}")).into_owned()),
-    );
+    warnings.extend(dropped.iter().map(|w| {
+        match w {
+            settings::KeymapWarning::BadContext {
+                context,
+                keystrokes,
+            } => t!(
+                l,
+                "warning-keymap-bad-context",
+                context = context,
+                keystrokes = keystrokes
+            )
+            .into_owned(),
+            w => t!(l, "warning-keymap", detail = format!("{w:?}")).into_owned(),
+        }
+    }));
     cx.clear_key_bindings();
     let mut keys = Vec::new();
     for b in bindings {
         let Ok(action) = cx.build_action(&b.action, None) else {
             continue;
         };
-        let predicate = b
-            .context
-            .as_deref()
-            .and_then(|c| gpui::KeyBindingContextPredicate::parse(c).ok())
-            .map(std::rc::Rc::new);
+        // `resolve_bindings` already dropped bad contexts; never bind one globally.
+        let predicate = match b.context.as_deref() {
+            None => None,
+            Some(c) => match gpui::KeyBindingContextPredicate::parse(c) {
+                Ok(p) => Some(std::rc::Rc::new(p)),
+                Err(_) => continue,
+            },
+        };
         match KeyBinding::load(&b.keystrokes, action, predicate, false, None, cx) {
             Ok(k) => keys.push(k),
             Err(_) => {
