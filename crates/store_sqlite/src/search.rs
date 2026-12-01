@@ -84,38 +84,47 @@ pub fn fts_query(user: &str) -> Option<String> {
     Some(parts.join(" "))
 }
 
-fn norm(w: &str) -> String {
-    w.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
+/// Lowercased alphanumeric runs of `s`: the same split the FTS index
+/// (unicode61) makes, so `well-known` is `well` + `known`.
+fn tokens(s: &str) -> impl Iterator<Item = String> + '_ {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// A token a snippet looks for; `prefix` matches any token starting with it.
+pub(crate) struct Target {
+    text: String,
+    prefix: bool,
+}
+
+/// The first token of every query term. A trailing `*` applies to a term's
+/// last token, so it only makes a prefix target of a one-token term.
+pub(crate) fn targets(user: &str) -> Vec<Target> {
+    parse(user)
+        .into_iter()
+        .filter_map(|t| {
+            let mut toks = tokens(&t.text);
+            let text = toks.next()?;
+            let prefix = t.prefix && !t.phrase && toks.next().is_none();
+            Some(Target { text, prefix })
+        })
         .collect()
 }
 
-/// The 12 words of `plain` around the first word matching a query term.
-pub(crate) fn snippet(plain: &str, user: &str) -> String {
+/// The 12 words of `plain` around the first word with a token matching a
+/// target; the first 12 when none does.
+pub(crate) fn snippet(plain: &str, targets: &[Target]) -> String {
     const WORDS: usize = 12;
-    let targets: Vec<(String, bool)> = parse(user)
-        .into_iter()
-        .filter_map(|t| {
-            let first = if t.phrase {
-                t.text
-                    .split_whitespace()
-                    .map(norm)
-                    .find(|w| !w.is_empty())?
-            } else {
-                norm(&t.text)
-            };
-            (!first.is_empty()).then_some((first, t.prefix))
-        })
-        .collect();
     let words: Vec<&str> = plain.split_whitespace().collect();
     let at = words
         .iter()
         .position(|w| {
-            let n = norm(w);
-            targets
-                .iter()
-                .any(|(t, prefix)| n == *t || (*prefix && n.starts_with(t.as_str())))
+            tokens(w).any(|n| {
+                targets
+                    .iter()
+                    .any(|t| n == t.text || (t.prefix && n.starts_with(t.text.as_str())))
+            })
         })
         .unwrap_or(0);
     let start = at.saturating_sub(WORDS / 2);
@@ -201,6 +210,7 @@ pub(crate) fn search_filtered(
     };
     let mut st = c.prepare(&sql).map_err(db)?;
     let mut rows = st.query(rusqlite::params_from_iter(args)).map_err(db)?;
+    let targets = targets(&q.text);
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(db)? {
         let plain: String = r.get(2).map_err(db)?;
@@ -209,7 +219,7 @@ pub(crate) fn search_filtered(
                 conversation: ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
                 ts: MessageTs(Arc::from(r.get::<_, String>(1).map_err(db)?)),
             },
-            snippet: Arc::from(crate::search::snippet(&plain, &q.text)),
+            snippet: Arc::from(snippet(&plain, &targets)),
             rank: -r.get::<_, f64>(3).map_err(db)?,
         });
     }
