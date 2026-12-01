@@ -205,6 +205,9 @@ impl std::error::Error for ThemeNotFound {}
 #[derive(Default)]
 pub struct ThemeRegistry {
     themes: RwLock<HashMap<String, Arc<Theme>>>,
+    /// Built-ins a user theme of the same name replaced, so removing that
+    /// theme can bring them back. At most one per built-in.
+    shadowed: RwLock<HashMap<String, Arc<Theme>>>,
 }
 
 struct GlobalRegistry(Arc<ThemeRegistry>);
@@ -260,10 +263,36 @@ impl ThemeRegistry {
 
     /// Adds `theme`, replacing a same-named one.
     pub fn insert(&self, theme: Theme) {
-        self.themes
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(theme.name.to_string(), Arc::new(theme));
+        let mut themes = self.themes.write().unwrap_or_else(|e| e.into_inner());
+        self.insert_locked(&mut themes, theme);
+    }
+
+    fn insert_locked(&self, themes: &mut HashMap<String, Arc<Theme>>, theme: Theme) {
+        let name = theme.name.to_string();
+        let old = themes.insert(name.clone(), Arc::new(theme));
+        if let Some(old) = old
+            && old.kind != ThemeKind::User
+        {
+            self.shadowed
+                .write()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(name, old);
+        }
+    }
+
+    /// Replaces the whole user set with `user`: user themes no longer present
+    /// are forgotten and a built-in a removed user theme had replaced is back.
+    pub(crate) fn reload_user(&self, user: Vec<Theme>) {
+        let mut themes = self.themes.write().unwrap_or_else(|e| e.into_inner());
+        themes.retain(|_, t| t.kind != ThemeKind::User);
+        let mut shadowed = self.shadowed.write().unwrap_or_else(|e| e.into_inner());
+        for (name, builtin) in shadowed.drain() {
+            themes.insert(name, builtin);
+        }
+        drop(shadowed);
+        for theme in user {
+            self.insert_locked(&mut themes, theme);
+        }
     }
 }
 
