@@ -1518,3 +1518,47 @@ pub async fn live_post_unread_survives_a_reload(s: &dyn Store) {
     assert_eq!(got[0].mentions, 0);
     assert_eq!(got[0].last_read, Some(ts("7.000000")));
 }
+
+/// A deleted unread mention leaves the stored row too: a reload does not bring
+/// its badge back.
+pub async fn deleted_unread_mention_is_gone_after_a_reload(s: &dyn Store) {
+    let w = ws("a");
+    let mut c = conv("C1", "general");
+    c.last_read = Some(ts("4.000000"));
+    c.latest = Some(ts("4.000000"));
+    s.apply(&w, PersistOp::Conversations(vec![c.clone()]))
+        .await
+        .unwrap();
+    let mut st = domain::WorkspaceState::new(w.clone(), 200);
+    st.self_user = Some(uid("me"));
+    st.conversations.insert(cid("C1"), c);
+    st.windows
+        .insert(cid("C1"), domain::MessageWindow::new(200));
+    let mut mention = msg("C1", "6.000000", "b");
+    mention.mentions = Arc::from([domain::Mention::User(uid("me"))]);
+    reduce_into(
+        s,
+        &mut st,
+        domain::Input::Provider(domain::ProviderEvent::MessagePosted(mention)),
+    )
+    .await;
+    let got = s.conversations(&w).await.unwrap();
+    assert_eq!(got[0].mentions, 1);
+
+    let id = domain::MessageId {
+        conversation: cid("C1"),
+        ts: ts("6.000000"),
+    };
+    reduce_into(
+        s,
+        &mut st,
+        domain::Input::Provider(domain::ProviderEvent::MessageDeleted(id)),
+    )
+    .await;
+    let mem = &st.conversations[&cid("C1")];
+    let got = s.conversations(&w).await.unwrap();
+    assert_eq!(got[0].mentions, mem.mentions);
+    assert_eq!(got[0].unread, mem.unread);
+    assert_eq!(got[0].latest, mem.latest);
+    assert_eq!(got[0].mentions, 0, "the deleted mention no longer counts");
+}
