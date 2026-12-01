@@ -102,12 +102,7 @@ fn page(c: &Connection, q: &AuditQuery) -> Result<Vec<AuditRow>, StoreError> {
 /// Frees the pages a delete left on the freelist (`auto_vacuum=INCREMENTAL`). A
 /// separate job: inside the delete's transaction it leaves pages behind.
 fn vacuum(db_: &SqliteStore) -> BoxFuture<'_, Result<(), StoreError>> {
-    db_.write_db(&DbId::App, |c, _| {
-        let mut st = c.prepare("PRAGMA incremental_vacuum").map_err(db)?;
-        let mut rows = st.query([]).map_err(db)?;
-        while rows.next().map_err(db)?.is_some() {}
-        Ok(())
-    })
+    Box::pin(db_.vacuum_db(&DbId::App))
 }
 
 /// Fails when the plugin has no row, as the memory store does (the foreign

@@ -277,3 +277,33 @@ async fn prune_reads_and_deletes_by_index() {
     assert!(!plan.contains("SCAN messages"), "scans: {plan}");
     assert!(!plan.contains("USE TEMP B-TREE"), "sorts: {plan}");
 }
+
+/// One vacuum job frees a bounded number of pages, and repeated jobs reclaim
+/// the whole freelist, so a big purge never holds the writer for all of it.
+#[tokio::test]
+async fn vacuum_chunk_is_bounded_and_repeats_to_empty() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    let big = "x".repeat(2000);
+    for i in 0..600 {
+        put(&s, "C", &format!("{}.000001", 1000 + i), &big).await;
+    }
+    sql(&s, "DELETE FROM messages").await;
+    let free = |s: &SqliteStore| {
+        let s = s.clone();
+        async move {
+            s.pragma(&w(), "freelist_count")
+                .await
+                .unwrap()
+                .parse::<i64>()
+                .unwrap()
+        }
+    };
+    let before = free(&s).await;
+    assert!(before > 512, "need more than two chunks, got {before}");
+    let left = s.vacuum_chunk(&w()).await.unwrap();
+    assert!(before - left <= 256, "freed {} in one job", before - left);
+    assert_eq!(left, free(&s).await);
+    while s.vacuum_chunk(&w()).await.unwrap() > 0 {}
+    assert_eq!(free(&s).await, 0);
+}
