@@ -377,7 +377,11 @@ fn a_refused_microphone_says_how_to_allow_it(cx: &mut TestAppContext) {
     finish(&mut r, Err(RecorderFailure::Denied));
     assert_eq!(state(&mut r), S::Failed(RecorderFailure::Denied));
     assert!(drawn(r.vcx, "clip-recorder-error"));
-    assert!(drawn(r.vcx, "clip-recorder-settings"));
+    // The shortcut to the microphone privacy settings exists on macOS only.
+    assert_eq!(
+        drawn(r.vcx, "clip-recorder-settings"),
+        cfg!(target_os = "macos")
+    );
     click(r.vcx, "clip-recorder-close");
     assert_eq!(state(&mut r), S::Idle);
     assert!(drawn(r.vcx, "composer-input"));
