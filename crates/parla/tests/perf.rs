@@ -737,6 +737,35 @@ async fn window_memory_is_bounded(cx: &mut TestAppContext) {
 }
 
 #[test]
+fn mention_completion_allocates_only_for_what_it_shows() {
+    // alloc.mention: `@` completion runs on every keystroke over every member.
+    let mut st = domain::WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 10);
+    for i in 0..30_000 {
+        let mut m = member(&format!("U{i:05}"), &format!("Person Number {i}"));
+        m.handle = format!("p{i}").into();
+        st.members.insert(m.id.clone(), m);
+    }
+    let mut worst = 0;
+    for q in ["", "p"] {
+        let before = allocations();
+        let t = std::time::Instant::now();
+        let rows = components::completion::people(&st, None, q);
+        let used = allocations() - before;
+        println!(
+            "alloc.mention measured: {used} allocations, {:?} for query {q:?}",
+            t.elapsed()
+        );
+        assert!(!rows.is_empty());
+        worst = worst.max(used);
+    }
+    assert!(
+        worst <= ceiling("alloc_per_mention_completion"),
+        "alloc.mention: {worst} > ceiling {}",
+        ceiling("alloc_per_mention_completion")
+    );
+}
+
+#[test]
 fn caches_stay_at_their_caps() {
     // mem.cache: the render cache is an LRU of 512 rows, whatever is scrolled.
     let mut cache = components::RenderCache::new();
