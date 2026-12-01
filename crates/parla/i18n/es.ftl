@@ -563,7 +563,6 @@ settings-ai-provider-google = Google
 settings-ai-tag-local = Local
 settings-ai-tag-custom = Personalizado
 settings-ai-tag-remote = Remoto
-settings-ai-not-available = Aún no disponible
 settings-ai-connection-title = Conexión
 settings-ai-connection-desc = Dónde escucha el servidor y qué modelos usa.
 settings-ai-endpoint = Endpoint

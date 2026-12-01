@@ -5,6 +5,8 @@ mod agent;
 mod anthropic;
 mod common;
 mod endpoint;
+mod google;
 mod ollama;
 mod openai;
+mod openai_cloud;
 mod tools;

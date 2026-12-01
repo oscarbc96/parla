@@ -28,10 +28,11 @@ Parla makes network requests only for features you use:
 - **AI features.** Off by default. When you turn them on, text goes only to the
   model server on the AI page, which is on your computer unless you type another
   address. An API key for that server stays in the keychain and is sent only to
-  it. A cloud provider (Anthropic) is used only after you agree in a one-time
-  dialog: then the messages catch-up or Ask reads (text, author and
-  conversation names) go to `api.anthropic.com` when you use them, and nowhere
-  else. Delete all data removes the keys and that consent. See
+  it. A cloud provider (Anthropic, OpenAI or Google) is used only after you
+  agree in a one-time dialog for that provider: then the messages catch-up or
+  Ask reads (text, author and conversation names) go to that provider's API
+  (`api.anthropic.com`, `api.openai.com` or
+  `generativelanguage.googleapis.com`) when you use them, and nowhere else. Delete all data removes the keys and that consent. See
   [AI](/parla/docs/ai/).
 
 ## Local data

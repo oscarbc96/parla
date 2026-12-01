@@ -378,6 +378,18 @@ fn the_model_chip_names_a_cloud_company_as_remote(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_model_chip_names_openai_as_remote(cx: &mut TestAppContext) {
+    let mut a = open(
+        cx,
+        r#"{ "ai": { "enabled": true, "provider": "openai",
+            "cloud_consent": ["openai"], "model": "gpt-4.1-mini" } }"#,
+    );
+    let model = a.state().model.expect("a model is chosen");
+    assert_eq!(&*model.label, "gpt-4.1-mini · OpenAI");
+    assert!(!model.local);
+}
+
+#[gpui::test]
 fn no_model_shows_the_card(cx: &mut TestAppContext) {
     let mut a = open(cx, r#"{ "ai": { "enabled": true } }"#);
     assert_eq!(a.state().blocked, Some(AiProblem::NoModel));

@@ -205,10 +205,13 @@ fn the_page_replaces_the_placeholder_and_is_off_by_default(cx: &mut TestAppConte
     assert!(drawn(vcx, "settings-ai-local-note"));
     // The cloud providers are Remote cards; the ones not offered yet do
     // nothing.
-    assert!(drawn(vcx, "settings-ai-provider-anthropic"));
-    assert!(drawn(vcx, "settings-ai-provider-openai-unavailable"));
-    assert!(drawn(vcx, "settings-ai-provider-google-unavailable"));
-    click(vcx, "settings-ai-provider-google-unavailable");
+    for p in ["anthropic", "openai", "google"] {
+        assert!(drawn(vcx, &format!("settings-ai-provider-{p}")), "{p}");
+        assert!(!drawn(
+            vcx,
+            &format!("settings-ai-provider-{p}-unavailable")
+        ));
+    }
     click(vcx, "settings-ai-test");
     click(vcx, "settings-ai-refresh");
     assert_eq!(fake.calls(), 0, "nothing is sent while AI is off");
@@ -525,6 +528,85 @@ fn choosing_anthropic_asks_for_consent_once(cx: &mut TestAppContext) {
     assert_eq!(live(vcx).ai.provider, AiProvider::Anthropic);
 }
 
+#[gpui::test]
+fn openai_and_google_each_ask_for_their_own_consent(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["m"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(r#"{"ai":{"enabled":true,"cloud_consent":["anthropic"]}}"#),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    for (id, provider) in [
+        ("openai", AiProvider::OpenAi),
+        ("google", AiProvider::Google),
+    ] {
+        click(vcx, &format!("settings-ai-provider-{id}"));
+        assert!(consent_open(vcx), "{id}: Anthropic's consent is not theirs");
+        answer(vcx, false);
+        assert_eq!(live(vcx).ai.provider, AiProvider::Ollama);
+        click(vcx, &format!("settings-ai-provider-{id}"));
+        answer(vcx, true);
+        let ai = live(vcx).ai;
+        assert_eq!(ai.provider, provider);
+        assert!(ai.cloud_consent.iter().any(|c| c == id));
+        assert_eq!(ai.endpoint, provider.default_endpoint());
+        click(vcx, "settings-ai-provider-ollama");
+        reload(vcx);
+    }
+    assert_eq!(
+        live(vcx).ai.cloud_consent,
+        ["anthropic", "openai", "google"]
+    );
+}
+
+#[gpui::test]
+fn each_cloud_key_goes_only_to_its_own_host(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["m"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"provider":"openai","model":"m",
+                "cloud_consent":["anthropic","openai","google"]}}"#,
+        ),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    assert!(drawn(vcx, "settings-ai-embeddings"), "OpenAI embeds");
+    type_key(vcx, "sk-openai-test");
+    assert_eq!(stored(vcx, "ai/openai").as_deref(), Some("sk-openai-test"));
+    click(vcx, "settings-ai-test");
+    assert_eq!(
+        fake.last(),
+        (
+            "https://api.openai.com/v1".into(),
+            Some("sk-openai-test".into())
+        )
+    );
+
+    click(vcx, "settings-ai-provider-google");
+    reload(vcx);
+    assert!(drawn(vcx, "settings-ai-embeddings"), "Gemini embeds");
+    click(vcx, "settings-ai-test");
+    assert_eq!(
+        fake.last(),
+        (
+            "https://generativelanguage.googleapis.com/v1beta".into(),
+            None
+        ),
+        "the OpenAI key never goes to Google"
+    );
+    type_key(vcx, "AIza-test");
+    assert_eq!(stored(vcx, "ai/google").as_deref(), Some("AIza-test"));
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last().1.as_deref(), Some("AIza-test"));
+
+    click(vcx, "settings-ai-provider-anthropic");
+    reload(vcx);
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), ("https://api.anthropic.com/v1".into(), None));
+}
+
 const ANTHROPIC: &str = r#"{"ai":{"enabled":true,"provider":"anthropic","cloud_consent":["anthropic"],"endpoint":"https://llm.example.com/v1"}}"#;
 
 #[gpui::test]
@@ -588,4 +670,20 @@ fn cloud_keys_are_named_by_provider() {
         parla::ai_backend::config(&s).backend,
         ai::Backend::Anthropic
     );
+    for (provider, name, backend) in [
+        (AiProvider::OpenAi, "ai/openai", ai::Backend::OpenAi),
+        (AiProvider::Google, "ai/google", ai::Backend::Google),
+    ] {
+        let s = settings::AiSettings {
+            provider,
+            endpoint: "https://llm.example.com/v1".into(),
+            ..Default::default()
+        };
+        assert_eq!(parla::ai_backend::key_name(&s).as_deref(), Some(name));
+        assert_eq!(
+            parla::ai_backend::config(&s).endpoint,
+            provider.default_endpoint()
+        );
+        assert_eq!(parla::ai_backend::config(&s).backend, backend);
+    }
 }

@@ -37,6 +37,8 @@ pub fn backend(provider: AiProvider) -> Backend {
         AiProvider::Ollama => Backend::Ollama,
         AiProvider::LmStudio | AiProvider::OpenAiCompatible => Backend::OpenAiCompatible,
         AiProvider::Anthropic => Backend::Anthropic,
+        AiProvider::OpenAi => Backend::OpenAi,
+        AiProvider::Google => Backend::Google,
     }
 }
 
@@ -100,6 +102,8 @@ pub fn provider_name(l: &i18n::Localizer, provider: AiProvider) -> String {
         AiProvider::LmStudio => "settings-ai-provider-lmstudio",
         AiProvider::OpenAiCompatible => "settings-ai-provider-openai-compatible",
         AiProvider::Anthropic => "settings-ai-provider-anthropic",
+        AiProvider::OpenAi => "settings-ai-provider-openai",
+        AiProvider::Google => "settings-ai-provider-google",
     };
     l.format("parla", key, None).into_owned()
 }

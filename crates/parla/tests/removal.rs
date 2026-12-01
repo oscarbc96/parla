@@ -104,6 +104,24 @@ async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut 
 }
 
 #[gpui::test]
+async fn delete_all_resets_google_to_ollama(cx: &mut TestAppContext) {
+    let e = env(
+        cx,
+        r#"{ "ai": { "provider": "google", "cloud_consent": ["google", "openai"], "model": "gemini-2.5-flash" } }"#,
+    );
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(false, cx));
+    task.await.unwrap();
+
+    let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
+    assert!(
+        !text.contains("google") && !text.contains("gemini"),
+        "{text}"
+    );
+    assert!(!text.contains("openai"), "{text}");
+}
+
+#[gpui::test]
 async fn delete_all_keeps_a_local_ai_provider(cx: &mut TestAppContext) {
     let e = env(
         cx,

@@ -286,9 +286,7 @@ impl Anthropic {
         turns: &[TurnMessage],
         tools: &[ToolSpec],
     ) -> Result<Events, AiError> {
-        if !self.http.has_key() {
-            return Err(AiError::Unauthorized);
-        }
+        self.http.ready()?;
         let resp = http::send(
             self.http
                 .post("/messages", &body(model, turns, tools), false),
@@ -306,9 +304,7 @@ impl Anthropic {
 impl AiClient for Anthropic {
     fn list_models(&self) -> BoxFuture<'_, Result<Vec<Model>, AiError>> {
         async move {
-            if !self.http.has_key() {
-                return Err(AiError::Unauthorized);
-            }
+            self.http.ready()?;
             let resp = http::send(self.http.get(MODELS_PAGE), None).await?;
             let models: Models = http::json(resp, self.http.limits.max_body_bytes).await?;
             Ok(models
