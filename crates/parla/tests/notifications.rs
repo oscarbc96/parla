@@ -649,6 +649,37 @@ async fn the_badge_shows_paused_while_notifications_are_paused(cx: &mut TestAppC
 }
 
 #[gpui::test]
+async fn the_badge_shows_paused_when_a_scheduled_pause_starts(cx: &mut TestAppContext) {
+    cx.update(components::init);
+    clock(cx, 1_000);
+    let f = setup_with(cx, caps(true, false), None);
+    post(&f, cx, msg("D1", "2.000000", "a"));
+    f.provider.push(ProviderEvent::DndChanged {
+        user: uid("u1"),
+        status: domain::DndStatus {
+            enabled: true,
+            next_start: Some(1_060),
+            next_end: Some(4_600),
+            snooze_until: None,
+        },
+    });
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Count(1)));
+    // The start passes: one timer refreshes the badge, no other change needed.
+    clock(cx, 1_061);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(61));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Paused));
+    // Then it re-arms for the end.
+    clock(cx, 4_601);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3_600));
+    cx.run_until_parked();
+    assert_eq!(f.fake.last_dock(), Some(DockBadge::Count(1)));
+}
+
+#[gpui::test]
 async fn resuming_restores_the_count_badge(cx: &mut TestAppContext) {
     cx.update(components::init);
     clock(cx, 1_000);

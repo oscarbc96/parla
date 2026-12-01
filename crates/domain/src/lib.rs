@@ -75,7 +75,7 @@ pub use compose::{
 };
 pub use content::{ContentParser, ExtCodec, ExtKind, NoExtCodec, PlainParser};
 pub use dnd_logic::next_mute_deadline;
-pub use dnd_logic::{DndDay, DndEnds, dnd_ends};
+pub use dnd_logic::{DndDay, DndEnds, dnd_ends, dnd_starts};
 pub use ext::ProviderExt;
 pub use files::{FileKind, FileRef, Rendition, Upload, VideoInfo, tombstone as tombstone_file};
 pub use huddle::{Huddle, HuddleId};
