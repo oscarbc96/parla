@@ -1523,3 +1523,22 @@ clip-recorder-error-unsupported = Recording clips isn't available on this system
 clip-review-title = Clip recorded
 clip-review-caption = Add a caption…
 clip-review-retake = Retake
+
+## AI provider errors
+
+ai-problem-not-reachable-title = { $provider } is not reachable
+ai-problem-not-reachable-body = Nothing answered at { $endpoint }. Is { $provider } running?
+ai-problem-model-missing-title = Model { $model } is not installed
+ai-problem-model-missing-body = Install it, then try again.
+ai-problem-unauthorized-title = { $provider } refused the key
+ai-problem-unauthorized-body = Check the API key in AI settings.
+ai-problem-timeout-title = { $provider } took too long to answer
+ai-problem-timeout-body = It may still be loading the model. Try again in a moment.
+ai-problem-bad-response-title = { $provider } sent an answer Parla cannot read
+ai-problem-bad-response-body = Check that the endpoint is the server's API address.
+ai-problem-invalid-endpoint-title = The endpoint is not a web address
+ai-problem-invalid-endpoint-body = Use an http:// or https:// address, such as http://localhost:11434.
+ai-problem-copy-command = Copy command
+ai-problem-open-settings = AI settings
+ai-problem-retry = Retry
+ai-problem-other-model = Use another model

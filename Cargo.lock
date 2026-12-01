@@ -96,6 +96,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ai"
+version = "0.0.3"
+dependencies = [
+ "futures",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "wiremock",
+ "zeroize",
+]
+
+[[package]]
 name = "aligned"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6682,6 +6697,7 @@ dependencies = [
 name = "parla"
 version = "0.0.3"
 dependencies = [
+ "ai",
  "anyhow",
  "auto-launch",
  "block2 0.6.2",
@@ -10145,6 +10161,7 @@ dependencies = [
 name = "ui_testing"
 version = "0.0.3"
 dependencies = [
+ "ai",
  "anyhow",
  "calls",
  "components",

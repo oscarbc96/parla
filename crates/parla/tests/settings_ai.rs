@@ -1,0 +1,314 @@
+//! Settings › AI: off by default, local providers only, and nothing reaches a
+//! model server while the switch is off. With it on, the page lists the
+//! models once when it opens (never on a timer), Test connection reports
+//! the provider error states, and every control writes its key under `ai`.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ai::{AiClient, AiError, ChatRequest, Model, Tokens};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use gpui::{
+    Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
+    VisualTestContext, point, px,
+};
+use i18n::LocalePref;
+use parla::ai_backend::AiClients;
+use parla::settings_window::{AiChange, Page, SettingChange as _, SettingsView};
+use settings::{AiProvider, ConfigPaths, SettingsStore};
+
+/// A scripted model server: answers every list with `answer` and counts
+/// the calls.
+#[derive(Clone)]
+struct Fake {
+    answer: Arc<Mutex<Result<Vec<String>, AiError>>>,
+    calls: Arc<AtomicUsize>,
+    /// The endpoints the page built a client for.
+    endpoints: Arc<Mutex<Vec<String>>>,
+}
+
+impl Fake {
+    fn new(answer: Result<Vec<&str>, AiError>) -> Self {
+        Self {
+            answer: Arc::new(Mutex::new(
+                answer.map(|v| v.into_iter().map(String::from).collect()),
+            )),
+            calls: Arc::new(AtomicUsize::new(0)),
+            endpoints: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn set(&self, answer: Result<Vec<&str>, AiError>) {
+        *self.answer.lock().unwrap() = answer.map(|v| v.into_iter().map(String::from).collect());
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl AiClient for Fake {
+    fn list_models(&self) -> BoxFuture<'_, Result<Vec<Model>, AiError>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.answer.lock().unwrap().clone();
+        async move { answer.map(|v| v.into_iter().map(|id| Model { id }).collect()) }.boxed()
+    }
+    fn chat(&self, _: ChatRequest) -> BoxFuture<'_, Result<Tokens, AiError>> {
+        async { Err(AiError::BadResponse) }.boxed()
+    }
+    fn embed(&self, _: &str, _: Vec<String>) -> BoxFuture<'_, Result<Vec<Vec<f32>>, AiError>> {
+        async { Err(AiError::BadResponse) }.boxed()
+    }
+}
+
+fn setup(
+    cx: &mut TestAppContext,
+    seed: Option<&str>,
+    fake: &Fake,
+) -> (tempfile::TempDir, ConfigPaths) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths::at(dir.path());
+    if let Some(seed) = seed {
+        std::fs::write(&paths.settings, seed).unwrap();
+    }
+    let p = paths.clone();
+    let fake = fake.clone();
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            LocalePref::Code("en".parse().unwrap()),
+        );
+        cx.set_global(SettingsStore::load(p));
+        cx.set_global(AiClients::new(move |config| {
+            fake.endpoints.lock().unwrap().push(config.endpoint.clone());
+            Ok(Arc::new(fake.clone()) as Arc<dyn AiClient>)
+        }));
+    });
+    (dir, paths)
+}
+
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    paths: &ConfigPaths,
+) -> (gpui::Entity<SettingsView>, &'a mut VisualTestContext) {
+    let path = paths.settings.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::Ai)
+    });
+    vcx.run_until_parked();
+    (view, vcx)
+}
+
+fn reload(vcx: &mut VisualTestContext) {
+    vcx.update(|_, cx| {
+        cx.global_mut::<SettingsStore>().reload();
+    });
+    vcx.run_until_parked();
+}
+
+fn live(vcx: &mut VisualTestContext) -> settings::Settings {
+    vcx.update(|_, cx| cx.global::<SettingsStore>().current().clone())
+}
+
+fn drawn(vcx: &mut VisualTestContext, id: &str) -> bool {
+    let key = Box::leak(id.to_string().into_boxed_str());
+    vcx.debug_bounds(key).is_some()
+}
+
+fn click(vcx: &mut VisualTestContext, id: &str) {
+    let key = Box::leak(id.to_string().into_boxed_str());
+    let mut b = vcx
+        .debug_bounds(key)
+        .unwrap_or_else(|| panic!("{id} is drawn"));
+    let win = vcx.update(|window, _| window.bounds());
+    let below = b.origin.y + b.size.height + px(12.0) - win.size.height;
+    if below > px(0.0) {
+        vcx.simulate_event(ScrollEvent {
+            position: point(win.size.width * 0.5, win.size.height * 0.5),
+            delta: ScrollDelta::Pixels(point(px(0.0), -below)),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        vcx.run_until_parked();
+        b = vcx
+            .debug_bounds(key)
+            .unwrap_or_else(|| panic!("{id} is drawn after scrolling"));
+    }
+    vcx.simulate_click(b.center(), Modifiers::none());
+    vcx.run_until_parked();
+}
+
+#[test]
+fn ai_changes_name_their_key_and_json_value() {
+    let c = |ch: AiChange| (ch.path().join("."), ch.raw_json());
+    assert_eq!(
+        c(AiChange::Enabled(true)),
+        ("ai.enabled".into(), "true".into())
+    );
+    assert_eq!(
+        c(AiChange::Provider(AiProvider::LmStudio)),
+        ("ai.provider".into(), "\"lmstudio\"".into())
+    );
+    assert_eq!(
+        c(AiChange::Endpoint("http://localhost:1234/v1".into())),
+        ("ai.endpoint".into(), "\"http://localhost:1234/v1\"".into())
+    );
+    assert_eq!(
+        c(AiChange::Model(Some("llama3.1".into()))),
+        ("ai.model".into(), "\"llama3.1\"".into())
+    );
+    assert_eq!(
+        c(AiChange::EmbeddingsModel(None)),
+        ("ai.embeddings_model".into(), "null".into())
+    );
+}
+
+#[gpui::test]
+fn the_page_replaces_the_placeholder_and_is_off_by_default(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(cx, None, &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert!(!drawn(vcx, "settings-placeholder"));
+    assert!(drawn(vcx, "settings-ai-enabled"));
+    assert!(drawn(vcx, "settings-ai-provider-ollama"));
+    assert!(drawn(vcx, "settings-ai-local-note"));
+    // Cloud providers are listed by the board, but not offered yet.
+    assert!(drawn(vcx, "settings-ai-provider-anthropic-unavailable"));
+    click(vcx, "settings-ai-provider-anthropic-unavailable");
+    click(vcx, "settings-ai-test");
+    click(vcx, "settings-ai-refresh");
+    assert_eq!(fake.calls(), 0, "nothing is sent while AI is off");
+    assert!(!live(vcx).ai.enabled);
+    assert_eq!(live(vcx).ai.provider, AiProvider::Ollama);
+}
+
+#[gpui::test]
+fn turning_it_on_lists_the_models_once(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["llama3.1:latest", "nomic-embed-text:latest"]));
+    let (_dir, paths) = setup(cx, None, &fake);
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-enabled");
+    reload(vcx);
+    assert!(live(vcx).ai.enabled);
+    assert_eq!(fake.calls(), 1, "the switch lists the models");
+    for _ in 0..3 {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+    }
+    assert_eq!(fake.calls(), 1, "redraws do not ask again");
+
+    click(vcx, "settings-ai-model");
+    click(vcx, "settings-ai-model-0");
+    reload(vcx);
+    assert_eq!(live(vcx).ai.model.as_deref(), Some("llama3.1:latest"));
+    click(vcx, "settings-ai-embeddings");
+    click(vcx, "settings-ai-embeddings-1");
+    reload(vcx);
+    assert_eq!(
+        live(vcx).ai.embeddings_model.as_deref(),
+        Some("nomic-embed-text:latest")
+    );
+    click(vcx, "settings-ai-refresh");
+    assert_eq!(fake.calls(), 2, "Refresh asks again");
+}
+
+#[gpui::test]
+fn opening_the_page_with_ai_on_lists_the_models(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert_eq!(fake.calls(), 1);
+    assert_eq!(
+        fake.endpoints.lock().unwrap().as_slice(),
+        ["http://localhost:11434"]
+    );
+    assert!(drawn(vcx, "settings-ai-status-connected"));
+}
+
+#[gpui::test]
+fn choosing_a_provider_writes_it_and_its_local_endpoint(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec![]));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-provider-lmstudio");
+    reload(vcx);
+    let ai = live(vcx).ai;
+    assert_eq!(ai.provider, AiProvider::LmStudio);
+    assert_eq!(ai.endpoint, "http://localhost:1234/v1");
+    click(vcx, "settings-ai-provider-openai_compatible");
+    reload(vcx);
+    assert_eq!(live(vcx).ai.endpoint, "http://localhost:8080/v1");
+}
+
+#[gpui::test]
+fn a_typed_endpoint_is_saved_and_a_remote_one_is_flagged(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec![]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"provider":"openai_compatible","endpoint":"http://localhost:8080/v1"}}"#,
+        ),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    assert!(!drawn(vcx, "settings-ai-remote-warning"));
+    click(vcx, "settings-ai-endpoint");
+    vcx.simulate_keystrokes("cmd-a");
+    vcx.simulate_input("https://llm.example.internal/v1");
+    vcx.simulate_keystrokes("enter");
+    reload(vcx);
+    assert_eq!(live(vcx).ai.endpoint, "https://llm.example.internal/v1");
+    assert!(drawn(vcx, "settings-ai-remote-warning"));
+}
+
+#[gpui::test]
+fn test_connection_shows_not_reachable_and_retries(cx: &mut TestAppContext) {
+    let fake = Fake::new(Err(AiError::NotReachable));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert!(drawn(vcx, "settings-ai-test-not-reachable"));
+    fake.set(Ok(vec!["llama3.1:latest"]));
+    click(vcx, "settings-ai-test-retry");
+    assert!(!drawn(vcx, "settings-ai-test-problem"));
+    assert!(drawn(vcx, "settings-ai-status-connected"));
+}
+
+#[gpui::test]
+fn test_connection_names_a_missing_model_with_its_pull_command(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["mistral:latest"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(r#"{"ai":{"enabled":true,"model":"llama3.1"}}"#),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-test");
+    assert!(drawn(vcx, "settings-ai-test-model-missing"));
+    click(vcx, "settings-ai-test-copy");
+    let copied = vcx
+        .read_from_clipboard()
+        .and_then(|c| c.text())
+        .unwrap_or_default();
+    assert_eq!(copied, "ollama pull llama3.1");
+}
+
+#[gpui::test]
+fn an_lm_studio_missing_model_has_no_pull_command(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["qwen"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"provider":"lmstudio","endpoint":"http://localhost:1234/v1","model":"llama"}}"#,
+        ),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-test");
+    assert!(drawn(vcx, "settings-ai-test-model-missing"));
+    assert!(!drawn(vcx, "settings-ai-test-command"));
+}

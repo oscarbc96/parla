@@ -5,6 +5,7 @@ i18n::namespace!("components");
 
 pub mod a11y;
 pub mod aggregate_views;
+pub mod ai_problem;
 pub mod audit_log;
 pub mod badge;
 pub mod bookmarks_bar;

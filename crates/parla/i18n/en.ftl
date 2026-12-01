@@ -10,6 +10,7 @@
 # unused-ok: call-window-title call-window-title-empty
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
 # unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
+# unused-ok: settings-ai-switch-title settings-ai-switch-desc settings-ai-providers-title settings-ai-providers-desc settings-ai-connection-title settings-ai-connection-desc settings-ai-privacy-title settings-ai-privacy-desc settings-ai-provider-ollama settings-ai-provider-lmstudio settings-ai-provider-openai-compatible settings-ai-provider-anthropic settings-ai-provider-openai settings-ai-provider-google
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
 # unused-ok: settings-calls-preview-off settings-calls-preview-starting settings-calls-preview-denied settings-calls-preview-failed
 # unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved settings-plugins-local-heading settings-plugins-local-desc
@@ -344,8 +345,6 @@ settings-page-mcp = MCP
 settings-page-advanced = Advanced
 settings-footer-version = Parla { $version }
 settings-footer-file = Settings file: { $path }
-settings-placeholder-title = Not in this window yet
-settings-placeholder-body = These settings are not in the Settings window yet. Edit them in settings.json; Parla applies a saved change at once.
 settings-general-title = General
 settings-general-subtitle = Language, startup and how Parla lives on your desktop.
 settings-language-title = Language
@@ -561,6 +560,48 @@ settings-unit-days = days
 settings-unit-messages = msgs
 settings-unit-minutes = min
 settings-applies-on-restart = Applies the next time Parla starts.
+settings-ai-title = AI
+settings-ai-subtitle = Catch-up, summaries and Ask with a model on this computer. Off until you turn it on.
+settings-ai-switch-title = AI features
+settings-ai-switch-desc = While this is off, nothing is sent to any model.
+settings-ai-enabled = Use AI features
+settings-ai-enabled-help = Talks to the model server you choose below.
+settings-ai-providers-title = Provider
+settings-ai-providers-desc = Local servers only for now. Remote providers come later.
+settings-ai-provider-ollama = Ollama
+settings-ai-provider-lmstudio = LM Studio
+settings-ai-provider-openai-compatible = OpenAI-compatible
+settings-ai-provider-anthropic = Anthropic
+settings-ai-provider-openai = OpenAI
+settings-ai-provider-google = Google
+settings-ai-tag-local = Local
+settings-ai-tag-custom = Custom
+settings-ai-tag-remote = Remote
+settings-ai-not-available = Not available yet
+settings-ai-connection-title = Connection
+settings-ai-connection-desc = Where the server listens and which models it uses.
+settings-ai-endpoint = Endpoint
+settings-ai-endpoint-help = The server's address. Press Enter to save.
+settings-ai-endpoint-placeholder = http://localhost:11434
+settings-ai-endpoint-save = Save
+settings-ai-model = Chat model
+settings-ai-model-help = Used by catch-up, summaries and Ask.
+settings-ai-model-none = Choose a model
+settings-ai-no-models = No models listed. Press Refresh.
+settings-ai-embeddings = Embeddings model
+settings-ai-embeddings-help = Used for semantic search in Ask.
+settings-ai-refresh = Refresh
+settings-ai-test = Test connection
+settings-ai-status-off = AI is off
+settings-ai-status-checking = Checking…
+settings-ai-status-connected = { $count ->
+    [one] Connected · 1 model
+   *[other] Connected · { $count } models
+}
+settings-ai-privacy-title = Privacy
+settings-ai-privacy-desc = What leaves this computer.
+settings-ai-local-note = Parla sends messages only to the endpoint above, and only when you use an AI feature. A server on this computer keeps everything on it.
+settings-ai-remote-warning = { $endpoint } is not on this computer: text you send to AI features leaves it.
 settings-mcp-title = Local MCP server
 settings-mcp-subtitle = Let AI tools on this computer read and, if you allow it, act in your workspaces. Off by default.
 settings-mcp-server-title = Local MCP server

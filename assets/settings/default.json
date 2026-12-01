@@ -69,6 +69,13 @@
     // "<provider>/<id>": { "enabled": true, "allow_writes": true, "confirm_writes": true, "include_dms": false, "allow_channels": ["<conversation id>"], "deny_channels": ["<conversation id>"] }
     "workspaces": {}
   },
+  "ai": {
+    "enabled": false, // off until you turn it on; nothing is sent to a model while off
+    "provider": "ollama", // ollama | lmstudio | openai_compatible (local servers only)
+    "endpoint": "http://localhost:11434", // the server URL; an OpenAI-compatible key lives in the keychain, never here
+    "model": null, // the chat model, as the server names it, e.g. "llama3.1"
+    "embeddings_model": null // the model for semantic search, e.g. "nomic-embed-text"
+  },
   "log": {
     "include_content": false,
     "level": "info" // error | info | debug: how much parla.log records; applies at once

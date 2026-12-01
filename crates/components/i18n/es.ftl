@@ -1519,3 +1519,22 @@ clip-recorder-error-unsupported = Grabar clips no está disponible en este siste
 clip-review-title = Clip grabado
 clip-review-caption = Añade un texto…
 clip-review-retake = Repetir
+
+## Errores del proveedor de IA
+
+ai-problem-not-reachable-title = No se puede conectar con { $provider }
+ai-problem-not-reachable-body = Nada respondió en { $endpoint }. ¿Está { $provider } en marcha?
+ai-problem-model-missing-title = El modelo { $model } no está instalado
+ai-problem-model-missing-body = Instálalo y vuelve a intentarlo.
+ai-problem-unauthorized-title = { $provider } rechazó la clave
+ai-problem-unauthorized-body = Revisa la clave de API en los ajustes de IA.
+ai-problem-timeout-title = { $provider } tardó demasiado en responder
+ai-problem-timeout-body = Puede que aún esté cargando el modelo. Vuelve a intentarlo en un momento.
+ai-problem-bad-response-title = { $provider } envió una respuesta que Parla no puede leer
+ai-problem-bad-response-body = Comprueba que el endpoint sea la dirección de la API del servidor.
+ai-problem-invalid-endpoint-title = El endpoint no es una dirección web
+ai-problem-invalid-endpoint-body = Usa una dirección http:// o https://, como http://localhost:11434.
+ai-problem-copy-command = Copiar comando
+ai-problem-open-settings = Ajustes de IA
+ai-problem-retry = Reintentar
+ai-problem-other-model = Usar otro modelo

@@ -1,0 +1,78 @@
+---
+title: AI
+description: Connect Parla to a model on your own computer with Ollama, LM Studio or an OpenAI-compatible server. Off by default and local only.
+---
+
+Parla's AI features (catch-up, summaries and Ask, as they arrive) use a
+language model that runs on your own computer. They are off until you turn them
+on, and this version talks only to local model servers: Ollama, LM Studio or any
+server that speaks the OpenAI-compatible API. Parla has no AI service of its own
+and sends nothing to one.
+
+## Set up Ollama
+
+1. Install [Ollama](https://ollama.com/) and start it. It listens on
+   `http://localhost:11434`.
+2. Install a chat model in a terminal, for example `ollama pull llama3.1`. For
+   semantic search, also install an embeddings model such as
+   `ollama pull nomic-embed-text`.
+3. Open **Settings > AI**, turn on **Use AI features** and choose **Ollama**.
+4. Choose the **Chat model** and the **Embeddings model** from the lists, then
+   press **Test connection**.
+
+## Set up LM Studio
+
+1. Install [LM Studio](https://lmstudio.ai/), download a model and start its
+   local server (the Developer tab). It listens on `http://localhost:1234/v1`.
+2. In **Settings > AI**, turn on **Use AI features**, choose **LM Studio** and
+   pick the models from the lists.
+3. Press **Test connection**.
+
+## Another OpenAI-compatible server
+
+Choose **OpenAI-compatible** for any other server that offers `/v1/models` and
+`/v1/chat/completions`, such as the llama.cpp server. The endpoint starts as
+`http://localhost:8080/v1`; type the server's address in **Endpoint**, including
+its version path, and press Enter to save it. Keys for servers that need one
+are not supported yet.
+
+## The AI page
+
+- **Use AI features** is the master switch. While it is off, Parla does not
+  contact any model server, not even to list models.
+- **Provider** chooses the server. Choosing one also sets its default local
+  endpoint. Anthropic, OpenAI and Google are listed as **Not available yet**.
+- **Chat model** and **Embeddings model** list the models the server reported
+  when the page opened. **Refresh** asks again; Parla never asks on a timer.
+- **Test connection** lists the models and checks that the chosen chat model is
+  installed.
+
+When something is wrong, the page says what and how to fix it:
+
+- **Not reachable**: nothing answered at the endpoint. Start the server, check
+  the address and press **Retry**.
+- **Model is not installed**: the server does not have the chosen model. With
+  Ollama, the card shows the install command, such as `ollama pull llama3.1`,
+  with a button that copies it. **Use another model** opens the model list.
+- **Took too long**, **refused the key** or **sent an answer Parla cannot
+  read**: check that the server is running and the endpoint is its API address,
+  then press **Retry**.
+
+## Privacy
+
+AI is off by default. When you turn it on, Parla sends text only to the
+endpoint on the AI page, and only when you use an AI feature. A server on
+`localhost`, `127.0.0.1` or `::1` keeps everything on your computer. If you type
+an endpoint on another machine, the page warns you that text sent to AI
+features leaves your computer. Requests never follow a redirect and never go
+through a proxy, so they reach only the address you typed.
+
+The settings are saved in `settings.json` under `ai`:
+
+| Key                   | Meaning                                                 |
+| --------------------- | ------------------------------------------------------- |
+| `ai.enabled`          | The master switch, `false` by default                   |
+| `ai.provider`         | `ollama` (default), `lmstudio` or `openai_compatible`   |
+| `ai.endpoint`         | The server address, `http://localhost:11434` by default |
+| `ai.model`            | The chat model, as the server names it, or `null`       |
+| `ai.embeddings_model` | The model for semantic search, or `null`                |

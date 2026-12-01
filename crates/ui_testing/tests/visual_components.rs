@@ -3751,3 +3751,132 @@ fn profile_pictures() {
 fn people_directory_pictures() {
     pictures_stay_inside_their_corners("people_directory_pictures", 8);
 }
+
+/// Settings › AI with its defaults: off, Ollama on localhost.
+#[test]
+fn settings_ai_off() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_ai_off",
+            false,
+            true,
+            parla::settings_window::Page::Ai,
+            None,
+            |_| {},
+        );
+    }
+}
+
+/// A model server that lists two models, pinned so the golden never depends
+/// on one running on the machine.
+struct TwoModels;
+
+impl ai::AiClient for TwoModels {
+    fn list_models(&self) -> futures::future::BoxFuture<'_, Result<Vec<ai::Model>, ai::AiError>> {
+        Box::pin(async {
+            Ok(vec![
+                ai::Model {
+                    id: "llama3.1:latest".into(),
+                },
+                ai::Model {
+                    id: "nomic-embed-text:latest".into(),
+                },
+            ])
+        })
+    }
+    fn chat(
+        &self,
+        _: ai::ChatRequest,
+    ) -> futures::future::BoxFuture<'_, Result<ai::Tokens, ai::AiError>> {
+        Box::pin(async { Err(ai::AiError::BadResponse) })
+    }
+    fn embed(
+        &self,
+        _: &str,
+        _: Vec<String>,
+    ) -> futures::future::BoxFuture<'_, Result<Vec<Vec<f32>>, ai::AiError>> {
+        Box::pin(async { Err(ai::AiError::BadResponse) })
+    }
+}
+
+/// Settings › AI on, with Ollama connected and both models chosen.
+#[test]
+fn settings_ai_on() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_ai_on",
+            false,
+            false,
+            parla::settings_window::Page::Ai,
+            Some(
+                r#"{ "ai": { "enabled": true, "model": "llama3.1:latest",
+                    "embeddings_model": "nomic-embed-text:latest" } }"#,
+            ),
+            |cx| {
+                cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                    Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+                }))
+            },
+        );
+    }
+}
+
+/// The AI provider error cards (the ErrorStates board, frame e): Ollama not
+/// reachable, and a model that is not installed with its pull command.
+struct AiProblems;
+
+impl gpui::Render for AiProblems {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use components::ai_problem::{AiProblem, AiProblemActions, ai_problem_card};
+        let noop = || -> components::ai_problem::AiAction { std::rc::Rc::new(|_, _| {}) };
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(themes::metrics::SPACE_5)
+            .p(themes::metrics::SPACE_5)
+            .bg(cx.theme().colors().background)
+            .child(ai_problem_card(
+                "reachable",
+                &AiProblem::NotReachable {
+                    provider: "Ollama".into(),
+                    endpoint: "localhost:11434".into(),
+                },
+                AiProblemActions {
+                    open_settings: Some(noop()),
+                    retry: Some(noop()),
+                    other_model: None,
+                },
+                cx,
+            ))
+            .child(ai_problem_card(
+                "model",
+                &AiProblem::ModelNotInstalled {
+                    model: "llama3.1".into(),
+                    install_command: Some("ollama pull llama3.1".into()),
+                },
+                AiProblemActions {
+                    open_settings: None,
+                    retry: None,
+                    other_model: Some(noop()),
+                },
+                cx,
+            ))
+    }
+}
+
+#[test]
+fn ai_provider_errors() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(444.0, 280.0, |_, app| app.new(|_| AiProblems));
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "ai_provider_errors", &v, &img, Tolerance::default());
+    }
+}

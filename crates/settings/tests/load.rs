@@ -291,3 +291,54 @@ fn layer_value_reads_one_file_only() {
     std::fs::write(&f, "not json").unwrap();
     assert_eq!(layer_value(&f, &["sidebar"]), None);
 }
+
+#[test]
+fn ai_is_off_and_local_by_default() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert!(!s.ai.enabled);
+    assert_eq!(s.ai.provider, AiProvider::Ollama);
+    assert_eq!(s.ai.endpoint, "http://localhost:11434");
+    assert_eq!(s.ai.model, None);
+    assert_eq!(s.ai.embeddings_model, None);
+}
+
+#[test]
+fn ai_providers_parse_and_have_local_default_endpoints() {
+    for (text, provider, endpoint) in [
+        ("ollama", AiProvider::Ollama, "http://localhost:11434"),
+        ("lmstudio", AiProvider::LmStudio, "http://localhost:1234/v1"),
+        (
+            "openai_compatible",
+            AiProvider::OpenAiCompatible,
+            "http://localhost:8080/v1",
+        ),
+    ] {
+        let u = user_owned(format!(r#"{{"ai":{{"provider":"{text}","model":"m"}}}}"#));
+        let s = parse_layers(&[default_layer(), u.layer()]).unwrap();
+        assert_eq!(s.ai.provider, provider);
+        assert_eq!(s.ai.model.as_deref(), Some("m"));
+        assert_eq!(provider.default_endpoint(), endpoint);
+    }
+    assert!(parse_layers(&[default_layer(), user(r#"{"ai":{"provider":"anthropic"}}"#)]).is_err());
+}
+
+#[test]
+fn an_ai_key_in_the_file_is_not_a_setting() {
+    // The OpenAI-compatible key lives in the secret store; a hand-written
+    // `api_key` is flagged and never read.
+    let text = r#"{"ai":{"api_key":"sk-123"}}"#;
+    parse_layers(&[default_layer(), user(text)]).unwrap();
+    assert_eq!(unknown_keys(text), vec!["/ai/api_key"]);
+}
+
+struct Owned(String);
+
+impl Owned {
+    fn layer(&self) -> Layer<'_> {
+        user(&self.0)
+    }
+}
+
+fn user_owned(text: String) -> Owned {
+    Owned(text)
+}

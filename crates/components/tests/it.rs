@@ -7,6 +7,7 @@ mod common;
 
 mod a11y;
 mod aggregate_views;
+mod ai_problem;
 mod audit_log;
 mod avatar;
 mod badge;

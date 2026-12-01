@@ -1,0 +1,777 @@
+//! The AI page of the Settings window (the SettingsAI board): the master
+//! switch, the provider (local servers only: Ollama, LM Studio and any
+//! OpenAI-compatible endpoint; the board's cloud providers are listed as
+//! not available yet), the endpoint, the chat and embeddings models, Test
+//! connection with the provider error card, and the privacy note.
+//!
+//! Nothing reaches a model server while the switch is off. With it on, the
+//! models are listed once when the page opens or the server changes, and
+//! again only on Refresh or Test connection: no polling, no timer.
+
+use ai::AiError;
+use components::ai_problem::{AiProblemActions, ai_problem_card};
+use components::controls::{ButtonKind, button, compact, small_button_with_icon};
+use components::icon::{Icon, IconName};
+use components::settings_controls::{
+    choice_card_with_art, disabled, notice, select, select_option, select_trigger, settings_row,
+    switch, tag,
+};
+use components::text_input::{TextInput, TextInputEvent};
+use gpui::{
+    Context, Entity, Focusable as _, KeyDownEvent, Subscription, Task, Window, div, prelude::*,
+};
+use settings::AiProvider;
+use themes::{ActiveTheme as _, metrics};
+
+use super::{SettingChange, SettingsView, json_text, owned};
+use crate::ai_backend;
+
+/// One edit an AI page control makes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AiChange {
+    Enabled(bool),
+    Provider(AiProvider),
+    Endpoint(String),
+    Model(Option<String>),
+    EmbeddingsModel(Option<String>),
+}
+
+impl SettingChange for AiChange {
+    fn path(&self) -> Vec<String> {
+        owned(match self {
+            Self::Enabled(_) => &["ai", "enabled"],
+            Self::Provider(_) => &["ai", "provider"],
+            Self::Endpoint(_) => &["ai", "endpoint"],
+            Self::Model(_) => &["ai", "model"],
+            Self::EmbeddingsModel(_) => &["ai", "embeddings_model"],
+        })
+    }
+
+    fn raw_json(&self) -> String {
+        match self {
+            Self::Enabled(v) => json_text(v),
+            Self::Provider(v) => json_text(v),
+            Self::Endpoint(v) => json_text(v),
+            Self::Model(v) | Self::EmbeddingsModel(v) => json_text(v),
+        }
+    }
+}
+
+/// What the page last heard from the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AiStatus {
+    /// Not asked yet on this visit.
+    Idle,
+    /// A request is in flight.
+    Checking,
+    /// The server answered with this many models.
+    Connected(usize),
+    Failed(AiError),
+}
+
+/// Which model select is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModelSelect {
+    Chat,
+    Embeddings,
+}
+
+/// The page's state, made on first show.
+pub(super) struct AiUi {
+    endpoint: Entity<TextInput>,
+    /// The field holds the user's own unsaved typing.
+    endpoint_dirty: bool,
+    _endpoint_sub: Subscription,
+    /// The models the server listed last.
+    models: Vec<String>,
+    status: AiStatus,
+    open: Option<ModelSelect>,
+    /// The models were asked for since the page opened or the server
+    /// changed.
+    asked: bool,
+    /// Counts requests, so a late answer for an older server is dropped.
+    generation: u64,
+    _task: Option<Task<()>>,
+}
+
+/// The cloud providers the board lists; not offered in this version.
+const UNAVAILABLE: [(&str, &str); 3] = [
+    ("anthropic", "settings-ai-provider-anthropic"),
+    ("openai", "settings-ai-provider-openai"),
+    ("google", "settings-ai-provider-google"),
+];
+
+fn provider_id(p: AiProvider) -> &'static str {
+    match p {
+        AiProvider::Ollama => "ollama",
+        AiProvider::LmStudio => "lmstudio",
+        AiProvider::OpenAiCompatible => "openai_compatible",
+    }
+}
+
+fn provider_icon(p: AiProvider) -> IconName {
+    match p {
+        AiProvider::Ollama => IconName::Server,
+        AiProvider::LmStudio => IconName::Monitor,
+        AiProvider::OpenAiCompatible => IconName::Link,
+    }
+}
+
+impl SettingsView {
+    fn ai_ui(&mut self, endpoint: &str, l: &i18n::Localizer, cx: &mut Context<Self>) -> &mut AiUi {
+        if self.ai.is_none() {
+            let input = cx.new(TextInput::new);
+            let placeholder = t!(l, "settings-ai-endpoint-placeholder").into_owned();
+            input.update(cx, |t, cx| {
+                t.set_single_line(true);
+                t.set_placeholder(placeholder);
+                t.set_text(endpoint, cx);
+            });
+            let sub = cx.subscribe(&input, |v, input, _: &TextInputEvent, cx| {
+                if input.read(cx).user_edit()
+                    && let Some(ui) = v.ai.as_mut()
+                {
+                    ui.endpoint_dirty = true;
+                    cx.notify();
+                }
+            });
+            self.ai = Some(AiUi {
+                endpoint: input,
+                endpoint_dirty: false,
+                _endpoint_sub: sub,
+                models: Vec::new(),
+                status: AiStatus::Idle,
+                open: None,
+                asked: false,
+                generation: 0,
+                _task: None,
+            });
+        }
+        self.ai.as_mut().expect("made above")
+    }
+
+    /// Asks the server for its models; with `test`, also checks that the
+    /// chosen model is installed (Test connection). Does nothing while AI is
+    /// off.
+    fn ask_ai(&mut self, test: bool, cx: &mut Context<Self>) {
+        let s = self.settings(cx).ai;
+        if !s.enabled {
+            return;
+        }
+        let Some(ui) = self.ai.as_mut() else {
+            return;
+        };
+        ui.asked = true;
+        ui.generation += 1;
+        let generation = ui.generation;
+        ui.status = AiStatus::Checking;
+        let client = match ai_backend::client(&s, cx) {
+            Ok(c) => c,
+            Err(e) => {
+                ui.status = AiStatus::Failed(e);
+                cx.notify();
+                return;
+            }
+        };
+        let model = if test { s.model.clone() } else { None };
+        let handle = crate::runtime::handle(cx);
+        cx.notify();
+        let task = cx.spawn(async move |this, cx| {
+            let future = async move { ai::check(client.as_ref(), model.as_deref()).await };
+            let result = match handle {
+                Some(handle) => handle
+                    .spawn(future)
+                    .await
+                    .unwrap_or(Err(AiError::BadResponse)),
+                None => future.await,
+            };
+            this.update(cx, |v, cx| {
+                let Some(ui) = v.ai.as_mut() else {
+                    return;
+                };
+                if ui.generation != generation {
+                    return;
+                }
+                ui.status = match result {
+                    Ok(models) => {
+                        ui.models = models.into_iter().map(|m| m.id).collect();
+                        AiStatus::Connected(ui.models.len())
+                    }
+                    Err(e) => AiStatus::Failed(e),
+                };
+                cx.notify();
+            })
+            .ok();
+        });
+        if let Some(ui) = self.ai.as_mut() {
+            ui._task = Some(task);
+        }
+    }
+
+    /// Test connection, as its button does (also the visual scenarios).
+    pub fn test_ai_connection(&mut self, cx: &mut Context<Self>) {
+        self.ask_ai(true, cx);
+    }
+
+    /// The server changed: forget what the old one said, and ask the new one
+    /// on the next draw.
+    fn ai_server_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(ui) = self.ai.as_mut() {
+            ui.generation += 1;
+            ui.models.clear();
+            ui.status = AiStatus::Idle;
+            ui.asked = false;
+            ui._task = None;
+        }
+        cx.notify();
+    }
+
+    fn choose_ai_provider(&mut self, p: AiProvider, cx: &mut Context<Self>) {
+        let s = self.settings(cx).ai;
+        if s.provider == p {
+            return;
+        }
+        self.apply(AiChange::Provider(p), cx);
+        self.apply(AiChange::Endpoint(p.default_endpoint().into()), cx);
+        if let Some(ui) = self.ai.as_mut() {
+            ui.endpoint_dirty = false;
+            let input = ui.endpoint.clone();
+            input.update(cx, |t, cx| t.set_text(p.default_endpoint(), cx));
+        }
+        self.ai_server_changed(cx);
+    }
+
+    fn save_ai_endpoint(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.ai.as_ref().map(|u| u.endpoint.clone()) else {
+            return;
+        };
+        let value = input.read(cx).text().trim().to_owned();
+        if let Some(ui) = self.ai.as_mut() {
+            ui.endpoint_dirty = false;
+        }
+        if value.is_empty() || value == self.settings(cx).ai.endpoint {
+            cx.notify();
+            return;
+        }
+        self.apply(AiChange::Endpoint(value), cx);
+        self.ai_server_changed(cx);
+    }
+
+    fn toggle_ai_select(&mut self, which: ModelSelect, cx: &mut Context<Self>) {
+        if let Some(ui) = self.ai.as_mut() {
+            ui.open = if ui.open == Some(which) {
+                None
+            } else {
+                Some(which)
+            };
+        }
+        cx.notify();
+    }
+
+    pub(super) fn ai_page(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let subtle = tokens.text_subtle;
+        let s = self.settings(cx).ai;
+        let on = s.enabled;
+
+        // The endpoint field follows the file unless the user is typing.
+        let ui = self.ai_ui(&s.endpoint, l, cx);
+        let input = ui.endpoint.clone();
+        let dirty = ui.endpoint_dirty;
+        if !dirty && input.read(cx).text() != s.endpoint {
+            input.update(cx, |t, cx| t.set_text(&s.endpoint, cx));
+        }
+        if on && !self.ai.as_ref().is_some_and(|u| u.asked) {
+            self.ask_ai(false, cx);
+        }
+        let ui = self.ai.as_ref().expect("made above");
+        let status = ui.status.clone();
+        let models = ui.models.clone();
+        let open = ui.open;
+
+        let master = self.wire(
+            switch("settings-ai-enabled", on, &colors, tokens.switch_thumb)
+                .aria_label(t!(l, "settings-ai-enabled").into_owned()),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).ai.enabled;
+                v.apply(AiChange::Enabled(on), cx);
+                if on {
+                    v.ask_ai(false, cx);
+                } else {
+                    v.ai_server_changed(cx);
+                }
+            },
+        );
+        let master_body = settings_row(
+            t!(l, "settings-ai-enabled").into_owned(),
+            Some(t!(l, "settings-ai-enabled-help").into_owned().into()),
+            master,
+            &colors,
+            subtle,
+        );
+
+        // Providers: the local ones to choose from, then the board's cloud
+        // providers, not offered yet.
+        let mut grid = div().grid().grid_cols(3).gap(metrics::SPACE_4);
+        for p in AiProvider::ALL {
+            let id = provider_id(p);
+            let selected = s.provider == p;
+            let local = p != AiProvider::OpenAiCompatible;
+            let art = div()
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .child(
+                    Icon::new(provider_icon(p))
+                        .size(metrics::ICON_SIZE_MD)
+                        .color(colors.text_muted),
+                )
+                .child(if local {
+                    tag(
+                        t!(l, "settings-ai-tag-local").into_owned(),
+                        tokens.success_soft,
+                        colors.text,
+                    )
+                } else {
+                    tag(
+                        t!(l, "settings-ai-tag-custom").into_owned(),
+                        tokens.info_soft,
+                        colors.text,
+                    )
+                })
+                .into_any_element();
+            let description = ai_backend::short_endpoint(if selected {
+                &s.endpoint
+            } else {
+                p.default_endpoint()
+            });
+            let card = choice_card_with_art(
+                format!("settings-ai-provider-{id}"),
+                ai_backend::provider_name(l, p),
+                description,
+                Some(art),
+                selected,
+                &colors,
+                subtle,
+            )
+            .role(gpui::Role::RadioButton)
+            .aria_label(ai_backend::provider_name(l, p));
+            grid = grid.child(self.wire(card, cx, move |v, _, cx| v.choose_ai_provider(p, cx)));
+        }
+        let mut later = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(metrics::SPACE_5);
+        for (id, name) in UNAVAILABLE {
+            let item = div()
+                .id(format!("settings-ai-provider-{id}-unavailable"))
+                .debug_selector(move || format!("settings-ai-provider-{id}-unavailable"))
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .child(
+                    Icon::new(IconName::Globe)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(subtle),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_muted)
+                        .child(l.format("parla", name, None).into_owned()),
+                )
+                .child(tag(
+                    t!(l, "settings-ai-tag-remote").into_owned(),
+                    tokens.warning_soft,
+                    colors.text,
+                ));
+            later = later.child(disabled(item, l));
+        }
+        let later = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_2)
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(subtle)
+                    .child(t!(l, "settings-ai-not-available").into_owned()),
+            )
+            .child(later);
+        let providers_body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_5)
+            .child(grid)
+            .child(later);
+
+        // Connection: endpoint, models, Test connection and its result.
+        let focused = input.focus_handle(cx).is_focused(window);
+        let field = div()
+            .debug_selector(|| "settings-ai-endpoint".into())
+            .flex()
+            .items_center()
+            .min_h(metrics::SPACE_10)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_2)
+            .rounded(metrics::RADIUS_MD)
+            .border_1()
+            .border_color(if focused {
+                gpui::transparent_black()
+            } else {
+                tokens.border_control
+            })
+            .bg(colors.surface_background)
+            .font_family(components::live_settings::code_font(cx))
+            .text_size(metrics::FONT_SIZE_SM)
+            .when(focused, |d| d.shadow(components::controls::ring(&colors)))
+            .w(metrics::LAYOUT_FIELD_MD)
+            .child(input)
+            .on_key_down(cx.listener(|v, ev: &KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "enter" {
+                    v.save_ai_endpoint(cx);
+                    cx.stop_propagation();
+                }
+            }));
+        let save = self.wire(
+            compact(button(
+                "settings-ai-endpoint-save",
+                t!(l, "settings-ai-endpoint-save").into_owned(),
+                ButtonKind::Secondary,
+                dirty,
+                &colors,
+            ))
+            .debug_selector(|| "settings-ai-endpoint-save".into()),
+            cx,
+            |v, _, cx| v.save_ai_endpoint(cx),
+        );
+        let endpoint_control = div()
+            .flex()
+            .items_center()
+            .gap(metrics::SPACE_3)
+            .child(field)
+            .when(dirty, |d| d.child(save));
+
+        let chat_select = self.ai_model_select(
+            window,
+            l,
+            cx,
+            ModelSelect::Chat,
+            s.model.clone(),
+            &models,
+            open == Some(ModelSelect::Chat),
+            on,
+        );
+        let embeddings_select = self.ai_model_select(
+            window,
+            l,
+            cx,
+            ModelSelect::Embeddings,
+            s.embeddings_model.clone(),
+            &models,
+            open == Some(ModelSelect::Embeddings),
+            on,
+        );
+        let refresh = small_button_with_icon(
+            "settings-ai-refresh",
+            IconName::Refresh,
+            t!(l, "settings-ai-refresh").into_owned(),
+            ButtonKind::Secondary,
+            &colors,
+        )
+        .flex_none()
+        .debug_selector(|| "settings-ai-refresh".into());
+        let refresh = if on {
+            self.wire(refresh, cx, |v, _, cx| v.ask_ai(false, cx))
+        } else {
+            disabled(refresh, l).opacity(0.5)
+        };
+        let test = compact(button(
+            "settings-ai-test",
+            t!(l, "settings-ai-test").into_owned(),
+            ButtonKind::Primary,
+            on,
+            &colors,
+        ))
+        .debug_selector(|| "settings-ai-test".into());
+        let test = if on {
+            self.wire(test, cx, |v, _, cx| v.ask_ai(true, cx))
+        } else {
+            disabled(test, l)
+        };
+
+        let status_colors = *cx.theme().status();
+        let status_line = match &status {
+            AiStatus::Connected(n) => Some((
+                "settings-ai-status-connected",
+                t!(l, "settings-ai-status-connected", count = *n).into_owned(),
+                status_colors.success,
+            )),
+            AiStatus::Checking => Some((
+                "settings-ai-status-checking",
+                t!(l, "settings-ai-status-checking").into_owned(),
+                subtle,
+            )),
+            AiStatus::Idle if !on => Some((
+                "settings-ai-status-off",
+                t!(l, "settings-ai-status-off").into_owned(),
+                subtle,
+            )),
+            _ => None,
+        };
+        let status_line = status_line.map(|(selector, text, dot)| {
+            div()
+                .debug_selector(move || selector.to_string())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .child(
+                    div()
+                        .flex_none()
+                        .size(metrics::SPACE_3)
+                        .rounded(metrics::RADIUS_FULL)
+                        .bg(dot),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(text),
+                )
+        });
+        let problem = match &status {
+            AiStatus::Failed(e) => {
+                let this = cx.entity();
+                let retry_this = this.clone();
+                let actions = AiProblemActions {
+                    open_settings: None,
+                    retry: Some(std::rc::Rc::new(move |_, cx| {
+                        retry_this.update(cx, |v, cx| v.ask_ai(true, cx));
+                    })),
+                    other_model: Some(std::rc::Rc::new(move |_, cx| {
+                        this.update(cx, |v, cx| v.toggle_ai_select(ModelSelect::Chat, cx));
+                    })),
+                };
+                Some(ai_problem_card(
+                    "settings-ai-test",
+                    &ai_backend::problem(e, &s, l),
+                    actions,
+                    cx,
+                ))
+            }
+            _ => None,
+        };
+        let connection_body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_3)
+            .child(settings_row(
+                t!(l, "settings-ai-endpoint").into_owned(),
+                Some(t!(l, "settings-ai-endpoint-help").into_owned().into()),
+                endpoint_control,
+                &colors,
+                subtle,
+            ))
+            .child(settings_row(
+                t!(l, "settings-ai-model").into_owned(),
+                Some(t!(l, "settings-ai-model-help").into_owned().into()),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .child(chat_select)
+                    .child(refresh),
+                &colors,
+                subtle,
+            ))
+            .child(settings_row(
+                t!(l, "settings-ai-embeddings").into_owned(),
+                Some(t!(l, "settings-ai-embeddings-help").into_owned().into()),
+                embeddings_select,
+                &colors,
+                subtle,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_5)
+                    .pt(metrics::SPACE_2)
+                    .child(test)
+                    .children(status_line),
+            )
+            .children(problem);
+
+        // Privacy: local only, and a warning when the endpoint is not.
+        let remote = !ai::is_local_endpoint(&s.endpoint);
+        let privacy_body = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .child(
+                div()
+                    .debug_selector(|| "settings-ai-local-note".into())
+                    .w_full()
+                    .flex()
+                    .items_start()
+                    .gap(metrics::SPACE_4)
+                    .child(
+                        Icon::new(IconName::Shield)
+                            .size(metrics::ICON_SIZE_MD)
+                            .color(colors.text_muted),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(colors.text_muted)
+                            .child(t!(l, "settings-ai-local-note").into_owned()),
+                    ),
+            )
+            .when(remote, |d| {
+                d.child(notice(
+                    "settings-ai-remote-warning",
+                    t!(
+                        l,
+                        "settings-ai-remote-warning",
+                        endpoint = ai_backend::short_endpoint(&s.endpoint)
+                    )
+                    .into_owned(),
+                    tokens.warning_soft,
+                    &colors,
+                ))
+            });
+
+        let connection = Self::section(
+            l,
+            "settings-ai-connection-title",
+            "settings-ai-connection-desc",
+            connection_body,
+            false,
+            cx,
+        );
+        div()
+            .flex()
+            .flex_col()
+            .child(Self::page_header(
+                t!(l, "settings-ai-title").into_owned(),
+                Some(t!(l, "settings-ai-subtitle").into_owned()),
+                &colors,
+            ))
+            .child(div().h(metrics::SPACE_4))
+            .child(Self::section(
+                l,
+                "settings-ai-switch-title",
+                "settings-ai-switch-desc",
+                master_body,
+                true,
+                cx,
+            ))
+            .child(Self::section(
+                l,
+                "settings-ai-providers-title",
+                "settings-ai-providers-desc",
+                providers_body,
+                false,
+                cx,
+            ))
+            .child(if on {
+                connection
+            } else {
+                connection.opacity(0.6)
+            })
+            .child(Self::section(
+                l,
+                "settings-ai-privacy-title",
+                "settings-ai-privacy-desc",
+                privacy_body,
+                false,
+                cx,
+            ))
+            .pb(metrics::SPACE_8)
+    }
+
+    /// A model select: closed it shows the choice; open it lists what the
+    /// server listed last (Refresh asks again).
+    #[allow(clippy::too_many_arguments)]
+    fn ai_model_select(
+        &mut self,
+        window: &mut Window,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+        which: ModelSelect,
+        chosen: Option<String>,
+        models: &[String],
+        open: bool,
+        on: bool,
+    ) -> gpui::Div {
+        let colors = *cx.theme().colors();
+        let (id, change): (&'static str, fn(Option<String>) -> AiChange) = match which {
+            ModelSelect::Chat => ("settings-ai-model", AiChange::Model),
+            ModelSelect::Embeddings => ("settings-ai-embeddings", AiChange::EmbeddingsModel),
+        };
+        let shown = chosen
+            .clone()
+            .unwrap_or_else(|| t!(l, "settings-ai-model-none").into_owned());
+        let trigger = select_trigger(id, shown, open, &colors).debug_selector(move || id.into());
+        let trigger = if on {
+            self.wire(trigger, cx, move |v, _, cx| v.toggle_ai_select(which, cx))
+        } else {
+            disabled(trigger, l)
+        };
+        let options = (open && on).then(|| {
+            let mut options = Vec::new();
+            for (i, name) in models.iter().enumerate() {
+                let selected = chosen.as_deref() == Some(name.as_str());
+                let option_id = format!("{id}-{i}");
+                let el = select_option(option_id.clone(), name.clone(), selected, &colors)
+                    .debug_selector(move || option_id.clone());
+                let name = name.clone();
+                options.push(self.wire(el, cx, move |v, _, cx| {
+                    v.apply(change(Some(name.clone())), cx);
+                    if let Some(ui) = v.ai.as_mut() {
+                        ui.open = None;
+                    }
+                    cx.notify();
+                }));
+            }
+            if options.is_empty() {
+                let el = select_option(
+                    format!("{id}-empty"),
+                    t!(l, "settings-ai-no-models").into_owned(),
+                    false,
+                    &colors,
+                );
+                options.push(disabled(el, l));
+            }
+            options
+        });
+        let this = cx.entity();
+        select(
+            id,
+            trigger,
+            options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |v, cx| {
+                    if let Some(ui) = v.ai.as_mut() {
+                        ui.open = None;
+                    }
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        )
+    }
+}
