@@ -182,7 +182,8 @@ pub enum SearchPanelEvent {
 }
 
 fn norm(w: &str) -> String {
-    w.chars()
+    domain::fold_diacritics(w)
+        .chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
