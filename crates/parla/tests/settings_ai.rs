@@ -15,6 +15,7 @@ use gpui::{
 };
 use i18n::LocalePref;
 use parla::ai_backend::AiClients;
+use parla::secret_store::{AppSecrets, MemoryKeychain};
 use parla::settings_window::{AiChange, Page, SettingChange as _, SettingsView};
 use settings::{AiProvider, ConfigPaths, SettingsStore};
 
@@ -26,6 +27,8 @@ struct Fake {
     calls: Arc<AtomicUsize>,
     /// The endpoints the page built a client for.
     endpoints: Arc<Mutex<Vec<String>>>,
+    /// The key each of those clients carried.
+    keys: Arc<Mutex<Vec<Option<String>>>>,
 }
 
 impl Fake {
@@ -36,6 +39,7 @@ impl Fake {
             )),
             calls: Arc::new(AtomicUsize::new(0)),
             endpoints: Arc::new(Mutex::new(Vec::new())),
+            keys: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -45,6 +49,19 @@ impl Fake {
 
     fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    /// The endpoint and key of the last client the page built.
+    fn last(&self) -> (String, Option<String>) {
+        (
+            self.endpoints
+                .lock()
+                .unwrap()
+                .last()
+                .cloned()
+                .unwrap_or_default(),
+            self.keys.lock().unwrap().last().cloned().flatten(),
+        )
     }
 }
 
@@ -83,8 +100,17 @@ fn setup(
             LocalePref::Code("en".parse().unwrap()),
         );
         cx.set_global(SettingsStore::load(p));
+        cx.set_global(AppSecrets::new(Arc::new(MemoryKeychain::new())));
         cx.set_global(AiClients::new(move |config| {
+            assert!(
+                !format!("{config:?}").contains("sk-"),
+                "the key never prints"
+            );
             fake.endpoints.lock().unwrap().push(config.endpoint.clone());
+            fake.keys
+                .lock()
+                .unwrap()
+                .push(config.api_key.as_ref().map(|k| k.to_string()));
             Ok(Arc::new(fake.clone()) as Arc<dyn AiClient>)
         }));
     });
@@ -311,4 +337,136 @@ fn an_lm_studio_missing_model_has_no_pull_command(cx: &mut TestAppContext) {
     click(vcx, "settings-ai-test");
     assert!(drawn(vcx, "settings-ai-test-model-missing"));
     assert!(!drawn(vcx, "settings-ai-test-command"));
+}
+
+const CUSTOM: &str = r#"{"ai":{"enabled":true,"provider":"openai_compatible","endpoint":"http://localhost:8080/v1"}}"#;
+
+fn stored(vcx: &mut VisualTestContext, name: &str) -> Option<String> {
+    let secrets = vcx.update(|_, cx| cx.global::<AppSecrets>().clone());
+    futures::executor::block_on(secrets.get(name))
+        .unwrap()
+        .map(|k| k.expose().to_owned())
+}
+
+fn type_key(vcx: &mut VisualTestContext, key: &str) {
+    click(vcx, "settings-ai-key");
+    vcx.simulate_input(key);
+    click(vcx, "settings-ai-key-save");
+}
+
+fn type_endpoint(vcx: &mut VisualTestContext, endpoint: &str) {
+    click(vcx, "settings-ai-endpoint");
+    vcx.simulate_keystrokes("cmd-a");
+    vcx.simulate_input(endpoint);
+    vcx.simulate_keystrokes("enter");
+    reload(vcx);
+}
+
+#[gpui::test]
+fn the_key_field_is_only_for_an_openai_compatible_server(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec![]));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert!(!drawn(vcx, "settings-ai-key"), "not for Ollama");
+    click(vcx, "settings-ai-provider-lmstudio");
+    reload(vcx);
+    assert!(!drawn(vcx, "settings-ai-key"), "not for LM Studio");
+    click(vcx, "settings-ai-provider-openai_compatible");
+    reload(vcx);
+    assert!(drawn(vcx, "settings-ai-key"));
+    assert!(!drawn(vcx, "settings-ai-key-saved"));
+}
+
+#[gpui::test]
+fn a_saved_key_goes_to_the_keychain_and_only_to_its_server(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["qwen"]));
+    let (_dir, paths) = setup(cx, Some(CUSTOM), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert_eq!(fake.last(), ("http://localhost:8080/v1".into(), None));
+
+    type_key(vcx, "sk-test-123");
+    assert_eq!(
+        stored(vcx, "ai/localhost:8080").as_deref(),
+        Some("sk-test-123")
+    );
+    assert!(drawn(vcx, "settings-ai-key-saved"));
+    let file = std::fs::read_to_string(&paths.settings).unwrap_or_default();
+    assert!(!file.contains("sk-test"), "never in settings.json");
+
+    click(vcx, "settings-ai-test");
+    assert_eq!(
+        fake.last(),
+        (
+            "http://localhost:8080/v1".into(),
+            Some("sk-test-123".into())
+        )
+    );
+
+    // Another server never gets it.
+    type_endpoint(vcx, "http://localhost:9090/v1");
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), ("http://localhost:9090/v1".into(), None));
+    assert!(!drawn(vcx, "settings-ai-key-saved"));
+
+    // Back on its server, it is used again.
+    type_endpoint(vcx, "http://localhost:8080/v1");
+    click(vcx, "settings-ai-test");
+    assert_eq!(
+        fake.last(),
+        (
+            "http://localhost:8080/v1".into(),
+            Some("sk-test-123".into())
+        )
+    );
+    assert!(drawn(vcx, "settings-ai-key-saved"));
+}
+
+#[gpui::test]
+fn lm_studio_on_the_same_address_gets_no_key(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec![]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"provider":"openai_compatible","endpoint":"http://localhost:1234/v1"}}"#,
+        ),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    type_key(vcx, "sk-local");
+    click(vcx, "settings-ai-provider-lmstudio");
+    reload(vcx);
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), ("http://localhost:1234/v1".into(), None));
+}
+
+#[gpui::test]
+fn remove_deletes_the_key(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec![]));
+    let (_dir, paths) = setup(cx, Some(CUSTOM), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    type_key(vcx, "sk-gone");
+    assert!(stored(vcx, "ai/localhost:8080").is_some());
+    click(vcx, "settings-ai-key-remove");
+    assert!(stored(vcx, "ai/localhost:8080").is_none());
+    assert!(!drawn(vcx, "settings-ai-key-saved"));
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), ("http://localhost:8080/v1".into(), None));
+}
+
+#[gpui::test]
+fn unauthorized_points_at_the_key_field(cx: &mut TestAppContext) {
+    let fake = Fake::new(Err(AiError::Unauthorized));
+    let (_dir, paths) = setup(cx, Some(CUSTOM), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    assert!(drawn(vcx, "settings-ai-test-unauthorized"));
+    // "Check API key" (not "AI settings": this is that page) focuses the
+    // key field: typing goes straight into it.
+    assert!(!drawn(vcx, "settings-ai-test-settings"));
+    click(vcx, "settings-ai-test-check-key");
+    vcx.simulate_input("sk-fixed");
+    click(vcx, "settings-ai-key-save");
+    assert_eq!(
+        stored(vcx, "ai/localhost:8080").as_deref(),
+        Some("sk-fixed")
+    );
 }

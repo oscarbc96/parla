@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use ai::{AiClient, AiError, Backend, ClientConfig};
 use components::ai_problem::{AiProblem, ollama_pull_command};
+use domain::SecretText;
 use gpui::{App, Global};
 use settings::{AiProvider, AiSettings};
+use zeroize::Zeroizing;
 
 /// Makes the client for a configuration.
 pub type ClientFactory =
@@ -37,14 +39,34 @@ pub fn backend(provider: AiProvider) -> Backend {
     }
 }
 
-/// The client configuration of the settings.
+/// The client configuration of the settings, without a key.
 pub fn config(s: &AiSettings) -> ClientConfig {
     ClientConfig::new(backend(s.provider), &s.endpoint)
 }
 
+/// The name the API key of the settings' server is kept under in
+/// [`crate::secret_store::AppSecrets`]: `ai/<host>:<port>`. Only an
+/// OpenAI-compatible server takes a key; `None` for the others and for an
+/// endpoint that is not a web address.
+pub fn key_name(s: &AiSettings) -> Option<String> {
+    if s.provider != AiProvider::OpenAiCompatible {
+        return None;
+    }
+    ai::key_host(&s.endpoint).map(|host| format!("ai/{host}"))
+}
+
 /// The client for the settings, from the pinned factory or the real one.
-pub fn client(s: &AiSettings, cx: &App) -> Result<Arc<dyn AiClient>, AiError> {
-    let config = config(s);
+/// `key` is the one saved under [`key_name`] for this very endpoint; it is
+/// dropped for any other provider.
+pub fn client(
+    s: &AiSettings,
+    key: Option<&SecretText>,
+    cx: &App,
+) -> Result<Arc<dyn AiClient>, AiError> {
+    let mut config = config(s);
+    if key_name(s).is_some() {
+        config.api_key = key.map(|k| Zeroizing::new(k.expose().to_owned()));
+    }
     match cx.try_global::<AiClients>() {
         Some(f) => (f.0)(config),
         None => ai::client(config),

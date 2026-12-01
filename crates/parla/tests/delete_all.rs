@@ -31,6 +31,15 @@ async fn delete_all_leaves_only_config(cx: &mut TestAppContext) {
     }
     assert!(e.keys.contains(&DbId::App));
 
+    // An AI server key in the app's secrets.
+    let keychain = std::sync::Arc::new(parla::secret_store::MemoryKeychain::new());
+    let secrets = parla::secret_store::AppSecrets::new(keychain.clone());
+    secrets
+        .set("ai/localhost:8080", domain::SecretText::new("sk-test"))
+        .await
+        .unwrap();
+    cx.update(|cx| cx.set_global(secrets));
+
     let task = w.update(cx, |w, cx| w.delete_all(cx));
     task.await.unwrap();
 
@@ -38,9 +47,33 @@ async fn delete_all_leaves_only_config(cx: &mut TestAppContext) {
     assert!(!e.cache.exists(), "cache dir gone");
     assert!(e.config.join("settings.json").exists(), "config stays");
     assert!(e.keys.is_empty(), "no keychain item remains");
+    assert!(keychain.urls().is_empty(), "no AI key remains");
     assert!(e.registry.accounts().is_empty());
     w.read_with(cx, |w, _| {
         assert_eq!(w.sessions().count(), 0);
         assert_eq!(w.active(), None);
     });
+}
+
+#[gpui::test]
+async fn delete_all_removes_every_plugin_secret(cx: &mut TestAppContext) {
+    // `klipy` is installed; `giphy` only has an entry in settings.json.
+    let e = env(cx, r#"{"plugins":{"giphy":{"enabled":true}}}"#);
+    std::fs::create_dir_all(e.config.join("plugins").join("klipy")).unwrap();
+    let w = workspaces(cx, &e);
+    let secrets = std::sync::Arc::new(parla::plugins::secrets::MemorySecrets::new());
+    secrets.insert("klipy", "api_key", "k-secret");
+    secrets.insert("giphy", "api_key", "g-secret");
+    let global = secrets.clone();
+    cx.update(|cx| cx.set_global(parla::plugins::PluginSecretsHandle(global)));
+
+    let task = w.update(cx, |w, cx| w.delete_all(cx));
+    task.await.unwrap();
+
+    assert_eq!(secrets.value("klipy", "api_key"), None);
+    assert_eq!(secrets.value("giphy", "api_key"), None);
+    assert!(
+        !format!("{secrets:?}").contains("api_key"),
+        "no plugin secret remains"
+    );
 }

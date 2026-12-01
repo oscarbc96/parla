@@ -182,6 +182,12 @@ pub trait AiClient: Send + Sync {
 /// A client for `config`. Fails only on an endpoint that is not an `http`
 /// or `https` URL; nothing is sent until a method is called.
 pub fn client(config: ClientConfig) -> Result<Arc<dyn AiClient>, AiError> {
+    let mut config = config;
+    // Only the OpenAI-compatible API takes a key; an Ollama server never
+    // gets one.
+    if config.backend == Backend::Ollama {
+        config.api_key = None;
+    }
     let http = http::Http::new(&config)?;
     Ok(match config.backend {
         Backend::Ollama => Arc::new(ollama::Ollama { http }),
@@ -201,6 +207,20 @@ pub fn is_local_endpoint(endpoint: &str) -> bool {
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         None => false,
     }
+}
+
+/// The server a key belongs to: `host:port` of `endpoint`, lowercased, with
+/// the scheme's default port when none is written. A key saved for one
+/// server is sent only to an endpoint with the same host and port. `None`
+/// for an endpoint that is not an `http` or `https` URL.
+pub fn key_host(endpoint: &str) -> Option<String> {
+    let url = url::Url::parse(endpoint.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let port = url.port_or_known_default()?;
+    Some(format!("{host}:{port}"))
 }
 
 /// Whether `model` is in `installed`. Ollama lists `name:latest` for a

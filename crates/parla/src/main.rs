@@ -198,6 +198,8 @@ fn main() {
         // Settings first asks. It needs the app's store handle, so it is set
         // after the store, before any window.
         parla::plugins::install(cx, &ConfigPaths::discover());
+        // The app's own secrets (AI server keys): nothing is read until used.
+        parla::secret_store::AppSecrets::install(cx);
         parla::clip_recorder::install(cx);
         // Close the databases and join the store threads before exit: SQLCipher's
         // `atexit` hook frees its crypto state under any thread still running.

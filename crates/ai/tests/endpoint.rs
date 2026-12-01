@@ -65,3 +65,31 @@ fn errors_never_carry_secrets_or_bodies() {
     };
     assert_eq!(e.to_string(), "model not installed: llama3.1");
 }
+
+#[test]
+fn a_key_belongs_to_the_endpoint_host_and_port() {
+    assert_eq!(
+        ai::key_host("http://localhost:8080/v1").as_deref(),
+        Some("localhost:8080")
+    );
+    assert_eq!(
+        ai::key_host("HTTPS://LLM.Example.Internal/v1/").as_deref(),
+        Some("llm.example.internal:443")
+    );
+    assert_eq!(
+        ai::key_host("http://llm.example.internal").as_deref(),
+        Some("llm.example.internal:80")
+    );
+    assert_eq!(
+        ai::key_host("http://[::1]:1234/v1").as_deref(),
+        Some("[::1]:1234")
+    );
+    // Another port is another server: it never gets this key.
+    assert_ne!(
+        ai::key_host("http://localhost:8080/v1"),
+        ai::key_host("http://localhost:1234/v1")
+    );
+    for e in ["", "not a url", "ftp://localhost", "file:///tmp/x"] {
+        assert_eq!(ai::key_host(e), None, "{e}");
+    }
+}

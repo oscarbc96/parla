@@ -1536,5 +1536,6 @@ ai-problem-invalid-endpoint-title = El endpoint no es una dirección web
 ai-problem-invalid-endpoint-body = Usa una dirección http:// o https://, como http://localhost:11434.
 ai-problem-copy-command = Copiar comando
 ai-problem-open-settings = Ajustes de IA
+ai-problem-check-key = Revisar la clave de API
 ai-problem-retry = Reintentar
 ai-problem-other-model = Usar otro modelo

@@ -27,3 +27,11 @@ pub use manager::{
 /// Installs the GIF providers at startup. Does no work until the first picker
 /// or Settings call; the catalog is the only thing this build knows.
 pub use manager::install;
+
+/// The plugin secrets store, for "Delete all data", which removes every
+/// plugin's secrets through each plugin's key index. Set by [`install`];
+/// tests set one on `secrets::MemorySecrets`.
+#[derive(Clone)]
+pub struct PluginSecretsHandle(pub std::sync::Arc<dyn secrets::Secrets>);
+
+impl gpui::Global for PluginSecretsHandle {}

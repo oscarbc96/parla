@@ -2367,6 +2367,9 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
         )),
         crate::dev_credentials::Backend::Keychain => Arc::new(PluginSecretStore::keychain(cx)),
     };
+    cx.set_global(super::PluginSecretsHandle(
+        secrets.clone() as Arc<dyn Secrets>
+    ));
     let manager = PluginManager::with_parts(
         config,
         secrets.clone() as Arc<dyn Secrets>,

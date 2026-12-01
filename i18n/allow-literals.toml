@@ -714,3 +714,13 @@ reason = "keymap context expression (keymap.json syntax) matched to its translat
 path = "crates/parla/src/shortcuts.rs"
 literal = "Timeline && !TextInput"
 reason = "keymap context expression (keymap.json syntax) a new binding of a timeline action is written under"
+
+[[allow]]
+path = "crates/parla/src/secret_store.rs"
+literal = "MemoryKeychain"
+reason = "type name in a Debug implementation, an identifier"
+
+[[allow]]
+path = "crates/parla/src/secret_store.rs"
+literal = "AppSecrets"
+reason = "type name in a Debug implementation, an identifier"

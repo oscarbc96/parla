@@ -34,8 +34,18 @@ amb OpenAI. Parla no té cap servei d'IA propi ni n'hi envia res.
 Tria **Compatible amb OpenAI** per a qualsevol altre servidor que ofereixi
 `/v1/models` i `/v1/chat/completions`, com el servidor de llama.cpp. L'endpoint
 comença sent `http://localhost:8080/v1`; escriu l'adreça del servidor a
-**Endpoint**, amb el seu camí de versió, i prem Retorn per desar-la. Encara no
-s'admeten claus per als servidors que en demanen.
+**Endpoint**, amb el seu camí de versió, i prem Retorn per desar-la.
+
+Si el servidor demana una clau, enganxa-la a **Clau d'API** i prem **Desa**. El
+camp està emmascarat i es buida en desar la clau; aleshores la fila diu **Clau
+desada** i mai no la torna a mostrar. **Treu** l'esborra. La clau es desa al
+clauer del sistema (a les compilacions de depuració, a
+`development_credentials.json` a la carpeta de dades), mai a `settings.json`, i
+queda associada a l'amfitrió i el port de l'endpoint: Parla l'envia com a
+capçalera `Authorization: Bearer` només a aquest servidor, mai a un altre
+endpoint, a Ollama o LM Studio, ni a l'adreça d'una redirecció. Parla mai no la
+registra. Si el servidor rebutja la clau, Prova la connexió mostra **ha rebutjat
+la clau**; el seu botó **Paràmetres d'IA** et porta al camp **Clau d'API**.
 
 ## La pàgina d'IA
 
@@ -81,3 +91,5 @@ Els paràmetres es desen a `settings.json` sota `ai`:
 | `ai.endpoint`         | L'adreça del servidor, `http://localhost:11434` per defecte |
 | `ai.model`            | El model de xat, tal com l'anomena el servidor, o `null`    |
 | `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                 |
+
+La clau d'API no és un paràmetre: mai no s'escriu a `settings.json`.

@@ -56,8 +56,12 @@ el que s'ha enumerat i tanca Parla. Parla no desa cap historial de xat d'IA ni
 A les compilacions release, Parla desa els inicis de sessió i les claus de xifratge
 del magatzem al clauer del sistema com a contrasenyes d'internet el servidor de les
 quals comença per `parla://`. Inclouen `parla://workspace/<id>` per als inicis de
-sessió i `parla://store/app` i `parla://store/<provider>/<id>` per a les claus de
-xifratge del magatzem.
+sessió, `parla://store/app` i `parla://store/<provider>/<id>` per a les claus de
+xifratge del magatzem, `parla://app/ai/<host>:<port>` per a la clau d'API d'un
+servidor d'IA, amb `parla://app` com a llista, i `parla://plugin/<id>/<key>`
+per als secrets d'un connector, com la clau d'API d'un proveïdor de GIF, amb
+`parla://plugin/<id>` com a llista. **Esborra totes les dades** elimina totes
+aquestes entrades.
 
 Després d'esborrar les dades de Parla, obre Accés a Clauers i cerca `parla://` per
 treure les entrades que quedin si vols eliminar del tot les credencials desades.
