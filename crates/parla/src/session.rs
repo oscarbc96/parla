@@ -2720,6 +2720,9 @@ impl WorkspaceSession {
                 );
             }
             Effect::MarkThreadRead { root, ts } => {
+                if let Some(hub) = cx.try_global::<Notifications>().cloned() {
+                    hub.dismiss_thread(&self.state.workspace, &root, cx);
+                }
                 let p = self.provider.clone();
                 self.run(
                     cx,
