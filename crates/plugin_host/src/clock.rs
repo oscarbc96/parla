@@ -3,7 +3,9 @@
 //! out. The wall-clock timeout and the epoch deadline of a call both read
 //! it, so a person reading a prompt is never what ends a call. Nothing is
 //! polled: a paused call waits on a notification, and a pause is bounded by
-//! whoever pauses (the confirmation's own timeout).
+//! whoever pauses (the confirmation's own timeout). A paused call runs no
+//! guest code, so it also leaves the epoch ticker's count: with nothing else
+//! in flight the ticker parks until the call resumes.
 
 use std::future::Future;
 use std::pin::pin;
@@ -12,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use futures::future::{Either, select};
 use tokio::sync::Notify;
+
+use crate::epoch::Pauser;
 
 /// Shared by the engine's call entry points and the host calls of one
 /// instance. Cheap to clone.
@@ -31,6 +35,8 @@ struct State {
     /// When the pause in progress began.
     since: Option<Instant>,
     depth: u32,
+    /// Takes the running call out of the epoch ticker while it is paused.
+    pauser: Option<Pauser>,
 }
 
 impl Default for CallClock {
@@ -42,6 +48,7 @@ impl Default for CallClock {
                 paused: Duration::ZERO,
                 since: None,
                 depth: 0,
+                pauser: None,
             }),
             resumed: Notify::new(),
         }))
@@ -53,8 +60,9 @@ impl CallClock {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts the clock of a call that may take `budget`.
-    pub(crate) fn begin(&self, budget: Duration) {
+    /// Starts the clock of a call that may take `budget`. `pauser` is the
+    /// call's handle on the epoch ticker (`None`: the call is not ticked).
+    pub(crate) fn begin(&self, budget: Duration, pauser: Option<Pauser>) {
         let mut state = self.lock();
         state.started = Instant::now();
         state.budget = budget;
@@ -62,6 +70,12 @@ impl CallClock {
         // A pause left over from a call that was dropped mid-wait ends when
         // its guard drops; its time is not this call's.
         state.since = state.since.map(|_| Instant::now());
+        if state.since.is_some()
+            && let Some(pauser) = &pauser
+        {
+            pauser.suspend();
+        }
+        state.pauser = pauser;
     }
 
     /// Stops the clock until the guard drops.
@@ -70,6 +84,9 @@ impl CallClock {
         state.depth += 1;
         if state.depth == 1 {
             state.since = Some(Instant::now());
+            if let Some(pauser) = &state.pauser {
+                pauser.suspend();
+            }
         }
         Paused(self.clone())
     }
@@ -125,6 +142,10 @@ impl Drop for Paused {
             if let Some(since) = state.since.take() {
                 state.paused += since.elapsed();
             }
+            // Before the waiters wake: the guest may run again at once.
+            if let Some(pauser) = &state.pauser {
+                pauser.resume();
+            }
             drop(state);
             self.0.0.resumed.notify_waiters();
         }
@@ -148,9 +169,9 @@ mod tests {
     fn a_call_within_its_time_finishes_and_a_long_one_does_not() {
         rt().block_on(async {
             let clock = CallClock::default();
-            clock.begin(200 * MS);
+            clock.begin(200 * MS, None);
             assert_eq!(clock.bound(MS, async { 7 }).await, Some(7));
-            clock.begin(20 * MS);
+            clock.begin(20 * MS, None);
             let slow = tokio::time::sleep(500 * MS);
             assert_eq!(clock.bound(MS, slow).await, None);
         });
@@ -160,7 +181,7 @@ mod tests {
     fn paused_time_does_not_count() {
         rt().block_on(async {
             let clock = CallClock::default();
-            clock.begin(60 * MS);
+            clock.begin(60 * MS, None);
             let inner = clock.clone();
             // Far longer than the budget, all of it paused.
             let out = clock
@@ -181,7 +202,7 @@ mod tests {
     fn time_after_a_pause_counts_again() {
         rt().block_on(async {
             let clock = CallClock::default();
-            clock.begin(40 * MS);
+            clock.begin(40 * MS, None);
             let inner = clock.clone();
             let started = Instant::now();
             let out = clock
@@ -196,5 +217,45 @@ mod tests {
             let took = started.elapsed();
             assert!(took >= 150 * MS && took < 1_000 * MS, "{took:?}");
         });
+    }
+
+    #[test]
+    fn a_paused_call_leaves_the_ticker_and_returns_to_it() {
+        let ticker = crate::epoch::EpochTicker::new(wasmtime::Engine::default());
+        let clock = CallClock::default();
+        let call = ticker.enter();
+        clock.begin(60 * MS, Some(call.pauser()));
+        assert!(ticker.is_running());
+        let outer = clock.pause();
+        let inner = clock.pause();
+        assert!(!ticker.is_running());
+        assert_eq!(ticker.in_flight(), 1);
+        drop(outer);
+        assert!(!ticker.is_running(), "one pause is still open");
+        drop(inner);
+        assert!(ticker.is_running());
+        drop(call);
+        assert!(!ticker.is_running());
+    }
+
+    /// A call dropped mid-wait leaves its pause open: the next call on the
+    /// same instance starts paused, off the ticker, until that pause ends.
+    #[test]
+    fn a_call_begun_during_a_leftover_pause_starts_off_the_ticker() {
+        let ticker = crate::epoch::EpochTicker::new(wasmtime::Engine::default());
+        let clock = CallClock::default();
+        let first = ticker.enter();
+        clock.begin(60 * MS, Some(first.pauser()));
+        let leftover = clock.pause();
+        drop(first);
+
+        let second = ticker.enter();
+        clock.begin(60 * MS, Some(second.pauser()));
+        assert_eq!(clock.remaining(), None);
+        assert!(!ticker.is_running());
+        drop(leftover);
+        assert!(ticker.is_running());
+        drop(second);
+        assert!(!ticker.is_running());
     }
 }

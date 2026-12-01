@@ -504,6 +504,46 @@ fn the_time_the_user_takes_to_confirm_a_write_is_not_the_calls() {
     });
 }
 
+/// While the user reads the confirmation no guest code runs, so nothing
+/// ticks: the call is still in flight but the ticker is parked.
+#[test]
+fn the_ticker_is_parked_while_the_user_confirms_a_write() {
+    use std::time::{Duration, Instant};
+    const DEADLINE: Duration = Duration::from_millis(300);
+    const READING: Duration = Duration::from_millis(600);
+    common::runtime().block_on(async {
+        let engine = PluginEngine::new();
+        let backend = backend();
+        let mut plugin = instance(&engine, &backend, ALL).await;
+        let post = ViewEvent::Click("post".to_owned());
+        backend.script_exec_confirm(READING, Ok(()));
+
+        let call = view_event_within(&engine, &mut plugin, "view-1", &post, DEADLINE);
+        let watch = async {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while backend.exec_confirms().is_empty() {
+                assert!(Instant::now() < limit, "the user was never asked");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert_eq!(engine.calls_in_flight(), 1);
+            assert!(!engine.ticker_running(), "ticking during a confirmation");
+            while !engine.ticker_parked() {
+                assert!(Instant::now() < limit, "the ticker never parked");
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let before = engine.ticker_stats();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(backend.exec_requests().is_empty(), "still waiting");
+            assert_eq!(engine.ticker_stats(), before, "woke up while paused");
+        };
+        let (result, ()) = futures::join!(call, watch);
+        result.expect("a slow yes is still a yes");
+        assert_eq!(backend.exec_requests(), [post_request("from click")]);
+        assert_eq!(engine.calls_in_flight(), 0);
+        assert!(!engine.ticker_running());
+    });
+}
+
 #[test]
 fn a_write_shape_is_refused_during_a_refresh() {
     common::runtime().block_on(async {
