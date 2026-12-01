@@ -1339,8 +1339,14 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
         self.people = people;
         self.connection = connection;
         self.entry = entry;
+        // The cursor's row and section before the rows move under it.
+        let cursor_was = self.cursor_row.filter(|_| self.cursor.is_some());
+        let cursor_section_was = cursor_was.and_then(|i| self.row_section.get(i).copied());
         self.rows = rows;
         self.rebuild_texts();
+        if let Some(was) = cursor_was {
+            self.cursor_row = self.relocate_cursor(was, cursor_section_was);
+        }
         self.sync_sections(cx);
         self.place();
         true
@@ -1425,6 +1431,21 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             SidebarRow::Conversation { id, .. } => Some(id.clone()),
             SidebarRow::Header { .. } | SidebarRow::ShowMore { .. } => None,
         }
+    }
+
+    /// The cursor conversation's row after the rows changed: its copy in the
+    /// section it was in, else the copy nearest its old row. A conversation
+    /// listed twice would otherwise snap to its first copy.
+    fn relocate_cursor(&self, was: usize, section: Option<SidebarSection>) -> Option<usize> {
+        let cur = self.cursor.as_ref()?;
+        let copies = || {
+            self.rows.iter().enumerate().filter_map(|(i, r)| {
+                matches!(r, SidebarRow::Conversation { id, .. } if id == cur).then_some(i)
+            })
+        };
+        copies()
+            .find(|i| section.is_some() && self.row_section.get(*i).copied() == section)
+            .or_else(|| copies().min_by_key(|i| i.abs_diff(was)))
     }
 
     fn cursor_ix(&self) -> Option<usize> {
