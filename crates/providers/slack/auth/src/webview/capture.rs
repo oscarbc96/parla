@@ -5,6 +5,7 @@ use futures::future::LocalBoxFuture;
 use futures::{Stream, StreamExt};
 use slack_api::SessionCookie;
 use url::Url;
+use zeroize::Zeroizing;
 
 use super::policy::{Handoff, handoff};
 use crate::AuthError;
@@ -15,7 +16,7 @@ use slack_api::validate::{is_slack_host, is_team_id};
 pub struct RawCookie {
     pub name: String,
     pub domain: String,
-    value: String,
+    value: Zeroizing<String>,
 }
 
 impl RawCookie {
@@ -23,7 +24,7 @@ impl RawCookie {
         RawCookie {
             name: name.into(),
             domain: domain.into(),
-            value: value.into(),
+            value: Zeroizing::new(value.into()),
         }
     }
 }
@@ -167,10 +168,10 @@ pub fn cookie_from_jar(cookies: &[RawCookie]) -> Option<SessionCookie> {
             .map(|c| c.value.as_str())
     };
     let d = find("d")?;
-    let line = match find("d-s") {
+    let line = Zeroizing::new(match find("d-s") {
         Some(ds) => format!("d={d}; d-s={ds}"),
         None => format!("d={d}"),
-    };
+    });
     SessionCookie::parse(&line).ok()
 }
 

@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use components::sign_in::{Candidate, SignInError};
-use slack_auth::{AuthError, parse_local_config, parse_manual};
+use slack_api::SessionCookie;
+use slack_auth::{AuthError, parse_local_config};
 
 use super::finish::complete_capture;
 use crate::factory::CredentialBackend;
@@ -19,7 +20,54 @@ pub async fn complete_manual(
     config: &str,
 ) -> Result<Vec<Candidate>, SignInError> {
     let found = parse_local_config(config.trim()).map_err(failed)?;
-    let tokens: Vec<&str> = found.iter().map(|w| w.token.expose()).collect();
-    let input = parse_manual(cookie, &tokens.join(" ")).map_err(failed)?;
-    complete_capture(backend, accounts_path, input.cookie, found).await
+    let cookie = SessionCookie::parse(cookie).map_err(|e| failed(e.into()))?;
+    complete_capture(backend, accounts_path, cookie, found).await
+}
+
+#[cfg(test)]
+mod tests {
+    use slack_auth::MemoryStore;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    const OK: &str = r#"{"ok":true,"url":"https://example.invalid/","team":"Example Team","user":"alice","team_id":"T0000001","user_id":"U0000001","is_enterprise_install":false}"#;
+
+    fn config(url: &str) -> String {
+        format!(
+            r#"{{"teams":{{"T0000001":{{"name":"Example","url":"{url}/","token":"xoxc-1-2-3-aaaa"}}}}}}"#
+        )
+    }
+
+    #[tokio::test]
+    async fn rejects_a_bad_cookie_and_accepts_a_good_one() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/auth.test"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(OK))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let accounts = dir.path().join("accounts.json");
+        let store = MemoryStore::default();
+        let config = config(&server.uri());
+
+        let err = complete_manual(&store, &accounts, "not-a-cookie-leak", &config)
+            .await
+            .unwrap_err();
+        let SignInError::Failed(msg) = err else {
+            panic!("expected Failed");
+        };
+        assert!(!format!("{msg:?}").contains("leak"), "{msg:?}");
+        assert!(server.received_requests().await.unwrap().is_empty());
+
+        for cookie in ["xoxd-synthetic", "d=xoxd-synthetic; d-s=1700000000"] {
+            let found = complete_manual(&store, &accounts, cookie, &config)
+                .await
+                .unwrap();
+            assert_eq!(found.len(), 1);
+            assert!(found[0].ready);
+        }
+    }
 }
