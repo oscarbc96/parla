@@ -21,7 +21,6 @@
   "packages": {
     ".": {
       "package-name": "parla",
-      "release-as": "0.0.2",
       "initial-version": "0.0.1",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
