@@ -47,6 +47,12 @@ pub const ISSUE_DRAFT_FORM: &str = "issue-draft";
 pub const ISSUE_DRAFT_TEXT: &str = "text";
 pub const ISSUE_DRAFT_LINK: &str = "link";
 pub const ISSUE_DRAFT_URL: &str = "url";
+/// The form a plugin's message action hands the message over in (see
+/// [`message_handoff`]): `action` is the entry's id, then the fields of the
+/// issue form.
+pub const MESSAGE_ACTION_FORM: &str = "message-action";
+/// The `action` field of [`MESSAGE_ACTION_FORM`].
+pub const MESSAGE_ACTION_ID: &str = "action";
 
 /// The state kept for one URL.
 #[derive(Clone)]
@@ -683,26 +689,51 @@ fn plugin_label(id: &str, manifest: &plugin_host::manifest::Manifest) -> SharedS
 /// The `issue-draft` form for `m`: its text (the provider's plain text),
 /// the link to it and its http(s) links, in order.
 pub fn issue_draft(m: &Message, parser: &dyn ContentParser, link: Option<&str>) -> ViewEvent {
-    use plugin_view::FieldValue::Text;
+    let (text, urls) = message_parts(m, parser);
+    let mut event = message_handoff(ISSUE_DRAFT_FORM, "", &text, link, &urls);
+    if let ViewEvent::Submit { values, .. } = &mut event {
+        // The issue form has no action field.
+        values.remove(0);
+    }
+    event
+}
+
+/// The text a hand-off carries for `m` (the provider's plain text) and its
+/// http(s) links, in order.
+pub fn message_parts(m: &Message, parser: &dyn ContentParser) -> (String, Vec<SharedString>) {
     let text = if m.plain.trim().is_empty() {
         &m.text
     } else {
         &m.plain
     };
+    (text.to_string(), links(&parser.parse(m), LINK_SCAN))
+}
+
+/// A message handed to a plugin as the submit of `form`: `action` (the
+/// message action's id), `text`, `link` (the link to the message, empty
+/// without one) and one `url` per link in it.
+pub fn message_handoff(
+    form: &str,
+    action: &str,
+    text: &str,
+    link: Option<&str>,
+    urls: &[SharedString],
+) -> ViewEvent {
+    use plugin_view::FieldValue::Text;
     let mut values = vec![
-        (ISSUE_DRAFT_TEXT.to_owned(), Text(text.to_string())),
+        (MESSAGE_ACTION_ID.to_owned(), Text(action.to_owned())),
+        (ISSUE_DRAFT_TEXT.to_owned(), Text(text.to_owned())),
         (
             ISSUE_DRAFT_LINK.to_owned(),
             Text(link.unwrap_or_default().to_owned()),
         ),
     ];
     values.extend(
-        links(&parser.parse(m), LINK_SCAN)
-            .into_iter()
+        urls.iter()
             .map(|url| (ISSUE_DRAFT_URL.to_owned(), Text(url.to_string()))),
     );
     ViewEvent::Submit {
-        form: ISSUE_DRAFT_FORM.to_owned(),
+        form: form.to_owned(),
         values,
     }
 }

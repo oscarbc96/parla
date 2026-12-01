@@ -13,7 +13,7 @@ it.
 | App and host-side crates (`crates/`, 24 crates) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
 | Plugin API (`crates/parla_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Plugin SDK (`plugins/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Example plugin (`plugins/examples/hello-command`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Example plugins (`plugins/examples/hello-command`, `plugins/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Test-only plugin guests (`plugins/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |

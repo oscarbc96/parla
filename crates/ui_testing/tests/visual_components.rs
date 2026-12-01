@@ -513,6 +513,7 @@ plain_tests!(
     thread_followed,
     composer_empty,
     composer_typing,
+    composer_presend_check,
     gif_picker_results,
     gif_picker_setup_card,
     gif_picker_install_card,

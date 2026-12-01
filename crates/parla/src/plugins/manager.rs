@@ -369,7 +369,8 @@ struct State {
     engine: PluginEngine,
     cache: OnceLock<Result<Arc<PrecompileCache>, String>>,
     precompiler: OnceLock<Arc<Precompiler>>,
-    slots: Mutex<HashMap<&'static str, Arc<Slot>>>,
+    /// One slot per plugin id that was called (installed plugins only).
+    slots: Mutex<HashMap<String, Arc<Slot>>>,
     /// Whether a provider's `api_key` exists, as last read (`None` unknown).
     keys: Mutex<HashMap<&'static str, bool>>,
     /// The install pipeline; made on first use.
@@ -1264,10 +1265,10 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         slots.get(id).cloned().unwrap_or_else(|| {
-            // The map is keyed by the catalog ids, which are static.
-            let key = official::get(id).map_or("", |o| o.id);
+            // Keyed by the plugin's own id: two local plugins never share
+            // an instance or a crash counter.
             let slot = Arc::new(Slot::new());
-            slots.insert(key, slot.clone());
+            slots.insert(id.to_owned(), slot.clone());
             slot
         })
     }
@@ -1395,6 +1396,258 @@ impl PluginManager {
             entry: entry_fingerprint(plugins, id),
         })
     }
+}
+
+// ------------------------------------------- pre-send checks, message actions
+
+/// How long Send waits for every pre-send check together. A check that has
+/// not answered by then is skipped for this message; it keeps running in
+/// the background, so a plugin that was still starting is ready next time.
+pub const PRESEND_BUDGET: Duration = Duration::from_millis(400);
+
+/// One pre-send check (`[[composer_transforms]]`, `kind = "check"`) of an
+/// installed, enabled plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresendCheck {
+    pub plugin: String,
+    /// The plugin's name, as its card and the composer show it.
+    pub name: String,
+    pub check: String,
+}
+
+/// One issue a pre-send check found, with the plugin that found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresendIssue {
+    pub plugin: String,
+    pub name: String,
+    pub issue: plugin_host::composer_checks::CheckIssue,
+}
+
+/// One `[[message_actions]]` entry of an installed, enabled plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginMessageAction {
+    pub plugin: String,
+    pub name: String,
+    pub action: String,
+    /// The entry's title (a key into the plugin's own strings shows the id).
+    pub title: String,
+}
+
+/// The name a plugin's manifest gives it (a key into its own strings shows
+/// the id).
+fn manifest_name(id: &str, manifest: &Manifest) -> String {
+    literal_or(&manifest.name, id)
+}
+
+fn literal_or(text: &plugin_host::manifest::LocalisedText, fallback: &str) -> String {
+    match text {
+        plugin_host::manifest::LocalisedText::Literal(t) => t.clone(),
+        plugin_host::manifest::LocalisedText::Key(_) => fallback.to_owned(),
+    }
+}
+
+impl PluginManager {
+    /// The installed, enabled plugins with their manifests, by id.
+    fn enabled_manifests(&self, plugins: &PluginsSettings) -> Vec<(String, Arc<Manifest>)> {
+        let mut out: Vec<(String, Arc<Manifest>)> = self
+            .state
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(id, _)| enabled(plugins, id))
+            .map(|(id, p)| (id.clone(), p.manifest.clone()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// The pre-send checks of the installed, enabled plugins, by plugin id
+    /// and then in manifest order. Empty until the installed plugins are
+    /// loaded.
+    pub fn presend_checks(&self, plugins: &PluginsSettings) -> Vec<PresendCheck> {
+        self.enabled_manifests(plugins)
+            .into_iter()
+            .flat_map(|(id, m)| {
+                let name = manifest_name(&id, &m);
+                plugin_host::composer_checks::checks(&m)
+                    .map(|t| PresendCheck {
+                        plugin: id.clone(),
+                        name: name.clone(),
+                        check: t.id.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The message actions of the installed, enabled plugins, by plugin id
+    /// and then in manifest order.
+    pub fn message_actions(&self, plugins: &PluginsSettings) -> Vec<PluginMessageAction> {
+        self.enabled_manifests(plugins)
+            .into_iter()
+            .flat_map(|(id, m)| {
+                let name = manifest_name(&id, &m);
+                m.contributions
+                    .message_actions
+                    .iter()
+                    .map(|a| PluginMessageAction {
+                        plugin: id.clone(),
+                        name: name.clone(),
+                        action: a.id.clone(),
+                        title: literal_or(&a.title, &a.id),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// One pre-send check of plugin `plugin` on `draft`.
+    pub async fn check_draft(
+        &self,
+        plugins: &PluginsSettings,
+        plugin: &str,
+        check: &str,
+        draft: &str,
+    ) -> Result<Vec<plugin_host::composer_checks::CheckIssue>, String> {
+        let (check, draft) = (check.to_owned(), draft.to_owned());
+        self.with_instance(plugins, plugin, move |engine, instance| {
+            Box::pin(async move {
+                plugin_host::composer_checks::check_draft(engine, instance, &check, &draft).await
+            })
+        })
+        .await
+    }
+
+    /// Every pre-send check on `draft`, together within `budget`: the
+    /// issues of the checks that answered in time, in check order. A check
+    /// that fails or is late is skipped (logged without the draft). Runs
+    /// on the Tokio runtime it is called from.
+    pub async fn run_presend_checks(
+        &self,
+        plugins: &PluginsSettings,
+        draft: &str,
+        budget: Duration,
+    ) -> Vec<PresendIssue> {
+        let checks = self.presend_checks(plugins);
+        let calls = checks.into_iter().map(|c| {
+            let (manager, plugins, draft) = (self.clone(), plugins.clone(), draft.to_owned());
+            let label = c.plugin.clone();
+            let task = async move {
+                let issues = manager
+                    .check_draft(&plugins, &c.plugin, &c.check, &draft)
+                    .await?;
+                Ok::<_, String>(
+                    issues
+                        .into_iter()
+                        .map(|issue| PresendIssue {
+                            plugin: c.plugin.clone(),
+                            name: c.name.clone(),
+                            issue,
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            };
+            (label, task)
+        });
+        within_budget(calls, budget)
+            .await
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The user picked plugin `plugin`'s message action `action` on
+    /// `message`: `message-actions.message-action`, then, when the plugin
+    /// has views, `handoff` (the message's text and links as a form
+    /// submit, the shape the issue form uses) under a new view id it owns.
+    pub async fn message_action(
+        &self,
+        plugins: &PluginsSettings,
+        plugin: &str,
+        action: &str,
+        message: plugin_host::view::MessageRef,
+        context: plugin_host::view::InvokeContext,
+        handoff: Option<(String, plugin_view::ViewEvent)>,
+    ) -> Result<(), String> {
+        let action = action.to_owned();
+        // Message content only with the grant to read messages.
+        let grant = self.state.installed(plugin).map(|p| p.grant);
+        let handoff = match grant {
+            Some(grant) => handoff.map(|(view, event)| (view, scoped_handoff(&grant, event))),
+            None => None,
+        };
+        self.with_instance(plugins, plugin, move |engine, instance| {
+            Box::pin(async move {
+                plugin_host::message_actions::message_action(
+                    engine, instance, &action, &message, &context,
+                )
+                .await?;
+                if let Some((view, event)) = handoff
+                    && instance
+                        .export_func("parla:plugin/views@0.1.0", "view-event")
+                        .is_some()
+                {
+                    plugin_host::views::view_event(engine, instance, &view, &event).await?;
+                }
+                Ok(())
+            })
+        })
+        .await
+    }
+}
+
+/// `handoff` as plugin `grant` may receive it: the message's text and links
+/// (and the link to it) only with `messages:read`; without it, only the
+/// `action` field, so the plugin learns which entry was picked and nothing
+/// of the message beyond the ids `message-action` already carries.
+pub fn scoped_handoff(grant: &Grant, handoff: plugin_view::ViewEvent) -> plugin_view::ViewEvent {
+    if grant
+        .read
+        .contains(&plugin_host::manifest::ReadArea::Messages)
+    {
+        return handoff;
+    }
+    match handoff {
+        plugin_view::ViewEvent::Submit { form, values } => plugin_view::ViewEvent::Submit {
+            form,
+            values: values
+                .into_iter()
+                .filter(|(k, _)| k == super::previews::MESSAGE_ACTION_ID)
+                .collect(),
+        },
+        other => other,
+    }
+}
+
+/// Runs each `(label, call)` as its own Tokio task and waits for all of
+/// them together for at most `budget`: the results of the ones that
+/// succeeded in time, in order. A late call keeps running detached; a late
+/// or failed one is logged by its label only.
+pub async fn within_budget<T: Send + 'static>(
+    calls: impl IntoIterator<
+        Item = (
+            String,
+            impl Future<Output = Result<T, String>> + Send + 'static,
+        ),
+    >,
+    budget: Duration,
+) -> Vec<T> {
+    let deadline = tokio::time::Instant::now() + budget;
+    let tasks: Vec<(String, tokio::task::JoinHandle<Result<T, String>>)> = calls
+        .into_iter()
+        .map(|(label, call)| (label, tokio::spawn(call)))
+        .collect();
+    let mut out = Vec::with_capacity(tasks.len());
+    for (label, task) in tasks {
+        match tokio::time::timeout_at(deadline, task).await {
+            Ok(Ok(Ok(value))) => out.push(value),
+            Ok(Ok(Err(e))) => crate::log::warn(&format!("pre-send check {label}: {e}")),
+            Ok(Err(_)) => crate::log::warn(&format!("pre-send check {label}: panicked")),
+            Err(_) => crate::log::warn(&format!("pre-send check {label}: skipped, late")),
+        }
+    }
+    out
 }
 
 /// What the settings page says about a refused file package. The error's
@@ -1688,6 +1941,47 @@ impl PluginManager {
             Err(e) => {
                 let trapped = loaded.instance.trapped();
                 self.note_failure(&id, &loaded.instance);
+                drop(guard);
+                if trapped {
+                    *slot.loaded.lock().await = None;
+                    slot.crash();
+                }
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// Runs `call` on plugin `id`'s instance, made first if needed. A
+    /// crashed instance is dropped and counted, like a render's.
+    async fn with_instance<T>(
+        &self,
+        plugins: &PluginsSettings,
+        id: &str,
+        call: impl for<'a> FnOnce(
+            &'a PluginEngine,
+            &'a mut PluginInstance,
+        ) -> futures::future::BoxFuture<
+            'a,
+            Result<T, plugin_host::guest::GuestError>,
+        >,
+    ) -> Result<T, String> {
+        let slot = self.slot(id);
+        if slot.blocked() {
+            return Err(format!("the {id} plugin keeps crashing"));
+        }
+        let installed = self.state.installed(id);
+        let mut guard = slot.loaded.lock().await;
+        self.prepare(installed.as_ref(), id, plugins, &mut guard)
+            .await?;
+        let loaded = guard.as_mut().expect("prepared above");
+        match call(&self.state.engine, &mut loaded.instance).await {
+            Ok(out) => {
+                slot.survived();
+                Ok(out)
+            }
+            Err(e) => {
+                let trapped = loaded.instance.trapped();
+                self.note_failure(id, &loaded.instance);
                 drop(guard);
                 if trapped {
                     *slot.loaded.lock().await = None;

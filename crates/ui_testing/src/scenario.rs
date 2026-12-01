@@ -58,6 +58,8 @@ pub struct Draft {
     pub snippet_languages: bool,
     /// The composer has a clip recorder backend, staged in this state.
     pub clip: Option<ClipStage>,
+    /// A plugin's pre-send check found these in the draft: the strip shows.
+    pub presend: Vec<components::presend::PresendFinding>,
 }
 
 /// How far the composer's clip recorder is staged.
@@ -2525,6 +2527,25 @@ fn composer(name: &'static str, draft: Option<Draft>) -> Scenario {
     s
 }
 
+/// A plugin's pre-send check found a misspelling: the strip above the
+/// composer with Fix, Send anyway and Edit (board PluginPanel).
+fn composer_presend_check() -> Scenario {
+    let text = "Tagging tomorow morning instead";
+    composer(
+        "composer_presend_check",
+        Some(Draft {
+            text: text.into(),
+            presend: vec![components::presend::PresendFinding {
+                plugin: "Spellguard".into(),
+                range: 8..15,
+                message: "\"tomorow\" looks misspelled".into(),
+                fix: Some("tomorrow".into()),
+            }],
+            ..Default::default()
+        }),
+    )
+}
+
 /// Someone else typing in the open conversation: the line above the composer.
 fn composer_typing() -> Scenario {
     let mut s = composer("composer_typing", None);
@@ -4721,6 +4742,7 @@ pub fn all() -> Vec<Scenario> {
             }),
         ),
         composer_custom_emoji(),
+        composer_presend_check(),
         composer_send_later("composer_send_later_menu", SendLaterStage::Menu, true),
         composer_send_later(
             "composer_send_later_custom",

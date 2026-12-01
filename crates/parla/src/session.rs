@@ -3408,6 +3408,79 @@ impl TimelineSource for WorkspaceSession {
         service.create_issue(&manager, &plugins, m, self.content.as_ref(), link, this, cx);
     }
 
+    fn plugin_actions(
+        &self,
+        _m: &Message,
+        cx: &App,
+    ) -> Vec<components::message_actions::PluginMenuAction> {
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>() else {
+            return Vec::new();
+        };
+        manager
+            .message_actions(&self.settings(cx).plugins)
+            .into_iter()
+            .map(|a| components::message_actions::PluginMenuAction {
+                plugin: a.name.into(),
+                label: a.title.into(),
+            })
+            .collect()
+    }
+
+    fn run_plugin_action(&mut self, m: &Message, ix: usize, cx: &mut App) {
+        use crate::plugins::previews::{MESSAGE_ACTION_FORM, message_handoff, message_parts};
+        let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins.clone();
+        let Some(action) = manager.message_actions(&plugins).into_iter().nth(ix) else {
+            return;
+        };
+        let message = plugin_host::view::MessageRef {
+            conversation: m.id.conversation.0.to_string(),
+            message: m.id.ts.0.to_string(),
+        };
+        let context = plugin_host::view::InvokeContext {
+            workspace: None,
+            conversation: Some(message.conversation.clone()),
+            thread: m.thread_root.as_ref().map(|t| t.0.to_string()),
+            message: Some(message.clone()),
+        };
+        // The message's text and links go along as a form submit (the
+        // issue form's shape): the plugin API has no message read yet.
+        let (text, urls) = message_parts(m, self.content.as_ref());
+        let link = self.provider.web_url(&m.id);
+        let view = crate::plugins::ui::next_view_id(&action.plugin);
+        let handoff = message_handoff(
+            MESSAGE_ACTION_FORM,
+            &action.action,
+            &text,
+            link.as_deref(),
+            &urls,
+        );
+        let handle = crate::runtime::handle(cx);
+        let this = self.this.clone();
+        cx.spawn(async move |cx| {
+            let out = crate::plugins::manager::on_runtime(handle, async move {
+                manager
+                    .message_action(
+                        &plugins,
+                        &action.plugin,
+                        &action.action,
+                        message,
+                        context,
+                        Some((view, handoff)),
+                    )
+                    .await
+            })
+            .await;
+            if let Ok(Err(e)) = out {
+                crate::log::warn(&format!("plugin message action: {e}"));
+            }
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
     fn offline(&self) -> bool {
         self.state.connection == domain::Connection::Offline
     }
@@ -3696,6 +3769,38 @@ impl components::CollectionsSource for WorkspaceSession {
 }
 
 impl ComposerSource for WorkspaceSession {
+    fn presend_check(
+        &mut self,
+        draft: &str,
+        cx: &mut App,
+    ) -> Option<gpui::Task<Vec<components::presend::PresendFinding>>> {
+        let manager = cx.try_global::<crate::plugins::PluginManager>()?.clone();
+        let plugins = self.settings(cx).plugins.clone();
+        if manager.presend_checks(&plugins).is_empty() {
+            return None;
+        }
+        // The budget is a Tokio timer: without the runtime, nothing is checked.
+        let handle = crate::runtime::handle(cx)?;
+        let draft = draft.to_owned();
+        Some(cx.background_spawn(async move {
+            let budget = crate::plugins::manager::PRESEND_BUDGET;
+            let issues = crate::plugins::manager::on_runtime(Some(handle), async move {
+                manager.run_presend_checks(&plugins, &draft, budget).await
+            })
+            .await
+            .unwrap_or_default();
+            issues
+                .into_iter()
+                .map(|i| components::presend::PresendFinding {
+                    plugin: i.name.into(),
+                    range: i.issue.range,
+                    message: i.issue.message.into(),
+                    fix: i.issue.fix.map(Into::into),
+                })
+                .collect()
+        }))
+    }
+
     fn typed(&mut self, c: ConversationId, thread: Option<domain::MessageTs>, cx: &mut App) {
         // Most keystrokes fall inside the throttle: skip the input for them.
         let now = std::time::Instant::now();

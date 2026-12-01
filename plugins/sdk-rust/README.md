@@ -72,6 +72,42 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
   `features = ["testing"]`. `export!` does nothing on native targets, and
   a native build without `testing` stops with a `compile_error!`.
 
+## Pre-send checks
+
+A `[[composer_transforms]]` entry with `kind = "check"` runs when the user
+presses Send. The host calls `composer_transform(id, draft)` with the draft
+(at most 40 KB) and expects `TransformResult::Issues`: each `Issue` is a byte
+range of the draft (on character boundaries), a plain-text `message` and an
+optional `fix`, the text that replaces the range when the user picks **Fix**.
+At most 50 issues; a `Replace` answer, a range off a character boundary or
+more issues are refused. The call has 100 ms, and the app waits at most
+400 ms for every check together: a check that is late or fails is skipped
+and the message can still be sent. The install dialog lists a check as
+"Read your draft before it is sent". `plugins/examples/todo-check` is a
+complete check that flags a `TODO` left in a message:
+
+```toml
+[[composer_transforms]]
+id = "todo"
+kind = "check"
+title = "Unfinished TODO"
+```
+
+## Message actions
+
+Each `[[message_actions]]` entry (`id`, `title`) is listed under **Plugins**
+in a message's menu with the plugin's name. Picking it calls
+`message_action(id, message, context)` with the message's ids. The plugin
+API cannot read message text yet, so when the plugin also exports `views`,
+the host then hands the message over as a form submit to a new view id the
+plugin owns: `view_event(view, Event::Submit { form: "message-action",
+values })` with the text values `action` (the entry's id), `text`, `link`
+(the link to the message, empty without one) and one `url` per link in it.
+`text`, `link` and the `url`s come only with `workspace_read =
+["messages:read"]` in the manifest (the user grants it at install); without
+it the form carries `action` alone.
+Both calls are user actions, so `ui.copy` and `ui.open-url` work there.
+
 ## In this repo
 
 The SDK lives in the guest workspace `plugins/`, which the host workspace

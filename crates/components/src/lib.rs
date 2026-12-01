@@ -58,6 +58,7 @@ pub mod plugin_install;
 pub mod plugin_panel;
 pub mod plugin_view;
 pub mod popover;
+pub mod presend;
 pub mod profile_panel;
 pub(crate) mod pump;
 pub mod quick_switcher;

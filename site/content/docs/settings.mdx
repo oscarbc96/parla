@@ -204,6 +204,18 @@ allow, such as a host it did not declare, a notice names the plugin and what it
 tried; **Review** opens Settings, Plugins. One notice per plugin and permission
 shows until you dismiss it.
 
+Plugins can also check a message before it is sent and add entries to a
+message's menu. When an installed, turned-on plugin checks messages, **Send**
+asks it first: if it finds something, a strip above the message box names the
+issue and the plugin, with **Fix** (when the plugin offers a correction),
+**Send anyway** and **Edit**. Typing again closes the strip. A plugin that does
+not answer quickly is skipped for that message, so a check never stops you
+from sending. A plugin's own message actions appear under **Plugins** in a
+message's menu, each with the plugin's name; picking one tells the plugin which
+message you picked, and hands it the message's text and links only if the
+plugin has permission to read messages. The install dialog lists both: "Read your
+draft before it is sent" and "Add message actions".
+
 Settings, Plugins has the official GIF providers, GIPHY and KLIPY. They are not
 part of the app: install one from this page, or from its tab in the picker.
 Parla downloads that plugin's package from the Parla GitHub release for this
