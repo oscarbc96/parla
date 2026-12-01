@@ -26,3 +26,17 @@ pub fn is_conversation_id(s: &str) -> bool {
 pub fn is_slack_host(host: &str) -> bool {
     host == "slack.com" || host.ends_with(".slack.com")
 }
+
+/// Whether a socket URL the server sent mid-session (`reconnect_url`) may replace
+/// `current`: the next connect sends the session cookie to it. The scheme must not
+/// change, and the host is either the one already connected to or, over TLS, a
+/// Slack host.
+pub fn is_resume_url(current: &url::Url, candidate: &url::Url) -> bool {
+    if candidate.scheme() != current.scheme() {
+        return false;
+    }
+    let Some(host) = candidate.host_str() else {
+        return false;
+    };
+    current.host_str() == Some(host) || (candidate.scheme() == "wss" && is_slack_host(host))
+}

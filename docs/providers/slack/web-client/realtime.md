@@ -20,7 +20,10 @@ Fixtures: `ws-send-ping.json`, `ws-pong.json`.
 `{"type":"reconnect_url","url":"wss://...?frt=...&token=..."}`; the URL is a
 credential. Fixture: `ws-reconnect_url.json`.
 
-Parla keeps the latest one and tries it once on the next reconnect. A stale one
+Parla keeps the latest one and tries it once on the next reconnect, but only if it
+has the scheme of the current connection and its host is the current host or, over
+`wss`, `slack.com` or a subdomain; any other URL is dropped (the reconnect sends the
+session cookie to it) and the next connect is a fresh one. A stale one
 (for example after a long sleep) can be refused with HTTP 401; that is not a sign
 the session ended, so Parla falls back to a fresh connect URL (a 401 on a fresh URL
 still means the session expired). The reconnect backoff restarts at its minimum
@@ -33,6 +36,11 @@ delivers nothing, so it dies by pong timeout (about 71 s: 60 s of silence plus a
 Parla discards the resume URL, reconnects fresh through the connect URL fetch
 after the normal backoff, and does not restart the backoff for that connection.
 A resumed connection that delivered real frames keeps its latest `reconnect_url`.
+
+A connection counts as connected on its first frame, unless that frame is `error`
+(for example `Socket URL has expired`) or `goodbye`: the server is turning the
+socket down, so Parla reports no connection, runs no reconnect catch-up, drops
+that `error` frame and reconnects after the normal backoff.
 
 A queued send waits for the normal backoff reconnect; only the user's "Retry now"
 skips the wait, and even then never starts two attempts less than 5 s apart. A

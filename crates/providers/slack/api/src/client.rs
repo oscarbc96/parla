@@ -195,8 +195,38 @@ pub(crate) fn decode_response<R: DeserializeOwned>(
     serde_path_to_error::deserialize(value).map_err(|e| ApiError::Decode {
         method,
         pointer: pointer_of(&e.path().to_string()),
-        message: e.inner().to_string(),
+        message: decode_message(&e.inner().to_string()),
     })
+}
+
+/// A serde message without the value it quotes. serde embeds the offending value
+/// (`invalid type: string "<content>", expected u64`), which can be message text or a
+/// token, and `ApiError` messages hold no content. What stays is the kind and the
+/// `, expected ...` tail, both of which come from our own types.
+fn decode_message(raw: &str) -> String {
+    // These name only a field of the target struct.
+    if raw.starts_with("missing field `") || raw.starts_with("duplicate field `") {
+        return raw.to_string();
+    }
+    const KINDS: [&str; 5] = [
+        "invalid type",
+        "invalid value",
+        "invalid length",
+        "unknown variant",
+        "unknown field",
+    ];
+    let Some(kind) = KINDS.iter().find(|k| raw.starts_with(**k)) else {
+        return "invalid data".to_string();
+    };
+    // These two endings have no `expected` tail, so one found in them is the value's.
+    if raw.ends_with(", there are no variants") || raw.ends_with(", there are no fields") {
+        return (*kind).to_string();
+    }
+    // The last one: the value comes before the tail and may hold the same words.
+    match raw.rfind(", expected ") {
+        Some(at) => format!("{kind}{}", &raw[at..]),
+        None => (*kind).to_string(),
+    }
 }
 
 fn pointer_of(path: &str) -> String {

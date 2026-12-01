@@ -457,7 +457,17 @@ async fn session(
                 match msg {
                     Message::Text(text) => {
                         cx.record(redact::record::Direction::Receive, &text);
-                        if !announced {
+                        let ev = match parse_frame(&text) {
+                            Ok(ev) => Some(ev),
+                            // Keep a well-formed frame we could not read visible as `Unknown`.
+                            Err(_) => unreadable(&text),
+                        };
+                        // An `error` or `goodbye` first frame is the server turning the
+                        // socket down, not a working connection: announcing it would
+                        // start reconnect catch-up for nothing.
+                        let refusal =
+                            matches!(ev, Some(SlackEvent::Error { .. } | SlackEvent::Goodbye));
+                        if !announced && !refusal {
                             announced = true;
                             first_frame = true;
                             cx.connected_at = Some(Instant::now());
@@ -466,22 +476,19 @@ async fn session(
                             }
                             *reconnect = true;
                         }
-                        let ev = match parse_frame(&text) {
-                            Ok(ev) => ev,
-                            // Keep a well-formed frame we could not read visible as `Unknown`.
-                            Err(_) => match unreadable(&text) {
-                                Some(ev) => ev,
-                                None => continue,
-                            },
-                        };
+                        let Some(ev) = ev else { continue };
                         if first_frame {
                             first_frame = false;
-                        } else if !matches!(ev, SlackEvent::ReconnectUrl { .. }) {
+                        } else if announced && !matches!(ev, SlackEvent::ReconnectUrl { .. }) {
                             cx.delivered = true;
                         }
                         match &ev {
-                            SlackEvent::ReconnectUrl { url } => {
-                                *resume = Url::parse(url).ok();
+                            SlackEvent::ReconnectUrl { url: next } => {
+                                // The next attempt sends the session cookie to this
+                                // URL, so one that leaves the current origin is dropped.
+                                *resume = Url::parse(next)
+                                    .ok()
+                                    .filter(|to| slack_api::validate::is_resume_url(&url, to));
                                 continue;
                             }
                             SlackEvent::Goodbye => {
@@ -491,6 +498,11 @@ async fn session(
                                 return Ok(End::Auth);
                             }
                             _ => {}
+                        }
+                        // Nothing is delivered ahead of `Connected`: the server closes
+                        // the socket after an `error` first frame.
+                        if !announced {
+                            continue;
                         }
                         if !cx.emit(ConnEvent::Event(ev)).await {
                             return Ok(End::Stop);

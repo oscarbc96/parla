@@ -813,3 +813,117 @@ async fn a_send_backlog_does_not_shorten_the_backoff() {
     assert!(third >= 380, "third gap {third} ms did not back off");
     h.shutdown();
 }
+
+/// A `reconnect_url` naming another host is not followed: the next attempt would
+/// send the session cookie there.
+#[tokio::test]
+async fn reconnect_url_to_another_host_is_not_dialed() {
+    let other = FakeServer::start(Vec::new()).await;
+    // Same machine, different host name than the `127.0.0.1` we are connected to.
+    let foreign = format!("ws://localhost:{}/", other.addr.port());
+    let server = FakeServer::start(vec![
+        Script {
+            steps: vec![
+                hello(),
+                Step::Send(format!(r#"{{"type":"reconnect_url","url":"{foreign}"}}"#)),
+                Step::Sleep(Duration::from_millis(50)),
+                Step::Drop,
+            ],
+            ..Script::default()
+        },
+        Script {
+            steps: vec![hello()],
+            ..Script::default()
+        },
+    ])
+    .await;
+    let urls = FakeUrls::new(Ok(server.url()));
+    let mut c = cfg();
+    c.backoff_min = Duration::from_millis(10);
+    c.backoff_max = Duration::from_millis(20);
+    let (h, mut rx) = spawn(c, urls.clone(), &tokio::runtime::Handle::current());
+    let mut connected = 0;
+    while connected < 2 {
+        if let ConnEvent::Connected { .. } = next(&mut rx).await {
+            connected += 1;
+        }
+    }
+    assert!(
+        other.handshakes().is_empty(),
+        "the foreign resume host was dialed"
+    );
+    assert_eq!(urls.count(), 2, "a fresh url replaced the foreign one");
+    assert_eq!(server.handshakes().len(), 2);
+    h.shutdown();
+}
+
+/// A `reconnect_url` with another scheme is not followed either.
+#[tokio::test]
+async fn reconnect_url_with_another_scheme_is_dropped() {
+    let server = FakeServer::start(Vec::new()).await;
+    let foreign = format!("wss://127.0.0.1:{}/", server.addr.port());
+    server.push_script(Script {
+        steps: vec![
+            hello(),
+            Step::Send(format!(r#"{{"type":"reconnect_url","url":"{foreign}"}}"#)),
+            Step::Drop,
+        ],
+        ..Script::default()
+    });
+    server.push_script(Script {
+        steps: vec![hello(), Step::Drop],
+        ..Script::default()
+    });
+    let urls = FakeUrls::new(Ok(server.url()));
+    let mut c = cfg();
+    c.backoff_min = Duration::from_millis(10);
+    let (h, mut rx) = spawn(c, urls.clone(), &tokio::runtime::Handle::current());
+    let first = next_reason(&mut rx).await;
+    assert!(first.contains("fresh"), "{first}");
+    let second = next_reason(&mut rx).await;
+    assert!(second.contains("fresh"), "{second}");
+    assert_eq!(urls.count(), 2);
+    h.shutdown();
+}
+
+/// An `error` first frame is not a working connection: no `Connected`, so no
+/// reconnect catch-up runs for a socket the server is about to close.
+#[tokio::test]
+async fn error_first_frame_does_not_announce_connected() {
+    let server = FakeServer::start(vec![Script {
+        steps: vec![
+            Step::Send(
+                r#"{"type":"error","error":{"code":1,"msg":"Socket URL has expired"}}"#.into(),
+            ),
+            Step::Close(1000, ""),
+        ],
+        ..Script::default()
+    }])
+    .await;
+    let urls = FakeUrls::new(Ok(server.url()));
+    let (h, mut rx) = spawn(cfg(), urls, &tokio::runtime::Handle::current());
+    let first = next(&mut rx).await;
+    assert!(
+        matches!(&first, ConnEvent::Disconnected { reason } if reason.contains("never connected")),
+        "{first:?}"
+    );
+    h.shutdown();
+}
+
+/// A `goodbye` first frame does not announce `Connected` either.
+#[tokio::test]
+async fn goodbye_first_frame_does_not_announce_connected() {
+    let server = FakeServer::start(vec![Script {
+        steps: vec![Step::Send(r#"{"type":"goodbye"}"#.into())],
+        ..Script::default()
+    }])
+    .await;
+    let urls = FakeUrls::new(Ok(server.url()));
+    let (h, mut rx) = spawn(cfg(), urls, &tokio::runtime::Handle::current());
+    let first = next(&mut rx).await;
+    assert!(
+        matches!(&first, ConnEvent::Disconnected { reason } if reason.contains("server goodbye")),
+        "{first:?}"
+    );
+    h.shutdown();
+}
