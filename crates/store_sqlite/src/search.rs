@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use domain::{ConversationId, Has, MessageId, MessageTs, SearchHit, SearchQuery};
-use rusqlite::Connection;
+use domain::{Has, SearchQuery};
 use rusqlite::types::Value;
+use rusqlite::{Connection, Row};
 use store::StoreError;
 
 use crate::err::other as db;
@@ -131,12 +131,17 @@ pub(crate) fn snippet(plain: &str, targets: &[Target]) -> String {
     words[start..(start + WORDS).min(words.len())].join(" ")
 }
 
-pub(crate) fn search_filtered(
-    c: &Connection,
-    q: &SearchQuery,
-    limit: usize,
-) -> Result<Vec<SearchHit>, StoreError> {
-    let fts = crate::search::fts_query(&q.text);
+/// Column of the rank in a [`filtered_sql`] row, after the message columns.
+const RANK_COL: usize = 16;
+/// Column of `plain` in the message columns.
+const PLAIN_COL: usize = 6;
+
+/// The filtered search statement and its arguments. Every row is the message
+/// columns of `store_impl` followed by the `bm25` rank (0 without text), so a
+/// hit and its message come from one read. Without text the newest messages
+/// come first, read in `messages_ts` order. Shared with the query-plan test.
+pub(crate) fn filtered_sql(q: &SearchQuery, limit: usize) -> (String, Vec<Value>) {
+    let fts = fts_query(&q.text);
     let mut args: Vec<Value> = Vec::new();
     let mut wh: Vec<String> = Vec::new();
     let push = |args: &mut Vec<Value>, v: Value| {
@@ -194,9 +199,10 @@ pub(crate) fn search_filtered(
     } else {
         format!("WHERE {}", wh.join(" AND "))
     };
+    let cols = crate::store_impl::msg_cols("m");
     let sql = if fts.is_some() {
         format!(
-            "SELECT m.conversation_id, m.ts, m.plain, bm25(messages_fts) AS r \
+            "SELECT {cols}, bm25(messages_fts) AS r \
              FROM messages_fts \
              JOIN messages_fts_map f ON f.rowid = messages_fts.rowid \
              JOIN messages m ON m.conversation_id = f.conversation_id AND m.ts = f.ts \
@@ -204,24 +210,31 @@ pub(crate) fn search_filtered(
         )
     } else {
         format!(
-            "SELECT m.conversation_id, m.ts, m.plain, 0.0 AS r FROM messages m \
+            "SELECT {cols}, 0.0 AS r FROM messages m \
              {cond} ORDER BY m.ts_key DESC, m.ts DESC LIMIT {lim}"
         )
     };
+    (sql, args)
+}
+
+/// Runs the filtered search; `map` builds each result from its row (the
+/// message columns), its snippet and its rank (`-bm25`, higher is better).
+pub(crate) fn search_filtered<T>(
+    c: &Connection,
+    q: &SearchQuery,
+    limit: usize,
+    mut map: impl FnMut(&Row, Arc<str>, f64) -> Result<T, StoreError>,
+) -> Result<Vec<T>, StoreError> {
+    let (sql, args) = filtered_sql(q, limit);
     let mut st = c.prepare(&sql).map_err(db)?;
     let mut rows = st.query(rusqlite::params_from_iter(args)).map_err(db)?;
     let targets = targets(&q.text);
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(db)? {
-        let plain: String = r.get(2).map_err(db)?;
-        out.push(SearchHit {
-            id: MessageId {
-                conversation: ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
-                ts: MessageTs(Arc::from(r.get::<_, String>(1).map_err(db)?)),
-            },
-            snippet: Arc::from(snippet(&plain, &targets)),
-            rank: -r.get::<_, f64>(3).map_err(db)?,
-        });
+        let plain = r.get_ref(PLAIN_COL).map_err(db)?;
+        let snippet = Arc::from(snippet(plain.as_str().map_err(db)?, &targets));
+        let rank = -r.get::<_, f64>(RANK_COL).map_err(db)?;
+        out.push(map(r, snippet, rank)?);
     }
     Ok(out)
 }

@@ -327,6 +327,25 @@ impl SqliteStore {
         })
     }
 
+    /// `EXPLAIN QUERY PLAN` detail lines of the filtered search for `q`.
+    #[cfg(feature = "test-support")]
+    pub fn explain_search_filtered(
+        &self,
+        ws: &WorkspaceKey,
+        q: &domain::SearchQuery,
+    ) -> BoxFuture<'_, Result<Vec<String>, StoreError>> {
+        let (query, args) = crate::search::filtered_sql(q, 50);
+        let sql = format!("EXPLAIN QUERY PLAN {query}");
+        self.read(ws, move |c, _| {
+            let other = crate::err::other;
+            let mut st = c.prepare(&sql).map_err(other)?;
+            let rows = st
+                .query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3))
+                .map_err(other)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(other)
+        })
+    }
+
     #[cfg(feature = "test-support")]
     fn explain(
         &self,

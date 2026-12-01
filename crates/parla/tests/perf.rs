@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use components::SearchSource as _;
 use domain::test_support::fixture::{
     self, conversation_id, member_id, perf_workspace, perf_workspaces,
 };
@@ -234,7 +235,7 @@ impl Store for CountingStore {
         ws: &WorkspaceKey,
         q: &domain::SearchQuery,
         limit: usize,
-    ) -> R<'_, Vec<SearchHit>> {
+    ) -> R<'_, Vec<domain::MessageHit>> {
         self.read();
         self.inner.search_filtered(ws, q, limit)
     }
@@ -468,6 +469,49 @@ async fn allocations_per_live_event_within_budget(cx: &mut TestAppContext) {
         "alloc.event: {per_event} > ceiling {}",
         ceiling("alloc_per_event")
     );
+}
+
+/// A local message search is one store read: the hits come back with their
+/// messages, not one `message()` read per hit on the shared reader threads.
+#[gpui::test]
+async fn session_search_is_one_store_read(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = Arc::new(FakeProvider::new("w1", uid("u1")));
+    p.add_conversation(conv("C1", "general"));
+    p.add_member(member("u1", "Me"));
+    let st = CountingStore::new(true);
+    let s = session(cx, &p, &st);
+    let key = s.read_with(cx, |s, _| s.state().workspace.clone());
+    let messages = (0..10)
+        .map(|n| {
+            domain::test_support::msg(
+                "C1",
+                &format!("17000000{n:02}.000000"),
+                "the deploy is done",
+            )
+        })
+        .collect();
+    st.inner
+        .apply(
+            &key,
+            PersistOp::Messages {
+                conversation: cid("C1"),
+                messages,
+            },
+        )
+        .await
+        .unwrap();
+    cx.run_until_parked();
+    let before = st.reads();
+    s.update(cx, |s, cx| {
+        s.search(components::SearchScope::Messages, "deploy".into(), cx)
+    });
+    cx.run_until_parked();
+    let rows = s.read_with(cx, |s, _| s.search_results().rows.len());
+    assert_eq!(rows, 10, "every local hit is listed");
+    let reads = st.reads() - before;
+    println!("search.reads measured: {reads} store reads for 10 hits");
+    assert_eq!(reads, 1, "a session search is one store read");
 }
 
 #[gpui::test]

@@ -597,7 +597,7 @@ impl Store for MemoryStore {
         ws: &WorkspaceKey,
         q: &SearchQuery,
         limit: usize,
-    ) -> BoxFuture<'_, Result<Vec<SearchHit>, StoreError>> {
+    ) -> BoxFuture<'_, Result<Vec<domain::MessageHit>, StoreError>> {
         let terms: Vec<String> = q
             .text
             .split_whitespace()
@@ -642,10 +642,10 @@ impl Store for MemoryStore {
             hits.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
             hits.into_iter()
                 .take(limit)
-                .map(|m| SearchHit {
-                    id: m.id.clone(),
+                .map(|m| domain::MessageHit {
+                    message: m.clone(),
                     snippet: m.plain.clone(),
-                    rank: 0.0,
+                    source: domain::HitSource::Local,
                 })
                 .collect()
         });

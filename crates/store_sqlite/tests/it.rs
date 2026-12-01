@@ -17,4 +17,5 @@ mod remove;
 mod retention;
 mod rows;
 mod search;
+mod search_plan;
 mod topic;

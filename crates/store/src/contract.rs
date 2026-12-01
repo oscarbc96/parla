@@ -785,9 +785,12 @@ pub async fn search_filtered_by_author_conversation_and_dates(s: &dyn Store) {
         vec![by("u1", msg("C2", D2, "deploy elsewhere"))],
     )
     .await;
-    let ids = |hits: Vec<domain::SearchHit>| {
+    let ids = |hits: Vec<domain::MessageHit>| {
         hits.iter()
-            .map(|h| format!("{}/{}", h.id.conversation.0, &h.id.ts.0[..10]))
+            .map(|h| {
+                let id = &h.message.id;
+                format!("{}/{}", id.conversation.0, &id.ts.0[..10])
+            })
             .collect::<Vec<_>>()
     };
     let mut f = q();
@@ -841,10 +844,16 @@ pub async fn search_filtered_empty_text_lists_newest(s: &dyn Store) {
     f.authors = vec![uid("u1")];
     let got = s.search_filtered(&w, &f, 2).await.unwrap();
     assert_eq!(
-        got.iter().map(|h| &h.id.ts.0[..10]).collect::<Vec<_>>(),
+        got.iter()
+            .map(|h| &h.message.id.ts.0[..10])
+            .collect::<Vec<_>>(),
         ["1704300000", "1704200000"]
     );
     assert!(!got[0].snippet.is_empty());
+    // Each hit carries its whole message: no second read to show it.
+    assert_eq!(&*got[0].message.plain, "three");
+    assert_eq!(got[0].message.author, Some(uid("u1")));
+    assert_eq!(got[0].source, domain::HitSource::Local);
 }
 
 pub async fn search_filtered_has_file(s: &dyn Store) {
@@ -889,11 +898,13 @@ pub async fn search_filtered_has_file(s: &dyn Store) {
     f.has = vec![Has::File];
     let got = s.search_filtered(&w, &f, 10).await.unwrap();
     assert_eq!(got.len(), 1);
-    assert_eq!(&got[0].id.ts.0[..10], "1704100000");
+    assert_eq!(&got[0].message.id.ts.0[..10], "1704100000");
+    assert_eq!(got[0].message.files.len(), 1);
     f.has = vec![Has::Reaction];
     let got = s.search_filtered(&w, &f, 10).await.unwrap();
     assert_eq!(got.len(), 1);
-    assert_eq!(&got[0].id.ts.0[..10], "1704200000");
+    assert_eq!(&got[0].message.id.ts.0[..10], "1704200000");
+    assert_eq!(got[0].message.reactions.len(), 1);
     f.has = vec![Has::File, Has::Reaction];
     assert!(s.search_filtered(&w, &f, 10).await.unwrap().is_empty());
 }

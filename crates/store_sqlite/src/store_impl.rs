@@ -76,6 +76,16 @@ const MSG_COLS: &str = "conversation_id, ts, thread_ts, broadcast, author, text,
     mentions, files, reactions, reply_count, latest_reply, reply_users, edited_ts, \
     client_msg_id, ext";
 
+/// [`MSG_COLS`] qualified with a table alias, for joins where a bare column
+/// name is ambiguous.
+pub(crate) fn msg_cols(alias: &str) -> String {
+    MSG_COLS
+        .split(',')
+        .map(|c| format!("{alias}.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The window query: one conversation's messages older than `(?2, ?4)` in
 /// `(ts_key, ts)` order, newest first. `ts_key <= ?2` keeps the plain range
 /// seek; the pair keeps messages that share a `ts_key` (unparsable ids all
@@ -115,7 +125,7 @@ pub(crate) fn latest_sql() -> &'static str {
      FROM conversations"
 }
 
-fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreError> {
+pub(crate) fn message_from_row(r: &Row, codec: &Codec) -> Result<Message, StoreError> {
     let s = |i: usize| r.get::<_, String>(i).map_err(db);
     let os = |i: usize| r.get::<_, Option<String>>(i).map_err(db);
     let blob = |i: usize| r.get::<_, Option<Vec<u8>>>(i).map_err(db);
@@ -835,7 +845,16 @@ impl Store for SqliteStore {
             if crate::search::fts_query(&q.text).is_none() {
                 return Ok(Vec::new());
             }
-            crate::search::search_filtered(c, &q, limit)
+            crate::search::search_filtered(c, &q, limit, |r, snippet, rank| {
+                Ok(SearchHit {
+                    id: MessageId {
+                        conversation: ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
+                        ts: mts(r.get::<_, String>(1).map_err(db)?),
+                    },
+                    snippet,
+                    rank,
+                })
+            })
         })
     }
 
@@ -949,9 +968,17 @@ impl Store for SqliteStore {
         ws: &WorkspaceKey,
         q: &domain::SearchQuery,
         limit: usize,
-    ) -> BoxFuture<'_, Result<Vec<SearchHit>, StoreError>> {
+    ) -> BoxFuture<'_, Result<Vec<domain::MessageHit>, StoreError>> {
         let q = q.clone();
-        self.read(ws, move |c, _| crate::search::search_filtered(c, &q, limit))
+        self.read(ws, move |c, codec| {
+            crate::search::search_filtered(c, &q, limit, |r, snippet, _| {
+                Ok(domain::MessageHit {
+                    message: message_from_row(r, codec)?,
+                    snippet,
+                    source: domain::HitSource::Local,
+                })
+            })
+        })
     }
 
     fn user_groups(
