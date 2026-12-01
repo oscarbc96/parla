@@ -377,3 +377,39 @@ fn bad_context_drops_the_binding_instead_of_going_global() {
         );
     }
 }
+
+const TWO_COMPOSER_BLOCKS: &str = r#"[{"context":"Composer","bindings":{"cmd-j":"composer::X"}},{"context":"Composer","bindings":{"cmd-k":"composer::Y"}}]"#;
+
+fn resolves_to(text: &str, default: &str, keys: &str) -> Vec<String> {
+    let known = |a: &str| a.starts_with("composer::");
+    let (bindings, _) = resolve_bindings(&parse(default), &parse(text), &known);
+    bindings
+        .into_iter()
+        .filter(|b| settings::canonical_keys(&b.keystrokes) == settings::canonical_keys(keys))
+        .map(|b| b.action)
+        .collect()
+}
+
+#[test]
+fn set_user_binding_clears_the_same_keys_in_later_blocks_of_the_context() {
+    let out = settings::set_user_binding(
+        TWO_COMPOSER_BLOCKS,
+        Some("Composer"),
+        "cmd-k",
+        Some("composer::X"),
+    )
+    .unwrap();
+    assert_eq!(resolves_to(&out, "[]", "cmd-k"), ["composer::X"], "{out}");
+}
+
+#[test]
+fn set_user_binding_null_unbind_wins_over_later_blocks_of_the_context() {
+    let default = r#"[{"context":"Composer","bindings":{"cmd-k":"composer::D"}}]"#;
+    assert_eq!(
+        resolves_to(TWO_COMPOSER_BLOCKS, default, "cmd-k"),
+        ["composer::Y"]
+    );
+    let out =
+        settings::set_user_binding(TWO_COMPOSER_BLOCKS, Some("Composer"), "cmd-k", None).unwrap();
+    assert!(resolves_to(&out, default, "cmd-k").is_empty(), "{out}");
+}

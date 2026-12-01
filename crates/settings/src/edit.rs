@@ -128,8 +128,32 @@ pub fn set_user_binding(
     if text.as_bytes().get(open) != Some(&b'[') {
         return None;
     }
-    let blocks = elements(text, open)?;
     let canon = crate::keymap::canonical_keys(keystrokes);
+    // Later blocks win when resolved, so the same keys in any other block of
+    // this context would hide the entry written below: drop them.
+    let mut text = text.to_string();
+    'again: loop {
+        let mut first = true;
+        for (start, _) in elements(&text, open)? {
+            if text.as_bytes()[start] != b'{' || block_context(&text, start)?.as_deref() != context
+            {
+                continue;
+            }
+            if std::mem::take(&mut first) {
+                continue;
+            }
+            if let Some(bs) = bindings_open(&text, start)?
+                && remove_one(&mut text, bs, &|k, _| {
+                    crate::keymap::canonical_keys(k) == canon
+                })?
+            {
+                continue 'again;
+            }
+        }
+        break;
+    }
+    let text = text.as_str();
+    let blocks = elements(text, open)?;
     for &(start, _) in &blocks {
         if text.as_bytes()[start] != b'{' || block_context(text, start)?.as_deref() != context {
             continue;
