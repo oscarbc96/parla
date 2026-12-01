@@ -35,10 +35,17 @@ describe("release-please config", () => {
       expect(config[k]).toBeUndefined();
     }
   });
-  test("v0.0.1 shipped, so no release-as pin keeps proposing it again", () => {
+  test("releases have shipped, so no release-as pin keeps proposing one again", () => {
     expect(config.packages["."]["initial-version"]).toBe("0.0.1");
     expect(config.packages["."]["release-as"]).toBeUndefined();
-    expect((JSON.parse(readFileSync(join(root, ".release-please-manifest.json"), "utf8")) as any)["."]).toBe("0.0.1");
+    // The manifest moves with every release: it holds a plain x.y.z version
+    // no lower than the initial one.
+    const shipped = (JSON.parse(readFileSync(join(root, ".release-please-manifest.json"), "utf8")) as any)["."];
+    expect(shipped).toMatch(/^\d+\.\d+\.\d+$/);
+    const parts = (v: string) => v.split(".").map(Number);
+    const [a, b] = [parts(shipped), parts("0.0.1")];
+    const cmp = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    expect(cmp).toBeGreaterThanOrEqual(0);
   });
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {
     expect(config["bootstrap-sha"]).toBeUndefined();
