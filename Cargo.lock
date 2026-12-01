@@ -10146,6 +10146,7 @@ name = "ui_testing"
 version = "0.0.3"
 dependencies = [
  "anyhow",
+ "calls",
  "components",
  "domain",
  "fontique",

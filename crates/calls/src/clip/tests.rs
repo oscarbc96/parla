@@ -301,3 +301,23 @@ fn write_m4a_makes_an_aac_file() {
     assert!(bytes.windows(4).any(|w| w == b"mp4a"), "an AAC track");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_monitor_reports_levels_and_writes_nothing() {
+    let (cb, levels, ends) = callbacks();
+    let monitor = AudioClip::monitor_with(granted(), tone(1_000), cb);
+    let first = levels.recv_timeout(WAIT).expect("a level");
+    assert!(first.level > 0.0);
+    drop(monitor);
+    assert!(
+        ends.recv_timeout(Duration::from_millis(300)).is_err(),
+        "a stopped monitor reports no end"
+    );
+}
+
+#[test]
+fn a_monitor_with_a_refused_microphone_ends_denied() {
+    let (cb, _levels, ends) = callbacks();
+    let _monitor = AudioClip::monitor_with(Box::new(|| Err(ClipError::Denied)), tone(1_000), cb);
+    assert_eq!(ends.recv_timeout(WAIT), Ok(Err(ClipError::Denied)));
+}

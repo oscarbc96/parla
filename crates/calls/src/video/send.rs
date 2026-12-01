@@ -61,9 +61,24 @@ impl VideoInput {
 
     /// The system's default camera at the camera profile.
     pub fn default_camera() -> Self {
+        Self::camera(None)
+    }
+
+    /// The camera called `name` (`calls.camera`) at the camera profile; the
+    /// system default for `None` or a camera that is not connected. The
+    /// cameras are listed on the opening thread.
+    pub fn camera(name: Option<String>) -> Self {
         Self {
-            open: Box::new(|events| {
-                let mut pending = capture::CameraSource::begin(CameraRequest::default(), events)?;
+            open: Box::new(move |events| {
+                let device_id = match name.as_deref() {
+                    Some(_) => camera_id_for(name.as_deref(), &capture::list_cameras()?),
+                    None => None,
+                };
+                let request = CameraRequest {
+                    device_id,
+                    ..CameraRequest::default()
+                };
+                let mut pending = capture::CameraSource::begin(request, events)?;
                 let camera = futures::executor::block_on(pending.wait())?;
                 let (width, height) = camera.size();
                 Ok((Box::new(camera), width, height))
@@ -120,6 +135,16 @@ impl VideoInput {
             kbps: SCREEN_KBPS,
         }
     }
+}
+
+/// The id of the camera called `name` among `cameras`; `None` (the system
+/// default) for no name or one that is not connected.
+pub fn camera_id_for(name: Option<&str>, cameras: &[capture::CameraDevice]) -> Option<String> {
+    let name = name?;
+    cameras
+        .iter()
+        .find(|c| c.name == name)
+        .map(|c| c.id.clone())
 }
 
 /// What happened to a sent stream, delivered on the sender thread.
@@ -322,6 +347,23 @@ impl VideoSender {
             exited: Some(exit_rx),
             thread: Some(thread),
         })
+    }
+
+    /// A local preview of `input` (the Settings camera preview): the sender's
+    /// capture and self-view path into `frames`' own tile, encoding nothing.
+    /// `Started` and `Failed` arrive through `out`; dropping it stops the
+    /// capture.
+    pub fn preview(
+        input: VideoInput,
+        frames: Arc<VideoFrames>,
+        out: SenderOut,
+    ) -> Result<Self, VideoError> {
+        Self::start(
+            input,
+            Arc::new(super::codec::PreviewCodecs),
+            Some((frames, TileKey::own())),
+            out,
+        )
     }
 
     /// The next encoded frame is an IDR; coalesces.
@@ -649,6 +691,66 @@ mod tests {
         );
         assert!(sender.stop_within(Duration::from_secs(2)));
         let _ = rx;
+    }
+
+    #[test]
+    fn a_preview_fills_the_self_view_and_encodes_nothing() {
+        let frames = Arc::new(VideoFrames::default());
+        frames.set_visible(&TileKey::own(), true);
+        let (tx, rx) = mpsc::sync_channel(64);
+        let preview = VideoSender::preview(
+            VideoInput::test_pattern(64, 36, 15),
+            frames.clone(),
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("preview starts");
+        assert!(matches!(
+            wait_for(
+                &rx,
+                |e| matches!(e, SenderEvent::Started { .. }),
+                Duration::from_secs(2)
+            ),
+            Some(SenderEvent::Started {
+                width: 64,
+                height: 36
+            })
+        ));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut shown = None;
+        while Instant::now() < deadline && shown.is_none() {
+            shown = frames.take(&TileKey::own());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let shown = shown.expect("a self-view frame");
+        assert_eq!((shown.width, shown.height), (64, 36));
+        assert!(preview.stop_within(Duration::from_secs(2)));
+        assert!(
+            !rx.try_iter()
+                .any(|e| matches!(e, SenderEvent::Frame(_) | SenderEvent::Failed(_))),
+            "a preview sends no encoded frame and does not fail"
+        );
+    }
+
+    #[test]
+    fn a_camera_is_found_by_its_name_else_the_default_opens() {
+        let cams = [
+            capture::CameraDevice {
+                id: "built-in".into(),
+                name: "FaceTime HD Camera".into(),
+            },
+            capture::CameraDevice {
+                id: "usb-1".into(),
+                name: "USB Camera".into(),
+            },
+        ];
+        assert_eq!(
+            camera_id_for(Some("USB Camera"), &cams).as_deref(),
+            Some("usb-1")
+        );
+        assert_eq!(camera_id_for(Some("Unplugged"), &cams), None);
+        assert_eq!(camera_id_for(None, &cams), None);
     }
 
     #[test]

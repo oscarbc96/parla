@@ -39,6 +39,7 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 mod accounts_page;
 mod advanced_page;
 mod calls_page;
+mod device_tests;
 mod gif_page;
 mod keymap_page;
 mod mcp_page;
@@ -49,6 +50,7 @@ mod theme_editor_page;
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
+pub use device_tests::TestState;
 pub use gif_page::{
     GifChange, GithubExecState, PinnedCatalogPackaged, PinnedPluginStops, PluginChange,
     github_exec_lines, github_exec_write_lines, github_pattern_lines, move_provider,
@@ -624,6 +626,12 @@ pub struct SettingsView {
     ringtone_open: bool,
     /// The devices listed when a device select last opened.
     pub(crate) device_names: (Vec<String>, Vec<String>),
+    /// The cameras listed when the camera select last opened.
+    pub(crate) camera_names: Vec<String>,
+    /// The Calls page's camera preview and microphone test, made on first
+    /// show; they run only after a press.
+    pub(crate) camera_preview: Option<Entity<device_tests::CameraPreview>>,
+    pub(crate) mic_meter: Option<Entity<device_tests::MicMeter>>,
     focus: Option<FocusHandle>,
     focused: bool,
     /// The MCP page's newest audit entries, read when the page opens.
@@ -725,6 +733,9 @@ impl SettingsView {
             device_open: None,
             ringtone_open: false,
             device_names: (Vec::new(), Vec::new()),
+            camera_names: Vec::new(),
+            camera_preview: None,
+            mic_meter: None,
             focus: None,
             focused: false,
             mcp_recent: None,
@@ -850,6 +861,9 @@ impl SettingsView {
     }
 
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page != Page::Calls {
+            self.stop_device_tests(cx);
+        }
         self.page = page;
         if page == Page::Mcp {
             self.load_recent_audit(cx);

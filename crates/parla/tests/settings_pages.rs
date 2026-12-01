@@ -163,6 +163,11 @@ fn page_changes_name_their_key_and_json_value() {
         c(k.key_path(), k.raw_json()),
         ("calls.output_device".into(), "null".into())
     );
+    let k = CallsChange::Camera(Some("USB Camera".into()));
+    assert_eq!(
+        c(k.key_path(), k.raw_json()),
+        ("calls.camera".into(), "\"USB Camera\"".into())
+    );
     let s = StorageChange::RetentionDays(30);
     assert_eq!(
         c(s.key_path(), s.raw_json()),
@@ -504,10 +509,6 @@ fn gif_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
 fn calls_controls_write_their_keys_and_apply_live(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Calls);
-    assert!(
-        vcx.debug_bounds("settings-calls-camera").is_none(),
-        "no camera control until video exists"
-    );
     click(vcx, "settings-calls-ring");
     click(vcx, "settings-calls-ringtone-none");
     click(vcx, "settings-calls-join-browser");

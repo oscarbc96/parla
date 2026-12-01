@@ -17,6 +17,7 @@ pub mod crash;
 pub mod crash_dialog;
 pub mod delete_confirm;
 pub mod dev_credentials;
+pub mod device_check;
 pub mod diagnostics;
 pub mod drafts;
 pub mod error_text;

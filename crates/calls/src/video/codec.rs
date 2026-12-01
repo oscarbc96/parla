@@ -64,6 +64,39 @@ pub fn system_codecs() -> Option<Arc<dyn VideoCodecs>> {
     }
 }
 
+/// Codecs that encode nothing: a camera preview runs the sender's capture
+/// and self-view path with no encoder work and no system codec.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PreviewCodecs;
+
+impl VideoCodecs for PreviewCodecs {
+    fn encoder(&self, _: EncoderSettings) -> Result<Box<dyn VideoEncoder>, VideoError> {
+        Ok(Box::new(NoEncoder))
+    }
+
+    fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError> {
+        Err(VideoError::Unsupported("a preview decodes nothing".into()))
+    }
+}
+
+/// Drops every frame.
+struct NoEncoder;
+
+impl VideoEncoder for NoEncoder {
+    fn encode(
+        &mut self,
+        _: &I420Frame,
+        _: u64,
+        _: bool,
+    ) -> Result<Option<EncodedVideo>, VideoError> {
+        Ok(None)
+    }
+
+    fn set_bitrate_kbps(&mut self, _: u32) -> Result<(), VideoError> {
+        Ok(())
+    }
+}
+
 /// A deterministic stand-in for tests and for systems without a codec
 /// backend in tests; it needs no system codec.
 ///

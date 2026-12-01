@@ -2439,6 +2439,139 @@ fn settings_calls_select_open() {
     }
 }
 
+/// Settings › Calls device checks: a fixed camera list, a preview that shows
+/// one colour-bar frame, and a meter at a fixed level; or both refused.
+struct FakeDeviceCheck {
+    deny: bool,
+}
+
+impl parla::device_check::DeviceCheck for FakeDeviceCheck {
+    fn has_camera(&self) -> bool {
+        true
+    }
+    fn cameras(&self) -> Vec<String> {
+        vec!["FaceTime HD Camera".into()]
+    }
+    fn preview(
+        &self,
+        _: Option<String>,
+        frames: std::sync::Arc<calls::frames::VideoFrames>,
+        on_end: parla::device_check::OnEnd,
+    ) -> Box<dyn Send> {
+        if self.deny {
+            on_end(parla::device_check::CheckEnd::Denied);
+        } else {
+            let bgra = calls::video::test_pattern(320, 180, 2).to_bgra();
+            frames.put(
+                &calls::frames::TileKey::own(),
+                calls::frames::VideoFrame {
+                    width: bgra.width,
+                    height: bgra.height,
+                    bgra: bgra.data,
+                },
+            );
+        }
+        Box::new(())
+    }
+    fn level(
+        &self,
+        _: Option<String>,
+        mut on_level: parla::device_check::OnLevel,
+        on_end: parla::device_check::OnEnd,
+    ) -> Box<dyn Send> {
+        if self.deny {
+            on_end(parla::device_check::CheckEnd::Denied);
+        } else {
+            on_level(0.7);
+        }
+        Box::new(())
+    }
+}
+
+/// How far the device scenarios scroll the Calls page (to its end).
+const SETTINGS_CALLS_DEVICES_SCROLL: f32 = 2000.0;
+
+/// The Calls page at its minimum width scrolled to Devices, with the camera
+/// preview and the microphone test pressed.
+fn settings_calls_devices(name: &str, deny: bool) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            cx.set_global(parla::device_check::DeviceChecks(std::sync::Arc::new(
+                FakeDeviceCheck { deny },
+            )))
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{"calls": {"input_device": "USB Microphone", "camera": "FaceTime HD Camera"}}"#,
+        )
+        .unwrap();
+        h.app()
+            .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            // Default height: the whole Devices section, meter to preview.
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Calls,
+                    )
+                })
+            },
+        );
+        h.settle();
+        h.app()
+            .update(|cx| {
+                w.update(cx, |v, _, cx| {
+                    v.start_camera_preview(cx);
+                    v.start_microphone_test(cx);
+                })
+            })
+            .unwrap();
+        h.settle();
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.4, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_CALLS_DEVICES_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// The Calls page's devices with the preview showing a frame and the meter
+/// lit (board SettingsCalls).
+#[test]
+fn settings_calls_devices_live() {
+    settings_calls_devices("settings_calls_devices_live", false);
+}
+
+/// The Calls page's devices with camera and microphone access refused:
+/// each offers Open System Settings.
+#[test]
+fn settings_calls_devices_denied() {
+    settings_calls_devices("settings_calls_devices_denied", true);
+}
+
 /// The Workspaces and privacy page over two signed-in workspaces whose
 /// sessions have not started (Sign in again shows).
 #[test]

@@ -24,6 +24,7 @@ fn defaults_match_spec() {
     assert_eq!(s.calls.join_with, JoinWith::Native);
     assert_eq!(s.calls.input_device, None);
     assert_eq!(s.calls.output_device, None);
+    assert_eq!(s.calls.camera, None);
     assert!(s.updates.check);
     assert_eq!(s.dock_icon, DockIcon::Always);
     assert!(!s.launch_at_login);
@@ -176,6 +177,18 @@ fn call_devices_are_names_or_null_for_the_system_default() {
     .unwrap();
     assert_eq!(s.calls.input_device.as_deref(), Some("USB Mic"));
     assert_eq!(s.calls.output_device, None);
+}
+
+#[test]
+fn the_camera_is_a_name_or_null_for_the_system_default() {
+    let s = parse_layers(&[
+        default_layer(),
+        user(r#"{ "calls": { "camera": "FaceTime HD Camera" } }"#),
+    ])
+    .unwrap();
+    assert_eq!(s.calls.camera.as_deref(), Some("FaceTime HD Camera"));
+    let s = parse_layers(&[default_layer(), user(r#"{ "calls": { "camera": null } }"#)]).unwrap();
+    assert_eq!(s.calls.camera, None);
 }
 
 #[test]
