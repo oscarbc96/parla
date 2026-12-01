@@ -613,6 +613,7 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// Times [`Self::sync`] mirrored the window, and times the status
     /// expiries were looked for (for tests).
     sync_passes: usize,
+    remeasured_rows: std::cell::Cell<usize>,
     status_scans: usize,
     /// Clips the user started; at most one holds a decoder.
     clips: HashMap<FileId, ClipController>,
@@ -696,7 +697,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         .detach();
         // A language switch changes text widths: lay rows out again.
         cx.observe_global::<i18n::gpui::I18n>(|this, cx| {
-            this.list.remeasure();
+            this.remeasure_all();
             cx.notify();
         })
         .detach();
@@ -717,7 +718,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 this.show_avatars = d.show_avatars;
             }
             if changed {
-                this.list.remeasure();
+                this.remeasure_all();
                 cx.notify();
             }
         })
@@ -772,6 +773,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             snippet_cards: HashMap::new(),
             snippet_card_builds: 0,
             sync_passes: 0,
+            remeasured_rows: std::cell::Cell::new(0),
             status_scans: 0,
             clips: HashMap::new(),
             clips_seen: HashSet::new(),
@@ -847,13 +849,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.inline = editor.map(|e| {
             let sub = cx.subscribe(&e, |this, _, ev, cx| {
                 if matches!(ev, crate::inline_editor::InlineEditEvent::Resized) {
-                    this.list.remeasure();
+                    this.remeasure_all();
                     cx.notify();
                 }
             });
             (e, sub)
         });
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
@@ -966,7 +968,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     this.update(cx, |t, cx| {
                         t.status_wake = None;
                         t.status_seen = None;
-                        t.list.remeasure();
+                        t.remeasure_all();
                         t.arm_status_wake(cx);
                         cx.notify();
                     })
@@ -1054,7 +1056,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         self.session.update(cx, |s, cx| s.mark_unread(id, cx));
         self.recompute_leads(cx);
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
@@ -1067,14 +1069,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Font family of code spans (`buffer_font_family`).
     pub fn set_code_font(&mut self, family: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.code_font = family.into();
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
     /// `messages.inline_images`: how image files preview in the timeline.
     pub fn set_inline_images(&mut self, mode: InlineImages, cx: &mut Context<Self>) {
         self.inline_images = mode;
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
@@ -1175,7 +1177,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Ok(()) => c.downloaded(),
                 Err(e) => c.download_failed(e),
             }
-            self.list.remeasure();
+            self.remeasure_all();
             cx.notify();
         }
     }
@@ -1208,7 +1210,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             if let Some(url) = ctl.toggle_captions() {
                 self.fetch_captions(f.id.clone(), url, cx);
             }
-            self.list.remeasure();
+            self.remeasure_all();
         } else if !ctl.adjust(control) {
             return false;
         }
@@ -1234,7 +1236,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return false;
         };
         c.release();
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
         let id = f.id.clone();
         let g = self.single(f, msg, cx);
@@ -1255,7 +1257,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     fn clip_back(&mut self, id: &FileId, clip: crate::clip::ClipHandoff, cx: &mut Context<Self>) {
         if let Some(c) = self.clips.get_mut(id) {
             c.resume(clip);
-            self.list.remeasure();
+            self.remeasure_all();
             cx.notify();
         }
     }
@@ -1331,7 +1333,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 Some(cues) => {
                     if let Some(c) = t.clips.get_mut(&id) {
                         c.captions_loaded(cues);
-                        t.list.remeasure();
+                        t.remeasure_all();
                         cx.notify();
                     }
                 }
@@ -1345,7 +1347,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     fn captions_failed(&mut self, id: &FileId, cx: &mut Context<Self>) {
         if let Some(c) = self.clips.get_mut(id) {
             c.captions_failed();
-            self.list.remeasure();
+            self.remeasure_all();
             cx.notify();
         }
     }
@@ -1369,7 +1371,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // Seen, so the first render's sweep keeps it.
         self.clips_seen.insert(id.clone());
         self.clips.insert(id, ctl);
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
@@ -1403,7 +1405,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             && files::inline_source(&f).is_some()
         {
             self.revealed.insert(f.id.clone());
-            self.list.remeasure();
+            self.remeasure_all();
             cx.notify();
         } else if let Some(g) = self.gallery(&f, &msg, cx) {
             self.session.update(cx, |s, cx| s.open_media(g, cx));
@@ -1572,6 +1574,20 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.sync_passes
     }
 
+    /// Rows marked for a new measure so far; moving the selection adds none
+    /// (a highlight does not change a height).
+    #[doc(hidden)]
+    pub fn remeasured_rows(&self) -> usize {
+        self.remeasured_rows.get()
+    }
+
+    /// Marks every row for a new measure (a height may have changed).
+    fn remeasure_all(&self) {
+        self.remeasured_rows
+            .set(self.remeasured_rows.get() + self.list.item_count());
+        self.list.remeasure();
+    }
+
     /// Times the loaded authors were searched for the next status expiry.
     #[doc(hidden)]
     pub fn status_scans(&self) -> usize {
@@ -1589,13 +1605,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if !self.snippets_expanded.remove(&id) {
             self.snippets_expanded.insert(id);
         }
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
     pub fn set_clock(&mut self, clock: Clock, cx: &mut Context<Self>) {
         self.clock = clock;
-        self.list.remeasure();
+        self.remeasure_all();
         cx.notify();
     }
 
@@ -1831,8 +1847,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         if self.selected != id {
             self.drop_pending_delete(cx);
         }
+        // Selection only paints the row's highlight: no height changes, so
+        // no row is measured again.
         self.selected = id;
-        self.list.remeasure();
         cx.notify();
     }
 
@@ -1986,7 +2003,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Closes the "Remind me" presets, the focus back on the timeline.
     pub fn close_remind(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.remind_menu.take().is_some() {
-            self.list.remeasure();
+            self.remeasure_all();
             window.focus(&self.focus, cx);
             cx.notify();
         }
@@ -1995,7 +2012,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Adds a reminder about message `id` at `preset` and closes the presets.
     pub fn remind(&mut self, id: MessageId, preset: domain::RemindPreset, cx: &mut Context<Self>) {
         self.remind_menu = None;
-        self.list.remeasure();
+        self.remeasure_all();
         let now = crate::now(cx).to_zoned_datetime(self.remind_zone(cx));
         if let Some(at) = preset.at(&now) {
             self.session.update(cx, |s, cx| s.remind_about(id, at, cx));
@@ -2057,7 +2074,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             MessageAction::RemindMe => {
                 self.remind_menu = Some(id);
-                self.list.remeasure();
+                self.remeasure_all();
                 window.focus(&self.remind_first, cx);
             }
             MessageAction::MarkUnread => self.mark_unread(id, cx),
@@ -2269,7 +2286,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         // row shows did (an edit, a reaction, a delivery state), not on every
         // session notify.
         if remeasure || marker_new || day_rolled || flipped {
-            self.list.remeasure();
+            self.remeasure_all();
         }
     }
 
@@ -2672,7 +2689,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let previews = self.session.update(cx, |s, cx| s.link_previews(&m, cx));
         let remeasure = |window: &mut Window, cx: &mut Context<Self>| {
             cx.on_next_frame(window, |this, _, cx| {
-                this.list.remeasure();
+                this.remeasure_all();
                 cx.notify();
             });
         };
@@ -2708,7 +2725,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     let this = cx.entity().downgrade();
                     ui.set_on_change(move |_, cx| {
                         this.update(cx, |t, cx| {
-                            t.list.remeasure();
+                            t.remeasure_all();
                             cx.notify();
                         })
                         .ok();
@@ -3143,7 +3160,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     if ctl.take_cue_changed() {
                         // A caption of another length can change the row height.
                         cx.on_next_frame(window, |this, _, cx| {
-                            this.list.remeasure();
+                            this.remeasure_all();
                             cx.notify();
                         });
                     }
