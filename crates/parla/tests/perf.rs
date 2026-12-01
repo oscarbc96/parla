@@ -11,7 +11,7 @@ use std::time::Duration;
 use domain::test_support::fixture::{
     self, conversation_id, member_id, perf_workspace, perf_workspaces,
 };
-use domain::test_support::{FakeFactory, FakeProvider, cid, ts, uid};
+use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, ts, uid};
 use domain::{
     ChatProvider, ClientMsgId, Conversation, ConversationId, DraftKey, Gap, Member, Message,
     MessageId, MessageTs, OutboxItem, PersistOp, PlainParser, ProviderEvent, SearchHit,
@@ -558,6 +558,76 @@ async fn long_alert_messages_stay_idle_and_cheap_to_redraw(cx: &mut TestAppConte
         per_redraw <= ceiling("alloc_per_long_alert_redraw"),
         "alloc.redraw_long_alerts: {per_redraw} > ceiling {}",
         ceiling("alloc_per_long_alert_redraw")
+    );
+}
+
+/// Thread roots by alternating authors (no row is grouped), each with three
+/// reply authors and a latest reply: every row draws its avatar and a summary.
+fn thread_root_messages(conversation: &str, n: u64) -> Vec<Message> {
+    (0..n)
+        .map(|i| {
+            let at = |secs: u64| MessageTs(Arc::from(format!("{secs}.{i:06}")));
+            let secs = 1_700_100_000 + i * 600;
+            let mut m = Message::new(
+                MessageId {
+                    conversation: cid(conversation),
+                    ts: at(secs),
+                },
+                Some(uid(&format!("u{}", 1 + i % 4))),
+                Arc::from("Which database should the cache use?"),
+            );
+            m.plain = m.text.clone();
+            m.reply_count = 3;
+            m.latest_reply = Some(at(secs + 120));
+            m.reply_users = (0..3)
+                .map(|k| uid(&format!("u{}", 1 + (i + k) % 4)))
+                .collect();
+            m
+        })
+        .collect()
+}
+
+/// A redraw of rows that changed nothing must not rebuild what the rows show:
+/// the avatar's name and initials and the thread summary's label, authors and
+/// relative time are built when the data changes, not per frame.
+#[gpui::test]
+async fn thread_rows_are_cheap_to_redraw(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = FakeProvider::new("threads", uid("u0")).with_capabilities(domain::Capabilities {
+        threads: true,
+        ..domain::Capabilities::default()
+    });
+    p.set_workspace_name("Threads Fixture");
+    for (i, name) in ["Me", "Ana Reyes", "Bob Stone", "Carla Diaz", "Dan"]
+        .iter()
+        .enumerate()
+    {
+        p.add_member(member(&format!("u{i}"), name));
+    }
+    p.add_conversation(conv("C1", "general"));
+    p.add_messages(&cid("C1"), thread_root_messages("C1", 40));
+    let p = Arc::new(p);
+    let st = CountingStore::new(true);
+    let (view, cx) = window(cx, p.clone(), st.clone()).await;
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    let summaries = cx.debug_bounds("thread-summary-avatars").is_some();
+    assert!(summaries, "the rows show their thread summaries");
+    const REDRAWS: u64 = 20;
+    let before = allocations();
+    for _ in 0..REDRAWS {
+        cx.update(|_, cx| cx.refresh_windows());
+        cx.run_until_parked();
+    }
+    let per_redraw = (allocations() - before) / REDRAWS;
+    println!("alloc.redraw_thread_rows measured: {per_redraw} allocations/redraw");
+    assert!(
+        per_redraw <= ceiling("alloc_per_thread_row_redraw"),
+        "alloc.redraw_thread_rows: {per_redraw} > ceiling {}",
+        ceiling("alloc_per_thread_row_redraw")
     );
 }
 

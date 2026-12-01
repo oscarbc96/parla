@@ -22,7 +22,7 @@ use crate::clip::{self, ClipAction, ClipControl, ClipController, ClipKey, ClipSt
 use crate::emoji_picker::{EmojiPicked, EmojiPicker, PickerDismissed};
 use crate::files::{self, FileNotice};
 use crate::message_actions::{MessageAction, actions_for};
-use crate::message_row::{AuthorLink, MessageRow, author_name, continues, format_time, user_name};
+use crate::message_row::{AuthorLink, MessageRow, author_name, continues, format_time};
 use crate::plugin_view::ViewUi;
 use crate::reactions::{Pill, pills_row};
 use crate::render_cache::RenderCache;
@@ -30,7 +30,7 @@ use crate::rich_text::{
     OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, render_rich_text,
 };
 use crate::snippet;
-use crate::thread_summary::{SummaryAuthor, ThreadSummary, summary_for};
+use crate::thread_summary::{SummaryCache, ThreadSummary, authors_of, summary_for};
 use crate::timeline_dividers::{self, Lead};
 use crate::vtt as clip_vtt;
 
@@ -560,6 +560,8 @@ pub struct Timeline<S: TimelineSource + 'static> {
     requested_older: Option<MessageId>,
     rendered: usize,
     cache: RenderCache,
+    /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
+    summaries: SummaryCache,
     code_font: SharedString,
     picker: Option<Entity<EmojiPicker>>,
     picker_target: Option<MessageId>,
@@ -724,6 +726,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             requested_older: None,
             rendered: 0,
             cache: RenderCache::new(),
+            summaries: SummaryCache::new(),
             code_font: crate::live_settings::code_font(cx),
             picker: None,
             picker_target: None,
@@ -1648,20 +1651,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return None;
         }
         let l = cx.localizer();
-        let authors = m
-            .reply_users
-            .iter()
-            .map(|u| {
-                let member = s.member(u);
-                SummaryAuthor {
-                    name: user_name(member, l),
-                    image: member.and_then(|m| {
-                        m.avatar_for(themes::metrics::LAYOUT_AVATAR_THREAD.as_f32())
-                            .cloned()
-                    }),
-                }
-            })
-            .collect::<Vec<_>>();
+        let authors = authors_of(m, |u| s.member(u), l);
         summary_for(m, authors, crate::now_secs(cx), l)
     }
 
@@ -3171,8 +3161,14 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             );
             el = el.child(strip);
         }
-        // Read while `m` is still borrowed from the session.
-        let summary = self.thread_summary_of(m, cx);
+        // Read while `m` is still borrowed from the session. Kept between
+        // frames: a redraw builds no label, name or relative time again.
+        let summary = if session.capabilities().threads {
+            self.summaries
+                .get_or_build(m, |u| session.member(u), crate::now_secs(cx), &l)
+        } else {
+            None
+        };
         if has_reactions {
             let pills = self.reaction_pills_of(m, cx);
             el = el.child(pills_row(
@@ -3186,13 +3182,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         }
         if let Some(s) = summary {
             let target = id_for_pills.clone();
-            let trailing = if thread_open {
-                t!(l, "thread-summary-open").into_owned()
-            } else if s.latest.is_empty() {
-                String::new()
+            let trailing: SharedString = if thread_open {
+                t!(l, "thread-summary-open").into_owned().into()
             } else {
-                t!(l, "thread-summary-last-reply", time = s.latest.as_str()).into_owned()
+                s.last_reply.clone()
             };
+            let s = &s.summary;
             let mut stack = div()
                 .debug_selector(|| "thread-summary-avatars".into())
                 .flex()
@@ -3210,8 +3205,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                             spread_radius: themes::metrics::SPACE_1,
                             inset: false,
                         }])
-                        .child(crate::message_row::avatar_sized(
-                            &a.name,
+                        .child(crate::message_row::avatar_sized_with(
+                            a.name.clone(),
+                            a.initials.clone(),
                             &theme,
                             themes::metrics::LAYOUT_AVATAR_THREAD,
                             a.image.as_ref(),

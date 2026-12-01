@@ -37,6 +37,8 @@
 alloc_per_event = 17
 # alloc.redraw_long_alerts: measured 9083 allocations per forced full redraw of a screen of long bot-alert messages (debug test build).
 alloc_per_long_alert_redraw = 10900
+# alloc.redraw_thread_rows: measured 3473 allocations per forced full redraw of a screen of ungrouped thread roots with summaries (debug test build); 3876 when each redraw rebuilt the avatar names, initials and thread summaries.
+alloc_per_thread_row_redraw = 3650
 # alloc.event on a lean workspace: measured 14 allocations per live MessagePosted (debug test build).
 alloc_per_lean_event = 17
 # mem.ws (counter form): measured +2.66 MB shown, +2.64 MB lean per extra perf workspace (debug test build, counting store).
