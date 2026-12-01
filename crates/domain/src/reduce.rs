@@ -1115,6 +1115,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         }
         ProviderEvent::MessageDeleted(id) => {
             reminders_logic::message_changed(state, &id, None, fx);
+            unread::on_deleted(state, &id, fx);
             if state
                 .windows
                 .get_mut(&id.conversation)
