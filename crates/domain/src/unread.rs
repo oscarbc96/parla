@@ -203,6 +203,9 @@ pub(crate) fn focus(
 }
 
 /// Recompute `unread` and `mentions` from the held window after the marker moved.
+/// With no window held there is nothing to count: the known mention count stays
+/// while anything is unread, since the provider's count may cover messages that
+/// were never loaded.
 pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
     let Some(me) = state.self_user.clone() else {
         return;
@@ -222,19 +225,18 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
         .chain(held.and_then(|w| w.newest_ts().cloned()))
         .max();
     conv.unread = latest.as_ref().is_some_and(|l| *l > read);
-    conv.mentions = if conv.unread {
-        held.map_or(0, |w| {
-            w.messages()
-                .iter()
-                .filter(|m| {
-                    m.id.ts > read
-                        && m.author.as_ref() != Some(&me)
-                        && counts_as_mention(m, &me, conv, groups)
-                })
-                .count() as u32
-        })
-    } else {
-        0
+    conv.mentions = match held {
+        _ if !conv.unread => 0,
+        Some(w) => w
+            .messages()
+            .iter()
+            .filter(|m| {
+                m.id.ts > read
+                    && m.author.as_ref() != Some(&me)
+                    && counts_as_mention(m, &me, conv, groups)
+            })
+            .count() as u32,
+        None => conv.mentions,
     };
 }
 
