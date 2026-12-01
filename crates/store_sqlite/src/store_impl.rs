@@ -76,11 +76,14 @@ const MSG_COLS: &str = "conversation_id, ts, thread_ts, broadcast, author, text,
     mentions, files, reactions, reply_count, latest_reply, reply_users, edited_ts, \
     client_msg_id, ext";
 
-/// The window query: one conversation's messages older than `?2`, newest
-/// first. Shared with the query-plan test.
+/// The window query: one conversation's messages older than `(?2, ?4)` in
+/// `(ts_key, ts)` order, newest first. `ts_key <= ?2` keeps the plain range
+/// seek; the pair keeps messages that share a `ts_key` (unparsable ids all
+/// have 0) from being skipped. Shared with the query-plan test.
 pub(crate) fn window_sql() -> String {
     format!(
-        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 AND ts_key < ?2 \
+        "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 \
+         AND ts_key <= ?2 AND (ts_key < ?2 OR ts < ?4) \
          AND NOT (thread_ts IS NOT NULL AND thread_ts <> ts AND broadcast = 0) \
          ORDER BY ts_key DESC, ts DESC LIMIT ?3"
     )
@@ -599,9 +602,10 @@ impl Store for SqliteStore {
         let conv = c.0.to_string();
         // `i64::MAX` keeps the statement identical for the "newest" window.
         let upper = before.as_ref().map_or(i64::MAX, ts_key);
+        let upper_ts = before.as_ref().map(ts_text).unwrap_or_default();
         let sql = window_sql();
         self.read(ws, move |c, codec| {
-            query_messages(c, codec, &sql, params![conv, upper, limit as i64])
+            query_messages(c, codec, &sql, params![conv, upper, limit as i64, upper_ts])
         })
     }
 
@@ -633,13 +637,13 @@ impl Store for SqliteStore {
         root: &MessageTs,
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>> {
-        let (conv, root_ts, key) = (c.0.to_string(), ts_text(root), ts_key(root));
+        let (conv, root_ts) = (c.0.to_string(), ts_text(root));
         let sql = format!(
             "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 \
-             AND (ts_key = ?3 OR thread_ts = ?2) ORDER BY ts_key ASC, ts ASC LIMIT ?4"
+             AND (ts = ?2 OR thread_ts = ?2) ORDER BY ts_key ASC, ts ASC LIMIT ?3"
         );
         self.read(ws, move |c, codec| {
-            query_messages(c, codec, &sql, params![conv, root_ts, key, limit as i64])
+            query_messages(c, codec, &sql, params![conv, root_ts, limit as i64])
         })
     }
 
@@ -849,9 +853,10 @@ impl Store for SqliteStore {
         after: &MessageTs,
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>> {
-        let (conv, key) = (c.0.to_string(), ts_key(after));
+        let (conv, key, after_ts) = (c.0.to_string(), ts_key(after), ts_text(after));
         let sql = format!(
-            "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 AND ts_key > ?2 \
+            "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 \
+             AND ts_key >= ?2 AND (ts_key > ?2 OR ts > ?4) \
              AND NOT (thread_ts IS NOT NULL AND thread_ts <> ts AND broadcast = 0) \
              ORDER BY ts_key ASC, ts ASC LIMIT ?3"
         );
@@ -860,7 +865,12 @@ impl Store for SqliteStore {
                 c,
                 codec,
                 &sql,
-                params![conv, key, i64::try_from(limit).unwrap_or(i64::MAX)],
+                params![
+                    conv,
+                    key,
+                    i64::try_from(limit).unwrap_or(i64::MAX),
+                    after_ts
+                ],
             )
         })
     }

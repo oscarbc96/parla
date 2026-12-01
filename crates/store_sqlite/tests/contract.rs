@@ -82,4 +82,5 @@ case!(
     conversation_files_newest_first,
     conversation_files_pages_are_bounded,
     conversation_files_ties_never_skip,
+    unparsable_ts_messages_stay_distinct,
 );
