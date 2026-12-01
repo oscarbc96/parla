@@ -24,7 +24,7 @@ impl Default for FakeRules {
     fn default() -> Self {
         Self {
             tokens: vec![re(r"fake-[A-Za-z0-9][A-Za-z0-9%._-]*")],
-            ids: re(r"\b[ABCDEFGH][A-Z0-9]{8,10}\b"),
+            ids: re(r"[ABCDEFGH][A-Z0-9]{8,10}"),
             suffixes: vec![
                 HostSuffix::new("chat.example.test")
                     .with_keep(&["app", "api", "ws", "org"])
@@ -35,7 +35,7 @@ impl Default for FakeRules {
             ),
             mention: re(r"^(?P<keep><@[^|>]*)(?:\|[^>]*)?(?P<tail>>)$"),
             slugs: re(&format!(
-                r"(?i)(?P<pre>app\.chat\.example\.test{S}t{S})(?P<slug>[a-z0-9][a-z0-9-]*)(?:(?P<mid>{S}login{S})(?P<secret>{C}))?",
+                r"(?i)(?P<pre>chat\.example\.test(?::[0-9]+)?{S}t{S})(?P<slug>[a-z0-9][a-z0-9-]*)(?:(?P<mid>{S}(?:login|invite){S})(?P<secret>{C}))?",
                 S = PATH_SLASH,
                 C = LOGIN_CODE,
             )),

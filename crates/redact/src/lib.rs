@@ -143,15 +143,14 @@ impl Redactor {
                 format!("https://example.com/{n}")
             })
             .into_owned();
-        rules
-            .ids()
-            .replace_all(&out, |caps: &regex::Captures<'_>| {
-                if patterns::is_real_id(&caps[0]) {
-                    self.map.id(&caps[0])
-                } else {
-                    caps[0].to_string()
-                }
-            })
-            .into_owned()
+        let mut redacted = String::with_capacity(out.len());
+        let mut last = 0;
+        for m in patterns::real_ids(rules.ids(), &out) {
+            redacted.push_str(&out[last..m.start()]);
+            redacted.push_str(&self.map.id(m.as_str()));
+            last = m.end();
+        }
+        redacted.push_str(&out[last..]);
+        redacted
     }
 }
