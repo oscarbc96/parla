@@ -231,13 +231,14 @@ pub trait Store: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), StoreError>>;
     /// Text (when non-empty) plus the query's filters, applied locally.
     /// Dates are exclusive whole UTC days; `Has::File` and `Has::Reaction`
-    /// are honoured, `Link` and `Pin` are not stored and are ignored.
+    /// are honoured, `Link` and `Pin` are not stored and are ignored. Every
+    /// hit carries its message, so a search is one read.
     fn search_filtered(
         &self,
         ws: &WorkspaceKey,
         q: &SearchQuery,
         limit: usize,
-    ) -> BoxFuture<'_, Result<Vec<SearchHit>, StoreError>>;
+    ) -> BoxFuture<'_, Result<Vec<domain::MessageHit>, StoreError>>;
     /// The workspace's user groups, ordered by handle then id (at most
     /// `domain::MAX_USER_GROUPS`).
     fn user_groups(

@@ -16,9 +16,9 @@ use domain::notify::{NotifyContext, decide};
 use domain::sync::{self, Older};
 use domain::{
     Capabilities, Changed, ChatProvider, ClientMsgId, ContentParser, Conversation, ConversationId,
-    CustomEmoji, DraftKey, Effect, EmojiRef, HistoryPage, HitSource, Input, Member, Message,
-    MessageHit, MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError,
-    ProviderEvent, SearchQuery, Session, UserId, WorkspaceState, reduce,
+    CustomEmoji, DraftKey, Effect, EmojiRef, HistoryPage, Input, Member, Message, MessageHit,
+    MessageId, MessageTs, MessageWindow, OutboxOp, PlainParser, ProviderError, ProviderEvent,
+    SearchQuery, Session, UserId, WorkspaceState, reduce,
 };
 use futures::StreamExt as _;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task, WeakEntity};
@@ -1229,22 +1229,10 @@ impl WorkspaceSession {
                         if !local_ok {
                             return Vec::new();
                         }
-                        let hits = st
-                            .search_filtered(&ws, &lq, LIMIT)
+                        // One read: every hit carries its message.
+                        st.search_filtered(&ws, &lq, LIMIT)
                             .await
-                            .unwrap_or_default();
-                        let mut found = Vec::with_capacity(hits.len());
-                        for h in hits {
-                            if let Ok(Some(m)) = st.message(&ws, &h.id.conversation, &h.id.ts).await
-                            {
-                                found.push(MessageHit {
-                                    message: m,
-                                    snippet: h.snippet,
-                                    source: HitSource::Local,
-                                });
-                            }
-                        }
-                        found
+                            .unwrap_or_default()
                     },
                     move |s, found, cx| {
                         if s.search_seq != seq {

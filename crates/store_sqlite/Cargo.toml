@@ -43,5 +43,6 @@ rusqlite = { version = "0.43.0", features = ["bundled-sqlcipher-vendored-openssl
 store_sqlite = { path = ".", features = ["test-support"] }
 store = { path = "../store", features = ["test-support"] }
 domain = { path = "../domain", features = ["test-support"] }
+jiff.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
