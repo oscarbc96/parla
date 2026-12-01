@@ -458,3 +458,32 @@ pub fn call_window_tools(
         .child(mini)
         .child(toggle)
 }
+
+/// "4 in the huddle": how many people the call reports, for the call
+/// window's header.
+pub fn call_window_people_label(count: u32, cx: &App) -> String {
+    let l = i18n::Translate::localizer(cx);
+    t!(l, "call-bar-participants", count = count).into_owned()
+}
+
+/// Whether the call window is wide enough (its default width or more) for
+/// the extras that would crowd a narrow one: the header's people count and
+/// the control row's shortcut hint. A resize repaints every view, so reading
+/// it while painting stays current.
+pub fn call_window_wide(window: &Window) -> bool {
+    window.viewport_size().width >= metrics::LAYOUT_CALL_WINDOW_WIDTH
+}
+
+/// The call window's people count (board Huddle header, "4 in huddle"),
+/// shown left of the header's tools; `None` until the call reports anyone.
+pub fn call_window_people(count: u32, cx: &App) -> Option<gpui::Div> {
+    (count > 0).then(|| {
+        div()
+            .debug_selector(|| "call-window-people".to_string())
+            .flex_none()
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .text_color(cx.theme().colors().text_muted)
+            .child(call_window_people_label(count, cx))
+    })
+}

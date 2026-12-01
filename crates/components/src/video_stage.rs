@@ -38,6 +38,8 @@ pub struct VideoTileModel {
     pub speaking: bool,
     /// The self view.
     pub own: bool,
+    /// The call reports the person's microphone muted: a badge on the tile.
+    pub muted: bool,
 }
 
 /// What the stage shows: the cameras in the call's order (the self view
@@ -68,7 +70,8 @@ pub struct VideoTileContent {
     pub name: SharedString,
     pub speaking: bool,
     pub own: bool,
-    /// The accessible label ("Ada, speaking").
+    pub muted: bool,
+    /// The accessible label ("Ada, speaking", "Ada, muted").
     pub label: SharedString,
 }
 
@@ -212,8 +215,13 @@ impl VideoStageModel {
             name: t.name.clone(),
             speaking: t.speaking,
             own: t.own,
+            muted: t.muted,
             label: if t.speaking {
                 t!(l, "call-video-speaking", name = t.name.to_string())
+                    .into_owned()
+                    .into()
+            } else if t.muted {
+                t!(l, "call-bar-person-muted", name = t.name.to_string())
                     .into_owned()
                     .into()
             } else {
@@ -226,6 +234,7 @@ impl VideoStageModel {
                 name: s.name.clone(),
                 speaking: false,
                 own: false,
+                muted: false,
                 label: t!(l, "call-video-screen-of", name = s.name.to_string())
                     .into_owned()
                     .into(),
@@ -294,6 +303,7 @@ pub fn video_stage_with(
     let theme = cx.theme();
     let tokens = parla_tokens(theme);
     let colors = *theme.colors();
+    let danger = theme.status().error;
     let name_tag = |text: SharedString, speaking: bool, selector: Option<String>| {
         div()
             .absolute()
@@ -385,6 +395,26 @@ pub fn video_stage_with(
                 .border_2()
                 .border_color(tokens.signal)
         });
+        // Muted (board Huddle `.mute`): a mic-off badge in the top right
+        // corner, on the danger colour; the tile's label says it in words.
+        let muted = t.muted.then(|| {
+            div()
+                .debug_selector(move || format!("video-tile-{i}-muted"))
+                .absolute()
+                .top(metrics::SPACE_4)
+                .right(metrics::SPACE_4)
+                .size(metrics::SPACE_8)
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(danger)
+                .child(
+                    Icon::new(IconName::MicOff)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(tokens.danger_text),
+                )
+        });
         div()
             .id(("video-tile", i))
             .debug_selector(move || format!("video-tile-{i}"))
@@ -404,6 +434,7 @@ pub fn video_stage_with(
             .justify_center()
             .child(face)
             .child(name_tag(t.name.clone(), t.speaking, selector))
+            .children(muted)
             .children(ring)
     };
     let mut stage = div()

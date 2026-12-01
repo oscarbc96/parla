@@ -31,7 +31,8 @@ with audio only.
 A call with video shows the cameras in a grid under the call bar. A shared
 screen takes the large view above the cameras, which move to a strip. The self
 view is named **You**; a speaking camera has a ring and a small speaker mark in
-its name tag, and the call bar names the speaker too.
+its name tag, and the call bar names the speaker too. A camera of someone the
+call reports muted has a crossed-out microphone in its top right corner.
 
 The call bar's controls are **Start video**, **Share screen** and **Show call
 window**. **Start video** and **Share screen** start and stop what you send;
@@ -42,6 +43,14 @@ window shows the call's title at the top and the same controls, larger, in a row
 under the video. The video
 is never shown in both places at once. There is no default shortcut for the
 window; you can bind `call::ToggleVideoWindow` in `keymap.json`.
+
+The call window also says how many people are in the call (at the right of the
+title strip, on macOS), and its row of controls has **Open the huddle's
+conversation**: calls have no chat of their own, so it shows the huddle's
+conversation in the main window and brings that window forward. At the row's
+right it names the call shortcuts you have bound, such as the mute shortcut
+(`call::ToggleMute`, `cmd-shift-m` by default on macOS). Parla does not show recording,
+raised hands or reactions in a call: the call does not report them.
 
 On macOS the call window's title strip has two more controls. **Keep on top**
 keeps the call window above other apps' windows while it is on; it stays on for

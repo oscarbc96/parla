@@ -624,6 +624,14 @@ fn call_window_screen() {
 }
 
 #[test]
+fn call_window_huddle() {
+    run("call_window_huddle", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_window_on_top() {
     run("call_window_on_top", || StageOptions {
         call_window: true,

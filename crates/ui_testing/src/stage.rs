@@ -902,10 +902,32 @@ impl Stage {
             }
             None => (None, None, None),
         };
-        let call_bar = s
-            .call
-            .clone()
-            .map(|m| cx.new(|cx| components::CallBar::new(m, cx)));
+        let call_bar = s.call.clone().map(|m| {
+            cx.new(|cx| {
+                let mut bar = components::CallBar::new(m, cx);
+                // The default keymap's mute binding, as `parla::call_window`
+                // reads it from the keymap.
+                if call_window {
+                    let keys = if cfg!(target_os = "macos") {
+                        format!(
+                            "{}{}M",
+                            components::keycap::COMMAND,
+                            components::keycap::SHIFT
+                        )
+                    } else {
+                        "Ctrl+Shift+M".to_string()
+                    };
+                    bar.set_shortcuts(
+                        vec![components::CallShortcut {
+                            keys: keys.into(),
+                            kind: components::CallShortcutKind::Mute,
+                        }],
+                        cx,
+                    );
+                }
+                bar
+            })
+        });
         let call_title = s.call.as_ref().map(|m| m.title.clone());
         let video = s.video.clone().map(|mut m| {
             m.fill = call_window;
@@ -1241,18 +1263,29 @@ impl Render for Stage {
                     // The window's top strip with the call's title, as
                     // `parla::call_window` draws it on macOS.
                     let title = components::call_title(bar.read(cx).model(), cx);
+                    let people = bar.read(cx).model().participants;
                     return root
                         .flex_col()
                         .child(components::call_title_strip(
                             title.into(),
                             Some(
-                                components::call_window_tools(
-                                    self.keep_on_top,
-                                    |_, _| {},
-                                    |_, _| {},
-                                    cx,
-                                )
-                                .into_any_element(),
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .gap(themes::metrics::SPACE_4)
+                                    .children(
+                                        components::call_window_wide(window)
+                                            .then(|| components::call_window_people(people, cx))
+                                            .flatten(),
+                                    )
+                                    .child(components::call_window_tools(
+                                        self.keep_on_top,
+                                        |_, _| {},
+                                        |_, _| {},
+                                        cx,
+                                    ))
+                                    .into_any_element(),
                             ),
                             cx,
                         ))
