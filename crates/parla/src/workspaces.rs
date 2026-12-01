@@ -32,8 +32,9 @@ const STATE_FILE: &str = "state.json";
 pub enum WorkspacesEvent {
     /// The set of sessions, the accounts or a lean flag changed.
     Changed,
-    /// This workspace became the active one.
-    Activated(WorkspaceKey),
+    /// A main window now shows this workspace: the window that switched, or
+    /// `None` without main windows (headless, tests).
+    Activated(WorkspaceKey, Option<gpui::WindowId>),
     /// No registered provider owns this account.
     UnknownProvider(WorkspaceKey),
     /// A workspace has overdue local schedules to ask about.
@@ -55,6 +56,15 @@ struct Entry {
     later_previews: PreviewCache,
 }
 
+/// A main window and the workspace it shows (one per window, switched
+/// independently).
+struct MainWindow {
+    handle: gpui::AnyWindowHandle,
+    workspace: Option<WorkspaceKey>,
+    /// Presented on screen: its workspace is looked at.
+    visible: bool,
+}
+
 pub struct Workspaces {
     registry: ProviderRegistry,
     store: Arc<dyn Store>,
@@ -62,8 +72,13 @@ pub struct Workspaces {
     dirs: Option<AppDirs>,
     accounts: Vec<AccountInfo>,
     entries: Vec<Entry>,
+    /// The workspace of the main window in front (persisted); with no main
+    /// window, the one shown when a window opens.
     active: Option<WorkspaceKey>,
+    /// Without main windows: whether "the" window is presented.
     window_visible: bool,
+    /// Open main windows, the one in front first.
+    windows: Vec<MainWindow>,
     /// Orders the background `state.json` writes: newest wins, one at a time.
     active_writes: Arc<(std::sync::atomic::AtomicU64, std::sync::Mutex<()>)>,
     /// No window yet (`parla --headless`): every workspace goes lean at once.
@@ -106,6 +121,7 @@ impl Workspaces {
             entries: Vec::new(),
             active: None,
             window_visible: true,
+            windows: Vec::new(),
             active_writes: Default::default(),
             headless: false,
             locked: false,
@@ -148,6 +164,174 @@ impl Workspaces {
         &self.accounts
     }
 
+    /// Open main windows.
+    pub fn main_windows(&self) -> usize {
+        self.windows.len()
+    }
+
+    fn window_index(&self, id: gpui::WindowId) -> Option<usize> {
+        self.windows.iter().position(|w| w.handle.window_id() == id)
+    }
+
+    /// The workspace main window `id` shows; the active one for a window the
+    /// manager does not know.
+    pub fn shown_in(&self, id: gpui::WindowId) -> Option<&WorkspaceKey> {
+        match self.window_index(id) {
+            Some(i) => self.windows[i].workspace.as_ref(),
+            None => self.active.as_ref(),
+        }
+    }
+
+    /// The session main window `id` shows, once it has started.
+    pub fn session_in(&self, id: gpui::WindowId) -> Option<Entity<WorkspaceSession>> {
+        self.shown_in(id).and_then(|k| self.session(k))
+    }
+
+    /// The main window in front.
+    pub fn front_window(&self) -> Option<gpui::AnyWindowHandle> {
+        self.windows.first().map(|w| w.handle)
+    }
+
+    /// The main window that shows `key` (the frontmost one).
+    pub fn window_showing(&self, key: &WorkspaceKey) -> Option<gpui::AnyWindowHandle> {
+        self.windows
+            .iter()
+            .find(|w| w.workspace.as_ref() == Some(key))
+            .map(|w| w.handle)
+    }
+
+    /// Whether a main window other than `id` shows `key`.
+    pub fn shown_elsewhere(&self, key: &WorkspaceKey, id: gpui::WindowId) -> bool {
+        self.windows
+            .iter()
+            .any(|w| w.handle.window_id() != id && w.workspace.as_ref() == Some(key))
+    }
+
+    /// The first workspace (rail order) no main window shows.
+    pub fn next_unshown(&self) -> Option<WorkspaceKey> {
+        self.accounts
+            .iter()
+            .map(|a| &a.key)
+            .find(|k| {
+                !self
+                    .windows
+                    .iter()
+                    .any(|w| w.workspace.as_ref() == Some(*k))
+            })
+            .cloned()
+    }
+
+    /// A main window opened on `workspace` (the active one when `None`); it
+    /// is in front.
+    pub fn add_window(
+        &mut self,
+        handle: gpui::AnyWindowHandle,
+        workspace: Option<WorkspaceKey>,
+        visible: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let id = handle.window_id();
+        self.windows.retain(|w| w.handle.window_id() != id);
+        let workspace = workspace
+            .filter(|k| self.accounts.iter().any(|a| &a.key == k))
+            .or_else(|| self.active.clone());
+        self.windows.insert(
+            0,
+            MainWindow {
+                handle,
+                workspace: workspace.clone(),
+                visible,
+            },
+        );
+        if let Some(k) = workspace {
+            self.active = Some(k.clone());
+            self.show_media(&k, id, cx);
+        }
+        self.refresh_all(cx);
+        self.changed(cx);
+    }
+
+    /// Main window `id` closed: its workspace is no longer looked at there.
+    pub fn remove_window(&mut self, id: gpui::WindowId, cx: &mut Context<Self>) {
+        let Some(i) = self.window_index(id) else {
+            return;
+        };
+        let gone = self.windows.remove(i);
+        crate::media::unbind_window(cx, id);
+        if let Some(front) = self.windows.first().and_then(|w| w.workspace.clone()) {
+            self.active = Some(front);
+        }
+        if let Some(k) = gone.workspace {
+            self.refresh_timer(&k, cx);
+        }
+        self.changed(cx);
+    }
+
+    /// Main window `id` came to the front: its workspace is the active one
+    /// (the tray's pause and the next launch follow it).
+    pub fn window_focused(&mut self, id: gpui::WindowId, cx: &mut Context<Self>) {
+        let Some(i) = self.window_index(id) else {
+            return;
+        };
+        let w = self.windows.remove(i);
+        let key = w.workspace.clone();
+        self.windows.insert(0, w);
+        if let Some(k) = key
+            && self.active.as_ref() != Some(&k)
+        {
+            self.active = Some(k.clone());
+            self.write_active(&k, cx);
+            crate::tray::Tray::request(cx);
+        }
+    }
+
+    /// Main window `id` was presented or hidden (covered, minimised, closed
+    /// to the tray).
+    pub fn set_window_visible_in(
+        &mut self,
+        id: gpui::WindowId,
+        visible: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.window_index(id) else {
+            return;
+        };
+        if self.windows[i].visible == visible {
+            return;
+        }
+        self.windows[i].visible = visible;
+        if let Some(k) = self.windows[i].workspace.clone() {
+            self.refresh_timer(&k, cx);
+        }
+    }
+
+    /// Main window `id` loads images through `key`'s cache.
+    fn show_media(&self, key: &WorkspaceKey, id: gpui::WindowId, cx: &mut App) {
+        self.install_media(key, false, cx);
+        crate::media::bind_window(cx, id, key);
+        if let Some(a) = self.active.clone() {
+            self.activate_media(&a, cx);
+        }
+    }
+
+    /// Main windows that opened before any workspace was known show the
+    /// active one.
+    fn fill_unset(&mut self) {
+        let Some(k) = self.active.clone() else {
+            return;
+        };
+        for w in self.windows.iter_mut().filter(|w| w.workspace.is_none()) {
+            w.workspace = Some(k.clone());
+        }
+    }
+
+    fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        let keys: Vec<_> = self.entries.iter().map(|e| e.key.clone()).collect();
+        for k in keys {
+            self.refresh_timer(&k, cx);
+        }
+    }
+
     pub fn registry(&self) -> &ProviderRegistry {
         &self.registry
     }
@@ -169,6 +353,7 @@ impl Workspaces {
                 .filter(|k| keys.contains(k))
                 .or_else(|| keys.first().cloned());
         }
+        self.fill_unset();
         if keys.is_empty() {
             // No workspaces will start: queued https permalinks can fall back now.
             self.process_pending(cx, true);
@@ -227,8 +412,18 @@ impl Workspaces {
     pub fn adopt(&mut self, key: WorkspaceKey, cx: &mut Context<Self>) {
         self.accounts = self.registry.account_infos();
         let previous = self.active.replace(key.clone());
-        if let Some(prev) = previous.filter(|p| p != &key) {
-            self.refresh_timer(&prev, cx);
+        // The window in front shows it.
+        let shown = self
+            .windows
+            .first_mut()
+            .and_then(|w| w.workspace.replace(key.clone()));
+        for prev in [previous, shown].into_iter().flatten() {
+            if prev != key {
+                self.refresh_timer(&prev, cx);
+            }
+        }
+        if let Some(id) = self.front_window().map(|h| h.window_id()) {
+            crate::media::bind_window(cx, id, &key);
         }
         self.write_active(&key, cx);
         self.start(key, cx);
@@ -329,11 +524,23 @@ impl Workspaces {
         if self.active.is_none() {
             self.active = Some(key.clone());
         }
+        self.fill_unset();
+        for id in self
+            .windows
+            .iter()
+            .filter(|w| w.workspace.as_ref() == Some(&key))
+            .map(|w| w.handle.window_id())
+            .collect::<Vec<_>>()
+        {
+            crate::media::bind_window(cx, id, &key);
+        }
         // A new session has a new provider: replace the cache of a workspace
-        // that is shown (active, or in a pop-out).
-        if self.active.as_ref() == Some(&key) {
+        // that is shown (active, in a main window or in a pop-out).
+        if self.active.as_ref() == Some(&key) || self.window_showing(&key).is_some() {
             self.install_media(&key, true, cx);
-            self.activate_media(&key, cx);
+            if let Some(a) = self.active.clone() {
+                self.activate_media(&a, cx);
+            }
         } else if crate::media::installed(&key, cx) {
             self.install_media(&key, true, cx);
         }
@@ -446,12 +653,83 @@ impl Workspaces {
         crate::media::bind_window(cx, window, key);
     }
 
-    /// Makes `key` the active workspace: cancels its lean timer, wakes it if
-    /// it was lean, and starts the timer of the one it replaces.
+    /// Shows `key` in the main window that shows it already, else in the one
+    /// in front (a notification, the tray, a link), and brings that window
+    /// forward: cancels its lean timer, wakes it if it was lean, and starts
+    /// the timer of the one it replaces.
     pub fn activate(&mut self, key: &WorkspaceKey, cx: &mut Context<Self>) {
+        self.activate_in(None, key, cx);
+    }
+
+    /// Shows `key` in main window `window` (its rail, `cmd-1`..`9`); when
+    /// another main window shows `key` already, that window comes forward
+    /// instead and `window` keeps its workspace. `None`: as [`Self::activate`].
+    pub fn activate_in(
+        &mut self,
+        window: Option<gpui::WindowId>,
+        key: &WorkspaceKey,
+        cx: &mut Context<Self>,
+    ) {
         if !self.accounts.iter().any(|a| &a.key == key) && self.session(key).is_none() {
             return;
         }
+        if self.windows.is_empty() {
+            return self.activate_alone(key, cx);
+        }
+        let showing = self
+            .windows
+            .iter()
+            .position(|w| w.workspace.as_ref() == Some(key));
+        let target = window.and_then(|id| self.window_index(id));
+        let i = match (target, showing) {
+            (Some(t), Some(s)) if t != s => {
+                // Open in another window: bring that one forward.
+                let handle = self.windows[s].handle;
+                self.window_focused(handle.window_id(), cx);
+                Self::raise_later(handle, cx);
+                return;
+            }
+            (Some(t), _) => t,
+            (None, Some(s)) => s,
+            (None, None) => 0,
+        };
+        let handle = self.windows[i].handle;
+        let previous = self.windows[i].workspace.replace(key.clone());
+        let changed = previous.as_ref() != Some(key);
+        self.window_focused(handle.window_id(), cx);
+        self.active = Some(key.clone());
+        if let Some(prev) = previous.filter(|p| p != key) {
+            self.refresh_timer(&prev, cx);
+            // The viewers show files of the workspace the window left: they
+            // never carry over to another one.
+            crate::media_viewer::close_for(&prev, cx);
+            crate::code_viewer::close_for(&prev, cx);
+        }
+        self.refresh_timer(key, cx);
+        if changed {
+            self.show_media(key, handle.window_id(), cx);
+        }
+        if window.is_none() && self.windows.len() > 1 {
+            Self::raise_later(handle, cx);
+        }
+        self.write_active(key, cx);
+        cx.emit(WorkspacesEvent::Activated(
+            key.clone(),
+            Some(handle.window_id()),
+        ));
+        self.changed(cx);
+    }
+
+    /// Brings main window `handle` forward once the current update is done
+    /// (it may be the window being updated).
+    fn raise_later(handle: gpui::AnyWindowHandle, cx: &mut Context<Self>) {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        });
+    }
+
+    /// [`Self::activate`] with no main window (headless, tests).
+    fn activate_alone(&mut self, key: &WorkspaceKey, cx: &mut Context<Self>) {
         let previous = self.active.replace(key.clone());
         let changed = previous.as_ref() != Some(key);
         if let Some(prev) = previous.filter(|p| p != key) {
@@ -468,7 +746,7 @@ impl Workspaces {
             self.activate_media(key, cx);
         }
         self.write_active(key, cx);
-        cx.emit(WorkspacesEvent::Activated(key.clone()));
+        cx.emit(WorkspacesEvent::Activated(key.clone(), None));
         self.changed(cx);
     }
 
@@ -486,27 +764,25 @@ impl Workspaces {
         self.headless = headless;
         if headless {
             self.window_visible = false;
-            let keys: Vec<_> = self.entries.iter().map(|e| e.key.clone()).collect();
-            for k in keys {
-                self.refresh_timer(&k, cx);
-            }
+            self.refresh_all(cx);
         } else {
             self.window_visible = false;
             self.set_window_visible(true, cx);
         }
     }
 
-    /// The window was hidden or shown. While hidden, even the active workspace
-    /// is not looked at, so its lean timer runs.
+    /// Every main window was hidden or shown. While hidden, even the active
+    /// workspace is not looked at, so its lean timer runs.
     pub fn set_window_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
-        if self.window_visible == visible {
+        let same = self.windows.iter().all(|w| w.visible == visible);
+        if self.window_visible == visible && same {
             return;
         }
         self.window_visible = visible;
-        let keys: Vec<_> = self.entries.iter().map(|e| e.key.clone()).collect();
-        for k in keys {
-            self.refresh_timer(&k, cx);
+        for w in &mut self.windows {
+            w.visible = visible;
         }
+        self.refresh_all(cx);
     }
 
     pub fn popout_count(&self, key: &WorkspaceKey) -> usize {
@@ -562,10 +838,7 @@ impl Workspaces {
             return;
         }
         self.locked = locked;
-        let keys: Vec<_> = self.entries.iter().map(|e| e.key.clone()).collect();
-        for k in keys {
-            self.refresh_timer(&k, cx);
-        }
+        self.refresh_all(cx);
         if !locked {
             for (provider, factory) in std::mem::take(&mut self.deferred) {
                 self.open_session(provider, factory, cx);
@@ -604,10 +877,18 @@ impl Workspaces {
             .collect()
     }
 
+    /// Presented main windows that show `key`, plus its pop-outs, keep it
+    /// out of lean mode. Without main windows "the" window counts as one
+    /// showing the active workspace.
     fn is_looked_at(&self, key: &WorkspaceKey) -> bool {
-        !self.locked
-            && ((self.window_visible && self.active.as_ref() == Some(key))
-                || self.popout_count(key) > 0)
+        let shown = if self.windows.is_empty() {
+            self.window_visible && self.active.as_ref() == Some(key)
+        } else {
+            self.windows
+                .iter()
+                .any(|w| w.visible && w.workspace.as_ref() == Some(key))
+        };
+        !self.locked && (shown || self.popout_count(key) > 0)
     }
 
     /// Starts the one-shot lean timer for a workspace nobody looks at, or
@@ -673,6 +954,9 @@ impl Workspaces {
     }
 
     fn next_active(&mut self, gone: &WorkspaceKey, cx: &mut Context<Self>) {
+        if !self.windows.is_empty() {
+            return self.replace_shown(gone, cx);
+        }
         if self.active.as_ref() != Some(gone) {
             return;
         }
@@ -684,6 +968,43 @@ impl Workspaces {
         match next {
             Some(k) => self.activate(&k, cx),
             None => self.active = None,
+        }
+    }
+
+    /// Each main window that showed `gone` shows a workspace no window shows
+    /// (else any other one, else none).
+    fn replace_shown(&mut self, gone: &WorkspaceKey, cx: &mut Context<Self>) {
+        let ids: Vec<gpui::WindowId> = self
+            .windows
+            .iter()
+            .filter(|w| w.workspace.as_ref() == Some(gone))
+            .map(|w| w.handle.window_id())
+            .collect();
+        for id in ids {
+            let next = self.next_unshown().filter(|k| k != gone).or_else(|| {
+                self.accounts
+                    .iter()
+                    .map(|a| a.key.clone())
+                    .find(|k| k != gone)
+            });
+            let Some(i) = self.window_index(id) else {
+                continue;
+            };
+            match next {
+                Some(k) => {
+                    self.windows[i].workspace = Some(k.clone());
+                    self.refresh_timer(&k, cx);
+                    self.show_media(&k, id, cx);
+                    cx.emit(WorkspacesEvent::Activated(k, Some(id)));
+                }
+                None => self.windows[i].workspace = None,
+            }
+        }
+        if self.active.as_ref() == Some(gone) || self.active.is_none() {
+            self.active = self.windows.first().and_then(|w| w.workspace.clone());
+            if let Some(k) = self.active.clone() {
+                self.write_active(&k, cx);
+            }
         }
     }
 
@@ -759,6 +1080,9 @@ impl Workspaces {
         }
         self.entries.clear();
         self.active = None;
+        for w in &mut self.windows {
+            w.workspace = None;
+        }
         self.clear_all_popout_counts();
         cx.spawn(async move |_, cx| {
             cx.update(|cx| crate::popout::close_all(cx, false));

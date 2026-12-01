@@ -6,7 +6,7 @@ use gpui::{
 };
 use i18n::{LocalePref, LocaleSet, Localizer};
 use parla::actions::CloseWindow;
-use parla::menus::{CloseAction, build, close_plan};
+use parla::menus::{CloseAction, WindowMenuWorkspace, build, close_plan};
 
 fn localizer(code: &str) -> Localizer {
     let chain = i18n::chain(
@@ -18,7 +18,11 @@ fn localizer(code: &str) -> Localizer {
 }
 
 fn menus(code: &str, mac: bool) -> Vec<OwnedMenu> {
-    build(&localizer(code), mac)
+    menus_with(code, mac, &[])
+}
+
+fn menus_with(code: &str, mac: bool, workspaces: &[WindowMenuWorkspace]) -> Vec<OwnedMenu> {
+    build(&localizer(code), mac, workspaces)
         .into_iter()
         .map(|m| m.owned())
         .collect()
@@ -152,7 +156,12 @@ fn view_window_and_help_wiring() {
     );
     assert_eq!(
         names(menu(&all, "Window")),
-        ["app::Minimize", "app::Zoom", "app::BringAllToFront"]
+        [
+            "app::Minimize",
+            "app::Zoom",
+            "workspace::NewWindow",
+            "app::BringAllToFront"
+        ]
     );
     assert_eq!(
         names(menu(&all, "Help")),
@@ -214,10 +223,12 @@ fn labels_are_translated_in_every_locale() {
 #[test]
 fn close_plan_routes_by_window_kind() {
     // A secondary window always closes; the main window hides with the icon on.
-    assert_eq!(close_plan(false, true), CloseAction::Close);
-    assert_eq!(close_plan(false, false), CloseAction::Close);
-    assert_eq!(close_plan(true, true), CloseAction::HideApp);
-    assert_eq!(close_plan(true, false), CloseAction::Close);
+    assert_eq!(close_plan(false, 1, true), CloseAction::Close);
+    assert_eq!(close_plan(false, 1, false), CloseAction::Close);
+    assert_eq!(close_plan(true, 1, true), CloseAction::HideApp);
+    assert_eq!(close_plan(true, 1, false), CloseAction::Close);
+    // With several main windows, one that is not the last just closes.
+    assert_eq!(close_plan(true, 2, true), CloseAction::Close);
 }
 
 struct Secondary;
@@ -252,4 +263,56 @@ fn mac_only_actions_stay_out_of_the_palette_elsewhere() {
     for name in ["app::Minimize", "app::Zoom", "app::Quit"] {
         assert!(!parla::actions::unsupported_here(name, false), "{name}");
     }
+}
+
+/// Window (board MultiWindow): New Window, then "Open Workspace in New
+/// Window" with one entry per workspace, those open in a window checked.
+#[test]
+fn window_menu_opens_workspaces_in_new_windows() {
+    let ws = [
+        WindowMenuWorkspace {
+            name: "Northwind".into(),
+            open: true,
+        },
+        WindowMenuWorkspace {
+            name: "Fieldwork".into(),
+            open: false,
+        },
+    ];
+    let all = menus_with("en", true, &ws);
+    let window = menu(&all, "Window");
+    let labels: Vec<_> = actions(window).into_iter().map(|a| a.0).collect();
+    assert!(labels.contains(&"New window".to_string()), "{labels:?}");
+    let sub = window
+        .items
+        .iter()
+        .find_map(|i| match i {
+            OwnedMenuItem::Submenu(m) => Some(m),
+            _ => None,
+        })
+        .expect("the workspaces submenu");
+    assert_eq!(sub.name, "Open workspace in new window");
+    let entries: Vec<_> = sub
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            OwnedMenuItem::Action { name, checked, .. } => Some((name.to_string(), *checked)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("Northwind".to_string(), true),
+            ("Fieldwork".to_string(), false)
+        ]
+    );
+    // No workspaces: no submenu.
+    let none = menus("en", true);
+    assert!(
+        !menu(&none, "Window")
+            .items
+            .iter()
+            .any(|i| matches!(i, OwnedMenuItem::Submenu(_)))
+    );
 }

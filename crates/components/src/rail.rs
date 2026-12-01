@@ -47,6 +47,11 @@ pub struct RailWorkspace {
     /// The user's own notifications are paused (snooze or schedule window).
     pub paused: bool,
     pub accent: Option<Hsla>,
+    /// Another main window shows it: drawn dimmed, a click focuses that window.
+    pub elsewhere: bool,
+    /// The window's own workspace while several main windows are open: a pin
+    /// on the tile tells the windows apart (board MultiWindow).
+    pub pinned: bool,
 }
 
 /// A rail entry: a workspace, or an organisation with its workspaces nested.
@@ -108,6 +113,8 @@ pub fn rail_items(
                     .is_some_and(|d| d.active(now_unix))
             }),
             accent: accent(&a.key),
+            elsewhere: false,
+            pinned: false,
         }
     };
     let mut items: Vec<RailItem> = Vec::new();
@@ -135,6 +142,25 @@ pub fn rail_items(
         }
     }
     items
+}
+
+/// Marks the workspaces `elsewhere` says another main window shows, and pins
+/// the active one when `several` main windows are open.
+pub fn mark_windows(
+    items: &mut [RailItem],
+    elsewhere: &dyn Fn(&WorkspaceKey) -> bool,
+    several: bool,
+) {
+    let mark = |w: &mut RailWorkspace| {
+        w.elsewhere = !w.active && elsewhere(&w.key);
+        w.pinned = several && w.active;
+    };
+    for i in items {
+        match i {
+            RailItem::Workspace(w) => mark(w),
+            RailItem::Org { children, .. } => children.iter_mut().for_each(mark),
+        }
+    }
 }
 
 /// Every workspace in rail order, organisation children inline.
@@ -262,6 +288,12 @@ impl RailSelf {
 
 const TILE: gpui::Pixels = themes::metrics::LAYOUT_RAIL_TILE;
 
+/// Opacity of a workspace another main window shows (board MultiWindow `.45`).
+const ELSEWHERE_OPACITY: f32 = 0.45;
+
+/// The pin glyph inside its 16 px disc (board MultiWindow `s="10"`).
+const PIN_ICON: gpui::Pixels = px(10.0);
+
 fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyElement {
     let status = cx.theme().status();
     let key = w.key.clone();
@@ -285,7 +317,9 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
             TILE,
             themes::metrics::RADIUS_LG,
         ));
-    if w.lean && !w.active {
+    if w.elsewhere {
+        badge = badge.opacity(ELSEWHERE_OPACITY);
+    } else if w.lean && !w.active {
         badge = badge.opacity(0.7);
     }
     let entry = div()
@@ -307,8 +341,15 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
             on_context(&key_r, ev.position, window, cx)
         })
         .tooltip({
-            let name = w.name.clone();
-            crate::reactions::tooltip_lazy(move |_| name.to_string())
+            let (name, elsewhere) = (w.name.clone(), w.elsewhere);
+            crate::reactions::tooltip_lazy(move |cx| {
+                if elsewhere {
+                    let l = i18n::gpui::localizer(cx);
+                    t!(l, "rail-open-elsewhere", workspace = name.to_string()).into_owned()
+                } else {
+                    name.to_string()
+                }
+            })
         })
         .child(badge);
     let mut entry =
@@ -323,6 +364,37 @@ fn workspace_entry(w: &RailWorkspace, actions: &RailActions, cx: &App) -> AnyEle
                 .h(themes::metrics::SPACE_9)
                 .rounded_r(themes::metrics::SPACE_2)
                 .bg(tokens.signal),
+        );
+    }
+    if w.elsewhere {
+        entry = entry.child(
+            div()
+                .debug_selector(|| "rail-elsewhere".into())
+                .absolute()
+                .inset_0(),
+        );
+    }
+    if w.pinned {
+        // An amber disc with a pin, bottom right: this window's workspace.
+        entry = entry.child(
+            div()
+                .debug_selector(|| "rail-pinned".into())
+                .absolute()
+                .right(themes::metrics::SPACE_2)
+                .bottom(px(-4.0))
+                .size(px(16.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_2()
+                .border_color(tokens.sidebar_rail)
+                .bg(status.warning)
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::Pin)
+                        .size(PIN_ICON)
+                        .color(parla_tokens(cx.theme()).warning_text),
+                ),
         );
     }
     if w.mentions > 0 {

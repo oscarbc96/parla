@@ -1,7 +1,7 @@
 # Parla app shell catalog (English, source). Ids start with their area.
 # unused-ok: action-app-quit action-app-open-settings action-app-open-settings-file action-app-open-keymap action-app-reload-config action-app-command-palette settings-quiet-mon-name settings-quiet-tue-name settings-quiet-wed-name settings-quiet-thu-name settings-quiet-fri-name settings-quiet-sat-name settings-quiet-sun-name
 # unused-ok: action-theme-toggle-mode action-store-rebuild-cache action-mcp-rebuild-audit-log action-mcp-open-audit-log action-auth-sign-in-again action-auth-sign-out
-# unused-ok: action-workspace-remove-workspace action-workspace-pause-notifications action-workspace-set-status action-app-delete-all-data action-app-show-crash-reports action-app-check-for-updates action-app-about action-workspace-pop-out-conversation action-workspace-pop-out-thread
+# unused-ok: action-workspace-remove-workspace action-workspace-pause-notifications action-workspace-set-status action-app-delete-all-data action-app-show-crash-reports action-app-check-for-updates action-app-about action-workspace-pop-out-conversation action-workspace-pop-out-thread action-workspace-new-window
 # unused-ok: error-session-expired error-not-allowed error-rate-limited error-network error-detail error-unsupported error-too-large error-removal-running
 # unused-ok: message-edit-failed message-delete-failed shell-unknown-provider shell-bootstrap-timeout file-error-no-download file-error-download-failed file-error-needs-connection file-error-refused huddle-open-in call-fallback-browser call-fallback-app call-native-fallback-browser call-native-fallback-app call-native-no-mic call-native-failed call-helper-crashed call-switch-title call-switch-leave call-switch-stay
 # unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-tray-title settings-tray-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
@@ -53,6 +53,7 @@ shell-bootstrap-timeout = the server did not answer in time
 shell-remove-title = Remove { $name } from Parla?
 shell-remove-detail = This signs you out of this workspace on this device only. Nothing is deleted on the server.
 shell-remove-confirm = Remove workspace
+shell-open-in-new-window = Open in new window
 shell-remove-item-messages = Its cached messages and files
 shell-remove-item-drafts = Its drafts and queued messages that were not sent
 shell-remove-item-sign-in = Its saved sign-in
@@ -215,6 +216,7 @@ action-workspace-pause-notifications = Pause notifications
 action-workspace-set-status = Set a status
 action-workspace-pop-out-conversation = Open conversation in new window
 action-workspace-pop-out-thread = Open thread in new window
+action-workspace-new-window = New window
 message-edit-failed = Could not edit the message. It was left as it was.
 message-delete-failed = Could not delete the message. It is still there.
 huddle-open-in = Open this huddle in { $provider }
@@ -702,6 +704,7 @@ menu-edit = Edit
 menu-view = View
 menu-go = Go
 menu-window = Window
+menu-open-workspace-in-new-window = Open workspace in new window
 menu-help = Help
 menu-undo = Undo
 menu-redo = Redo

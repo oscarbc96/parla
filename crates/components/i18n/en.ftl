@@ -586,6 +586,7 @@ search-results-sources =
 rail-all-unreads = All unreads
 rail-all-mentions = All mentions
 rail-all-scheduled = All scheduled
+rail-open-elsewhere = { $workspace }, open in another window
 aggregate-activity-title = Activity
 aggregate-tab-unreads = Unreads
 aggregate-tab-threads = Threads

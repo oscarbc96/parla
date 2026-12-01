@@ -2481,6 +2481,29 @@
     }
   },
   {
+    "action": "workspace::NewWindow",
+    "defaults": {
+      "linux": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "ctrl-shift-n"
+        }
+      ],
+      "macos": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "cmd-shift-n"
+        }
+      ],
+      "windows": [
+        {
+          "context": "Timeline && !TextInput",
+          "keys": "ctrl-shift-n"
+        }
+      ]
+    }
+  },
+  {
     "action": "workspace::NextWorkspace",
     "defaults": {
       "linux": [

@@ -40,6 +40,7 @@ mod mcp_status;
 mod media;
 mod media_viewer;
 mod menus;
+mod multi_window;
 mod mute_timer;
 mod nav_history;
 mod new_divider;

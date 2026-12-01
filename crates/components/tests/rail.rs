@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use components::rail::{RailItem, flatten, key_at, key_step, parse_accent, rail_items};
+use components::rail::{
+    RailItem, flatten, key_at, key_step, mark_windows, parse_accent, rail_items,
+};
 use domain::{
     AccountInfo, Conversation, ConversationId, ConversationKind, OrgInfo, ProviderExt,
     WorkspaceState,
@@ -237,6 +239,8 @@ fn markers(
         lean: false,
         paused: false,
         accent: None,
+        elsewhere: false,
+        pinned: false,
     };
     let (_v, vcx) = cx.add_window_view(move |_, _| RailHost {
         items: vec![RailItem::Workspace(w)],
@@ -278,6 +282,8 @@ fn many(n: usize) -> Vec<RailItem> {
                 lean: false,
                 paused: false,
                 accent: None,
+                elsewhere: false,
+                pinned: false,
             })
         })
         .collect()
@@ -613,4 +619,24 @@ fn tiles_keep_equal_height_and_pitch_when_overflowing(cx: &mut gpui::TestAppCont
             "unequal pitch {tiles:?}"
         );
     }
+}
+
+/// Several main windows: a workspace another window shows is dimmed, and the
+/// window's own workspace carries the pin; with one window neither shows.
+#[test]
+fn mark_windows_dims_others_and_pins_the_own() {
+    let mut items = rail_items(&three(), &[], Some(&key("b")), &no_accent, 0);
+    mark_windows(&mut items, &|k| k == &key("c"), true);
+    let flat = flatten(&items);
+    let marks: Vec<_> = flat
+        .iter()
+        .map(|w| (w.key.id.0.as_str(), w.elsewhere, w.pinned))
+        .collect();
+    assert_eq!(
+        marks,
+        [("a", false, false), ("c", true, false), ("b", false, true)]
+    );
+    let mut one = rail_items(&three(), &[], Some(&key("b")), &no_accent, 0);
+    mark_windows(&mut one, &|_| false, false);
+    assert!(flatten(&one).iter().all(|w| !w.elsewhere && !w.pinned));
 }

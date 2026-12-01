@@ -4015,6 +4015,8 @@ fn rail_ws(
         lean: false,
         paused: false,
         accent: None,
+        elsewhere: false,
+        pinned: false,
     }
 }
 
@@ -4029,6 +4031,31 @@ fn rail_multi() -> Scenario {
     let mut c = rail_ws("w3", "Initech", 0, true, false);
     c.expired = true;
     c.lean = true;
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: Some(
+            [a, b, c]
+                .into_iter()
+                .map(components::rail::RailItem::Workspace)
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+    });
+    s
+}
+
+/// The same rail in the second of two main windows (board MultiWindow): its
+/// own workspace pinned, the one the other window shows dimmed.
+fn rail_multi_window() -> Scenario {
+    let mut s = rail_and_header();
+    s.name = "rail_multi_window";
+    let mut a = rail_ws("w1", "Example Workspace", 0, false, true);
+    a.accent = components::rail::parse_accent("#3b82f6");
+    a.pinned = true;
+    let mut b = rail_ws("w2", "Globex Labs", 4, true, false);
+    b.elsewhere = true;
+    let c = rail_ws("w3", "Initech", 0, true, false);
     s.chrome = Some(Chrome {
         me: false,
         icon: None,
@@ -4754,6 +4781,7 @@ pub fn all() -> Vec<Scenario> {
         rail_self(),
         rail_scroll(),
         rail_multi(),
+        rail_multi_window(),
         rail_org(),
         notify_controls(),
         notify_menu_extras(),

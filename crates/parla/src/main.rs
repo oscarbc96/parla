@@ -94,8 +94,15 @@ fn main() {
             let show = show.clone();
             app.update(|cx| {
                 for url in urls {
+                    // The main window in front opens it (it hands a link of a
+                    // workspace another window shows to that window).
+                    let front = cx
+                        .try_global::<WorkspacesHandle>()
+                        .and_then(|h| h.0.read(cx).front_window())
+                        .and_then(|h| h.downcast::<RootView>())
+                        .or(*window.borrow());
                     if let Some(show) = show.borrow().as_ref() {
-                        parla::links::handle_open_url(url, show.as_ref(), *window.borrow(), cx);
+                        parla::links::handle_open_url(url, show.as_ref(), front, cx);
                     }
                 }
             });
@@ -222,7 +229,11 @@ fn main() {
                     parla::platform::set_dock_visible(parla::tray::dock_for_window(cx));
                 }
                 parla::tray::Tray::set_window_hidden(false, cx);
-                let existing = *window.borrow();
+                // The main window in front, else the first one.
+                let existing = workspaces
+                    .read(cx)
+                    .front_window()
+                    .or_else(|| window.borrow().map(Into::into));
                 if let Some(h) = existing
                     && h.update(cx, |_, w, _| w.activate_window()).is_ok()
                 {

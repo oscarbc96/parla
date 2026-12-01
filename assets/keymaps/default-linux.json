@@ -51,7 +51,8 @@
       "ctrl-shift-u": "timeline::MarkUnread",
       "ctrl-shift-down": "timeline::JumpToLatest",
       "delete": "timeline::DeleteMessage",
-      "ctrl-shift-o": "workspace::PopOutConversation"
+      "ctrl-shift-o": "workspace::PopOutConversation",
+      "ctrl-shift-n": "workspace::NewWindow"
     }
   },
   {

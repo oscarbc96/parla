@@ -1,15 +1,26 @@
 //! The application menu bar (spec 11a: the menu bar relocalises on a language
 //! change). The menus are a pure function of the localizer, so tests read the
 //! model; [`install`] sets it on the platform and rebuilds it on a locale switch.
-//! GPUI has no list of open windows to show in the Window menu.
+//! GPUI has no list of open windows to show in the Window menu; it lists the
+//! workspaces to open in a new main window instead, rebuilt when they change.
 
-use gpui::{App, Menu, MenuItem, OsAction};
+use gpui::{App, Menu, MenuItem, OsAction, SharedString};
 
 use crate::actions::{
     About, BringAllToFront, CheckForUpdates, CloseWindow, CommandPalette, Hide, HideOthers,
-    Minimize, OpenDocs, OpenKeyboardShortcuts, OpenSettings, PopOutConversation, PopOutThread,
-    Quit, ReportIssue, ShowAll, ToggleMode, Zoom,
+    Minimize, NewWindow, OpenDocs, OpenKeyboardShortcuts, OpenSettings, OpenWorkspaceInNewWindow,
+    PopOutConversation, PopOutThread, Quit, ReportIssue, ShowAll, ToggleMode, Zoom,
 };
+
+/// A workspace in the Window menu's "Open Workspace in New Window" submenu,
+/// in account order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowMenuWorkspace {
+    pub name: SharedString,
+    /// A main window shows it: the entry is checked and brings that window
+    /// forward.
+    pub open: bool,
+}
 
 /// The product name; macOS replaces the app menu title with the bundle name.
 pub const APP_NAME: &str = "Parla";
@@ -20,7 +31,7 @@ pub const ISSUES_URL: &str = "https://github.com/oscarbc96/parla/issues";
 /// The menus in menu-bar order. `mac` adds the items only macOS has (Hide,
 /// Hide others, Show all); elsewhere GPUI shows no menu bar, so the model is
 /// kept small rather than wrong.
-pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
+pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace]) -> Vec<Menu> {
     let title = |name: &str| crate::actions::title(l, name).unwrap_or_default();
     let item = |name: &str, action: &dyn Fn(String) -> MenuItem| action(title(name));
 
@@ -110,14 +121,31 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
         }),
     ];
 
-    let window = vec![
+    // Main windows: one per workspace (board MultiWindow's Window menu).
+    let mut window = vec![
         item("app::Minimize", &|n| MenuItem::action(n, Minimize)),
         item("app::Zoom", &|n| MenuItem::action(n, Zoom)),
+        MenuItem::separator(),
+        item("workspace::NewWindow", &|n| MenuItem::action(n, NewWindow)),
+    ];
+    if !workspaces.is_empty() {
+        let entries = workspaces
+            .iter()
+            .enumerate()
+            .map(|(index, w)| {
+                MenuItem::action(w.name.clone(), OpenWorkspaceInNewWindow { index }).checked(w.open)
+            })
+            .collect::<Vec<_>>();
+        window.push(MenuItem::submenu(
+            Menu::new(t!(l, "menu-open-workspace-in-new-window").into_owned()).items(entries),
+        ));
+    }
+    window.extend([
         MenuItem::separator(),
         item("app::BringAllToFront", &|n| {
             MenuItem::action(n, BringAllToFront)
         }),
-    ];
+    ]);
 
     let help = vec![
         item("app::OpenDocs", &|n| MenuItem::action(n, OpenDocs)),
@@ -139,15 +167,52 @@ pub fn build(l: &i18n::Localizer, mac: bool) -> Vec<Menu> {
     ]
 }
 
-fn apply(cx: &mut App) {
-    let l = i18n::gpui::localizer(cx);
-    cx.set_menus(build(&l, cfg!(target_os = "macos")));
+/// The workspaces the menu bar was last built with.
+#[derive(Default)]
+struct BuiltWith(Vec<WindowMenuWorkspace>);
+
+impl gpui::Global for BuiltWith {}
+
+fn menu_workspaces(cx: &App) -> Vec<WindowMenuWorkspace> {
+    let Some(h) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
+        return Vec::new();
+    };
+    let w = h.0.read(cx);
+    w.accounts()
+        .iter()
+        .map(|a| WindowMenuWorkspace {
+            name: if a.name.is_empty() {
+                a.key.id.0.clone().into()
+            } else {
+                a.name.to_string().into()
+            },
+            open: w.window_showing(&a.key).is_some(),
+        })
+        .collect()
 }
 
-/// Sets the menu bar and rebuilds it whenever the language changes.
+fn apply(cx: &mut App) {
+    let l = i18n::gpui::localizer(cx);
+    let workspaces = menu_workspaces(cx);
+    cx.set_menus(build(&l, cfg!(target_os = "macos"), &workspaces));
+    cx.set_global(BuiltWith(workspaces));
+}
+
+/// Sets the menu bar and rebuilds it whenever the language or the
+/// workspaces (or which of them a window shows) change.
 pub fn install(cx: &mut App) {
     apply(cx);
     i18n::gpui::on_relocalize(cx, apply);
+    if let Some(h) = cx.try_global::<crate::workspaces::WorkspacesHandle>() {
+        let w = h.0.clone();
+        cx.subscribe(&w, |_, _: &crate::workspaces::WorkspacesEvent, cx| {
+            let now = menu_workspaces(cx);
+            if cx.try_global::<BuiltWith>().is_none_or(|b| b.0 != now) {
+                apply(cx);
+            }
+        })
+        .detach();
+    }
 }
 
 /// What Close Window does to the window in front.
@@ -158,10 +223,11 @@ pub enum CloseAction {
 }
 
 /// A secondary window (settings, about, pop-outs, sign-in) always closes. The
-/// main window hides the app while the tray icon can bring it back, as its
-/// close button does, and closes otherwise.
-pub fn close_plan(is_main: bool, tray_hides: bool) -> CloseAction {
-    if is_main && tray_hides {
+/// last of `main_windows` main windows hides the app while the tray icon can
+/// bring it back, as its close button does, and closes otherwise; a main
+/// window that is not the last just closes.
+pub fn close_plan(is_main: bool, main_windows: usize, tray_hides: bool) -> CloseAction {
+    if is_main && main_windows <= 1 && tray_hides {
         CloseAction::HideApp
     } else {
         CloseAction::Close
@@ -174,7 +240,11 @@ pub fn close_window(cx: &mut App) {
         return;
     };
     let is_main = handle.downcast::<crate::root_view::RootView>().is_some();
-    match close_plan(is_main, crate::tray::Tray::hides_on_close(cx)) {
+    match close_plan(
+        is_main,
+        main_windows(cx),
+        crate::tray::Tray::hides_on_close(cx),
+    ) {
         CloseAction::HideApp => crate::tray::Tray::hide_for_close(cx),
         // Deferred: a menu action runs while the focused window is being
         // updated, and that window cannot be updated again until it returns.
@@ -182,6 +252,12 @@ pub fn close_window(cx: &mut App) {
             let _ = handle.update(cx, |_, window, _| window.remove_window());
         }),
     }
+}
+
+/// Open main windows (one per workspace shown).
+pub fn main_windows(cx: &App) -> usize {
+    cx.try_global::<crate::workspaces::WorkspacesHandle>()
+        .map_or(1, |h| h.0.read(cx).main_windows())
 }
 
 /// Runs `f` on the window in front once the action has returned (see
@@ -207,6 +283,16 @@ pub fn register_actions(cx: &mut App) {
     cx.on_action(|_: &Minimize, cx| active(cx, |w, _| w.minimize_window()));
     cx.on_action(|_: &Zoom, cx| active(cx, |w, _| w.zoom_window()));
     cx.on_action(|_: &CloseWindow, cx| close_window(cx));
+    // Deferred like Close Window: the new window reads the one in front.
+    cx.on_action(|_: &NewWindow, cx| {
+        cx.defer(|cx| {
+            crate::main_window::open_new(None, cx);
+        })
+    });
+    cx.on_action(|a: &OpenWorkspaceInNewWindow, cx| {
+        let index = a.index;
+        cx.defer(move |cx| crate::main_window::open_index(index, cx));
+    });
     cx.on_action(|_: &BringAllToFront, cx| {
         cx.defer(|cx| {
             for handle in cx.windows() {

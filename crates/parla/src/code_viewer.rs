@@ -51,6 +51,10 @@ pub trait CodeHost {
     fn fetcher(&self, _cx: &App) -> Option<Arc<dyn MediaFetcher>> {
         None
     }
+    /// The workspace the file belongs to.
+    fn workspace(&self, _cx: &App) -> Option<settings::WorkspaceKey> {
+        None
+    }
 }
 
 impl CodeHost for gpui::WeakEntity<crate::session::WorkspaceSession> {
@@ -63,6 +67,10 @@ impl CodeHost for gpui::WeakEntity<crate::session::WorkspaceSession> {
         if self.update(cx, |s, cx| s.jump_to(id, cx)).is_ok() {
             cx.activate(true);
         }
+    }
+
+    fn workspace(&self, cx: &App) -> Option<settings::WorkspaceKey> {
+        Some(self.upgrade()?.read(cx).provider.workspace().clone())
     }
 
     fn fetcher(&self, cx: &App) -> Option<Arc<dyn MediaFetcher>> {
@@ -1321,9 +1329,13 @@ impl Render for CodeViewer {
     }
 }
 
-/// The open viewer window, reused for the next file.
+/// The open viewer window, reused for the next file, and the workspace the
+/// file belongs to.
 #[derive(Default)]
-struct OpenCode(Option<WindowHandle<CodeViewer>>);
+struct OpenCode(
+    Option<WindowHandle<CodeViewer>>,
+    Option<settings::WorkspaceKey>,
+);
 
 impl Global for OpenCode {}
 
@@ -1336,7 +1348,16 @@ pub fn open_window(cx: &App) -> Option<WindowHandle<CodeViewer>> {
 pub fn close(cx: &mut App) {
     if let Some(h) = open_window(cx) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
-        cx.set_global(OpenCode(None));
+        cx.set_global(OpenCode(None, None));
+    }
+}
+
+/// Closes the viewer when it shows a file of `ws` (or of an unknown
+/// workspace): the main window that showed `ws` switched to another one.
+pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
+    let shown = cx.try_global::<OpenCode>().and_then(|o| o.1.clone());
+    if shown.is_none_or(|k| &k == ws) {
+        close(cx);
     }
 }
 
@@ -1348,6 +1369,7 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
         return;
     }
     let fetcher = host.fetcher(cx);
+    let ws = host.workspace(cx);
     if let Some(h) = open_window(cx) {
         let (g, f, ho) = (gallery.clone(), fetcher.clone(), host.clone());
         let reused = h
@@ -1358,6 +1380,7 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
             })
             .is_ok();
         if reused {
+            cx.set_global(OpenCode(Some(h), ws));
             return;
         }
     }
@@ -1374,5 +1397,5 @@ pub fn open(gallery: Gallery, host: Rc<dyn CodeHost>, cx: &mut App) {
             v
         },
     );
-    cx.set_global(OpenCode(opened.ok()));
+    cx.set_global(OpenCode(opened.ok(), ws));
 }
