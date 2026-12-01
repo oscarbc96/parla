@@ -211,7 +211,8 @@ fn emoji_shortcodes_and_skin_tones() {
     let up = e(&inlines(":thumbsup:")[0]);
     assert_eq!(up.unicode.as_deref(), Some("\u{1F44D}"));
     let toned = e(&inlines(":+1::skin-tone-3:")[0]);
-    assert_eq!(toned.skin_tone, Some(3));
+    // Slack tone 3 is domain tone 2 (1 light to 5 dark).
+    assert_eq!(toned.skin_tone, Some(2));
     assert_ne!(toned.unicode.as_deref(), Some("\u{1F44D}"));
     assert!(toned.unicode.is_some());
     let custom = e(&inlines(":party-blob:")[0]);
@@ -227,6 +228,20 @@ fn emoji_shortcodes_and_skin_tones() {
     assert_eq!(emoji_ref("thumbsup").unicode.as_deref(), Some("\u{1F44D}"));
     // times are not emoji
     assert_eq!(inlines("at 12:30:45 ok"), vec![t("at 12:30:45 ok")]);
+}
+
+#[test]
+fn skin_tones_map_between_slack_2_to_6_and_domain_1_to_5() {
+    let light = emoji_ref("+1::skin-tone-2");
+    assert_eq!(light.skin_tone, Some(1));
+    assert_eq!(light.unicode.as_deref(), Some("\u{1F44D}\u{1F3FB}"));
+    let dark = emoji_ref("+1::skin-tone-6");
+    assert_eq!(dark.skin_tone, Some(5));
+    assert_eq!(dark.unicode.as_deref(), Some("\u{1F44D}\u{1F3FF}"));
+    assert_eq!(emoji_ref("+1::skin-tone-1").skin_tone, None);
+    assert_eq!(slack_markup::slack_emoji_name(&light), "+1::skin-tone-2");
+    assert_eq!(slack_markup::slack_emoji_name(&dark), "+1::skin-tone-6");
+    assert_eq!(slack_markup::slack_emoji_name(&emoji_ref("tada")), "tada");
 }
 
 #[test]
@@ -250,7 +265,7 @@ fn emoji_glued_to_text() {
         vec!["tada".to_string(), "fire".to_string()]
     );
     let toned = inlines("Hi:wave::skin-tone-3:");
-    assert!(matches!(&toned[1], Inline::Emoji(e) if e.skin_tone == Some(3)));
+    assert!(matches!(&toned[1], Inline::Emoji(e) if e.skin_tone == Some(2)));
     assert_eq!(toned.len(), 2);
     // not inside URLs, times, or a:b:c
     assert!(emoji("see https://a.io/x:wave:y and http://h/:wave:").is_empty());

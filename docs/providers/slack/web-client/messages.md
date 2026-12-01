@@ -20,7 +20,7 @@ captured yet.
 
 ## Reactions (`reactions.add`, `reactions.remove`)
 
-Form `channel`, `timestamp`, `name` (skin tone as `name::skin-tone-N`). Errors
+Form `channel`, `timestamp`, `name` (skin tone as `name::skin-tone-N`, N 2 to 6: Parla's tone 1 to 5 plus one). Errors
 `already_reacted` (add) and `no_reaction` (remove) are treated as success.
 Hand-written from the public method docs, not captured yet.
 

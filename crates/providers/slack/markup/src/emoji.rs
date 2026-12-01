@@ -14,9 +14,22 @@ pub fn emoji_ref(name: &str) -> EmojiRef {
     build(base, tone)
 }
 
-/// Slack tones run 2 (light) to 6 (dark).
+/// The name Slack wants for a reaction or status emoji: `name`, or
+/// `name::skin-tone-N` with Slack's tone (domain tone plus one).
+pub fn slack_emoji_name(e: &EmojiRef) -> String {
+    match e.skin_tone {
+        Some(t) => format!("{}::skin-tone-{}", e.shortcode, t + 1),
+        None => e.shortcode.to_string(),
+    }
+}
+
+/// Slack tones run 2 (light) to 6 (dark); the domain's run 1 to 5, so this
+/// returns the domain tone.
 pub(crate) fn parse_tone(s: &str) -> Option<u8> {
-    s.parse::<u8>().ok().filter(|n| (2..=6).contains(n))
+    s.parse::<u8>()
+        .ok()
+        .filter(|n| (2..=6).contains(n))
+        .map(|n| n - 1)
 }
 
 pub(crate) fn build(base: &str, tone: Option<u8>) -> EmojiRef {
@@ -32,12 +45,13 @@ pub(crate) fn build(base: &str, tone: Option<u8>) -> EmojiRef {
     }
 }
 
+/// Domain tone 1 (light) to 5 (dark).
 fn tone_of(n: u8) -> SkinTone {
     match n {
-        2 => SkinTone::Light,
-        3 => SkinTone::MediumLight,
-        4 => SkinTone::Medium,
-        5 => SkinTone::MediumDark,
+        1 => SkinTone::Light,
+        2 => SkinTone::MediumLight,
+        3 => SkinTone::Medium,
+        4 => SkinTone::MediumDark,
         _ => SkinTone::Dark,
     }
 }

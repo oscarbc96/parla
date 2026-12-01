@@ -14,6 +14,8 @@ pub enum ImageRef {
 }
 
 /// `unicode` is set for standard emoji, `None` for custom (looked up by `shortcode`).
+/// `skin_tone` is 1 (lightest) to 5 (darkest), whatever the provider numbers
+/// its tones; providers convert at their boundary. Saved drafts store it too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmojiRef {
     pub shortcode: Arc<str>,

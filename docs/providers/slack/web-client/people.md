@@ -32,7 +32,7 @@ Members with no picture show initials.
 ## Own status (`users.profile.set`)
 
 Form `profile` = JSON `{"status_text", "status_emoji", "status_expiration"}`. Clearing
-sends empty text and emoji and `0`. The emoji is `:shortcode:` with `::skin-tone-N` when a
+sends empty text and emoji and `0`. The emoji is `:shortcode:` with `::skin-tone-N` (N 2 to 6: Parla's tone 1 to 5 plus one) when a
 tone is set. Errors `profile_status_set_failed_not_valid_emoji` and
 `profile_status_set_failed_not_valid_text` map to `NotAllowed`. The `user_change` frame
 carries the new `profile.status_*` and maps to a member update plus a profile change.
