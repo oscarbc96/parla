@@ -281,6 +281,14 @@ fn refused_access_offers_system_settings(cx: &mut TestAppContext) {
     assert_eq!((preview, meter), (TestState::Denied, TestState::Denied));
     assert_eq!(running(&fake), (0, 0), "a refused check holds nothing");
     draw(vcx);
-    assert!(vcx.debug_bounds("settings-calls-camera-settings").is_some());
-    assert!(vcx.debug_bounds("settings-calls-mic-settings").is_some());
+    // The System Settings shortcut exists only on macOS.
+    let mac = cfg!(target_os = "macos");
+    assert_eq!(
+        vcx.debug_bounds("settings-calls-camera-settings").is_some(),
+        mac
+    );
+    assert_eq!(
+        vcx.debug_bounds("settings-calls-mic-settings").is_some(),
+        mac
+    );
 }
