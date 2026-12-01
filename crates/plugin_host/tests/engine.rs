@@ -247,6 +247,36 @@ fn busy_loop_hits_deadline() {
     });
 }
 
+#[test]
+fn a_dropped_call_leaves_the_instance_unusable() {
+    let fx = Fixture::new();
+    let cache = fx.cache();
+    let engine = PluginEngine::new();
+    rt().block_on(async {
+        let c = engine
+            .load(&cache, "sleep", "1.0.0", &guest("sleep"))
+            .unwrap();
+        let mut plugin = engine.instantiate(&c, None).await.unwrap();
+        // The caller gives up long before the call's own deadline.
+        let gave_up = tokio::time::timeout(
+            Duration::from_millis(100),
+            activate(&engine, &mut plugin, "install", Duration::from_secs(30)),
+        )
+        .await;
+        assert!(
+            gave_up.is_err(),
+            "the guest sleeps, so the caller times out"
+        );
+        assert_eq!(engine.calls_in_flight(), 0);
+        // The store was left mid-call: it must not be entered again.
+        assert!(plugin.trapped(), "a dropped call marks the instance");
+        let err = activate(&engine, &mut plugin, "resident", Duration::from_secs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CallError::Trap(_)), "{err:?}");
+    });
+}
+
 /// Waits (bounded) until the ticker has noticed that nothing runs.
 fn parked(engine: &PluginEngine) {
     let deadline = Instant::now() + Duration::from_secs(5);
