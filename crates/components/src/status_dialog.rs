@@ -160,7 +160,7 @@ pub struct StatusDialog {
     expiry_open: bool,
     /// The dropdown closed on this mouse press, so the button's click that
     /// follows does not open it again.
-    expiry_just_closed: bool,
+    expiry_just_closed: crate::menu_toggle::JustClosed,
     focus: FocusHandle,
     /// The workspace whose presets the dialog lists, for the caps heading.
     workspace: Option<gpui::SharedString>,
@@ -226,7 +226,7 @@ impl StatusDialog {
             picker: None,
             _picker_subs: Vec::new(),
             expiry_open: false,
-            expiry_just_closed: false,
+            expiry_just_closed: Default::default(),
             focus: cx.focus_handle(),
             workspace: None,
             can_pause: false,
@@ -323,7 +323,7 @@ impl StatusDialog {
 
     /// Opens or closes the "Clear after" dropdown.
     pub fn toggle_expiry_menu(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.expiry_just_closed) {
+        if self.expiry_just_closed.take(&()) {
             return;
         }
         self.expiry_open = !self.expiry_open;
@@ -457,14 +457,11 @@ impl StatusDialog {
                     cx.stop_propagation();
                 }
             }))
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                // Kept until the dropdown button's click: the root clears it
+                // at the start of every press (`render`).
                 if std::mem::take(&mut this.expiry_open) {
-                    this.expiry_just_closed = true;
-                    let me = cx.entity();
-                    // The press reaches the dropdown button's handler before this runs.
-                    window.defer(cx, move |_, cx| {
-                        me.update(cx, |d, _| d.expiry_just_closed = false)
-                    });
+                    this.expiry_just_closed.closed(());
                     cx.notify();
                 }
             }));
@@ -801,6 +798,10 @@ impl Render for StatusDialog {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            // Runs before the expiry list's press-outside (crate::menu_toggle).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.expiry_just_closed.clear();
+            }))
             .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
                 match ev.keystroke.key.as_str() {
                     "escape" => this.cancel(cx),

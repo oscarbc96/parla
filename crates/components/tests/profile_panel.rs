@@ -964,3 +964,22 @@ fn status_dialog_pauses_for_custom_minutes(cx: &mut TestAppContext) {
     });
     assert_eq!(d.read_with(vcx, |d, cx| d.pause_minutes(now, cx)), None);
 }
+
+/// A second click on the "Clear after" button closes its open list (the
+/// press outside the list must not let the button's click reopen it).
+#[gpui::test]
+fn clicking_the_expiry_button_again_closes_the_list(cx: &mut TestAppContext) {
+    let (d, _saved, vcx) = dialog(cx, Some(palm("Away", None)));
+    let click = |vcx: &mut VisualTestContext| {
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let b = vcx.debug_bounds("status-expiry-button").expect("dropdown");
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+    };
+    click(vcx);
+    assert!(d.read_with(vcx, |d, _| d.expiry_menu_open()));
+    click(vcx);
+    assert!(!d.read_with(vcx, |d, _| d.expiry_menu_open()), "closed");
+    click(vcx);
+    assert!(d.read_with(vcx, |d, _| d.expiry_menu_open()), "reopens");
+}

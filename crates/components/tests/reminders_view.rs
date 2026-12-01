@@ -582,3 +582,43 @@ fn the_completed_segment_lists_and_clears_completed_ones(cx: &mut TestAppContext
         assert_eq!(d, ["done1", "done2"]);
     });
 }
+
+/// A second click on the open menu's Snooze button closes it (the press
+/// outside the menu must not let the button reopen it); another reminder's
+/// Snooze moves the menu to it.
+#[gpui::test]
+fn clicking_the_open_snooze_menus_button_closes_it(cx: &mut TestAppContext) {
+    let (_s, v, vcx) = setup(
+        cx,
+        Some(vec![
+            rem("a", Some(NOW + 60), false, false),
+            rem("b", Some(NOW + 120), false, false),
+        ]),
+        true,
+    );
+    let click = |vcx: &mut VisualTestContext, sel: &'static str| {
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let b = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("{sel} is drawn"));
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+    };
+    click(vcx, "reminders-snooze-1");
+    assert_eq!(
+        v.read_with(vcx, |v, _| v.snooze_open().cloned()),
+        Some(rid("a"))
+    );
+    click(vcx, "reminders-snooze-1");
+    assert!(v.read_with(vcx, |v, _| v.snooze_open().is_none()));
+    click(vcx, "reminders-snooze-1");
+    assert_eq!(
+        v.read_with(vcx, |v, _| v.snooze_open().cloned()),
+        Some(rid("a"))
+    );
+    click(vcx, "reminders-snooze-2");
+    assert_eq!(
+        v.read_with(vcx, |v, _| v.snooze_open().cloned()),
+        Some(rid("b"))
+    );
+}

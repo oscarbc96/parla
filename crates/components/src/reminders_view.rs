@@ -181,9 +181,9 @@ pub struct RemindersView<S: RemindersSource + 'static> {
     snooze_first: FocusHandle,
     /// Each open reminder's Snooze button, so Escape returns to it.
     snooze_buttons: std::collections::HashMap<ReminderId, FocusHandle>,
-    /// An outside click just closed the menu (so the press on Snooze does
-    /// not open it again).
-    snooze_just_closed: bool,
+    /// An outside press just closed this reminder's menu (so the press on its
+    /// Snooze does not open it again).
+    snooze_just_closed: crate::menu_toggle::JustClosed<ReminderId>,
     /// The reminder being edited inline, and its fields.
     editing: Option<ReminderId>,
     edit_what: Entity<TextInput>,
@@ -224,7 +224,7 @@ impl<S: RemindersSource + 'static> RemindersView<S> {
             snooze_open: None,
             snooze_first: cx.focus_handle().tab_stop(true),
             snooze_buttons: std::collections::HashMap::new(),
-            snooze_just_closed: false,
+            snooze_just_closed: Default::default(),
             editing: None,
             edit_what,
             edit_when,
@@ -1114,7 +1114,7 @@ fn snooze_button<S: RemindersSource + 'static>(
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |this, _, w, cx| {
-                if !std::mem::take(&mut this.snooze_just_closed) {
+                if !this.snooze_just_closed.take(&id) {
                     this.open_snooze(id.clone(), w, cx);
                 }
             }),
@@ -1159,14 +1159,11 @@ fn snooze_menu<S: RemindersSource + 'static>(
         .shadow_md()
         .text_size(themes::metrics::FONT_SIZE_SM)
         .text_color(colors.text)
-        .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-            if this.snooze_open.take().is_some() {
-                this.snooze_just_closed = true;
-                let me = cx.entity();
-                // The press reaches the Snooze button's handler before this runs.
-                window.defer(cx, move |_, cx| {
-                    me.update(cx, |v, _| v.snooze_just_closed = false)
-                });
+        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+            // Kept until the Snooze button's press: the root clears it at the
+            // start of every press (`render`).
+            if let Some(id) = this.snooze_open.take() {
+                this.snooze_just_closed.closed(id);
                 cx.notify();
             }
         }));
@@ -1749,6 +1746,10 @@ impl<S: RemindersSource + 'static> Render for RemindersView<S> {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            // Runs before the snooze menu's press-outside (crate::menu_toggle).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.snooze_just_closed.clear();
+            }))
             .flex()
             .flex_col()
             .size_full()
