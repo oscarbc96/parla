@@ -500,6 +500,13 @@ pub enum ComposerEvent {
     },
 }
 
+/// The composer's pickers whose buttons toggle them.
+#[derive(PartialEq)]
+enum PickerKind {
+    Emoji,
+    Gif,
+}
+
 pub struct Composer<S: ComposerSource + 'static> {
     session: gpui::Entity<S>,
     conversation: ConversationId,
@@ -554,8 +561,9 @@ pub struct Composer<S: ComposerSource + 'static> {
     emoji_picker: Option<Entity<crate::emoji_picker::EmojiPicker>>,
     /// The GIF picker opened by the GIF button or `/gif`.
     gif_picker: Option<Entity<GifPickerView>>,
-    /// An outside click just closed the picker (so the click on its button does not reopen it).
-    picker_just_closed: bool,
+    /// An outside press just closed this picker (so the press on its button
+    /// does not reopen it).
+    picker_just_closed: crate::menu_toggle::JustClosed<PickerKind>,
     /// The text the edit started from, to leave the message alone when nothing changed.
     edit_original: Option<ComposedText>,
     _picker_subs: Vec<Subscription>,
@@ -723,7 +731,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             send_later: None,
             emoji_picker: None,
             gif_picker: None,
-            picker_just_closed: false,
+            picker_just_closed: Default::default(),
             edit_original: None,
             _picker_subs: Vec::new(),
             _gif_subs: Vec::new(),
@@ -1967,18 +1975,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Closes the picker for a press outside it, remembering that for the press's own handlers.
-    fn close_emoji_picker_by_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_emoji_picker_by_click(&mut self, cx: &mut Context<Self>) {
         if self.emoji_picker.take().is_none() {
             return;
         }
         self._picker_subs.clear();
-        self.picker_just_closed = true;
+        // Kept until the button's press: the root clears it at the start of
+        // every press (`render`).
+        self.picker_just_closed.closed(PickerKind::Emoji);
         self.refocus = true;
-        let this = cx.entity();
-        // The press reaches the button's handler before this runs.
-        window.defer(cx, move |_, cx| {
-            this.update(cx, |c, _| c.picker_just_closed = false)
-        });
         cx.notify();
     }
 
@@ -2155,19 +2160,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Closes the picker for a press outside it, remembering that for the press's own handlers.
-    fn close_gif_picker_by_click(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_gif_picker_by_click(&mut self, cx: &mut Context<Self>) {
         if self.gif_picker.take().is_none() {
             return;
         }
         self._gif_subs.clear();
         crate::gif_picker::notify_closed(cx);
-        self.picker_just_closed = true;
+        // Kept until the button's press: the root clears it at the start of
+        // every press (`render`).
+        self.picker_just_closed.closed(PickerKind::Gif);
         self.refocus = true;
-        let this = cx.entity();
-        // The press reaches the button's handler before this runs.
-        window.defer(cx, move |_, cx| {
-            this.update(cx, |c, _| c.picker_just_closed = false)
-        });
         cx.notify();
     }
 
@@ -4795,6 +4797,10 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         };
         div()
             .key_context(self.key_context.clone())
+            // Runs before the pickers' press-outside (crate::menu_toggle).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.picker_just_closed.clear();
+            }))
             .on_action(cx.listener(Self::send))
             .on_action(cx.listener(Self::plain_enter))
             .on_action(cx.listener(Self::newline))
@@ -4935,7 +4941,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                         .on_mouse_down(
                                             gpui::MouseButton::Left,
                                             cx.listener(|this, _, w, cx| {
-                                                if !std::mem::take(&mut this.picker_just_closed) {
+                                                if !this.picker_just_closed.take(&PickerKind::Emoji)
+                                                {
                                                     this.toggle_emoji_picker(w, cx);
                                                 }
                                             }),
@@ -4960,10 +4967,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                         })
                                                         .pb_1()
                                                         .on_mouse_down_out(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.close_emoji_picker_by_click(
-                                                                    window, cx,
-                                                                )
+                                                            |this, _, _, cx| {
+                                                                this.close_emoji_picker_by_click(cx)
                                                             },
                                                         ))
                                                         .child(p),
@@ -4989,7 +4994,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                             .on_mouse_down(
                                                 gpui::MouseButton::Left,
                                                 cx.listener(|this, _, w, cx| {
-                                                    if !std::mem::take(&mut this.picker_just_closed)
+                                                    if !this
+                                                        .picker_just_closed
+                                                        .take(&PickerKind::Gif)
                                                     {
                                                         this.toggle_gif_picker(w, cx);
                                                     }
@@ -5015,9 +5022,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                                             })
                                                             .pb_1()
                                                             .on_mouse_down_out(cx.listener(
-                                                                |this, _, window, cx| {
+                                                                |this, _, _, cx| {
                                                                     this.close_gif_picker_by_click(
-                                                                        window, cx,
+                                                                        cx,
                                                                     )
                                                                 },
                                                             ))

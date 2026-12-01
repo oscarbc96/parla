@@ -300,7 +300,7 @@ pub struct ChannelDetailsPanel<S: ChannelDetailsSource + 'static> {
     member_menu: Option<UserId>,
     /// A press outside just closed this person's menu, so the click on their
     /// button that follows must not reopen it.
-    member_menu_just_closed: Option<UserId>,
+    member_menu_just_closed: crate::menu_toggle::JustClosed<UserId>,
     /// The open member menu's first row, focused when it opens.
     menu_focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -346,7 +346,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             input,
             focus: cx.focus_handle(),
             member_menu: None,
-            member_menu_just_closed: None,
+            member_menu_just_closed: Default::default(),
             menu_focus: cx.focus_handle(),
             _subs: vec![on_input, on_session],
         }
@@ -390,7 +390,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.member_menu_just_closed.take().as_ref() == Some(&user) {
+        if self.member_menu_just_closed.take(&user) {
             return;
         }
         if self.member_menu.as_ref() == Some(&user) {
@@ -1080,7 +1080,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                 // Kept until the click that follows this press: the panel
                 // clears it at the start of every press (`render`).
                 if let Some(user) = this.member_menu.take() {
-                    this.member_menu_just_closed = Some(user);
+                    this.member_menu_just_closed.closed(user);
                     cx.notify();
                 }
             }))
@@ -1482,7 +1482,7 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
             // press-outside: a stale "just closed" from an earlier press
             // never stops a later click from opening the menu.
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                this.member_menu_just_closed = None;
+                this.member_menu_just_closed.clear();
             }))
             .debug_selector(|| "channel-details".into())
             .flex()

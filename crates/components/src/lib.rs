@@ -45,6 +45,7 @@ pub mod load_state;
 pub mod logo;
 pub mod media;
 pub mod media_viewer;
+pub mod menu_toggle;
 pub mod message_actions;
 pub mod message_row;
 pub mod nav_stack;

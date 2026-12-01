@@ -270,7 +270,7 @@ pub struct AggregateView<S: AggregateSource + 'static> {
     workspace_filter: Option<WorkspaceKey>,
     ws_menu_open: bool,
     /// The menu closed on this press, so the chip's click must not reopen it.
-    ws_menu_just_closed: bool,
+    ws_menu_just_closed: crate::menu_toggle::JustClosed,
     /// Folded groups, and groups showing all their previews.
     collapsed: HashSet<GroupKey>,
     expanded: HashSet<GroupKey>,
@@ -300,7 +300,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
             mentions_only: false,
             workspace_filter: None,
             ws_menu_open: false,
-            ws_menu_just_closed: false,
+            ws_menu_just_closed: Default::default(),
             collapsed: HashSet::new(),
             expanded: HashSet::new(),
             later: Vec::new(),
@@ -897,7 +897,7 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
         )
         .aria_expanded(open);
         let c = crate::controls::on_activate(c, cx, |this, _, cx| {
-            if !std::mem::take(&mut this.ws_menu_just_closed) {
+            if !this.ws_menu_just_closed.take(&()) {
                 this.ws_menu_open = !this.ws_menu_open;
                 cx.notify();
             }
@@ -920,15 +920,12 @@ impl<S: AggregateSource + 'static> AggregateView<S> {
                 .shadow_md()
                 .text_size(m::FONT_SIZE_SM)
                 .text_color(colors.text)
-                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    // Kept until the chip's click: the root clears it at the
+                    // start of every press (`render`).
                     if this.ws_menu_open {
                         this.ws_menu_open = false;
-                        this.ws_menu_just_closed = true;
-                        let me = cx.entity();
-                        // The press reaches the chip's handler before this runs.
-                        window.defer(cx, move |_, cx| {
-                            me.update(cx, |v, _| v.ws_menu_just_closed = false)
-                        });
+                        this.ws_menu_just_closed.closed(());
                         cx.notify();
                     }
                 }));
@@ -1473,6 +1470,10 @@ impl<S: AggregateSource + 'static> Render for AggregateView<S> {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            // Runs before the workspace menu's press-outside (crate::menu_toggle).
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.ws_menu_just_closed.clear();
+            }))
             .flex()
             .flex_col()
             .size_full()

@@ -858,3 +858,33 @@ fn later_aside_only_beside_unreads(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("later-aside").is_none());
     assert_eq!(src.read_with(vcx, |s, _| s.later_loads), 0);
 }
+
+/// A second click on the workspace chip closes its open menu (the press
+/// outside the menu must not let the chip's click reopen it).
+#[gpui::test]
+fn clicking_the_workspace_chip_again_closes_its_menu(cx: &mut TestAppContext) {
+    let src = Src {
+        unreads: vec![
+            unread("w1", "Alpha", "C1", 0, "8.000001"),
+            unread("w2", "Beta", "C2", 0, "7.000001"),
+        ],
+        ..Default::default()
+    };
+    let (_s, _v, _e, vcx) = setup(cx, AggregateKind::Unreads, src);
+    let click = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let chip = vcx
+            .debug_bounds("aggregate-chip-workspaces")
+            .expect("All workspaces");
+        vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    click(vcx);
+    assert!(vcx.debug_bounds("aggregate-ws-menu").is_some());
+    click(vcx);
+    assert!(vcx.debug_bounds("aggregate-ws-menu").is_none(), "closed");
+    click(vcx);
+    assert!(vcx.debug_bounds("aggregate-ws-menu").is_some(), "reopens");
+}

@@ -954,3 +954,20 @@ fn shift_enter_on_a_local_gif_attaches_it_to_the_draft(cx: &mut TestAppContext) 
     assert!(events.borrow().is_empty());
     assert_eq!(text(&v, vcx), "", "no link in the draft");
 }
+
+/// A second press on the GIF button closes the open picker; with the emoji
+/// picker open, a press on the GIF button closes it and opens the GIF picker
+/// (the press that closed the emoji picker does not swallow it).
+#[gpui::test]
+fn the_gif_button_toggles_and_switches_from_the_emoji_picker(cx: &mut TestAppContext) {
+    let fake = FakeGifSource::new(ready_tabs()).with_answer(Ok(page(three(), None)));
+    let (v, _events, _s, vcx) = setup(cx, Some(fake));
+    open(&v, vcx);
+    click(vcx, "composer-gif");
+    assert!(v.read_with(vcx, |c, _| c.gif_picker().is_none()));
+    click(vcx, "composer-emoji");
+    assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_some()));
+    click(vcx, "composer-gif");
+    assert!(v.read_with(vcx, |c, _| c.emoji_picker().is_none()));
+    assert!(v.read_with(vcx, |c, _| c.gif_picker().is_some()));
+}

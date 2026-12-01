@@ -27,6 +27,15 @@ the cited names.
   `deferred(div().absolute()..)` (`call_bar.rs` `device_menu`).
 - **Close on click-outside and Escape.** `.on_mouse_down_out(..)` plus
   `.on_key_down` on `"escape"` with `cx.stop_propagation()` (`call_bar.rs`).
+- **A press on the open menu's own button must close it, not reopen it.**
+  Why: `on_mouse_down_out` closes the menu on the mouse-down, then the
+  button's handler toggles it open again; a "just closed" flag cleared with
+  `window.defer` is already gone when the click (mouse-up) arrives. Fix:
+  `components::menu_toggle::JustClosed` (keyed when a view has several
+  menus): the press-outside calls `closed(key)`, the button skips its toggle
+  when `take(&key)`, and the view root clears it in
+  `capture_any_mouse_down` at the start of every press (`channel_details.rs`,
+  `aggregate_views.rs`). Test: click the button twice and expect it closed.
 
 ## Accessibility and focus
 
