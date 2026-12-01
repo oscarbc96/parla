@@ -83,7 +83,8 @@ pub fn catalog() -> &'static i18n::Catalog {
 }
 
 pub use app_state::{
-    active_theme, handle_change, increase_contrast_changed, init, init_without_watcher,
+    active_theme, follow_system_appearance, handle_change, increase_contrast_changed, init,
+    init_without_watcher, system_appearance_changed,
 };
 pub use components::{Toast, ToastKind, Toasts};
 pub use toast::ConfigBanner;

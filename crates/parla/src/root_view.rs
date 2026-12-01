@@ -563,6 +563,8 @@ impl RootView {
         // Re-check notification permission when the window comes back to the
         // front (the user may have changed it in System Settings).
         crate::notifications::watch_activation(window, cx);
+        // Theme mode System follows the OS going light or dark while running.
+        crate::app_state::follow_system_appearance(window, cx);
         // A click on an expired-session notification takes the same route as
         // the banner's "Sign in again" button, for the workspace that expired.
         if let Some(hub) = cx.try_global::<crate::notifications::Notifications>() {
