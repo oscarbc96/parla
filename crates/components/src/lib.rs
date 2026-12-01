@@ -12,6 +12,7 @@ pub mod bookmarks_bar;
 pub mod call_bar;
 pub mod call_card;
 pub mod call_mini;
+pub mod catch_up;
 pub mod channel_admin;
 pub mod channel_details;
 pub mod clip;

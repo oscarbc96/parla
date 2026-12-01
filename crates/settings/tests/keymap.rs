@@ -111,7 +111,7 @@ fn shipped_defaults_are_valid() {
         let (bindings, warnings) = resolve_bindings(&blocks, &[], &known_or_component);
         assert!(warnings.is_empty(), "{os}: {warnings:?}");
         // 31 app (call mute included), sidebar, timeline, picker and workspace bindings (quick switch, back/forward and
-        // jump to latest all unreads and pause notifications included), the 11 rail switch keys, composer paste and accept-completion (tab), the confirmation prompt's escape, the 9
+        // jump to latest, all unreads, catch-up and pause notifications included), the 11 rail switch keys, composer paste and accept-completion (tab), the confirmation prompt's escape, the 9
         // formatting keys, the send-later key, the 2 focus-cycle keys, the command palette key, the 2 pop-out keys, then the text input keys (macOS has no Home/End/Ctrl-Y).
         // Close window everywhere; macOS also binds hide, hide others and minimize.
         let window_keys = if os == "macos" { 4 } else { 1 };
@@ -125,6 +125,8 @@ fn shipped_defaults_are_valid() {
                 + 4
                 + 4
                 + 6
+                + 1
+                // Catch-up.
                 + 1
                 + 2
                 + 9

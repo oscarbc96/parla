@@ -68,6 +68,35 @@ When something is wrong, the page says what and how to fix it:
   read**: check that the server is running and the endpoint is its API address,
   then press **Retry**.
 
+## Catch up on a workspace
+
+Catch-up summarises what you missed in the workspace you are looking at. Open
+it with **Go > Catch up on this workspace**, the command palette or
+`cmd-shift-y` (`ctrl-shift-y` on Linux and Windows); the same shortcut closes it.
+
+- Each unread conversation gets a card with two or three bullet points written
+  by your model. The bullets appear as the model writes them, one conversation
+  at a time, starting with the ones that mention you.
+- **Top topics** lists what the conversations talk about most, with a message
+  count, once the summaries are in. It is left out when fewer than two
+  conversations have a summary.
+- **Mentioned you** lists the people who mentioned you or sent you a direct
+  message. Click one to open that conversation.
+- **Open channel** opens the conversation; **Mark read** marks it read and
+  removes the card. **Mark all read** does that for every card.
+- **Regenerate** asks the model again.
+
+Catch-up reads at most 10 conversations and the newest 50 unread messages of
+each, cut to about 2,000 tokens per conversation. It runs only when you open it
+or press **Regenerate**, never in the background, and closing it cancels the
+request in flight. The summaries are kept only while the view is open; nothing
+is saved to disk. The header shows the model and whether it runs on this
+computer (**Local**).
+
+If AI is off, no model is chosen or the server fails, the view says so above
+the cards, with **AI settings** and **Retry**. The cards are still there to open
+or mark read.
+
 ## Privacy
 
 AI is off by default. When you turn it on, Parla sends text only to the

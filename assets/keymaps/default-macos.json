@@ -30,6 +30,7 @@
       "cmd-k": "workspace::QuickSwitch",
       "cmd-shift-p": "app::CommandPalette",
       "cmd-shift-a": "workspace::AllUnreads",
+      "cmd-shift-y": "workspace::CatchUp",
       "cmd-[": "workspace::GoBack",
       "cmd-]": "workspace::GoForward",
       "f6": "workspace::FocusNextPane",

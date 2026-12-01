@@ -12,6 +12,7 @@ mod audit_log;
 mod avatar;
 mod badge;
 mod call_bar;
+mod catch_up;
 mod channel_admin;
 mod channel_details;
 mod clip;

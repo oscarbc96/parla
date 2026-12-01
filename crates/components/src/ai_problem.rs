@@ -36,6 +36,10 @@ pub enum AiProblem {
     BadResponse { provider: SharedString },
     /// The endpoint is not an `http` or `https` address.
     InvalidEndpoint,
+    /// AI features are switched off in Settings › AI.
+    Off,
+    /// AI is on but no chat model is chosen.
+    NoModel,
 }
 
 /// The command that installs `model` with Ollama.
@@ -138,6 +142,20 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
             false,
             t!(l, "ai-problem-invalid-endpoint-title"),
             t!(l, "ai-problem-invalid-endpoint-body"),
+        ),
+        AiProblem::Off => (
+            "off",
+            IconName::Zap,
+            true,
+            t!(l, "ai-problem-off-title"),
+            t!(l, "ai-problem-off-body"),
+        ),
+        AiProblem::NoModel => (
+            "no-model",
+            IconName::Zap,
+            true,
+            t!(l, "ai-problem-no-model-title"),
+            t!(l, "ai-problem-no-model-body"),
         ),
     };
     let (tile_bg, tile_fg) = if warn {

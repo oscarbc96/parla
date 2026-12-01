@@ -119,6 +119,9 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
         item("workspace::AllScheduled", &|n| {
             MenuItem::action(n, agg::AllScheduled)
         }),
+        item("workspace::CatchUp", &|n| {
+            MenuItem::action(n, components::catch_up::CatchUp)
+        }),
     ];
 
     // Main windows: one per workspace (board MultiWindow's Window menu).

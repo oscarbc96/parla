@@ -73,6 +73,36 @@ Cuando algo falla, la página dice qué pasa y cómo arreglarlo:
   puede leer**: comprueba que el servidor está en marcha y que el endpoint es la
   dirección de su API, y pulsa **Reintentar**.
 
+## Ponerse al día en un espacio de trabajo
+
+La puesta al día resume lo que te has perdido en el espacio de trabajo que estás
+viendo. Ábrela con **Ir > Ponerse al día en este espacio de trabajo**, la paleta
+de comandos o `cmd-shift-y` (`ctrl-shift-y` en Linux y Windows); el mismo atajo
+la cierra.
+
+- Cada conversación sin leer tiene una tarjeta con dos o tres puntos escritos
+  por tu modelo. Los puntos aparecen a medida que el modelo los escribe, una
+  conversación cada vez, empezando por las que te mencionan.
+- **Temas principales** muestra de qué hablan más las conversaciones, con un
+  número de mensajes, cuando los resúmenes están listos. No aparece si menos de
+  dos conversaciones tienen resumen.
+- **Te han mencionado** muestra a las personas que te han mencionado o te han
+  enviado un mensaje directo. Haz clic en una para abrir esa conversación.
+- **Abrir canal** abre la conversación; **Marcar como leído** la marca como
+  leída y quita la tarjeta. **Marcar todo como leído** lo hace con todas.
+- **Regenerar** vuelve a preguntar al modelo.
+
+La puesta al día lee como mucho 10 conversaciones y los 50 mensajes sin leer
+más recientes de cada una, recortados a unos 2000 tokens por conversación. Solo
+se ejecuta cuando la abres o pulsas **Regenerar**, nunca en segundo plano, y al
+cerrarla se cancela la petición en curso. Los resúmenes solo se guardan
+mientras la vista está abierta; no se guarda nada en el disco. La cabecera
+muestra el modelo y si se ejecuta en este ordenador (**Local**).
+
+Si la IA está desactivada, no hay ningún modelo elegido o el servidor falla, la
+vista lo indica encima de las tarjetas, con **Ajustes de IA** y **Reintentar**.
+Las tarjetas siguen ahí para abrirlas o marcarlas como leídas.
+
 ## Privacidad
 
 La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al

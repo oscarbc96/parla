@@ -27,6 +27,7 @@
       "ctrl-k": "workspace::QuickSwitch",
       "ctrl-shift-p": "app::CommandPalette",
       "ctrl-shift-a": "workspace::AllUnreads",
+      "ctrl-shift-y": "workspace::CatchUp",
       "ctrl-[": "workspace::GoBack",
       "ctrl-]": "workspace::GoForward",
       "f6": "workspace::FocusNextPane",
