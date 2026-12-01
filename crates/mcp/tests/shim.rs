@@ -9,7 +9,7 @@ use std::{
 
 use mcp::{
     ipc::{Accepted, IpcServer},
-    shim::relay,
+    shim::{relay, relay_with_drain},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -58,29 +58,86 @@ async fn relay_is_byte_exact() {
 }
 
 #[tokio::test]
-async fn relay_ends_when_either_side_closes() {
-    for close_client in [true, false] {
-        let (client, client_far) = tokio::io::duplex(1024);
-        let (app, app_far) = tokio::io::duplex(1024);
-        let task = tokio::spawn(relay(client, app));
-        if close_client {
-            drop(client_far);
-            let _keep = app_far;
-            tokio::time::timeout(Duration::from_secs(2), task)
-                .await
-                .expect("relay ends when the client closes")
-                .unwrap()
-                .ok();
-        } else {
-            drop(app_far);
-            let _keep = client_far;
-            tokio::time::timeout(Duration::from_secs(2), task)
-                .await
-                .expect("relay ends when the app closes")
-                .unwrap()
-                .ok();
-        }
-    }
+async fn relay_ends_at_once_when_the_app_closes() {
+    let (client, client_far) = tokio::io::duplex(1024);
+    let (app, app_far) = tokio::io::duplex(1024);
+    let task = tokio::spawn(relay(client, app));
+    drop(app_far);
+    let _keep = client_far;
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .expect("relay ends when the app closes")
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn relay_waits_for_the_app_after_the_client_closes() {
+    let (client, client_far) = tokio::io::duplex(1024);
+    let (app, mut app_far) = tokio::io::duplex(1024);
+    let mut task = tokio::spawn(relay(client, app));
+    drop(client_far);
+    // The app sees the client's end of input, and the relay is still up.
+    let mut rest = Vec::new();
+    app_far.read_to_end(&mut rest).await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut task)
+            .await
+            .is_err(),
+        "relay stays up until the app closes"
+    );
+    drop(app_far);
+    // Ends on the app's close, well before the 5 s cap. The client is gone,
+    // so the relay may report a broken pipe; the shim maps that to exit 0.
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .expect("relay ends when the app closes")
+        .unwrap()
+        .ok();
+}
+
+#[tokio::test]
+async fn relay_drain_is_bounded_when_the_app_never_closes() {
+    let cap = Duration::from_millis(150);
+    let (client, client_far) = tokio::io::duplex(1024);
+    let (app, app_far) = tokio::io::duplex(1024);
+    let started = std::time::Instant::now();
+    let task = tokio::spawn(relay_with_drain(client, app, cap));
+    drop(client_far);
+    let _keep = app_far;
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .expect("the cap ends the relay")
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() >= cap, "the relay waited for the app");
+}
+
+/// A client that closes its output right after its last request (a piped
+/// `printf ... | parla mcp`) still gets the answer.
+#[tokio::test]
+async fn relay_delivers_the_reply_after_the_client_closes_its_output() {
+    let (client, mut client_far) = tokio::io::duplex(1024);
+    let (app, mut app_far) = tokio::io::duplex(1024);
+    let task = tokio::spawn(relay(client, app));
+    let fake_app = tokio::spawn(async move {
+        let mut request = Vec::new();
+        app_far.read_to_end(&mut request).await.unwrap();
+        assert_eq!(request, b"request\n");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        app_far.write_all(b"reply\n").await.unwrap();
+        // Dropping the stream closes the app's side: the session is over.
+    });
+    client_far.write_all(b"request\n").await.unwrap();
+    client_far.shutdown().await.unwrap();
+    let mut got = Vec::new();
+    tokio::time::timeout(Duration::from_secs(2), client_far.read_to_end(&mut got))
+        .await
+        .expect("the client's read ends")
+        .unwrap();
+    assert_eq!(got, b"reply\n");
+    fake_app.await.unwrap();
+    task.await.unwrap().unwrap();
 }
 
 /// The shim binary, built by cargo before this test binary runs.
