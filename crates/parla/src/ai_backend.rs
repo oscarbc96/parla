@@ -36,19 +36,35 @@ pub fn backend(provider: AiProvider) -> Backend {
     match provider {
         AiProvider::Ollama => Backend::Ollama,
         AiProvider::LmStudio | AiProvider::OpenAiCompatible => Backend::OpenAiCompatible,
+        AiProvider::Anthropic => Backend::Anthropic,
+    }
+}
+
+/// Where requests for the settings go: the endpoint the user chose for a
+/// local server, always the official host for a cloud provider (a
+/// hand-edited `ai.endpoint` is ignored, so its key never goes elsewhere).
+pub fn endpoint(s: &AiSettings) -> &str {
+    if s.provider.is_cloud() {
+        s.provider.default_endpoint()
+    } else {
+        &s.endpoint
     }
 }
 
 /// The client configuration of the settings, without a key.
 pub fn config(s: &AiSettings) -> ClientConfig {
-    ClientConfig::new(backend(s.provider), &s.endpoint)
+    ClientConfig::new(backend(s.provider), endpoint(s))
 }
 
 /// The name the API key of the settings' server is kept under in
-/// [`crate::secret_store::AppSecrets`]: `ai/<host>:<port>`. Only an
-/// OpenAI-compatible server takes a key; `None` for the others and for an
-/// endpoint that is not a web address.
+/// [`crate::secret_store::AppSecrets`]: `ai/<provider>` for a cloud provider
+/// (`ai/anthropic`), `ai/<host>:<port>` for an OpenAI-compatible server.
+/// `None` for the local servers that take no key and for an endpoint that is
+/// not a web address.
 pub fn key_name(s: &AiSettings) -> Option<String> {
+    if s.provider.is_cloud() {
+        return Some(["ai", s.provider.id()].join("/"));
+    }
     if s.provider != AiProvider::OpenAiCompatible {
         return None;
     }
@@ -57,12 +73,16 @@ pub fn key_name(s: &AiSettings) -> Option<String> {
 
 /// The client for the settings, from the pinned factory or the real one.
 /// `key` is the one saved under [`key_name`] for this very endpoint; it is
-/// dropped for any other provider.
+/// dropped for any other provider. A cloud provider the user has not
+/// consented to gets no client at all: nothing is sent.
 pub fn client(
     s: &AiSettings,
     key: Option<&SecretText>,
     cx: &App,
 ) -> Result<Arc<dyn AiClient>, AiError> {
+    if !s.has_consent(s.provider) {
+        return Err(AiError::Unauthorized);
+    }
     let mut config = config(s);
     if key_name(s).is_some() {
         config.api_key = key.map(|k| Zeroizing::new(k.expose().to_owned()));
@@ -79,8 +99,15 @@ pub fn provider_name(l: &i18n::Localizer, provider: AiProvider) -> String {
         AiProvider::Ollama => "settings-ai-provider-ollama",
         AiProvider::LmStudio => "settings-ai-provider-lmstudio",
         AiProvider::OpenAiCompatible => "settings-ai-provider-openai-compatible",
+        AiProvider::Anthropic => "settings-ai-provider-anthropic",
     };
     l.format("parla", key, None).into_owned()
+}
+
+/// The company a cloud provider sends messages to, as the model chip names
+/// it; `None` for a local server.
+pub fn company(l: &i18n::Localizer, provider: AiProvider) -> Option<String> {
+    provider.is_cloud().then(|| provider_name(l, provider))
 }
 
 /// The endpoint without its scheme and trailing slash (`localhost:11434`),
@@ -100,7 +127,7 @@ pub fn problem(err: &AiError, s: &AiSettings, l: &i18n::Localizer) -> AiProblem 
     match err {
         AiError::NotReachable => AiProblem::NotReachable {
             provider,
-            endpoint: short_endpoint(&s.endpoint).into(),
+            endpoint: short_endpoint(endpoint(s)).into(),
         },
         AiError::ModelNotInstalled { model } => AiProblem::ModelNotInstalled {
             model: model.clone().into(),
@@ -111,5 +138,10 @@ pub fn problem(err: &AiError, s: &AiSettings, l: &i18n::Localizer) -> AiProblem 
         AiError::Timeout => AiProblem::Timeout { provider },
         AiError::BadResponse => AiProblem::BadResponse { provider },
         AiError::InvalidEndpoint => AiProblem::InvalidEndpoint,
+        AiError::RateLimited { retry_after } => AiProblem::RateLimited {
+            provider,
+            retry_after_secs: retry_after.map(|d| d.as_secs()),
+        },
+        AiError::QuotaExceeded => AiProblem::QuotaExceeded { provider },
     }
 }

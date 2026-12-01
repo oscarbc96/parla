@@ -527,7 +527,8 @@ impl McpSettings {
     }
 }
 
-/// The local model server the AI features talk to.
+/// The model server the AI features talk to: one on this computer (or a
+/// server the user runs), or a company's cloud API the user opted in to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum AiProvider {
     /// Ollama, at its server root.
@@ -541,28 +542,52 @@ pub enum AiProvider {
     /// types (with its version path, e.g. `/v1`).
     #[serde(rename = "openai_compatible")]
     OpenAiCompatible,
+    /// Anthropic's cloud API, at its official host only. Sends messages to
+    /// Anthropic; selectable only after the user consents (`cloud_consent`).
+    #[serde(rename = "anthropic")]
+    Anthropic,
 }
 
 impl AiProvider {
-    pub const ALL: [AiProvider; 3] = [
+    pub const ALL: [AiProvider; 4] = [
         AiProvider::Ollama,
         AiProvider::LmStudio,
         AiProvider::OpenAiCompatible,
+        AiProvider::Anthropic,
     ];
 
-    /// Where the provider listens out of the box: always this machine.
+    /// The settings value (`"ollama"`, `"anthropic"`, ...), as
+    /// `cloud_consent` lists it.
+    pub fn id(self) -> &'static str {
+        match self {
+            AiProvider::Ollama => "ollama",
+            AiProvider::LmStudio => "lmstudio",
+            AiProvider::OpenAiCompatible => "openai_compatible",
+            AiProvider::Anthropic => "anthropic",
+        }
+    }
+
+    /// Whether the provider is a company's cloud API: messages leave the
+    /// computer for that company, so it needs the user's consent.
+    pub fn is_cloud(self) -> bool {
+        matches!(self, AiProvider::Anthropic)
+    }
+
+    /// Where the provider listens: this machine for a local server, the
+    /// official host (fixed, never edited) for a cloud API.
     pub fn default_endpoint(self) -> &'static str {
         match self {
             AiProvider::Ollama => "http://localhost:11434",
             AiProvider::LmStudio => "http://localhost:1234/v1",
             AiProvider::OpenAiCompatible => "http://localhost:8080/v1",
+            AiProvider::Anthropic => "https://api.anthropic.com/v1",
         }
     }
 }
 
-/// AI features (catch-up, summaries, Ask): off until the user turns them on,
-/// and only local model servers. An OpenAI-compatible endpoint's key lives in
-/// the keychain, never here.
+/// AI features (catch-up, summaries, Ask): off until the user turns them on.
+/// A cloud provider is used only after the user consents to it. API keys
+/// live in the keychain, never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct AiSettings {
@@ -575,6 +600,32 @@ pub struct AiSettings {
     pub model: Option<String>,
     /// The model that embeds text for semantic search; `None` until chosen.
     pub embeddings_model: Option<String>,
+    /// The cloud providers the user agreed to send messages to (`"anthropic"`),
+    /// once each, in the consent dialog. Without its entry a cloud provider
+    /// cannot be chosen or used. Delete all data removes it.
+    pub cloud_consent: Vec<String>,
+}
+
+impl AiSettings {
+    /// Whether `provider` may be used: always for a local server, and for a
+    /// cloud API only with the user's consent.
+    pub fn has_consent(&self, provider: AiProvider) -> bool {
+        !provider.is_cloud() || self.cloud_consent.iter().any(|c| c == provider.id())
+    }
+
+    /// A cloud provider named without its consent (a hand-edited file, or
+    /// the consent withdrawn by Delete all data) reads as Ollama with its
+    /// defaults and no model chosen, so nothing is sent to that company and
+    /// the AI features show their usual "no model" state.
+    pub fn withhold_unconsented(&mut self) {
+        if self.has_consent(self.provider) {
+            return;
+        }
+        self.provider = AiProvider::Ollama;
+        self.endpoint = AiProvider::Ollama.default_endpoint().into();
+        self.model = None;
+        self.embeddings_model = None;
+    }
 }
 
 impl Default for AiSettings {
@@ -585,6 +636,7 @@ impl Default for AiSettings {
             endpoint: AiProvider::Ollama.default_endpoint().into(),
             model: None,
             embeddings_model: None,
+            cloud_consent: Vec::new(),
         }
     }
 }

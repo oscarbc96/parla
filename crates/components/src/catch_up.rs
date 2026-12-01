@@ -88,6 +88,9 @@ pub struct CatchUpData {
     pub model: Option<SharedString>,
     /// The endpoint is on this computer.
     pub local: bool,
+    /// The company a cloud provider sends the messages to ("Anthropic");
+    /// the chip names it instead of "Remote".
+    pub company: Option<SharedString>,
     pub channels: Vec<CatchUpChannel>,
     pub people: Vec<CatchUpPerson>,
     pub topics: CatchUpTopics,
@@ -100,6 +103,7 @@ impl CatchUpData {
             workspace: workspace.into(),
             model: None,
             local: true,
+            company: None,
             channels: Vec::new(),
             people: Vec::new(),
             topics: CatchUpTopics::Omitted,
@@ -244,7 +248,7 @@ impl CatchUpView {
             .data
             .model
             .as_ref()
-            .map(|model| model_chip(model, self.data.local, cx));
+            .map(|model| model_chip(model, self.data.local, self.data.company.as_ref(), cx));
         let busy = matches!(self.data.status, CatchUpStatus::Generating);
         let regenerate = on_activate_app(
             ghost(
@@ -659,8 +663,15 @@ impl CatchUpView {
 }
 
 /// The model chip: "llama3.1 · Local" on the success ground, or "· Remote"
-/// on the warning ground for an endpoint on another machine.
-pub(crate) fn model_chip(model: &SharedString, local: bool, cx: &App) -> gpui::Div {
+/// on the warning ground for an endpoint on another machine; a cloud
+/// provider's chip names its company ("claude-haiku-4-5 · Anthropic") on the
+/// same Remote ground.
+pub(crate) fn model_chip(
+    model: &SharedString,
+    local: bool,
+    company: Option<&SharedString>,
+    cx: &App,
+) -> gpui::Div {
     let theme = cx.theme();
     let tokens = parla_tokens(theme);
     let l = i18n::gpui::localizer(cx);
@@ -672,11 +683,20 @@ pub(crate) fn model_chip(model: &SharedString, local: bool, cx: &App) -> gpui::D
             t!(l, "catch-up-model-local", model = model.to_string()),
         )
     } else {
+        let text = match company {
+            Some(company) => t!(
+                l,
+                "catch-up-model-cloud",
+                model = model.to_string(),
+                company = company.to_string()
+            ),
+            None => t!(l, "catch-up-model-remote", model = model.to_string()),
+        };
         (
             tokens.warning_soft,
             tokens.warning_text,
             IconName::Globe,
-            t!(l, "catch-up-model-remote", model = model.to_string()),
+            text,
         )
     };
     div()

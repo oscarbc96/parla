@@ -6,7 +6,7 @@ use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use zeroize::Zeroizing;
 
-use crate::{AiError, ClientConfig, Limits};
+use crate::{AiError, Backend, ClientConfig, Limits};
 
 /// Longest single line of a streamed answer.
 const MAX_LINE_BYTES: usize = 1024 * 1024;
@@ -16,8 +16,15 @@ pub(crate) struct Http {
     /// The endpoint without a trailing slash.
     base: String,
     api_key: Option<Zeroizing<String>>,
+    backend: Backend,
     pub(crate) limits: Limits,
 }
+
+/// The API version header every Anthropic request carries.
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+
+/// Largest error body read to tell a spent quota from other failures.
+const MAX_ERROR_BYTES: usize = 16 * 1024;
 
 impl Http {
     pub(crate) fn new(config: &ClientConfig) -> Result<Self, AiError> {
@@ -37,6 +44,7 @@ impl Http {
             client,
             base: endpoint.trim_end_matches('/').to_owned(),
             api_key: config.api_key.clone(),
+            backend: config.backend,
             limits: config.limits.clone(),
         })
     }
@@ -46,10 +54,20 @@ impl Http {
     }
 
     fn authorize(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        match &self.api_key {
-            Some(key) if !key.is_empty() => req.bearer_auth(key.as_str()),
-            _ => req,
+        let key = self.api_key.as_ref().filter(|k| !k.is_empty());
+        match (self.backend, key) {
+            (Backend::Anthropic, Some(key)) => req
+                .header("x-api-key", key.as_str())
+                .header("anthropic-version", ANTHROPIC_VERSION),
+            (Backend::Anthropic, None) => req.header("anthropic-version", ANTHROPIC_VERSION),
+            (_, Some(key)) => req.bearer_auth(key.as_str()),
+            (_, None) => req,
         }
+    }
+
+    /// Whether a non-empty key is set; a cloud API is never asked without one.
+    pub(crate) fn has_key(&self) -> bool {
+        self.api_key.as_ref().is_some_and(|k| !k.is_empty())
     }
 
     pub(crate) fn get(&self, path: &str) -> reqwest::RequestBuilder {
@@ -98,13 +116,51 @@ pub(crate) async fn send(
     if status.is_success() {
         return Ok(resp);
     }
+    let retry = retry_after(&resp);
+    if matches!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::BAD_REQUEST
+    ) && quota_spent(resp).await
+    {
+        return Err(AiError::QuotaExceeded);
+    }
     Err(match (status, model) {
         (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => AiError::Unauthorized,
         (StatusCode::NOT_FOUND, Some(model)) => AiError::ModelNotInstalled {
             model: model.to_owned(),
         },
+        (StatusCode::PAYMENT_REQUIRED, _) => AiError::QuotaExceeded,
+        (StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE, _) => {
+            AiError::RateLimited { retry_after: retry }
+        }
+        // Anthropic's "overloaded".
+        (s, _) if s.as_u16() == 529 => AiError::RateLimited { retry_after: retry },
         _ => AiError::BadResponse,
     })
+}
+
+/// The `retry-after` header in whole seconds, when the server sent one.
+fn retry_after(resp: &reqwest::Response) -> Option<std::time::Duration> {
+    let value = resp.headers().get(reqwest::header::RETRY_AFTER)?;
+    let secs: u64 = value.to_str().ok()?.trim().parse().ok()?;
+    Some(std::time::Duration::from_secs(secs.min(24 * 60 * 60)))
+}
+
+/// Whether an error body says the account's credit or quota is spent: the
+/// error codes the cloud APIs use for it. Only a small prefix is read, and
+/// nothing of it is kept.
+async fn quota_spent(mut resp: reqwest::Response) -> bool {
+    let mut body = Vec::new();
+    while body.len() < MAX_ERROR_BYTES {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    body.truncate(MAX_ERROR_BYTES);
+    let text = String::from_utf8_lossy(&body).to_ascii_lowercase();
+    const MARKERS: [&str; 3] = ["insufficient_quota", "credit balance", "billing"];
+    MARKERS.iter().any(|m| text.contains(m))
 }
 
 /// Reads the whole body, at most `max` bytes, and parses it.

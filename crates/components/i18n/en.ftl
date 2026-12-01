@@ -1542,6 +1542,14 @@ ai-problem-bad-response-title = { $provider } sent an answer Parla cannot read
 ai-problem-bad-response-body = Check that the endpoint is the server's API address.
 ai-problem-invalid-endpoint-title = The endpoint is not a web address
 ai-problem-invalid-endpoint-body = Use an http:// or https:// address, such as http://localhost:11434.
+ai-problem-rate-limited-title = { $provider } asked Parla to slow down
+ai-problem-rate-limited-body = Too many requests right now. Try again in a moment.
+ai-problem-rate-limited-body-wait = Too many requests right now. Try again in { $seconds ->
+    [one] { $seconds } second
+   *[other] { $seconds } seconds
+}.
+ai-problem-quota-title = Your { $provider } credit is used up
+ai-problem-quota-body = Add credit or raise the limit in your { $provider } account, then try again.
 ai-problem-copy-command = Copy command
 ai-problem-open-settings = AI settings
 ai-problem-check-key = Check API key
@@ -1563,6 +1571,7 @@ catch-up-subtitle = { $messages ->
 }
 catch-up-model-local = { $model } · Local
 catch-up-model-remote = { $model } · Remote
+catch-up-model-cloud = { $model } · { $company }
 catch-up-regenerate = Regenerate
 catch-up-mark-all-read = Mark all read
 catch-up-topics = Top topics

@@ -153,7 +153,8 @@
         "provider": "ollama",
         "endpoint": "http://localhost:11434",
         "model": null,
-        "embeddings_model": null
+        "embeddings_model": null,
+        "cloud_consent": []
       }
     },
     "log": {
@@ -697,7 +698,7 @@
       }
     },
     "AiSettings": {
-      "description": "AI features (catch-up, summaries, Ask): off until the user turns them on,\nand only local model servers. An OpenAI-compatible endpoint's key lives in\nthe keychain, never here.",
+      "description": "AI features (catch-up, summaries, Ask): off until the user turns them on.\nA cloud provider is used only after the user consents to it. API keys\nlive in the keychain, never here.",
       "type": "object",
       "properties": {
         "enabled": {
@@ -729,11 +730,19 @@
             "null"
           ],
           "default": null
+        },
+        "cloud_consent": {
+          "description": "The cloud providers the user agreed to send messages to (`\"anthropic\"`),\nonce each, in the consent dialog. Without its entry a cloud provider\ncannot be chosen or used. Delete all data removes it.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       }
     },
     "AiProvider": {
-      "description": "The local model server the AI features talk to.",
+      "description": "The model server the AI features talk to: one on this computer (or a\nserver the user runs), or a company's cloud API the user opted in to.",
       "oneOf": [
         {
           "description": "Ollama, at its server root.",
@@ -749,6 +758,11 @@
           "description": "Any server speaking the OpenAI-compatible API, at the URL the user\ntypes (with its version path, e.g. `/v1`).",
           "type": "string",
           "const": "openai_compatible"
+        },
+        {
+          "description": "Anthropic's cloud API, at its official host only. Sends messages to\nAnthropic; selectable only after the user consents (`cloud_consent`).",
+          "type": "string",
+          "const": "anthropic"
         }
       ]
     },

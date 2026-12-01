@@ -33,7 +33,9 @@ pub fn parse_layers(layers: &[Layer<'_>]) -> Result<Settings, SettingsError> {
         merge(&mut merged, value);
     }
     let path = layers.last().map(|l| l.path).unwrap_or(Path::new(""));
-    deserialize(path, merged)
+    let mut settings = deserialize(path, merged)?;
+    settings.ai.withhold_unconsented();
+    Ok(settings)
 }
 
 /// Settings for one workspace: `base` layers, then the workspace layer when a

@@ -34,6 +34,14 @@ pub enum AiProblem {
     Timeout { provider: SharedString },
     /// The server's answer could not be read.
     BadResponse { provider: SharedString },
+    /// The provider asked Parla to slow down; `retry_after_secs` is how
+    /// long it said to wait, when it said.
+    RateLimited {
+        provider: SharedString,
+        retry_after_secs: Option<u64>,
+    },
+    /// The account's credit or quota with the provider is spent.
+    QuotaExceeded { provider: SharedString },
     /// The endpoint is not an `http` or `https` address.
     InvalidEndpoint,
     /// AI features are switched off in Settings › AI.
@@ -135,6 +143,30 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
                 provider = provider.to_string()
             ),
             t!(l, "ai-problem-bad-response-body"),
+        ),
+        AiProblem::RateLimited {
+            provider,
+            retry_after_secs,
+        } => (
+            "rate-limited",
+            IconName::Clock,
+            true,
+            t!(
+                l,
+                "ai-problem-rate-limited-title",
+                provider = provider.to_string()
+            ),
+            match retry_after_secs {
+                Some(secs) => t!(l, "ai-problem-rate-limited-body-wait", seconds = *secs),
+                None => t!(l, "ai-problem-rate-limited-body"),
+            },
+        ),
+        AiProblem::QuotaExceeded { provider } => (
+            "quota",
+            IconName::Shield,
+            false,
+            t!(l, "ai-problem-quota-title", provider = provider.to_string()),
+            t!(l, "ai-problem-quota-body", provider = provider.to_string()),
         ),
         AiProblem::InvalidEndpoint => (
             "invalid-endpoint",

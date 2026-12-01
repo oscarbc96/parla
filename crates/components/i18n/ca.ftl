@@ -1538,6 +1538,14 @@ ai-problem-bad-response-title = { $provider } ha enviat una resposta que Parla n
 ai-problem-bad-response-body = Comprova que l'endpoint sigui l'adreça de l'API del servidor.
 ai-problem-invalid-endpoint-title = L'endpoint no és una adreça web
 ai-problem-invalid-endpoint-body = Fes servir una adreça http:// o https://, com ara http://localhost:11434.
+ai-problem-rate-limited-title = { $provider } ha demanat a Parla que vagi més a poc a poc
+ai-problem-rate-limited-body = Massa sol·licituds ara mateix. Torna-ho a provar d'aquí a un moment.
+ai-problem-rate-limited-body-wait = Massa sol·licituds ara mateix. Torna-ho a provar d'aquí a { $seconds ->
+    [one] { $seconds } segon
+   *[other] { $seconds } segons
+}.
+ai-problem-quota-title = S'ha esgotat el teu crèdit de { $provider }
+ai-problem-quota-body = Afegeix crèdit o augmenta el límit al teu compte de { $provider } i torna-ho a provar.
 ai-problem-copy-command = Copia l'ordre
 ai-problem-open-settings = Paràmetres d'IA
 ai-problem-check-key = Revisa la clau d'API
@@ -1559,6 +1567,7 @@ catch-up-subtitle = { $messages ->
 }
 catch-up-model-local = { $model } · Local
 catch-up-model-remote = { $model } · Remot
+catch-up-model-cloud = { $model } · { $company }
 catch-up-regenerate = Regenera
 catch-up-mark-all-read = Marca-ho tot com a llegit
 catch-up-topics = Temes principals

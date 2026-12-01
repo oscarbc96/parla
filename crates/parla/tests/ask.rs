@@ -366,6 +366,18 @@ fn ai_off_and_no_model_show_the_card_and_reach_no_server(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn the_model_chip_names_a_cloud_company_as_remote(cx: &mut TestAppContext) {
+    let mut a = open(
+        cx,
+        r#"{ "ai": { "enabled": true, "provider": "anthropic",
+            "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
+    );
+    let model = a.state().model.expect("a model is chosen");
+    assert_eq!(&*model.label, "claude-haiku-4-5 · Anthropic");
+    assert!(!model.local);
+}
+
+#[gpui::test]
 fn no_model_shows_the_card(cx: &mut TestAppContext) {
     let mut a = open(cx, r#"{ "ai": { "enabled": true } }"#);
     assert_eq!(a.state().blocked, Some(AiProblem::NoModel));

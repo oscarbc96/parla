@@ -332,6 +332,25 @@ async fn no_model_shows_the_card(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn a_cloud_provider_without_consent_is_the_no_model_state(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(
+        cx,
+        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "anthropic",
+            "model": "claude-haiku-4-5" } }"#,
+        &fake,
+    );
+    let (view, cx) = window(cx, provider());
+    open(&view, cx);
+    assert_eq!(
+        status(&view, cx),
+        CatchUpStatus::Problem(AiProblem::NoModel)
+    );
+    assert_eq!(fake.clients.load(Ordering::SeqCst), 0);
+    assert!(fake.requests().is_empty());
+}
+
+#[gpui::test]
 async fn provider_errors_show_the_card(cx: &mut TestAppContext) {
     let fake = Fake::new(Mode::Fail(|| AiError::NotReachable));
     let _dir = init(cx, AI_ON, &fake);
@@ -438,6 +457,38 @@ async fn an_openai_compatible_server_gets_its_saved_key(cx: &mut TestAppContext)
     assert_eq!(
         fake.keys.lock().unwrap().as_slice(),
         [Some("sk-local-test".to_string())]
+    );
+}
+
+#[gpui::test]
+async fn anthropic_gets_its_key_and_the_chip_names_the_company(cx: &mut TestAppContext) {
+    let fake = Fake::new(Mode::Answer);
+    let _dir = init(
+        cx,
+        r#"{ "locale": "en", "ai": { "enabled": true, "provider": "anthropic",
+            "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
+        &fake,
+    );
+    let secrets = cx.update(|cx| cx.global::<AppSecrets>().clone());
+    futures::executor::block_on(
+        secrets.set("ai/anthropic", domain::SecretText::new("sk-ant-test")),
+    )
+    .unwrap();
+    let (view, cx) = window(cx, provider());
+    open(&view, cx);
+    assert_eq!(status(&view, cx), CatchUpStatus::Ready);
+    let data = view.read_with(cx, |v, cx| {
+        v.catch_up_view().unwrap().read(cx).data().clone()
+    });
+    assert_eq!(data.model.as_deref(), Some("claude-haiku-4-5"));
+    assert!(!data.local, "Anthropic is Remote");
+    assert_eq!(data.company.as_deref(), Some("Anthropic"));
+    assert!(
+        fake.keys
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|k| k.as_deref() == Some("sk-ant-test"))
     );
 }
 
