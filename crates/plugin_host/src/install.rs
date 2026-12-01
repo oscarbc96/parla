@@ -9,7 +9,8 @@
 //! - Commit: a `verified` row is written first, then the folder moves to
 //!   `plugins/<id>/<version>/`, the grant goes to `app.db`,
 //!   `plugins.<id>.enabled = true` to `settings.json`, and the row turns
-//!   `installed`; then the contributions are registered and a background
+//!   `installed`; then the contributions are registered, the `.cwasm` of
+//!   whatever had this id and version before is dropped and a background
 //!   precompile is queued. Nothing is instantiated. A failure undoes the
 //!   earlier steps; a crash leaves a `verified` row, which the next
 //!   [`Installer::load`] rolls back (folder and row).
@@ -24,7 +25,12 @@
 //!   the same id from the same source and author takes it over, any other
 //!   install drops it and the old settings entry first.
 //! - A row that fails to load (changed on disk, unreadable, folder gone) can
-//!   be uninstalled, or installed over, from the row alone.
+//!   be uninstalled, or installed over, from the row alone. Installing over
+//!   it follows the same ownership rule, except from a file: a file names its
+//!   own authors, so they prove nothing about who had the id while the row
+//!   was live. A file takes over the storage only when its files are the
+//!   ones that were installed (the row's [`files_digest`]), and the keychain
+//!   secrets are removed in every case.
 //! - The lifecycle (B5) runs through [`Installer::apply`]: each transition
 //!   is persisted before it takes effect in memory, and its host effects
 //!   (close views, unload, banners) are returned to the caller.
@@ -282,7 +288,9 @@ pub struct ConsentRequest {
     /// The read-only `plugin.toml` beside the card.
     pub toml: String,
     /// Data kept from an earlier install of this id, same source and author,
-    /// is reused ("Its saved data from before is kept").
+    /// is reused ("Its saved data from before is kept"). Over a row that
+    /// failed to load, a file reuses it only with the very files that were
+    /// installed.
     pub reuses_data: bool,
     /// What Install accepts: built from the manifest, `exec` paths
     /// resolved now. Pass it to [`Installer::commit`].
@@ -447,7 +455,10 @@ impl Installer {
             e.path = (self.cfg.resolve_exec)(&e.program).filter(|p| p.is_absolute());
         }
         let reuses_data = match self.previous(&m.id).await? {
-            Previous::Replaceable { row, .. } => same_owner(&row, staged),
+            Previous::Replaceable { row, broken } => {
+                let digest = hex(&files_digest(staged.package.dir.path())?);
+                takes_over(&row, broken, staged, &digest)
+            }
             Previous::None => false,
         };
         let cap_mb = m.limits.memory_mb;
@@ -528,6 +539,7 @@ impl Installer {
         let version = m.version.to_string();
         let now = now_ms();
         let digest = hex(&files_digest(staged.package.dir.path())?);
+        let reuses = |prev: &PluginRow, broken| takes_over(prev, broken, &staged, &digest);
         let mut row = PluginRow {
             id: id.as_str().into(),
             version: version.as_str().into(),
@@ -536,7 +548,7 @@ impl Installer {
             installed_at_ms: now,
             state: INSTALLING_ROW.into(),
             previous_version: None,
-            files_digest: Some(digest.into()),
+            files_digest: Some(digest.as_str().into()),
             authors: Some(staged.authors().into()),
         };
         if let Some(entry) = self.cfg.blocklist.entry(&row) {
@@ -546,15 +558,20 @@ impl Installer {
         let (restore, broken, reuse) = match self.previous(&id).await? {
             Previous::None => (None, false, false),
             Previous::Replaceable { row: prev, broken } => {
-                if same_owner(&prev, &staged) {
+                let reuse = reuses(&prev, broken);
+                // A broken row was live, so its secrets may still be in the
+                // keychain. They go unless the owner is vouched for: a file
+                // only claims its authors, so over a broken row it never
+                // keeps them, even with the files that were installed.
+                if broken && (!reuse || staged.source == InstallSource::File) {
+                    let _ = self.cfg.secrets.remove_all(&id);
+                }
+                if reuse {
                     let grants = store.grants(&prev.id).await?;
                     (Some((prev, grants)), broken, true)
                 } else {
                     // Another owner's data never passes to this plugin.
                     store.delete_plugin(&prev.id).await?;
-                    if broken {
-                        let _ = self.cfg.secrets.remove_all(&id);
-                    }
                     (None, broken, false)
                 }
             }
@@ -639,6 +656,9 @@ impl Installer {
         self.broken.remove(&id);
         self.set.insert(m.clone());
         self.set.register(&id);
+        // Whatever was compiled for this id and version before (a broken
+        // row's package, a leftover) is not this package's code.
+        self.cfg.precompile.forget(&id, &version);
         if !m.is_data() {
             self.cfg
                 .precompile
@@ -979,11 +999,23 @@ impl Installer {
 
 /// Whether a kept or broken row belongs to the same publisher as `staged`:
 /// the same source, and for a file the same authors (the registry vouches
-/// for its ids).
+/// for its ids). A file's authors are self-declared: [`takes_over`] asks for
+/// more over a broken row.
 fn same_owner(prev: &PluginRow, staged: &Staged) -> bool {
     *prev.source == *staged.source.as_row()
         && (staged.source == InstallSource::Registry
             || prev.authors.as_deref() == Some(staged.authors().as_str()))
+}
+
+/// Whether `staged` takes over the storage of the kept or broken row `prev`.
+/// [`same_owner`], and over a broken row a file must also be the files that
+/// were installed (`digest` is the staged [`files_digest`], in hex): its
+/// authors are only what the file says.
+fn takes_over(prev: &PluginRow, broken: bool, staged: &Staged, digest: &str) -> bool {
+    same_owner(prev, staged)
+        && (!broken
+            || staged.source != InstallSource::File
+            || prev.files_digest.as_deref() == Some(digest))
 }
 
 /// "Keep its data": the row stays as [`KEPT_DATA_ROW`] holding only the
