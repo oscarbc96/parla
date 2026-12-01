@@ -152,6 +152,11 @@ fn main() {
         cx.background_executor()
             .spawn(async move { parla::media::prune_at_startup(&cache) })
             .detach();
+        // Files pasted or recorded in an earlier run were never uploaded; nothing
+        // can be staged yet, so everything in the folder is orphaned.
+        cx.background_executor()
+            .spawn(async { components::upload::sweep_orphans(&components::upload::uploads_dir()) })
+            .detach();
         let rt = parla::runtime::init_runtime(cx);
         // The perf fixture never touches the keychain, even in a release build.
         #[cfg(feature = "fixture")]
