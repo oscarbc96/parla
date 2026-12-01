@@ -55,6 +55,9 @@ pub mod limits {
 
 use limits::*;
 
+/// A package file's extension (without the dot).
+pub const EXTENSION: &str = "parlaplugin";
+
 /// Where a package comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageSource {

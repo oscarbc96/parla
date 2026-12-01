@@ -232,4 +232,4 @@ scenarios = ["update_*"]
 
 [[map]]
 glob = "crates/{components/src/plugin_install.rs,parla/src/plugins/consent.rs}"
-scenarios = ["plugin_install_giphy"]
+scenarios = ["plugin_install_giphy", "plugin_install_local_file"]

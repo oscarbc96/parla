@@ -1750,3 +1750,70 @@ fn calls_page_offers_a_test_sound(cx: &mut TestAppContext) {
         .expect("the test sound button");
     assert!(test.top() >= output.top(), "under the output device");
 }
+
+/// "Install from file…" (board SettingsPlugins) opens the file picker; the
+/// picked package shows the install dialog as an unverified file, and
+/// Install lists it as its own "Local file" card with Uninstall.
+#[gpui::test]
+fn install_from_file_opens_the_picker_and_lists_the_local_plugin(cx: &mut TestAppContext) {
+    let (dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    let file = crate::plugins_local::write_package(
+        dir.path(),
+        "standup-notes-0.3.1.parlaplugin",
+        crate::plugins_local::LOCAL_MANIFEST,
+    );
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    click(vcx, "settings-plugins-install-file");
+    vcx.run_until_parked();
+    assert!(vcx.did_prompt_for_paths(), "the file picker opens");
+    vcx.simulate_path_prompt_response(move |_| Some(vec![file]));
+    let v = view.clone();
+    support::settle_visual_until(vcx, move |vcx| {
+        vcx.update(|_, cx| v.read(cx).install_dialog().is_some())
+    });
+    let check = vcx.update(|_, cx| {
+        view.read(cx)
+            .install_dialog()
+            .map(|d| d.read(cx).info().check)
+    });
+    assert_eq!(
+        check,
+        Some(components::plugin_install::PackageCheck::Unverified),
+        "a local file is shown unverified"
+    );
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    click(vcx, "plugin-install-confirm");
+    support::settle_visual_until(vcx, |vcx| {
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.debug_bounds("settings-local-standup-notes-uninstall")
+            .is_some()
+    });
+    assert!(vcx.debug_bounds("settings-local-standup-notes").is_some());
+    assert!(
+        paths
+            .plugins_dir
+            .join("standup-notes/0.3.1/plugin.toml")
+            .is_file()
+    );
+}
+
+/// A picked file that is not a valid package says why; nothing installs.
+#[gpui::test]
+fn install_from_file_refuses_a_bad_package(cx: &mut TestAppContext) {
+    let (dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    let junk = dir.path().join("junk.parlaplugin");
+    std::fs::write(&junk, b"not a package").unwrap();
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    click(vcx, "settings-plugins-install-file");
+    vcx.run_until_parked();
+    vcx.simulate_path_prompt_response(move |_| Some(vec![junk]));
+    support::settle_visual_until(vcx, |vcx| {
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        vcx.debug_bounds("settings-plugins-file-error").is_some()
+    });
+    assert!(vcx.update(|_, cx| view.read(cx).install_dialog().is_none()));
+}

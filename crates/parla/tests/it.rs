@@ -53,6 +53,7 @@ mod plugin_panel_wiring;
 mod plugin_stopped;
 mod plugins_gifs;
 mod plugins_github;
+mod plugins_local;
 mod popout;
 mod presence_dm;
 mod print_actions;

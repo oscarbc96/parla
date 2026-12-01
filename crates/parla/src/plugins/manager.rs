@@ -369,6 +369,9 @@ struct State {
     /// grant it shows. At most one per catalog plugin; a cancel drops it,
     /// which removes the staging folder.
     pending: Mutex<HashMap<&'static str, (Staged, Grant)>>,
+    /// The package chosen with "Install from file…" waiting for the install
+    /// dialog's answer, with the grant it shows. At most one.
+    pending_file: Mutex<Option<(Staged, Grant)>>,
     /// The last stop of each catalog plugin (keyed by the static catalog
     /// id, so at most one entry per plugin).
     stops: Mutex<HashMap<&'static str, PluginStop>>,
@@ -433,6 +436,36 @@ impl State {
     }
 }
 
+/// Why a package chosen with "Install from file…" was refused. Nothing was
+/// installed. The settings page words each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileInstallError {
+    /// Not a `.parlaplugin` file.
+    NotAPackage,
+    /// Over the package size, file or folder limits.
+    TooLarge,
+    /// Not a valid package, or its `plugin.toml` does not parse.
+    Invalid,
+    /// Its id is an official plugin's, which installs only from the catalog.
+    OfficialId,
+    /// A plugin with its id is already installed.
+    AlreadyInstalled,
+    /// It declares `exec`: only official plugins may run programs.
+    RunsPrograms,
+    /// It needs a newer Parla.
+    NeedsNewerApp,
+    /// The plugins folder, store or installer failed.
+    Failed,
+}
+
+/// An installed plugin that came from a file, as the Plugins page lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalPlugin {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+}
+
 /// The app's GIF providers. Cheap to clone; the work sits in one shared state.
 #[derive(Clone)]
 pub struct PluginManager {
@@ -464,6 +497,7 @@ impl PluginManager {
                 installer: AsyncMutex::new(None),
                 installed: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
+                pending_file: Mutex::new(None),
                 stops: Mutex::new(HashMap::new()),
                 loaded: AtomicBool::new(false),
             }),
@@ -676,6 +710,136 @@ impl PluginManager {
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Stages a `.parlaplugin` chosen with "Install from file…" and returns
+    /// what the install dialog shows: an unverified file (no checksum) with
+    /// every capability its manifest declares. Nothing is installed: the
+    /// staged package waits for [`Self::commit_file_install`]. A package
+    /// with an official plugin's id, one that asks to run programs, or a
+    /// malformed or oversized one is refused and its staging folder removed. Nothing from the package is
+    /// logged.
+    pub async fn prepare_file_install(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<ConsentRequest, FileInstallError> {
+        if path.extension().and_then(|e| e.to_str()) != Some(plugin_host::package::EXTENSION) {
+            return Err(FileInstallError::NotAPackage);
+        }
+        // An earlier staged file goes first: at most one waits.
+        self.drop_pending_file();
+        self.ensure_installer()
+            .await
+            .map_err(|_| FileInstallError::Failed)?;
+        std::fs::create_dir_all(&self.state.config.plugins_dir).map_err(|e| {
+            crate::log::warn(&format!(
+                "plugins: cannot create the plugins folder: {}",
+                e.kind()
+            ));
+            FileInstallError::Failed
+        })?;
+        let guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_ref() else {
+            return Err(FileInstallError::Failed);
+        };
+        let staged = installer
+            .stage_from_file(path)
+            .map_err(file_install_error)?;
+        // Official plugins install only from the catalog, checksum verified.
+        if official::get(staged.manifest().id.as_str()).is_some() {
+            return Err(FileInstallError::OfficialId);
+        }
+        // Only official plugins may run programs (`exec`) for now.
+        if !staged.manifest().capabilities.exec.is_empty() {
+            return Err(FileInstallError::RunsPrograms);
+        }
+        let consent = installer
+            .consent_request(&staged)
+            .await
+            .map_err(file_install_error)?;
+        drop(guard);
+        let previous = self
+            .state
+            .pending_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace((staged, consent.grant.clone()));
+        drop(previous);
+        Ok(consent)
+    }
+
+    /// Whether a package chosen from a file waits for the install dialog.
+    pub fn file_install_pending(&self) -> bool {
+        self.state
+            .pending_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Answers the install dialog for the package chosen from a file:
+    /// `accepted` commits it with the grant the dialog showed (the
+    /// manifest's capabilities, nothing more); otherwise the staged package
+    /// is dropped and nothing is written.
+    pub async fn commit_file_install(&self, accepted: bool) -> Result<(), FileInstallError> {
+        let pending = self
+            .state
+            .pending_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some((staged, grant)) = pending else {
+            return Err(FileInstallError::Failed);
+        };
+        if !accepted {
+            drop(staged);
+            return Ok(());
+        }
+        let mut guard = self.state.installer.lock().await;
+        let Some(installer) = guard.as_mut() else {
+            return Err(FileInstallError::Failed);
+        };
+        installer
+            .commit(staged, grant)
+            .await
+            .map_err(file_install_error)?;
+        self.state.capture(installer);
+        self.state.loaded.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// The installed plugins that came from a file (every installed plugin
+    /// that is not in the official catalog), by name.
+    pub fn local_plugins(&self) -> Vec<LocalPlugin> {
+        let mut out: Vec<LocalPlugin> = self
+            .state
+            .installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(id, _)| official::get(id).is_none())
+            .map(|(id, p)| LocalPlugin {
+                id: id.clone(),
+                name: match &p.manifest.name {
+                    plugin_host::manifest::LocalisedText::Literal(name) => name.clone(),
+                    plugin_host::manifest::LocalisedText::Key(_) => id.clone(),
+                },
+                version: p.version.clone(),
+            })
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+
+    /// Drops the staged file package, if any (its folder goes with it).
+    fn drop_pending_file(&self) {
+        let previous = self
+            .state
+            .pending_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(previous);
     }
 
     /// Drops `id`'s staged package, if any (its folder goes with it).
@@ -1177,6 +1341,22 @@ impl PluginManager {
             instance,
             entry: entry_fingerprint(plugins, id),
         })
+    }
+}
+
+/// What the settings page says about a refused file package. The error's
+/// own text (which can quote paths from the package) is not kept.
+fn file_install_error(e: plugin_host::install::InstallError) -> FileInstallError {
+    use plugin_host::install::InstallError as E;
+    use plugin_host::package::PackageError as P;
+    match e {
+        E::Package(P::TooLarge { .. } | P::TooManyFiles | P::TooManyDirs) => {
+            FileInstallError::TooLarge
+        }
+        E::Package(_) => FileInstallError::Invalid,
+        E::NeedsNewerApp { .. } => FileInstallError::NeedsNewerApp,
+        E::AlreadyInstalled { .. } | E::FolderExists(_) => FileInstallError::AlreadyInstalled,
+        _ => FileInstallError::Failed,
     }
 }
 

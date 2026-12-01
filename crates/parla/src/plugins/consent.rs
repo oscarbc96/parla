@@ -7,7 +7,7 @@ use components::plugin_install::{CapabilityRisk, CapabilityRow, PackageCheck, Pl
 use i18n::Localizer;
 use plugin_host::caps::{CardRow, Grant, Risk, card_rows};
 use plugin_host::install::{ConsentRequest, MemoryNote, SourceChip, Summary};
-use plugin_host::manifest::{DEFAULT_MEMORY_MB, LocalisedText};
+use plugin_host::manifest::{DEFAULT_MEMORY_MB, LocalisedText, Manifest};
 
 use super::official;
 
@@ -64,8 +64,23 @@ pub fn install_info(l: &Localizer, consent: &ConsentRequest) -> PluginInstallInf
 pub fn catalog_consent(id: &str) -> Option<ConsentRequest> {
     let m = official::manifest(id)?;
     let toml = official::manifest_source(id)?;
+    Some(manifest_consent(&m, toml, SourceChip::ChecksumVerified))
+}
+
+/// What the dialog would show for `plugin.toml` text `toml` chosen with
+/// "Install from file…" (unverified), before staging (the design scenarios
+/// use it). `None` when the manifest does not parse.
+pub fn file_consent(toml: &str) -> Option<ConsentRequest> {
+    let m =
+        plugin_host::manifest::parse(toml, plugin_host::manifest::ManifestSource::Package).ok()?;
+    Some(manifest_consent(&m, toml, SourceChip::UnverifiedFile))
+}
+
+/// What the dialog shows for manifest `m` (its `plugin.toml` text is
+/// `toml`) from `source`, with no earlier data and no `exec` path resolved.
+pub fn manifest_consent(m: &Manifest, toml: &str, source: SourceChip) -> ConsentRequest {
     let cap_mb = m.limits.memory_mb;
-    Some(ConsentRequest {
+    ConsentRequest {
         summary: Summary {
             id: m.id.clone(),
             name: m.name.clone(),
@@ -77,17 +92,17 @@ pub fn catalog_consent(id: &str) -> Option<ConsentRequest> {
         rows: if m.is_data() {
             Vec::new()
         } else {
-            card_rows(&m)
+            card_rows(m)
         },
-        source: SourceChip::ChecksumVerified,
+        source,
         memory: MemoryNote {
             cap_mb,
             above_default: cap_mb > DEFAULT_MEMORY_MB,
         },
         toml: toml.to_owned(),
         reuses_data: false,
-        grant: Grant::from_manifest(&m),
-    })
+        grant: Grant::from_manifest(m),
+    }
 }
 
 /// The manifest key and its values on one line, in the code font.
