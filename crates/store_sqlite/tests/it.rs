@@ -6,6 +6,7 @@
 mod app_db;
 mod app_plugins;
 mod contract;
+mod enqueue_order;
 mod files_query;
 mod free_space;
 mod latest_query;

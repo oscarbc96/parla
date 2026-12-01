@@ -188,6 +188,11 @@ pub struct WorkspaceSession {
     /// open marked it read): `None` inside when nothing was unread.
     opened_marker: Option<(ConversationId, Option<domain::MessageTs>)>,
     loading_older: HashSet<ConversationId>,
+    /// Feeds the one task that applies persists in emit order (see
+    /// `persist`); created on the first persist.
+    persist_tx: Option<
+        futures::channel::mpsc::UnboundedSender<(settings::WorkspaceKey, domain::PersistOp)>,
+    >,
     /// Conversations whose first history page failed to load (cleared by a
     /// retry or a page arriving); the timeline offers Retry for them.
     history_failed: HashSet<ConversationId>,
@@ -421,6 +426,7 @@ impl WorkspaceSession {
             pinned_unread: None,
             opened_marker: None,
             loading_older: HashSet::new(),
+            persist_tx: None,
             history_failed: HashSet::new(),
             replies_failed: HashSet::new(),
             history_pending: HashSet::new(),
@@ -2352,18 +2358,54 @@ impl WorkspaceSession {
         self.last_feedback.as_ref()
     }
 
+    /// Queues one persist. They go through a single task, in emit order: as
+    /// separate tasks two writes could reach the store's writer in either
+    /// order (a delete before its insert, an older edit over a newer one).
+    fn persist(&mut self, op: domain::PersistOp, cx: &mut Context<Self>) {
+        let ws = self.state.workspace.clone();
+        if self.persist_tx.is_none() {
+            let (tx, rx) =
+                futures::channel::mpsc::unbounded::<(settings::WorkspaceKey, domain::PersistOp)>();
+            let store = self.store.clone();
+            let work = async move {
+                use futures::StreamExt as _;
+                let mut rx = rx.fuse();
+                let mut inflight = futures::stream::FuturesUnordered::new();
+                let failed = |r: Result<(), store::StoreError>| {
+                    if r.is_err() {
+                        crate::log::warn("store persist failed");
+                    }
+                };
+                // `apply` queues the write when called, so calling it here in
+                // receive order fixes the writer's order; the futures only
+                // wait for the results, and the writer keeps batching.
+                loop {
+                    futures::select_biased! {
+                        m = rx.select_next_some() => inflight.push(store.apply(&m.0, m.1)),
+                        r = inflight.select_next_some() => failed(r),
+                        complete => break,
+                    }
+                }
+            };
+            match crate::runtime::handle(cx) {
+                Some(h) => {
+                    h.spawn(work);
+                }
+                None => cx.spawn(async move |_, _| work.await).detach(),
+            }
+            self.persist_tx = Some(tx);
+        }
+        if let Some(tx) = &self.persist_tx {
+            let _ = tx.unbounded_send((ws, op));
+        }
+    }
+
     fn run_effect(&mut self, e: Effect, cx: &mut Context<Self>) {
         match e {
             Effect::Call(call) => self.run_call(call, cx),
             Effect::Load(load) => self.run_load(load, cx),
             Effect::Persist(op) => {
-                let store = self.store.clone();
-                let ws = self.state.workspace.clone();
-                self.run(cx, async move { store.apply(&ws, op).await }, |_, r, _| {
-                    if r.is_err() {
-                        crate::log::warn("store persist failed");
-                    }
-                });
+                self.persist(op, cx);
                 self.check_store_usage(cx);
             }
             Effect::FetchHistory {
