@@ -8,4 +8,5 @@ mod base_theme;
 mod focus_contrast;
 mod high_contrast;
 mod metrics;
+mod reload;
 mod themes;
