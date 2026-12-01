@@ -186,6 +186,42 @@ pub fn increase_contrast_changed(cx: &mut App, on: bool) {
     cx.refresh_windows();
 }
 
+/// The OS appearance is now `appearance` (macOS going dark at sunset): with
+/// the theme mode System, re-applies the theme and redraws. A repeat, such as
+/// the report every window makes when it opens, is a no-op.
+pub fn system_appearance_changed(cx: &mut App, appearance: gpui::WindowAppearance) {
+    let is_dark = |a: gpui::WindowAppearance| {
+        matches!(
+            a,
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        )
+    };
+    if is_dark(themes::system_appearance(cx)) == is_dark(appearance) {
+        return;
+    }
+    themes::set_system_appearance(cx, appearance);
+    let Some(store) = cx.try_global::<SettingsStore>() else {
+        return;
+    };
+    let settings = store.current().clone();
+    // A fixed light or dark mode ignores the OS; System re-resolves the theme.
+    if settings.theme.mode == settings::ThemeMode::System {
+        let _ = themes::apply(cx, &settings);
+        cx.refresh_windows();
+    }
+}
+
+/// Makes the theme follow the OS appearance `window` reports (event-driven,
+/// no polling). Every main window calls it; the observer lives with the window.
+pub fn follow_system_appearance(window: &gpui::Window, cx: &mut App) {
+    let _ = cx;
+    window
+        .observe_window_appearance(|window, cx| {
+            system_appearance_changed(cx, window.appearance());
+        })
+        .detach();
+}
+
 /// Reloads the part of the config that `file` belongs to, then redraws.
 pub fn handle_change(cx: &mut App, file: ChangedFile) {
     let paths = cx.global::<AppState>().paths.clone();

@@ -55,6 +55,23 @@ pub fn increase_contrast(cx: &App) -> bool {
     cx.try_global::<IncreaseContrast>().is_some_and(|c| c.0)
 }
 
+/// The OS appearance a window last reported. Absent until one changes.
+struct SystemAppearance(WindowAppearance);
+
+impl Global for SystemAppearance {}
+
+/// Records the OS appearance (light or dark) a window reported. The next
+/// [`apply`] follows it when the theme mode is System.
+pub fn set_system_appearance(cx: &mut App, appearance: WindowAppearance) {
+    cx.set_global(SystemAppearance(appearance));
+}
+
+/// The last value given to [`set_system_appearance`], else the platform's.
+pub fn system_appearance(cx: &App) -> WindowAppearance {
+    cx.try_global::<SystemAppearance>()
+        .map_or_else(|| cx.window_appearance(), |a| a.0)
+}
+
 /// Which theme slots the user set in `settings.json` (`theme.light`,
 /// `theme.dark`). A set slot is the user's choice and is never swapped for
 /// high contrast, even when it names Parla Light or Parla Dark.
@@ -149,7 +166,7 @@ pub fn apply(cx: &mut App, settings: &Settings) -> Option<ThemeWarning> {
     let (active, warning) = resolve_with_contrast(
         &registry,
         &settings.theme,
-        cx.window_appearance(),
+        system_appearance(cx),
         increase_contrast(cx),
         explicit_themes(cx),
     );
