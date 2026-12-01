@@ -367,6 +367,36 @@ async fn read_elsewhere_dismisses(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn thread_reply_notification_survives_unrelated_conversation_changes(
+    cx: &mut TestAppContext,
+) {
+    let f = setup(cx);
+    // D1 is read; the root and a reply from someone else in its thread.
+    let mut reply = msg("D1", "3.000000", "in thread");
+    reply.thread_root = Some(ts("2.000000"));
+    post(&f, cx, reply);
+    assert_eq!(f.fake.shows(), 1);
+    // A top-level message elsewhere changes the conversation list.
+    post(&f, cx, msg("D2", "4.000000", "elsewhere"));
+    assert!(!f.fake.0.borrow().contains(&Call::Dismiss(cid("D1"))));
+}
+
+#[gpui::test]
+async fn opening_the_thread_dismisses_its_notification(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    let mut reply = msg("D1", "3.000000", "in thread");
+    reply.thread_root = Some(ts("2.000000"));
+    f.provider.add_message(msg("D1", "2.000000", "root"));
+    f.provider.add_message(reply.clone());
+    post(&f, cx, reply);
+    assert!(!f.fake.0.borrow().contains(&Call::Dismiss(cid("D1"))));
+    let root = domain::test_support::mid("D1", "2.000000");
+    f.session.update(cx, |s, cx| s.open_thread(root, cx));
+    cx.run_until_parked();
+    assert!(f.fake.0.borrow().contains(&Call::Dismiss(cid("D1"))));
+}
+
+#[gpui::test]
 async fn badge_tracks_mentions(cx: &mut TestAppContext) {
     let f = setup(cx);
     post(&f, cx, msg("D1", "2.000000", "a"));

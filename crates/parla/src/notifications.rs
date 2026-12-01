@@ -560,6 +560,8 @@ impl Notifications {
     }
 
     /// Dismisses delivered notifications of `ws` for which `is_read` holds.
+    /// A thread notification is never decided by its conversation (a reply
+    /// does not make the channel unread): `dismiss_thread` clears it.
     pub fn dismiss_read(
         &self,
         ws: &WorkspaceKey,
@@ -570,11 +572,27 @@ impl Notifications {
             .0
             .delivered
             .borrow()
-            .keys()
-            .filter(|(w, c)| w == ws && is_read(c))
-            .cloned()
+            .iter()
+            .filter(|((w, c), n)| w == ws && n.thread.is_none() && is_read(c))
+            .map(|(k, _)| k.clone())
             .collect();
         for key in gone {
+            self.0.delivered.borrow_mut().remove(&key);
+            self.0.notifier.dismiss_conversation(&key.0, &key.1, cx);
+        }
+    }
+
+    /// Dismisses the delivered notification of the thread under `root` in
+    /// `ws` (the thread was opened or read).
+    pub fn dismiss_thread(&self, ws: &WorkspaceKey, root: &MessageId, cx: &mut App) {
+        let key = (ws.clone(), root.conversation.clone());
+        let hit = self
+            .0
+            .delivered
+            .borrow()
+            .get(&key)
+            .is_some_and(|n| n.thread.as_ref() == Some(&root.ts));
+        if hit {
             self.0.delivered.borrow_mut().remove(&key);
             self.0.notifier.dismiss_conversation(&key.0, &key.1, cx);
         }
