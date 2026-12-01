@@ -6,7 +6,7 @@
 # unused-ok: action-text-input-left action-text-input-right action-text-input-up action-text-input-down action-text-input-word-left action-text-input-word-right action-text-input-line-start action-text-input-line-end action-text-input-doc-start action-text-input-doc-end action-text-input-select-left action-text-input-select-right action-text-input-select-up action-text-input-select-down action-text-input-select-word-left action-text-input-select-word-right action-text-input-select-line-start action-text-input-select-line-end action-text-input-select-doc-start action-text-input-select-doc-end action-text-input-select-all action-text-input-backspace action-text-input-delete action-text-input-delete-word-left action-text-input-delete-word-right action-text-input-delete-to-line-start action-text-input-delete-to-line-end action-text-input-cut action-text-input-copy action-text-input-paste action-text-input-undo action-text-input-redo
 # unused-ok: action-mcp-approve-write action-mcp-approve-write-for-session action-mcp-decline-write action-mcp-clear-audit-log
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
-# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up
+# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up action-workspace-catch-up-all
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
@@ -102,6 +102,7 @@ action-workspace-all-unreads = Show all unreads
 action-workspace-all-mentions = Show all mentions
 action-workspace-all-scheduled = Show all scheduled messages
 action-workspace-catch-up = Catch up on this workspace
+action-workspace-catch-up-all = Catch up on all workspaces
 action-workspace-go-forward = Go forward
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
@@ -1601,3 +1602,39 @@ ask-trace-limit = Tool limit reached: the answer uses what was found so far.
 ask-empty-title = Ask about your conversations
 ask-empty-body = Answers come from your messages, with links to the ones they use.
 ask-read-only-note = Ask only reads. It never sends, edits or reacts.
+## Catch-up (all workspaces)
+catch-up-all-title = Catch-up
+catch-up-all-subtitle = All workspaces · { $period }
+catch-up-all-since-today = since midnight
+catch-up-all-since-day = the last 24 hours
+catch-up-all-since-week = the last 7 days
+catch-up-all-period = Period
+catch-up-all-period-today = Today
+catch-up-all-period-day = 24h
+catch-up-all-period-week = Week
+catch-up-all-away = While you were away
+catch-up-all-totals = { $messages ->
+    [one] 1 message
+   *[other] { $messages } messages
+} · { $channels ->
+    [one] 1 conversation
+   *[other] { $channels } conversations
+} · { $threads ->
+    [one] 1 thread
+   *[other] { $threads } threads
+}
+catch-up-all-chip-reply = @{ $count } to reply
+catch-up-all-chip-decision = Decision made
+catch-up-all-chip-quiet = Quiet · { $count ->
+    [one] 1 message
+   *[other] { $count } messages
+}
+catch-up-all-nothing = Nothing new in this period.
+catch-up-all-needs-reply = Needs your reply
+catch-up-all-action-items = Your action items
+catch-up-all-actions-pending = Finding action items…
+catch-up-all-threads = Threads you follow
+catch-up-all-thread-replies = { $count ->
+    [one] 1 new reply
+   *[other] { $count } new replies
+} · { $workspace }

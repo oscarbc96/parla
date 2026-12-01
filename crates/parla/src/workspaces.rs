@@ -1220,6 +1220,18 @@ const MENTION_CHARS: usize = 200;
 const UNREAD_PREVIEWS: usize = 6;
 
 impl Workspaces {
+    /// Every started workspace's name tag and session, in start order (the
+    /// cross-workspace catch-up).
+    pub(crate) fn tagged_sessions(
+        &self,
+        cx: &App,
+    ) -> Vec<(WorkspaceTag, Entity<WorkspaceSession>)> {
+        self.entries
+            .iter()
+            .map(|e| (self.tag(&e.key, cx), e.session.clone()))
+            .collect()
+    }
+
     /// Name and accent of a workspace, for the rows of the cross-workspace views.
     fn tag(&self, key: &WorkspaceKey, cx: &App) -> WorkspaceTag {
         let name = self

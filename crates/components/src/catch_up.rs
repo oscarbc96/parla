@@ -240,38 +240,11 @@ impl CatchUpView {
             channels = self.data.channels.len()
         )
         .into_owned();
-        let chip = self.data.model.as_ref().map(|model| {
-            let (ground, fg, icon, text) = if self.data.local {
-                (
-                    tokens.success_soft,
-                    theme.status().success,
-                    IconName::Lock,
-                    t!(l, "catch-up-model-local", model = model.to_string()),
-                )
-            } else {
-                (
-                    tokens.warning_soft,
-                    tokens.warning_text,
-                    IconName::Globe,
-                    t!(l, "catch-up-model-remote", model = model.to_string()),
-                )
-            };
-            div()
-                .debug_selector(|| "catch-up-model".into())
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(metrics::SPACE_2)
-                .px(metrics::SPACE_4)
-                .py(metrics::SPACE_1)
-                .rounded(metrics::RADIUS_FULL)
-                .bg(ground)
-                .text_color(fg)
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(fg))
-                .child(text.into_owned())
-        });
+        let chip = self
+            .data
+            .model
+            .as_ref()
+            .map(|model| model_chip(model, self.data.local, cx));
         let busy = matches!(self.data.status, CatchUpStatus::Generating);
         let regenerate = on_activate_app(
             ghost(
@@ -685,9 +658,50 @@ impl CatchUpView {
     }
 }
 
+/// The model chip: "llama3.1 · Local" on the success ground, or "· Remote"
+/// on the warning ground for an endpoint on another machine.
+pub(crate) fn model_chip(model: &SharedString, local: bool, cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    let tokens = parla_tokens(theme);
+    let l = i18n::gpui::localizer(cx);
+    let (ground, fg, icon, text) = if local {
+        (
+            tokens.success_soft,
+            theme.status().success,
+            IconName::Lock,
+            t!(l, "catch-up-model-local", model = model.to_string()),
+        )
+    } else {
+        (
+            tokens.warning_soft,
+            tokens.warning_text,
+            IconName::Globe,
+            t!(l, "catch-up-model-remote", model = model.to_string()),
+        )
+    };
+    div()
+        .debug_selector(|| "catch-up-model".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(metrics::SPACE_2)
+        .px(metrics::SPACE_4)
+        .py(metrics::SPACE_1)
+        .rounded(metrics::RADIUS_FULL)
+        .bg(ground)
+        .text_color(fg)
+        .text_size(metrics::FONT_SIZE_2XS)
+        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .child(Icon::new(icon).size(metrics::ICON_SIZE_SM).color(fg))
+        .child(text.into_owned())
+}
+
 /// A small outlined button drawn without its frame (the board's `btn-ghost`):
 /// the hover ground shows where it is.
-fn ghost(el: gpui::Stateful<gpui::Div>, colors: &themes::ThemeColors) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn ghost(
+    el: gpui::Stateful<gpui::Div>,
+    colors: &themes::ThemeColors,
+) -> gpui::Stateful<gpui::Div> {
     let hover = colors.element_hover;
     el.bg(gpui::transparent_black())
         .border_color(gpui::transparent_black())

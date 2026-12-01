@@ -5,7 +5,7 @@
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-bold action-composer-italic action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later
 # unused-ok: action-text-input-left action-text-input-right action-text-input-up action-text-input-down action-text-input-word-left action-text-input-word-right action-text-input-line-start action-text-input-line-end action-text-input-doc-start action-text-input-doc-end action-text-input-select-left action-text-input-select-right action-text-input-select-up action-text-input-select-down action-text-input-select-word-left action-text-input-select-word-right action-text-input-select-line-start action-text-input-select-line-end action-text-input-select-doc-start action-text-input-select-doc-end action-text-input-select-all action-text-input-backspace action-text-input-delete action-text-input-delete-word-left action-text-input-delete-word-right action-text-input-delete-to-line-start action-text-input-delete-to-line-end action-text-input-cut action-text-input-copy action-text-input-paste action-text-input-undo action-text-input-redo
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
-# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up
+# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up action-workspace-catch-up-all
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
@@ -101,6 +101,7 @@ action-workspace-all-unreads = Mostra tots els no llegits
 action-workspace-all-mentions = Mostra totes les mencions
 action-workspace-all-scheduled = Mostra tots els missatges programats
 action-workspace-catch-up = Posa't al dia en aquest espai de treball
+action-workspace-catch-up-all = Posa't al dia en tots els espais de treball
 action-workspace-go-forward = Vés endavant
 action-workspace-focus-next-pane = Enfoca el tauler següent
 action-workspace-focus-previous-pane = Enfoca el tauler anterior
@@ -1597,3 +1598,39 @@ ask-trace-limit = S'ha arribat al límit d'eines: la resposta fa servir el que s
 ask-empty-title = Pregunta sobre les teves converses
 ask-empty-body = Les respostes surten dels teus missatges, amb enllaços als que fan servir.
 ask-read-only-note = Preguntar només llegeix. Mai no envia, edita ni reacciona.
+## Catch-up (all workspaces)
+catch-up-all-title = Posa't al dia
+catch-up-all-subtitle = Tots els espais de treball · { $period }
+catch-up-all-since-today = des de mitjanit
+catch-up-all-since-day = les últimes 24 hores
+catch-up-all-since-week = els últims 7 dies
+catch-up-all-period = Període
+catch-up-all-period-today = Avui
+catch-up-all-period-day = 24 h
+catch-up-all-period-week = Setmana
+catch-up-all-away = Mentre no hi eres
+catch-up-all-totals = { $messages ->
+    [one] 1 missatge
+   *[other] { $messages } missatges
+} · { $channels ->
+    [one] 1 conversa
+   *[other] { $channels } converses
+} · { $threads ->
+    [one] 1 fil
+   *[other] { $threads } fils
+}
+catch-up-all-chip-reply = @{ $count } per respondre
+catch-up-all-chip-decision = Decisió presa
+catch-up-all-chip-quiet = Tranquil · { $count ->
+    [one] 1 missatge
+   *[other] { $count } missatges
+}
+catch-up-all-nothing = Res de nou en aquest període.
+catch-up-all-needs-reply = Necessita la teva resposta
+catch-up-all-action-items = Les teves tasques
+catch-up-all-actions-pending = Buscant tasques…
+catch-up-all-threads = Fils que segueixes
+catch-up-all-thread-replies = { $count ->
+    [one] 1 resposta nova
+   *[other] { $count } respostes noves
+} · { $workspace }

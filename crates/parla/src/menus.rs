@@ -122,6 +122,9 @@ pub fn build(l: &i18n::Localizer, mac: bool, workspaces: &[WindowMenuWorkspace])
         item("workspace::CatchUp", &|n| {
             MenuItem::action(n, components::catch_up::CatchUp)
         }),
+        item("workspace::CatchUpAll", &|n| {
+            MenuItem::action(n, components::catch_up_all::CatchUpAll)
+        }),
         MenuItem::separator(),
         item("ai::Ask", &|n| MenuItem::action(n, crate::actions::Ask)),
     ];
