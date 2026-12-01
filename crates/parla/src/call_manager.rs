@@ -54,12 +54,14 @@ use crate::notifications::Notifications;
 /// device that keeps failing is then left closed and a notice shown.
 pub const MAX_REOPENS: usize = 3;
 
-/// The audio devices a native call uses, by name; `None` is the system
-/// default (`calls.input_device`, `calls.output_device`).
+/// The devices a native call uses, by name; `None` is the system default
+/// (`calls.input_device`, `calls.output_device`, `calls.camera`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallDevices {
     pub input: Option<String>,
     pub output: Option<String>,
+    /// Opened when the camera starts; a change applies to the next start.
+    pub camera: Option<String>,
 }
 
 impl CallDevices {
@@ -67,6 +69,7 @@ impl CallDevices {
         Self {
             input: c.input_device.clone(),
             output: c.output_device.clone(),
+            camera: c.camera.clone(),
         }
     }
 }
@@ -127,13 +130,13 @@ pub trait NativeHandle: Send {
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         None
     }
-    /// Starts or stops sending the camera or the screen; returns at once and
-    /// the engine reports `LocalVideo`.
-    fn set_video(&self, _kind: VideoKind, _on: bool) {}
+    /// Starts or stops sending the camera (`devices.camera`) or the screen;
+    /// returns at once and the engine reports `LocalVideo`.
+    fn set_video(&self, _kind: VideoKind, _on: bool, _devices: &CallDevices) {}
     /// Starts sharing the display or window the person chose in the share
     /// picker; the engine reports `LocalVideo` for the screen.
     fn share_screen(&self, _choice: ShareChoice) {
-        self.set_video(VideoKind::Screen, true);
+        self.set_video(VideoKind::Screen, true, &CallDevices::default());
     }
 }
 
@@ -188,8 +191,13 @@ impl NativeHandle for NativeCall {
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         Some(NativeCall::frames(self))
     }
-    fn set_video(&self, kind: VideoKind, on: bool) {
-        NativeCall::set_video(self, kind, on.then(|| video_input(kind)).flatten());
+    fn set_video(&self, kind: VideoKind, on: bool, devices: &CallDevices) {
+        NativeCall::set_video(
+            self,
+            kind,
+            on.then(|| video_input(kind, devices.camera.clone()))
+                .flatten(),
+        );
     }
     fn share_screen(&self, choice: ShareChoice) {
         NativeCall::set_video(self, VideoKind::Screen, screen_input(choice));
@@ -213,15 +221,15 @@ fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
     ))
 }
 
-/// What a camera or screen share sends: the system's default camera, or the
-/// main display (Parla's own windows left out) on macOS. `None` elsewhere,
-/// where nothing can be captured.
-fn video_input(kind: VideoKind) -> Option<calls::video::VideoInput> {
+/// What a camera or screen share sends: the chosen camera (the system
+/// default for `None`), or the main display (Parla's own windows left out)
+/// on macOS. `None` elsewhere, where nothing can be captured.
+fn video_input(kind: VideoKind, camera: Option<String>) -> Option<calls::video::VideoInput> {
     if !cfg!(target_os = "macos") {
         return None;
     }
     Some(match kind {
-        VideoKind::Camera => calls::video::VideoInput::default_camera(),
+        VideoKind::Camera => calls::video::VideoInput::camera(camera),
         VideoKind::Screen => calls::video::VideoInput::main_display(),
     })
 }
@@ -1253,6 +1261,8 @@ impl CallManager {
         let Some(n) = self.native.as_mut() else {
             return;
         };
+        // The camera is read when it starts: nothing to reopen.
+        n.devices.camera = devices.camera.clone();
         let input = n.devices.input != devices.input;
         let output = n.devices.output != devices.output;
         if !input && !output {
@@ -1492,7 +1502,7 @@ impl CallManager {
         n.set_video_pending(kind, on);
         *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
         if let Some(h) = &n.handle {
-            h.set_video(kind, on);
+            h.set_video(kind, on, &n.devices);
         }
         cx.notify();
     }

@@ -219,6 +219,14 @@ glob = "crates/parla/src/settings_window/calls_page.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
+glob = "crates/parla/src/settings_window/device_tests.rs"
+scenarios = ["settings_calls*"]
+
+[[map]]
+glob = "crates/parla/src/device_check.rs"
+scenarios = ["settings_calls*"]
+
+[[map]]
 glob = "crates/parla/src/settings_window/accounts_page.rs"
 scenarios = ["settings_accounts"]
 

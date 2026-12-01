@@ -57,7 +57,7 @@ impl NativeHandle for FakeHandle {
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         self.0.frames.lock().unwrap().clone()
     }
-    fn set_video(&self, kind: VideoKind, on: bool) {
+    fn set_video(&self, kind: VideoKind, on: bool, _: &CallDevices) {
         self.0.video_asks.lock().unwrap().push((kind, on));
     }
 }

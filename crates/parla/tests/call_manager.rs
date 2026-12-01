@@ -378,6 +378,8 @@ struct EngineState {
     frames: Mutex<Option<Arc<VideoFrames>>>,
     /// Each screen share started from the picker.
     shares: Mutex<Vec<components::ShareChoice>>,
+    /// The camera each camera start asked for (`None`: the system default).
+    cameras: Mutex<Vec<Option<String>>>,
 }
 
 #[derive(Clone, Default)]
@@ -405,12 +407,19 @@ impl NativeHandle for FakeHandle {
     fn frames(&self) -> Option<Arc<VideoFrames>> {
         self.0.frames.lock().unwrap().clone()
     }
-    fn set_video(&self, kind: VideoKind, on: bool) {
+    fn set_video(&self, kind: VideoKind, on: bool, devices: &CallDevices) {
         self.0.video_asks.lock().unwrap().push((kind, on));
+        if kind == VideoKind::Camera && on {
+            self.0.cameras.lock().unwrap().push(devices.camera.clone());
+        }
     }
     fn share_screen(&self, choice: components::ShareChoice) {
         self.0.shares.lock().unwrap().push(choice);
-        self.set_video(VideoKind::Screen, true);
+        self.0
+            .video_asks
+            .lock()
+            .unwrap()
+            .push((VideoKind::Screen, true));
     }
 }
 
@@ -701,6 +710,7 @@ fn devices(input: Option<&str>, output: Option<&str>) -> CallDevices {
     CallDevices {
         input: input.map(Into::into),
         output: output.map(Into::into),
+        camera: None,
     }
 }
 
@@ -1097,6 +1107,29 @@ async fn the_join_capabilities_gate_the_camera_and_the_screen(cx: &mut TestAppCo
         video_controls(cx).camera,
         components::VideoControl::Unavailable
     );
+}
+
+#[gpui::test]
+async fn the_chosen_camera_reaches_the_engine_when_video_starts(cx: &mut TestAppContext) {
+    let (dir, fake) = init_calls(cx, r#""join_with": "native", "camera": "USB Camera""#, true);
+    let engine = FakeEngine::default();
+    engine.0.video.store(true, Ordering::SeqCst);
+    let en = engine.clone();
+    manager(cx).update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
+    let (provider, session) = session(cx, "w1", native_caps());
+    huddle(&provider, "C1", false);
+    cx.run_until_parked();
+    join(&session, "C1", cx);
+    engine.say(CallEvent::Live);
+    cx.run_until_parked();
+    cx.update(CallManager::toggle_camera);
+    cx.run_until_parked();
+    assert_eq!(
+        *engine.0.cameras.lock().unwrap(),
+        [Some("USB Camera".to_string())],
+        "the camera start opens the camera chosen in Settings"
+    );
+    let _ = (dir, fake);
 }
 
 #[gpui::test]

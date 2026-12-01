@@ -11,6 +11,7 @@
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
 # unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
+# unused-ok: settings-calls-preview-off settings-calls-preview-starting settings-calls-preview-denied settings-calls-preview-failed
 # unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved settings-plugins-local-heading settings-plugins-local-desc
 # unused-ok: theme-editor-group-surfaces theme-editor-group-text theme-editor-group-accent theme-editor-group-sidebar theme-editor-group-mentions theme-editor-group-presence theme-editor-group-status theme-editor-group-logo theme-editor-against-text theme-editor-against-background theme-editor-against-sidebar theme-editor-against-mention theme-editor-against-logo theme-editor-token-app-background theme-editor-token-surface theme-editor-token-raised theme-editor-token-panel theme-editor-token-sunken theme-editor-token-text theme-editor-token-muted theme-editor-token-subtle theme-editor-token-link theme-editor-token-code theme-editor-token-accent theme-editor-token-on-accent theme-editor-token-soft-accent theme-editor-token-on-soft-accent theme-editor-token-focus-ring theme-editor-token-signal theme-editor-token-background theme-editor-token-text-strong theme-editor-token-active-row theme-editor-token-rail theme-editor-token-chip theme-editor-token-chip-text theme-editor-token-mentioned-row theme-editor-token-active theme-editor-token-away theme-editor-token-success theme-editor-token-warning theme-editor-token-danger theme-editor-token-info theme-editor-token-bubble theme-editor-token-accent-1 theme-editor-token-accent-2 theme-editor-token-accent-3 theme-editor-preview-channel-1 theme-editor-preview-channel-2 theme-editor-preview-channel-3
 
@@ -604,14 +605,31 @@ settings-calls-join-browser = Browser
 settings-calls-join-provider = Provider app
 settings-calls-join-help = Parla audio joins without a window; if it cannot connect, Parla tries the window, then the browser, then the provider's app.
 settings-calls-mute = Mute microphone when joining
-settings-calls-devices-title = Audio devices
-settings-calls-devices-desc = For Parla audio. Changes apply to the running call at once.
+settings-calls-devices-title = Devices
+settings-calls-devices-desc = For Parla calls. A new microphone or speaker applies to the running call at once; a new camera, when it next starts.
 settings-calls-input = Microphone
 settings-calls-output = Speaker
 settings-calls-test-sound = Test sound
 settings-calls-test-sound-help = Plays the call chime once through the system output.
 settings-calls-test-sound-play = Play
 settings-calls-device-default = System default
+settings-calls-camera = Camera
+settings-calls-mic-test = Test microphone
+settings-calls-mic-test-help = Shows the input level while on. Nothing is recorded.
+settings-calls-mic-test-start = Test
+settings-calls-mic-test-stop = Stop
+settings-calls-mic-level = Input level
+settings-calls-mic-denied = Microphone access is off for Parla.
+settings-calls-mic-failed = The microphone could not be opened.
+settings-calls-open-system-settings = Open System Settings
+settings-calls-preview-title = Camera preview
+settings-calls-preview-off = Camera off. Turn on to preview.
+settings-calls-preview-starting = Starting the camera…
+settings-calls-preview-denied = Camera access is off for Parla.
+settings-calls-preview-failed = The camera could not start.
+settings-calls-preview-start = Turn on preview
+settings-calls-preview-stop = Stop preview
+settings-calls-preview-note = The preview runs only while this page is open and stops the camera when you leave it.
 settings-accounts-title = Workspaces and privacy
 settings-accounts-subtitle = Your sessions, what Parla keeps on this computer and how it is protected.
 settings-accounts-list-title = Workspaces

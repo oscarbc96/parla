@@ -431,6 +431,10 @@ pub struct CallSettings {
     pub input_device: Option<String>,
     /// Speaker for native calls, by name; `None` follows the system default.
     pub output_device: Option<String>,
+    /// Camera for native calls and the Settings preview, by name; `None`
+    /// follows the system default. A named camera that is not connected
+    /// falls back to the default.
+    pub camera: Option<String>,
 }
 
 impl Default for CallSettings {
@@ -443,6 +447,7 @@ impl Default for CallSettings {
             camera_on_join: false,
             input_device: None,
             output_device: None,
+            camera: None,
         }
     }
 }

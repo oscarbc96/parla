@@ -127,7 +127,8 @@
         "mute_on_join": true,
         "camera_on_join": false,
         "input_device": null,
-        "output_device": null
+        "output_device": null,
+        "camera": null
       }
     },
     "updates": {
@@ -582,6 +583,14 @@
         },
         "output_device": {
           "description": "Speaker for native calls, by name; `None` follows the system default.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "camera": {
+          "description": "Camera for native calls and the Settings preview, by name; `None`\nfollows the system default. A named camera that is not connected\nfalls back to the default.",
           "type": [
             "string",
             "null"

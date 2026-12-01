@@ -1,9 +1,10 @@
 //! The Calls page of the Settings window (the SettingsCalls board): ringing
 //! and its ringtone, how Parla joins a huddle and mute on join, and the
-//! microphone and speaker of native calls. Every key is read when a ring or
-//! a join happens, so a change applies to the next one; a device change also
-//! applies to the running call at once. There is no camera control until
-//! Parla carries video.
+//! microphone, speaker and camera of native calls. Every key is read when a
+//! ring or a join happens, so a change applies to the next one; a microphone
+//! or speaker change also applies to the running call at once, a camera
+//! change when the camera next starts. Beside the page, the camera preview;
+//! under the microphone, its input level test (`device_tests`).
 
 use components::icon::IconName;
 use components::settings_controls::{
@@ -14,6 +15,7 @@ use gpui::{Context, Window, div, prelude::*};
 use settings::JoinWith;
 use themes::{ActiveTheme as _, metrics};
 
+use super::device_tests::{CameraPreview, MicMeter, TestState};
 use super::{SettingChange, SettingsView, json_text, owned};
 
 /// Builds the settings change for a chosen device.
@@ -33,6 +35,7 @@ pub enum CallsChange {
     /// `None` follows the system default.
     InputDevice(Option<String>),
     OutputDevice(Option<String>),
+    Camera(Option<String>),
 }
 
 /// Which device select is open.
@@ -40,6 +43,7 @@ pub enum CallsChange {
 pub enum DeviceSide {
     Input,
     Output,
+    Camera,
 }
 
 impl CallsChange {
@@ -51,6 +55,7 @@ impl CallsChange {
             Self::MuteOnJoin(_) => &["calls", "mute_on_join"],
             Self::InputDevice(_) => &["calls", "input_device"],
             Self::OutputDevice(_) => &["calls", "output_device"],
+            Self::Camera(_) => &["calls", "camera"],
         })
     }
 
@@ -59,7 +64,7 @@ impl CallsChange {
             Self::Ring(v) | Self::MuteOnJoin(v) => json_text(v),
             Self::Ringtone(v) => json_text(v),
             Self::JoinWith(v) => json_text(v),
-            Self::InputDevice(v) | Self::OutputDevice(v) => json_text(v),
+            Self::InputDevice(v) | Self::OutputDevice(v) | Self::Camera(v) => json_text(v),
         }
     }
 }
@@ -232,6 +237,11 @@ impl SettingsView {
 
         let input =
             self.device_select(window, l, cx, DeviceSide::Input, calls.input_device.clone());
+        let meter = self.mic_meter_entity(calls.input_device.clone(), cx);
+        let preview = self.camera_preview_entity(cx);
+        let camera = crate::device_check::device_check(cx)
+            .has_camera()
+            .then(|| self.device_select(window, l, cx, DeviceSide::Camera, calls.camera.clone()));
         let output = self.device_select(
             window,
             l,
@@ -247,6 +257,13 @@ impl SettingsView {
                 t!(l, "settings-calls-input").into_owned(),
                 None,
                 input,
+                &colors,
+                subtle,
+            ))
+            .child(settings_row(
+                t!(l, "settings-calls-mic-test").into_owned(),
+                Some(t!(l, "settings-calls-mic-test-help").into_owned().into()),
+                meter,
                 &colors,
                 subtle,
             ))
@@ -277,7 +294,25 @@ impl SettingsView {
                 ),
                 &colors,
                 subtle,
-            ));
+            ))
+            .children(camera.map(|camera| {
+                settings_row(
+                    t!(l, "settings-calls-camera").into_owned(),
+                    None,
+                    camera,
+                    &colors,
+                    subtle,
+                )
+            }))
+            .children(preview.map(|preview| {
+                settings_row(
+                    t!(l, "settings-calls-preview-title").into_owned(),
+                    Some(t!(l, "settings-calls-preview-note").into_owned().into()),
+                    preview,
+                    &colors,
+                    subtle,
+                )
+            }));
 
         div()
             .flex()
@@ -339,6 +374,11 @@ impl SettingsView {
                 IconName::Headphones,
                 CallsChange::OutputDevice,
             ),
+            DeviceSide::Camera => (
+                "settings-calls-camera",
+                IconName::Video,
+                CallsChange::Camera,
+            ),
         };
         let default = t!(l, "settings-calls-device-default").into_owned();
         let open = self.device_open == Some(side);
@@ -352,6 +392,7 @@ impl SettingsView {
             let names = match side {
                 DeviceSide::Input => self.device_names.0.clone(),
                 DeviceSide::Output => self.device_names.1.clone(),
+                DeviceSide::Camera => self.camera_names.clone(),
             };
             let mut options = vec![self.wire(
                 select_option(format!("{id}-default"), default, chosen.is_none(), &colors),
@@ -399,6 +440,20 @@ impl SettingsView {
             return;
         }
         self.device_open = Some(side);
+        if side == DeviceSide::Camera {
+            let check = crate::device_check::device_check(cx);
+            cx.spawn(async move |this, cx| {
+                let names = cx.background_spawn(async move { check.cameras() }).await;
+                this.update(cx, |v, cx| {
+                    v.camera_names = names;
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+            cx.notify();
+            return;
+        }
         let list = crate::call_manager::device_lister(cx);
         cx.spawn(async move |this, cx| {
             let names = cx.background_spawn(async move { list() }).await;
@@ -410,5 +465,94 @@ impl SettingsView {
         })
         .detach();
         cx.notify();
+    }
+}
+
+impl SettingsView {
+    /// The microphone test, made on first show; it follows the chosen
+    /// microphone (a running test restarts on a new one).
+    fn mic_meter_entity(
+        &mut self,
+        microphone: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Entity<MicMeter> {
+        match &self.mic_meter {
+            Some(m) => {
+                m.update(cx, |m, cx| m.set_microphone(microphone, cx));
+                m.clone()
+            }
+            None => {
+                let m = cx.new(|cx| MicMeter::new(microphone, cx));
+                self.mic_meter = Some(m.clone());
+                m
+            }
+        }
+    }
+
+    /// The camera preview, where a camera can be captured; it follows the
+    /// chosen camera.
+    fn camera_preview_entity(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Entity<CameraPreview>> {
+        if !crate::device_check::device_check(cx).has_camera() {
+            return None;
+        }
+        let camera = self.settings(cx).calls.camera;
+        let preview = match &self.camera_preview {
+            Some(p) => {
+                p.update(cx, |p, cx| p.set_camera(camera, cx));
+                p.clone()
+            }
+            None => {
+                let p = cx.new(|cx| CameraPreview::new(camera, cx));
+                self.camera_preview = Some(p.clone());
+                p
+            }
+        };
+        Some(preview)
+    }
+
+    /// Stops the camera preview and the microphone test (the page is left).
+    pub(super) fn stop_device_tests(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = &self.camera_preview {
+            p.update(cx, |p, cx| p.stop(cx));
+        }
+        if let Some(m) = &self.mic_meter {
+            m.update(cx, |m, cx| m.stop(cx));
+        }
+    }
+
+    /// Where the camera preview is.
+    pub fn camera_preview_state(&self, cx: &gpui::App) -> TestState {
+        self.camera_preview
+            .as_ref()
+            .map_or(TestState::Off, |p| p.read(cx).state())
+    }
+
+    /// Where the microphone test is.
+    pub fn microphone_test_state(&self, cx: &gpui::App) -> TestState {
+        self.mic_meter
+            .as_ref()
+            .map_or(TestState::Off, |m| m.read(cx).state())
+    }
+
+    /// The microphone test's last level, 0 to 1.
+    pub fn microphone_level(&self, cx: &gpui::App) -> f32 {
+        self.mic_meter.as_ref().map_or(0.0, |m| m.read(cx).level())
+    }
+
+    /// Presses Turn on preview (the visual scenarios).
+    pub fn start_camera_preview(&mut self, cx: &mut Context<Self>) {
+        if let Some(p) = self.camera_preview_entity(cx) {
+            p.update(cx, |p, cx| p.start(cx));
+        }
+    }
+
+    /// Presses Test microphone (the visual scenarios).
+    pub fn start_microphone_test(&mut self, cx: &mut Context<Self>) {
+        let microphone = self.settings(cx).calls.input_device;
+        let m = self.mic_meter_entity(microphone, cx);
+        m.update(cx, |m, cx| m.start(cx));
     }
 }

@@ -26,8 +26,8 @@ mod source;
 mod vt;
 
 pub use codec::{
-    EncodedVideo, EncoderSettings, FakeCodecs, VideoCodecs, VideoDecoder, VideoEncoder,
-    system_codecs,
+    EncodedVideo, EncoderSettings, FakeCodecs, PreviewCodecs, VideoCodecs, VideoDecoder,
+    VideoEncoder, system_codecs,
 };
 pub use frame::{BgraFrame, I420Frame};
 pub use recv::{ReceiverStats, VideoReceiver};

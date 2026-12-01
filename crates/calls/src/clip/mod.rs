@@ -27,6 +27,10 @@ pub const LEVEL_SAMPLES: usize = SAMPLE_RATE as usize / 10;
 /// Longest clip: five minutes.
 pub const MAX_CLIP_MS: u64 = 5 * 60 * 1000;
 
+/// Longest microphone test (Settings' input level meter): ten minutes, so a
+/// test left on ends by itself.
+pub const MAX_MONITOR_MS: u64 = 10 * 60 * 1000;
+
 /// Microphone audio the ring holds while the worker is busy: two seconds.
 const RING_SAMPLES: usize = SAMPLE_RATE as usize * 2;
 
@@ -241,17 +245,29 @@ impl AudioClip {
             path,
             MAX_CLIP_MS,
             Box::new(permit),
-            Box::new(move |feed| {
-                let sink = feed.clone_handle();
-                let stream = crate::native::open_input(
-                    device.as_deref(),
-                    move |pcm| feed.push(pcm),
-                    move |e| sink.fail(e),
-                )
-                .map_err(|e| ClipError::Device(e.to_string()))?;
-                Ok(Box::new(stream) as Box<dyn std::any::Any>)
-            }),
+            microphone(device),
             Box::new(open_writer),
+            callbacks,
+        )
+    }
+
+    /// Measures the microphone called `device` (the system default for
+    /// `None`) without recording anything: levels only, for Settings' input
+    /// level meter. Asks for microphone access first when it was never
+    /// asked. Dropping it stops the microphone and reports no end; it ends
+    /// by itself after [`MAX_MONITOR_MS`].
+    pub fn monitor(device: Option<String>, callbacks: ClipCallbacks) -> Self {
+        Self::monitor_with(Box::new(permit), microphone(device), callbacks)
+    }
+
+    /// [`Self::monitor`] with its parts supplied (tests feed synthetic audio).
+    pub fn monitor_with(permit: Permit, open_source: OpenSource, callbacks: ClipCallbacks) -> Self {
+        Self::record_with(
+            PathBuf::new(),
+            MAX_MONITOR_MS,
+            permit,
+            open_source,
+            Box::new(|_: &Path| Ok(Box::new(Discard) as Box<dyn ClipWriter>)),
             callbacks,
         )
     }
@@ -313,6 +329,34 @@ impl Drop for AudioClip {
         // A worker that already ended has dropped its receiver.
         let _ = self.tx.try_send(Msg::Cancel);
     }
+}
+
+/// The microphone called `device` (the system default for `None`), fed
+/// into the worker.
+fn microphone(device: Option<String>) -> OpenSource {
+    Box::new(move |feed| {
+        let sink = feed.clone_handle();
+        let stream = crate::native::open_input(
+            device.as_deref(),
+            move |pcm| feed.push(pcm),
+            move |e| sink.fail(e),
+        )
+        .map_err(|e| ClipError::Device(e.to_string()))?;
+        Ok(Box::new(stream) as Box<dyn std::any::Any>)
+    })
+}
+
+/// A monitor's writer: the audio goes nowhere.
+struct Discard;
+
+impl ClipWriter for Discard {
+    fn append(&mut self, _: &[f32]) -> Result<(), String> {
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<(), String> {
+        Ok(())
+    }
+    fn cancel(self: Box<Self>) {}
 }
 
 enum Outcome {
