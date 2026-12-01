@@ -1064,6 +1064,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             state.connection = Connection::Online;
             fx.push(Effect::Changed(Changed::Connection));
             outbox_logic::flush(state, fx);
+            if reconnect {
+                threads::refetch_open(state, fx);
+            }
         }
         ProviderEvent::Disconnected => {
             state.connection = Connection::Offline;
