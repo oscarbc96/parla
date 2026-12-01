@@ -55,14 +55,47 @@ fn element(e: &Value) -> Option<Block> {
     }
 }
 
+/// Plain text of a preformatted block: text and links as written, other
+/// elements as the raw token a person would have typed.
 fn raw_text(els: Option<&Value>) -> String {
-    els.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|e| e.get("text").and_then(Value::as_str))
-                .collect()
-        })
-        .unwrap_or_default()
+    let mut out = String::new();
+    for e in els.and_then(Value::as_array).into_iter().flatten() {
+        let ty = s(e, "type").unwrap_or("");
+        let part = match ty {
+            "link" => s(e, "text").filter(|t| !t.is_empty()).or(s(e, "url")),
+            "user" | "usergroup" | "channel" => {
+                let (mark, key) = match ty {
+                    "user" => ('@', "user_id"),
+                    "usergroup" => ('@', "usergroup_id"),
+                    _ => ('#', "channel_id"),
+                };
+                if let Some(id) = s(e, key) {
+                    out.push(mark);
+                    out.push_str(id);
+                }
+                None
+            }
+            "broadcast" => {
+                if let Some(r) = s(e, "range") {
+                    out.push('@');
+                    out.push_str(r);
+                }
+                None
+            }
+            "emoji" => {
+                if let Some(n) = s(e, "name") {
+                    out.push(':');
+                    out.push_str(n.trim_matches(':'));
+                    out.push(':');
+                }
+                None
+            }
+            "date" => s(e, "fallback"),
+            _ => s(e, "text"),
+        };
+        out.extend(part);
+    }
+    out
 }
 
 fn inline_run(els: Option<&Value>) -> Vec<Inline> {

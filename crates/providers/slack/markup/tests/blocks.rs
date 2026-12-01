@@ -398,3 +398,42 @@ fn ordered_list_offset_past_u32_saturates_instead_of_wrapping() {
     };
     assert_eq!(*style, ListStyle::Ordered { start: u32::MAX });
 }
+
+fn preformatted_text(elements: &str) -> String {
+    let j = format!(
+        r#"[{{"type":"rich_text","elements":[{{"type":"rich_text_preformatted","elements":[{elements}]}}]}}]"#
+    );
+    let b = parse_blocks(&raw(&j));
+    let Block::Code { text, .. } = &b[0] else {
+        panic!("{:?}", b[0])
+    };
+    text.to_string()
+}
+
+#[test]
+fn preformatted_keeps_link_without_text() {
+    let t = preformatted_text(
+        r#"{"type":"text","text":"see "},{"type":"link","url":"https://example.com"}"#,
+    );
+    assert_eq!(t, "see https://example.com");
+}
+
+#[test]
+fn preformatted_keeps_link_text_over_url() {
+    let t = preformatted_text(r#"{"type":"link","url":"https://example.com","text":"ex"}"#);
+    assert_eq!(t, "ex");
+}
+
+#[test]
+fn preformatted_keeps_mentions() {
+    let t = preformatted_text(
+        r##"{"type":"user","user_id":"U0FAKE"},{"type":"text","text":" "},{"type":"channel","channel_id":"C0FAKE"},{"type":"text","text":" "},{"type":"usergroup","usergroup_id":"S0FAKE"},{"type":"text","text":" "},{"type":"broadcast","range":"here"}"##,
+    );
+    assert_eq!(t, "@U0FAKE #C0FAKE @S0FAKE @here");
+}
+
+#[test]
+fn preformatted_keeps_emoji() {
+    let t = preformatted_text(r#"{"type":"emoji","name":"smile","unicode":"1f642"}"#);
+    assert_eq!(t, ":smile:");
+}
