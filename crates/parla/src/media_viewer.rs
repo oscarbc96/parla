@@ -3,8 +3,12 @@
 //! the images of the conversation's loaded window, Copy, Download, Open in the
 //! default app and Open in channel. A PDF shows a file card (Parla draws no PDF
 //! pages). One viewer window at a time; clicking another image reuses it with
-//! that workspace's fetcher and host. Esc closes it, and so do switching
-//! workspace and signing out.
+//! that workspace's fetcher and host. Esc closes it (first leaving full
+//! screen), and so do switching workspace and signing out.
+//!
+//! A video clip opened from its card (Open in viewer, Full screen) plays on
+//! here from where it was, larger, with the card's controls and a Full
+//! screen toggle for the window ([`MediaViewer::set_clip`]).
 //!
 //! The window is always dark (the `viewer.*` tokens, the MediaViewer board);
 //! only the PDF and failed cards follow the theme. Only the current image and
@@ -12,6 +16,7 @@
 
 use std::rc::Rc;
 
+use components::clip::{ClipControl, ClipController, ClipHandoff, ClipKey, PlayerFactory};
 use components::controls::{ButtonKind, button_frame, icon_button, on_activate_app};
 use components::media::{ViewerCache, ViewerState, clipboard_image};
 use components::media_viewer::{Gallery, ViewState, ViewerItem, source};
@@ -106,6 +111,10 @@ const THUMB_DIM_OPACITY: f32 = 0.6;
 
 pub struct MediaViewer {
     gallery: Gallery,
+    /// The video clip playing here, handed over from its card.
+    clip: Option<ClipController>,
+    /// The clip's seek bar.
+    clip_focus: FocusHandle,
     view: ViewState,
     images: ViewerCache,
     host: Rc<dyn ViewerHost>,
@@ -158,6 +167,8 @@ impl MediaViewer {
     ) -> Self {
         let mut v = Self {
             gallery,
+            clip: None,
+            clip_focus: cx.focus_handle(),
             view: ViewState::default(),
             images,
             host,
@@ -233,6 +244,8 @@ impl MediaViewer {
         cx: &mut Context<Self>,
     ) {
         self.gallery = gallery;
+        // Another file: the clip's decoder goes.
+        self.clip = None;
         self.images = images;
         self.host = host;
         self.watch(window, cx);
@@ -268,6 +281,66 @@ impl MediaViewer {
 
     pub fn gallery(&self) -> &Gallery {
         &self.gallery
+    }
+
+    /// Plays the clip `h` describes (the gallery's video file) from where it
+    /// was, through a new decoder from `factory`.
+    pub fn set_clip(&mut self, h: ClipHandoff, factory: PlayerFactory, cx: &mut Context<Self>) {
+        let mut ctl = ClipController::from_handoff(h, factory);
+        let this = cx.entity().downgrade();
+        ctl.set_on(Rc::new(
+            move |control, window: &mut Window, cx: &mut App| {
+                this.update(cx, |v, cx| v.clip_control(control, window, cx))
+                    .unwrap_or(false)
+            },
+        ));
+        self.clip = Some(ctl);
+        cx.notify();
+    }
+
+    /// The clip playing here, if any.
+    pub fn clip(&self) -> Option<&ClipController> {
+        self.clip.as_ref()
+    }
+
+    /// Enters or leaves full screen.
+    pub fn toggle_full_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.toggle_fullscreen();
+        cx.notify();
+    }
+
+    /// Runs a control of the clip; returns whether it applied.
+    fn clip_control(
+        &mut self,
+        control: ClipControl,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(ctl) = self.clip.as_mut() else {
+            return false;
+        };
+        let applied = match control {
+            ClipControl::PlayPause | ClipControl::Key(ClipKey::PlayPause) => {
+                ctl.click();
+                true
+            }
+            ClipControl::Key(k) => ctl.key(k),
+            // Only loaded captions come along, so a toggle fetches nothing.
+            ClipControl::Captions => {
+                ctl.toggle_captions();
+                true
+            }
+            ClipControl::FullScreen => {
+                self.toggle_full_screen(window, cx);
+                true
+            }
+            ClipControl::OpenInViewer => false,
+            c => ctl.adjust(c),
+        };
+        if applied {
+            cx.notify();
+        }
+        applied
     }
 
     pub fn view_state(&self) -> ViewState {
@@ -432,7 +505,18 @@ impl MediaViewer {
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let cmd = k.modifiers.platform || k.modifiers.control;
+        if self.clip.is_some()
+            && !cmd
+            && !k.modifiers.alt
+            && let Some(key) = ClipKey::from_key(&k.key)
+        {
+            if self.clip_control(ClipControl::Key(key), window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
         match k.key.as_str() {
+            "escape" if window.is_fullscreen() => self.toggle_full_screen(window, cx),
             "escape" => window.remove_window(),
             "c" if cmd => self.copy(cx),
             "w" if cmd => window.remove_window(),
@@ -492,6 +576,45 @@ impl Render for MediaViewer {
         let l = i18n::gpui::localizer(cx);
         let this = cx.entity();
         let stage = Self::stage(window);
+        let full = window.is_fullscreen();
+        // A clip plays in a 16:9 player as large as the stage (the whole
+        // window in full screen, where the header and footer step aside).
+        let clip_el: Option<AnyElement> = match self.clip.as_mut() {
+            Some(ctl) => {
+                ctl.set_full_screen(full);
+                ctl.tick();
+                // Frames move only while playing (or just after a seek).
+                if ctl.wants_frame() {
+                    window.request_animation_frame();
+                }
+                let area = if full {
+                    pair(window.viewport_size())
+                } else {
+                    stage
+                };
+                let w = area.0.min(area.1 * 16.0 / 9.0);
+                let on = ctl.on().cloned();
+                components::clip::render_open_clip_sized(
+                    ctl,
+                    &self.clip_focus,
+                    cx.theme(),
+                    &l,
+                    "media-viewer-clip",
+                    size(px(w), px(w * 9.0 / 16.0)),
+                )
+                .map(|p| {
+                    p.debug_selector(|| "media-viewer-clip".into())
+                        .when_some(on, |p, on| {
+                            p.on_click(move |_, window, cx| {
+                                on(ClipControl::PlayPause, window, cx);
+                            })
+                        })
+                        .into_any_element()
+                })
+            }
+            None => None,
+        };
+        let bare = full && clip_el.is_some();
         let item = self.gallery.current().cloned();
         let src = item.as_ref().and_then(|it| source(&it.file));
         let state = src.as_ref().and_then(|s| self.images.state(s));
@@ -829,112 +952,116 @@ impl Render for MediaViewer {
                 Some(ViewerState::Ready(t)) => Some(t.image),
                 _ => None,
             });
-        let body: AnyElement = match (&item, &state) {
-            (Some(_), _) if page.is_some() => div()
-                .debug_selector(|| "media-viewer-card".into())
-                .flex()
-                .gap(m::SPACE_5)
-                .w(m::LAYOUT_MEDIA_VIEWER_CARD)
-                .p(m::SPACE_5)
-                .rounded(m::RADIUS_LG)
-                .border_1()
-                .border_color(theme_colors.border)
-                .bg(theme_colors.elevated_surface_background)
-                .text_color(theme_colors.text)
-                .child(
+        let body: AnyElement = if let Some(c) = clip_el {
+            c
+        } else {
+            match (&item, &state) {
+                (Some(_), _) if page.is_some() => div()
+                    .debug_selector(|| "media-viewer-card".into())
+                    .flex()
+                    .gap(m::SPACE_5)
+                    .w(m::LAYOUT_MEDIA_VIEWER_CARD)
+                    .p(m::SPACE_5)
+                    .rounded(m::RADIUS_LG)
+                    .border_1()
+                    .border_color(theme_colors.border)
+                    .bg(theme_colors.elevated_surface_background)
+                    .text_color(theme_colors.text)
+                    .child(
+                        div()
+                            .debug_selector(|| "media-viewer-pdf-page".into())
+                            .flex_none()
+                            .w(m::LAYOUT_PDF_PAGE_WIDTH)
+                            .h(m::LAYOUT_PDF_PAGE_HEIGHT)
+                            .overflow_hidden()
+                            .rounded(m::RADIUS_SM)
+                            .border_1()
+                            .border_color(theme_colors.border)
+                            .children(page.map(|p| {
+                                img(p)
+                                    .size_full()
+                                    .object_fit(gpui::ObjectFit::Cover)
+                                    .rounded(m::RADIUS_SM)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(m::SPACE_2)
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(m::FONT_SIZE_SM)
+                                    .font_weight(m::FONT_WEIGHT_SEMIBOLD)
+                                    .child(name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(m::FONT_SIZE_XS)
+                                    .text_color(tokens.text_subtle)
+                                    .child(
+                                        t!(l, "media-viewer-pdf-page", size = size_text.clone())
+                                            .into_owned(),
+                                    ),
+                            )
+                            .child(div().flex_1())
+                            .child(div().flex().child(text_button(
+                                "media-viewer-card-open",
+                                IconName::External,
+                                t!(l, "media-viewer-open-external").into_owned(),
+                                false,
+                                |v, cx| v.open_external(cx),
+                            ))),
+                    )
+                    .into_any_element(),
+                (Some(it), _) if it.file.kind == FileKind::Pdf || src.is_none() => card(
+                    name.clone(),
+                    t!(l, "media-viewer-pdf", size = size_text.clone()).into_owned(),
+                    t!(l, "media-viewer-pdf-note").into_owned(),
+                ),
+                (_, Some(ViewerState::Ready(i))) => {
+                    let n = (i.natural.0 as f32, i.natural.1 as f32);
+                    let ((w, h), (x, y)) = self.view.layout(n, stage);
+                    let (ix, iy) = Self::stage_inset();
+                    // The frame carries the shadow; the picture (still, or an
+                    // animation painted frame by frame) fills it.
+                    let picture = match anim {
+                        Some(anim) => components::media::animation_canvas(anim, autoplay, n, false)
+                            .size_full()
+                            .into_any_element(),
+                        None => img(i.image.clone())
+                            .size_full()
+                            .rounded(m::RADIUS_SM)
+                            .into_any_element(),
+                    };
                     div()
-                        .debug_selector(|| "media-viewer-pdf-page".into())
-                        .flex_none()
-                        .w(m::LAYOUT_PDF_PAGE_WIDTH)
-                        .h(m::LAYOUT_PDF_PAGE_HEIGHT)
-                        .overflow_hidden()
+                        .debug_selector(|| "media-viewer-image".into())
+                        .absolute()
+                        // design: allow intrinsic image size and pan offset inside the margins
+                        .left(px(x + ix))
+                        .top(px(y + iy))
+                        .w(px(w))
+                        .h(px(h))
                         .rounded(m::RADIUS_SM)
-                        .border_1()
-                        .border_color(theme_colors.border)
-                        .children(page.map(|p| {
-                            img(p)
-                                .size_full()
-                                .object_fit(gpui::ObjectFit::Cover)
-                                .rounded(m::RADIUS_SM)
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(m::SPACE_2)
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(m::FONT_SIZE_SM)
-                                .font_weight(m::FONT_WEIGHT_SEMIBOLD)
-                                .child(name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(m::FONT_SIZE_XS)
-                                .text_color(tokens.text_subtle)
-                                .child(
-                                    t!(l, "media-viewer-pdf-page", size = size_text.clone())
-                                        .into_owned(),
-                                ),
-                        )
-                        .child(div().flex_1())
-                        .child(div().flex().child(text_button(
-                            "media-viewer-card-open",
-                            IconName::External,
-                            t!(l, "media-viewer-open-external").into_owned(),
-                            false,
-                            |v, cx| v.open_external(cx),
-                        ))),
-                )
-                .into_any_element(),
-            (Some(it), _) if it.file.kind == FileKind::Pdf || src.is_none() => card(
-                name.clone(),
-                t!(l, "media-viewer-pdf", size = size_text.clone()).into_owned(),
-                t!(l, "media-viewer-pdf-note").into_owned(),
-            ),
-            (_, Some(ViewerState::Ready(i))) => {
-                let n = (i.natural.0 as f32, i.natural.1 as f32);
-                let ((w, h), (x, y)) = self.view.layout(n, stage);
-                let (ix, iy) = Self::stage_inset();
-                // The frame carries the shadow; the picture (still, or an
-                // animation painted frame by frame) fills it.
-                let picture = match anim {
-                    Some(anim) => components::media::animation_canvas(anim, autoplay, n, false)
-                        .size_full()
-                        .into_any_element(),
-                    None => img(i.image.clone())
-                        .size_full()
-                        .rounded(m::RADIUS_SM)
-                        .into_any_element(),
-                };
-                div()
-                    .debug_selector(|| "media-viewer-image".into())
-                    .absolute()
-                    // design: allow intrinsic image size and pan offset inside the margins
-                    .left(px(x + ix))
-                    .top(px(y + iy))
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(m::RADIUS_SM)
-                    .shadow_2xl()
-                    .child(picture)
-                    .into_any_element()
+                        .shadow_2xl()
+                        .child(picture)
+                        .into_any_element()
+                }
+                (_, Some(ViewerState::Failed)) => card(
+                    name.clone(),
+                    size_text.clone(),
+                    t!(l, "media-viewer-failed").into_owned(),
+                ),
+                _ => div()
+                    .debug_selector(|| "media-viewer-loading".into())
+                    .text_size(m::FONT_SIZE_SM)
+                    .text_color(tokens.viewer_muted)
+                    .child(t!(l, "media-viewer-loading").into_owned())
+                    .into_any_element(),
             }
-            (_, Some(ViewerState::Failed)) => card(
-                name.clone(),
-                size_text.clone(),
-                t!(l, "media-viewer-failed").into_owned(),
-            ),
-            _ => div()
-                .debug_selector(|| "media-viewer-loading".into())
-                .text_size(m::FONT_SIZE_SM)
-                .text_color(tokens.viewer_muted)
-                .child(t!(l, "media-viewer-loading").into_owned())
-                .into_any_element(),
         };
         let can_pan = natural.is_some_and(|n| self.view.can_pan(n, stage));
         let nav = |id: &'static str, icon, label: String, prev: bool| {
@@ -1114,9 +1241,9 @@ impl Render for MediaViewer {
             .size_full()
             .bg(tokens.viewer_bg)
             .text_color(tokens.viewer_text)
-            .child(header)
+            .when(!bare, |d| d.child(header))
             .child(stage_el)
-            .child(footer)
+            .when(!bare, |d| d.child(footer))
     }
 }
 
@@ -1156,8 +1283,18 @@ pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
 /// Images load through the [`components::media::ImageCache`] of the host's
 /// workspace (its fetcher and disk cache); without one nothing opens.
 pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
+    show(gallery, host, cx);
+}
+
+/// [`open`], returning the viewer window it shows (`None` when nothing
+/// opened: an empty gallery, or no image cache for the host's workspace).
+fn show(
+    gallery: Gallery,
+    host: Rc<dyn ViewerHost>,
+    cx: &mut App,
+) -> Option<WindowHandle<MediaViewer>> {
     if gallery.is_empty() {
-        return;
+        return None;
     }
     let ws = host.workspace(cx);
     let images = |cx: &App| {
@@ -1167,9 +1304,7 @@ pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
         }
         .map(|c| ViewerCache::with_budget(c.fetcher(), c.disk_dir().to_path_buf(), c.disk_budget()))
     };
-    let Some(first) = images(cx) else {
-        return;
-    };
+    let first = images(cx)?;
     if let Some(h) = open_window(cx) {
         let (g, host2) = (gallery.clone(), host.clone());
         let mut fresh = Some(first);
@@ -1186,15 +1321,53 @@ pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
             if let Some(o) = cx.try_global::<OpenViewer>().map(|o| o.0) {
                 cx.set_global(OpenViewer(o, ws.clone()));
             }
-            return;
+            return Some(h);
         }
-        let Some(again) = images(cx) else { return };
+        let again = images(cx)?;
         return open_new(gallery, again, host, cx);
     }
-    open_new(gallery, first, host, cx);
+    open_new(gallery, first, host, cx)
 }
 
-fn open_new(gallery: Gallery, images: ViewerCache, host: Rc<dyn ViewerHost>, cx: &mut App) {
+/// Opens the viewer on the video clip of `gallery` (Open in viewer or Full
+/// screen on its card), playing on from `clip` through a decoder from
+/// `factory`, full screen when asked. `Err` gives the clip back when no
+/// viewer window could take it.
+pub fn open_clip(
+    gallery: Gallery,
+    clip: ClipHandoff,
+    full_screen: bool,
+    host: Rc<dyn ViewerHost>,
+    factory: PlayerFactory,
+    cx: &mut App,
+) -> Result<(), Box<ClipHandoff>> {
+    let Some(h) = show(gallery, host, cx) else {
+        return Err(Box::new(clip));
+    };
+    let mut clip = Some(clip);
+    let mut factory = Some(factory);
+    let shown = h.update(cx, |v, window, cx| {
+        if let (Some(c), Some(f)) = (clip.take(), factory.take()) {
+            v.set_clip(c, f, cx);
+        }
+        if full_screen && !window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+    });
+    match (shown, clip) {
+        (Ok(()), _) => Ok(()),
+        (Err(_), Some(c)) => Err(Box::new(c)),
+        // Taken, then the window went: nothing left to give back.
+        (Err(_), None) => Ok(()),
+    }
+}
+
+fn open_new(
+    gallery: Gallery,
+    images: ViewerCache,
+    host: Rc<dyn ViewerHost>,
+    cx: &mut App,
+) -> Option<WindowHandle<MediaViewer>> {
     let ws = host.workspace(cx);
     let bounds = Bounds::centered(
         None,
@@ -1212,7 +1385,7 @@ fn open_new(gallery: Gallery, images: ViewerCache, host: Rc<dyn ViewerHost>, cx:
             v
         },
     );
-    if let Ok(h) = opened {
-        cx.set_global(OpenViewer(Some(h), ws));
-    }
+    let h = opened.ok()?;
+    cx.set_global(OpenViewer(Some(h), ws));
+    Some(h)
 }

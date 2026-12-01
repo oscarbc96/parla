@@ -328,3 +328,222 @@ fn a_pdf_with_a_first_page_picture_shows_the_page(cx: &mut TestAppContext) {
     assert_eq!(p.size.width, themes::metrics::LAYOUT_PDF_PAGE_WIDTH);
     assert!(vcx.debug_bounds("media-viewer-card-open").is_some());
 }
+
+/// A player that only remembers where it was sent.
+struct StillPlayer(Rc<std::cell::Cell<u64>>);
+
+impl components::platform::VideoPlayer for StillPlayer {
+    fn open(&mut self, _: &std::path::Path) -> Result<(), components::platform::ClipError> {
+        Ok(())
+    }
+    fn play(&mut self) {}
+    fn pause(&mut self) {}
+    fn seek(&mut self, ms: u64) {
+        self.0.set(ms);
+    }
+    fn frame(&mut self) -> Option<components::platform::Frame> {
+        None
+    }
+    fn position_ms(&self) -> u64 {
+        self.0.get()
+    }
+}
+
+fn still() -> components::clip::PlayerFactory {
+    let at = Rc::new(std::cell::Cell::new(0));
+    Box::new(move || Box::new(StillPlayer(at.clone())))
+}
+
+fn video() -> FileRef {
+    let mut f = image("V");
+    f.name = Arc::from("walkthrough.mp4");
+    f.mime = Arc::from("video/mp4");
+    f.kind = FileKind::Video;
+    f.thumbs = Arc::from([]);
+    f.video = Some(domain::VideoInfo {
+        mp4_low: Some(url("https://files.example/V/low.mp4")),
+        duration_ms: Some(60_000),
+        ..Default::default()
+    });
+    f
+}
+
+/// What the timeline hands over: the video clip playing at 12 s.
+fn handoff(dir: &std::path::Path) -> components::clip::ClipHandoff {
+    let mut inline = components::clip::ClipController::new(&video(), dir, still());
+    inline.click();
+    inline.downloaded();
+    inline.seek_to(12_000);
+    inline.handoff().expect("an open clip")
+}
+
+fn clip_gallery() -> Gallery {
+    Gallery::new(
+        vec![ViewerItem {
+            file: video(),
+            message: msg("C1", "1000.000001", "").id,
+            sender: "Bob".into(),
+        }],
+        0,
+    )
+}
+
+/// The viewer on a video clip handed over from the timeline, playing at 12 s.
+fn open_clip(cx: &mut TestAppContext) -> WindowHandle<MediaViewer> {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let handoff = handoff(dir.path());
+    let gallery = clip_gallery();
+    let cache = dir.path().join("viewer");
+    let w = cx.add_window(move |_, cx| {
+        let host: Rc<dyn ViewerHost> = Rc::new(Host::default());
+        let mut v = MediaViewer::new(
+            gallery,
+            ViewerCache::new(Arc::new(Pending), cache),
+            host,
+            cx,
+        );
+        v.set_clip(handoff, still(), cx);
+        v
+    });
+    cx.run_until_parked();
+    w.update(cx, |v, window, cx| v.focus(window, cx)).unwrap();
+    w
+}
+
+#[gpui::test]
+fn a_clip_plays_in_the_viewer_from_where_it_was(cx: &mut TestAppContext) {
+    let w = open_clip(cx);
+    let (state, at) = w
+        .read_with(cx, |v, _| {
+            let c = v.clip().expect("the clip");
+            (c.state().clone(), c.position_ms())
+        })
+        .unwrap();
+    assert_eq!(state, components::clip::ClipState::Playing);
+    assert_eq!(at, 12_000, "the position carried over");
+    let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    for sel in ["clip-play-pause", "clip-seek", "clip-fullscreen"] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
+    }
+    assert!(
+        vcx.debug_bounds("clip-open-viewer").is_none(),
+        "already in it"
+    );
+    assert!(
+        vcx.debug_bounds("media-viewer-zoom-in").is_none(),
+        "no zoom on a clip"
+    );
+    let player = vcx.debug_bounds("media-viewer-clip").expect("player");
+    assert!(
+        player.size.width > themes::metrics::LAYOUT_CLIP_WIDTH,
+        "larger than in the timeline"
+    );
+    // Space pauses, as on the card.
+    vcx.simulate_keystrokes("space");
+    let state = w
+        .read_with(&vcx, |v, _| v.clip().unwrap().state().clone())
+        .unwrap();
+    assert_eq!(state, components::clip::ClipState::Paused);
+}
+
+#[gpui::test]
+fn full_screen_toggles_and_escape_leaves_it_before_closing(cx: &mut TestAppContext) {
+    let w = open_clip(cx);
+    let full =
+        |cx: &mut TestAppContext| w.update(cx, |_, window, _| window.is_fullscreen()).unwrap();
+    assert!(!full(cx));
+    {
+        let mut vcx = gpui::VisualTestContext::from_window(w.into(), cx);
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let at = vcx
+            .debug_bounds("clip-fullscreen")
+            .expect("button")
+            .center();
+        vcx.simulate_click(at, gpui::Modifiers::none());
+    }
+    assert!(full(cx), "the button enters full screen");
+    cx.simulate_keystrokes(w.into(), "escape");
+    cx.run_until_parked();
+    assert!(!full(cx), "Esc leaves full screen and keeps the viewer");
+    w.update(cx, |v, window, cx| {
+        v.toggle_full_screen(window, cx);
+        assert!(window.is_fullscreen());
+        v.toggle_full_screen(window, cx);
+        assert!(!window.is_fullscreen(), "the toggle works both ways");
+    })
+    .unwrap();
+    cx.simulate_keystrokes(w.into(), "escape");
+    cx.run_until_parked();
+    assert!(w.update(cx, |_, _, _| ()).is_err(), "then Esc closes it");
+}
+
+#[gpui::test]
+fn open_clip_reports_the_viewer_it_opened(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = handoff(dir.path());
+    let d = dir.path().to_path_buf();
+    let opened = cx.update(|cx| {
+        cx.set_global(components::media::ImageCache::new(
+            Arc::new(Pending),
+            d,
+            1 << 20,
+        ));
+        parla::media_viewer::open_clip(
+            clip_gallery(),
+            h,
+            true,
+            Rc::new(Host::default()),
+            still(),
+            cx,
+        )
+    });
+    assert!(opened.is_ok(), "the viewer opened");
+    cx.run_until_parked();
+    let w = cx
+        .update(|cx| parla::media_viewer::open_window(cx))
+        .expect("the viewer window");
+    let at = w
+        .read_with(cx, |v, _| v.clip().expect("the clip").position_ms())
+        .unwrap();
+    assert_eq!(at, 12_000, "playing on from where it was");
+    let full = w.update(cx, |_, window, _| window.is_fullscreen()).unwrap();
+    assert!(full, "full screen, as asked");
+}
+
+#[gpui::test]
+fn open_clip_without_a_viewer_hands_the_clip_back(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let h = handoff(dir.path());
+    // No image cache for the workspace: the viewer cannot open.
+    let opened = cx.update(|cx| {
+        parla::media_viewer::open_clip(
+            clip_gallery(),
+            h,
+            false,
+            Rc::new(Host::default()),
+            still(),
+            cx,
+        )
+    });
+    let back = opened.expect_err("the clip comes back");
+    assert_eq!(back.position_ms, 12_000);
+    assert!(back.playing);
+    assert!(
+        cx.update(|cx| parla::media_viewer::open_window(cx))
+            .is_none()
+    );
+    assert!(cx.windows().is_empty(), "no window opened");
+}

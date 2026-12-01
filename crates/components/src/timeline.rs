@@ -96,6 +96,10 @@ fn clip_card_focus(
 /// Completion callback of a clip download.
 pub type ClipDone = Box<dyn FnOnce(Result<(), String>, &mut App)>;
 
+/// Answer to [`TimelineSource::open_clip`]: the viewer opened, or it could
+/// not and the clip comes back to play on in its card.
+pub type ClipOpened = Box<dyn FnOnce(Result<(), crate::clip::ClipHandoff>, &mut App)>;
+
 /// What the timeline needs from the session, so `components` does not depend on `parla`.
 /// A link of a message that a plugin draws as a card under it.
 #[derive(Clone, Debug)]
@@ -304,6 +308,20 @@ pub trait TimelineSource {
             let file = item.file.clone();
             self.download(&file, cx);
         }
+    }
+    /// Opens the media viewer on the clip of `gallery`, playing on from
+    /// `clip` (Open in viewer on a video clip), full screen when asked, then
+    /// calls `done` with whether the viewer opened (`Err` gives the clip
+    /// back). A source without a viewer gives it back at once.
+    fn open_clip(
+        &mut self,
+        _gallery: crate::media_viewer::Gallery,
+        clip: crate::clip::ClipHandoff,
+        _full_screen: bool,
+        done: ClipOpened,
+        cx: &mut App,
+    ) {
+        done(Err(clip), cx)
     }
     /// Fetches a clip rendition through the provider (host-checked) into `dest`,
     /// then calls `done`. Not available by default.
@@ -1177,38 +1195,69 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 return true;
             }
             ClipControl::Key(k) => return self.clip_key(f, msg, k, cx),
+            ClipControl::OpenInViewer | ClipControl::FullScreen => {
+                let full = control == ClipControl::FullScreen;
+                return self.clip_to_viewer(f, msg, full, cx);
+            }
             _ => {}
         }
         let Some(ctl) = self.clips.get_mut(&f.id) else {
             return false;
         };
-        match control {
-            ClipControl::Seek(x) => ctl.seek_fraction(x),
-            ClipControl::SeekBy(ms) => ctl.seek_by(ms),
-            ClipControl::SeekTo(ms) => ctl.seek_to(ms),
-            ClipControl::Speed => ctl.toggle_speed_menu(),
-            ClipControl::SetSpeed(ix) => {
-                ctl.set_speed(ix);
+        if control == ClipControl::Captions {
+            if let Some(url) = ctl.toggle_captions() {
+                self.fetch_captions(f.id.clone(), url, cx);
             }
-            ClipControl::Mute => {
-                ctl.toggle_mute();
-            }
-            ClipControl::Volume(v) => ctl.set_volume(v),
-            ClipControl::VolumeBy(d) => {
-                let v = if ctl.muted() { 0.0 } else { ctl.volume() };
-                // Whole percents, so steps land on 0.8, not 0.79999.
-                ctl.set_volume(((v + d) * 100.0).round() / 100.0);
-            }
-            ClipControl::Captions => {
-                if let Some(url) = ctl.toggle_captions() {
-                    self.fetch_captions(f.id.clone(), url, cx);
-                }
-                self.list.remeasure();
-            }
-            ClipControl::PlayPause | ClipControl::Key(_) => {}
+            self.list.remeasure();
+        } else if !ctl.adjust(control) {
+            return false;
         }
         cx.notify();
         true
+    }
+
+    /// Hands an open video clip to the media viewer at its position (full
+    /// screen when asked). The card goes back to its poster first, so one
+    /// decoder plays at a time; when the viewer cannot open, the clip comes
+    /// back and plays on in the card from where it was.
+    fn clip_to_viewer(
+        &mut self,
+        f: FileRef,
+        msg: MessageId,
+        full_screen: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(c) = self.clips.get_mut(&f.id) else {
+            return false;
+        };
+        let Some(clip) = c.handoff() else {
+            return false;
+        };
+        c.release();
+        self.list.remeasure();
+        cx.notify();
+        let id = f.id.clone();
+        let g = self.single(f, msg, cx);
+        let view = cx.entity().downgrade();
+        let done: ClipOpened = Box::new(move |r, cx| {
+            let Err(clip) = r else { return };
+            // Deferred: a source may answer at once, inside this update.
+            cx.defer(move |cx| {
+                view.update(cx, |t, cx| t.clip_back(&id, clip, cx)).ok();
+            });
+        });
+        self.session
+            .update(cx, |s, cx| s.open_clip(g, clip, full_screen, done, cx));
+        true
+    }
+
+    /// The viewer could not take the clip: it plays on in its card.
+    fn clip_back(&mut self, id: &FileId, clip: crate::clip::ClipHandoff, cx: &mut Context<Self>) {
+        if let Some(c) = self.clips.get_mut(id) {
+            c.resume(clip);
+            self.list.remeasure();
+            cx.notify();
+        }
     }
 
     /// A key on a focused clip card; returns whether it applied, so an unused
@@ -1387,6 +1436,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// Opens the code viewer on file `f` of message `msg` (Open in viewer on a
     /// snippet, or a click on a code file).
     fn open_code(&mut self, f: FileRef, msg: MessageId, cx: &mut Context<Self>) {
+        let g = self.single(f, msg, cx);
+        self.session.update(cx, |s, cx| s.open_code(g, cx));
+    }
+
+    /// A viewer gallery of file `f` of message `msg` alone, named after its
+    /// author and place.
+    fn single(&self, f: FileRef, msg: MessageId, cx: &App) -> crate::media_viewer::Gallery {
         let sender = {
             let l = i18n::gpui::localizer(cx);
             let src = self.session.read(cx);
@@ -1401,8 +1457,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             message: msg,
             sender,
         };
-        let g = self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx);
-        self.session.update(cx, |s, cx| s.open_code(g, cx));
+        self.placed(crate::media_viewer::Gallery::new(vec![item], 0), cx)
     }
 
     /// Opens the lines a file link's preview shows in the code viewer, as a

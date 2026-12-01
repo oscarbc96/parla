@@ -605,3 +605,96 @@ fn labels_are_built_once_until_what_they_show_changes() {
     assert_eq!(c.labels(&en).seek_value, "0:01 of 0:01");
     assert_eq!(c.labels(&common::localizer("es")).speed, "1,5x");
 }
+
+/// A player factory for a fresh controller, and the log of its player.
+fn fake_factory() -> (components::clip::PlayerFactory, Rc<RefCell<Log>>) {
+    let log = Rc::new(RefCell::new(Log::default()));
+    let l = log.clone();
+    let f: components::clip::PlayerFactory = Box::new(move || {
+        Box::new(Fake {
+            log: l.clone(),
+            open: Ok(()),
+        })
+    });
+    (f, log)
+}
+
+fn audio() -> FileRef {
+    let mut f = clip(true, false);
+    f.kind = FileKind::Audio;
+    f.mime = Arc::from("audio/mp4");
+    f
+}
+
+#[test]
+fn only_video_clips_offer_the_viewer_and_full_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (video, _) = controller(&clip(true, true), dir.path(), Ok(()));
+    assert!(video.expands(), "a video clip opens in the viewer");
+    let (sound, _) = controller(&audio(), dir.path(), Ok(()));
+    assert!(!sound.expands(), "an audio clip has no picture to enlarge");
+    let review = ClipController::local(
+        dir.path().join("rec.mp4"),
+        "rec.mp4",
+        10,
+        None,
+        Box::new(|| unreachable!()),
+    );
+    assert!(
+        !review.expands(),
+        "a recording in review stays in the composer"
+    );
+}
+
+#[test]
+fn a_handoff_carries_the_position_speed_and_sound_to_a_new_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut c, _) = playing(dir.path());
+    c.seek_to(600);
+    c.set_speed(3);
+    c.set_volume(0.4);
+    c.toggle_mute();
+    let h = c.handoff().expect("an open clip hands off");
+    assert_eq!(h.position_ms, 600);
+    assert!(h.playing);
+    assert_eq!(
+        c.state(),
+        &ClipState::Playing,
+        "the handoff alone changes nothing"
+    );
+
+    let (factory, log) = fake_factory();
+    let mut v = ClipController::from_handoff(h, factory);
+    assert_eq!(v.state(), &ClipState::Playing, "it keeps playing");
+    assert_eq!(v.position_ms(), 600, "from the same position");
+    assert_eq!(v.speed(), SPEEDS[3]);
+    assert!(v.muted());
+    assert!((v.volume() - 0.4).abs() < 1e-6);
+    assert!(calls(&log).contains(&format!("rate {}", SPEEDS[3])));
+    assert!(v.is_open());
+    v.release();
+}
+
+#[test]
+fn a_paused_clip_opens_paused_at_its_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut c, _) = playing(dir.path());
+    c.seek_to(250);
+    c.click();
+    let h = c.handoff().expect("a paused clip hands off");
+    assert!(!h.playing);
+    let (factory, log) = fake_factory();
+    let v = ClipController::from_handoff(h, factory);
+    assert_eq!(v.state(), &ClipState::Paused);
+    assert_eq!(v.position_ms(), 250);
+    assert!(!log.borrow().playing, "the new player is paused");
+}
+
+#[test]
+fn a_closed_clip_has_nothing_to_hand_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut c, _) = controller(&clip(true, true), dir.path(), Ok(()));
+    assert!(c.handoff().is_none());
+    c.click();
+    assert!(c.handoff().is_none(), "still downloading");
+}

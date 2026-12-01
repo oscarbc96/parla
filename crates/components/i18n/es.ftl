@@ -399,6 +399,9 @@ clip-captions-error = No se pudieron cargar los subtítulos.
 clip-transcript = Transcripción
 clip-seek = Posición
 clip-volume = Volumen
+clip-open-in-viewer = Abrir en el visor
+clip-full-screen = Pantalla completa
+clip-exit-full-screen = Salir de pantalla completa
 
 ## Texto enriquecido
 rich-open-in = Abrir en { $provider }
