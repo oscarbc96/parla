@@ -319,3 +319,80 @@ fn raw_cookie_is_redacted_past_slash_plus_and_equals() {
         assert!(!out.contains("def") && !out.contains("ghi"), "{out}");
     }
 }
+
+#[test]
+fn slug_and_invite_code_removed_on_any_host() {
+    let rules = Rules::default();
+    let raw = r#"{"url":"https://join.slack.com/t/acme/shared_invite/zt-abc123"}"#;
+    let kinds: Vec<LeakKind> = check_text(raw, &rules).iter().map(|l| l.kind).collect();
+    assert!(kinds.contains(&LeakKind::Token), "invite code: {kinds:?}");
+    let slug_col = raw.find("acme").unwrap() + 1;
+    assert!(
+        check_text(raw, &rules)
+            .iter()
+            .any(|l| l.kind == LeakKind::WorkspaceHost && l.col == slug_col),
+        "slug not reported"
+    );
+
+    let mut r = redactor();
+    let mut doc: Value = serde_json::from_str(raw).unwrap();
+    r.redact_json(&mut doc);
+    let out = doc.to_string();
+    assert!(!out.contains("acme") && !out.contains("zt-abc123"), "{out}");
+    assert!(out.contains("/shared_invite/REDACTED"), "{out}");
+    assert_eq!(check_text(&out, &rules), vec![], "{out}");
+
+    for raw in [
+        "https://acme.slack.com/t/acme/login/z-app-12345-abcdef",
+        "https://globex.enterprise.slack.com/t/globex/x",
+        r"https:\/\/slack.com\/t\/acme\/shared_invite\/zt-abc123",
+        "redir=https%3A%2F%2Fjoin.slack.com%2Ft%2Facme%2Fshared_invite%2Fzt-abc123",
+    ] {
+        assert!(!check_text(raw, &rules).is_empty(), "{raw}");
+        let out = redactor().redact_str(raw);
+        for secret in ["acme", "globex", "zt-abc123", "z-app-12345-abcdef"] {
+            assert!(!out.contains(secret), "{secret} left in {out}");
+        }
+        assert_eq!(check_text(&out, &rules), vec![], "{out}");
+        assert_eq!(redactor().redact_str(&out), out, "idempotent");
+    }
+}
+
+#[test]
+fn ids_next_to_underscores_are_redacted() {
+    let rules = Rules::default();
+    for raw in [
+        "U024BE7LH_T024BE7LD",
+        "key_U024BE7LH",
+        "C024BE7LH_",
+        "__W024BE7LH__",
+    ] {
+        let leaks = check_text(raw, &rules);
+        assert!(
+            leaks.iter().any(|l| l.kind == LeakKind::RealId),
+            "{raw}: {leaks:?}"
+        );
+        let out = redactor().redact_str(raw);
+        for id in ["U024BE7LH", "T024BE7LD", "C024BE7LH", "W024BE7LH"] {
+            assert!(!out.contains(id), "{id} left in {out}");
+        }
+        assert_eq!(check_text(&out, &rules), vec![], "{out}");
+    }
+    let mut r = redactor();
+    assert_eq!(r.redact_str("U024BE7LH_T024BE7LD"), "U0000001_T0000001");
+    assert_eq!(r.redact_str("key_U024BE7LH"), "key_U0000001");
+    assert_eq!(check_text("U024BE7LH_T024BE7LD", &rules).len(), 2);
+
+    // Not IDs: part of a longer alphanumeric run, lower-case neighbours, no digit.
+    for kept in [
+        "XU024BE7LH",
+        "U024BE7LHx",
+        "aU024BE7LH",
+        "U024BE7LH1234",
+        "SOME_CONSTANT_NAME",
+        "T0000001_U0000001",
+    ] {
+        assert_eq!(redactor().redact_str(kept), kept);
+        assert_eq!(check_text(kept, &rules), vec![], "{kept}");
+    }
+}

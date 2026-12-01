@@ -44,8 +44,10 @@ pub trait RuleSet: Send + Sync {
     fn id(&self) -> &str;
     /// Credential shapes, replaced by a placeholder and reported as token leaks.
     fn tokens(&self) -> &[Regex];
-    /// Identifier shape (matched with word boundaries by the pattern itself).
-    /// A match must also contain a digit after its first character to count as real.
+    /// Identifier shape, without boundary assertions: the engine keeps only matches
+    /// with no ASCII letter or digit on either side (`\b` would treat `_` as part of
+    /// the word and miss `key_<id>`). A match must also contain a digit after its
+    /// first character to count as real.
     fn ids(&self) -> &Regex;
     /// Host suffixes whose workspace subdomains are rewritten.
     fn host_suffixes(&self) -> &[HostSuffix];
@@ -55,8 +57,8 @@ pub trait RuleSet: Send + Sync {
     /// Named groups `keep` (the part that is redacted and kept) and `tail`
     /// (the closing text appended as is).
     fn mention(&self) -> Option<&Regex>;
-    /// URLs that carry a workspace slug in the path (`<host>/t/<slug>/login/<code>`),
-    /// if the provider has them. Named groups: `pre` (kept), `slug` (rewritten to a
+    /// URLs that carry a workspace slug in the path (`<host>/t/<slug>/login/<code>`,
+    /// `<host>/t/<slug>/<invite>/<code>`), on any host of the provider, if it has them. Named groups: `pre` (kept), `slug` (rewritten to a
     /// workspace label), optional `mid` (kept) and `secret` (replaced by a placeholder).
     fn path_slugs(&self) -> Option<&Regex> {
         None

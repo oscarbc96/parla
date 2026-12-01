@@ -24,6 +24,10 @@ Update the catalogue row in the same change. All fixtures and pages must pass
 `mise run recon:check -- docs/providers`. The check also fails on any URL whose host is
 not a placeholder (`example.com`, `example.test`, ...) and on long free-text fields
 (title, footer, fallback, ...) that are not lorem ipsum. The redactor rewrites both.
+On any `*.slack.com` host a `/t/<slug>` path keeps a workspace name and
+`/login/<code>` or `/shared_invite/<code>` a secret: the slug becomes `workspaceN`
+and the code `REDACTED`, and the check flags the originals. An ID counts wherever
+no letter or digit touches it, so `key_<id>` and `<id>_<id>` are rewritten and flagged too.
 
 ## How to add a section
 

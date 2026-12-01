@@ -579,3 +579,45 @@ fn public_ip_urls_are_foreign_but_local_ones_stay() {
         assert!(check_text(ok, r.rules()).is_empty(), "{ok}");
     }
 }
+
+#[test]
+fn slug_and_invite_code_removed_on_any_host() {
+    let rules = FakeRules::default();
+    let raw = r#"{"url":"https://join.chat.example.test/t/acme/invite/zt-abc123"}"#;
+    let leaks = check_text(raw, &rules);
+    assert!(leaks.iter().any(|l| l.kind == LeakKind::Token), "{leaks:?}");
+    let slug_col = raw.find("acme").unwrap() + 1;
+    assert!(
+        leaks
+            .iter()
+            .any(|l| l.kind == LeakKind::WorkspaceHost && l.col == slug_col),
+        "{leaks:?}"
+    );
+
+    let mut r = redactor();
+    let mut doc: Value = serde_json::from_str(raw).unwrap();
+    r.redact_json(&mut doc);
+    let out = doc.to_string();
+    assert!(!out.contains("acme") && !out.contains("zt-abc123"), "{out}");
+    assert_eq!(check_text(&out, &rules), vec![], "{out}");
+}
+
+#[test]
+fn ids_next_to_underscores_are_redacted() {
+    let rules = FakeRules::default();
+    let mut r = redactor();
+    assert_eq!(r.redact_str("A024BE7LH_B024BE7LD"), "A0000001_B0000001");
+    assert_eq!(r.redact_str("key_A024BE7LH"), "key_A0000001");
+    for raw in ["A024BE7LH_B024BE7LD", "key_A024BE7LH", "_C024BE7LH_"] {
+        let leaks = check_text(raw, &rules);
+        assert!(
+            leaks.iter().any(|l| l.kind == LeakKind::RealId),
+            "{raw}: {leaks:?}"
+        );
+    }
+    assert_eq!(check_text("A024BE7LH_B024BE7LD", &rules).len(), 2);
+    for kept in ["XA024BE7LH", "A024BE7LHx", "A024BE7LH1234", "SOME_CONSTANT"] {
+        assert_eq!(redactor().redact_str(kept), kept);
+        assert_eq!(check_text(kept, &rules), vec![], "{kept}");
+    }
+}

@@ -82,10 +82,8 @@ pub fn check_text(text: &str, rules: &dyn RuleSet) -> Vec<Leak> {
         for m in rules.file_hosts().find_iter(line) {
             push(LeakKind::FileUrl, m.start());
         }
-        for m in rules.ids().find_iter(line) {
-            if patterns::is_real_id(m.as_str()) {
-                push(LeakKind::RealId, m.start());
-            }
+        for m in patterns::real_ids(rules.ids(), line) {
+            push(LeakKind::RealId, m.start());
         }
         for caps in patterns::URL.captures_iter(line) {
             let host = hosts::authority_host(&caps[1]);
