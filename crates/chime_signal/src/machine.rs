@@ -219,6 +219,10 @@ pub struct Machine {
     /// Resubscribes that timed out: their ack is still owed and must not be
     /// mistaken for the answer to a later subscribe.
     stale_subacks: usize,
+    /// An ack was ignored as stale while the current resubscribe was in
+    /// flight. The ack frame carries nothing to match it to a subscribe, so
+    /// that ack may have been this subscribe's own.
+    stale_suback_ignored: bool,
     /// Level state per stream, from audio metadata; bounded by
     /// [`MAX_TRACKED_STREAMS`].
     levels: std::collections::BTreeMap<u32, Level>,
@@ -264,6 +268,7 @@ impl Machine {
             offer: None,
             held_subscribe: None,
             stale_subacks: 0,
+            stale_suback_ignored: false,
             levels: std::collections::BTreeMap::new(),
             speaking: Vec::new(),
         }
@@ -385,10 +390,17 @@ impl Machine {
                     out.push(Output::Event(Event::ResubscribeFailed(
                         "resubscribe ack timed out".into(),
                     )));
-                    if let Some(sub) = self.held_subscribe.take() {
-                        // Its answer may still arrive; ignore that one when
-                        // the one now in flight is answered.
+                    // A deadline while joined is only ever armed by a
+                    // resubscribe, so one was outstanding. Its answer may
+                    // still arrive; ignore that one when a later subscribe
+                    // is answered. Not when an ack was already ignored
+                    // during its flight: that one may have been its own
+                    // (the earlier ack was lost, not late), and expecting
+                    // another would swallow the ack of every later subscribe.
+                    if !self.stale_suback_ignored {
                         self.stale_subacks = self.stale_subacks.saturating_add(1);
+                    }
+                    if let Some(sub) = self.held_subscribe.take() {
                         self.resubscribe(now, sub, out);
                     }
                 }
@@ -620,6 +632,7 @@ impl Machine {
     fn resubscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
         self.send_subscribe(now, sub, out);
         self.deadline = Some(now + HANDSHAKE_TIMEOUT);
+        self.stale_suback_ignored = false;
     }
 
     fn send_subscribe(&mut self, now: Instant, sub: Subscription, out: &mut Vec<Output>) {
@@ -693,6 +706,7 @@ impl Machine {
             // The answer to a timed-out subscribe finally arrived: it is
             // not the answer to the one now in flight.
             self.stale_subacks -= 1;
+            self.stale_suback_ignored = pending;
             return;
         }
         if !pending {

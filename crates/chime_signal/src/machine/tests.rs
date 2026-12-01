@@ -1080,6 +1080,84 @@ fn a_late_ack_after_a_timeout_is_ignored_not_applied_to_the_next_subscribe() {
 }
 
 #[test]
+fn a_late_ack_after_a_timeout_with_nothing_held_is_not_applied_to_the_next_subscribe() {
+    let mut r = Rig::new();
+    r.join();
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+
+    // The resubscribe times out with no subscribe held behind it.
+    let out = r.feed(10_100, Input::Tick);
+    assert!(
+        matches!(events(&out)[0], Event::ResubscribeFailed(_)),
+        "{:?}",
+        events(&out)
+    );
+    assert!(sent(&out).is_empty(), "nothing was held to send");
+
+    let out = r.feed(11_000, Input::Subscribe(subscription("next")));
+    assert_eq!(
+        sent(&out)[0].sub.as_ref().unwrap().sdp_offer.as_deref(),
+        Some("next")
+    );
+
+    // The late ack for the timed-out subscribe is not the answer to "next".
+    let out = r.frame(11_050, suback(Some("late-answer")));
+    assert!(
+        events(&out).is_empty(),
+        "the stale answer was applied: {:?}",
+        events(&out)
+    );
+
+    // The real ack for "next" is applied.
+    let out = r.frame(11_100, suback(Some("next-answer")));
+    assert_eq!(
+        events(&out),
+        vec![&Event::RemoteAnswer {
+            sdp: "next-answer".into(),
+            send_stream_id: None,
+            tracks: vec![],
+        }]
+    );
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
+fn a_lost_ack_costs_one_more_resubscribe_not_every_later_one() {
+    let mut r = Rig::new();
+    r.join();
+    // "re-1" is never acked at all: its ack is lost, not late.
+    r.feed(100, Input::Subscribe(subscription("re-1")));
+    let out = r.feed(10_100, Input::Tick);
+    assert!(matches!(events(&out)[0], Event::ResubscribeFailed(_)));
+
+    // The next subscribe's own ack cannot be told from the late one, so it
+    // is taken for it and this subscribe times out too.
+    r.feed(11_000, Input::Subscribe(subscription("re-2")));
+    let out = r.frame(11_050, suback(Some("re-2-answer")));
+    assert!(events(&out).is_empty(), "{:?}", events(&out));
+    let out = r.feed(21_000, Input::Tick);
+    assert!(
+        matches!(events(&out)[0], Event::ResubscribeFailed(_)),
+        "{:?}",
+        events(&out)
+    );
+
+    // An ack was already ignored while "re-2" was in flight, so no further
+    // one is expected: the next subscribe is answered normally.
+    r.feed(22_000, Input::Subscribe(subscription("re-3")));
+    let out = r.frame(22_050, suback(Some("re-3-answer")));
+    assert_eq!(
+        events(&out),
+        vec![&Event::RemoteAnswer {
+            sdp: "re-3-answer".into(),
+            send_stream_id: None,
+            tracks: vec![],
+        }]
+    );
+    assert_eq!(r.m.state(), State::Joined);
+}
+
+#[test]
 fn a_resubscribe_ack_without_an_answer_fails_softly_and_sends_the_held_subscribe() {
     let mut r = Rig::new();
     r.join();
