@@ -1300,6 +1300,8 @@ impl Render for Stage {
                                 lean: false,
                                 paused: false,
                                 accent: None,
+                                elsewhere: false,
+                                pinned: false,
                             },
                         )])
                     });

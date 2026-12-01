@@ -1120,9 +1120,13 @@ impl Render for MediaViewer {
     }
 }
 
-/// The open viewer window, reused for the next image clicked.
+/// The open viewer window, reused for the next image clicked, and the
+/// workspace its files belong to.
 #[derive(Default)]
-struct OpenViewer(Option<WindowHandle<MediaViewer>>);
+struct OpenViewer(
+    Option<WindowHandle<MediaViewer>>,
+    Option<settings::WorkspaceKey>,
+);
 
 impl Global for OpenViewer {}
 
@@ -1135,7 +1139,16 @@ pub fn open_window(cx: &App) -> Option<WindowHandle<MediaViewer>> {
 pub fn close(cx: &mut App) {
     if let Some(h) = cx.try_global::<OpenViewer>().and_then(|o| o.0) {
         let _ = h.update(cx, |_, window, _| window.remove_window());
-        cx.set_global(OpenViewer(None));
+        cx.set_global(OpenViewer(None, None));
+    }
+}
+
+/// Closes the viewer when it shows files of `ws` (or of an unknown
+/// workspace): the main window that showed `ws` switched to another one.
+pub fn close_for(ws: &settings::WorkspaceKey, cx: &mut App) {
+    let shown = cx.try_global::<OpenViewer>().and_then(|o| o.1.clone());
+    if shown.is_none_or(|k| &k == ws) {
+        close(cx);
     }
 }
 
@@ -1170,6 +1183,9 @@ pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
             })
             .is_ok();
         if reused {
+            if let Some(o) = cx.try_global::<OpenViewer>().map(|o| o.0) {
+                cx.set_global(OpenViewer(o, ws.clone()));
+            }
             return;
         }
         let Some(again) = images(cx) else { return };
@@ -1179,6 +1195,7 @@ pub fn open(gallery: Gallery, host: Rc<dyn ViewerHost>, cx: &mut App) {
 }
 
 fn open_new(gallery: Gallery, images: ViewerCache, host: Rc<dyn ViewerHost>, cx: &mut App) {
+    let ws = host.workspace(cx);
     let bounds = Bounds::centered(
         None,
         size(m::LAYOUT_WINDOW_MEDIA_WIDTH, m::LAYOUT_WINDOW_MEDIA_HEIGHT),
@@ -1196,6 +1213,6 @@ fn open_new(gallery: Gallery, images: ViewerCache, host: Rc<dyn ViewerHost>, cx:
         },
     );
     if let Ok(h) = opened {
-        cx.set_global(OpenViewer(Some(h)));
+        cx.set_global(OpenViewer(Some(h), ws));
     }
 }

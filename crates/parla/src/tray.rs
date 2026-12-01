@@ -529,7 +529,8 @@ impl Tray {
     /// otherwise the window closes as usual.
     pub fn guard_window(window: &mut Window, cx: &App) {
         window.on_window_should_close(cx, |_, cx| {
-            if !Tray::hides_on_close(cx) {
+            // Not the last main window: it just closes.
+            if !Tray::hides_on_close(cx) || crate::menus::main_windows(cx) > 1 {
                 return true;
             }
             Tray::hide_for_close(cx);

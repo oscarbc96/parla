@@ -29,6 +29,7 @@ pub mod links;
 pub mod local_schedules;
 pub mod log;
 pub mod login_item;
+pub mod main_window;
 pub mod mcp_backend;
 pub mod mcp_host;
 pub mod mcp_status;

@@ -53,9 +53,19 @@ actions!(
         FocusNextPane,
         FocusPreviousPane,
         PopOutConversation,
-        PopOutThread
+        PopOutThread,
+        NewWindow
     ]
 );
+
+/// "Open Workspace in New Window": the `index`th workspace (account order)
+/// in a main window of its own. Menu only: its entries change with the
+/// workspaces, so it has no name to bind.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(namespace = workspace, no_json, no_register)]
+pub struct OpenWorkspaceInNewWindow {
+    pub index: usize,
+}
 
 /// Every action Parla knows how to bind.
 pub const KNOWN: &[&str] = &[
@@ -86,6 +96,7 @@ pub const KNOWN: &[&str] = &[
     "workspace::FocusPreviousPane",
     "workspace::PopOutConversation",
     "workspace::PopOutThread",
+    "workspace::NewWindow",
     "workspace::NextWorkspace",
     "workspace::PreviousWorkspace",
     "workspace::ActivateWorkspace1",

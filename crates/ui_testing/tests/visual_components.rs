@@ -488,6 +488,7 @@ plain_tests!(
     rail_self,
     rail_scroll,
     rail_multi,
+    rail_multi_window,
     rail_org,
     notify_controls,
     timeline_rich,

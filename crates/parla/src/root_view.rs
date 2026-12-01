@@ -435,8 +435,10 @@ fn channel_intro_actions(
 pub struct RootView {
     phase: Phase,
     ready: Option<Ready>,
-    /// Every workspace session; the view shows the active one.
+    /// Every workspace session; the view shows the one of its window.
     workspaces: Entity<Workspaces>,
+    /// This main window: the manager knows which workspace it shows.
+    window_id: gpui::WindowId,
     _workspaces_sub: Subscription,
     /// Back and forward, and the recent list of the quick switcher.
     nav: NavHistory,
@@ -542,6 +544,18 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::with_workspaces_on(registry, workspaces, None, window, cx)
+    }
+
+    /// [`RootView::with_workspaces`] for a main window that shows `workspace`
+    /// (New Window, Open Workspace in New Window); `None`: the active one.
+    pub fn with_workspaces_on(
+        registry: &ProviderRegistry,
+        workspaces: Entity<Workspaces>,
+        workspace: Option<WorkspaceKey>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let sub = cx.subscribe_in(&workspaces, window, |this, _, ev, window, cx| {
             this.on_workspaces(ev, window, cx)
         });
@@ -563,6 +577,7 @@ impl RootView {
             phase: Phase::NoAccounts,
             ready: None,
             workspaces: workspaces.clone(),
+            window_id: window.window_handle().window_id(),
             _workspaces_sub: sub,
             nav: NavHistory::new(),
             nav_target: None,
@@ -641,13 +656,27 @@ impl RootView {
         // is not looking: a visible window behind another app stays awake.
         // The window may already be hidden at this point (a start with the
         // icon on opens it later), so sync before observing changes.
-        let visible = window.is_visible();
+        let (visible, handle) = (window.is_visible(), window.window_handle());
         this.workspaces
-            .update(cx, |w, cx| w.set_window_visible(visible, cx));
+            .update(cx, |w, cx| w.add_window(handle, workspace, visible, cx));
+        // Closed: its workspace is no longer looked at here.
+        let id = this.window_id;
+        cx.on_release(move |this, cx| {
+            this.workspaces.update(cx, |w, cx| w.remove_window(id, cx));
+        })
+        .detach();
+        // The window in front decides the active workspace (tray, next launch).
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                let id = this.window_id;
+                this.workspaces.update(cx, |w, cx| w.window_focused(id, cx));
+            }
+        })
+        .detach();
         cx.observe_window_visibility(window, |this, visibility, _, cx| {
-            let visible = visibility.is_visible();
+            let (visible, id) = (visibility.is_visible(), this.window_id);
             this.workspaces
-                .update(cx, |w, cx| w.set_window_visible(visible, cx));
+                .update(cx, |w, cx| w.set_window_visible_in(id, visible, cx));
             if visible {
                 // Back from sleep or a hidden window: due local schedules go out.
                 let sessions: Vec<_> = this.workspaces.read(cx).sessions().cloned().collect();
@@ -673,7 +702,7 @@ impl RootView {
         if !workspaces.read(cx).is_started() {
             workspaces.update(cx, |w, cx| w.start_all(cx));
         }
-        this.account = workspaces.read(cx).active().cloned();
+        this.account = workspaces.read(cx).shown_in(this.window_id).cloned();
         // Sessions that started before this window existed are shown now.
         if workspaces.read(cx).sessions().next().is_some() {
             this.sync_active(window, cx);
@@ -781,9 +810,12 @@ impl RootView {
     /// of the active workspace.
     fn on_workspaces(&mut self, ev: &WorkspacesEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            WorkspacesEvent::Changed | WorkspacesEvent::Activated(_) => {
-                // Picking a workspace (rail, keys) leaves the cross-workspace view.
-                if matches!(ev, WorkspacesEvent::Activated(_)) {
+            WorkspacesEvent::Changed | WorkspacesEvent::Activated(..) => {
+                // Picking a workspace (rail, keys) leaves the cross-workspace
+                // view of the window that switched.
+                if let WorkspacesEvent::Activated(_, w) = ev
+                    && w.is_none_or(|w| w == self.window_id)
+                {
                     self.aggregate = None;
                 }
                 self.sync_active(window, cx);
@@ -846,12 +878,15 @@ impl RootView {
         }
     }
 
-    /// Makes the view show the manager's active session.
+    /// Makes the view show the session of its window's workspace.
     fn sync_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.observe_background(cx);
         let (active, session) = {
             let w = self.workspaces.read(cx);
-            (w.active().cloned(), w.active_session())
+            (
+                w.shown_in(self.window_id).cloned(),
+                w.session_in(self.window_id),
+            )
         };
         match (active, session) {
             (None, _) => {
@@ -887,7 +922,7 @@ impl RootView {
         let (active, sessions): (Option<WorkspaceKey>, Vec<_>) = {
             let w = self.workspaces.read(cx);
             (
-                w.active().cloned(),
+                w.shown_in(self.window_id).cloned(),
                 w.accounts()
                     .iter()
                     .filter_map(|a| w.session(&a.key).map(|s| (a.key.clone(), s)))
@@ -1053,7 +1088,7 @@ impl RootView {
         let generation = cx.try_global::<SettingsStore>().map(|s| s.generation());
         let w = self.workspaces.read(cx);
         let mut accounts = w.accounts().to_vec();
-        let active = w.active().cloned();
+        let active = w.shown_in(self.window_id).cloned();
         // The active workspace's icon is the freshly read account row's.
         if let Some(icon) = &self.rail_icon {
             for a in accounts
@@ -1094,20 +1129,61 @@ impl RootView {
             .iter()
             .map(|(k, s)| (k.clone(), s.read(cx).state()))
             .collect();
-        components::rail::rail_items(
+        let mut items = components::rail::rail_items(
             &accounts,
             &states,
             active.as_ref(),
             &|k| accents.and_then(|m| m.get(k).copied().flatten()),
             components::now_secs(cx),
-        )
+        );
+        let id = self.window_id;
+        components::rail::mark_windows(
+            &mut items,
+            &|k| w.shown_elsewhere(k, id),
+            w.main_windows() > 1,
+        );
+        items
     }
 
     /// `workspace::ActivateWorkspace1` .. `9`, `NextWorkspace`, `PreviousWorkspace`.
     fn switch_workspace(&mut self, target: Option<WorkspaceKey>, cx: &mut Context<Self>) {
         if let Some(key) = target {
-            self.workspaces.update(cx, |w, cx| w.activate(&key, cx));
+            let id = self.window_id;
+            self.workspaces
+                .update(cx, |w, cx| w.activate_in(Some(id), &key, cx));
         }
+    }
+
+    /// The other main window that shows `ws`, when this one does not: work
+    /// on `ws` goes there.
+    fn window_for(&self, ws: &WorkspaceKey, cx: &App) -> Option<gpui::WindowHandle<RootView>> {
+        let w = self.workspaces.read(cx);
+        if w.shown_in(self.window_id) == Some(ws) || !w.shown_elsewhere(ws, self.window_id) {
+            return None;
+        }
+        w.window_showing(ws)?.downcast::<RootView>()
+    }
+
+    /// Runs `f` on main window `handle`'s view once this update is done, and
+    /// brings that window forward.
+    fn forward(
+        handle: gpui::WindowHandle<RootView>,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut RootView, &mut Window, &mut Context<RootView>) + 'static,
+    ) {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |root, window, cx| {
+                window.activate_window();
+                f(root, window, cx);
+            });
+        });
+    }
+
+    /// Shows `ws` in this window (it is not open in another one).
+    fn show_here(&mut self, ws: &WorkspaceKey, cx: &mut Context<Self>) {
+        let id = self.window_id;
+        self.workspaces
+            .update(cx, |w, cx| w.activate_in(Some(id), ws, cx));
     }
 
     /// Starts `ws` (a new sign-in or a re-sign-in) and makes it the active one.
@@ -1901,7 +1977,7 @@ impl RootView {
                     this.admin_finished(call, result, window, cx)
                 }
                 SessionEvent::FileOpened(f) => {
-                    if let Some(ws) = this.workspaces.read(cx).active().cloned() {
+                    if let Some(ws) = this.workspaces.read(cx).shown_in(this.window_id).cloned() {
                         this.nav.opened_file(ws, f.gallery.clone(), f.code);
                     }
                 }
@@ -2297,13 +2373,19 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         self.aggregate = None;
+        if let Some(h) = self.window_for(&ws, cx) {
+            cx.notify();
+            return Self::forward(h, cx, move |root, window, cx| {
+                root.open_aggregate_row(ws, target, window, cx)
+            });
+        }
         match target {
             AggregateTarget::Conversation(c) => self.navigate(ws, c, None, window, cx),
             AggregateTarget::Message(id) => {
                 self.navigate(ws, id.conversation.clone(), Some(id), window, cx)
             }
             AggregateTarget::Schedule(_) => {
-                self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
+                self.show_here(&ws, cx);
                 // The window shows the new workspace once the activation has settled.
                 cx.defer_in(window, |this, window, cx| this.open_scheduled(window, cx));
             }
@@ -3320,8 +3402,13 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        if self.workspaces.read(cx).active() != Some(&ws) {
-            self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
+        if let Some(h) = self.window_for(&ws, cx) {
+            return Self::forward(h, cx, move |root, window, cx| {
+                root.navigate(ws, c, message, window, cx)
+            });
+        }
+        if self.workspaces.read(cx).shown_in(self.window_id) != Some(&ws) {
+            self.show_here(&ws, cx);
         }
         match message {
             Some(id) => {
@@ -3353,9 +3440,14 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&ws) else {
             return;
         };
-        let switching = self.workspaces.read(cx).active() != Some(&ws);
+        if let Some(h) = self.window_for(&ws, cx) {
+            return Self::forward(h, cx, move |view, window, cx| {
+                view.navigate_thread(ws, root, reply, window, cx)
+            });
+        }
+        let switching = self.workspaces.read(cx).shown_in(self.window_id) != Some(&ws);
         if switching {
-            self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
+            self.show_here(&ws, cx);
         }
         // Open the conversation first so the workspace view is ready.
         self.pending_reveal = None;
@@ -3394,7 +3486,7 @@ impl RootView {
     /// itself is moving there).
     fn record_visit(&mut self, cx: &mut Context<Self>) {
         let (Some(ws), Some(conversation)) = (
-            self.workspaces.read(cx).active().cloned(),
+            self.workspaces.read(cx).shown_in(self.window_id).cloned(),
             self.ready
                 .as_ref()
                 .and_then(|r| r.session.read(cx).selected().cloned()),
@@ -3439,7 +3531,7 @@ impl RootView {
             self.nav.forward(valid)
         };
         let Some(e) = entry else { return };
-        let showing = self.workspaces.read(cx).active() == Some(&e.workspace)
+        let showing = self.workspaces.read(cx).shown_in(self.window_id) == Some(&e.workspace)
             && self
                 .ready
                 .as_ref()
@@ -3960,6 +4052,22 @@ impl RootView {
         let me = cx.entity().downgrade();
         let l = i18n::gpui::localizer(cx);
         let mut extras = self.profile_extras(&session, me.clone(), cx);
+        // A workspace no window shows can open in a main window of its own.
+        if self.workspaces.read(cx).window_showing(&key).is_none() {
+            let k = key.clone();
+            extras.push(
+                components::MenuExtra::new(
+                    t!(l, "shell-open-in-new-window").into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        let k = k.clone();
+                        cx.defer(move |cx| {
+                            crate::main_window::open_new(Some(k), cx);
+                        });
+                    }),
+                )
+                .icon(components::IconName::External),
+            );
+        }
         let remove = components::MenuExtra {
             danger: false,
             divider_before: false,
@@ -3994,7 +4102,7 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(key) = self.workspaces.read(cx).active().cloned() else {
+        let Some(key) = self.workspaces.read(cx).shown_in(self.window_id).cloned() else {
             return;
         };
         let Some(session) = self.workspaces.read(cx).session(&key) else {
@@ -4011,10 +4119,12 @@ impl RootView {
             .iter()
             .filter(|a| a.key != key)
         {
-            let (w, other) = (self.workspaces.clone(), a.key.clone());
+            let (w, other, id) = (self.workspaces.clone(), a.key.clone(), self.window_id);
             extras.push(components::MenuExtra::new(
                 t!(l, "shell-switch-to", workspace = a.name.to_string()).into_owned(),
-                std::rc::Rc::new(move |_, cx| w.update(cx, |w, cx| w.activate(&other, cx))),
+                std::rc::Rc::new(move |_, cx| {
+                    w.update(cx, |w, cx| w.activate_in(Some(id), &other, cx))
+                }),
             ));
         }
         // The sidebar's own popover (show Unreads, sort, density, organise).
@@ -4458,6 +4568,9 @@ impl RootView {
 
     /// A choice in the switcher opens in the workspace it came from.
     fn pick(&mut self, item: SwitchItem, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(h) = self.window_for(&item.workspace, cx) {
+            return Self::forward(h, cx, move |root, window, cx| root.pick(item, window, cx));
+        }
         match item.target {
             SwitchTarget::Conversation(c) => self.navigate(item.workspace, c, None, window, cx),
             SwitchTarget::Thread(root) => {
@@ -4489,9 +4602,8 @@ impl RootView {
                     self.start_direct(item.workspace.clone(), &session, u, name, cx);
                     return;
                 }
-                if self.workspaces.read(cx).active() != Some(&item.workspace) {
-                    self.workspaces
-                        .update(cx, |w, cx| w.activate(&item.workspace, cx));
+                if self.workspaces.read(cx).shown_in(self.window_id) != Some(&item.workspace) {
+                    self.show_here(&item.workspace, cx);
                 }
                 // The window shows the new workspace once the activation has settled.
                 cx.defer_in(window, move |this, window, cx| {
@@ -4556,7 +4668,7 @@ impl RootView {
             return items;
         }
         let w = self.workspaces.read(cx);
-        let Some(active) = w.active().cloned() else {
+        let Some(active) = w.shown_in(self.window_id).cloned() else {
             return Vec::new();
         };
         let Some(session) = w.session(&active) else {
@@ -4667,9 +4779,9 @@ impl RootView {
         let Some(session) = self.workspaces.read(cx).session(&item.workspace) else {
             return;
         };
-        if self.workspaces.read(cx).active() != Some(&item.workspace) {
+        if self.workspaces.read(cx).shown_in(self.window_id) != Some(&item.workspace) {
             let ws = item.workspace.clone();
-            self.workspaces.update(cx, |w, cx| w.activate(&ws, cx));
+            self.show_here(&ws, cx);
             cx.defer_in(window, move |_, _, cx| {
                 open_file_in_viewer(&session, gallery, code, cx)
             });
@@ -4685,7 +4797,7 @@ impl RootView {
         let clock = cx.global::<SettingsStore>().current().messages.clock;
         let now = components::now(cx);
         let w = self.workspaces.read(cx);
-        let active = w.active().cloned();
+        let active = w.shown_in(self.window_id).cloned();
         let several = w.accounts().len() > 1;
         let mut accounts: Vec<_> = w.accounts().to_vec();
         accounts.sort_by_key(|a| Some(&a.key) != active.as_ref());
@@ -4838,7 +4950,7 @@ impl RootView {
         let focus = panel.read(cx).composer().read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         ready.right = Some(RightPanel::Thread(ThreadPane { panel, _sub: sub }));
-        if let Some(ws) = self.workspaces.read(cx).active().cloned() {
+        if let Some(ws) = self.workspaces.read(cx).shown_in(self.window_id).cloned() {
             let snippet = thread_snippet(&session_for_draft, &root, cx);
             self.nav.opened_thread(ws, root, snippet);
         }
@@ -5237,12 +5349,13 @@ impl Render for RootView {
             .get_or_insert_with(|| {
                 // Built once: the callbacks hold the root weakly (no cycle), so a
                 // redraw allocates none of them.
-                let w = self.workspaces.clone();
+                let (w, id) = (self.workspaces.clone(), self.window_id);
                 let (a, b, c) = (me.downgrade(), me.downgrade(), me.downgrade());
                 RailActions {
                     scroll: Default::default(),
+                    // A workspace another window shows brings that window forward.
                     activate: std::rc::Rc::new(move |key, _, cx| {
-                        w.update(cx, |w, cx| w.activate(key, cx))
+                        w.update(cx, |w, cx| w.activate_in(Some(id), key, cx))
                     }),
                     context: std::rc::Rc::new(move |key, at, window, cx| {
                         a.update(cx, |this, cx| {

@@ -54,7 +54,8 @@
       "cmd-shift-u": "timeline::MarkUnread",
       "cmd-shift-down": "timeline::JumpToLatest",
       "cmd-backspace": "timeline::DeleteMessage",
-      "cmd-shift-o": "workspace::PopOutConversation"
+      "cmd-shift-o": "workspace::PopOutConversation",
+      "cmd-shift-n": "workspace::NewWindow"
     }
   },
   {
