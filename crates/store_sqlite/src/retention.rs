@@ -9,12 +9,43 @@ const DAY_MS: i64 = 86_400_000;
 /// Conversations opened within this window are never pruned.
 const RECENT_OPEN_DAYS: i64 = 30;
 
+/// Index rows one prune job reads. A prune is a run of short write jobs, each
+/// its own turn on the writer thread, so a live message waits for one chunk at
+/// most and never for the whole prune.
+const PRUNE_CHUNK: i64 = 1000;
+
+/// One chunk of prune candidates, oldest first: a range read of `messages_ts`
+/// (which covers it), resumed after the last row of the chunk before.
+pub(crate) const PRUNE_SCAN_SQL: &str = "SELECT ts_key, ts, conversation_id FROM messages \
+     WHERE ts_key < ?1 AND (ts_key, ts, conversation_id) > (?2, ?3, ?4) \
+     ORDER BY ts_key, ts, conversation_id LIMIT ?5";
+
+/// Deletes one candidate by primary key, unless its conversation was opened
+/// since `?4`. The marker lives in `opened` as well, because the open can land
+/// before its `conversations` row does. The check runs in the delete's own
+/// transaction, so an open stored between two chunks still keeps its messages.
+pub(crate) const PRUNE_DELETE_SQL: &str = "DELETE FROM messages \
+     WHERE conversation_id = ?1 AND ts = ?2 AND ts_key < ?3 \
+     AND NOT EXISTS \
+       (SELECT 1 FROM conversations c WHERE c.id = messages.conversation_id \
+        AND c.last_opened_ms >= ?4) \
+     AND NOT EXISTS \
+       (SELECT 1 FROM opened o WHERE o.conversation_id = messages.conversation_id \
+        AND o.at_ms >= ?4)";
+
+/// Where the next chunk resumes: the `(ts_key, ts, conversation_id)` of the
+/// last row read.
+type Cursor = (i64, String, String);
+
 impl SqliteStore {
     /// Deletes messages older than `retention_days` in conversations not
     /// opened in the last 30 days (or never), then frees the pages with
     /// `PRAGMA incremental_vacuum`. Outbox and drafts are untouched. Returns
     /// the number of messages deleted. `retention_days` is clamped to at least
     /// one day, so `0` cannot delete everything older than now.
+    ///
+    /// The delete runs in chunks of [`PRUNE_CHUNK`] rows, one write job each,
+    /// so writes queued meanwhile run between two chunks.
     pub async fn prune(
         &self,
         ws: &WorkspaceKey,
@@ -26,34 +57,33 @@ impl SqliteStore {
             .saturating_sub(i64::from(retention_days.max(1)).saturating_mul(DAY_MS))
             .saturating_mul(1000);
         let recent_open = now_ms.saturating_sub(RECENT_OPEN_DAYS * DAY_MS);
-        let n = self
-            .write(ws, move |c, _| {
-                // A conversation opened since `recent_open` keeps its old
-                // messages; the marker lives in `opened` as well, because the
-                // open can land before its `conversations` row does.
-                let n = c
-                    .execute(
-                        "DELETE FROM messages WHERE ts_key < ?1 \
-                         AND NOT EXISTS \
-                      (SELECT 1 FROM conversations c WHERE c.id = messages.conversation_id \
-                       AND c.last_opened_ms >= ?2) \
-                         AND NOT EXISTS \
-                      (SELECT 1 FROM opened o WHERE o.conversation_id = messages.conversation_id \
-                       AND o.at_ms >= ?2)",
-                        rusqlite::params![cutoff_ts_key, recent_open],
-                    )
-                    .map_err(db)?;
-                // Older than the window that can keep a message, so it cannot
-                // matter again: dropping it keeps the table as small as the
-                // conversations opened in the last month.
-                c.execute(
-                    "DELETE FROM opened WHERE at_ms < ?1",
-                    rusqlite::params![recent_open],
-                )
-                .map_err(db)?;
-                Ok(n as u64)
-            })
-            .await?;
+        let mut deleted = 0u64;
+        let mut cursor: Cursor = (i64::MIN, String::new(), String::new());
+        loop {
+            let after = cursor;
+            let (n, next) = self
+                .write(ws, move |c, _| {
+                    prune_chunk(c, cutoff_ts_key, recent_open, &after)
+                })
+                .await?;
+            deleted += n;
+            match next {
+                Some(next) => cursor = next,
+                None => break,
+            }
+        }
+        // Older than the window that can keep a message, so it cannot matter
+        // again: dropping it keeps the table as small as the conversations
+        // opened in the last month.
+        self.write(ws, move |c, _| {
+            c.execute(
+                "DELETE FROM opened WHERE at_ms < ?1",
+                rusqlite::params![recent_open],
+            )
+            .map_err(db)?;
+            Ok(())
+        })
+        .await?;
         // A separate job: inside the delete's transaction it leaves pages on the freelist.
         self.write(ws, move |c, _| {
             let mut st = c.prepare("PRAGMA incremental_vacuum").map_err(db)?;
@@ -62,6 +92,68 @@ impl SqliteStore {
             Ok(())
         })
         .await?;
-        Ok(n)
+        Ok(deleted)
     }
+
+    /// `EXPLAIN QUERY PLAN` detail lines of the prune's two statements.
+    #[cfg(feature = "test-support")]
+    pub fn explain_prune(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> futures::future::BoxFuture<'_, Result<Vec<String>, StoreError>> {
+        self.read(ws, move |c, _| {
+            let other = crate::err::other;
+            let mut out = Vec::new();
+            for (sql, args) in [(PRUNE_SCAN_SQL, 5), (PRUNE_DELETE_SQL, 4)] {
+                let mut st = c
+                    .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .map_err(other)?;
+                let rows = st
+                    .query_map(rusqlite::params_from_iter(0..args), |r| {
+                        r.get::<_, String>(3)
+                    })
+                    .map_err(other)?;
+                for row in rows {
+                    out.push(row.map_err(other)?);
+                }
+            }
+            Ok(out)
+        })
+    }
+}
+
+/// Reads up to [`PRUNE_CHUNK`] messages older than the cutoff after `after`
+/// and deletes those whose conversation was not opened lately. Returns the
+/// number deleted and where the next chunk resumes, `None` once the read came
+/// back short (nothing older is left).
+fn prune_chunk(
+    c: &rusqlite::Connection,
+    cutoff_ts_key: i64,
+    recent_open: i64,
+    after: &Cursor,
+) -> Result<(u64, Option<Cursor>), StoreError> {
+    let db = crate::err::other;
+    let mut scan = c.prepare_cached(PRUNE_SCAN_SQL).map_err(db)?;
+    let rows: Vec<Cursor> = scan
+        .query_map(
+            rusqlite::params![cutoff_ts_key, after.0, after.1, after.2, PRUNE_CHUNK],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(db)?
+        .collect::<Result<_, _>>()
+        .map_err(db)?;
+    let mut delete = c.prepare_cached(PRUNE_DELETE_SQL).map_err(db)?;
+    let mut n = 0u64;
+    for (_, ts, conversation) in &rows {
+        n += delete
+            .execute(rusqlite::params![
+                conversation,
+                ts,
+                cutoff_ts_key,
+                recent_open
+            ])
+            .map_err(db)? as u64;
+    }
+    let full = rows.len() as i64 == PRUNE_CHUNK;
+    Ok((n, rows.into_iter().next_back().filter(|_| full)))
 }
