@@ -1605,7 +1605,7 @@ pub fn capture_frames(
     // use a wider stage than the 960 px default.
     let width = if s.details.is_some() {
         DETAILS_STAGE_WIDTH
-    } else if s.search.is_some() || s.plugin_panel.is_some() {
+    } else if s.search.is_some() || s.plugin_panel.is_some() || wide_later(&s) {
         SEARCH_STAGE_WIDTH
     } else {
         crate::harness::LOGICAL_W
@@ -1614,7 +1614,7 @@ pub fn capture_frames(
     // Delete, Cancel and Save show.
     let height = if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
         EDIT_STAGE_HEIGHT
-    } else if s.search.is_some() {
+    } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.
         SEARCH_STAGE_HEIGHT
     } else {
@@ -1645,6 +1645,11 @@ pub fn capture_frames(
 
 /// Logical height of the stage for the reminder editor scenario.
 pub const EDIT_STAGE_HEIGHT: f32 = 800.0;
+
+/// All unreads with saved items: wide enough for the Later aside beside it.
+fn wide_later(s: &Scenario) -> bool {
+    s.aggregate.as_ref().is_some_and(|a| !a.later.is_empty())
+}
 
 /// Logical width of the stage for the channel details scenarios.
 pub const DETAILS_STAGE_WIDTH: f32 = 1280.0;

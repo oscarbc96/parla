@@ -83,6 +83,10 @@ glob = "crates/components/src/{aggregate_views,saved_view,scheduled_view,reminde
 scenarios = ["all_*", "later_view", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
 
 [[map]]
+glob = "crates/components/src/aggregate_views/later.rs"
+scenarios = ["all_unreads*", "later_view"]
+
+[[map]]
 glob = "crates/components/src/files_tab.rs"
 scenarios = ["files_tab*"]
 

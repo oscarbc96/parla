@@ -914,6 +914,9 @@ impl components::AggregateSource for AggregateFixture {
     fn scheduled(&self, _: &App) -> Vec<components::ScheduledItem> {
         self.data.scheduled.clone()
     }
+    fn later(&self, _: &App) -> Vec<components::LaterItem> {
+        self.data.later.clone()
+    }
     fn mark_all_read(&mut self, _: &mut App) {}
     fn mark_read(
         &mut self,

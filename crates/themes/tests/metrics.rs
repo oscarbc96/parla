@@ -198,6 +198,7 @@ fn layout_matches_tokens() {
             ("suggestion-tile", LAYOUT_SUGGESTION_TILE),
             ("avatar-ring", LAYOUT_AVATAR_RING),
             ("people-panel", LAYOUT_PEOPLE_PANEL),
+            ("later-aside", LAYOUT_LATER_ASIDE),
             ("preset-row", LAYOUT_PRESET_ROW),
             ("icon-button-sm", LAYOUT_ICON_BUTTON_SM),
             ("command-name", LAYOUT_COMMAND_NAME),

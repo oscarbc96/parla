@@ -587,6 +587,7 @@ plain_tests!(
     all_scheduled,
     all_unreads_confirm,
     all_unreads_previews,
+    all_unreads_later,
     composer_mention_picker,
     composer_mention_groups,
     composer_channel_picker,

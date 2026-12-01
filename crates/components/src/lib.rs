@@ -93,8 +93,9 @@ pub mod workspace_picker;
 
 pub use aggregate_views::{
     ActivityTab, AggregateEntry, AggregateEvent, AggregateKind, AggregateSource, AggregateTarget,
-    AggregateView, AllMentions, AllScheduled, AllUnreads, MentionItem, MentionLine, PAGE,
-    PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag, mention_spans,
+    AggregateView, AllMentions, AllScheduled, AllUnreads, LaterGroup, LaterItem, LaterRow,
+    MentionItem, MentionLine, PAGE, PREVIEW_FOLD, ScheduledItem, UnreadItem, WorkspaceTag,
+    later_aside_fits, later_groups, mention_spans,
 };
 pub use audit_log::{AuditError, AuditLogView, AuditNames, ClearAuditLog};
 pub use badge::{workspace_badge, workspace_badge_sized};
@@ -182,7 +183,9 @@ pub use rich_text::{
     TextNode, break_long_tokens, build_nodes, render_rich_text, role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
-pub use saved_view::{CollectionEvent, CollectionsSource, Preview, SavedRow, SavedView, preview};
+pub use saved_view::{
+    CollectionEvent, CollectionsSource, Preview, PreviewCache, SavedRow, SavedView, preview,
+};
 pub use scheduled_view::{
     DayGroup, ScheduledEvent, ScheduledFilter, ScheduledRow, ScheduledSource, ScheduledView,
 };

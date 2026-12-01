@@ -147,6 +147,36 @@ pub struct SavedRow {
     pub done: bool,
 }
 
+/// The due pill of a saved item and whether it is overdue (past due and
+/// not done). Board Later: "Overdue · 09:00" (the time when it was due
+/// today, else the date), "Due Nov 17".
+pub(crate) fn due_label(
+    due: Option<i64>,
+    done: bool,
+    now: i64,
+    today: jiff::civil::Date,
+    cfg: &SendLaterConfig,
+    l: &i18n::Localizer,
+) -> (Option<String>, bool) {
+    let overdue = !done && due.is_some_and(|d| d < now);
+    let hc = crate::message_row::hour_cycle(cfg.clock);
+    let text = due
+        .and_then(|d| jiff::Timestamp::from_second(d).ok())
+        .map(|t| {
+            let when = if t.to_zoned_datetime(cfg.zone.clone()).date() == today {
+                l.time(t, &cfg.zone, hc)
+            } else {
+                l.date(t, &cfg.zone)
+            };
+            if overdue {
+                t!(l, "saved-overdue", when = when).into_owned()
+            } else {
+                t!(l, "saved-due", date = when).into_owned()
+            }
+        });
+    (text, overdue)
+}
+
 pub struct SavedView<S: CollectionsSource + 'static> {
     session: Entity<S>,
     scroll: ScrollHandle,
@@ -178,29 +208,11 @@ impl<S: CollectionsSource + 'static> SavedView<S> {
         let l = cx.localizer();
         let now = crate::now_secs(cx);
         let today = crate::now(cx).to_zoned_datetime(cfg.zone.clone()).date();
-        let hc = crate::message_row::hour_cycle(cfg.clock);
         let mut rows: Vec<(i64, SavedRow)> = page
             .items
             .iter()
             .map(|i| {
-                let overdue = !i.done && i.due.is_some_and(|d| d < now);
-                // Board Later: "Overdue · 09:00" (the time when it was due
-                // today, else the date), "Due Nov 17".
-                let due = i
-                    .due
-                    .and_then(|d| jiff::Timestamp::from_second(d).ok())
-                    .map(|t| {
-                        let when = if t.to_zoned_datetime(cfg.zone.clone()).date() == today {
-                            l.time(t, &cfg.zone, hc)
-                        } else {
-                            l.date(t, &cfg.zone)
-                        };
-                        if overdue {
-                            t!(l, "saved-overdue", when = when).into_owned()
-                        } else {
-                            t!(l, "saved-due", date = when).into_owned()
-                        }
-                    });
+                let (due, overdue) = due_label(i.due, i.done, now, today, &cfg, l);
                 (
                     i.saved_at,
                     SavedRow {
