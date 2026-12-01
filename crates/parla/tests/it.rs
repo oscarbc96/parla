@@ -13,6 +13,7 @@ mod bundle;
 mod call_manager;
 mod call_window;
 mod calls_exec;
+mod catch_up;
 mod channel_admin;
 mod cli;
 mod code_viewer;

@@ -5,7 +5,7 @@
 # unused-ok: action-composer-send action-composer-newline action-composer-plain-enter action-composer-plain-enter-mac action-composer-edit-last action-composer-cancel action-composer-toggle-broadcast action-composer-paste action-composer-accept-completion action-composer-bold action-composer-italic action-composer-strike action-composer-code action-composer-code-block action-composer-quote action-composer-bullet-list action-composer-numbered-list action-composer-link action-composer-send-later
 # unused-ok: action-text-input-left action-text-input-right action-text-input-up action-text-input-down action-text-input-word-left action-text-input-word-right action-text-input-line-start action-text-input-line-end action-text-input-doc-start action-text-input-doc-end action-text-input-select-left action-text-input-select-right action-text-input-select-up action-text-input-select-down action-text-input-select-word-left action-text-input-select-word-right action-text-input-select-line-start action-text-input-select-line-end action-text-input-select-doc-start action-text-input-select-doc-end action-text-input-select-all action-text-input-backspace action-text-input-delete action-text-input-delete-word-left action-text-input-delete-word-right action-text-input-delete-to-line-start action-text-input-delete-to-line-end action-text-input-cut action-text-input-copy action-text-input-paste action-text-input-undo action-text-input-redo
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
-# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
+# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
@@ -100,6 +100,7 @@ action-workspace-go-back = Ir atrás
 action-workspace-all-unreads = Mostrar todos los no leídos
 action-workspace-all-mentions = Mostrar todas las menciones
 action-workspace-all-scheduled = Mostrar todos los mensajes programados
+action-workspace-catch-up = Ponerse al día en este espacio de trabajo
 action-workspace-go-forward = Ir adelante
 action-workspace-focus-next-pane = Enfocar el panel siguiente
 action-workspace-focus-previous-pane = Enfocar el panel anterior
@@ -1539,3 +1540,37 @@ ai-problem-open-settings = Ajustes de IA
 ai-problem-check-key = Revisar la clave de API
 ai-problem-retry = Reintentar
 ai-problem-other-model = Usar otro modelo
+ai-problem-off-title = La IA está desactivada
+ai-problem-off-body = Activa las funciones de IA en los ajustes de IA para resumir lo que te has perdido.
+ai-problem-no-model-title = No hay ningún modelo elegido
+ai-problem-no-model-body = Elige un modelo de chat en los ajustes de IA.
+
+## Catch-up (one workspace)
+catch-up-title = Ponerse al día · { $workspace }
+catch-up-subtitle = { $messages ->
+    [one] 1 mensaje
+   *[other] { $messages } mensajes
+} en { $channels ->
+    [one] 1 conversación
+   *[other] { $channels } conversaciones
+}
+catch-up-model-local = { $model } · Local
+catch-up-model-remote = { $model } · Remoto
+catch-up-regenerate = Regenerar
+catch-up-mark-all-read = Marcar todo como leído
+catch-up-topics = Temas principales
+catch-up-topics-pending = Buscando temas…
+catch-up-open-channel = Abrir canal
+catch-up-mark-read = Marcar como leído
+catch-up-collapse = Contraer
+catch-up-expand = Expandir
+catch-up-waiting = Esperando al modelo…
+catch-up-writing = Resumiendo…
+catch-up-nothing = Nada que resumir.
+catch-up-empty = Estás al día.
+catch-up-mentioned-you = Te han mencionado
+catch-up-person-mentions = { $count ->
+    [one] 1 mención
+   *[other] { $count } menciones
+} · { $conversation }
+catch-up-person-direct = Mensaje directo

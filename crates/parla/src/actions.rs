@@ -133,6 +133,7 @@ pub const KNOWN: &[&str] = &[
     "workspace::AllUnreads",
     "workspace::AllMentions",
     "workspace::AllScheduled",
+    "workspace::CatchUp",
     "store::RebuildCache",
     "mcp::RebuildAuditLog",
     "mcp::OpenAuditLog",

@@ -6,7 +6,7 @@
 # unused-ok: action-text-input-left action-text-input-right action-text-input-up action-text-input-down action-text-input-word-left action-text-input-word-right action-text-input-line-start action-text-input-line-end action-text-input-doc-start action-text-input-doc-end action-text-input-select-left action-text-input-select-right action-text-input-select-up action-text-input-select-down action-text-input-select-word-left action-text-input-select-word-right action-text-input-select-line-start action-text-input-select-line-end action-text-input-select-doc-start action-text-input-select-doc-end action-text-input-select-all action-text-input-backspace action-text-input-delete action-text-input-delete-word-left action-text-input-delete-word-right action-text-input-delete-to-line-start action-text-input-delete-to-line-end action-text-input-cut action-text-input-copy action-text-input-paste action-text-input-undo action-text-input-redo
 # unused-ok: action-mcp-approve-write action-mcp-approve-write-for-session action-mcp-decline-write action-mcp-clear-audit-log
 # unused-ok: action-picker-confirm action-picker-select-next action-picker-select-prev action-picker-select-left action-picker-select-right action-picker-dismiss
-# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
+# unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled action-workspace-catch-up
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
 # unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
@@ -101,6 +101,7 @@ action-workspace-go-back = Go back
 action-workspace-all-unreads = Show all unreads
 action-workspace-all-mentions = Show all mentions
 action-workspace-all-scheduled = Show all scheduled messages
+action-workspace-catch-up = Catch up on this workspace
 action-workspace-go-forward = Go forward
 action-workspace-focus-next-pane = Focus next pane
 action-workspace-focus-previous-pane = Focus previous pane
@@ -1543,3 +1544,37 @@ ai-problem-open-settings = AI settings
 ai-problem-check-key = Check API key
 ai-problem-retry = Retry
 ai-problem-other-model = Use another model
+ai-problem-off-title = AI is off
+ai-problem-off-body = Turn on AI features in AI settings to summarise what you missed.
+ai-problem-no-model-title = No model chosen
+ai-problem-no-model-body = Choose a chat model in AI settings.
+
+## Catch-up (one workspace)
+catch-up-title = Catch-up · { $workspace }
+catch-up-subtitle = { $messages ->
+    [one] 1 message
+   *[other] { $messages } messages
+} in { $channels ->
+    [one] 1 conversation
+   *[other] { $channels } conversations
+}
+catch-up-model-local = { $model } · Local
+catch-up-model-remote = { $model } · Remote
+catch-up-regenerate = Regenerate
+catch-up-mark-all-read = Mark all read
+catch-up-topics = Top topics
+catch-up-topics-pending = Finding topics…
+catch-up-open-channel = Open channel
+catch-up-mark-read = Mark read
+catch-up-collapse = Collapse
+catch-up-expand = Expand
+catch-up-waiting = Waiting for the model…
+catch-up-writing = Summarising…
+catch-up-nothing = Nothing to summarise.
+catch-up-empty = You are all caught up.
+catch-up-mentioned-you = Mentioned you
+catch-up-person-mentions = { $count ->
+    [one] 1 mention
+   *[other] { $count } mentions
+} · { $conversation }
+catch-up-person-direct = Direct message

@@ -72,6 +72,37 @@ Quan alguna cosa falla, la pàgina diu què passa i com arreglar-ho:
   Parla no pot llegir**: comprova que el servidor està en marxa i que l'endpoint
   és l'adreça de la seva API, i prem **Torna-ho a provar**.
 
+## Posa't al dia en un espai de treball
+
+La posada al dia resumeix el que t'has perdut a l'espai de treball que estàs
+mirant. Obre-la amb **Vés > Posa't al dia en aquest espai de treball**, la
+paleta d'ordres o `cmd-shift-y` (`ctrl-shift-y` a Linux i Windows); la mateixa
+drecera la tanca.
+
+- Cada conversa sense llegir té una targeta amb dos o tres punts escrits pel
+  teu model. Els punts apareixen a mesura que el model els escriu, una conversa
+  cada vegada, començant per les que et mencionen.
+- **Temes principals** mostra de què parlen més les converses, amb un nombre de
+  missatges, quan els resums estan llestos. No apareix si menys de dues converses
+  tenen resum.
+- **T'han mencionat** mostra les persones que t'han mencionat o t'han enviat un
+  missatge directe. Fes-hi clic per obrir aquella conversa.
+- **Obre el canal** obre la conversa; **Marca com a llegit** la marca com a
+  llegida i treu la targeta. **Marca-ho tot com a llegit** ho fa amb totes.
+- **Regenera** torna a preguntar al model.
+
+La posada al dia llegeix com a màxim 10 converses i els 50 missatges sense
+llegir més recents de cadascuna, retallats a uns 2000 tokens per conversa.
+Només s'executa quan l'obres o prems **Regenera**, mai en segon pla, i en
+tancar-la es cancel·la la petició en curs. Els resums només es guarden mentre
+la vista és oberta; no es desa res al disc. La capçalera mostra el model i si
+s'executa en aquest ordinador (**Local**).
+
+Si la IA està desactivada, no hi ha cap model triat o el servidor falla, la
+vista ho indica a sobre de les targetes, amb **Paràmetres d'IA** i
+**Torna-ho a provar**. Les targetes hi continuen per obrir-les o marcar-les com
+a llegides.
+
 ## Privadesa
 
 La IA està desactivada per defecte. Quan l'actives, Parla només envia text a

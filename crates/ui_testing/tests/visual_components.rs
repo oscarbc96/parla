@@ -3926,3 +3926,127 @@ fn ai_provider_errors() {
         assert_matches(SUITE, "ai_provider_errors", &v, &img, Tolerance::default());
     }
 }
+
+/// The single-workspace catch-up (board CatchupWorkspace) with fixed data:
+/// the view only draws what the app streams in, so no model is involved.
+fn catch_up_data(stage: &str) -> components::catch_up::CatchUpData {
+    use components::catch_up::{
+        CatchUpChannel, CatchUpData, CatchUpPerson, CatchUpStatus, CatchUpTopics, SummaryState,
+    };
+    use domain::test_support::{cid, ts};
+    let channel =
+        |id: &str, label: &str, messages: u32, mentions: u32, bullets: &[&str]| CatchUpChannel {
+            conversation: cid(id),
+            label: label.to_string().into(),
+            kind: domain::ConversationKind::Channel,
+            messages,
+            mentions,
+            latest: Some(ts("1700000300.000000")),
+            state: SummaryState::Done,
+            bullets: bullets.iter().map(|b| b.to_string().into()).collect(),
+        };
+    let mut d = CatchUpData::new("Northwind Studio");
+    d.model = Some("llama3.1".into());
+    d.channels = vec![
+        channel(
+            "C1",
+            "design-system",
+            18,
+            2,
+            &[
+                "Agreed on five accent presets for v0.1; free picker deferred.",
+                "Priya showed a minimal personal theme override; hot reload confirmed.",
+                "Open question for you: dark sidebar muted text contrast.",
+            ],
+        ),
+        channel(
+            "C2",
+            "releases",
+            11,
+            0,
+            &[
+                "Notarisation failed twice on a missing entitlement; Jonas has a fix and retries tonight.",
+                "Release notes draft is ready for review.",
+            ],
+        ),
+        channel(
+            "C3",
+            "eng-desktop",
+            4,
+            0,
+            &["Keymap defaults for Linux are settled."],
+        ),
+    ];
+    d.people = vec![
+        CatchUpPerson {
+            name: "Jonas Weber".into(),
+            initials: "JW".into(),
+            detail: "2 mentions · #design-system".into(),
+            conversation: cid("C1"),
+        },
+        CatchUpPerson {
+            name: "Priya Raman".into(),
+            initials: "PR".into(),
+            detail: "Direct message".into(),
+            conversation: cid("D1"),
+        },
+    ];
+    match stage {
+        "summaries" => {
+            d.topics = CatchUpTopics::Ready(vec![
+                ("Accent presets".into(), 14),
+                ("0.1.0 notarisation".into(), 11),
+                ("Keymap defaults".into(), 4),
+            ]);
+            d.status = CatchUpStatus::Ready;
+        }
+        "loading" => {
+            d.channels[1].state = SummaryState::Writing;
+            d.channels[1].bullets.truncate(1);
+            d.channels[2].state = SummaryState::Waiting;
+            d.channels[2].bullets.clear();
+            d.channels[2].messages = 0;
+            d.status = CatchUpStatus::Generating;
+        }
+        _ => {
+            for c in &mut d.channels {
+                c.state = SummaryState::Skipped;
+                c.bullets.clear();
+            }
+            d.status = CatchUpStatus::Problem(components::ai_problem::AiProblem::NotReachable {
+                provider: "Ollama".into(),
+                endpoint: "localhost:11434".into(),
+            });
+        }
+    }
+    d
+}
+
+fn catch_up_capture(name: &str, stage: &'static str) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(880.0, 560.0, move |_, app| {
+            app.new(|cx| components::catch_up::CatchUpView::new(catch_up_data(stage), cx))
+        });
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// Every unread conversation summarised, the topics row and Mentioned you.
+#[test]
+fn catch_up_summaries() {
+    catch_up_capture("catch_up_summaries", "summaries");
+}
+
+/// Summaries streaming in: one done, one being written, one waiting.
+#[test]
+fn catch_up_loading() {
+    catch_up_capture("catch_up_loading", "loading");
+}
+
+/// The model server is not reachable: the error card above the cards.
+#[test]
+fn catch_up_error() {
+    catch_up_capture("catch_up_error", "error");
+}

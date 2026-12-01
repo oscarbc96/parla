@@ -12,6 +12,7 @@ pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;
 pub mod call_window;
+pub mod catch_up;
 pub mod clip_recorder;
 pub mod code_viewer;
 pub mod crash;

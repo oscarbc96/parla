@@ -2366,6 +2366,29 @@
     }
   },
   {
+    "action": "workspace::CatchUp",
+    "defaults": {
+      "linux": [
+        {
+          "context": null,
+          "keys": "ctrl-shift-y"
+        }
+      ],
+      "macos": [
+        {
+          "context": null,
+          "keys": "cmd-shift-y"
+        }
+      ],
+      "windows": [
+        {
+          "context": null,
+          "keys": "ctrl-shift-y"
+        }
+      ]
+    }
+  },
+  {
     "action": "workspace::ClosePanel",
     "defaults": {
       "linux": [

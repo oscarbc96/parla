@@ -724,3 +724,13 @@ reason = "type name in a Debug implementation, an identifier"
 path = "crates/parla/src/secret_store.rs"
 literal = "AppSecrets"
 reason = "type name in a Debug implementation, an identifier"
+
+[[allow]]
+path = "crates/parla/src/catch_up.rs"
+literal = "You summarise unread chat messages for the person reading them. The first line names the conversation; each other line is one message as \"author: text\". Answer with two or three short bullet points, one per line, each starting with \"- \". Name decisions, open questions and anything asked of the reader. No introduction and no closing line. Write in the language with the BCP 47 tag {lang}."
+reason = "system prompt sent to the user's own model server for catch-up summaries; the model is told the UI language, the prompt itself is never shown"
+
+[[allow]]
+path = "crates/parla/src/catch_up.rs"
+literal = "Each line is a conversation, its unread message count and its summary. List the main topics across them, at most four, most discussed first. Answer one topic per line as \"topic | number of messages\", the topic two to four words long. No other text. Write in the language with the BCP 47 tag {lang}."
+reason = "system prompt sent to the user's own model server for the catch-up topics row; never shown in the UI"

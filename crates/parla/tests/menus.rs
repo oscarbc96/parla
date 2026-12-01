@@ -152,6 +152,7 @@ fn view_window_and_help_wiring() {
             "workspace::AllUnreads",
             "workspace::AllMentions",
             "workspace::AllScheduled",
+            "workspace::CatchUp",
         ]
     );
     assert_eq!(
