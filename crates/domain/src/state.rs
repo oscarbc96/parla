@@ -10,8 +10,8 @@ use crate::dnd_logic::NotifyBook;
 use crate::huddle::Huddle;
 use crate::huddles_logic::{HuddleLoad, Ring, RingClock};
 use crate::ids::ClientMsgId;
-use crate::ids::MessageId;
 use crate::ids::{ConversationId, UserId};
+use crate::ids::{MessageId, MessageTs};
 use crate::model::{Conversation, Member, Message};
 use crate::outbox::OutboxItem;
 use crate::people::{ConversationPrefs, DndStatus, PresenceSetting, Profile};
@@ -157,6 +157,8 @@ pub struct WorkspaceState {
     pub(crate) focus: Option<Focus>,
     /// Conversations where "mark unread" suppresses automatic marking.
     pub(crate) unread_hold: HashSet<ConversationId>,
+    /// Newer-page fetches asked and not answered yet: the `after` of each.
+    pub(crate) newer_inflight: HashMap<ConversationId, MessageTs>,
 }
 
 impl WorkspaceState {
@@ -244,6 +246,7 @@ impl WorkspaceState {
             settled: VecDeque::new(),
             focus: None,
             unread_hold: HashSet::new(),
+            newer_inflight: HashMap::new(),
         }
     }
 }

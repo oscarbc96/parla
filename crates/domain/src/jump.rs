@@ -82,6 +82,7 @@ pub(crate) fn around_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let c = target.conversation.clone();
+    state.newer_inflight.remove(&c);
     let found = page.messages.iter().find(|m| m.id == target).cloned();
     if let Some(m) = &found
         && let Some(r) = m.thread_root.clone()
@@ -122,6 +123,9 @@ pub(crate) fn newer_loaded(
     // The page follows `after`. A window that no longer ends there (another
     // jump, or an earlier answer of the same fetch) has no use for it: the
     // page would not touch its messages, nor say anything about a gap.
+    if state.newer_inflight.get(&c) == Some(&after) {
+        state.newer_inflight.remove(&c);
+    }
     let Some(w) = state
         .windows
         .get_mut(&c)
@@ -163,9 +167,16 @@ pub(crate) fn newer_loaded(
 
 pub(crate) fn to_latest(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     state.windows.remove(&c);
+    state.newer_inflight.remove(&c);
     if state.jump.as_ref().is_some_and(|j| j.conversation == c) {
         state.jump = None;
     }
     fx.push(Effect::Reload(c.clone()));
     fx.push(Effect::Changed(Changed::Timeline(c)));
+}
+
+pub(crate) fn newer_failed(state: &mut WorkspaceState, c: &ConversationId, after: &MessageTs) {
+    if state.newer_inflight.get(c) == Some(after) {
+        state.newer_inflight.remove(c);
+    }
 }

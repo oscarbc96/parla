@@ -193,6 +193,12 @@ pub enum Input {
         after: MessageTs,
         page: HistoryPage,
     },
+    /// `Effect::FetchNewer { after }` failed or found nothing: the next
+    /// trigger may ask again.
+    NewerFailed {
+        conversation: ConversationId,
+        after: MessageTs,
+    },
     /// Leave a detached window: back to the newest messages.
     JumpToLatest(ConversationId),
     /// Ask the provider to remind self or `user`; `when` is verbatim.
@@ -559,6 +565,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             after,
             page,
         } => crate::jump::newer_loaded(state, conversation, after, page, &mut fx),
+        Input::NewerFailed {
+            conversation,
+            after,
+        } => crate::jump::newer_failed(state, &conversation, &after),
         Input::JumpToLatest(c) => crate::jump::to_latest(state, c, &mut fx),
         Input::Snooze { minutes, now_unix } => {
             dnd_logic::snooze(state, minutes, now_unix, &mut fx);
