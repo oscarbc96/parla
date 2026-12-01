@@ -16,9 +16,18 @@ const RECENT_OPEN_DAYS: i64 = 30;
 const PRUNE_CHUNK: i64 = 1000;
 
 /// One chunk of prune candidates, oldest first: a range read of `messages_ts`
-/// (which covers it), resumed after the last row of the chunk before.
+/// (which covers it), resumed after the last row of the chunk before. Rows of
+/// a conversation opened since `?6` are left out (the delete would skip them
+/// anyway), so a busy conversation's old history is not re-read on every
+/// launch; the delete repeats the check for an open that lands between chunks.
 pub(crate) const PRUNE_SCAN_SQL: &str = "SELECT ts_key, ts, conversation_id FROM messages \
      WHERE ts_key < ?1 AND (ts_key, ts, conversation_id) > (?2, ?3, ?4) \
+     AND NOT EXISTS \
+       (SELECT 1 FROM conversations c WHERE c.id = messages.conversation_id \
+        AND c.last_opened_ms >= ?6) \
+     AND NOT EXISTS \
+       (SELECT 1 FROM opened o WHERE o.conversation_id = messages.conversation_id \
+        AND o.at_ms >= ?6) \
      ORDER BY ts_key, ts, conversation_id LIMIT ?5";
 
 /// Deletes one candidate by primary key, unless its conversation was opened
@@ -97,21 +106,43 @@ impl SqliteStore {
         now_ms: i64,
         retention_days: u32,
     ) -> Result<u64, StoreError> {
+        Ok(self.prune_counted(ws, now_ms, retention_days).await?.0)
+    }
+
+    /// [`Self::prune`] that also reports `(deleted, chunk jobs, rows scanned)`.
+    #[cfg(feature = "test-support")]
+    pub async fn prune_stats(
+        &self,
+        ws: &WorkspaceKey,
+        now_ms: i64,
+        retention_days: u32,
+    ) -> Result<(u64, u64, u64), StoreError> {
+        self.prune_counted(ws, now_ms, retention_days).await
+    }
+
+    async fn prune_counted(
+        &self,
+        ws: &WorkspaceKey,
+        now_ms: i64,
+        retention_days: u32,
+    ) -> Result<(u64, u64, u64), StoreError> {
         let db = crate::err::other;
         let cutoff_ts_key = now_ms
             .saturating_sub(i64::from(retention_days.max(1)).saturating_mul(DAY_MS))
             .saturating_mul(1000);
         let recent_open = now_ms.saturating_sub(RECENT_OPEN_DAYS * DAY_MS);
-        let mut deleted = 0u64;
+        let (mut deleted, mut chunks, mut scanned) = (0u64, 0u64, 0u64);
         let mut cursor: Cursor = (i64::MIN, String::new(), String::new());
         loop {
             let after = cursor;
-            let (n, next) = self
+            let (n, read, next) = self
                 .write(ws, move |c, _| {
                     prune_chunk(c, cutoff_ts_key, recent_open, &after)
                 })
                 .await?;
             deleted += n;
+            chunks += 1;
+            scanned += read;
             match next {
                 Some(next) => cursor = next,
                 None => break,
@@ -130,7 +161,7 @@ impl SqliteStore {
         })
         .await?;
         self.vacuum_db(&DbId::Workspace(ws.clone())).await?;
-        Ok(deleted)
+        Ok((deleted, chunks, scanned))
     }
 
     /// `EXPLAIN QUERY PLAN` detail lines of the prune's two statements.
@@ -142,7 +173,7 @@ impl SqliteStore {
         self.read(ws, move |c, _| {
             let other = crate::err::other;
             let mut out = Vec::new();
-            for (sql, args) in [(PRUNE_SCAN_SQL, 5), (PRUNE_DELETE_SQL, 4)] {
+            for (sql, args) in [(PRUNE_SCAN_SQL, 6), (PRUNE_DELETE_SQL, 4)] {
                 let mut st = c
                     .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
                     .map_err(other)?;
@@ -169,12 +200,19 @@ fn prune_chunk(
     cutoff_ts_key: i64,
     recent_open: i64,
     after: &Cursor,
-) -> Result<(u64, Option<Cursor>), StoreError> {
+) -> Result<(u64, u64, Option<Cursor>), StoreError> {
     let db = crate::err::other;
     let mut scan = c.prepare_cached(PRUNE_SCAN_SQL).map_err(db)?;
     let rows: Vec<Cursor> = scan
         .query_map(
-            rusqlite::params![cutoff_ts_key, after.0, after.1, after.2, PRUNE_CHUNK],
+            rusqlite::params![
+                cutoff_ts_key,
+                after.0,
+                after.1,
+                after.2,
+                PRUNE_CHUNK,
+                recent_open
+            ],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(db)?
@@ -193,5 +231,6 @@ fn prune_chunk(
             .map_err(db)? as u64;
     }
     let full = rows.len() as i64 == PRUNE_CHUNK;
-    Ok((n, rows.into_iter().next_back().filter(|_| full)))
+    let read = rows.len() as u64;
+    Ok((n, read, rows.into_iter().next_back().filter(|_| full)))
 }
