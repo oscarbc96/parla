@@ -1,4 +1,4 @@
-//! The Ask loop: a question goes to the model with read-only tools; each
+//! The Ask loop: a question goes to the model with its tools; each
 //! tool call the model makes runs and its result goes back in the next
 //! turn, until the model answers in text. Bounded: at most
 //! [`AgentLimits::max_tool_calls`] calls per question (then a last turn
@@ -57,6 +57,10 @@ pub trait ToolRunner: Send + Sync {
     fn specs(&self) -> Vec<ToolSpec>;
     /// Runs `name`; the messages in its result are labelled from `first_cite`.
     fn call(&self, name: &str, arguments: Value, first_cite: usize) -> BoxFuture<'_, ToolOutput>;
+    /// Some of [`Self::specs`] write as the user (each write asks the user).
+    fn can_write(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +126,9 @@ const SYSTEM: &str = "You answer questions about the user's own chat workspaces.
 /// Added for a model without native tool calling.
 const JSON_PROTOCOL: &str = "To call a tool, answer with only one JSON object and nothing else: {\"tool\": \"<name>\", \"arguments\": {...}}. You get its result in the next message. Answer in plain text once you know enough. The tools:";
 
+/// Added when write tools are offered.
+const WRITES: &str = "Some tools act as the user: they send or schedule messages, add reactions or set a status. Use one only when the user asks you to. The user confirms or declines every write; if a write is declined, say so and do not try it again.";
+
 const LIMIT_REACHED: &str = "No more tool calls are allowed. Answer now with what you have.";
 
 const RESULT_OF: &str = "Result of";
@@ -137,7 +144,12 @@ pub async fn run(
     emit: &mut (dyn FnMut(AgentEvent) + Send),
 ) {
     let specs = tools.specs();
-    let mut messages = vec![TurnMessage::System(SYSTEM.to_owned())];
+    let system = if tools.can_write() {
+        format!("{SYSTEM} {WRITES}")
+    } else {
+        SYSTEM.to_owned()
+    };
+    let mut messages = vec![TurnMessage::System(system)];
     for e in &request.history {
         messages.push(TurnMessage::User(e.question.clone()));
         messages.push(TurnMessage::Assistant {

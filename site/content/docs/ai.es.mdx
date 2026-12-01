@@ -156,9 +156,20 @@ envía lo que devuelven las herramientas al modelo de la página de IA.
   resultado se recorta a un tamaño fijo antes de que lo lea el modelo y una
   pregunta se detiene a los 3 minutos. **Detener** (o Escape) la termina al
   momento y conserva lo respondido hasta entonces.
-- **Solo lectura**: Preguntar no puede enviar, editar, reaccionar ni cambiar tu
-  estado. Las herramientas de escritura no se ofrecen al modelo y no pueden
-  ejecutarse.
+- **Las escrituras necesitan tu confirmación**: con MCP activado, Preguntar
+  también ofrece al modelo las herramientas de escritura (`send_message`,
+  `schedule_message`, `add_reaction`, `set_status`), pero solo en los espacios
+  de trabajo donde los ajustes de MCP permiten escribir, y solo en las
+  conversaciones donde podría escribir un cliente MCP. Cada escritura abre la
+  misma ventana de confirmación que reciben los clientes MCP, con **Preguntar (en Parla)** como cliente, aunque **Preguntar
+  antes de cada escritura** esté desactivado; no se envía nada hasta que eliges
+  **Permitir una vez**. Una escritura denegada o sin respuesta no se reintenta:
+  al modelo se le dice que la rechazaste. La traza marca cada escritura como
+  **Escritura** y muestra **Esperando tu respuesta**, **Confirmado** o
+  **Denegado**. **Siempre en esta sesión** dura hasta que termina la pregunta.
+  Las escrituras cuentan en las 6 llamadas a herramientas, comparten el límite
+  de escritura de MCP (3 seguidas, 10 por minuto) y se registran en **Actividad
+  de agentes**; las lecturas no. Con MCP desactivado, Preguntar solo lee.
 - **Historial**: las preguntas de esta sesión se listan a la izquierda, en
   **Hoy** y **Esta semana**. Se guardan solo en memoria, como máximo 20
   conversaciones, y desaparecen al cerrar Parla. Nada de una pregunta ni de su

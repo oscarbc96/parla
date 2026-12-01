@@ -32,6 +32,7 @@ fn request(text: &str) -> WriteRequest {
             caps: Capabilities::default(),
         },
         as_user: None,
+        in_app: false,
         action: WriteAction::Send {
             conversation_name: Arc::from("general"),
             thread: None,

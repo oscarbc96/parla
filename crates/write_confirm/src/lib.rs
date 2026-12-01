@@ -41,6 +41,11 @@ pub enum PluginSource {
 #[derive(Debug, Clone)]
 pub enum Requester {
     Mcp(ClientInfo),
+    /// The app's own assistant (Ask), through the MCP tools in-process: on
+    /// the MCP budget under its own client id, prompted like an MCP client
+    /// but named as Ask, with no transport. Set only by the app, never from
+    /// anything a client says about itself.
+    Ask(ClientInfo),
     Plugin {
         id: Arc<str>,
         name: Arc<str>,
@@ -52,7 +57,7 @@ impl Requester {
     /// The name the prompt shows: the client's or the plugin's.
     pub fn name(&self) -> &str {
         match self {
-            Requester::Mcp(c) => &c.name,
+            Requester::Mcp(c) | Requester::Ask(c) => &c.name,
             Requester::Plugin { name, .. } => name,
         }
     }
@@ -60,13 +65,17 @@ impl Requester {
     /// The limiter key.
     pub fn key(&self) -> RequesterKey {
         match self {
-            Requester::Mcp(c) => RequesterKey::Mcp(c.id),
+            Requester::Mcp(c) | Requester::Ask(c) => RequesterKey::Mcp(c.id),
             Requester::Plugin { id, .. } => RequesterKey::Plugin(id.clone()),
         }
     }
 
     pub fn is_plugin(&self) -> bool {
         matches!(self, Requester::Plugin { .. })
+    }
+
+    pub fn is_ask(&self) -> bool {
+        matches!(self, Requester::Ask(_))
     }
 }
 
@@ -191,7 +200,7 @@ impl WriteRequest {
     pub fn remember_offer(&self) -> &AllowOffer {
         const NONE: &AllowOffer = &AllowOffer::None;
         match (&self.requester, &self.action) {
-            (Requester::Mcp(_), _)
+            (Requester::Mcp(_) | Requester::Ask(_), _)
             | (_, WriteAction::Delete { .. } | WriteAction::RunCommand { .. }) => NONE,
             _ => &self.offer,
         }
@@ -205,7 +214,7 @@ impl WriteRequest {
         if matches!(self.action, WriteAction::RunCommand { .. }) {
             // No workspace is involved.
             let mut v = match &self.requester {
-                Requester::Mcp(_) => json!({ "tool": self.action.tool() }),
+                Requester::Mcp(_) | Requester::Ask(_) => json!({ "tool": self.action.tool() }),
                 Requester::Plugin { id, .. } => json!({
                     "plugin": &**id,
                     "action": self.action.tool(),
@@ -217,7 +226,7 @@ impl WriteRequest {
             return serde_json::to_string_pretty(&v).unwrap_or_default();
         }
         let mut v = match &self.requester {
-            Requester::Mcp(_) => json!({
+            Requester::Mcp(_) | Requester::Ask(_) => json!({
                 "tool": self.action.tool(),
                 "workspace": self.workspace.key.to_string(),
             }),

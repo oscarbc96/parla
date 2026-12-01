@@ -81,6 +81,8 @@ pub(crate) struct Shared {
     pub confirm_timeout: Duration,
     /// "Always for this session" answers of this connection; dropped with it.
     pub session_allows: SessionAllows,
+    /// The app's own assistant (Ask) calls in-process: prompts name Ask.
+    pub in_app: bool,
 }
 
 static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
@@ -231,6 +233,15 @@ impl ParlaServer {
         self
     }
 
+    /// Marks this server as the app's own assistant (Ask): its write
+    /// prompts name Ask instead of an MCP client.
+    pub fn in_app(mut self) -> ParlaServer {
+        if let Some(shared) = Arc::get_mut(&mut self.shared) {
+            shared.in_app = true;
+        }
+        self
+    }
+
     /// Shares one key store between connections, so a client that reconnects
     /// and retries a write is still recognised.
     pub fn with_idempotency(mut self, store: Arc<Idempotency>) -> ParlaServer {
@@ -258,6 +269,7 @@ impl ParlaServer {
                 idempotency: Arc::new(Idempotency::default()),
                 confirm_timeout: CONFIRM_TIMEOUT,
                 session_allows: SessionAllows::default(),
+                in_app: false,
             }),
             client: ClientId(NEXT_CLIENT.fetch_add(1, Ordering::Relaxed)),
             peer_pid,
@@ -331,7 +343,39 @@ impl ParlaServer {
         arguments: serde_json::Map<String, serde_json::Value>,
         client_name: &'static str,
     ) -> Option<CallToolResult> {
-        let tool = TOOLS.iter().find(|t| t.name == name && !is_write_tool(t))?;
+        self.call_in_process(name, false, arguments, client_name)
+            .await
+    }
+
+    /// Runs the write tool `name` in-process as client `client_name` (Ask):
+    /// the write limit, the policy, the idempotency replay and this server's
+    /// confirmer and auditor, exactly as for an MCP client. Read tools and
+    /// unknown names give `None`.
+    pub async fn call_write_tool(
+        &self,
+        name: &str,
+        arguments: serde_json::Map<String, serde_json::Value>,
+        client_name: &'static str,
+    ) -> Option<CallToolResult> {
+        self.call_in_process(name, true, arguments, client_name)
+            .await
+    }
+
+    /// This connection's limiter key.
+    pub fn client_id(&self) -> ClientId {
+        self.client
+    }
+
+    async fn call_in_process(
+        &self,
+        name: &str,
+        write: bool,
+        arguments: serde_json::Map<String, serde_json::Value>,
+        client_name: &'static str,
+    ) -> Option<CallToolResult> {
+        let tool = TOOLS
+            .iter()
+            .find(|t| t.name == name && is_write_tool(t) == write)?;
         let name = match &tool.name {
             Cow::Borrowed(s) => *s,
             Cow::Owned(_) => unreachable!("tool names are static"),
@@ -345,7 +389,7 @@ impl ParlaServer {
         let mut span = self.shared.auditor.start(&client, name);
         Some(
             match self
-                .dispatch(name, false, &request, &client, &mut span)
+                .dispatch(name, write, &request, &client, &mut span)
                 .await
             {
                 Ok(r) => {

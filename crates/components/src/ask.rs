@@ -22,6 +22,20 @@ use crate::text_input::{TextInput, TextInputEvent};
 
 const KEY_CONTEXT: &str = "AskView";
 
+/// Where a write tool call is with the user's confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskWrite {
+    /// Checked against the write policy; the user is not asked yet.
+    Pending,
+    /// The confirmation window is open.
+    Waiting,
+    Confirmed,
+    Denied,
+    /// Refused before the user was asked (writes off, rate limit, bad
+    /// arguments), or failed after the yes.
+    NotRun,
+}
+
 /// One tool call of an answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskTraceRow {
@@ -32,6 +46,17 @@ pub struct AskTraceRow {
     /// What came back (`2.1 KB`, or a failure).
     pub result: SharedString,
     pub ok: bool,
+    /// `Some` for a write tool (tagged Write instead of Read).
+    pub write: Option<AskWrite>,
+}
+
+impl AskTurn {
+    /// A write in this answer waits for the user's confirmation.
+    pub fn waiting_for_confirmation(&self) -> bool {
+        self.trace
+            .iter()
+            .any(|r| r.write == Some(AskWrite::Waiting))
+    }
 }
 
 /// A message the answer cites, by its label number.
@@ -530,6 +555,9 @@ impl AskView {
         });
 
         let phase_note = match &turn.phase {
+            AskPhase::Thinking if turn.waiting_for_confirmation() => {
+                Some(t!(l, "ask-write-waiting").into_owned())
+            }
             AskPhase::Thinking => Some(t!(l, "ask-thinking").into_owned()),
             AskPhase::Stopped => Some(t!(l, "ask-stopped").into_owned()),
             _ => None,
@@ -716,17 +744,29 @@ impl AskView {
                 div()
                     .text_size(metrics::FONT_SIZE_2XS)
                     .text_color(colors.text_muted)
-                    .child(t!(l, "ask-read-only-note").into_owned()),
+                    .child(t!(l, "ask-writes-note").into_owned()),
             )
     }
 }
 
-/// One row of the tool call trace: the tool, its arguments, what came back.
+/// One row of the tool call trace: the tool, its arguments, what came back,
+/// and whether it reads or writes. A write waiting for the user's yes has a
+/// warning border.
 fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
     let l = i18n::gpui::localizer(cx);
     let theme = cx.theme();
     let status = *theme.status();
     let tokens = parla_tokens(theme);
+    let waiting = r.write == Some(AskWrite::Waiting);
+    let (tag, tag_fg, tag_bg) = if r.write.is_some() {
+        (
+            t!(l, "ask-trace-write"),
+            status.warning,
+            tokens.warning_soft,
+        )
+    } else {
+        (t!(l, "ask-trace-read"), status.info, status.info_soft)
+    };
     div()
         .flex()
         .items_center()
@@ -735,7 +775,11 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
         .py(metrics::SPACE_3)
         .rounded(metrics::RADIUS_MD)
         .border_1()
-        .border_color(colors.border)
+        .border_color(if waiting {
+            status.warning
+        } else {
+            colors.border
+        })
         .bg(colors.surface_background)
         .text_size(metrics::FONT_SIZE_XS)
         .text_color(colors.text_muted)
@@ -752,6 +796,7 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
             div()
                 .flex_none()
                 .when(!r.ok, |d| d.text_color(tokens.danger_text))
+                .when(waiting, |d| d.text_color(colors.text))
                 .child(r.result.clone()),
         )
         .child(
@@ -759,11 +804,11 @@ fn trace_row(r: &AskTraceRow, colors: &ThemeColors, cx: &App) -> Div {
                 .flex_none()
                 .px(metrics::SPACE_2)
                 .rounded(metrics::RADIUS_XS)
-                .bg(status.info_soft)
-                .text_color(status.info)
+                .bg(tag_bg)
+                .text_color(tag_fg)
                 .text_size(metrics::FONT_SIZE_3XS)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                .child(t!(l, "ask-trace-read").into_owned()),
+                .child(tag.into_owned()),
         )
 }
 

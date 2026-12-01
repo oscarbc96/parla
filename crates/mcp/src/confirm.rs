@@ -20,6 +20,10 @@ pub struct WriteRequest {
     pub workspace: WorkspaceInfo,
     /// The display name of the user the write is made as, when known.
     pub as_user: Option<Arc<str>>,
+    /// Asked by the app's own assistant (Ask), not an MCP client: the
+    /// prompt names Ask. Set by the server from how it was built, never
+    /// from the client's name.
+    pub in_app: bool,
     pub action: WriteAction,
 }
 
@@ -34,8 +38,13 @@ impl WriteRequest {
 
 impl From<WriteRequest> for write_confirm::WriteRequest {
     fn from(r: WriteRequest) -> Self {
+        let requester = if r.in_app {
+            write_confirm::Requester::Ask(r.client)
+        } else {
+            write_confirm::Requester::Mcp(r.client)
+        };
         write_confirm::WriteRequest::new(
-            write_confirm::Requester::Mcp(r.client),
+            requester,
             write_confirm::Workspace {
                 key: r.workspace.key,
                 name: r.workspace.name,

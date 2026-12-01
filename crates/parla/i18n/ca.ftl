@@ -1109,3 +1109,6 @@ ask-trace-running = { $count ->
 }
 ask-trace-size = { $size } KB
 ask-trace-failed = Error
+ask-trace-waiting = Esperant la teva resposta
+ask-trace-confirmed = Confirmat
+ask-trace-denied = Denegat

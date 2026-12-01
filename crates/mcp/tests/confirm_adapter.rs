@@ -25,6 +25,7 @@ fn request() -> WriteRequest {
             caps: Capabilities::default(),
         },
         as_user: Some(Arc::from("Marta Vidal")),
+        in_app: false,
         action: WriteAction::Send {
             conversation_name: Arc::from("general"),
             thread: None,
@@ -62,4 +63,17 @@ fn mcp_request_keeps_its_fields_and_offers_nothing() {
     assert_eq!(shared.remember_offer(), &write_confirm::AllowOffer::None);
     assert_eq!(shared.conversation_kind, None);
     assert_eq!(shared.details(), req.details());
+}
+
+#[test]
+fn an_in_app_request_is_ask_not_an_mcp_client() {
+    let mut req = request();
+    assert!(matches!(
+        write_confirm::WriteRequest::from(req.clone()).requester,
+        write_confirm::Requester::Mcp(_)
+    ));
+    req.in_app = true;
+    let shared = write_confirm::WriteRequest::from(req);
+    assert!(shared.requester.is_ask());
+    assert_eq!(shared.remember_offer(), &write_confirm::AllowOffer::None);
 }

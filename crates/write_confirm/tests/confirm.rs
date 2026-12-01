@@ -284,3 +284,27 @@ fn write_confirm_depends_on_no_gpui() {
         "write_confirm must not depend on GPUI:\n{tree}"
     );
 }
+
+fn ask() -> Requester {
+    Requester::Ask(ClientInfo {
+        id: ClientId(9),
+        name: Arc::from("parla-ask"),
+        peer_pid: None,
+    })
+}
+
+#[test]
+fn ask_is_the_app_itself_on_the_mcp_budget() {
+    let r = ask();
+    assert!(!r.is_plugin());
+    assert!(r.is_ask());
+    assert_eq!(r.key(), write_confirm::RequesterKey::Mcp(ClientId(9)));
+    let mut req = WriteRequest::new(r, workspace(), None, send());
+    assert_eq!(req.offer, AllowOffer::None);
+    req.offer = AllowOffer::ForPlugin;
+    assert_eq!(req.remember_offer(), &AllowOffer::None);
+    // Details keep the MCP tool shape.
+    let details: serde_json::Value = serde_json::from_str(&req.details()).unwrap();
+    assert_eq!(details["tool"], "send_message");
+    assert_eq!(details["workspace"], "fake/W1");
+}

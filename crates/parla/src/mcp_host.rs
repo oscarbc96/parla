@@ -125,6 +125,24 @@ impl McpHost {
             .map(|h| h.backend.clone() as Arc<dyn mcp::backend::Backend>)
     }
 
+    /// What Ask writes through while MCP is on: the live MCP settings, the
+    /// audit log, the confirmation window and the idempotency keys, plus
+    /// the audit log's readiness. `None` while MCP is off: Ask then only
+    /// reads.
+    pub fn ask_writes(cx: &App) -> Option<crate::ask::AskWrites> {
+        let h = cx.try_global::<McpHost>()?;
+        let running = h.running.as_ref().filter(|_| h.enabled)?;
+        Some(crate::ask::AskWrites {
+            writes: mcp::local::LocalWrites {
+                settings: h.settings.clone(),
+                auditor: running.auditor.clone(),
+                confirmer: h.confirmer.clone(),
+                idempotency: h.idempotency.clone(),
+            },
+            ready: Some(running.ready.clone()),
+        })
+    }
+
     /// Applies `mcp.enabled` from the current settings.
     pub fn sync(cx: &mut App) {
         if cx.try_global::<McpHost>().is_none() {
