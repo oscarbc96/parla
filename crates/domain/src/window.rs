@@ -204,6 +204,16 @@ impl MessageWindow {
         }
     }
 
+    /// Drops the unsent row of this send, if one is held.
+    pub(crate) fn remove_unsent(&mut self, id: &ClientMsgId) -> bool {
+        let found = self
+            .msgs
+            .iter()
+            .find(|m| local(m) && m.client_msg_id.as_ref() == Some(id))
+            .map(|m| m.id.clone());
+        found.is_some_and(|m| self.remove(&m))
+    }
+
     /// A confirmed (non-pending) message with this id is held.
     pub(crate) fn has_delivered(&self, id: &MessageId) -> bool {
         self.msgs
@@ -230,6 +240,26 @@ impl MessageWindow {
     /// Insert in ts order, replacing a message with the same id or the same
     /// client id. Drops the oldest past capacity and flags `has_more_before`.
     pub(crate) fn insert(&mut self, m: Message) {
+        self.insert_evicting(m, false);
+    }
+
+    /// Inserts a history page. A page that ends at or before the oldest held
+    /// row is an older one: past capacity the window drops its newest
+    /// confirmed rows to keep it, and is detached (`has_more_after`). Unsent
+    /// rows are never dropped for it. Any other page drops the oldest, as
+    /// [`Self::insert`] does.
+    pub(crate) fn insert_page(&mut self, page: &[Message]) {
+        // Only a confirmed row bounds the history held; local rows sort last.
+        let older = self.msgs.front().filter(|f| !local(f)).is_some_and(|f| {
+            let oldest = order_key(f);
+            page.iter().all(|m| order_key(m) <= oldest)
+        });
+        for m in page {
+            self.insert_evicting(m.clone(), older);
+        }
+    }
+
+    fn insert_evicting(&mut self, m: Message, newest: bool) {
         if let Some(c) = &m.client_msg_id
             && let Some(old) = self.find_client(c)
         {
@@ -240,8 +270,18 @@ impl MessageWindow {
         let pos = self.msgs.partition_point(|x| order_key(x) <= key);
         self.msgs.insert(pos, m);
         while self.msgs.len() > self.capacity {
-            self.msgs.pop_front();
-            self.has_more_before = true;
+            if newest {
+                // Unsent rows stay to be retried: with no confirmed row left
+                // to drop, the window holds them past its capacity.
+                let Some(i) = self.msgs.iter().rposition(|x| !local(x)) else {
+                    break;
+                };
+                self.msgs.remove(i);
+                self.has_more_after = true;
+            } else {
+                self.msgs.pop_front();
+                self.has_more_before = true;
+            }
         }
         self.msgs.make_contiguous();
         self.touch();
@@ -305,6 +345,17 @@ mod tests {
         changed(&w, "mark_loaded");
         w.replace(vec![msg("c1", "2.000000", "b")], None, false, false);
         changed(&w, "replace");
+        w.insert_page(&[msg("c1", "1.500000", "older")]);
+        changed(&w, "insert_page");
+        w.insert_page(&[msg("c1", "1.000000", "oldest")]);
+        changed(&w, "insert_page past capacity");
+        assert!(w.has_more_after(), "the newest row made room");
+        w.replace(vec![msg("c1", "2.000000", "b")], None, false, false);
+        w.insert(local("3.000000", "p"));
+        changed(&w, "insert of an unsent row");
+        assert!(w.remove_unsent(&cmid("p")));
+        changed(&w, "remove_unsent");
+        assert!(!w.remove_unsent(&cmid("p")));
         let id = w.messages()[0].id.clone();
         assert!(w.remove(&id));
         changed(&w, "remove");

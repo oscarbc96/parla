@@ -538,9 +538,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             w.mark_loaded();
             let before = w.has_more_before();
             w.set_has_more_before(false);
-            for m in page.messages.iter().cloned() {
-                w.insert(m);
-            }
+            w.insert_page(&page.messages);
             let dropped = w.has_more_before();
             w.set_has_more_before(page.has_more || dropped || (before && page.messages.is_empty()));
             fx.push(Effect::Persist(PersistOp::Messages {
@@ -685,9 +683,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             page,
         } => {
             if let Some(w) = state.windows.get_mut(&conversation) {
-                for m in page.messages.iter().cloned() {
-                    w.insert(m);
-                }
+                w.insert_page(&page.messages);
                 fx.push(Effect::Changed(Changed::Timeline(conversation.clone())));
             }
             let oldest = page.messages.iter().map(|m| &m.id.ts).min();
@@ -779,10 +775,18 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                     };
                     crate::thread_follow::replied(state, root, &mut fx);
                 }
-                if (m.thread_root.is_none() || m.broadcast)
-                    && state.windows.get(&conversation).is_none_or(|w| w.is_live())
-                {
-                    window(state, &conversation).insert(m.clone());
+                if m.thread_root.is_none() || m.broadcast {
+                    match state.windows.get_mut(&conversation) {
+                        // A detached window ends before the sent message:
+                        // its unsent row goes, and the message arrives with
+                        // the newer pages.
+                        Some(w) if !w.is_live() => {
+                            if let Some(c) = &m.client_msg_id {
+                                w.remove_unsent(c);
+                            }
+                        }
+                        _ => window(state, &conversation).insert(m.clone()),
+                    }
                 }
                 fx.push(Effect::Persist(PersistOp::Messages {
                     conversation: conversation.clone(),
