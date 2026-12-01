@@ -755,8 +755,12 @@ impl WorkspaceSession {
         self.run(
             cx,
             async move {
-                let counts = p.counts().await?;
+                // Read what is stored before the network call: a live post (or
+                // the echo of a queued send) that lands while counts is in
+                // flight must not move where the catch-up starts, or whatever
+                // was posted while offline below it is never fetched.
                 let stored = st.latest_all(&ws).await.unwrap_or_default();
+                let counts = p.counts().await?;
                 Ok::<_, ProviderError>((counts, stored))
             },
             |s, r, cx| {

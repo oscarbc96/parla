@@ -638,3 +638,53 @@ async fn a_hole_out_of_reach_returns_to_the_newest_messages(cx: &mut TestAppCont
     });
     assert_eq!(window_newest(cx, &s), Some(ts("200.000000")));
 }
+
+/// A live post lands while the counts request is still in flight. The catch-up
+/// must start from what was stored before the reconnect, not from that post,
+/// or the message sent while offline between the two is skipped for good.
+#[gpui::test]
+async fn reconnect_catch_up_starts_before_a_live_post_that_beats_the_counts(
+    cx: &mut TestAppContext,
+) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    // M1 was posted while offline: on the provider, not stored.
+    e.provider.add_message(msg("C1", "2.000000", "offline"));
+    e.provider.add_message(msg("C1", "3.000000", "live"));
+    e.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("3.000000")),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+    }]);
+    e.provider.hold(Op::Counts);
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: true });
+    settle(cx);
+    e.provider
+        .push(ProviderEvent::MessagePosted(msg("C1", "3.000000", "live")));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws()))
+            .ok()
+            .and_then(|m| m.get(&cid("C1")).cloned())
+            == Some(ts("3.000000"))
+    });
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.state().windows[&cid("C1")]
+                .messages()
+                .iter()
+                .any(|m| m.id.ts == ts("2.000000"))
+        })
+    });
+}
