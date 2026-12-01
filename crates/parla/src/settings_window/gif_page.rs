@@ -106,6 +106,15 @@ pub struct GithubExecState {
 
 impl gpui::Global for GithubExecState {}
 
+/// Set by the visual tests: every official plugin counts as packaged in this
+/// build, at its manifest's version, so the plugin browser's golden does not
+/// depend on whether `plugins:package` ran before the build (CI's UI job does
+/// not run it).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PinnedCatalogPackaged;
+
+impl gpui::Global for PinnedCatalogPackaged {}
+
 /// Plugin stops a scenario pins, ahead of the manager's record: the stopped
 /// card then shows without running a plugin until it fails.
 #[derive(Clone, Debug, Default)]
