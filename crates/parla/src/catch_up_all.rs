@@ -314,7 +314,9 @@ pub fn start(
     };
     let mut data = CatchUpAllData::new(period);
     data.model = ai.model.clone().map(Into::into);
-    data.local = ai::is_local_endpoint(&ai.endpoint);
+    data.local = ai::is_local_endpoint(crate::ai_backend::endpoint(&ai));
+    data.company =
+        crate::ai_backend::company(&i18n::gpui::localizer(cx), ai.provider).map(Into::into);
     data.threads = threads;
     data.status = match &model {
         Ok(_) => CatchUpStatus::Generating,

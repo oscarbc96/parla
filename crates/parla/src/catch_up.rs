@@ -620,7 +620,8 @@ fn fill(
         .collect();
     let mut data = CatchUpData::new(snap.name.clone());
     data.model = ai.model.clone().map(Into::into);
-    data.local = ai::is_local_endpoint(&ai.endpoint);
+    data.local = ai::is_local_endpoint(crate::ai_backend::endpoint(ai));
+    data.company = crate::ai_backend::company(l, ai.provider).map(Into::into);
     data.status = status;
     data.people = people(&keys, &held, snap.me.as_ref(), l);
     data.channels = snap

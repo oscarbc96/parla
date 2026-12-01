@@ -82,6 +82,42 @@ async fn delete_all_without_settings_keeps_them_but_removes_plugins(cx: &mut Tes
 }
 
 #[gpui::test]
+async fn delete_all_withdraws_cloud_ai_consent_even_when_settings_stay(cx: &mut TestAppContext) {
+    let e = env(
+        cx,
+        r#"{ "ai": { "enabled": true, "provider": "anthropic", "cloud_consent": ["anthropic"],
+            "endpoint": "https://api.anthropic.com/v1", "model": "claude-haiku-4-5" } }"#,
+    );
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(false, cx));
+    task.await.unwrap();
+
+    let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
+    assert!(!text.contains("cloud_consent"), "{text}");
+    // The cloud provider and its model go too: back to Ollama's defaults.
+    assert!(!text.contains("anthropic"), "{text}");
+    assert!(!text.contains("claude"), "{text}");
+    assert!(
+        text.contains("\"enabled\": true"),
+        "other settings stay: {text}"
+    );
+}
+
+#[gpui::test]
+async fn delete_all_keeps_a_local_ai_provider(cx: &mut TestAppContext) {
+    let e = env(
+        cx,
+        r#"{ "ai": { "provider": "lmstudio", "endpoint": "http://localhost:1234/v1", "model": "qwen" } }"#,
+    );
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(false, cx));
+    task.await.unwrap();
+
+    let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
+    assert!(text.contains("lmstudio") && text.contains("qwen"), "{text}");
+}
+
+#[gpui::test]
 async fn delete_all_with_settings_removes_them(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
     config_files(&e);

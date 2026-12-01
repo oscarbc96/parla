@@ -156,6 +156,8 @@ pub struct CatchUpAllData {
     pub period: CatchUpPeriod,
     pub model: Option<SharedString>,
     pub local: bool,
+    /// The company of a cloud provider, named by the model chip.
+    pub company: Option<SharedString>,
     pub workspaces: Vec<CatchUpWorkspace>,
     pub replies: Vec<NeedsReply>,
     pub actions: ActionItems,
@@ -169,6 +171,7 @@ impl CatchUpAllData {
             period,
             model: None,
             local: true,
+            company: None,
             workspaces: Vec::new(),
             replies: Vec::new(),
             actions: ActionItems::Omitted,
@@ -290,7 +293,7 @@ impl CatchUpAllView {
             .data
             .model
             .as_ref()
-            .map(|model| model_chip(model, self.data.local, cx));
+            .map(|model| model_chip(model, self.data.local, self.data.company.as_ref(), cx));
         let busy = matches!(self.data.status, CatchUpStatus::Generating);
         let regenerate = on_activate_app(
             ghost(

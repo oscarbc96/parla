@@ -1,13 +1,13 @@
 ---
 title: IA
-description: Conecta Parla con un modelo en tu propio ordenador con Ollama, LM Studio o un servidor compatible con OpenAI. Desactivado por defecto y solo local.
+description: Conecta Parla con un modelo en tu ordenador (Ollama, LM Studio, compatible con OpenAI) o, si lo aceptas, con Anthropic. Desactivado por defecto.
 ---
 
-Las funciones de IA de Parla (puesta al día, resúmenes y Preguntar, a medida que
-lleguen) usan un modelo de lenguaje que se ejecuta en tu propio ordenador. Están
-desactivadas hasta que las actives, y esta versión solo habla con servidores de
-modelos locales: Ollama, LM Studio o cualquier servidor que hable la API
-compatible con OpenAI. Parla no tiene un servicio de IA propio ni envía nada a
+Las funciones de IA de Parla (puesta al día, resúmenes y Preguntar) usan el
+modelo de lenguaje que elijas. Están desactivadas hasta que las actives. El
+modelo puede ejecutarse en tu propio ordenador, con Ollama, LM Studio o
+cualquier servidor que hable la API compatible con OpenAI, o, si lo aceptas, en
+la nube de Anthropic. Parla no tiene un servicio de IA propio ni envía nada a
 uno.
 
 ## Configurar Ollama
@@ -48,13 +48,41 @@ nunca la registra. Si el servidor rechaza la clave, Probar conexión muestra
 **rechazó la clave**; su botón **Ajustes de IA** te lleva al campo **Clave de
 API**.
 
+## Usar Anthropic (nube, con tu permiso)
+
+Anthropic es un proveedor en la nube: cuando usas la puesta al día o Preguntar
+con él, los mensajes que leen salen de tu ordenador hacia Anthropic. Parla te
+pregunta antes de que eso pueda pasar.
+
+1. Crea una clave de API en tu cuenta de Anthropic.
+2. En **Ajustes > IA**, activa **Usar funciones de IA** y pulsa la tarjeta
+   **Anthropic** (marcada como **Remoto**).
+3. La primera vez, un diálogo pregunta **¿Enviar mensajes a Anthropic?** Dice
+   qué se envía y da la dirección de la política de privacidad de Anthropic
+   (`https://www.anthropic.com/legal/privacy`). Pulsa **Usar Anthropic** para
+   aceptar; **Cancelar** deja el proveedor como estaba. Se pregunta una vez por
+   proveedor en la nube; la respuesta se guarda como `ai.cloud_consent`.
+4. Pega la clave en **Clave de API** y pulsa **Guardar**, elige el **Modelo de
+   chat** (la lista viene de la lista de modelos de Anthropic) y pulsa
+   **Probar conexión**.
+
+El endpoint es siempre `https://api.anthropic.com/v1`; no hay campo de
+endpoint, y un `ai.endpoint` escrito a mano se ignora. La clave se guarda en el
+llavero del sistema como `ai/anthropic`, nunca en `settings.json`, y solo se
+envía a `api.anthropic.com`, en la cabecera `x-api-key`, nunca a un servidor
+local ni a una redirección. Anthropic no tiene API de embeddings, así que la
+fila **Modelo de embeddings** se oculta mientras Anthropic está elegido. OpenAI
+y Google aparecen como **Aún no disponible**.
+
 ## La página de IA
 
 - **Usar funciones de IA** es el interruptor general. Mientras está desactivado,
   Parla no contacta con ningún servidor de modelos, ni siquiera para listarlos.
-- **Proveedor** elige el servidor. Al elegir uno también se fija su endpoint
-  local por defecto. Anthropic, OpenAI y Google aparecen como **Aún no
-  disponible**.
+- **Proveedor** elige el servidor. La primera fila tiene los servidores de tu
+  ordenador; al elegir uno también se fija su endpoint local por defecto. La
+  segunda fila tiene los proveedores en la nube, marcados como **Remoto**:
+  Anthropic (tras el diálogo de permiso), y OpenAI y Google, que aparecen como
+  **Aún no disponible**.
 - **Modelo de chat** y **Modelo de embeddings** listan los modelos que el
   servidor indicó al abrir la página. **Actualizar** vuelve a preguntar; Parla
   nunca pregunta con un temporizador.
@@ -72,6 +100,11 @@ Cuando algo falla, la página dice qué pasa y cómo arreglarlo:
 - **Tardó demasiado**, **rechazó la clave** o **envió una respuesta que Parla no
   puede leer**: comprueba que el servidor está en marcha y que el endpoint es la
   dirección de su API, y pulsa **Reintentar**.
+- **Pidió a Parla que vaya más despacio**: el proveedor limita tus peticiones.
+  La tarjeta dice cuánto esperar cuando el proveedor lo indica; luego pulsa
+  **Reintentar**.
+- **Se agotó tu crédito**: la cuenta del proveedor no tiene crédito ni cuota.
+  Añade crédito o sube el límite en esa cuenta y pulsa **Reintentar**.
 
 ## Ponerse al día en un espacio de trabajo
 
@@ -97,7 +130,9 @@ más recientes de cada una, recortados a unos 2000 tokens por conversación. Sol
 se ejecuta cuando la abres o pulsas **Regenerar**, nunca en segundo plano, y al
 cerrarla se cancela la petición en curso. Los resúmenes solo se guardan
 mientras la vista está abierta; no se guarda nada en el disco. La cabecera
-muestra el modelo y si se ejecuta en este ordenador (**Local**).
+muestra el modelo y si se ejecuta en este ordenador (**Local**), en otro servidor
+(**Remoto**) o en un proveedor en la nube, cuyo nombre aparece en la etiqueta
+(`claude-haiku-4-5 · Anthropic`) con el mismo fondo de Remoto.
 
 Si la IA está desactivada, no hay ningún modelo elegido o el servidor falla, la
 vista lo indica encima de las tarjetas, con **Ajustes de IA** y **Reintentar**.
@@ -183,21 +218,45 @@ nativas recibe las herramientas descritas en el mensaje del sistema.
 ## Privacidad
 
 La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al
-endpoint de la página de IA, y solo cuando usas una función de IA. Un servidor
+proveedor de la página de IA, y solo cuando usas una función de IA. Un servidor
 en `localhost`, `127.0.0.1` o `::1` lo mantiene todo en tu ordenador. Si
 escribes un endpoint en otra máquina, la página te avisa de que el texto que
 envíes a las funciones de IA sale de tu ordenador. Las peticiones nunca siguen
 una redirección ni pasan por un proxy, así que solo llegan a la dirección que
 escribiste.
 
+Con un proveedor en la nube (Anthropic), esto es lo que se envía, adónde y
+cuándo:
+
+- **Qué**: en la puesta al día, los mensajes no leídos que lee (su texto, los
+  nombres de los autores y de las conversaciones, dentro de los límites de
+  arriba); en Preguntar, tu pregunta, las preguntas y respuestas anteriores de
+  la misma conversación y lo que devuelven las herramientas de lectura de Parla
+  (mensajes, nombres de conversaciones y de personas, mensajes directos
+  incluidos); y la clave de API.
+- **Adónde**: solo a `api.anthropic.com`, por HTTPS.
+- **Cuándo**: solo cuando abres la puesta al día, eliges un periodo, pulsas
+  **Regenerar** o haces una pregunta, además de la lista de modelos al abrir la
+  página de IA, **Actualizar** y **Probar conexión** (que envían la clave pero
+  ningún mensaje). No se envía nada mientras la IA está desactivada ni antes de
+  que aceptes en el diálogo de permiso.
+
+Anthropic trata lo que recibe según su propia política de privacidad.
+**Eliminar todos los datos** borra las claves de API y el permiso para la nube,
+aunque conserves los ajustes; los ajustes conservados vuelven a Ollama sin
+ningún modelo elegido. Un `settings.json` que nombra un proveedor en la nube
+sin su permiso funciona igual: Parla lo lee como Ollama y no envía nada a ese
+proveedor.
+
 Los ajustes se guardan en `settings.json` bajo `ai`:
 
-| Clave                 | Significado                                                     |
-| --------------------- | --------------------------------------------------------------- |
-| `ai.enabled`          | El interruptor general, `false` por defecto                     |
-| `ai.provider`         | `ollama` (por defecto), `lmstudio` u `openai_compatible`        |
-| `ai.endpoint`         | La dirección del servidor, `http://localhost:11434` por defecto |
-| `ai.model`            | El modelo de chat, como lo llama el servidor, o `null`          |
-| `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                  |
+| Clave                 | Significado                                                           |
+| --------------------- | --------------------------------------------------------------------- |
+| `ai.enabled`          | El interruptor general, `false` por defecto                           |
+| `ai.provider`         | `ollama` (por defecto), `lmstudio`, `openai_compatible` o `anthropic` |
+| `ai.endpoint`         | La dirección del servidor, `http://localhost:11434` por defecto       |
+| `ai.model`            | El modelo de chat, como lo llama el servidor, o `null`                |
+| `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                        |
+| `ai.cloud_consent`    | Los proveedores en la nube que aceptaste, como `["anthropic"]`        |
 
 La clave de API no es un ajuste: nunca se escribe en `settings.json`.

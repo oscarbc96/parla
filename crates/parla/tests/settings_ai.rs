@@ -203,9 +203,12 @@ fn the_page_replaces_the_placeholder_and_is_off_by_default(cx: &mut TestAppConte
     assert!(drawn(vcx, "settings-ai-enabled"));
     assert!(drawn(vcx, "settings-ai-provider-ollama"));
     assert!(drawn(vcx, "settings-ai-local-note"));
-    // Cloud providers are listed by the board, but not offered yet.
-    assert!(drawn(vcx, "settings-ai-provider-anthropic-unavailable"));
-    click(vcx, "settings-ai-provider-anthropic-unavailable");
+    // The cloud providers are Remote cards; the ones not offered yet do
+    // nothing.
+    assert!(drawn(vcx, "settings-ai-provider-anthropic"));
+    assert!(drawn(vcx, "settings-ai-provider-openai-unavailable"));
+    assert!(drawn(vcx, "settings-ai-provider-google-unavailable"));
+    click(vcx, "settings-ai-provider-google-unavailable");
     click(vcx, "settings-ai-test");
     click(vcx, "settings-ai-refresh");
     assert_eq!(fake.calls(), 0, "nothing is sent while AI is off");
@@ -468,5 +471,121 @@ fn unauthorized_points_at_the_key_field(cx: &mut TestAppContext) {
     assert_eq!(
         stored(vcx, "ai/localhost:8080").as_deref(),
         Some("sk-fixed")
+    );
+}
+
+const OFFICIAL: &str = "https://api.anthropic.com/v1";
+
+fn consent_open(vcx: &mut VisualTestContext) -> bool {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    drawn(vcx, "confirm-ok")
+}
+
+fn answer(vcx: &mut VisualTestContext, confirm: bool) {
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    click(
+        vcx,
+        if confirm {
+            "confirm-ok"
+        } else {
+            "confirm-cancel"
+        },
+    );
+    reload(vcx);
+}
+
+#[gpui::test]
+fn choosing_anthropic_asks_for_consent_once(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["claude-haiku-4-5"]));
+    let (_dir, paths) = setup(cx, Some(r#"{"ai":{"enabled":true}}"#), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-provider-anthropic");
+    assert!(consent_open(vcx), "the consent dialog opens");
+    answer(vcx, false);
+    let ai = live(vcx).ai;
+    assert_eq!(ai.provider, AiProvider::Ollama, "cancel keeps the provider");
+    assert!(ai.cloud_consent.is_empty());
+    assert!(!fake.endpoints.lock().unwrap().iter().any(|e| e == OFFICIAL));
+
+    click(vcx, "settings-ai-provider-anthropic");
+    answer(vcx, true);
+    let ai = live(vcx).ai;
+    assert_eq!(ai.provider, AiProvider::Anthropic);
+    assert_eq!(ai.cloud_consent, ["anthropic"]);
+    assert_eq!(ai.endpoint, OFFICIAL);
+
+    // Consent is asked once per provider.
+    click(vcx, "settings-ai-provider-ollama");
+    reload(vcx);
+    click(vcx, "settings-ai-provider-anthropic");
+    assert!(!consent_open(vcx));
+    reload(vcx);
+    assert_eq!(live(vcx).ai.provider, AiProvider::Anthropic);
+}
+
+const ANTHROPIC: &str = r#"{"ai":{"enabled":true,"provider":"anthropic","cloud_consent":["anthropic"],"endpoint":"https://llm.example.com/v1"}}"#;
+
+#[gpui::test]
+fn the_anthropic_key_goes_only_to_the_official_host(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["claude-haiku-4-5"]));
+    let (_dir, paths) = setup(cx, Some(ANTHROPIC), &fake);
+    let (_view, vcx) = open(cx, &paths);
+    // The endpoint is fixed: no field, and a hand-edited one is ignored.
+    assert!(!drawn(vcx, "settings-ai-endpoint"));
+    assert!(drawn(vcx, "settings-ai-key"));
+    assert_eq!(fake.last(), (OFFICIAL.into(), None));
+
+    type_key(vcx, "sk-ant-test");
+    assert_eq!(stored(vcx, "ai/anthropic").as_deref(), Some("sk-ant-test"));
+    let file = std::fs::read_to_string(&paths.settings).unwrap_or_default();
+    assert!(!file.contains("sk-ant"), "never in settings.json");
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), (OFFICIAL.into(), Some("sk-ant-test".into())));
+
+    // A local server never gets the Anthropic key.
+    click(vcx, "settings-ai-provider-ollama");
+    reload(vcx);
+    click(vcx, "settings-ai-test");
+    assert_eq!(fake.last(), ("http://localhost:11434".into(), None));
+}
+
+#[gpui::test]
+fn a_cloud_provider_without_consent_is_never_asked(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["claude-haiku-4-5"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(r#"{"ai":{"enabled":true,"provider":"anthropic"}}"#),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-test");
+    // It reads as Ollama: the page asks the local server, never Anthropic.
+    assert_eq!(live(vcx).ai.provider, AiProvider::Ollama);
+    assert!(
+        fake.endpoints
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|e| e == "http://localhost:11434")
+    );
+}
+
+#[test]
+fn cloud_keys_are_named_by_provider() {
+    let s = settings::AiSettings {
+        provider: AiProvider::Anthropic,
+        endpoint: "https://llm.example.com/v1".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        parla::ai_backend::key_name(&s).as_deref(),
+        Some("ai/anthropic")
+    );
+    assert_eq!(parla::ai_backend::config(&s).endpoint, OFFICIAL);
+    assert_eq!(
+        parla::ai_backend::config(&s).backend,
+        ai::Backend::Anthropic
     );
 }

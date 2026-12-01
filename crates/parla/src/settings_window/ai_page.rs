@@ -1,12 +1,15 @@
 //! The AI page of the Settings window (the SettingsAI board): the master
-//! switch, the provider (local servers only: Ollama, LM Studio and any
-//! OpenAI-compatible endpoint; the board's cloud providers are listed as
-//! not available yet), the endpoint, the chat and embeddings models, Test
-//! connection with the provider error card, and the privacy note.
+//! switch, the provider (the local servers Ollama, LM Studio and any
+//! OpenAI-compatible endpoint, then the Remote cloud cards: Anthropic, with
+//! OpenAI and Google not offered yet), the endpoint (local servers only; a
+//! cloud provider's host is fixed), the API key, the chat and embeddings
+//! models, Test connection with the provider error card, and the privacy note.
 //!
-//! Nothing reaches a model server while the switch is off. With it on, the
-//! models are listed once when the page opens or the server changes, and
-//! again only on Refresh or Test connection: no polling, no timer.
+//! A cloud provider is chosen only after its one-time consent dialog, kept in
+//! `ai.cloud_consent`. Nothing reaches a model server while the switch is
+//! off. With it on, the models are listed once when the page opens or the
+//! server changes, and again only on Refresh or Test connection: no polling,
+//! no timer.
 
 use ai::AiError;
 use components::ai_problem::{AiProblemActions, ai_problem_card};
@@ -37,6 +40,8 @@ pub enum AiChange {
     Endpoint(String),
     Model(Option<String>),
     EmbeddingsModel(Option<String>),
+    /// The cloud providers the user consented to (`["anthropic"]`).
+    CloudConsent(Vec<String>),
 }
 
 impl SettingChange for AiChange {
@@ -47,6 +52,7 @@ impl SettingChange for AiChange {
             Self::Endpoint(_) => &["ai", "endpoint"],
             Self::Model(_) => &["ai", "model"],
             Self::EmbeddingsModel(_) => &["ai", "embeddings_model"],
+            Self::CloudConsent(_) => &["ai", "cloud_consent"],
         })
     }
 
@@ -56,6 +62,7 @@ impl SettingChange for AiChange {
             Self::Provider(v) => json_text(v),
             Self::Endpoint(v) => json_text(v),
             Self::Model(v) | Self::EmbeddingsModel(v) => json_text(v),
+            Self::CloudConsent(v) => json_text(v),
         }
     }
 }
@@ -108,26 +115,32 @@ pub(super) struct AiUi {
     _key_task: Option<Task<()>>,
 }
 
-/// The cloud providers the board lists; not offered in this version.
-const UNAVAILABLE: [(&str, &str); 3] = [
-    ("anthropic", "settings-ai-provider-anthropic"),
+/// The cloud providers the board lists that this version does not offer yet.
+const UNAVAILABLE: [(&str, &str); 2] = [
     ("openai", "settings-ai-provider-openai"),
     ("google", "settings-ai-provider-google"),
 ];
-
-fn provider_id(p: AiProvider) -> &'static str {
-    match p {
-        AiProvider::Ollama => "ollama",
-        AiProvider::LmStudio => "lmstudio",
-        AiProvider::OpenAiCompatible => "openai_compatible",
-    }
-}
 
 fn provider_icon(p: AiProvider) -> IconName {
     match p {
         AiProvider::Ollama => IconName::Server,
         AiProvider::LmStudio => IconName::Monitor,
         AiProvider::OpenAiCompatible => IconName::Link,
+        AiProvider::Anthropic => IconName::Globe,
+    }
+}
+
+/// Whether the provider has an embeddings API (Anthropic has none).
+fn offers_embeddings(p: AiProvider) -> bool {
+    p != AiProvider::Anthropic
+}
+
+/// The address of a cloud provider's privacy policy, shown as plain text in
+/// its consent dialog.
+fn privacy_policy(p: AiProvider) -> &'static str {
+    match p {
+        AiProvider::Anthropic => "https://www.anthropic.com/legal/privacy",
+        AiProvider::Ollama | AiProvider::LmStudio | AiProvider::OpenAiCompatible => "",
     }
 }
 
@@ -262,12 +275,67 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A provider card was pressed: a cloud provider without consent asks
+    /// first; the others are chosen at once. Public for the visual scenarios.
+    pub fn press_ai_provider(
+        &mut self,
+        p: AiProvider,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let s = self.settings(cx).ai;
+        if s.has_consent(p) {
+            self.choose_ai_provider(p, cx);
+            return;
+        }
+        let l = i18n::gpui::localizer(cx);
+        let company = ai_backend::provider_name(&l, p);
+        let body = [
+            t!(l, "settings-ai-consent-body", company = company.clone()).into_owned(),
+            t!(
+                l,
+                "settings-ai-consent-policy",
+                company = company.clone(),
+                url = privacy_policy(p)
+            )
+            .into_owned(),
+        ]
+        .join("\n\n");
+        self.confirm(
+            t!(l, "settings-ai-consent-title", company = company.clone()).into_owned(),
+            body,
+            t!(l, "settings-ai-consent-confirm", company = company).into_owned(),
+            false,
+            Some(IconName::Globe),
+            crate::app_confirm::Extras {
+                subtitle: Some(t!(l, "settings-ai-consent-subtitle").into_owned()),
+                ..Default::default()
+            },
+            window,
+            cx,
+            move |v, _, cx| v.consent_and_choose(p, cx),
+        );
+    }
+
+    /// The user agreed in the consent dialog: remember it, then choose `p`.
+    fn consent_and_choose(&mut self, p: AiProvider, cx: &mut Context<Self>) {
+        let mut consent = self.settings(cx).ai.cloud_consent;
+        if !consent.iter().any(|c| c == p.id()) {
+            consent.push(p.id().to_owned());
+            self.apply(AiChange::CloudConsent(consent), cx);
+        }
+        self.choose_ai_provider(p, cx);
+    }
+
     fn choose_ai_provider(&mut self, p: AiProvider, cx: &mut Context<Self>) {
         let s = self.settings(cx).ai;
         if s.provider == p {
             return;
         }
         self.apply(AiChange::Provider(p), cx);
+        if !offers_embeddings(p) && s.embeddings_model.is_some() {
+            self.apply(AiChange::EmbeddingsModel(None), cx);
+        }
         self.apply(AiChange::Endpoint(p.default_endpoint().into()), cx);
         if let Some(ui) = self.ai.as_mut() {
             ui.endpoint_dirty = false;
@@ -425,8 +493,10 @@ impl SettingsView {
         if on && !self.ai.as_ref().is_some_and(|u| u.asked) {
             self.ask_ai(false, cx);
         }
-        // Only an OpenAI-compatible server takes a key.
-        let wants_key = s.provider == AiProvider::OpenAiCompatible;
+        // An OpenAI-compatible server and the cloud providers take a key; a
+        // cloud provider's host is fixed, so it has no endpoint field.
+        let cloud = s.provider.is_cloud();
+        let wants_key = cloud || s.provider == AiProvider::OpenAiCompatible;
         if wants_key {
             self.refresh_ai_key(ai_backend::key_name(&s), cx);
         }
@@ -460,13 +530,20 @@ impl SettingsView {
             subtle,
         );
 
-        // Providers: the local ones to choose from, then the board's cloud
-        // providers, not offered yet.
-        let mut grid = div().grid().grid_cols(3).gap(metrics::SPACE_4);
+        // Providers: the local servers, then the Remote cloud cards (the ones
+        // not offered yet are drawn but do nothing).
+        let mut local_grid = div().grid().grid_cols(3).gap(metrics::SPACE_4);
+        let mut cloud_grid = div().grid().grid_cols(3).gap(metrics::SPACE_4);
         for p in AiProvider::ALL {
-            let id = provider_id(p);
+            let id = p.id();
             let selected = s.provider == p;
-            let local = p != AiProvider::OpenAiCompatible;
+            let (tag_text, ground) = if p.is_cloud() {
+                (t!(l, "settings-ai-tag-remote"), tokens.warning_soft)
+            } else if p == AiProvider::OpenAiCompatible {
+                (t!(l, "settings-ai-tag-custom"), tokens.info_soft)
+            } else {
+                (t!(l, "settings-ai-tag-local"), tokens.success_soft)
+            };
             let art = div()
                 .flex()
                 .items_center()
@@ -476,22 +553,10 @@ impl SettingsView {
                         .size(metrics::ICON_SIZE_MD)
                         .color(colors.text_muted),
                 )
-                .child(if local {
-                    tag(
-                        t!(l, "settings-ai-tag-local").into_owned(),
-                        tokens.success_soft,
-                        colors.text,
-                    )
-                } else {
-                    tag(
-                        t!(l, "settings-ai-tag-custom").into_owned(),
-                        tokens.info_soft,
-                        colors.text,
-                    )
-                })
+                .child(tag(tag_text.into_owned(), ground, colors.text))
                 .into_any_element();
             let description = ai_backend::short_endpoint(if selected {
-                &s.endpoint
+                ai_backend::endpoint(&s)
             } else {
                 p.default_endpoint()
             });
@@ -506,55 +571,50 @@ impl SettingsView {
             )
             .role(gpui::Role::RadioButton)
             .aria_label(ai_backend::provider_name(l, p));
-            grid = grid.child(self.wire(card, cx, move |v, _, cx| v.choose_ai_provider(p, cx)));
+            let card = self.wire(card, cx, move |v, window, cx| {
+                v.press_ai_provider(p, window, cx)
+            });
+            if p.is_cloud() {
+                cloud_grid = cloud_grid.child(card);
+            } else {
+                local_grid = local_grid.child(card);
+            }
         }
-        let mut later = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(metrics::SPACE_5);
         for (id, name) in UNAVAILABLE {
-            let item = div()
-                .id(format!("settings-ai-provider-{id}-unavailable"))
-                .debug_selector(move || format!("settings-ai-provider-{id}-unavailable"))
+            let art = div()
                 .flex()
                 .items_center()
                 .gap(metrics::SPACE_3)
                 .child(
                     Icon::new(IconName::Globe)
-                        .size(metrics::ICON_SIZE_SM)
+                        .size(metrics::ICON_SIZE_MD)
                         .color(subtle),
-                )
-                .child(
-                    div()
-                        .text_size(metrics::FONT_SIZE_SM)
-                        .text_color(colors.text_muted)
-                        .child(l.format("parla", name, None).into_owned()),
                 )
                 .child(tag(
                     t!(l, "settings-ai-tag-remote").into_owned(),
                     tokens.warning_soft,
                     colors.text,
-                ));
-            later = later.child(disabled(item, l));
-        }
-        let later = div()
-            .flex()
-            .flex_col()
-            .gap(metrics::SPACE_2)
-            .child(
-                div()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(subtle)
-                    .child(t!(l, "settings-ai-not-available").into_owned()),
+                ))
+                .into_any_element();
+            let card = choice_card_with_art(
+                format!("settings-ai-provider-{id}-unavailable"),
+                l.format("parla", name, None).into_owned(),
+                t!(l, "settings-ai-not-available").into_owned(),
+                Some(art),
+                false,
+                &colors,
+                subtle,
             )
-            .child(later);
+            .debug_selector(move || format!("settings-ai-provider-{id}-unavailable"))
+            .aria_label(l.format("parla", name, None).into_owned());
+            cloud_grid = cloud_grid.child(disabled(card, l).opacity(0.6));
+        }
         let providers_body = div()
             .flex()
             .flex_col()
-            .gap(metrics::SPACE_5)
-            .child(grid)
-            .child(later);
+            .gap(metrics::SPACE_4)
+            .child(local_grid)
+            .child(cloud_grid);
 
         // Connection: endpoint, models, Test connection and its result.
         let focused = input.focus_handle(cx).is_focused(window);
@@ -679,6 +739,13 @@ impl SettingsView {
                 t!(l, "settings-ai-key-failed")
             } else if key_saved {
                 t!(l, "settings-ai-key-saved-help")
+            } else if cloud {
+                t!(
+                    l,
+                    "settings-ai-key-help-cloud",
+                    company = ai_backend::provider_name(l, s.provider),
+                    host = ai_backend::short_endpoint(ai_backend::endpoint(&s))
+                )
             } else {
                 t!(l, "settings-ai-key-help")
             };
@@ -814,13 +881,15 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(metrics::SPACE_3)
-            .child(settings_row(
-                t!(l, "settings-ai-endpoint").into_owned(),
-                Some(t!(l, "settings-ai-endpoint-help").into_owned().into()),
-                endpoint_control,
-                &colors,
-                subtle,
-            ))
+            .when(!cloud, |d| {
+                d.child(settings_row(
+                    t!(l, "settings-ai-endpoint").into_owned(),
+                    Some(t!(l, "settings-ai-endpoint-help").into_owned().into()),
+                    endpoint_control,
+                    &colors,
+                    subtle,
+                ))
+            })
             .children(key_row)
             .child(settings_row(
                 t!(l, "settings-ai-model").into_owned(),
@@ -834,13 +903,15 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
-            .child(settings_row(
-                t!(l, "settings-ai-embeddings").into_owned(),
-                Some(t!(l, "settings-ai-embeddings-help").into_owned().into()),
-                embeddings_select,
-                &colors,
-                subtle,
-            ))
+            .when(offers_embeddings(s.provider), |d| {
+                d.child(settings_row(
+                    t!(l, "settings-ai-embeddings").into_owned(),
+                    Some(t!(l, "settings-ai-embeddings-help").into_owned().into()),
+                    embeddings_select,
+                    &colors,
+                    subtle,
+                ))
+            })
             .child(
                 div()
                     .flex()
@@ -852,8 +923,9 @@ impl SettingsView {
             )
             .children(problem);
 
-        // Privacy: local only, and a warning when the endpoint is not.
-        let remote = !ai::is_local_endpoint(&s.endpoint);
+        // Privacy: local only, and a warning when the endpoint is not; a
+        // cloud provider names the company the messages go to.
+        let remote = !ai::is_local_endpoint(ai_backend::endpoint(&s));
         let privacy_body = div()
             .w_full()
             .flex()
@@ -880,13 +952,27 @@ impl SettingsView {
                             .child(t!(l, "settings-ai-local-note").into_owned()),
                     ),
             )
-            .when(remote, |d| {
+            .when(remote && !cloud, |d| {
                 d.child(notice(
                     "settings-ai-remote-warning",
                     t!(
                         l,
                         "settings-ai-remote-warning",
                         endpoint = ai_backend::short_endpoint(&s.endpoint)
+                    )
+                    .into_owned(),
+                    tokens.warning_soft,
+                    &colors,
+                ))
+            })
+            .when(cloud, |d| {
+                d.child(notice(
+                    "settings-ai-cloud-warning",
+                    t!(
+                        l,
+                        "settings-ai-cloud-warning",
+                        company = ai_backend::provider_name(l, s.provider),
+                        host = ai_backend::short_endpoint(ai_backend::endpoint(&s))
                     )
                     .into_owned(),
                     tokens.warning_soft,

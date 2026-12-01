@@ -683,7 +683,7 @@ impl AskRoot {
             )
             .into_owned()
             .into(),
-            local: ai::is_local_endpoint(&s.endpoint),
+            local: ai::is_local_endpoint(ai_backend::endpoint(s)),
         });
         let tz = components::time_zone(cx);
         let now = components::now(cx);

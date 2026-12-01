@@ -319,7 +319,58 @@ fn ai_providers_parse_and_have_local_default_endpoints() {
         assert_eq!(s.ai.model.as_deref(), Some("m"));
         assert_eq!(provider.default_endpoint(), endpoint);
     }
-    assert!(parse_layers(&[default_layer(), user(r#"{"ai":{"provider":"anthropic"}}"#)]).is_err());
+    assert!(parse_layers(&[default_layer(), user(r#"{"ai":{"provider":"mistral"}}"#)]).is_err());
+}
+
+#[test]
+fn anthropic_is_a_cloud_provider_at_its_official_host() {
+    let u = user(r#"{"ai":{"provider":"anthropic","cloud_consent":["anthropic"]}}"#);
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert_eq!(s.ai.provider, AiProvider::Anthropic);
+    assert!(AiProvider::Anthropic.is_cloud());
+    assert!(!AiProvider::Ollama.is_cloud());
+    assert_eq!(
+        AiProvider::Anthropic.default_endpoint(),
+        "https://api.anthropic.com/v1"
+    );
+    assert!(s.ai.has_consent(AiProvider::Anthropic));
+}
+
+#[test]
+fn a_cloud_provider_without_consent_reads_as_ollama() {
+    // A file that names a cloud provider the user never agreed to (hand
+    // edited, or the consent withdrawn) sends nothing there: the provider,
+    // its endpoint and its model fall back to Ollama's defaults.
+    let u = user(
+        r#"{"ai":{"enabled":true,"provider":"anthropic","model":"claude-haiku-4-5",
+            "endpoint":"https://api.anthropic.com/v1","embeddings_model":"e"}}"#,
+    );
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert!(s.ai.enabled, "the switch stays as written");
+    assert_eq!(s.ai.provider, AiProvider::Ollama);
+    assert_eq!(s.ai.endpoint, "http://localhost:11434");
+    assert_eq!(s.ai.model, None);
+    assert_eq!(s.ai.embeddings_model, None);
+    // With its consent it stays.
+    let u = user(
+        r#"{"ai":{"provider":"anthropic","cloud_consent":["anthropic"],"model":"claude-haiku-4-5"}}"#,
+    );
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert_eq!(s.ai.provider, AiProvider::Anthropic);
+    assert_eq!(s.ai.model.as_deref(), Some("claude-haiku-4-5"));
+}
+
+#[test]
+fn cloud_consent_is_empty_by_default_and_local_providers_need_none() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert!(s.ai.cloud_consent.is_empty());
+    assert!(!s.ai.has_consent(AiProvider::Anthropic));
+    assert!(s.ai.has_consent(AiProvider::Ollama));
+    // A consent for a provider this version does not know is kept, not an error.
+    let u = user(r#"{"ai":{"cloud_consent":["someday"]}}"#);
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert_eq!(s.ai.cloud_consent, ["someday"]);
+    assert!(!s.ai.has_consent(AiProvider::Anthropic));
 }
 
 #[test]

@@ -1,13 +1,13 @@
 ---
 title: AI
-description: Connect Parla to a model on your own computer with Ollama, LM Studio or an OpenAI-compatible server. Off by default and local only.
+description: Connect Parla to a model on your computer (Ollama, LM Studio, OpenAI-compatible) or, after you opt in, to Anthropic. Off by default.
 ---
 
-Parla's AI features (catch-up, summaries and Ask, as they arrive) use a
-language model that runs on your own computer. They are off until you turn them
-on, and this version talks only to local model servers: Ollama, LM Studio or any
-server that speaks the OpenAI-compatible API. Parla has no AI service of its own
-and sends nothing to one.
+Parla's AI features (catch-up, summaries and Ask) use a language model of your
+choice. They are off until you turn them on. The model can run on your own
+computer, with Ollama, LM Studio or any server that speaks the OpenAI-compatible
+API, or, once you opt in, in Anthropic's cloud. Parla has no AI service of its
+own and sends nothing to one.
 
 ## Set up Ollama
 
@@ -46,12 +46,39 @@ redirect names. Parla never logs it. If the server refuses the key, Test
 connection shows **refused the key**; its **AI settings** button takes you to
 the **API key** field.
 
+## Use Anthropic (cloud, opt-in)
+
+Anthropic is a cloud provider: when you use catch-up or Ask with it, the
+messages they read leave your computer for Anthropic. Parla asks before that
+can happen.
+
+1. Create an API key in your Anthropic account.
+2. In **Settings > AI**, turn on **Use AI features** and press the
+   **Anthropic** card (tagged **Remote**).
+3. The first time, a dialog asks **Send messages to Anthropic?** It says what
+   is sent and gives Anthropic's privacy policy address
+   (`https://www.anthropic.com/legal/privacy`). Press **Use Anthropic** to
+   agree; **Cancel** leaves the provider as it was. You are asked once per
+   cloud provider; the answer is saved as `ai.cloud_consent`.
+4. Paste the key in **API key** and press **Save**, then pick the **Chat model**
+   (the list comes from Anthropic's model list) and press **Test connection**.
+
+The endpoint is fixed to `https://api.anthropic.com/v1`; there is no endpoint
+field, and an `ai.endpoint` written by hand is ignored. The key is kept in your
+system keychain under `ai/anthropic`, never in `settings.json`, and is sent
+only to `api.anthropic.com`, in the `x-api-key` header, never to a local server
+or a redirect. Anthropic has no embeddings API, so the **Embeddings model** row
+is hidden while Anthropic is chosen. OpenAI and Google are listed as **Not
+available yet**.
+
 ## The AI page
 
 - **Use AI features** is the master switch. While it is off, Parla does not
   contact any model server, not even to list models.
-- **Provider** chooses the server. Choosing one also sets its default local
-  endpoint. Anthropic, OpenAI and Google are listed as **Not available yet**.
+- **Provider** chooses the server. The first row holds the servers on your
+  computer; choosing one also sets its default local endpoint. The second row
+  holds the cloud providers, tagged **Remote**: Anthropic (after the consent
+  dialog), and OpenAI and Google, listed as **Not available yet**.
 - **Chat model** and **Embeddings model** list the models the server reported
   when the page opened. **Refresh** asks again; Parla never asks on a timer.
 - **Test connection** lists the models and checks that the chosen chat model is
@@ -67,6 +94,10 @@ When something is wrong, the page says what and how to fix it:
 - **Took too long**, **refused the key** or **sent an answer Parla cannot
   read**: check that the server is running and the endpoint is its API address,
   then press **Retry**.
+- **Asked Parla to slow down**: the provider is rate limiting you. The card
+  says how long to wait when the provider says so; then press **Retry**.
+- **Credit is used up**: the provider account has no credit or quota left. Add
+  credit or raise the limit in that account, then press **Retry**.
 
 ## Catch up on a workspace
 
@@ -91,7 +122,8 @@ each, cut to about 2,000 tokens per conversation. It runs only when you open it
 or press **Regenerate**, never in the background, and closing it cancels the
 request in flight. The summaries are kept only while the view is open; nothing
 is saved to disk. The header shows the model and whether it runs on this
-computer (**Local**).
+computer (**Local**), on another server (**Remote**) or at a cloud provider,
+named in the chip (`claude-haiku-4-5 · Anthropic`) on the same Remote ground.
 
 If AI is off, no model is chosen or the server fails, the view says so above
 the cards, with **AI settings** and **Retry**. The cards are still there to open
@@ -171,20 +203,40 @@ instead.
 ## Privacy
 
 AI is off by default. When you turn it on, Parla sends text only to the
-endpoint on the AI page, and only when you use an AI feature. A server on
+provider on the AI page, and only when you use an AI feature. A server on
 `localhost`, `127.0.0.1` or `::1` keeps everything on your computer. If you type
 an endpoint on another machine, the page warns you that text sent to AI
 features leaves your computer. Requests never follow a redirect and never go
 through a proxy, so they reach only the address you typed.
 
+With a cloud provider (Anthropic), this is what is sent, where and when:
+
+- **What**: for catch-up, the unread messages it reads (their text, author
+  names and conversation names, within the limits above); for Ask, your
+  question, earlier questions and answers of the same conversation, and what
+  Parla's read tools return (messages, conversation and people names, direct
+  messages included); and the API key.
+- **Where**: only to `api.anthropic.com`, over HTTPS.
+- **When**: only when you open catch-up, pick a period, press **Regenerate**
+  or ask a question, plus the model list when the AI page opens, **Refresh**
+  and **Test connection** (which send the key but no messages). Nothing is sent
+  while AI is off, or before you agree in the consent dialog.
+
+Anthropic handles what it receives under its own privacy policy. **Delete all
+data** removes the API keys and the cloud consent, even when you keep your
+settings; kept settings then go back to Ollama with no model chosen. A
+`settings.json` that names a cloud provider without its consent works the same
+way: Parla reads it as Ollama and sends nothing to that provider.
+
 The settings are saved in `settings.json` under `ai`:
 
-| Key                   | Meaning                                                 |
-| --------------------- | ------------------------------------------------------- |
-| `ai.enabled`          | The master switch, `false` by default                   |
-| `ai.provider`         | `ollama` (default), `lmstudio` or `openai_compatible`   |
-| `ai.endpoint`         | The server address, `http://localhost:11434` by default |
-| `ai.model`            | The chat model, as the server names it, or `null`       |
-| `ai.embeddings_model` | The model for semantic search, or `null`                |
+| Key                   | Meaning                                                            |
+| --------------------- | ------------------------------------------------------------------ |
+| `ai.enabled`          | The master switch, `false` by default                              |
+| `ai.provider`         | `ollama` (default), `lmstudio`, `openai_compatible` or `anthropic` |
+| `ai.endpoint`         | The server address, `http://localhost:11434` by default            |
+| `ai.model`            | The chat model, as the server names it, or `null`                  |
+| `ai.embeddings_model` | The model for semantic search, or `null`                           |
+| `ai.cloud_consent`    | The cloud providers you agreed to, such as `["anthropic"]`         |
 
 The API key is not a setting: it is never written to `settings.json`.

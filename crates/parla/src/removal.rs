@@ -68,11 +68,12 @@ pub fn remove_workspace_media(cache_root: &Path, ws: &WorkspaceKey) -> io::Resul
 
 /// Deletes the config directory's installed plugins and, when `settings` is
 /// set, `settings.json` (and its schema), `keymap.json`, the themes and the
-/// per-workspace settings. Missing files are fine.
+/// per-workspace settings. Kept settings lose the cloud AI consent: it goes
+/// with the data, like the API keys. Missing files are fine.
 pub fn remove_config(paths: &settings::ConfigPaths, settings: bool) -> io::Result<()> {
     remove_dir_all_checked(&paths.plugins_dir)?;
     if !settings {
-        return Ok(());
+        return withdraw_cloud_consent(&paths.settings);
     }
     for file in [&paths.settings, &paths.schema, &paths.keymap] {
         match std::fs::remove_file(file) {
@@ -82,6 +83,22 @@ pub fn remove_config(paths: &settings::ConfigPaths, settings: bool) -> io::Resul
     }
     remove_dir_all_checked(&paths.themes_dir)?;
     remove_dir_all_checked(&paths.workspaces_dir)
+}
+
+/// Removes `ai.cloud_consent` from the kept settings and, when they name a
+/// cloud provider, that provider with its endpoint and model: the AI page
+/// comes back on Ollama's defaults rather than a provider without its key.
+fn withdraw_cloud_consent(file: &Path) -> io::Result<()> {
+    let cloud = settings::layer_value(file, &["ai", "provider"])
+        .and_then(|v| serde_json::from_value::<settings::AiProvider>(v).ok())
+        .is_some_and(settings::AiProvider::is_cloud);
+    settings::remove_key_in_file(file, &["ai", "cloud_consent"])?;
+    if cloud {
+        for key in ["provider", "endpoint", "model", "embeddings_model"] {
+            settings::remove_key_in_file(file, &["ai", key])?;
+        }
+    }
+    Ok(())
 }
 
 /// The plugins that may have secrets: every folder under the plugins dir

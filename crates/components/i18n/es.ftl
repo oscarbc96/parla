@@ -1538,6 +1538,14 @@ ai-problem-bad-response-title = { $provider } envió una respuesta que Parla no 
 ai-problem-bad-response-body = Comprueba que el endpoint sea la dirección de la API del servidor.
 ai-problem-invalid-endpoint-title = El endpoint no es una dirección web
 ai-problem-invalid-endpoint-body = Usa una dirección http:// o https://, como http://localhost:11434.
+ai-problem-rate-limited-title = { $provider } pidió a Parla que vaya más despacio
+ai-problem-rate-limited-body = Demasiadas solicitudes ahora mismo. Vuelve a intentarlo en un momento.
+ai-problem-rate-limited-body-wait = Demasiadas solicitudes ahora mismo. Vuelve a intentarlo en { $seconds ->
+    [one] { $seconds } segundo
+   *[other] { $seconds } segundos
+}.
+ai-problem-quota-title = Se agotó tu crédito de { $provider }
+ai-problem-quota-body = Añade crédito o sube el límite en tu cuenta de { $provider } y vuelve a intentarlo.
 ai-problem-copy-command = Copiar comando
 ai-problem-open-settings = Ajustes de IA
 ai-problem-check-key = Revisar la clave de API
@@ -1559,6 +1567,7 @@ catch-up-subtitle = { $messages ->
 }
 catch-up-model-local = { $model } · Local
 catch-up-model-remote = { $model } · Remoto
+catch-up-model-cloud = { $model } · { $company }
 catch-up-regenerate = Regenerar
 catch-up-mark-all-read = Marcar todo como leído
 catch-up-topics = Temas principales

@@ -1841,6 +1841,26 @@ fn settings_capture_sized(
     seed: Option<&str>,
     setup: impl FnOnce(&mut gpui::App),
 ) {
+    settings_capture_then(v, name, pseudo, min_size, page, seed, setup, |_, _, _| {});
+}
+
+/// [`settings_capture_sized`], then `then` runs on the open page (a press
+/// that opens a dialog) before the capture.
+#[allow(clippy::too_many_arguments)]
+fn settings_capture_then(
+    v: &Variant,
+    name: &str,
+    pseudo: bool,
+    min_size: bool,
+    page: parla::settings_window::Page,
+    seed: Option<&str>,
+    setup: impl FnOnce(&mut gpui::App),
+    then: impl FnOnce(
+        &mut parla::settings_window::SettingsView,
+        &mut gpui::Window,
+        &mut gpui::Context<parla::settings_window::SettingsView>,
+    ),
+) {
     // The pseudo-locale golden uses the window's minimum size: it is the case
     // that clips, and it keeps the PNG under the 200 KB baseline limit. So do
     // pages dense enough to pass that limit at the default size.
@@ -1885,6 +1905,8 @@ fn settings_capture_sized(
             )
         })
     });
+    h.settle();
+    h.app().update(|cx| w.update(cx, then)).unwrap();
     let img = h.capture(w.into()).unwrap();
     assert_matches(SUITE, name, v, &img, Tolerance::default());
 }
@@ -3878,6 +3900,90 @@ fn settings_ai_key() {
 #[test]
 fn settings_ai_key_saved() {
     settings_ai_key_capture("settings_ai_key_saved", true);
+}
+
+/// A cloud API that lists two Claude models, pinned like [`TwoModels`].
+struct ClaudeModels;
+
+impl ai::AiClient for ClaudeModels {
+    fn list_models(&self) -> futures::future::BoxFuture<'_, Result<Vec<ai::Model>, ai::AiError>> {
+        Box::pin(async {
+            Ok(vec![
+                ai::Model {
+                    id: "claude-sonnet-4-5".into(),
+                },
+                ai::Model {
+                    id: "claude-haiku-4-5".into(),
+                },
+            ])
+        })
+    }
+    fn chat(
+        &self,
+        _: ai::ChatRequest,
+    ) -> futures::future::BoxFuture<'_, Result<ai::Tokens, ai::AiError>> {
+        Box::pin(async { Err(ai::AiError::BadResponse) })
+    }
+    fn embed(
+        &self,
+        _: &str,
+        _: Vec<String>,
+    ) -> futures::future::BoxFuture<'_, Result<Vec<Vec<f32>>, ai::AiError>> {
+        Box::pin(async { Err(ai::AiError::BadResponse) })
+    }
+}
+
+/// Settings › AI on Anthropic after consent: the Remote cards, no endpoint
+/// field, the key saved in an in-memory keychain and the cloud warning.
+#[test]
+fn settings_ai_cloud() {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            "settings_ai_cloud",
+            false,
+            false,
+            parla::settings_window::Page::Ai,
+            Some(
+                r#"{ "ai": { "enabled": true, "provider": "anthropic",
+                    "cloud_consent": ["anthropic"], "model": "claude-haiku-4-5" } }"#,
+            ),
+            |cx| {
+                let secrets = parla::secret_store::AppSecrets::new(std::sync::Arc::new(
+                    parla::secret_store::MemoryKeychain::new(),
+                ));
+                futures::executor::block_on(
+                    secrets.set("ai/anthropic", domain::SecretText::new("sk-ant-example")),
+                )
+                .unwrap();
+                cx.set_global(secrets);
+                cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                    Ok(std::sync::Arc::new(ClaudeModels) as std::sync::Arc<dyn ai::AiClient>)
+                }))
+            },
+        );
+    }
+}
+
+/// The one-time consent dialog a press on the Anthropic card opens.
+#[test]
+fn settings_ai_consent() {
+    for v in Variant::defaults() {
+        settings_capture_then(
+            &v,
+            "settings_ai_consent",
+            false,
+            true,
+            parla::settings_window::Page::Ai,
+            Some(r#"{ "ai": { "enabled": true, "model": "llama3.1:latest" } }"#),
+            |cx| {
+                cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                    Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+                }))
+            },
+            |view, window, cx| view.press_ai_provider(settings::AiProvider::Anthropic, window, cx),
+        );
+    }
 }
 
 /// The AI provider error cards (the ErrorStates board, frame e): Ollama not

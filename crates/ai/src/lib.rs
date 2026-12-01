@@ -3,6 +3,9 @@
 //! spoken: the Ollama API (`/api/tags`, `/api/chat`, `/api/embed`) and the
 //! OpenAI-compatible API (`/models`, `/chat/completions` as server-sent
 //! events, `/embeddings`) that LM Studio and other local servers offer.
+//! The cloud APIs are spoken too, each only at its official host: the
+//! Anthropic Messages API (`/v1/models`, `/v1/messages` as server-sent
+//! events, the key in `x-api-key`).
 //!
 //! Every request has bounded timeouts and a bounded response size, never
 //! follows a redirect and never goes through a proxy, so a request reaches
@@ -17,6 +20,7 @@ use futures::stream::BoxStream;
 use zeroize::Zeroizing;
 
 pub mod agent;
+mod anthropic;
 mod http;
 mod ollama;
 mod openai;
@@ -32,6 +36,9 @@ pub enum Backend {
     /// The OpenAI-compatible API (LM Studio, llama.cpp server, vLLM, ...);
     /// the endpoint includes the version path, e.g. `http://localhost:1234/v1`.
     OpenAiCompatible,
+    /// The Anthropic Messages API; the endpoint includes `/v1`. A key is
+    /// required and sent in `x-api-key`, never as a bearer token.
+    Anthropic,
 }
 
 impl Backend {
@@ -40,7 +47,14 @@ impl Backend {
         match self {
             Backend::Ollama => "http://localhost:11434",
             Backend::OpenAiCompatible => "http://localhost:1234/v1",
+            Backend::Anthropic => "https://api.anthropic.com/v1",
         }
+    }
+
+    /// Whether the backend is a company's cloud API rather than a server the
+    /// user runs.
+    pub fn is_cloud(self) -> bool {
+        matches!(self, Backend::Anthropic)
     }
 }
 
@@ -77,7 +91,8 @@ pub struct ClientConfig {
     pub backend: Backend,
     /// `http` or `https` URL of the server (see [`Backend`]).
     pub endpoint: String,
-    /// Sent as a bearer token to an OpenAI-compatible endpoint; never logged.
+    /// Sent as a bearer token to an OpenAI-compatible endpoint, in
+    /// `x-api-key` to Anthropic; never logged.
     pub api_key: Option<Zeroizing<String>>,
     pub limits: Limits,
 }
@@ -127,6 +142,13 @@ pub enum AiError {
     /// The endpoint is not an `http` or `https` URL.
     #[error("invalid endpoint")]
     InvalidEndpoint,
+    /// Too many requests (or the service is overloaded); `retry_after` is
+    /// how long the server asked to wait, when it said.
+    #[error("rate limited")]
+    RateLimited { retry_after: Option<Duration> },
+    /// The account's credit or quota is spent.
+    #[error("quota exceeded")]
+    QuotaExceeded,
 }
 
 /// One model the server offers.
@@ -204,6 +226,7 @@ pub fn client(config: ClientConfig) -> Result<Arc<dyn AiClient>, AiError> {
     Ok(match config.backend {
         Backend::Ollama => Arc::new(ollama::Ollama { http }),
         Backend::OpenAiCompatible => Arc::new(openai::OpenAi { http }),
+        Backend::Anthropic => Arc::new(anthropic::Anthropic { http }),
     })
 }
 
