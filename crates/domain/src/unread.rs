@@ -328,6 +328,11 @@ pub(crate) fn on_deleted(state: &mut WorkspaceState, id: &MessageId, fx: &mut Ve
     }
     if before != (conv.unread, conv.mentions, conv.latest.clone()) {
         fx.push(Effect::Changed(Changed::Conversations));
+        // The stored row paints the sidebar after a restart: a deleted mention
+        // must not come back with it.
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![
+            conv.clone(),
+        ])));
     }
 }
 
