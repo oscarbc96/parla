@@ -32,13 +32,16 @@ macro_rules! namespace {
         #[allow(unused_macros)]
         macro_rules! t {
             ($d cx:expr, $d id:literal $d(, $d k:ident = $d v:expr)* $d(,)?) => {{
-                #[allow(unused_mut)]
-                let mut args = $crate::FluentArgs::new();
-                $d(args.set(stringify!($d k), $crate::Arg::from($d v).to_value());)*
-                let _ = &args;
-                {
-                    use $crate::Translate as _;
-                    ($d cx).localizer().format($ns, $d id, Some(&args))
+                // A `match`, not a `let`: the arguments are evaluated before
+                // `cx` is borrowed, and a value borrowed from a temporary
+                // lives until the message is formatted.
+                match $crate::__private::args([
+                    $d((stringify!($d k), $crate::__private::ArgValue::into_value($d v)),)*
+                ]) {
+                    args => {
+                        use $crate::Translate as _;
+                        ($d cx).localizer().format($ns, $d id, Some(&args))
+                    }
                 }
             }};
         }

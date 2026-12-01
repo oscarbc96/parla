@@ -26,3 +26,9 @@ pub use negotiate::{LocalePref, chain};
 pub use rust_embed;
 pub use text::{Arg, LocalizedText};
 pub use unic_langid::LanguageIdentifier;
+
+/// What the `t!` macro expands to. Not an API.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::text::{ArgValue, args};
+}

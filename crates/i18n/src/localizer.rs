@@ -120,9 +120,9 @@ impl Localizer {
         if t.args.is_empty() {
             return self.format(&t.ns, &t.id, None);
         }
-        let mut args = FluentArgs::new();
+        let mut args = FluentArgs::with_capacity(t.args.len());
         for (k, v) in &t.args {
-            args.set(k.to_string(), v.to_value());
+            args.set(&**k, v.as_value());
         }
         self.format(&t.ns, &t.id, Some(&args))
     }
