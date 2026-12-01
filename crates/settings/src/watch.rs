@@ -1,7 +1,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::mpsc::{Receiver, channel},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use notify::{Event, EventKind, RecursiveMode, Watcher};
@@ -22,23 +22,47 @@ pub struct WatchHandle {
 }
 
 const QUIET: Duration = Duration::from_millis(100);
+/// Longest a batch stays open after its first event, however busy the root is.
+const MAX_BATCH: Duration = Duration::from_millis(500);
 
 /// Blocks until an event arrives, then collects events until none arrives for
-/// `quiet`. Returns `None` once the sender is gone. The wait for the first
-/// event has no timeout, so an idle watcher never wakes its thread (the
+/// `quiet` or `max` has passed since the first one, whichever comes first.
+/// Each event is classified on receipt and only distinct results are kept, so
+/// a steady writer under the root (a plugin log, say) can neither hold a batch
+/// open nor grow it. Returns `None` once the sender is gone. The wait for the
+/// first event has no timeout, so an idle watcher never wakes its thread (the
 /// `notify-debouncer-full` tick loop woke ~40 times a second).
-fn next_batch(rx: &Receiver<notify::Result<Event>>, quiet: Duration) -> Option<Vec<Event>> {
+fn next_batch<T: PartialEq>(
+    rx: &Receiver<notify::Result<Event>>,
+    quiet: Duration,
+    max: Duration,
+    mut classify: impl FnMut(&Path) -> Option<T>,
+) -> Option<Vec<T>> {
     let mut batch = Vec::new();
     let mut take = |res: notify::Result<Event>| {
         if let Ok(ev) = res
             && !matches!(ev.kind, EventKind::Access(_))
         {
-            batch.push(ev);
+            for p in &ev.paths {
+                if let Some(c) = classify(p)
+                    && !batch.contains(&c)
+                {
+                    batch.push(c);
+                }
+            }
         }
     };
     take(rx.recv().ok()?);
-    while let Ok(res) = rx.recv_timeout(quiet) {
-        take(res);
+    let deadline = Instant::now() + max;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(quiet.min(left)) {
+            Ok(res) => take(res),
+            Err(_) => break,
+        }
     }
     Some(batch)
 }
@@ -78,7 +102,8 @@ fn classify(paths: &ConfigPaths, rel: &Path) -> Option<ChangedFile> {
 }
 
 /// Watch the config root (not individual files, so atomic renames are seen),
-/// debounced to 100 ms. The root is created if missing.
+/// debounced to 100 ms of quiet and at most 500 ms per batch. The root is
+/// created if missing.
 pub fn watch(
     paths: &ConfigPaths,
     on_change: impl Fn(ChangedFile) + Send + 'static,
@@ -95,21 +120,15 @@ pub fn watch(
     std::thread::Builder::new()
         .name("parla-settings-watch".into())
         .spawn(move || {
-            while let Some(events) = next_batch(&rx, QUIET) {
-                let mut seen: Vec<ChangedFile> = Vec::new();
-                for ev in events {
-                    for p in &ev.paths {
-                        let rel = p
-                            .strip_prefix(&canon)
-                            .or_else(|_| p.strip_prefix(&cfg.root));
-                        if let Some(c) = rel.ok().and_then(|r| classify(&cfg, r))
-                            && !seen.contains(&c)
-                        {
-                            seen.push(c);
-                        }
-                    }
-                }
-                for c in seen {
+            let relevant = |p: &Path| {
+                let rel = p
+                    .strip_prefix(&canon)
+                    .or_else(|_| p.strip_prefix(&cfg.root))
+                    .ok()?;
+                classify(&cfg, rel)
+            };
+            while let Some(changed) = next_batch(&rx, QUIET, MAX_BATCH, relevant) {
+                for c in changed {
                     on_change(c);
                 }
             }
@@ -126,12 +145,16 @@ mod tests {
         Ok(Event::new(EventKind::Any).add_path(PathBuf::from(name)))
     }
 
+    fn raw(p: &Path) -> Option<PathBuf> {
+        Some(p.to_path_buf())
+    }
+
     #[test]
     fn next_batch_blocks_without_a_timer_and_groups_bursts() {
         let (tx, rx) = channel();
         let h = std::thread::spawn(move || {
-            let first = next_batch(&rx, Duration::from_millis(50));
-            let second = next_batch(&rx, Duration::from_millis(50));
+            let first = next_batch(&rx, Duration::from_millis(50), MAX_BATCH, raw);
+            let second = next_batch(&rx, Duration::from_millis(50), MAX_BATCH, raw);
             (first, second)
         });
         // Idle longer than the quiet window: nothing may be returned yet.
@@ -143,6 +166,33 @@ mod tests {
         let (first, second) = h.join().unwrap();
         assert_eq!(first.unwrap().len(), 2);
         assert!(second.is_none());
+    }
+
+    #[test]
+    fn next_batch_flushes_by_a_deadline_under_a_steady_stream_of_irrelevant_events() {
+        let (tx, rx) = channel();
+        let writer = std::thread::spawn(move || {
+            for i in 0..100 {
+                if i == 5 {
+                    let _ = tx.send(ev("settings.json"));
+                }
+                if tx.send(ev("plugins/x/log")).is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let started = std::time::Instant::now();
+        let paths = ConfigPaths::at("/cfg");
+        let batch = next_batch(&rx, QUIET, MAX_BATCH, |p| classify(&paths, p)).unwrap();
+        let elapsed = started.elapsed();
+        drop(rx);
+        writer.join().unwrap();
+        assert!(
+            elapsed < Duration::from_millis(600),
+            "batch took {elapsed:?}"
+        );
+        assert_eq!(batch, vec![ChangedFile::Settings]);
     }
 
     #[test]
