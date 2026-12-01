@@ -346,10 +346,14 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
     }
     recompute(state, &c);
     state.unread_hold.insert(c.clone());
-    fx.push(Effect::Persist(PersistOp::ReadMarker {
-        conversation: c.clone(),
-        ts: prev.clone(),
-    }));
+    // The whole row, not a `ReadMarker`: a marker moves the stored `last_read`
+    // but never raises the stored `unread`, `mentions` or `latest`, and the
+    // stored row is what paints the sidebar after a restart.
+    if let Some(conv) = state.conversations.get(&c) {
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![
+            conv.clone(),
+        ])));
+    }
     fx.push(Effect::MarkRead {
         conversation: c,
         ts: prev,

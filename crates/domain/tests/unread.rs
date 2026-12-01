@@ -313,6 +313,50 @@ fn a_stale_counts_snapshot_never_moves_the_markers_back() {
     assert_eq!(c.mentions, 0);
 }
 
+/// Marking unread persists the whole unread state (flag, mentions, latest and
+/// marker), not only the marker: the stored row is what the sidebar paints
+/// from after a restart, before the provider's counts arrive.
+#[test]
+fn mark_unread_persists_the_unread_state() {
+    let mut dm = conv("d1", "dm");
+    dm.kind = ConversationKind::Direct;
+    let mut s = state_with(vec![dm]);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("d1"),
+            page: HistoryPage {
+                messages: vec![msg("d1", "1.000000", "a"), msg("d1", "2.000000", "b")],
+                has_more: false,
+            },
+        },
+    );
+    focus(&mut s, Some("d1"), true, true);
+    assert!(!s.conversations[&cid("d1")].unread);
+    // The stored `latest` can trail the marked message.
+    s.conversations.get_mut(&cid("d1")).unwrap().latest = Some(ts("1.000000"));
+    let fx = reduce(
+        &mut s,
+        Input::MarkUnread(domain::test_support::mid("d1", "2.000000")),
+    );
+    let stored: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Persist(domain::PersistOp::Conversations(cs)) => Some(cs.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(stored.len(), 1, "one row, the marked conversation");
+    let c = &stored[0];
+    assert_eq!(c.id, cid("d1"));
+    assert!(c.unread);
+    assert_eq!(c.mentions, s.conversations[&cid("d1")].mentions);
+    assert_eq!(c.mentions, 1, "an unread DM message counts as a mention");
+    assert_eq!(c.last_read, Some(ts("1.000000")));
+    assert_eq!(c.latest, Some(ts("2.000000")));
+}
+
 /// A failed row held at the bottom carries an older local ts: it is never
 /// the message the marker moves back to.
 #[test]

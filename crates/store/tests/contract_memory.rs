@@ -50,4 +50,5 @@ case!(
     unparsable_ts_messages_stay_distinct,
     read_marker_at_latest_clears_stored_counts,
     read_marker_below_latest_keeps_stored_counts,
+    mark_unread_survives_a_reload,
 );
