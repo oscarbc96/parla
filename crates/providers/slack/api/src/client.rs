@@ -156,8 +156,111 @@ fn post_key<'a>(method: Method, params: &[(&str, &'a str)]) -> Option<&'a str> {
         .map(|(_, v)| *v)
 }
 
+/// The envelope fields of a reply. A key that repeats keeps its last value, and a
+/// value of another type counts as absent.
+#[derive(Default)]
+struct Envelope {
+    ok: bool,
+    error: Option<String>,
+    needed: Option<String>,
+}
+
+/// What [`Scan`] found: the scalars an envelope field can hold, or the envelope.
+enum Seen {
+    Bool(bool),
+    Str(String),
+    Envelope(Envelope),
+    Other,
+}
+
+impl Seen {
+    fn into_str(self) -> Option<String> {
+        match self {
+            Seen::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// Reads one JSON value of any shape without building it. With `envelope`, an object
+/// gives its envelope fields; everything else nested is skipped.
+#[derive(Clone, Copy)]
+struct Scan {
+    envelope: bool,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for Scan {
+    type Value = Seen;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Seen, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Scan {
+    type Value = Seen;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("any value")
+    }
+    fn visit_bool<E>(self, v: bool) -> Result<Seen, E> {
+        Ok(Seen::Bool(v))
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Seen, E> {
+        Ok(Seen::Str(v.to_string()))
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Seen, E> {
+        Ok(Seen::Other)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Seen, E> {
+        Ok(Seen::Other)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Seen, E> {
+        Ok(Seen::Other)
+    }
+    fn visit_unit<E>(self) -> Result<Seen, E> {
+        Ok(Seen::Other)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Seen, A::Error> {
+        while a.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Seen::Other)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Seen, A::Error> {
+        if !self.envelope {
+            while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            return Ok(Seen::Other);
+        }
+        let mut env = Envelope::default();
+        let field = Scan { envelope: false };
+        while let Some(key) = a.next_key::<std::borrow::Cow<'de, str>>()? {
+            match &*key {
+                "ok" => env.ok = matches!(a.next_value_seed(field)?, Seen::Bool(true)),
+                "error" => env.error = a.next_value_seed(field)?.into_str(),
+                "needed" => env.needed = a.next_value_seed(field)?.into_str(),
+                _ => {
+                    a.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(Seen::Envelope(env))
+    }
+}
+
+fn envelope_of(bytes: &[u8]) -> Result<Envelope, serde_json::Error> {
+    use serde::de::DeserializeSeed;
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    let seen = Scan { envelope: true }.deserialize(&mut de)?;
+    de.end()?;
+    Ok(match seen {
+        Seen::Envelope(env) => env,
+        _ => Envelope::default(),
+    })
+}
+
 /// Decodes a web-API reply: the `ok`/`error` envelope (with the `ratelimited` and
 /// `invalid_auth` mappings), then the typed body. Shared by the token and cookie calls.
+///
+/// Both passes read the bytes directly: the first skips everything but the envelope,
+/// the second fills the type. Neither builds a JSON tree, so raw fields are slices of
+/// the reply as sent.
 pub(crate) fn decode_response<R: DeserializeOwned>(
     method: &'static str,
     bytes: &[u8],
@@ -168,34 +271,32 @@ pub(crate) fn decode_response<R: DeserializeOwned>(
         pointer: String::new(),
         message,
     };
-    let value: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|e| decode(e.to_string()))?;
-    if value.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        let error = value
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown_error")
-            .to_string();
+    let env = envelope_of(bytes).map_err(|e| decode(e.to_string()))?;
+    if !env.ok {
+        let error = env.error.unwrap_or_else(|| "unknown_error".to_string());
         if error == "ratelimited" {
             return Err(ApiError::RateLimited { retry_after });
         }
         if error == "invalid_auth" {
             return Err(ApiError::InvalidAuth);
         }
-        let needed = value
-            .get("needed")
-            .and_then(|v| v.as_str())
-            .map(str::to_string);
         return Err(ApiError::Slack {
             method,
             error,
-            needed,
+            needed: env.needed,
         });
     }
-    serde_path_to_error::deserialize(value).map_err(|e| ApiError::Decode {
-        method,
-        pointer: pointer_of(&e.path().to_string()),
-        message: decode_message(&e.inner().to_string()),
+    let mut de = serde_json::Deserializer::from_slice(bytes);
+    serde_path_to_error::deserialize(&mut de).map_err(|e| {
+        let inner = e.inner();
+        // The parser adds where in the reply it stopped; the pointer already says.
+        let raw = inner.to_string();
+        let at = format!(" at line {} column {}", inner.line(), inner.column());
+        ApiError::Decode {
+            method,
+            pointer: pointer_of(&e.path().to_string()),
+            message: decode_message(raw.strip_suffix(&at).unwrap_or(&raw)),
+        }
     })
 }
 

@@ -15,6 +15,8 @@ mod tokenize;
 use blocks::blocks_of;
 
 pub fn parse(text: &str) -> RichText {
+    #[cfg(feature = "test-support")]
+    crate::count_text_parse();
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(open) = rest.find("```") {
