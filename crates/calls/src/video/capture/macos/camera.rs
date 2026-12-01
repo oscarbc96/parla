@@ -17,7 +17,7 @@ use objc2_av_foundation::{
     AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceWasDisconnectedNotification,
     AVCaptureOutput, AVCaptureSession, AVCaptureSessionRuntimeErrorNotification,
     AVCaptureVideoDataOutput, AVCaptureVideoDataOutputSampleBufferDelegate, AVMediaType,
-    AVMediaTypeVideo,
+    AVMediaTypeAudio, AVMediaTypeVideo,
 };
 use objc2_core_media::{CMSampleBuffer, CMTime, CMVideoFormatDescriptionGetDimensions};
 use objc2_core_video::{
@@ -45,12 +45,36 @@ fn video() -> Result<&'static AVMediaType, VideoError> {
     unsafe { AVMediaTypeVideo }.ok_or_else(|| VideoError::Unsupported("no video media type".into()))
 }
 
+fn audio() -> Result<&'static AVMediaType, VideoError> {
+    // SAFETY: a framework constant.
+    unsafe { AVMediaTypeAudio }.ok_or_else(|| VideoError::Unsupported("no audio media type".into()))
+}
+
+/// Which capture permission: the camera or the microphone.
+#[derive(Clone, Copy)]
+pub enum Media {
+    Camera,
+    Microphone,
+}
+
+fn media_type(media: Media) -> Result<&'static AVMediaType, VideoError> {
+    match media {
+        Media::Camera => video(),
+        Media::Microphone => audio(),
+    }
+}
+
 pub fn permission() -> Permission {
-    let Ok(video) = video() else {
+    permission_for(Media::Camera)
+}
+
+/// What macOS says about camera or microphone access now, without asking.
+pub fn permission_for(media: Media) -> Permission {
+    let Ok(kind) = media_type(media) else {
         return Permission::Unsupported;
     };
-    // SAFETY: a class method with the video media type, as documented.
-    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(video) };
+    // SAFETY: a class method with a media type, as documented.
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(kind) };
     match status {
         AVAuthorizationStatus::Authorized => Permission::Granted,
         AVAuthorizationStatus::Denied => Permission::Denied,
@@ -61,8 +85,11 @@ pub fn permission() -> Permission {
 
 /// Asks AVFoundation for access; the completion arrives on an arbitrary
 /// queue.
-fn request_access(done: impl FnOnce(bool) + Send + 'static) -> Result<(), VideoError> {
-    let video = video()?;
+fn request_access(
+    media: Media,
+    done: impl FnOnce(bool) + Send + 'static,
+) -> Result<(), VideoError> {
+    let kind = media_type(media)?;
     let done = std::sync::Mutex::new(Some(done));
     let block = RcBlock::new(move |granted: Bool| {
         if let Some(done) = done.lock().ok().and_then(|mut d| d.take()) {
@@ -70,17 +97,22 @@ fn request_access(done: impl FnOnce(bool) + Send + 'static) -> Result<(), VideoE
         }
     });
     // SAFETY: documented use; the block is copied by the callee.
-    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(video, &block) };
+    unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(kind, &block) };
     Ok(())
 }
 
 pub async fn request_permission() -> Permission {
-    match permission() {
+    request_permission_for(Media::Camera).await
+}
+
+/// Asks for camera or microphone access (a prompt the first time only).
+pub async fn request_permission_for(media: Media) -> Permission {
+    match permission_for(media) {
         Permission::NotDetermined => {}
         known => return known,
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    if request_access(move |granted| {
+    if request_access(media, move |granted| {
         let _ = tx.send(granted);
     })
     .is_err()
@@ -90,7 +122,7 @@ pub async fn request_permission() -> Permission {
     match rx.await {
         Ok(true) => Permission::Granted,
         Ok(false) => Permission::Denied,
-        Err(_) => permission(),
+        Err(_) => permission_for(media),
     }
 }
 
@@ -259,7 +291,7 @@ fn open(request: CameraRequest, events: CaptureEvents) -> Result<Camera, VideoEr
         }
         Permission::NotDetermined => {
             let (tx, rx) = mpsc::sync_channel(1);
-            request_access(move |granted| {
+            request_access(Media::Camera, move |granted| {
                 let _ = tx.try_send(granted);
             })?;
             if !rx.recv_timeout(PROMPT_WAIT).unwrap_or(false) {

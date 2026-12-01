@@ -23,7 +23,10 @@ mod call_tests;
 pub use apm::EchoProcessor;
 pub use call::{CallEvent, CallEvents, Devices, NativeCall, Participant, RemoteVideo};
 pub use codec::{FrameDecoder, FrameEncoder};
-pub use device::{CpalSink, CpalSource, input_device_names, output_device_names};
+pub use device::{
+    CpalSink, CpalSource, InputStream, input_device_label, input_device_names, open_input,
+    output_device_names,
+};
 pub use jitter::{JitterBuffer, Playout};
 pub use pipeline::{
     AudioSink, AudioSource, CaptureTx, EncodedFrame, EventOut, MediaPipeline, PacketOut,
@@ -31,6 +34,7 @@ pub use pipeline::{
     SinkFactory, SourceFactory,
 };
 pub use resample::Resampler;
+pub use ring::Ring;
 pub use watch::{DeviceChange, DeviceWatcher, OnDeviceChange};
 
 /// Pipeline sample rate.

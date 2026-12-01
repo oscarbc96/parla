@@ -11,6 +11,7 @@ pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;
 pub mod call_window;
+pub mod clip_recorder;
 pub mod code_viewer;
 pub mod crash;
 pub mod crash_dialog;

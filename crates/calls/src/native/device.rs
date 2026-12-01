@@ -122,26 +122,73 @@ impl CpalSource {
 
 impl AudioSource for CpalSource {
     fn start(&mut self, out: CaptureTx) -> Result<(), PipelineError> {
-        let (device, config) = (&self.device, self.config);
-        let stream = match self.format {
-            SampleFormat::F32 => build_input::<f32>(device, config, out),
-            SampleFormat::I16 => build_input::<i16>(device, config, out),
-            SampleFormat::I32 => build_input::<i32>(device, config, out),
-            SampleFormat::U16 => build_input::<u16>(device, config, out),
-            SampleFormat::I8 => build_input::<i8>(device, config, out),
-            SampleFormat::U8 => build_input::<u8>(device, config, out),
-            other => Err(device_err(format!("unsupported sample format {other}"))),
-        }?;
-        stream.play().map_err(device_err)?;
+        let error_tx = CaptureTx::clone_for_errors(&out);
+        let stream = start_input(
+            &self.device,
+            self.config,
+            self.format,
+            move |pcm| {
+                out.send(pcm);
+            },
+            move |e| error_tx.report_error(e),
+        )?;
         self.stream = Some(stream);
         Ok(())
     }
 }
 
+/// A running microphone stream; dropping it stops the device. Not `Send`
+/// on every host: open, keep and drop it on one thread.
+pub struct InputStream {
+    _stream: Stream,
+}
+
+/// Opens the microphone called `name` (the system default for `None` or
+/// one not connected) and starts it: `on_pcm` gets mono 48 kHz audio on the
+/// device callback (it must not block or allocate), `on_error` a stream
+/// failure.
+pub fn open_input(
+    name: Option<&str>,
+    on_pcm: impl FnMut(&[f32]) + Send + 'static,
+    on_error: impl FnMut(String) + Send + 'static,
+) -> Result<InputStream, PipelineError> {
+    let device = pick_input(name)?;
+    let supported = device.default_input_config().map_err(device_err)?;
+    let format = supported.sample_format();
+    let stream = start_input(&device, supported.into(), format, on_pcm, on_error)?;
+    Ok(InputStream { _stream: stream })
+}
+
+/// The name of the microphone [`open_input`] would open for `name`.
+pub fn input_device_label(name: Option<&str>) -> Option<String> {
+    pick_input(name).ok().as_ref().and_then(device_name)
+}
+
+fn start_input(
+    device: &Device,
+    config: StreamConfig,
+    format: SampleFormat,
+    on_pcm: impl FnMut(&[f32]) + Send + 'static,
+    on_error: impl FnMut(String) + Send + 'static,
+) -> Result<Stream, PipelineError> {
+    let stream = match format {
+        SampleFormat::F32 => build_input::<f32>(device, config, on_pcm, on_error),
+        SampleFormat::I16 => build_input::<i16>(device, config, on_pcm, on_error),
+        SampleFormat::I32 => build_input::<i32>(device, config, on_pcm, on_error),
+        SampleFormat::U16 => build_input::<u16>(device, config, on_pcm, on_error),
+        SampleFormat::I8 => build_input::<i8>(device, config, on_pcm, on_error),
+        SampleFormat::U8 => build_input::<u8>(device, config, on_pcm, on_error),
+        other => Err(device_err(format!("unsupported sample format {other}"))),
+    }?;
+    stream.play().map_err(device_err)?;
+    Ok(stream)
+}
+
 fn build_input<T>(
     device: &Device,
     config: StreamConfig,
-    out: CaptureTx,
+    mut on_pcm: impl FnMut(&[f32]) + Send + 'static,
+    mut on_error: impl FnMut(String) + Send + 'static,
 ) -> Result<Stream, PipelineError>
 where
     T: SizedSample + Send + 'static,
@@ -152,7 +199,6 @@ where
     // Sized up front so the callback does not allocate.
     let mut mono: Vec<f32> = Vec::with_capacity(CALLBACK_BLOCK * 2);
     let mut resampled: Vec<f32> = Vec::with_capacity(CALLBACK_BLOCK * 4);
-    let error_tx = CaptureTx::clone_for_errors(&out);
     device
         .build_input_stream(
             config,
@@ -164,10 +210,10 @@ where
                 resampled.clear();
                 resampler.process(&mono, &mut resampled);
                 if !resampled.is_empty() {
-                    out.send(&resampled);
+                    on_pcm(&resampled);
                 }
             },
-            move |e| error_tx.report_error(e.to_string()),
+            move |e| on_error(e.to_string()),
             None,
         )
         .map_err(device_err)

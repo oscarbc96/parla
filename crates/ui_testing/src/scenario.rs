@@ -56,6 +56,21 @@ pub struct Draft {
     pub snippet_paste: Option<String>,
     /// With `snippet_paste`, its language list is open too.
     pub snippet_languages: bool,
+    /// The composer has a clip recorder backend, staged in this state.
+    pub clip: Option<ClipStage>,
+}
+
+/// How far the composer's clip recorder is staged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipStage {
+    /// Only the record button: a backend is installed.
+    Button,
+    /// Recording at 0:37 with the board's waveform.
+    Recording,
+    /// A recorded clip in review.
+    Review,
+    /// Microphone access was refused.
+    Denied,
 }
 
 /// A GIF picker open over the composer: the source's tabs and its first page.
@@ -3615,6 +3630,32 @@ fn composer_mention_groups() -> Scenario {
 }
 
 /// Files staged on the draft: one uploading with a percentage, one ready, one failed.
+fn composer_clip(name: &'static str, stage: ClipStage) -> Scenario {
+    composer(
+        name,
+        Some(Draft {
+            clip: Some(stage),
+            ..Default::default()
+        }),
+    )
+}
+
+fn composer_record_button() -> Scenario {
+    composer_clip("composer_record_button", ClipStage::Button)
+}
+
+fn composer_clip_recorder() -> Scenario {
+    composer_clip("composer_clip_recorder", ClipStage::Recording)
+}
+
+fn composer_clip_review() -> Scenario {
+    composer_clip("composer_clip_review", ClipStage::Review)
+}
+
+fn composer_clip_denied() -> Scenario {
+    composer_clip("composer_clip_denied", ClipStage::Denied)
+}
+
 fn composer_attachments() -> Scenario {
     let mut s = composer(
         "composer_attachments",
@@ -4593,6 +4634,10 @@ pub fn all() -> Vec<Scenario> {
             }),
         ),
         composer_attachments(),
+        composer_record_button(),
+        composer_clip_recorder(),
+        composer_clip_review(),
+        composer_clip_denied(),
         composer(
             "composer_slash_menu",
             Some(Draft {

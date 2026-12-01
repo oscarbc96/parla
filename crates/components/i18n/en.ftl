@@ -192,6 +192,7 @@ composer-emoji = Add emoji
 composer-gif = GIFs
 composer-mention = Mention someone
 composer-commands = Slash commands
+composer-record = Record a clip
 composer-send = Send
 composer-key-hint = { $send } send { $dot } { $newline } new line
 composer-key-enter = enter
@@ -1476,3 +1477,22 @@ plugin-install-cancel = Cancel
 plugin-install-confirm = Install
 plugin-install-read-only = read-only
 plugin-install-manifest-note = Capabilities are the plugin's own limit, enforced by the host on every call.
+
+## Clip recorder (composer)
+
+clip-recorder-max = max { $time }
+clip-recorder-level = Audio level
+clip-recorder-audio = Audio
+clip-recorder-default-device = System microphone
+clip-recorder-discard = Discard
+clip-recorder-stop = Stop
+clip-recorder-send = Send clip
+clip-recorder-close = Close
+clip-recorder-open-settings = Open System Settings
+clip-recorder-error-denied = Parla can't use your microphone. Allow it in System Settings, Privacy & Security, Microphone, then try again.
+clip-recorder-error-device = No microphone could be opened.
+clip-recorder-error-write = The clip could not be saved.
+clip-recorder-error-unsupported = Recording clips isn't available on this system.
+clip-review-title = Clip recorded
+clip-review-caption = Add a caption…
+clip-review-retake = Retake

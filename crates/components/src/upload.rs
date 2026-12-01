@@ -70,6 +70,7 @@ pub fn mime_for(p: &Path) -> &'static str {
         Some("json") => "application/json",
         Some("mp4") => "video/mp4",
         Some("mp3") => "audio/mpeg",
+        Some("m4a") => "audio/mp4",
         Some("zip") => "application/zip",
         _ => "application/octet-stream",
     }

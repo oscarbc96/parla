@@ -336,6 +336,8 @@ impl ScenarioSession {
                 thread_inbox: s.collections.is_some(),
                 huddles: !s.huddles.is_empty(),
                 thread_follow: s.followed.is_some(),
+                // Clip scenarios: the record button needs file uploads.
+                files: s.draft.as_ref().is_some_and(|d| d.clip.is_some()),
                 ..Capabilities::default()
             },
             drafts,

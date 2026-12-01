@@ -3807,6 +3807,33 @@ impl ComposerSource for WorkspaceSession {
         });
     }
 
+    /// Hands a recorded clip (a temp file in the upload folder) to the upload
+    /// path, sent at once with `caption` as the message text.
+    fn send_clip(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        clip: components::clip_recorder::RecordedClip,
+        caption: Option<String>,
+        cx: &mut App,
+    ) {
+        let name = clip
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.defer_to(cx, move |s, cx| {
+            s.adopt_upload(
+                c,
+                thread,
+                clip.path,
+                name,
+                crate::files::Adopt::SendAlone { text: caption },
+                cx,
+            )
+        });
+    }
+
     /// Downloads the picked GIF and hands it to the upload path. False when the
     /// session cannot take it (link mode, no file capability, offline, or a URL
     /// outside the enabled providers' hosts): the composer sends the link.
@@ -4051,7 +4078,14 @@ impl WorkspaceSession {
                 Ok(path)
             },
             move |s, result, cx| match result {
-                Ok(path) => s.adopt_upload(c, thread, path, name, send, cx),
+                Ok(path) => {
+                    let then = if send {
+                        crate::files::Adopt::Send { text: None }
+                    } else {
+                        crate::files::Adopt::Stage
+                    };
+                    s.adopt_upload(c, thread, path, name, then, cx)
+                }
                 Err(e) => {
                     crate::log::warn(match e {
                         GifFetchError::TooLarge => "gif upload: over the size limit",

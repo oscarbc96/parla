@@ -15,6 +15,7 @@ mod channel_admin;
 mod channel_details;
 mod clip;
 mod clip_controls;
+mod clip_recorder;
 mod clock;
 mod code_sign_in;
 mod code_viewer;

@@ -1,6 +1,6 @@
 ---
 title: Files
-description: Preview, open, download and upload files, read snippets and watch clips in Parla.
+description: Preview, open, download and upload files, read snippets, and record and watch clips in Parla.
 ---
 
 ## Previews
@@ -66,6 +66,25 @@ pauses when it scrolls out of view or the window loses focus.
 
 On Windows and Linux, and on macOS when playback is not possible, the card shows
 the poster and **Open in browser**.
+
+### Record a clip
+
+On macOS, the microphone button in the composer (**Record a clip**) records an
+audio clip. The first time, macOS asks for microphone access. The recorder takes
+the place of the message box: a red dot, the time, the input level and the
+5-minute limit, with the microphone chosen in Settings › Calls (or the system
+default) under it. Recording stops by itself at 5:00.
+
+- **Stop** ends the recording and opens the review.
+- **Send clip** stops and sends the clip at once.
+- **Discard** throws the recording away.
+
+The review plays the clip, takes an optional caption, and offers **Retake**,
+**Discard** and **Send clip**. The clip is saved as an AAC `.m4a` file on your
+computer and is sent like any other upload, with the caption as the message
+text. If microphone access was refused, the recorder says so and **Open System
+Settings** goes to Privacy & Security › Microphone. Video clips and trimming
+are not available yet.
 
 ## Downloads
 
