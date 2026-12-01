@@ -4,8 +4,12 @@
 //! the Settings window own a slot and draw its scrim; the system prompt had no
 //! way to show the danger button.
 
-use components::{ConfirmDialog, ConfirmEvent};
-use gpui::{Context, Entity, Focusable as _, IntoElement, Subscription, Window, div, prelude::*};
+use std::rc::Rc;
+
+use components::{ChecklistRow, ConfirmDialog, ConfirmEvent};
+use gpui::{
+    App, Context, Entity, Focusable as _, IntoElement, Subscription, Window, div, prelude::*,
+};
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 /// A window that can show the app confirmation.
@@ -16,13 +20,18 @@ pub trait ConfirmHost: Sized + 'static {
     fn focus_after_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>);
 }
 
-/// What a confirm runs on the host window.
-type ConfirmThen<V> = Box<dyn FnOnce(&mut V, &mut Window, &mut Context<V>)>;
+/// What a confirm runs on the host window, given whether each checklist row
+/// was ticked.
+type ConfirmThen<V> = Box<dyn FnOnce(&mut V, &[bool], &mut Window, &mut Context<V>)>;
+
+/// What the extra button runs; the dialog stays open.
+pub type ExtraAction = Rc<dyn Fn(Entity<ConfirmDialog>, &mut Window, &mut App)>;
 
 /// An open confirmation: the dialog and what a confirm runs.
 pub struct ConfirmPane<V: ConfirmHost> {
     dialog: Entity<ConfirmDialog>,
     then: ConfirmThen<V>,
+    extra: Option<ExtraAction>,
     _sub: Subscription,
 }
 
@@ -36,15 +45,20 @@ impl<V: ConfirmHost> ConfirmPane<V> {
 /// What a confirm shows beyond its title and body.
 #[derive(Default)]
 pub struct Extras {
-    /// What the step removes, with ticked boxes.
-    pub checklist: Vec<String>,
+    /// What the step removes; optional rows toggle.
+    pub checklist: Vec<ChecklistRow>,
     /// A name to type before the confirm button wakes.
     pub typed: Option<String>,
+    /// A muted line under the title.
+    pub subtitle: Option<String>,
+    /// A secondary button left of Cancel and what it runs.
+    pub extra: Option<(String, ExtraAction)>,
 }
 
 /// Asks `title` with `detail`, Cancel (the default) and `ok`; runs `then` only
-/// on `ok`. `danger` fills the confirm button in the danger colour; `icon`
-/// leads the title in a tile. One at a time.
+/// on `ok`, with whether each checklist row was ticked. `danger` fills the
+/// confirm button in the danger colour; `icon` leads the title in a tile. One
+/// at a time.
 #[allow(clippy::too_many_arguments)]
 pub fn open<V: ConfirmHost>(
     host: &mut V,
@@ -56,16 +70,24 @@ pub fn open<V: ConfirmHost>(
     extras: Extras,
     window: &mut Window,
     cx: &mut Context<V>,
-    then: impl FnOnce(&mut V, &mut Window, &mut Context<V>) + 'static,
+    then: impl FnOnce(&mut V, &[bool], &mut Window, &mut Context<V>) + 'static,
 ) {
     if host.confirm_slot().is_some() {
         return;
     }
+    let (extra_label, extra) = match extras.extra {
+        Some((label, f)) => (Some(label), Some(f)),
+        None => (None, None),
+    };
     let dialog = cx.new(|cx| {
-        let d = ConfirmDialog::new(title, detail, ok, cx)
+        let mut d = ConfirmDialog::new(title, detail, ok, cx)
             .danger(danger)
             .icon(icon)
-            .checklist(extras.checklist);
+            .checklist_rows(extras.checklist)
+            .subtitle(extras.subtitle.unwrap_or_default());
+        if let Some(label) = extra_label {
+            d = d.extra(label);
+        }
         match extras.typed {
             Some(name) => d.require_typed(name, cx),
             None => d,
@@ -80,6 +102,14 @@ pub fn open<V: ConfirmHost>(
          ev: &ConfirmEvent,
          window: &mut Window,
          cx: &mut Context<V>| {
+            if *ev == ConfirmEvent::Extra {
+                let pane = this.confirm_slot().as_ref();
+                if let Some((f, d)) = pane.and_then(|p| Some((p.extra.clone()?, p.dialog.clone())))
+                {
+                    f(d, window, cx);
+                }
+                return;
+            }
             close(this, *ev == ConfirmEvent::Confirm, window, cx);
         },
     );
@@ -87,6 +117,7 @@ pub fn open<V: ConfirmHost>(
     *host.confirm_slot() = Some(ConfirmPane {
         dialog,
         then: Box::new(then),
+        extra,
         _sub: sub,
     });
     cx.notify();
@@ -103,9 +134,12 @@ pub fn close<V: ConfirmHost>(
     let Some(pane) = host.confirm_slot().take() else {
         return;
     };
-    let ConfirmPane { then, _sub, .. } = pane;
+    let ConfirmPane {
+        then, dialog, _sub, ..
+    } = pane;
     if confirmed {
-        then(host, window, cx);
+        let ticked = dialog.read(cx).ticked();
+        then(host, &ticked, window, cx);
     } else {
         host.focus_after_confirm(window, cx);
     }

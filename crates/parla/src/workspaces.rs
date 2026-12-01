@@ -696,8 +696,20 @@ impl Workspaces {
     }
 
     /// `app::DeleteAllData`: removes every workspace, the app database and its
-    /// key, then deletes the data and cache dirs. The config dir stays.
+    /// key, the installed plugins, then deletes the data and cache dirs. The
+    /// settings, keymap and themes stay.
     pub fn delete_all(&mut self, cx: &mut Context<Self>) -> Task<Result<(), RemoveError>> {
+        self.delete_all_with(false, cx)
+    }
+
+    /// [`Self::delete_all`]; with `settings` it also deletes the settings,
+    /// keymap and themes from the config dir.
+    pub fn delete_all_with(
+        &mut self,
+        settings: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RemoveError>> {
+        let config = crate::app_state::config_paths(cx);
         let keys: Vec<WorkspaceKey> = self
             .registry
             .accounts()
@@ -727,12 +739,18 @@ impl Workspaces {
                         .await
                         .map_err(|e| RemoveError::Provider(ProviderError::Other(e.to_string())))?;
                 }
-                if let Some(dirs) = dirs {
+                if dirs.is_some() || config.is_some() {
                     let r = cx
                         .background_executor()
                         .spawn(async move {
-                            remove_dir_all_checked(&dirs.data)?;
-                            remove_dir_all_checked(&dirs.cache)
+                            if let Some(config) = &config {
+                                crate::removal::remove_config(config, settings)?;
+                            }
+                            if let Some(dirs) = dirs {
+                                remove_dir_all_checked(&dirs.data)?;
+                                remove_dir_all_checked(&dirs.cache)?;
+                            }
+                            Ok::<(), std::io::Error>(())
                         })
                         .await;
                     r.map_err(|e| RemoveError::Provider(ProviderError::Other(e.to_string())))?;

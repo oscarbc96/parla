@@ -135,19 +135,67 @@ async fn confirmed_remove_deletes_and_shows_the_next_workspace(cx: &mut TestAppC
     assert_eq!(shown(&view, cx), "w2");
 }
 
+/// Counts quit requests instead of quitting the test app.
+fn count_quits(cx: &mut gpui::VisualTestContext) -> std::rc::Rc<std::cell::Cell<u32>> {
+    let n = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = n.clone();
+    cx.update(|_, cx| {
+        cx.set_global(parla::removal::QuitHook(std::rc::Rc::new(move |_| {
+            seen.set(seen.get() + 1)
+        })))
+    });
+    n
+}
+
 #[gpui::test]
-async fn delete_all_returns_to_sign_in(cx: &mut TestAppContext) {
+async fn delete_all_keeps_settings_and_quits(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
     let (view, cx) = view(cx, &e);
+    let quits = count_quits(cx);
     view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
     cx.run_until_parked();
     answer(cx, true);
-    // The data dir goes on the store's threads; the window follows at once.
-    let (v, data) = (view.clone(), e.data.clone());
-    settle_visual_until(cx, move |cx| {
-        !data.exists() && v.read_with(cx, |v, _| v.phase() == &Phase::NoAccounts)
-    });
+    let (q, data) = (quits.clone(), e.data.clone());
+    settle_visual_until(cx, move |_| !data.exists() && q.get() == 1);
     assert!(!e.data.exists());
-    assert!(e.config.join("settings.json").exists());
+    assert!(e.config.join("settings.json").exists(), "unticked: kept");
+    assert_eq!(quits.get(), 1, "Remove and quit quits");
     view.read_with(cx, |v, _| assert_eq!(v.phase(), &Phase::NoAccounts));
+}
+
+/// Ticking "Settings, keymap and your themes" removes them too.
+#[gpui::test]
+async fn delete_all_ticked_settings_row_removes_settings(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    let quits = count_quits(cx);
+    view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    let row = cx
+        .debug_bounds("confirm-checklist-3")
+        .expect("the settings row");
+    cx.simulate_click(row.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    answer(cx, true);
+    let (q, settings) = (quits.clone(), e.config.join("settings.json"));
+    settle_visual_until(cx, move |_| !settings.exists() && q.get() == 1);
+    assert!(!e.config.join("settings.json").exists(), "ticked: removed");
+    assert_eq!(quits.get(), 1);
+}
+
+/// Cancel removes nothing and does not quit.
+#[gpui::test]
+async fn delete_all_cancel_keeps_everything(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    let (view, cx) = view(cx, &e);
+    let quits = count_quits(cx);
+    view.update_in(cx, |v, window, cx| v.delete_all_data(window, cx));
+    cx.run_until_parked();
+    answer(cx, false);
+    settle_visual(cx);
+    assert!(e.data.exists());
+    assert_eq!(quits.get(), 0);
 }

@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use components::{
-    BrowseRow, ChannelBrowser, ConfirmDialog, ConfirmEvent, EditChannelDialog, EditChannelEvent,
-    EditField, InviteDialog, InviteEvent, InviteRow, NameCheck,
+    BrowseRow, ChannelBrowser, ChecklistRow, ConfirmDialog, ConfirmEvent, EditChannelDialog,
+    EditChannelEvent, EditField, InviteDialog, InviteEvent, InviteRow, NameCheck,
 };
 use domain::test_support::{cid, uid};
 use domain::{ChannelName, NameProblem};
@@ -351,6 +351,54 @@ fn confirm_lists_the_checklist_rows(cx: &mut TestAppContext) {
     let ok = vcx.debug_bounds("confirm-checklist").unwrap();
     assert!(vcx.debug_bounds("confirm-checklist-2").is_none());
     let _ = ok;
+}
+
+/// An optional checklist row starts unticked and toggles on a click; a fixed
+/// row stays ticked.
+#[gpui::test]
+fn confirm_optional_row_toggles(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), String::new(), "Remove".into(), cx)
+            .danger(true)
+            .checklist_rows(vec![
+                ChecklistRow::fixed("Caches".into()),
+                ChecklistRow::optional("Settings".into(), false),
+            ])
+    });
+    vcx.run_until_parked();
+    assert_eq!(d.read_with(vcx, |d, _| d.ticked()), [true, false]);
+    let click = |vcx: &mut VisualTestContext, sel: &'static str| {
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        let b = vcx.debug_bounds(sel).expect("row drawn");
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+    };
+    click(vcx, "confirm-checklist-1");
+    assert_eq!(d.read_with(vcx, |d, _| d.ticked()), [true, true]);
+    click(vcx, "confirm-checklist-1");
+    assert_eq!(d.read_with(vcx, |d, _| d.ticked()), [true, false]);
+    click(vcx, "confirm-checklist-0");
+    assert_eq!(d.read_with(vcx, |d, _| d.ticked()), [true, false], "fixed");
+}
+
+/// The extra button (Export settings first) reports itself and leaves the
+/// answer open.
+#[gpui::test]
+fn confirm_extra_button_emits_extra(cx: &mut TestAppContext) {
+    init(cx);
+    let (d, vcx) = cx.add_window_view(|_, cx| {
+        ConfirmDialog::new("Remove?".into(), String::new(), "Remove".into(), cx)
+            .subtitle("Before uninstalling".into())
+            .extra("Export".into())
+    });
+    vcx.run_until_parked();
+    let log = events::<_, ConfirmEvent>(&d, vcx);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("confirm-subtitle").is_some());
+    let b = vcx.debug_bounds("confirm-extra").expect("extra button");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(*log.borrow(), [ConfirmEvent::Extra]);
 }
 
 /// With a name to type, the dialog opens in the field and confirms only once

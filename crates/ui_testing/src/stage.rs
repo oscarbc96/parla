@@ -1731,10 +1731,22 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
             danger,
             icon,
             checklist,
+            optional,
+            subtitle,
+            extra,
             typed,
         } => {
             let d = cx.new(|cx| {
-                let d = components::ConfirmDialog::new(
+                let rows = checklist
+                    .iter()
+                    .map(|s| components::ChecklistRow::fixed(s.to_string()))
+                    .chain(
+                        optional
+                            .iter()
+                            .map(|s| components::ChecklistRow::optional(s.to_string(), false)),
+                    )
+                    .collect();
+                let mut d = components::ConfirmDialog::new(
                     title.to_string(),
                     body.to_string(),
                     ok.to_string(),
@@ -1742,7 +1754,11 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
                 )
                 .danger(danger)
                 .icon(icon)
-                .checklist(checklist.iter().map(|s| s.to_string()).collect());
+                .checklist_rows(rows)
+                .subtitle(subtitle.unwrap_or_default().to_string());
+                if let Some(label) = extra {
+                    d = d.extra(label.to_string());
+                }
                 match typed {
                     Some(name) => d.require_typed(name.to_string(), cx),
                     None => d,

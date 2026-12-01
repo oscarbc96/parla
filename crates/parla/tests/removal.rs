@@ -57,6 +57,86 @@ async fn delete_all_data_keeps_config(cx: &mut TestAppContext) {
     });
 }
 
+/// Writes a keymap, a theme and an installed plugin beside `settings.json`.
+fn config_files(e: &Env) {
+    std::fs::write(e.config.join("keymap.json"), "[]").unwrap();
+    std::fs::create_dir_all(e.config.join("themes")).unwrap();
+    std::fs::write(e.config.join("themes/mine.json"), "{}").unwrap();
+    std::fs::create_dir_all(e.config.join("plugins/acme/1.0.0")).unwrap();
+    std::fs::write(e.config.join("plugins/acme/1.0.0/plugin.wasm"), b"x").unwrap();
+}
+
+#[gpui::test]
+async fn delete_all_without_settings_keeps_them_but_removes_plugins(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    config_files(&e);
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(false, cx));
+    task.await.unwrap();
+
+    assert!(!e.data.exists(), "data dir gone");
+    assert!(e.config.join("settings.json").exists(), "settings stay");
+    assert!(e.config.join("keymap.json").exists(), "keymap stays");
+    assert!(e.config.join("themes/mine.json").exists(), "themes stay");
+    assert!(!e.config.join("plugins").exists(), "plugins go");
+}
+
+#[gpui::test]
+async fn delete_all_with_settings_removes_them(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    config_files(&e);
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(true, cx));
+    task.await.unwrap();
+
+    assert!(!e.data.exists(), "data dir gone");
+    assert!(!e.config.join("settings.json").exists(), "settings go");
+    assert!(!e.config.join("keymap.json").exists(), "keymap goes");
+    assert!(!e.config.join("themes").exists(), "themes go");
+    assert!(!e.config.join("plugins").exists(), "plugins go");
+}
+
+#[test]
+fn export_copies_settings_keymap_and_themes() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = settings::ConfigPaths::at(dir.path().join("config"));
+    std::fs::create_dir_all(paths.themes_dir.join("nested")).unwrap();
+    std::fs::write(&paths.settings, "{\"a\":1}").unwrap();
+    std::fs::write(&paths.keymap, "[]").unwrap();
+    std::fs::write(paths.themes_dir.join("mine.json"), "{}").unwrap();
+    std::fs::write(paths.themes_dir.join("nested/deep.json"), "{}").unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+
+    let first = parla::removal::export_settings(&paths, &out).unwrap();
+    assert!(first.starts_with(&out));
+    assert_eq!(
+        std::fs::read_to_string(first.join("settings.json")).unwrap(),
+        "{\"a\":1}"
+    );
+    assert!(first.join("keymap.json").exists());
+    assert!(first.join("themes/mine.json").exists());
+    assert!(first.join("themes/nested/deep.json").exists());
+    // A second export never overwrites the first.
+    let second = parla::removal::export_settings(&paths, &out).unwrap();
+    assert_ne!(first, second);
+    assert!(second.join("settings.json").exists());
+}
+
+#[test]
+fn export_skips_missing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = settings::ConfigPaths::at(dir.path().join("config"));
+    std::fs::create_dir_all(&paths.root).unwrap();
+    std::fs::write(&paths.settings, "{}").unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let to = parla::removal::export_settings(&paths, &out).unwrap();
+    assert!(to.join("settings.json").exists());
+    assert!(!to.join("keymap.json").exists());
+    assert!(!to.join("themes").exists());
+}
+
 #[test]
 fn unsafe_roots_are_refused() {
     for p in ["/", "", "relative"] {

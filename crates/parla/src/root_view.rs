@@ -1584,12 +1584,16 @@ impl RootView {
         let icon = Some(components::icon::IconName::Trash);
         // The board's remove confirm: what goes, and the name typed first.
         let list = app_confirm::Extras {
-            checklist: vec![
-                t!(l, "shell-remove-item-messages").into_owned(),
-                t!(l, "shell-remove-item-drafts").into_owned(),
-                t!(l, "shell-remove-item-sign-in").into_owned(),
-            ],
+            checklist: [
+                t!(l, "shell-remove-item-messages"),
+                t!(l, "shell-remove-item-drafts"),
+                t!(l, "shell-remove-item-sign-in"),
+            ]
+            .into_iter()
+            .map(|t| components::ChecklistRow::fixed(t.into_owned()))
+            .collect(),
             typed: Some(name),
+            ..Default::default()
         };
         self.confirm(
             title,
@@ -1606,38 +1610,34 @@ impl RootView {
         );
     }
 
-    /// `app::DeleteAllData`: after a confirmation, removes every workspace and
-    /// deletes the data and cache dirs (never the config dir), then the window
-    /// shows the sign-in screen.
+    /// `app::DeleteAllData`: after the "Remove all local data?" confirmation,
+    /// removes every workspace, the app store, the plugins and the data and
+    /// cache dirs (and the settings, keymap and themes when that row is
+    /// ticked), then quits.
     pub fn delete_all_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let l = i18n::gpui::localizer(cx);
-        let (title, detail, confirm) = (
+        app_confirm::open(
+            self,
             t!(l, "shell-delete-all-title").into_owned(),
-            t!(l, "shell-delete-all-detail").into_owned(),
+            String::new(),
             t!(l, "shell-delete-all-confirm").into_owned(),
-        );
-        let icon = Some(components::icon::IconName::Refresh);
-        let list = app_confirm::Extras {
-            checklist: delete_all_checklist(&l),
-            ..Default::default()
-        };
-        self.confirm(
-            title,
-            detail,
-            confirm,
-            icon,
-            list,
+            true,
+            Some(components::icon::IconName::Refresh),
+            delete_all_extras(&l),
             window,
             cx,
-            |this, cx| this.delete_all_now(cx),
+            |this, ticked, _window, cx| this.delete_all_now(delete_all_settings(ticked), cx),
         );
     }
 
-    /// The "Delete all data" removal itself, for a caller that already asked
-    /// (the Settings window's danger zone).
-    pub fn delete_all_now(&mut self, cx: &mut Context<Self>) {
-        let task = self.workspaces.update(cx, |w, cx| w.delete_all(cx));
-        self.finish_removal(task, cx);
+    /// The removal itself, for a caller that already asked (the Settings
+    /// window's danger zone): `settings` also deletes the settings, keymap and
+    /// themes. Quits once everything is gone; a failure shows a notice instead.
+    pub fn delete_all_now(&mut self, settings: bool, cx: &mut Context<Self>) {
+        let task = self
+            .workspaces
+            .update(cx, |w, cx| w.delete_all_with(settings, cx));
+        self.finish_removal_then(task, true, cx);
     }
 
     /// Asks `title` with Cancel (the default) and `confirm`; runs `then` only
@@ -1665,7 +1665,7 @@ impl RootView {
             extras,
             window,
             cx,
-            move |this, _window, cx| then(this, cx),
+            move |this, _ticked, _window, cx| then(this, cx),
         );
     }
 
@@ -1675,9 +1675,24 @@ impl RootView {
         task: Task<Result<(), crate::providers::RemoveError>>,
         cx: &mut Context<Self>,
     ) {
+        self.finish_removal_then(task, false, cx);
+    }
+
+    /// [`Self::finish_removal`]; with `quit`, a removal that succeeded quits
+    /// the app.
+    fn finish_removal_then(
+        &mut self,
+        task: Task<Result<(), crate::providers::RemoveError>>,
+        quit: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.notice = None;
         cx.spawn(async move |this, cx| {
             let result = task.await;
+            if quit && result.is_ok() {
+                cx.update(crate::removal::quit);
+                return;
+            }
             this.update(cx, |this, cx| {
                 if let Err(e) = result {
                     let text = match &e {
@@ -5963,13 +5978,99 @@ struct RailSelfCache {
     item: components::rail::RailSelf,
 }
 
-/// What "Delete all data" removes, as its confirmation lists it.
-pub fn delete_all_checklist(l: &i18n::Localizer) -> Vec<String> {
+/// The "Remove all local data?" checklist: what always goes, then the
+/// optional settings row (unticked). Parla keeps no AI history or index, so
+/// the board's row for those is left out.
+pub fn delete_all_checklist(l: &i18n::Localizer) -> Vec<components::ChecklistRow> {
+    use components::ChecklistRow;
     vec![
-        t!(l, "shell-delete-all-item-messages").into_owned(),
-        t!(l, "shell-delete-all-item-drafts").into_owned(),
-        t!(l, "shell-delete-all-item-sign-ins").into_owned(),
+        ChecklistRow::fixed(t!(l, "shell-delete-all-item-workspaces").into_owned()),
+        ChecklistRow::fixed(t!(l, "shell-delete-all-item-credentials").into_owned()),
+        ChecklistRow::fixed(t!(l, "shell-delete-all-item-plugins").into_owned()),
+        ChecklistRow::optional(t!(l, "shell-delete-all-item-settings").into_owned(), false),
     ]
+}
+
+/// Index of the settings row in [`delete_all_checklist`].
+const DELETE_ALL_SETTINGS_ROW: usize = 3;
+
+/// Whether the answer ticked "Settings, keymap and your themes".
+pub fn delete_all_settings(ticked: &[bool]) -> bool {
+    ticked
+        .get(DELETE_ALL_SETTINGS_ROW)
+        .copied()
+        .unwrap_or(false)
+}
+
+/// The dialog's checklist, subtitle and "Export settings first" button, for
+/// the main window and the Settings window alike.
+pub fn delete_all_extras(l: &i18n::Localizer) -> app_confirm::Extras {
+    app_confirm::Extras {
+        checklist: delete_all_checklist(l),
+        typed: None,
+        subtitle: Some(t!(l, "shell-delete-all-detail").into_owned()),
+        extra: Some((
+            t!(l, "shell-delete-all-export").into_owned(),
+            std::rc::Rc::new(export_settings_into),
+        )),
+    }
+}
+
+/// "Export settings first": asks for a folder, copies the settings, keymap and
+/// themes into it and says where in the still open dialog.
+fn export_settings_into(
+    dialog: Entity<components::ConfirmDialog>,
+    _window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(paths) = crate::app_state::config_paths(cx) else {
+        return;
+    };
+    let l = i18n::gpui::localizer(cx);
+    let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t!(l, "shell-delete-all-export-pick").into_owned().into()),
+    });
+    let dialog = dialog.downgrade();
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(picked))) = rx.await else {
+            return;
+        };
+        let Some(parent) = picked.into_iter().next() else {
+            return;
+        };
+        let result = cx
+            .background_executor()
+            .spawn(async move { crate::removal::export_settings(&paths, &parent) })
+            .await;
+        cx.update(|cx| {
+            let l = i18n::gpui::localizer(cx);
+            let (text, error) = match &result {
+                Ok(to) => (
+                    t!(
+                        l,
+                        "shell-delete-all-exported",
+                        path = to.display().to_string()
+                    ),
+                    false,
+                ),
+                Err(e) => (
+                    t!(l, "shell-delete-all-export-failed", reason = e.to_string()),
+                    true,
+                ),
+            };
+            let text = text.into_owned();
+            dialog
+                .update(cx, |d, cx| d.set_status(Some(text), error, cx))
+                .ok();
+            if let Ok(to) = &result {
+                cx.reveal_path(to);
+            }
+        });
+    })
+    .detach();
 }
 
 /// The plain text of the first message of thread `root`, when the session

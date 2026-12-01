@@ -117,6 +117,16 @@ fn danger(id: &'static str, label: String, enabled: bool, theme: &themes::Theme)
     )
 }
 
+/// A dialog button in the small size (board `btn-sm`), as
+/// [`crate::controls::button_small`] draws it.
+fn small(b: Stateful<Div>) -> Stateful<Div> {
+    b.min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .px(metrics::SPACE_5)
+        .py(metrics::SPACE_0)
+        .rounded(metrics::RADIUS_SM)
+        .text_size(metrics::FONT_SIZE_XS)
+}
+
 fn footer() -> Div {
     div().flex().flex_none().gap_2().justify_end()
 }
@@ -1396,6 +1406,38 @@ impl Render for EditChannelDialog {
 pub enum ConfirmEvent {
     Confirm,
     Cancel,
+    /// The extra button left of Cancel (Export settings first); the dialog
+    /// stays open.
+    Extra,
+}
+
+/// One row of a confirm's checklist: what the step removes. A fixed row is
+/// always ticked; an optional one toggles and starts as `ticked` says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChecklistRow {
+    pub label: SharedString,
+    pub ticked: bool,
+    pub optional: bool,
+}
+
+impl ChecklistRow {
+    /// A row that is always removed.
+    pub fn fixed(label: String) -> Self {
+        Self {
+            label: label.into(),
+            ticked: true,
+            optional: false,
+        }
+    }
+
+    /// A row the person may tick.
+    pub fn optional(label: String, ticked: bool) -> Self {
+        Self {
+            label: label.into(),
+            ticked,
+            optional: true,
+        }
+    }
 }
 
 /// The message a delete confirmation shows: its author, time, picture and
@@ -1428,9 +1470,16 @@ pub struct ConfirmDialog {
     /// A 34px tile beside the title (board `.ico`): on the danger soft ground
     /// for a danger dialog, the accent soft ground otherwise.
     icon: Option<crate::icon::IconName>,
-    /// What the step removes, listed with ticked boxes under the body (the
-    /// board's removal checklists).
-    checklist: Vec<SharedString>,
+    /// What the step removes, listed with check boxes under the body (the
+    /// board's removal checklists); optional rows toggle.
+    checklist: Vec<ChecklistRow>,
+    /// A muted line under the title (board ErrorStates `.t-xs.t-muted`).
+    subtitle: Option<SharedString>,
+    /// A secondary button left of Cancel that emits [`ConfirmEvent::Extra`].
+    extra: Option<SharedString>,
+    /// A line above the buttons the host sets (an export's result); `true`
+    /// reads it as an error.
+    status: Option<(SharedString, bool)>,
     /// The name to type before the confirm button wakes, with its field
     /// (the board's remove-workspace confirm).
     typed: Option<(SharedString, Entity<TextInput>, Subscription)>,
@@ -1463,6 +1512,9 @@ impl ConfirmDialog {
             delete_confirms: false,
             icon: None,
             checklist: Vec::new(),
+            subtitle: None,
+            extra: None,
+            status: None,
             typed: None,
             cancel_focus: cx.focus_handle().tab_stop(true),
             ok_focus: cx.focus_handle().tab_stop(true),
@@ -1477,8 +1529,51 @@ impl ConfirmDialog {
 
     /// Lists what the step removes, each row with a ticked box.
     pub fn checklist(mut self, rows: Vec<String>) -> Self {
-        self.checklist = rows.into_iter().map(SharedString::from).collect();
+        self.checklist = rows.into_iter().map(ChecklistRow::fixed).collect();
         self
+    }
+
+    /// Lists what the step removes; optional rows toggle on a click.
+    pub fn checklist_rows(mut self, rows: Vec<ChecklistRow>) -> Self {
+        self.checklist = rows;
+        self
+    }
+
+    /// Whether each checklist row is ticked, in order.
+    pub fn ticked(&self) -> Vec<bool> {
+        self.checklist.iter().map(|r| r.ticked).collect()
+    }
+
+    /// Flips optional row `ix`; a fixed row stays ticked.
+    pub fn toggle_row(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if let Some(r) = self.checklist.get_mut(ix).filter(|r| r.optional) {
+            r.ticked = !r.ticked;
+            cx.notify();
+        }
+    }
+
+    /// A muted line under the title.
+    pub fn subtitle(mut self, text: String) -> Self {
+        self.subtitle = (!text.is_empty()).then(|| text.into());
+        self
+    }
+
+    /// A secondary button left of Cancel, labelled `label`.
+    pub fn extra(mut self, label: String) -> Self {
+        self.extra = Some(label.into());
+        self
+    }
+
+    /// Shows `text` above the buttons (`error` in the danger colour), or
+    /// clears it.
+    pub fn set_status(&mut self, text: Option<String>, error: bool, cx: &mut Context<Self>) {
+        self.status = text.map(|t| (t.into(), error));
+        cx.notify();
+    }
+
+    /// The status line, when set.
+    pub fn status(&self) -> Option<&str> {
+        self.status.as_ref().map(|(t, _)| t.as_ref())
     }
 
     /// Keeps the confirm button off until `name` is typed in a field above
@@ -1571,11 +1666,15 @@ impl Render for ConfirmDialog {
         let colors = *theme.colors();
         let l = i18n::gpui::localizer(cx);
         let enabled = self.can_confirm(cx);
+        // Three buttons (with the extra one) take the board's small size so
+        // they fit one row.
+        let compact = self.extra.is_some();
         let ok = if self.danger {
             danger("confirm-ok", self.ok.to_string(), enabled, &theme)
         } else {
             button("confirm-ok", self.ok.to_string(), true, enabled, &colors)
-        };
+        }
+        .when(compact, small);
         let typed = self.typed.as_ref().map(|(name, input, _)| {
             div()
                 .flex()
@@ -1689,18 +1788,63 @@ impl Render for ConfirmDialog {
                 .text_size(metrics::FONT_SIZE_SM)
                 .text_color(colors.text)
                 .children(self.checklist.iter().enumerate().map(|(i, row)| {
-                    div()
+                    let line = div()
+                        .id(("confirm-checklist", i))
                         .debug_selector(move || format!("confirm-checklist-{i}"))
                         .flex()
                         .items_center()
                         .gap(metrics::SPACE_4)
                         .child(crate::controls::check_box_small(
-                            true,
+                            row.ticked,
                             &colors,
                             tokens.border_control,
                         ))
-                        .child(row.clone())
+                        .child(row.label.clone());
+                    if !row.optional {
+                        return line.into_any_element();
+                    }
+                    crate::controls::on_activate(
+                        line.role(gpui::Role::CheckBox)
+                            .aria_label(row.label.clone())
+                            .aria_toggled(if row.ticked {
+                                gpui::Toggled::True
+                            } else {
+                                gpui::Toggled::False
+                            })
+                            .cursor_pointer()
+                            .rounded(metrics::RADIUS_SM)
+                            .tab_stop(true)
+                            .focusable()
+                            .focus_visible(crate::controls::focus_style(&colors)),
+                        cx,
+                        move |this, _, cx| this.toggle_row(i, cx),
+                    )
+                    .into_any_element()
                 }))
+        });
+        let status = self.status.as_ref().map(|(text, error)| {
+            div()
+                .debug_selector(|| "confirm-status".into())
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(if *error {
+                    parla_tokens(&theme).danger_text
+                } else {
+                    colors.text_muted
+                })
+                .child(text.clone())
+        });
+        let extra = self.extra.clone().map(|label| {
+            crate::controls::on_activate(
+                small(button(
+                    "confirm-extra",
+                    label.to_string(),
+                    false,
+                    true,
+                    &colors,
+                )),
+                cx,
+                |_, _, cx| cx.emit(ConfirmEvent::Extra),
+            )
         });
         frame("confirm-dialog", self.title.clone(), &colors)
             .debug_selector(|| "confirm-dialog".into())
@@ -1719,6 +1863,21 @@ impl Render for ConfirmDialog {
             .child({
                 let heading = title(self.title.to_string())
                     .when(card, |d| d.text_size(metrics::FONT_SIZE_XL));
+                let heading = match &self.subtitle {
+                    Some(sub) => div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics::SPACE_1)
+                        .child(heading)
+                        .child(
+                            div()
+                                .debug_selector(|| "confirm-subtitle".into())
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(colors.text_muted)
+                                .child(sub.clone()),
+                        ),
+                    None => heading,
+                };
                 match self.icon.filter(|_| !card) {
                     Some(icon) => {
                         let tokens = themes::parla_tokens(&theme);
@@ -1760,8 +1919,11 @@ impl Render for ConfirmDialog {
             .when(!card, |d| d.children(body()))
             .children(checklist)
             .children(typed)
+            .children(status)
             .child(
                 footer()
+                    .flex_wrap()
+                    .children(extra)
                     .child(crate::controls::on_activate(
                         button(
                             "confirm-cancel",
@@ -1770,6 +1932,7 @@ impl Render for ConfirmDialog {
                             true,
                             &colors,
                         )
+                        .when(compact, small)
                         .track_focus(&self.cancel_focus),
                         cx,
                         |_, _, cx| cx.emit(ConfirmEvent::Cancel),
