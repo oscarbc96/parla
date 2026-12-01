@@ -1314,10 +1314,7 @@ impl ChatProvider for SlackProvider {
         add: bool,
     ) -> BoxFuture<'_, Result<(), ProviderError>> {
         let id = id.clone();
-        let name = match emoji.skin_tone {
-            Some(t) => format!("{}::skin-tone-{t}", emoji.shortcode),
-            None => emoji.shortcode.to_string(),
-        };
+        let name = slack_markup::slack_emoji_name(emoji);
         Box::pin(async move {
             let (c, ts) = (&id.conversation.0, &id.ts.0);
             let r = if add {
@@ -1645,12 +1642,9 @@ impl ChatProvider for SlackProvider {
                 None => (String::new(), String::new(), 0),
                 Some(s) => (
                     s.text.to_string(),
-                    s.emoji
-                        .as_ref()
-                        .map_or_else(String::new, |e| match e.skin_tone {
-                            Some(t) => format!(":{}::skin-tone-{t}:", e.shortcode),
-                            None => format!(":{}:", e.shortcode),
-                        }),
+                    s.emoji.as_ref().map_or_else(String::new, |e| {
+                        format!(":{}:", slack_markup::slack_emoji_name(e))
+                    }),
                     s.expires.unwrap_or(0),
                 ),
             };

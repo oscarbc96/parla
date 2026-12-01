@@ -182,7 +182,7 @@ async fn set_status_params_match_documented_form() {
                 serde_json::from_str(&body_field(r, "profile").unwrap_or_default())
                     .unwrap_or_default();
             v["status_text"] == "Lunch"
-                && v["status_emoji"] == ":wave::skin-tone-3:"
+                && v["status_emoji"] == ":wave::skin-tone-4:"
                 && v["status_expiration"] == 1_800_000_000i64
         })
         .respond_with(json(&fx("people/ok.json")))

@@ -918,7 +918,7 @@ async fn react_adds_and_removes_with_skin_tone() {
     let p = started(&server).await;
     Mock::given(method("POST"))
         .and(path("/api/reactions.add"))
-        .and(Field("name", "+1::skin-tone-3".into()))
+        .and(Field("name", "thumbsup::skin-tone-2".into()))
         .and(Field("timestamp", "1700000000.000100".into()))
         .respond_with(json(&spike("reactions/add_ok.json")))
         .expect(1)
@@ -935,9 +935,13 @@ async fn react_adds_and_removes_with_skin_tone() {
         conversation: ConversationId("C0000001".into()),
         ts: domain::MessageTs("1700000000.000100".into()),
     };
-    p.react(&id, &slack_markup::emoji_ref("+1::skin-tone-3"), true)
-        .await
-        .unwrap();
+    // Domain tones run 1 (light) to 5 (dark); Slack's run 2 to 6.
+    let lightest = domain::EmojiRef {
+        shortcode: "thumbsup".into(),
+        unicode: None,
+        skin_tone: Some(1),
+    };
+    p.react(&id, &lightest, true).await.unwrap();
     p.react(&id, &slack_markup::emoji_ref("tada"), false)
         .await
         .unwrap();
