@@ -314,6 +314,11 @@ pub fn open_settings_page(cx: &mut App, page: crate::settings_window::Page) {
     crate::settings_window::open_on(cx, path, env!("CARGO_PKG_VERSION"), page);
 }
 
+/// The user keymap blocks of the last `keymap.json` that parsed.
+struct LastGoodKeymap(Vec<KeymapBlock>);
+
+impl gpui::Global for LastGoodKeymap {}
+
 /// Rebinds default + user keymap. Returns formatted warnings for dropped bindings.
 fn bind_keymap(cx: &mut App, paths: &ConfigPaths) -> Vec<String> {
     let mut warnings = Vec::new();
@@ -324,9 +329,15 @@ fn bind_keymap(cx: &mut App, paths: &ConfigPaths) -> Vec<String> {
         Ok(blocks) => blocks,
         Err(e) => {
             warnings.push(e.to_string());
-            Vec::new()
+            // Keep the last good bindings while the file does not parse.
+            cx.try_global::<LastGoodKeymap>()
+                .map(|g| g.0.clone())
+                .unwrap_or_default()
         }
     };
+    if warnings.is_empty() {
+        cx.set_global(LastGoodKeymap(user.clone()));
+    }
     cx.set_global(crate::shortcuts::LiveKeymap {
         user: user_text.clone(),
     });

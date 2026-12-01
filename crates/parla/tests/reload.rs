@@ -164,6 +164,34 @@ async fn keymap_reload_keeps_theme_warnings(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn broken_keymap_keeps_the_last_good_bindings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx, "{}");
+    let key = if cfg!(target_os = "macos") {
+        "cmd-j"
+    } else {
+        "ctrl-j"
+    };
+    assert_eq!(composer_binding(cx, key, false), None);
+    let good =
+        format!(r#"[{{ "context": "Composer", "bindings": {{ "{key}": "composer::Send" }} }}]"#);
+    std::fs::write(&paths.keymap, good).unwrap();
+    cx.update(|cx| handle_change(cx, ChangedFile::Keymap));
+    assert_eq!(
+        composer_binding(cx, key, false).as_deref(),
+        Some("composer::Send")
+    );
+    // A half-written file keeps the last good bindings and warns once.
+    std::fs::write(&paths.keymap, "[{").unwrap();
+    cx.update(|cx| handle_change(cx, ChangedFile::Keymap));
+    assert_eq!(
+        composer_binding(cx, key, false).as_deref(),
+        Some("composer::Send")
+    );
+    let warnings = cx.update(|cx| cx.global::<ConfigBanner>().warnings.clone());
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+#[gpui::test]
 async fn reload_keeps_the_disk_notice(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx, "{}");
     cx.update(|cx| parla::store_banner::warn_if_unencrypted_later(cx, || Some(false)));

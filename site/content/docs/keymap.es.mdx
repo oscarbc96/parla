@@ -138,7 +138,9 @@ ejemplo `"Composer &&"`) se ignora y Parla muestra un aviso; omite `context` par
 un atajo global.
 
 `null` quita un enlace predeterminado. Los comentarios se conservan cuando Parla
-escribe el archivo. Los cambios se aplican al instante.
+escribe el archivo. Los cambios se aplican al instante. Si el archivo no se puede leer (por ejemplo,
+guardado a medias), Parla muestra un aviso y mantiene tus últimos atajos que
+funcionaban hasta que se lea de nuevo.
 
 La paleta de comandos (`cmd-shift-p`) enumera las acciones que puedes ejecutar,
 con sus teclas. Es la forma más rápida de encontrar una acción sin recordar su
