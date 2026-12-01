@@ -133,3 +133,18 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<(), BackendError>>;
     fn web_url(&self, ws: &WorkspaceKey, id: &MessageId) -> Option<String>;
 }
+
+/// True when the cached thread `messages` (ascending) already hold the whole
+/// first page: the root and every reply the page can contain. The backend
+/// skips the provider then, so callers must not charge a provider read.
+pub fn thread_cache_complete(
+    messages: &[domain::Message],
+    root: &domain::MessageTs,
+    after_is_none: bool,
+    limit: u32,
+) -> bool {
+    after_is_none
+        && messages.first().is_some_and(|r| {
+            r.id.ts == *root && messages.len() as u32 > r.reply_count.min(limit.saturating_sub(1))
+        })
+}
