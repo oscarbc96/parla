@@ -87,9 +87,64 @@ pub fn people(
     conversation: Option<&ConversationId>,
     query: &str,
 ) -> Vec<Completion> {
+    use std::cmp::Ordering;
+    use std::collections::BinaryHeap;
+
+    /// What a surviving row turns into.
+    enum Source<'a> {
+        Broadcast(&'static str, Broadcast),
+        Member(&'a domain::Member, &'a str),
+        Group(&'a domain::UserGroup),
+    }
+    /// A candidate row. `Ord` is the picker's order (best first is least), made total
+    /// by `seq`, the order the rows were met in, so ties keep a stable sort's result.
+    struct Cand<'a> {
+        bucket: u8,
+        /// Lower is better; 0 where the score does not rank (prefix matches, empty query).
+        rank: i64,
+        name: &'a str,
+        seq: usize,
+        source: Source<'a>,
+    }
+    impl Ord for Cand<'_> {
+        fn cmp(&self, o: &Self) -> Ordering {
+            (self.bucket, self.rank)
+                .cmp(&(o.bucket, o.rank))
+                .then_with(|| lower_cmp(self.name, o.name))
+                .then_with(|| self.seq.cmp(&o.seq))
+        }
+    }
+    impl PartialOrd for Cand<'_> {
+        fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+            Some(self.cmp(o))
+        }
+    }
+    impl PartialEq for Cand<'_> {
+        fn eq(&self, o: &Self) -> bool {
+            self.cmp(o) == Ordering::Equal
+        }
+    }
+    impl Eq for Cand<'_> {}
+
     let q = query.to_lowercase();
-    // (bucket: 0 broadcast, 1 prefix, 2 fuzzy; score; sort name; row)
-    let mut rows: Vec<(u8, i32, String, Completion)> = Vec::new();
+    // The worst of the best SOURCE_LIMIT rows so far is the heap's top.
+    let mut best: BinaryHeap<Cand> = BinaryHeap::with_capacity(SOURCE_LIMIT + 1);
+    let mut seq = 0usize;
+    fn offer<'a>(cand: Cand<'a>, best: &mut BinaryHeap<Cand<'a>>) {
+        if best.len() == SOURCE_LIMIT {
+            if best.peek().is_some_and(|w| cand >= *w) {
+                return;
+            }
+            best.pop();
+        }
+        best.push(cand);
+    }
+    // The score ranks fuzzy matches, unless the query is empty.
+    let rank = |bucket: u8, score: i32| match bucket {
+        1 => 0,
+        2 if q.is_empty() => 0,
+        _ => -i64::from(score),
+    };
     let direct = conversation
         .and_then(|c| state.conversations.get(c))
         .is_some_and(|c| c.kind == ConversationKind::Direct);
@@ -101,50 +156,56 @@ pub fn people(
         ] {
             if name.starts_with(&q) {
                 // The three keep their order: `here` < `channel` < `everyone` is by index.
-                rows.push((
-                    0,
-                    -(rows.len() as i32),
-                    String::new(),
-                    Completion {
-                        label: format!("@{name}").into(),
-                        detail: None,
-                        members: None,
-                        members_label: None,
-                        image: None,
-                        inline: Inline::Broadcast(b),
+                offer(
+                    Cand {
+                        bucket: 0,
+                        rank: seq as i64,
+                        name: "",
+                        seq,
+                        source: Source::Broadcast(name, b),
                     },
-                ));
+                    &mut best,
+                );
+                seq += 1;
             }
         }
     }
     for m in state.members.values().filter(|m| !m.deleted) {
-        let Some(name) = crate::sidebar::best_name(m) else {
+        let Some(name) = [&m.display_name, &m.real_name, &m.handle]
+            .into_iter()
+            .find(|n| !n.is_empty())
+            .map(|n| &**n)
+        else {
             continue;
         };
-        let name: &str = &name;
-        let score = [&*m.display_name, &*m.real_name, &*m.handle]
-            .into_iter()
-            .filter_map(|n| fuzzy_score(query, n))
-            .max();
+        // The names are often the same string; scoring it once gives the same maximum.
+        let (d, r, h) = (&*m.display_name, &*m.real_name, &*m.handle);
+        let score = [
+            Some(d),
+            (r != d).then_some(r),
+            (h != d && h != r).then_some(h),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|n| fuzzy_score(query, n))
+        .max();
         let Some(score) = score else { continue };
-        let prefix = !q.is_empty() && name.to_lowercase().starts_with(&q);
-        let detail = (!m.handle.is_empty() && *m.handle != *name).then(|| format!("@{}", m.handle));
-        rows.push((
-            if prefix { 1 } else { 2 },
-            score,
-            name.to_lowercase(),
-            Completion {
-                label: format!("@{name}").into(),
-                detail: detail.map(Into::into),
-                members: None,
-                members_label: None,
-                image: None,
-                inline: Inline::User {
-                    id: m.id.clone(),
-                    label: None,
-                },
+        let bucket = if !q.is_empty() && lower_starts_with(name, &q) {
+            1
+        } else {
+            2
+        };
+        offer(
+            Cand {
+                bucket,
+                rank: rank(bucket, score),
+                name,
+                seq,
+                source: Source::Member(m, name),
             },
-        ));
+            &mut best,
+        );
+        seq += 1;
     }
     for g in state.user_groups.values() {
         let score = [&*g.handle, &*g.name]
@@ -152,38 +213,101 @@ pub fn people(
             .filter_map(|n| fuzzy_score(query, n))
             .max();
         let Some(score) = score else { continue };
-        let prefix = !q.is_empty()
-            && (g.handle.to_lowercase().starts_with(&q) || g.name.to_lowercase().starts_with(&q));
-        let detail = (!g.name.is_empty() && *g.name != *g.handle).then(|| g.name.clone());
-        rows.push((
-            if prefix { 1 } else { 2 },
-            score,
-            g.handle.to_lowercase(),
-            Completion {
-                label: format!("@{}", g.handle).into(),
-                detail: detail.map(|d| d.to_string().into()),
-                members: Some(g.member_count),
+        let bucket = if !q.is_empty()
+            && (lower_starts_with(&g.handle, &q) || lower_starts_with(&g.name, &q))
+        {
+            1
+        } else {
+            2
+        };
+        offer(
+            Cand {
+                bucket,
+                rank: rank(bucket, score),
+                name: &g.handle,
+                seq,
+                source: Source::Group(g),
+            },
+            &mut best,
+        );
+        seq += 1;
+    }
+    best.into_sorted_vec()
+        .into_iter()
+        .map(|c| match c.source {
+            Source::Broadcast(name, b) => Completion {
+                label: format!("@{name}").into(),
+                detail: None,
+                members: None,
                 members_label: None,
                 image: None,
-                inline: Inline::Group {
-                    id: g.id.clone(),
-                    label: None,
-                },
+                inline: Inline::Broadcast(b),
             },
-        ));
+            Source::Member(m, name) => {
+                let detail =
+                    (!m.handle.is_empty() && *m.handle != *name).then(|| format!("@{}", m.handle));
+                Completion {
+                    label: format!("@{name}").into(),
+                    detail: detail.map(Into::into),
+                    members: None,
+                    members_label: None,
+                    image: None,
+                    inline: Inline::User {
+                        id: m.id.clone(),
+                        label: None,
+                    },
+                }
+            }
+            Source::Group(g) => {
+                let detail = (!g.name.is_empty() && *g.name != *g.handle).then(|| g.name.clone());
+                Completion {
+                    label: format!("@{}", g.handle).into(),
+                    detail: detail.map(|d| d.to_string().into()),
+                    members: Some(g.member_count),
+                    members_label: None,
+                    image: None,
+                    inline: Inline::Group {
+                        id: g.id.clone(),
+                        label: None,
+                    },
+                }
+            }
+        })
+        .collect()
+}
+
+/// `str::to_lowercase` differs from the per-char mapping only for a capital sigma (its
+/// final form depends on context), so those rare strings take the allocating path.
+fn has_sigma(s: &str) -> bool {
+    s.contains('\u{3a3}')
+}
+
+/// `a.to_lowercase().cmp(&b.to_lowercase())` without the two copies.
+fn lower_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    if has_sigma(a) || has_sigma(b) {
+        return a.to_lowercase().cmp(&b.to_lowercase());
     }
-    rows.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| match a.0 {
-                // Prefix matches and the empty query sort by name alone.
-                1 => std::cmp::Ordering::Equal,
-                0 => b.1.cmp(&a.1),
-                _ if q.is_empty() => std::cmp::Ordering::Equal,
-                _ => b.1.cmp(&a.1),
-            })
-            .then_with(|| a.2.cmp(&b.2))
-    });
-    rows.into_iter().take(SOURCE_LIMIT).map(|r| r.3).collect()
+    if a.is_ascii() && b.is_ascii() {
+        return a
+            .bytes()
+            .map(|c| c.to_ascii_lowercase())
+            .cmp(b.bytes().map(|c| c.to_ascii_lowercase()));
+    }
+    a.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(b.chars().flat_map(char::to_lowercase))
+}
+
+/// `s.to_lowercase().starts_with(q)` (`q` already lowercase) without the copy.
+fn lower_starts_with(s: &str, q: &str) -> bool {
+    if has_sigma(s) {
+        return s.to_lowercase().starts_with(q);
+    }
+    if s.is_ascii() && q.is_ascii() {
+        return s.len() >= q.len() && s.as_bytes()[..q.len()].eq_ignore_ascii_case(q.as_bytes());
+    }
+    let mut lower = s.chars().flat_map(char::to_lowercase);
+    q.chars().all(|c| lower.next() == Some(c))
 }
 
 /// Channels and private channels matching `query`.
@@ -334,5 +458,178 @@ mod tests {
         assert_eq!(kq(":tada:"), None);
         assert_eq!(kq("@ana "), None);
         assert_eq!(kq("日本 @a"), Some((CompletionKind::Person, 7, "a".into())));
+    }
+    fn people_reference(
+        state: &WorkspaceState,
+        conversation: Option<&ConversationId>,
+        query: &str,
+    ) -> Vec<Completion> {
+        let q = query.to_lowercase();
+        // (bucket: 0 broadcast, 1 prefix, 2 fuzzy; score; sort name; row)
+        let mut rows: Vec<(u8, i32, String, Completion)> = Vec::new();
+        let direct = conversation
+            .and_then(|c| state.conversations.get(c))
+            .is_some_and(|c| c.kind == ConversationKind::Direct);
+        if !direct {
+            for (name, b) in [
+                ("here", Broadcast::Here),
+                ("channel", Broadcast::Channel),
+                ("everyone", Broadcast::Everyone),
+            ] {
+                if name.starts_with(&q) {
+                    // The three keep their order: `here` < `channel` < `everyone` is by index.
+                    rows.push((
+                        0,
+                        -(rows.len() as i32),
+                        String::new(),
+                        Completion {
+                            label: format!("@{name}").into(),
+                            detail: None,
+                            members: None,
+                            members_label: None,
+                            image: None,
+                            inline: Inline::Broadcast(b),
+                        },
+                    ));
+                }
+            }
+        }
+        for m in state.members.values().filter(|m| !m.deleted) {
+            let Some(name) = crate::sidebar::best_name(m) else {
+                continue;
+            };
+            let name: &str = &name;
+            let score = [&*m.display_name, &*m.real_name, &*m.handle]
+                .into_iter()
+                .filter_map(|n| fuzzy_score(query, n))
+                .max();
+            let Some(score) = score else { continue };
+            let prefix = !q.is_empty() && name.to_lowercase().starts_with(&q);
+            let detail =
+                (!m.handle.is_empty() && *m.handle != *name).then(|| format!("@{}", m.handle));
+            rows.push((
+                if prefix { 1 } else { 2 },
+                score,
+                name.to_lowercase(),
+                Completion {
+                    label: format!("@{name}").into(),
+                    detail: detail.map(Into::into),
+                    members: None,
+                    members_label: None,
+                    image: None,
+                    inline: Inline::User {
+                        id: m.id.clone(),
+                        label: None,
+                    },
+                },
+            ));
+        }
+        for g in state.user_groups.values() {
+            let score = [&*g.handle, &*g.name]
+                .into_iter()
+                .filter_map(|n| fuzzy_score(query, n))
+                .max();
+            let Some(score) = score else { continue };
+            let prefix = !q.is_empty()
+                && (g.handle.to_lowercase().starts_with(&q)
+                    || g.name.to_lowercase().starts_with(&q));
+            let detail = (!g.name.is_empty() && *g.name != *g.handle).then(|| g.name.clone());
+            rows.push((
+                if prefix { 1 } else { 2 },
+                score,
+                g.handle.to_lowercase(),
+                Completion {
+                    label: format!("@{}", g.handle).into(),
+                    detail: detail.map(|d| d.to_string().into()),
+                    members: Some(g.member_count),
+                    members_label: None,
+                    image: None,
+                    inline: Inline::Group {
+                        id: g.id.clone(),
+                        label: None,
+                    },
+                },
+            ));
+        }
+        rows.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| match a.0 {
+                    // Prefix matches and the empty query sort by name alone.
+                    1 => std::cmp::Ordering::Equal,
+                    0 => b.1.cmp(&a.1),
+                    _ if q.is_empty() => std::cmp::Ordering::Equal,
+                    _ => b.1.cmp(&a.1),
+                })
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        rows.into_iter().take(SOURCE_LIMIT).map(|r| r.3).collect()
+    }
+
+    /// A workspace of `n` members with ties (repeated names), mixed case, accents,
+    /// empty display names, deleted members and a few groups.
+    fn workspace(n: usize) -> WorkspaceState {
+        use domain::test_support::member;
+        let mut st = WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 10);
+        let names = [
+            "Ana Lopez",
+            "ana lopez",
+            "ANA LOPEZ",
+            "Álvaro Ruiz",
+            "alvaro ruiz",
+            "Bob",
+            "bob",
+            "Carla Diaz",
+            "Dan",
+            "Zoë Ångström",
+            "ΟΔΥΣΣΕΥΣ",
+            "Maria José",
+            "maría josé",
+            "Ünal",
+        ];
+        for i in 0..n {
+            let mut m = member(&format!("U{i:05}"), names[i % names.len()]);
+            if i % 7 == 0 {
+                m.display_name = "".into();
+            }
+            if i % 5 == 0 {
+                m.handle = format!("h{}", i % 40).into();
+            }
+            if i % 11 == 0 {
+                m.real_name = format!("Real {}", i % 90).into();
+            }
+            m.deleted = i % 13 == 0;
+            st.members.insert(m.id.clone(), m);
+        }
+        for (i, (h, nm)) in [("eng", "Engineering"), ("anas", "Ana Team"), ("ops", "")]
+            .into_iter()
+            .enumerate()
+        {
+            st.user_groups.insert(
+                format!("G{i}").into(),
+                domain::UserGroup {
+                    id: format!("G{i}").into(),
+                    handle: h.into(),
+                    name: nm.into(),
+                    member_count: 3,
+                    is_member: false,
+                },
+            );
+        }
+        st
+    }
+
+    #[test]
+    fn people_matches_the_reference_order() {
+        let st = workspace(3_000);
+        for q in [
+            "", "a", "A", "an", "ana l", "al", "á", "bob", "zo", "ο", "ς", "h1", "real", "e",
+            "xyz", "@", "ü",
+        ] {
+            assert_eq!(
+                people(&st, None, q),
+                people_reference(&st, None, q),
+                "query {q:?}"
+            );
+        }
     }
 }

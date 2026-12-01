@@ -41,6 +41,8 @@ alloc_per_long_alert_redraw = 10900
 alloc_per_thread_row_redraw = 3650
 # alloc.event on a lean workspace: measured 14 allocations per live MessagePosted (debug test build).
 alloc_per_lean_event = 17
+# alloc.mention: measured 163 allocations for one `@` completion over 30,000 members (worst of the empty and the one-letter query, debug test build); 180017 when every member was lowercased and formatted and the whole list sorted.
+alloc_per_mention_completion = 200
 # mem.ws (counter form): measured +2.66 MB shown, +2.64 MB lean per extra perf workspace (debug test build, counting store).
 heap_ws_shown_bytes = 3200000
 heap_ws_lean_bytes = 3200000
