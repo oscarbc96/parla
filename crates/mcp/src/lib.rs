@@ -12,6 +12,7 @@ pub mod idempotency;
 pub mod ids;
 pub mod ipc;
 pub mod limits;
+mod line_cap;
 pub mod policy;
 pub mod render;
 pub mod resources;

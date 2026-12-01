@@ -353,6 +353,11 @@ conectarse o abrir más conexiones no aumenta estos límites. Cada espacio
 puede hacer 20 lecturas al proveedor por minuto. A un cliente que supera un
 límite se le pide que lo intente más tarde, y Parla sigue respondiendo.
 
+Una llamada a una herramienta que Parla no tiene cuenta como una lectura y queda
+en el registro de auditoría como `unknown_tool`, sin el nombre que envió el
+cliente. Una petición puede ocupar como máximo 1 MiB: una mayor se rechaza con
+un error "Invalid request" y la conexión sigue abierta.
+
 ## Avanzado
 
 | Control                                     | Qué hace                                                                                |

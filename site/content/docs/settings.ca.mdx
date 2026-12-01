@@ -348,6 +348,11 @@ connectar o obrir més connexions no augmenta aquests límits. Cada espai pot fe
 lectures al proveïdor per minut. A un client que supera un límit se li demana que
 ho torni a provar més tard, i Parla segueix responent.
 
+Una crida a una eina que Parla no té compta com una lectura i queda al registre
+d'auditoria com a `unknown_tool`, sense el nom que ha enviat el client. Una
+petició pot ocupar com a màxim 1 MiB: una de més gran es rebutja amb un error
+"Invalid request" i la connexió continua oberta.
+
 ## Avançat
 
 | Control                                           | Què fa                                                                               |
