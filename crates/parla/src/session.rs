@@ -3401,6 +3401,9 @@ impl TimelineSource for WorkspaceSession {
     fn member(&self, u: &UserId) -> Option<&Member> {
         self.state.members.get(u)
     }
+    fn members_rev(&self) -> Option<u64> {
+        Some(self.members_rev)
+    }
 
     fn self_user(&self) -> Option<&UserId> {
         self.state.self_user.as_ref()

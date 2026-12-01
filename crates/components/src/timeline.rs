@@ -184,6 +184,13 @@ pub trait TimelineSource {
         false
     }
     fn member(&self, u: &UserId) -> Option<&Member>;
+    /// A number that changes whenever a member does (a status set or
+    /// cleared, a profile edit), so the timeline looks for the next status
+    /// expiry only then. `None` when the source does not track it: the
+    /// timeline then looks on every notification.
+    fn members_rev(&self) -> Option<u64> {
+        None
+    }
     fn self_user(&self) -> Option<&UserId>;
     fn capabilities(&self) -> &Capabilities;
     /// The workspace session ended: dropped files are not uploaded.
@@ -534,6 +541,11 @@ pub struct Timeline<S: TimelineSource + 'static> {
     keys: Vec<RowKey>,
     /// See [`window_signature`].
     sig: u64,
+    /// The conversation, window revision (`None`: no window) and
+    /// `has_more_before` last mirrored by [`Self::sync`].
+    synced: Option<(ConversationId, Option<u64>, bool)>,
+    /// The window and members revisions the status wake was armed for.
+    status_seen: Option<(Option<u64>, u64)>,
     /// Dividers above each row, computed when the window changes.
     leads: Vec<Lead>,
     /// The read marker when the conversation was opened (`None` inside: nothing
@@ -565,6 +577,10 @@ pub struct Timeline<S: TimelineSource + 'static> {
     snippet_cards: HashMap<FileId, CachedSnippet>,
     /// Snippet cards built so far (for tests).
     snippet_card_builds: usize,
+    /// Times [`Self::sync`] mirrored the window, and times the status
+    /// expiries were looked for (for tests).
+    sync_passes: usize,
+    status_scans: usize,
     /// Clips the user started; at most one holds a decoder.
     clips: HashMap<FileId, ClipController>,
     /// Clip rows painted since the last render, for the scroll-away sweep.
@@ -697,6 +713,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             ids: Vec::new(),
             keys: Vec::new(),
             sig: 0,
+            synced: None,
+            status_seen: None,
             leads: Vec::new(),
             open_marker: None,
             leads_day: None,
@@ -716,6 +734,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             videos_inline: HashSet::new(),
             snippet_cards: HashMap::new(),
             snippet_card_builds: 0,
+            sync_passes: 0,
+            status_scans: 0,
             clips: HashMap::new(),
             clips_seen: HashSet::new(),
             upload_notice: None,
@@ -875,11 +895,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Keeps one timer on the earliest status expiry: when it fires the rows
     /// draw again without that status. Nothing runs while no status expires
-    /// (and nothing in frozen screenshots).
+    /// (and nothing in frozen screenshots). The authors are searched again
+    /// only when the window or a member changed, or the timer fired.
     fn arm_status_wake(&mut self, cx: &mut Context<Self>) {
-        let next = if crate::motion(cx) == crate::Motion::Frozen {
+        let frozen = crate::motion(cx) == crate::Motion::Frozen;
+        let seen = {
+            let s = self.session.read(cx);
+            let rev = s.window(&self.conversation).map(MessageWindow::revision);
+            s.members_rev().map(|members| (rev, members))
+        };
+        if !frozen && seen.is_some() && seen == self.status_seen {
+            return;
+        }
+        self.status_seen = seen.filter(|_| !frozen);
+        let next = if frozen {
             None
         } else {
+            self.status_scans += 1;
             self.next_status_expiry(cx)
         };
         if self.status_wake.as_ref().map(|(at, _)| *at) == next {
@@ -895,6 +927,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                     cx.background_executor().timer(wait).await;
                     this.update(cx, |t, cx| {
                         t.status_wake = None;
+                        t.status_seen = None;
                         t.list.remeasure();
                         t.arm_status_wake(cx);
                         cx.notify();
@@ -1457,6 +1490,19 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.snippet_card_builds
     }
 
+    /// Times the window was mirrored into the list; a session notification
+    /// that left the window alone adds none.
+    #[doc(hidden)]
+    pub fn sync_passes(&self) -> usize {
+        self.sync_passes
+    }
+
+    /// Times the loaded authors were searched for the next status expiry.
+    #[doc(hidden)]
+    pub fn status_scans(&self) -> usize {
+        self.status_scans
+    }
+
     /// Snippet cards held in the cache.
     #[doc(hidden)]
     pub fn snippet_cache_len(&self) -> usize {
@@ -1502,6 +1548,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.highlighted = None;
         self.highlight_timer = None;
         self.status_wake = None;
+        self.status_seen = None;
         self.sync(cx);
         self.arm_status_wake(cx);
         self.apply_jump(cx);
@@ -2072,6 +2119,27 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.follow_mode = mode;
             self.list.set_follow_mode(mode);
         }
+        // Most session notifications leave the window alone: nothing to
+        // mirror then, unless midnight passed and the day labels moved.
+        let seen = {
+            let w = self.session.read(cx).window(&self.conversation);
+            (
+                w.map(MessageWindow::revision),
+                w.is_some_and(|w| w.has_more_before()),
+            )
+        };
+        let day_rolled =
+            self.leads_day != timeline_dividers::local_day(crate::now_secs(cx), &self.tz);
+        if !day_rolled
+            && self
+                .synced
+                .as_ref()
+                .is_some_and(|(c, rev, more)| *c == self.conversation && (*rev, *more) == seen)
+        {
+            return;
+        }
+        self.synced = Some((self.conversation.clone(), seen.0, seen.1));
+        self.sync_passes += 1;
         let (new, new_keys, sig) = {
             let session = self.session.read(cx);
             match session.window(&self.conversation) {
@@ -2117,8 +2185,6 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         self.sig = sig;
         self.capture_marker(cx);
         let marker_new = marker_was_none && self.open_marker.is_some();
-        let day_rolled =
-            self.leads_day != timeline_dividers::local_day(crate::now_secs(cx), &self.tz);
         if changed || marker_new || day_rolled {
             self.recompute_leads(cx);
         }
@@ -2185,14 +2251,16 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Day and "New" dividers for the loaded window (once per window change).
     fn recompute_leads(&mut self, cx: &App) {
+        let now = crate::now_secs(cx);
+        // Also without a window, so an empty pane is not mirrored on every
+        // notification for a day that never matches.
+        self.leads_day = timeline_dividers::local_day(now, &self.tz);
         let s = self.session.read(cx);
         let Some(w) = s.window(&self.conversation) else {
             self.leads.clear();
             return;
         };
         let marker = self.open_marker.as_ref().and_then(|m| m.as_ref());
-        let now = crate::now_secs(cx);
-        self.leads_day = timeline_dividers::local_day(now, &self.tz);
         // With older history unloaded the first unread message is not known
         // until the window reaches the marker.
         let reached = !w.has_more_before()
