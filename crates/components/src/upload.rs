@@ -142,3 +142,21 @@ pub fn cleanup_temp(paths: &[PathBuf], dir: &Path) {
         }
     }
 }
+
+/// Deletes the regular files directly in `dir`, best effort. Run once at app
+/// start, before any composer can stage a file: whatever is there was left by a
+/// previous run (staged files live only in memory). Subfolders are not entered
+/// and symlinks are removed as links, never followed.
+pub fn sweep_orphans(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_file() || kind.is_symlink() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}

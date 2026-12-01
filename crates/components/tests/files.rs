@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use components::files::{Card, card};
-use components::upload::{MAX_UPLOAD_BYTES, cleanup_temp, plan, write_pasted_image};
+use components::upload::{MAX_UPLOAD_BYTES, cleanup_temp, plan, sweep_orphans, write_pasted_image};
 use components::{Composer, ComposerSource, Timeline, TimelineSource};
 use domain::test_support::{cid, msg, uid};
 use domain::{
@@ -659,4 +659,28 @@ fn a_recorded_clip_shows_the_player(cx: &mut TestAppContext) {
     let (_d, mut vcx) = timeline_with(cx, vec![video(false)]);
     assert!(vcx.debug_bounds("file-play-inline-F1").is_none());
     assert!(vcx.debug_bounds("clip-poster-play").is_some());
+}
+
+#[test]
+fn startup_sweep_removes_orphaned_uploads_only() {
+    let root = tempfile::tempdir().unwrap();
+    let uploads = root.path().join("uploads");
+    let sibling = root.path().join("media");
+    std::fs::create_dir_all(&uploads).unwrap();
+    std::fs::create_dir_all(&sibling).unwrap();
+    std::fs::write(uploads.join("a.png"), b"a").unwrap();
+    std::fs::write(uploads.join("b.webm"), b"b").unwrap();
+    std::fs::write(sibling.join("keep.bin"), b"k").unwrap();
+    // A subfolder and its contents are not ours to touch.
+    std::fs::create_dir_all(uploads.join("sub")).unwrap();
+    std::fs::write(uploads.join("sub").join("deep.txt"), b"d").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(sibling.join("keep.bin"), uploads.join("link")).unwrap();
+    sweep_orphans(&uploads);
+    assert!(!uploads.join("a.png").exists());
+    assert!(!uploads.join("b.webm").exists());
+    assert!(sibling.join("keep.bin").exists());
+    assert!(uploads.join("sub").join("deep.txt").exists());
+    // A missing folder is fine.
+    sweep_orphans(&root.path().join("nope"));
 }
