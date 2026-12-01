@@ -1749,6 +1749,12 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.editing.as_ref()
     }
 
+    /// The conversation this composer sends to now (it changes when the
+    /// main window's pane is reused for another conversation).
+    pub fn conversation(&self) -> &ConversationId {
+        &self.conversation
+    }
+
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if c != self.conversation {
             self.conversation = c;
