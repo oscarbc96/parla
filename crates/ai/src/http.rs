@@ -207,3 +207,106 @@ pub(crate) fn lines(
     })
     .boxed()
 }
+
+/// What a stateful line parser makes of one line.
+pub(crate) enum Step<T> {
+    /// Items to yield now (may be none).
+    Items(Vec<T>),
+    /// The answer is complete.
+    Done,
+}
+
+/// A line parser that keeps state between lines (a tool call streamed in
+/// pieces) and may hold items until the answer ends.
+pub(crate) trait Parse: Send + 'static {
+    type Item: Send + 'static;
+    fn line(&mut self, line: &str) -> Result<Step<Self::Item>, AiError>;
+    /// The answer ended: whatever the parser still holds.
+    fn finish(&mut self) -> Result<Vec<Self::Item>, AiError>;
+}
+
+/// [`lines`] for a stateful parser: splits the streamed body into lines,
+/// hands each to `parser` and yields its items. Ends at `Done` or the end of
+/// the body (after [`Parse::finish`]), or at the first error, which is the
+/// last item. The total read is capped at `max_stream_bytes`.
+pub(crate) fn parsed<P: Parse>(
+    resp: reqwest::Response,
+    limits: &Limits,
+    parser: P,
+) -> futures::stream::BoxStream<'static, Result<P::Item, AiError>> {
+    struct State<P: Parse> {
+        resp: reqwest::Response,
+        buf: Vec<u8>,
+        read: usize,
+        max: usize,
+        ended: bool,
+        ready: std::collections::VecDeque<Result<P::Item, AiError>>,
+        parser: P,
+    }
+    impl<P: Parse> State<P> {
+        fn finish(&mut self) {
+            self.ended = true;
+            match self.parser.finish() {
+                Ok(items) => self.ready.extend(items.into_iter().map(Ok)),
+                Err(e) => self.ready.push_back(Err(e)),
+            }
+        }
+        fn fail(&mut self, e: AiError) {
+            self.ended = true;
+            self.ready.push_back(Err(e));
+        }
+    }
+    let state = State {
+        resp,
+        buf: Vec::new(),
+        read: 0,
+        max: limits.max_stream_bytes,
+        ended: false,
+        ready: std::collections::VecDeque::new(),
+        parser,
+    };
+    futures::stream::unfold(state, |mut s| async move {
+        loop {
+            if let Some(item) = s.ready.pop_front() {
+                return Some((item, s));
+            }
+            if s.ended {
+                return None;
+            }
+            if let Some(pos) = s.buf.iter().position(|b| *b == b'\n') {
+                let raw: Vec<u8> = s.buf.drain(..=pos).collect();
+                let text = String::from_utf8_lossy(&raw);
+                match s.parser.line(text.trim_end_matches(['\n', '\r'])) {
+                    Ok(Step::Items(items)) => s.ready.extend(items.into_iter().map(Ok)),
+                    Ok(Step::Done) => s.finish(),
+                    Err(e) => s.fail(e),
+                }
+                continue;
+            }
+            if s.buf.len() > MAX_LINE_BYTES {
+                s.fail(AiError::BadResponse);
+                continue;
+            }
+            match s.resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    s.read += chunk.len();
+                    if s.read > s.max {
+                        s.fail(AiError::BadResponse);
+                        continue;
+                    }
+                    s.buf.extend_from_slice(&chunk);
+                }
+                Ok(None) => {
+                    if s.buf.is_empty() {
+                        s.finish();
+                    } else {
+                        // A last line without its newline still counts.
+                        s.buf.push(b'\n');
+                    }
+                }
+                Err(e) => s.fail(transport(e)),
+            }
+        }
+    })
+    .boxed()
+}

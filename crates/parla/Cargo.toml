@@ -94,6 +94,7 @@ toml = { workspace = true, optional = true }
 wiremock.workspace = true
 minisign = "0.10"
 domain = { path = "../domain", features = ["test-support"] }
+mcp = { path = "../mcp", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 store = { path = "../store", features = ["test-support"] }
 store_sqlite = { path = "../store_sqlite", features = ["test-support"] }

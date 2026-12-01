@@ -103,6 +103,44 @@ vista ho indica a sobre de les targetes, amb **Paràmetres d'IA** i
 **Torna-ho a provar**. Les targetes hi continuen per obrir-les o marcar-les com
 a llegides.
 
+## Preguntar
+
+**Preguntar** respon preguntes sobre les teves converses amb el model de xat
+triat a la pàgina d'IA. Obre-ho des de **Ves > Pregunta sobre les teves
+converses…** o la paleta d'ordres. Escriu una pregunta i prem Retorn; fes una
+altra pregunta a la mateixa casella.
+
+Per respondre, el model cerca amb les eines de lectura de Parla, les mateixes
+que ofereix el servidor MCP: `search_messages`,
+`read_channel`, `read_thread`, `list_channels`, `get_unreads` i les de
+persones. Llegeixen tots els espais de treball amb la sessió iniciada, missatges
+directes inclosos, primer de la còpia local. Preguntar no està limitat pels
+paràmetres de MCP: llegeix tot el que pots llegir a Parla, inclosos els teus
+missatges directes, i envia el que tornen les eines al model de la pàgina d'IA.
+
+- **Traça d'eines**: a sobre de la resposta, **S'han fet servir 3 eines · 1.8
+  s** llista cada crida amb els arguments i la mida del que ha tornat. Fes-hi
+  clic per plegar-la.
+- **Fonts**: la resposta cita els missatges que ha fet servir com a `[1]`,
+  `[2]`. Les etiquetes de sota indiquen la conversa i l'hora; fes clic en una per
+  obrir la conversa en aquell missatge a la finestra principal.
+- **Amb límits**: una pregunta fa com a màxim 6 crides a eines, cada resultat es
+  retalla a una mida fixa abans que el llegeixi el model i una pregunta s'atura
+  als 3 minuts. **Atura** (o Escape) l'acaba de seguida i conserva el que s'ha
+  respost fins llavors.
+- **Només lectura**: Preguntar no pot enviar, editar, reaccionar ni canviar el
+  teu estat. Les eines d'escriptura no s'ofereixen al model i no es poden
+  executar.
+- **Historial**: les preguntes d'aquesta sessió es llisten a l'esquerra, a
+  **Avui** i **Aquesta setmana**. Només es guarden a la memòria, com a màxim 20
+  converses, i desapareixen quan tanques Parla. Res d'una pregunta ni de la seva
+  resposta s'escriu al disc.
+
+Quan la IA està desactivada, no hi ha cap model de xat triat o el servidor
+falla, Preguntar mostra les mateixes targetes que la pàgina d'IA, amb
+**Paràmetres d'IA** i **Torna-ho a provar**. Un model o servidor sense crides a
+eines natives rep les eines descrites al missatge del sistema.
+
 ## Privadesa
 
 La IA està desactivada per defecte. Quan l'actives, Parla només envia text a

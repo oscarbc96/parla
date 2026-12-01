@@ -119,6 +119,12 @@ impl McpHost {
             .unwrap_or_else(|| Arc::new(MemoryAppStore::default()))
     }
 
+    /// The backend the tools read through, for Ask's in-process tools.
+    pub fn backend(cx: &App) -> Option<Arc<dyn mcp::backend::Backend>> {
+        cx.try_global::<McpHost>()
+            .map(|h| h.backend.clone() as Arc<dyn mcp::backend::Backend>)
+    }
+
     /// Applies `mcp.enabled` from the current settings.
     pub fn sync(cx: &mut App) {
         if cx.try_global::<McpHost>().is_none() {

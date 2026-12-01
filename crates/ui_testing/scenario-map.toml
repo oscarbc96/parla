@@ -268,8 +268,12 @@ scenarios = ["settings_ai_key*"]
 
 [[map]]
 glob = "crates/components/src/ai_problem.rs"
-scenarios = ["ai_provider_errors"]
+scenarios = ["ai_provider_errors", "ask_error"]
 
 [[map]]
 glob = "crates/components/src/{catch_up,ai_problem}.rs"
 scenarios = ["catch_up_*"]
+
+[[map]]
+glob = "crates/components/src/ask.rs"
+scenarios = ["ask_answer", "ask_error"]

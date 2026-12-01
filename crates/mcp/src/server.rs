@@ -321,6 +321,46 @@ impl ParlaServer {
         }
     }
 
+    /// Runs the read-only tool `name` in-process, without the MCP
+    /// transport, as client `client_name` (Ask). Write tools and unknown
+    /// names give `None`. Rate limits, policy and size caps apply as for
+    /// any client.
+    pub async fn call_read_tool(
+        &self,
+        name: &str,
+        arguments: serde_json::Map<String, serde_json::Value>,
+        client_name: &'static str,
+    ) -> Option<CallToolResult> {
+        let tool = TOOLS.iter().find(|t| t.name == name && !is_write_tool(t))?;
+        let name = match &tool.name {
+            Cow::Borrowed(s) => *s,
+            Cow::Owned(_) => unreachable!("tool names are static"),
+        };
+        let client = ClientInfo {
+            id: self.client,
+            name: Arc::from(client_name),
+            peer_pid: None,
+        };
+        let request = CallToolRequestParams::new(name).with_arguments(arguments);
+        let mut span = self.shared.auditor.start(&client, name);
+        Some(
+            match self
+                .dispatch(name, false, &request, &client, &mut span)
+                .await
+            {
+                Ok(r) => {
+                    span.finish(AuditOutcome::Ok, None);
+                    r
+                }
+                Err(f) => {
+                    let r = f.clone().into_result();
+                    span.finish(f.outcome, Some(f.detail));
+                    r
+                }
+            },
+        )
+    }
+
     async fn dispatch(
         &self,
         tool: &'static str,

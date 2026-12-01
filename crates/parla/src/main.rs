@@ -342,6 +342,7 @@ fn main() {
             cx,
         );
         parla::mcp_host::McpHost::install(cx, rt.clone());
+        parla::ask::install(cx);
         parla::updates::install(cx);
         let catalogs = registry.catalogs();
         {

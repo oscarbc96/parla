@@ -843,6 +843,24 @@ pub const LAYOUT_WINDOW_AUDIT_MIN_WIDTH: Pixels = px(640.0);
 /// Token `layout.window-audit-min-height`.
 pub const LAYOUT_WINDOW_AUDIT_MIN_HEIGHT: Pixels = px(400.0);
 
+/// Token `layout.window-ask-width`.
+pub const LAYOUT_WINDOW_ASK_WIDTH: Pixels = px(1040.0);
+
+/// Token `layout.window-ask-height`.
+pub const LAYOUT_WINDOW_ASK_HEIGHT: Pixels = px(720.0);
+
+/// Token `layout.window-ask-min-width`.
+pub const LAYOUT_WINDOW_ASK_MIN_WIDTH: Pixels = px(720.0);
+
+/// Token `layout.window-ask-min-height`.
+pub const LAYOUT_WINDOW_ASK_MIN_HEIGHT: Pixels = px(440.0);
+
+/// Token `layout.ask-history`.
+pub const LAYOUT_ASK_HISTORY: Pixels = px(240.0);
+
+/// Token `layout.ask-column`.
+pub const LAYOUT_ASK_COLUMN: Pixels = px(720.0);
+
 /// Token `layout.code-head`.
 pub const LAYOUT_CODE_HEAD: Pixels = px(36.0);
 

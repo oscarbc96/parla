@@ -1541,7 +1541,7 @@ ai-problem-check-key = Revisa la clau d'API
 ai-problem-retry = Torna-ho a provar
 ai-problem-other-model = Fes servir un altre model
 ai-problem-off-title = La IA està desactivada
-ai-problem-off-body = Activa les funcions d'IA als paràmetres d'IA per resumir el que t'has perdut.
+ai-problem-off-body = Activa les funcions d'IA als paràmetres d'IA per fer servir Posar-se al dia i Preguntar.
 ai-problem-no-model-title = No hi ha cap model triat
 ai-problem-no-model-body = Tria un model de xat als paràmetres d'IA.
 
@@ -1574,3 +1574,26 @@ catch-up-person-mentions = { $count ->
    *[other] { $count } mencions
 } · { $conversation }
 catch-up-person-direct = Missatge directe
+
+## Ask window
+
+ask-title = Preguntar
+ask-new = Pregunta nova
+ask-new-title = Pregunta nova
+ask-history-today = Avui
+ask-history-week = Aquesta setmana
+ask-history-note = Les preguntes només es conserven fins que tanques Parla. No es desa res.
+ask-runs-locally = S'executa en local
+ask-runs-remote = S'executa en un servidor
+ask-placeholder = Pregunta sobre les teves converses
+ask-placeholder-follow-up = Fes una altra pregunta
+ask-send = Pregunta
+ask-stop = Atura
+ask-thinking = S'està cercant als teus missatges…
+ask-stopped = Aturat.
+ask-sources = Fonts
+ask-trace-read = Lectura
+ask-trace-limit = S'ha arribat al límit d'eines: la resposta fa servir el que s'ha trobat fins ara.
+ask-empty-title = Pregunta sobre les teves converses
+ask-empty-body = Les respostes surten dels teus missatges, amb enllaços als que fan servir.
+ask-read-only-note = Preguntar només llegeix. Mai no envia, edita ni reacciona.

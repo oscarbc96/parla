@@ -5,7 +5,8 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::Deserialize;
 
-use crate::http::{self, Http, Line};
+use crate::http::{self, Http, Line, Parse, Step};
+use crate::tools::{ChatEvent, Events, ToolCall, ToolChatRequest, TurnMessage, tools_json};
 use crate::{AiClient, AiError, ChatRequest, Model, Tokens};
 
 pub(crate) struct Ollama {
@@ -36,6 +37,88 @@ struct ChatLine {
 struct ChatDelta {
     #[serde(default)]
     content: String,
+    #[serde(default)]
+    tool_calls: Vec<WireCall>,
+}
+
+#[derive(Deserialize)]
+struct WireCall {
+    function: WireFunction,
+}
+
+#[derive(Deserialize)]
+struct WireFunction {
+    name: String,
+    #[serde(default)]
+    arguments: serde_json::Value,
+}
+
+/// The lines of an answer with tools: text and whole tool calls (Ollama
+/// sends each call complete, in one line).
+struct ToolLines;
+
+impl Parse for ToolLines {
+    type Item = ChatEvent;
+
+    fn line(&mut self, line: &str) -> Result<Step<ChatEvent>, AiError> {
+        if line.trim().is_empty() {
+            return Ok(Step::Items(Vec::new()));
+        }
+        let parsed: ChatLine = serde_json::from_str(line).map_err(|_| AiError::BadResponse)?;
+        if parsed.error.is_some() {
+            return Err(AiError::BadResponse);
+        }
+        let mut items = Vec::new();
+        if let Some(m) = parsed.message {
+            if !m.content.is_empty() {
+                items.push(ChatEvent::Token(m.content));
+            }
+            for c in m.tool_calls {
+                items.push(ChatEvent::ToolCall(ToolCall {
+                    id: None,
+                    name: c.function.name,
+                    arguments: match c.function.arguments {
+                        serde_json::Value::Null => serde_json::json!({}),
+                        v => v,
+                    },
+                }));
+            }
+        }
+        if parsed.done {
+            // The last line may still carry text or calls.
+            return Ok(if items.is_empty() {
+                Step::Done
+            } else {
+                Step::Items(items)
+            });
+        }
+        Ok(Step::Items(items))
+    }
+
+    fn finish(&mut self) -> Result<Vec<ChatEvent>, AiError> {
+        Ok(Vec::new())
+    }
+}
+
+fn turn_json(m: &TurnMessage) -> serde_json::Value {
+    match m {
+        TurnMessage::System(c) => serde_json::json!({ "role": "system", "content": c }),
+        TurnMessage::User(c) => serde_json::json!({ "role": "user", "content": c }),
+        TurnMessage::Assistant { content, calls } if calls.is_empty() => {
+            serde_json::json!({ "role": "assistant", "content": content })
+        }
+        TurnMessage::Assistant { content, calls } => serde_json::json!({
+            "role": "assistant",
+            "content": content,
+            "tool_calls": calls
+                .iter()
+                .map(|c| serde_json::json!({ "function": { "name": c.name, "arguments": c.arguments } }))
+                .collect::<Vec<_>>(),
+        }),
+        TurnMessage::Tool { name, content, .. } => {
+            serde_json::json!({ "role": "tool", "content": content, "tool_name": name })
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -91,6 +174,27 @@ impl AiClient for Ollama {
             )
             .await?;
             Ok(http::lines(resp, &self.http.limits, chat_line))
+        }
+        .boxed()
+    }
+
+    fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
+        async move {
+            let messages: Vec<_> = request.messages.iter().map(turn_json).collect();
+            let mut body = serde_json::json!({
+                "model": request.model,
+                "messages": messages,
+                "stream": true,
+            });
+            if !request.tools.is_empty() {
+                body["tools"] = tools_json(&request.tools);
+            }
+            let resp = http::send(
+                self.http.post("/api/chat", &body, false),
+                Some(&request.model),
+            )
+            .await?;
+            Ok(http::parsed(resp, &self.http.limits, ToolLines))
         }
         .boxed()
     }
