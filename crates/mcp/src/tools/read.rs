@@ -281,7 +281,8 @@ impl Shared {
     }
 
     /// The cached page when `covered`; else one provider read when the budget
-    /// allows. The flag is true when the budget stopped the provider part.
+    /// allows. The flag is true when the budget stopped the provider part, or
+    /// when `tolerant` and the provider read failed (the cached page stands).
     /// `remote` is only called once both checks pass: constructing the app's
     /// backend call enqueues work on its main thread, so it must stay lazy.
     async fn page_or_fetch<F, Fut>(
@@ -289,6 +290,7 @@ impl Shared {
         ws: &WorkspaceKey,
         cached: HistoryPage,
         covered: bool,
+        tolerant: bool,
         remote: F,
     ) -> Result<(HistoryPage, bool), ToolFailure>
     where
@@ -301,20 +303,27 @@ impl Shared {
         if !self.spend_provider_read(ws) {
             return Ok((cached, true));
         }
-        let fetched = remote().await?;
-        self.settle_provider_calls(ws, fetched.provider_calls);
-        Ok((fetched.value, false))
+        match remote().await {
+            Ok(fetched) => {
+                self.settle_provider_calls(ws, fetched.provider_calls);
+                Ok((fetched.value, false))
+            }
+            Err(_) if tolerant => Ok((cached, true)),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Newest-first history: the store first, then the provider when the
     /// cached part is not `covered` and the provider budget allows. The flag
-    /// is true when the budget stopped the provider part.
+    /// is true when the budget stopped the provider part, or when `tolerant`
+    /// and the provider read failed.
     async fn history(
         &self,
         ws: &WorkspaceKey,
         c: &ConversationId,
         before: Option<MessageTs>,
         limit: u32,
+        tolerant: bool,
         covered: impl Fn(&[Message]) -> bool,
     ) -> Result<(HistoryPage, bool), ToolFailure> {
         let cached = self
@@ -324,7 +333,8 @@ impl Shared {
             .value;
         let covered = covered(&cached.messages);
         let remote = || self.backend.messages(ws, c, before, limit, true);
-        self.page_or_fetch(ws, cached, covered, remote).await
+        self.page_or_fetch(ws, cached, covered, tolerant, remote)
+            .await
     }
 
     pub(crate) async fn list_workspaces(
@@ -437,7 +447,17 @@ impl Shared {
                         _ => false,
                     }
             };
-            let (page, was_partial) = self.history(ws, &c.id, None, per, covered).await?;
+            // Across workspaces one failing conversation must not hide the
+            // rest: it keeps its cached messages and the result is partial.
+            let (page, was_partial) = match self.history(ws, &c.id, None, per, !one, covered).await
+            {
+                Ok(read) => read,
+                Err(e) if one => return Err(e),
+                Err(_) => {
+                    partial = true;
+                    continue;
+                }
+            };
             partial |= was_partial;
             let unread: Vec<Message> = page
                 .messages
@@ -481,7 +501,9 @@ impl Shared {
             .visible_conversation(&policy, &ws, &args.conversation)
             .await?;
         let (page, partial) = self
-            .history(&ws, &c.id, before, limit, |ms| ms.len() >= limit as usize)
+            .history(&ws, &c.id, before, limit, false, |ms| {
+                ms.len() >= limit as usize
+            })
             .await?;
         let mut msgs = page.messages;
         msgs.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
@@ -522,7 +544,9 @@ impl Shared {
             .value;
         let covered = cached.messages.len() >= limit as usize;
         let remote = || self.backend.thread(&ws, &c.id, &root, after, limit, true);
-        let (page, partial) = self.page_or_fetch(&ws, cached, covered, remote).await?;
+        let (page, partial) = self
+            .page_or_fetch(&ws, cached, covered, false, remote)
+            .await?;
         let mut msgs = page.messages;
         msgs.sort_by(|a, b| a.id.ts.cmp(&b.id.ts));
         let more = page.has_more || msgs.len() > limit as usize;
