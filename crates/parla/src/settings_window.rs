@@ -3208,7 +3208,16 @@ impl SettingsView {
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         app_confirm::open(
-            self, title, detail, confirm, danger, icon, extras, window, cx, then,
+            self,
+            title,
+            detail,
+            confirm,
+            danger,
+            icon,
+            extras,
+            window,
+            cx,
+            move |this, _ticked, window, cx| then(this, window, cx),
         );
     }
 
@@ -3270,8 +3279,8 @@ impl SettingsView {
         self.wire(el, cx, f)
     }
 
-    /// Delete all data, after the same confirmation as `app::DeleteAllData`;
-    /// the main window then shows sign-in.
+    /// Delete all data, after the same "Remove all local data?" dialog as
+    /// `app::DeleteAllData`; the app then quits.
     fn delete_all_button(
         &self,
         id: &'static str,
@@ -3284,20 +3293,19 @@ impl SettingsView {
             cx,
             |v, window, cx| {
                 let l = i18n::gpui::localizer(cx);
-                v.confirm(
+                app_confirm::open(
+                    v,
                     t!(l, "shell-delete-all-title").into_owned(),
-                    t!(l, "shell-delete-all-detail").into_owned(),
+                    String::new(),
                     t!(l, "shell-delete-all-confirm").into_owned(),
                     true,
                     Some(components::icon::IconName::Refresh),
-                    app_confirm::Extras {
-                        checklist: crate::root_view::delete_all_checklist(&l),
-                        ..Default::default()
-                    },
+                    crate::root_view::delete_all_extras(&l),
                     window,
                     cx,
-                    |_, _, cx| {
-                        with_root(cx, |root, _, cx| root.delete_all_now(cx));
+                    |_, ticked, _, cx| {
+                        let settings = crate::root_view::delete_all_settings(ticked);
+                        with_root(cx, move |root, _, cx| root.delete_all_now(settings, cx));
                     },
                 );
             },

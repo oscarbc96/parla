@@ -106,9 +106,10 @@ pub use call_bar::{
 };
 pub use call_card::{CallAction, CallNode};
 pub use channel_admin::{
-    BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ConfirmDialog,
-    ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview, EditChannelDialog,
-    EditChannelEvent, EditField, InviteDialog, InviteEvent, InviteRow, NameCheck,
+    BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
+    ConfirmDialog, ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview,
+    EditChannelDialog, EditChannelEvent, EditField, InviteDialog, InviteEvent, InviteRow,
+    NameCheck,
 };
 pub use channel_details::{
     ChannelDetailsEvent, ChannelDetailsPanel, ChannelDetailsSource, DetailsAbout, DetailsTab,

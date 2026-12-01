@@ -1048,13 +1048,25 @@ async fn workspaces_list_signs_out_and_deletes_only_after_a_confirm(cx: &mut Tes
     answer(vcx, false);
     assert!(e.data.exists());
 
+    let quits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = quits.clone();
+    vcx.update(|_, cx| {
+        cx.set_global(parla::removal::QuitHook(std::rc::Rc::new(move |_| {
+            seen.set(seen.get() + 1)
+        })))
+    });
     click(vcx, "settings-delete-all");
+    draw(vcx);
+    // The same dialog as the main window's: the settings row, unticked.
+    assert!(vcx.debug_bounds("confirm-checklist-3").is_some());
+    assert!(vcx.debug_bounds("confirm-extra").is_some());
     answer(vcx, true);
     // The removal runs on the background executor: wait for the data dir.
-    let data = e.data.clone();
-    support::settle_visual_until(vcx, move |_| !data.exists());
+    let (data, q) = (e.data.clone(), quits.clone());
+    support::settle_visual_until(vcx, move |_| !data.exists() && q.get() == 1);
     assert!(!e.data.exists());
     assert!(e.config.join("settings.json").exists());
+    assert_eq!(quits.get(), 1, "Remove and quit quits");
 }
 
 #[gpui::test]
