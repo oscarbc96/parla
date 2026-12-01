@@ -172,10 +172,10 @@ mod tests {
     fn next_batch_flushes_by_a_deadline_under_a_steady_stream_of_irrelevant_events() {
         let (tx, rx) = channel();
         let writer = std::thread::spawn(move || {
-            for i in 0..100 {
-                if i == 5 {
-                    let _ = tx.send(ev("settings.json"));
-                }
+            // The relevant event opens the batch, so a slow runner (a gap over
+            // the quiet window between writes) cannot close an empty batch first.
+            let _ = tx.send(ev("settings.json"));
+            for _ in 0..100 {
                 if tx.send(ev("plugins/x/log")).is_err() {
                     break;
                 }
