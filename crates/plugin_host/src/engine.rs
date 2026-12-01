@@ -36,8 +36,8 @@ const CONFIG_FINGERPRINT: &str =
 /// Deadline of instantiation (start functions), the same as `activate`.
 pub const INSTANTIATE_DEADLINE: Duration = Duration::from_secs(1);
 
-/// Epoch deadline while no call runs. The ticker is stopped then, so it is
-/// never reached; it only keeps a stale deadline from firing.
+/// Epoch deadline while no call runs. Other instances' calls still move the
+/// epoch, but never this far; it only keeps a stale deadline from firing.
 const IDLE_DEADLINE: u64 = u64::MAX / 2;
 
 /// The engine config shared by the app and the precompile child.
@@ -219,7 +219,9 @@ impl PluginEngine {
         store.limiter(|s| &mut s.limiter);
         // The epoch deadline of a call is reached: the call is over unless
         // its clock was paused meanwhile (the host waited for the user),
-        // and then it gets what its clock has left.
+        // and then it gets what its clock has left. A paused call is off the
+        // ticker, so the epoch may not have moved during the pause; either
+        // way the new deadline is counted from the clock, not from the epoch.
         store.epoch_deadline_callback(|store| match store.data().clock().remaining() {
             Some(left) if left.is_zero() => Err(wasmtime::Trap::Interrupt.into()),
             Some(left) => Ok(wasmtime::UpdateDeadline::Continue(ticks(left))),
@@ -227,7 +229,10 @@ impl PluginEngine {
         });
         // Start functions run during instantiation: bound them too.
         let guard = parts.ticker.enter();
-        store.data().clock().begin(INSTANTIATE_DEADLINE);
+        store
+            .data()
+            .clock()
+            .begin(INSTANTIATE_DEADLINE, Some(guard.pauser()));
         store.set_epoch_deadline(ticks(INSTANTIATE_DEADLINE));
         // Bounded in wall time too: a start function that sleeps in a host
         // call is not running guest code, so the epoch alone cannot stop it.
@@ -252,7 +257,7 @@ impl PluginEngine {
         })
     }
 
-    /// Marks a guest call in flight (the ticker runs until the guard drops).
+    /// Marks a guest call in flight (the ticker ticks until the guard drops).
     pub fn begin_call(&self) -> Result<InFlight, EngineError> {
         Ok(self.parts()?.ticker.enter())
     }
@@ -280,7 +285,7 @@ impl PluginEngine {
             .begin_call()
             .map_err(|e| CallError::Host(e.to_string()))?;
         let clock = plugin.store.data().clock().clone();
-        clock.begin(deadline);
+        clock.begin(deadline, Some(guard.pauser()));
         plugin.store.set_epoch_deadline(ticks(deadline));
         let result = clock
             .bound(TICK, func.call_async(&mut plugin.store, params, results))
@@ -325,7 +330,7 @@ impl PluginEngine {
             .begin_call()
             .map_err(|e| CallError::Host(e.to_string()))?;
         let clock = plugin.store.data().clock().clone();
-        clock.begin(deadline);
+        clock.begin(deadline, Some(guard.pauser()));
         plugin.store.set_epoch_deadline(ticks(deadline));
         let result = clock
             .bound(TICK, typed.call_async(&mut plugin.store, params))
@@ -352,7 +357,32 @@ impl PluginEngine {
         }
     }
 
-    /// True while the epoch ticker thread exists.
+    /// Ticker counters, for tests.
+    #[doc(hidden)]
+    pub fn ticker_stats(&self) -> crate::epoch::TickerStats {
+        match self.parts.get() {
+            Some(Ok(p)) => p.ticker.stats(),
+            _ => Default::default(),
+        }
+    }
+
+    /// True while the ticker thread waits with no timeout, for tests.
+    #[doc(hidden)]
+    pub fn ticker_parked(&self) -> bool {
+        matches!(self.parts.get(), Some(Ok(p)) if p.ticker.is_parked())
+    }
+
+    /// Watches the ticker thread without keeping it alive, for tests.
+    #[doc(hidden)]
+    pub fn ticker_probe(&self) -> Option<crate::epoch::TickerProbe> {
+        match self.parts.get() {
+            Some(Ok(p)) => Some(p.ticker.probe()),
+            _ => None,
+        }
+    }
+
+    /// True while the epoch ticker ticks: a call is in flight and is not
+    /// waiting for the user.
     pub fn ticker_running(&self) -> bool {
         matches!(self.parts.get(), Some(Ok(p)) if p.ticker.is_running())
     }

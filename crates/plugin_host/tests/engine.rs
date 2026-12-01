@@ -1,6 +1,6 @@
 //! Plugin engine:
-//! lazy engine, memory cap, epoch deadline, an epoch ticker that exists only
-//! while a call is in flight, the WASI allow list and the bounded precompile
+//! lazy engine, memory cap, epoch deadline, one epoch ticker thread that ticks
+//! only while a call is in flight, the WASI allow list and the bounded precompile
 //! cache compiled in a child process.
 //!
 //! The guests under `plugins/examples/test-guests/` are built into
@@ -152,38 +152,6 @@ fn is_ok(v: &Val) -> bool {
     matches!(v, Val::Result(Ok(_)))
 }
 
-/// Threads of this process.
-/// The thread count once it reaches `want` or a second passes. The ticker is
-/// joined, but Linux can list a joined thread in /proc/self/task briefly.
-fn settled(want: usize) -> usize {
-    let deadline = Instant::now() + Duration::from_secs(1);
-    loop {
-        let n = threads();
-        if n == want || Instant::now() >= deadline {
-            return n;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-fn threads() -> usize {
-    #[cfg(target_os = "linux")]
-    {
-        std::fs::read_dir("/proc/self/task").unwrap().count()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let out = std::process::Command::new("ps")
-            .args(["-M", "-p", &std::process::id().to_string()])
-            .output()
-            .expect("ps");
-        String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .count()
-            .saturating_sub(1)
-    }
-}
-
 #[test]
 fn no_engine_until_first_activation() {
     let fx = Fixture::new();
@@ -279,8 +247,44 @@ fn busy_loop_hits_deadline() {
     });
 }
 
+/// Waits (bounded) until the ticker has noticed that nothing runs.
+fn parked(engine: &PluginEngine) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !engine.ticker_parked() {
+        assert!(Instant::now() < deadline, "the ticker never parked");
+        std::thread::yield_now();
+    }
+}
+
 #[test]
-fn epoch_thread_only_while_calls_in_flight() {
+fn one_ticker_thread_for_every_call() {
+    let fx = Fixture::new();
+    let cache = fx.cache();
+    let engine = PluginEngine::new();
+    assert_eq!(engine.ticker_stats().spawns, 0);
+    rt().block_on(async {
+        let c = engine
+            .load(&cache, "loop", "1.0.0", &guest("loop"))
+            .unwrap();
+        let mut plugin = engine.instantiate(&c, None).await.unwrap();
+        for _ in 0..100 {
+            let r = activate(&engine, &mut plugin, "resident", Duration::from_secs(1))
+                .await
+                .unwrap();
+            assert!(is_ok(&r), "{r:?}");
+        }
+    });
+    assert_eq!(
+        engine.ticker_stats().spawns,
+        1,
+        "one thread, never respawned"
+    );
+    assert_eq!(engine.calls_in_flight(), 0);
+    assert!(!engine.ticker_running());
+}
+
+#[test]
+fn ticker_ticks_only_while_calls_are_in_flight() {
     let fx = Fixture::new();
     let cache = fx.cache();
     let engine = PluginEngine::new();
@@ -289,30 +293,60 @@ fn epoch_thread_only_while_calls_in_flight() {
             .load(&cache, "loop", "1.0.0", &guest("loop"))
             .unwrap();
         let mut plugin = engine.instantiate(&c, None).await.unwrap();
-        // One call first, so every lazy thread the engine owns exists.
         activate(&engine, &mut plugin, "resident", Duration::from_secs(1))
             .await
             .unwrap();
     });
-    // Counted after the engine exists: on macOS it keeps one Mach port thread.
-    let idle = threads();
+    // Idle: the thread is parked with no timeout, so nothing wakes it.
     assert!(!engine.ticker_running());
+    parked(&engine);
+    let idle = engine.ticker_stats();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(engine.ticker_stats(), idle, "the idle ticker woke up");
+
+    // Calls share the one thread, which ticks until the last one ends.
     let first = engine.begin_call().unwrap();
     assert!(engine.ticker_running());
-    assert_eq!(threads(), idle + 1, "one ticker thread during a call");
     let second = engine.begin_call().unwrap();
-    assert_eq!(threads(), idle + 1, "calls share the ticker");
+    assert_eq!(engine.calls_in_flight(), 2);
     drop(first);
     assert!(engine.ticker_running());
-    assert_eq!(threads(), idle + 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while engine.ticker_stats().ticks < idle.ticks + 3 {
+        assert!(Instant::now() < deadline, "the ticker does not tick");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     drop(second);
     assert!(!engine.ticker_running());
-    assert_eq!(settled(idle), idle, "no ticker when nothing runs");
-    // And again: the ticker restarts on the next call.
-    let again = engine.begin_call().unwrap();
-    assert_eq!(threads(), idle + 1);
-    drop(again);
-    assert_eq!(settled(idle), idle);
+    parked(&engine);
+    let after = engine.ticker_stats();
+    assert_eq!(after.spawns, 1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(engine.ticker_stats(), after, "the idle ticker woke up");
+}
+
+#[test]
+fn ticker_thread_ends_with_the_engine() {
+    let fx = Fixture::new();
+    let cache = fx.cache();
+    let engine = PluginEngine::new();
+    rt().block_on(async {
+        let c = engine
+            .load(&cache, "loop", "1.0.0", &guest("loop"))
+            .unwrap();
+        let mut plugin = engine.instantiate(&c, None).await.unwrap();
+        activate(&engine, &mut plugin, "resident", Duration::from_secs(1))
+            .await
+            .unwrap();
+    });
+    let probe = engine.ticker_probe().expect("the engine exists");
+    assert!(probe.thread_alive());
+    drop(engine);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while probe.thread_alive() {
+        assert!(Instant::now() < deadline, "the ticker outlived its engine");
+        std::thread::yield_now();
+    }
 }
 
 #[test]
