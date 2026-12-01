@@ -10,6 +10,16 @@ use std::path::Path;
 /// (512@2x), each rendered from the vector source rather than scaled.
 const SIZES: [u32; 7] = [16, 32, 64, 128, 256, 512, 1024];
 
+/// The file a size is written to. 1024 px is the 512 px slot at @2x: the
+/// packager reads density from the name and has no plain 1024 slot.
+fn file_name(px: u32) -> String {
+    if px == 1024 {
+        "icon-512@2x.png".to_string()
+    } else {
+        format!("icon-{px}.png")
+    }
+}
+
 /// (source SVG, output directory), relative to the repository root.
 const VARIANTS: [(&str, &str); 2] = [
     ("assets/brand/logo-dark.svg", "assets/icons/app"),
@@ -32,7 +42,7 @@ fn main() {
                 resvg::tiny_skia::Transform::from_scale(scale, scale),
                 &mut pixmap.as_mut(),
             );
-            let out = out_dir.join(format!("icon-{px}.png"));
+            let out = out_dir.join(file_name(px));
             pixmap.save_png(&out).expect("write png");
             println!("wrote {}", out.display());
         }

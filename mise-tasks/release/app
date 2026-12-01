@@ -36,7 +36,7 @@ lipo -create "$@" -output target/universal-apple-darwin/release/parla
 # The packager's icons (crates/parla/Cargo.toml): every .icns slot rendered
 # from the SVG. Render them here when one is missing, so packaging never fails
 # on an icon that was not committed yet.
-for px in 16 32 64 128 256 512 1024; do
+for px in 16 32 64 128 256 512 512@2x; do
   if [ ! -f "assets/icons/app/icon-$px.png" ]; then
     echo "assets/icons/app/icon-$px.png is missing; rendering the app icons"
     cargo run -q -p parla --example app_icons
