@@ -192,6 +192,18 @@ complemento puede usar (hosts de red, programas que ejecuta, un panel) y
 instalación que las tarjetas de abajo. Aún no hay un registro de terceros, así
 que no se puede ordenar por popularidad ni por fecha.
 
+**Instalar desde archivo…** instala un paquete de complemento (`.parlaplugin`)
+desde tu ordenador. Un archivo no tiene suma de comprobación que verificar, así
+que el diálogo de instalación lo marca como **Archivo sin verificar** y muestra
+todos los permisos que pide su `plugin.toml`; el complemento recibe exactamente
+esos y no se instala nada hasta que pulsas **Instalar**. Un archivo que no es un
+paquete válido, supera el límite de tamaño o usa el id de un complemento oficial
+se rechaza indicando el motivo y no se escribe nada. Un complemento instalado
+desde un archivo no puede ejecutar programas en tu ordenador: un paquete que lo
+pide se rechaza, porque solo los complementos oficiales pueden hacerlo. Los complementos instalados
+así aparecen en **Instalados desde archivos** con su versión, la etiqueta
+**Archivo local** y **Desinstalar**; nunca se actualizan solos.
+
 Si un complemento supera su límite de memoria, tarda demasiado o falla, Parla
 sigue funcionando y la tarjeta del complemento dice que se ha detenido y por qué.
 **Ver registro** muestra la carpeta de registros, **Desactivar** apaga el

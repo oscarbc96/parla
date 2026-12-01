@@ -26,6 +26,7 @@ use themes::{ActiveTheme as _, metrics};
 
 use super::{SettingChange, SettingsView, json_text};
 use crate::plugins::exec::{ExecResolver, UserPath};
+use crate::plugins::manager::FileInstallError;
 use crate::plugins::{PluginManager, PluginStop, ProviderInfo, ProviderState, official};
 use plugin_host::lifecycle::FailureReason;
 
@@ -39,6 +40,8 @@ pub(crate) enum InstallCard {
     Github,
     /// A card of the plugin browser.
     Browser,
+    /// "Install from file…" in the page header (an unverified package).
+    File,
 }
 
 /// The open install consent dialog and the plugin it answers for.
@@ -68,6 +71,21 @@ pub(crate) fn render_install(
         .bg(overlay)
         .occlude()
         .child(pane.dialog.clone())
+}
+
+/// Why a package chosen from a file was refused, in the active language.
+fn file_error_text(l: &i18n::Localizer, e: FileInstallError) -> String {
+    match e {
+        FileInstallError::NotAPackage => t!(l, "settings-plugins-file-not-package"),
+        FileInstallError::TooLarge => t!(l, "settings-plugins-file-too-large"),
+        FileInstallError::Invalid => t!(l, "settings-plugins-file-invalid"),
+        FileInstallError::OfficialId => t!(l, "settings-plugins-file-official"),
+        FileInstallError::AlreadyInstalled => t!(l, "settings-plugins-file-installed"),
+        FileInstallError::RunsPrograms => t!(l, "settings-plugins-file-runs-programs"),
+        FileInstallError::NeedsNewerApp => t!(l, "settings-plugins-file-newer-app"),
+        FileInstallError::Failed => t!(l, "settings-plugins-file-failed"),
+    }
+    .into_owned()
 }
 
 /// The `gh` facts the Plugins card shows. In the app these come from the exec
@@ -263,6 +281,9 @@ pub(super) struct GifUi {
     plugin_error: Option<String>,
     /// Why the last gh path was rejected, shown under the field.
     path_error: Option<String>,
+    /// Why the last "Install from file…" or local Uninstall failed, in the
+    /// active language.
+    file_error: Option<String>,
     /// The field holds an uncommitted edit. Clicking Save blurs the field;
     /// without this the render would replace the draft with the saved setting
     /// before `save_gh_path` could read it.
@@ -279,6 +300,7 @@ impl GifUi {
             gh: None,
             plugin_error: None,
             path_error: None,
+            file_error: None,
             gh_dirty: false,
             _gh_sub: None,
         }
@@ -808,17 +830,28 @@ impl SettingsView {
             .flex()
             .flex_col()
             .child(
+                // The title keeps its width; the buttons wrap under it when
+                // the window is too narrow for one row.
                 div()
                     .flex()
-                    .items_start()
+                    .flex_wrap()
+                    .items_center()
                     .gap(metrics::SPACE_5)
-                    .child(div().flex_1().min_w_0().child(Self::page_header(
+                    .child(div().flex_1().flex_none().child(Self::page_header(
                         t!(l, "settings-gif-title").into_owned(),
                         None,
                         &colors,
                     )))
-                    .child(self.browse_plugins_button(l, cx))
-                    .child(self.open_plugins_folder_button(l, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(metrics::SPACE_5)
+                            .ml_auto()
+                            .child(self.browse_plugins_button(l, cx))
+                            .child(self.open_plugins_folder_button(l, cx))
+                            .child(self.install_from_file_button(l, cx)),
+                    ),
             )
             // The subtitle under both, so the two buttons do not squeeze it
             // into a narrow column at the window's minimum width.
@@ -829,7 +862,23 @@ impl SettingsView {
                     .text_color(colors.text_muted)
                     .child(t!(l, "settings-gif-subtitle").into_owned()),
             )
+            .children(
+                self.gifs
+                    .as_ref()
+                    .and_then(|u| u.file_error.clone())
+                    .map(|error| {
+                        div()
+                            .id("settings-plugins-file-error")
+                            .debug_selector(|| "settings-plugins-file-error".into())
+                            .role(gpui::Role::Alert)
+                            .pt(metrics::SPACE_3)
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(cx.theme().status().warning)
+                            .child(error)
+                    }),
+            )
             .child(div().h(metrics::SPACE_4))
+            .children(self.local_plugins_section(l, cx))
             .child(Self::section(
                 l,
                 "settings-plugin-renderer-heading",
@@ -888,6 +937,195 @@ impl SettingsView {
             cx,
             |v, _, cx| v.open_plugin_browser(cx),
         )
+    }
+
+    /// "Install from file…" (board SettingsPlugins): picks a `.parlaplugin`
+    /// and shows the install dialog for it, marked as an unverified file.
+    fn install_from_file_button(
+        &self,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let colors = *cx.theme().colors();
+        self.wire(
+            components::controls::small_button_with_icon(
+                "settings-plugins-install-file",
+                components::icon::IconName::Upload,
+                t!(l, "settings-plugins-install-file").into_owned(),
+                components::controls::ButtonKind::Primary,
+                &colors,
+            )
+            .flex_none()
+            .debug_selector(|| "settings-plugins-install-file".into()),
+            cx,
+            |v, window, cx| v.pick_plugin_file(window, cx),
+        )
+    }
+
+    /// The "Installed from files" section: one card per local plugin with
+    /// its name, version, the "Local file" source and Uninstall. `None` when
+    /// there are none.
+    fn local_plugins_section(
+        &self,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let local = cx.try_global::<PluginManager>()?.local_plugins();
+        if local.is_empty() {
+            return None;
+        }
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let mut list = div().flex().flex_col().gap(metrics::SPACE_5);
+        for p in local {
+            let id = p.id.clone();
+            let card_selector = id.clone();
+            let button_selector = id.clone();
+            let uninstall = self.wire(
+                compact(button(
+                    format!("settings-local-{id}-uninstall"),
+                    t!(l, "settings-gif-uninstall").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .debug_selector(move || format!("settings-local-{button_selector}-uninstall")),
+                cx,
+                move |v, _, cx| v.uninstall_local(&id, cx),
+            );
+            list = list.child(
+                div()
+                    .debug_selector(move || format!("settings-local-{card_selector}"))
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_3)
+                    .p(metrics::SPACE_5)
+                    .rounded(metrics::RADIUS_MD)
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface_background)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(metrics::FONT_SIZE_MD)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .child(p.name),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(metrics::FONT_SIZE_XS)
+                            .text_color(tokens.text_subtle)
+                            .child(
+                                t!(l, "settings-plugins-local-version", version = p.version)
+                                    .into_owned(),
+                            ),
+                    )
+                    .child(tag(
+                        t!(l, "settings-plugins-local-source").into_owned(),
+                        tokens.warning_soft,
+                        colors.text,
+                    ))
+                    .child(uninstall),
+            );
+        }
+        Some(Self::section(
+            l,
+            "settings-plugins-local-heading",
+            "settings-plugins-local-desc",
+            list,
+            false,
+            cx,
+        ))
+    }
+
+    /// Opens the file picker; the chosen package is staged (no checksum) and
+    /// its install dialog shown. Nothing is installed until Install.
+    fn pick_plugin_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            let l = i18n::gpui::localizer(cx);
+            let ui = self.gifs.get_or_insert_with(GifUi::new);
+            ui.file_error = Some(t!(l, "settings-plugins-file-failed").into_owned());
+            cx.notify();
+            return;
+        };
+        if self.plugin_install.is_some() {
+            return;
+        }
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        let handle = crate::runtime::handle(cx);
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let future = {
+                let manager = manager.clone();
+                async move { manager.prepare_file_install(&path).await }
+            };
+            let result = match handle {
+                Some(handle) => handle
+                    .spawn(future)
+                    .await
+                    .unwrap_or(Err(FileInstallError::Failed)),
+                None => future.await,
+            };
+            cx.update_window(window_handle, |_, window, cx| {
+                this.update(cx, |v, cx| match result {
+                    Ok(consent) => {
+                        v.gifs.get_or_insert_with(GifUi::new).file_error = None;
+                        let id = consent.summary.id.as_str().to_owned();
+                        v.show_install(id, InstallCard::File, &consent, window, cx);
+                    }
+                    Err(e) => {
+                        let l = i18n::gpui::localizer(cx);
+                        v.gifs.get_or_insert_with(GifUi::new).file_error =
+                            Some(file_error_text(&l, e));
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Uninstall on a local plugin's card.
+    fn uninstall_local(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
+            return;
+        };
+        let plugins = self.settings(cx).plugins;
+        let id = id.to_owned();
+        let handle = crate::runtime::handle(cx);
+        cx.spawn(async move |this, cx| {
+            let future = async move { manager.uninstall(&id, &plugins).await };
+            let result = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
+                    Err(components::gif_picker::GifError::Failed(e.to_string()))
+                }),
+                None => future.await,
+            };
+            this.update(cx, |v, cx| {
+                let l = i18n::gpui::localizer(cx);
+                v.gifs.get_or_insert_with(GifUi::new).file_error = result
+                    .is_err()
+                    .then(|| t!(l, "settings-plugin-uninstall-failed").into_owned());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// "Open plugins folder": the folder beside settings.json where plugins
@@ -1956,21 +2194,26 @@ impl SettingsView {
         let InstallPane { id, card, .. } = pane;
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |this, cx| {
-            let future = async move { manager.commit_install(&id, accepted).await };
-            let result = match handle {
-                Some(handle) => handle.spawn(future).await.unwrap_or_else(|e| {
-                    Err(components::gif_picker::GifError::Failed(e.to_string()))
-                }),
+            let future = async move {
+                if card == InstallCard::File {
+                    manager.commit_file_install(accepted).await.is_ok()
+                } else {
+                    manager.commit_install(&id, accepted).await.is_ok()
+                }
+            };
+            let ok = match handle {
+                Some(handle) => handle.spawn(future).await.unwrap_or(false),
                 None => future.await,
             };
             this.update(cx, |v, cx| {
-                if accepted && result.is_err() {
+                if accepted && !ok {
                     v.install_failed(card, cx);
                 } else {
                     let ui = v.gifs.get_or_insert_with(GifUi::new);
                     match card {
                         InstallCard::Gif => ui.error = None,
                         InstallCard::Github => ui.plugin_error = None,
+                        InstallCard::File => ui.file_error = None,
                         InstallCard::Browser => {
                             if let Some(b) = v.plugin_browser.as_mut() {
                                 b.error = None;
@@ -1992,6 +2235,9 @@ impl SettingsView {
             InstallCard::Gif => ui.error = Some(t!(l, "settings-gif-install-failed").into_owned()),
             InstallCard::Github => {
                 ui.plugin_error = Some(t!(l, "settings-plugin-install-failed").into_owned())
+            }
+            InstallCard::File => {
+                ui.file_error = Some(t!(l, "settings-plugins-file-failed").into_owned())
             }
             InstallCard::Browser => {
                 if let Some(b) = self.plugin_browser.as_mut() {

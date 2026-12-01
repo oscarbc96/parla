@@ -1214,6 +1214,56 @@ fn plugin_install_giphy() {
     }
 }
 
+/// The install dialog for a package chosen with "Install from file…": the
+/// "Unverified file" chip and every capability its manifest declares. A
+/// window just wider than the dialog keeps the capture small.
+#[test]
+fn plugin_install_local_file() {
+    use gpui::AppContext as _;
+    const TOML: &str = r#"id = "standup-notes"
+name = "Standup notes"
+version = "0.3.1"
+api = "0.1"
+license = "MIT"
+authors = ["Ada Example"]
+activation = ["command:standup_notes::open"]
+
+[capabilities]
+network = ["api.example.com"]
+storage = true
+
+[[commands]]
+id = "open"
+title = "Open standup notes"
+"#;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let consent =
+            parla::plugins::consent::file_consent(TOML).expect("the scenario manifest parses");
+        let w = h.open_sized(
+            f32::from(themes::metrics::LAYOUT_DIALOG_PLUGIN_INSTALL)
+                + 2.0 * f32::from(themes::metrics::SPACE_10),
+            f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT),
+            move |_, cx| {
+                let l = i18n::gpui::localizer(cx);
+                let info = parla::plugins::consent::install_info(&l, &consent);
+                let dialog =
+                    cx.new(|cx| components::plugin_install::PluginInstallDialog::new(info, cx));
+                cx.new(|_| InstallStage(dialog))
+            },
+        );
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "plugin_install_local_file",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// A plugin's write prompt, captured armed, as the user meets it, after
 /// `keys` (each re-arms the buttons once more).
 fn plugin_prompt(name: &str, action: write_confirm::WriteAction, keys: &[&str]) {

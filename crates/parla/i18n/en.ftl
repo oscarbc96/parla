@@ -11,7 +11,7 @@
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
 # unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
-# unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved
+# unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved settings-plugins-local-heading settings-plugins-local-desc
 # unused-ok: theme-editor-group-surfaces theme-editor-group-text theme-editor-group-accent theme-editor-group-sidebar theme-editor-group-mentions theme-editor-group-presence theme-editor-group-status theme-editor-group-logo theme-editor-against-text theme-editor-against-background theme-editor-against-sidebar theme-editor-against-mention theme-editor-against-logo theme-editor-token-app-background theme-editor-token-surface theme-editor-token-raised theme-editor-token-panel theme-editor-token-sunken theme-editor-token-text theme-editor-token-muted theme-editor-token-subtle theme-editor-token-link theme-editor-token-code theme-editor-token-accent theme-editor-token-on-accent theme-editor-token-soft-accent theme-editor-token-on-soft-accent theme-editor-token-focus-ring theme-editor-token-signal theme-editor-token-background theme-editor-token-text-strong theme-editor-token-active-row theme-editor-token-rail theme-editor-token-chip theme-editor-token-chip-text theme-editor-token-mentioned-row theme-editor-token-active theme-editor-token-away theme-editor-token-success theme-editor-token-warning theme-editor-token-danger theme-editor-token-info theme-editor-token-bubble theme-editor-token-accent-1 theme-editor-token-accent-2 theme-editor-token-accent-3 theme-editor-preview-channel-1 theme-editor-preview-channel-2 theme-editor-preview-channel-3
 
 ## Actions (titles in the command palette and the keymap docs)
@@ -862,6 +862,19 @@ settings-plugin-uninstall = Uninstall
 settings-plugin-install-failed = Could not install the plugin. Check your connection and try again.
 settings-plugin-uninstall-failed = Could not uninstall the plugin. Try again.
 settings-plugins-browse = Browse plugins
+settings-plugins-install-file = Install from file…
+settings-plugins-local-heading = Installed from files
+settings-plugins-local-desc = Plugins you installed from a .parlaplugin file. They are not checksum verified and never update on their own.
+settings-plugins-local-source = Local file
+settings-plugins-local-version = v{ $version }
+settings-plugins-file-not-package = That file is not a Parla plugin package (.parlaplugin).
+settings-plugins-file-too-large = That plugin package is over the size limit.
+settings-plugins-file-invalid = That plugin package is damaged or not valid.
+settings-plugins-file-official = That package uses the id of an official plugin. Install official plugins from Browse plugins.
+settings-plugins-file-installed = A plugin with that id is already installed. Uninstall it first.
+settings-plugins-file-runs-programs = That plugin asks to run programs on your computer, which only official plugins may do.
+settings-plugins-file-newer-app = That plugin needs a newer version of Parla.
+settings-plugins-file-failed = Could not install the plugin from that file. Try again.
 plugin-browser-back = Plugins
 plugin-browser-title = Browse plugins
 plugin-browser-subtitle = Official plugins, built from source and verified with this release. Installing one asks first and lists what it can do.

@@ -189,6 +189,18 @@ el connector (hosts de xarxa, programes que executa, un panell) i **Instal·la**
 targetes de sota. Encara no hi ha cap registre de tercers, així que no es pot
 ordenar per popularitat ni per data.
 
+**Instal·la des d'un fitxer…** instal·la un paquet de connector (`.parlaplugin`)
+des del teu ordinador. Un fitxer no té suma de comprovació per verificar, així
+que el diàleg d'instal·lació el marca com a **Fitxer sense verificar** i mostra
+tots els permisos que demana el seu `plugin.toml`; el connector rep exactament
+aquests i no s'instal·la res fins que prems **Instal·la**. Un fitxer que no és
+un paquet vàlid, supera el límit de mida o fa servir l'id d'un connector oficial
+es rebutja indicant el motiu i no s'escriu res. Un connector instal·lat des
+d'un fitxer no pot executar programes al teu ordinador: un paquet que ho
+demana es rebutja, perquè només ho poden fer els connectors oficials. Els connectors instal·lats així
+apareixen a **Instal·lats des de fitxers** amb la seva versió, l'etiqueta
+**Fitxer local** i **Desinstal·la**; mai s'actualitzen sols.
+
 Si un connector supera el seu límit de memòria, triga massa o falla, Parla
 continua funcionant i la targeta del connector diu que s'ha aturat i per què.
 **Mostra el registre** mostra la carpeta de registres, **Desactiva** l'apaga i

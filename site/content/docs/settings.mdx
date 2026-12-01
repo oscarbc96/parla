@@ -183,6 +183,18 @@ use (network hosts, programs it runs, a panel) and **Install**, **Installed** or
 **Update**, which opens the same install dialog as the cards below. There is no
 third-party registry yet, so there is no sorting by popularity or date.
 
+**Install from file…** installs a plugin package (`.parlaplugin`) from your
+computer. A file has no checksum to check, so the install dialog marks it
+**Unverified file** and lists every permission its `plugin.toml` asks for; the
+plugin gets exactly those, and nothing is installed until you press **Install**.
+A file that is not a valid package, is over the size limit, or uses the id of
+an official plugin is refused with the reason and nothing is written. A plugin
+from a file may not run programs on your computer: a package that asks to is
+refused, because only official plugins may do that. Plugins
+installed this way are listed under **Installed from files** with their
+version, a **Local file** label and **Uninstall**; they never update on their
+own.
+
 If a plugin goes over its memory limit, takes too long or crashes, Parla keeps
 running and the plugin's card says it stopped and why. **View log** shows the
 log folder, **Disable** turns the plugin off, and **Restart** loads it fresh the
