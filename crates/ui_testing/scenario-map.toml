@@ -80,7 +80,7 @@ scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"
 
 [[map]]
 glob = "crates/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
-scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "huddle_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*"]
+scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "huddle_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*"]
 
 [[map]]
 glob = "crates/components/src/people_directory.rs"
@@ -128,7 +128,7 @@ scenarios = ["onboarding_tour"]
 
 [[map]]
 glob = "crates/components/src/{status_dialog,profile_panel,dnd_menu,notify_menu}.rs"
-scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "sidebar_timed_mute", "conversation_menu_open"]
+scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
 
 [[map]]
 glob = "crates/components/src/channel_admin.rs"

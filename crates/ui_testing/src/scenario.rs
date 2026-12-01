@@ -1282,6 +1282,19 @@ fn sidebar_starred() -> Scenario {
     s
 }
 
+/// The header's title menu of a starred channel (board ChannelMenus).
+fn title_menu_channel() -> Scenario {
+    let mut s = sidebar_starred();
+    s.name = "title_menu_channel";
+    s.starred.push(cid("C1"));
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
 fn sidebar_busy() -> Scenario {
     let p = base();
     let mut rows = Vec::new();
@@ -4959,6 +4972,8 @@ pub fn all() -> Vec<Scenario> {
         status_dialog("status_dialog_custom", true),
         status_presets(),
         dm_scenario("dm_header", true),
+        dm_scenario("title_menu_dm", true),
+        title_menu_channel(),
         dm_scenario("dm_intro", false),
         dm_group_intro(),
         aggregate("all_unreads", components::AggregateKind::Unreads),

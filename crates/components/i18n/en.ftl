@@ -1125,6 +1125,7 @@ header-dm-local-time = { $time } local time
 header-dm-local-time-city = { $time } local time ({ $city })
 header-profile = View profile
 header-more = More
+header-title-menu = Conversation options for { $name }
 header-tab-messages = Messages
 header-tab-files = Files
 files-loading = Loading files

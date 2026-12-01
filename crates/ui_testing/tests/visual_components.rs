@@ -907,6 +907,40 @@ fn conversation_menu_levels() {
     );
 }
 
+/// The header's title menu: the name and chevron pressed, the conversation's
+/// actions under it. A channel (board ChannelMenus) and a direct message
+/// (its subset: no Notifications row).
+fn title_menu_test(name: &str, open: &str, at: (f32, f32)) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = scenario::by_name(name).unwrap();
+        let img = stage::capture(
+            &mut h,
+            s,
+            StageOptions {
+                menu: Some((
+                    components::MenuKind::Row(domain::test_support::cid(open)),
+                    at,
+                )),
+                title_menu: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn title_menu_channel() {
+    title_menu_test("title_menu_channel", "C1", (348.0, 45.0));
+}
+
+#[test]
+fn title_menu_dm() {
+    title_menu_test("title_menu_dm", "D5", (388.0, 37.0));
+}
+
 /// The launch after a crash: the dialog over the window, previewing the
 /// redacted report (board States). Light only: the baselines folder is
 /// capped at 40 MB.

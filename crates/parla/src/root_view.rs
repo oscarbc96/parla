@@ -343,6 +343,8 @@ struct AggregatePane {
 struct MenuPane {
     menu: Entity<components::NotifyMenu<WorkspaceSession>>,
     at: gpui::Point<gpui::Pixels>,
+    /// The header's title menu: its own button toggles it.
+    title: bool,
     _sub: Subscription,
 }
 
@@ -466,6 +468,9 @@ pub struct RootView {
     /// The open cross-workspace view (All unreads, mentions or scheduled).
     aggregate: Option<AggregatePane>,
     menu: Option<MenuPane>,
+    /// The press that is starting closed the title menu from outside: the
+    /// title button leaves it closed (`components::menu_toggle`).
+    title_menu_just_closed: components::menu_toggle::JustClosed,
     command_palette: Option<CommandPalettePane>,
     shortcuts_sheet: Option<ShortcutsSheetPane>,
     /// Focus of the window itself, so window-level keys (the quick switcher,
@@ -600,6 +605,7 @@ impl RootView {
             admin: None,
             aggregate: None,
             menu: None,
+            title_menu_just_closed: Default::default(),
             command_palette: None,
             shortcuts_sheet: None,
             focus: cx.focus_handle(),
@@ -4237,6 +4243,7 @@ impl RootView {
         self.menu = Some(MenuPane {
             menu,
             at,
+            title: false,
             _sub: sub,
         });
         cx.notify();
@@ -4556,6 +4563,175 @@ impl RootView {
             window,
             cx,
         );
+    }
+
+    /// The header's title (the name and chevron): opens the title menu, or
+    /// closes it when it is open, also when the press on the title has just
+    /// closed it from outside.
+    fn toggle_title_menu(
+        &mut self,
+        c: ConversationId,
+        at: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.title_menu_just_closed.take(&()) {
+            return;
+        }
+        if self.menu.as_ref().is_some_and(|m| m.title) {
+            self.close_menu(window, cx);
+            return;
+        }
+        self.open_title_menu(c, at, window, cx);
+    }
+
+    /// The title menu (board ChannelMenus, "Conversation menu"): the
+    /// conversation's existing actions, each running the handler of its
+    /// button or row menu entry. A channel: details, star, notifications,
+    /// mute, copy link, pop out and (with channel admin) leave. A direct
+    /// message: the peer's profile, mute, copy link and pop out; a group its
+    /// details instead of a profile. Copy link only when the provider links
+    /// conversations.
+    fn open_title_menu(
+        &mut self,
+        c: ConversationId,
+        at: gpui::Point<gpui::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((session, ws)) = self
+            .ready
+            .as_ref()
+            .map(|r| r.session.clone())
+            .zip(self.account.clone())
+        else {
+            return;
+        };
+        let Some(conv) = session.read(cx).state().conversations.get(&c).cloned() else {
+            return;
+        };
+        let l = i18n::gpui::localizer(cx);
+        let os = cx.platform_info().os;
+        let channel = matches!(
+            conv.kind,
+            domain::ConversationKind::Channel | domain::ConversationKind::PrivateChannel
+        );
+        let direct = conv.kind == domain::ConversationKind::Direct;
+        let mut extra = Vec::new();
+        match conv.peer.clone().filter(|_| direct) {
+            Some(peer) => {
+                let s_profile = session.clone();
+                extra.push(
+                    components::MenuExtra::new(
+                        l.format("components", "header-profile", None).into_owned(),
+                        std::rc::Rc::new(move |_, cx| {
+                            let peer = peer.clone();
+                            s_profile.update(cx, |s, cx| {
+                                components::TimelineSource::open_profile(s, peer, cx)
+                            });
+                        }),
+                    )
+                    .icon(components::IconName::User),
+                );
+            }
+            None if !direct => {
+                let root = cx.entity().downgrade();
+                extra.push(
+                    components::MenuExtra::new(
+                        if channel {
+                            t!(l, "menu-view-channel-details")
+                        } else {
+                            t!(l, "menu-view-details")
+                        }
+                        .into_owned(),
+                        std::rc::Rc::new(move |window, cx| {
+                            root.update(cx, |this, cx| {
+                                this.show_details(components::DetailsTab::About, window, cx)
+                            })
+                            .ok();
+                        }),
+                    )
+                    .icon(components::IconName::Info),
+                );
+            }
+            None => {}
+        }
+        if channel {
+            let starred = session.read(cx).is_starred(&c);
+            let (c_star, s_star) = (c.clone(), session.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    if starred {
+                        t!(l, "menu-unstar-channel")
+                    } else {
+                        t!(l, "menu-star-channel")
+                    }
+                    .into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        s_star.update(cx, |s, cx| s.set_starred(c_star.clone(), !starred, cx));
+                    }),
+                )
+                .icon(components::IconName::Star),
+            );
+        }
+        if let Some(url) = session.read(cx).conversation_web_url(&c) {
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-copy-link").into_owned(),
+                    std::rc::Rc::new(move |_, cx| {
+                        components::Toasts::copy_link(url.clone(), cx);
+                    }),
+                )
+                .icon(components::IconName::Copy)
+                .after_notifications(),
+            );
+        }
+        // Only a binding the keymap really has is shown.
+        let pop_out_key = window
+            .bindings_for_action(&PopOutConversation)
+            .into_iter()
+            .next()
+            .map(|b| {
+                let keys: Vec<String> = b.keystrokes().iter().map(|k| k.unparse(os)).collect();
+                gpui::SharedString::from(keys.join(" "))
+            });
+        let c_open = c.clone();
+        extra.push(
+            components::MenuExtra::new(
+                t!(l, "shell-pop-out").into_owned(),
+                std::rc::Rc::new(move |_, cx| {
+                    crate::popout::open_conversation(ws.clone(), c_open.clone(), cx);
+                }),
+            )
+            .icon(components::IconName::External)
+            .shortcut(pop_out_key)
+            .after_notifications(),
+        );
+        if self.admin_menu_for(&c, cx) {
+            let (root, c_leave) = (cx.entity().downgrade(), c.clone());
+            extra.push(
+                components::MenuExtra::new(
+                    t!(l, "menu-leave-channel").into_owned(),
+                    std::rc::Rc::new(move |window, cx| {
+                        root.update(cx, |this, cx| {
+                            this.confirm_admin(c_leave.clone(), false, window, cx)
+                        })
+                        .ok();
+                    }),
+                )
+                .icon(components::IconName::Logout)
+                .after_notifications()
+                .danger()
+                .divider_before(),
+            );
+        }
+        self.open_menu(session, components::MenuKind::Row(c), extra, at, window, cx);
+        if let Some(m) = self.menu.as_mut() {
+            m.title = true;
+            if direct {
+                m.menu.update(cx, |m, cx| m.hide_levels(cx));
+            }
+        }
     }
 
     /// The menu of a conversation row of the shown workspace (right click in
@@ -5338,6 +5514,7 @@ impl RootView {
                                 &chat.conversation,
                                 cx.entity().downgrade(),
                                 matches!(r.right, Some(RightPanel::Details(_))),
+                                self.menu.as_ref().is_some_and(|m| m.title),
                                 cx,
                             );
                             actions.tab = if chat.files.is_some() {
@@ -5852,6 +6029,11 @@ impl Render for RootView {
             banner_el = Some(dismissable(line));
         }
         root.track_focus(&self.focus)
+            // Painted before the menu, so this runs before its press-outside:
+            // a stale "just closed" never stops a later press on the title.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.title_menu_just_closed.clear();
+            }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextPane, window, cx| {
@@ -6017,9 +6199,12 @@ impl Render for RootView {
                         .child(
                             div()
                                 .debug_selector(|| "notify-menu-host".into())
-                                .on_mouse_down_out(
-                                    cx.listener(|this, _, window, cx| this.close_menu(window, cx)),
-                                )
+                                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                    if this.menu.as_ref().is_some_and(|m| m.title) {
+                                        this.title_menu_just_closed.closed(());
+                                    }
+                                    this.close_menu(window, cx)
+                                }))
                                 .child(m.menu.clone()),
                         ),
                 )
@@ -6261,6 +6446,7 @@ fn header_actions_for(
     open: &ConversationId,
     root: gpui::WeakEntity<RootView>,
     details_open: bool,
+    title_menu_open: bool,
     cx: &App,
 ) -> components::HeaderActions {
     let id = session.entity_id();
@@ -6271,6 +6457,7 @@ fn header_actions_for(
     let mut a = cache.as_ref().map(|(_, a)| a.clone()).unwrap_or_default();
     a.starred = session.read(cx).is_starred(open);
     a.details_open = details_open;
+    a.title_menu_open = title_menu_open;
     a.clock = cx
         .try_global::<SettingsStore>()
         .map(|s| s.current().messages.clock);
@@ -6290,6 +6477,14 @@ fn header_actions(
     let details_root = root.clone();
     let members_root = root.clone();
     let more_root = root.clone();
+    let title_root = root.clone();
+    let title: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
+        title_root
+            .update(cx, |this, cx| {
+                this.toggle_title_menu(id.clone(), at, window, cx)
+            })
+            .ok();
+    });
     let notify: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
         menu_root
             .update(cx, |this, cx| {
@@ -6316,6 +6511,8 @@ fn header_actions(
         bookmarks: None,
         notify_menu: Some(notify),
         more_menu: Some(more),
+        title_menu: Some(title),
+        title_menu_open: false,
         star: Some(std::rc::Rc::new(move |id, _, cx| {
             let id = id.clone();
             star_session.update(cx, |s, cx| {
