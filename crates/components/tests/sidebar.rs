@@ -1226,6 +1226,85 @@ fn arrow_keys_pass_through_both_copies_of_a_conversation(cx: &mut TestAppContext
     assert_eq!(ring, Some(ConversationId(Arc::from("C1"))));
 }
 
+/// The cursor is on the lower copy of a conversation listed twice; a row
+/// arriving above it must not move the cursor to the upper copy.
+#[gpui::test]
+fn cursor_stays_on_its_copy_when_a_row_is_inserted_above(cx: &mut TestAppContext) {
+    let c1 = ConversationId(Arc::from("C1"));
+    let mut s = state(vec![
+        unread(conv("C1", ConversationKind::Channel, "zeta"), 0, "2.0"),
+        unread(conv("C4", ConversationKind::Channel, "omega"), 0, "1.0"),
+        conv("C2", ConversationKind::Channel, "alpha"),
+        conv("C3", ConversationKind::Channel, "beta"),
+    ]);
+    s.starred.insert(c1.clone());
+    let rows = rows_for(&s, None);
+    assert_eq!(
+        labels(&rows),
+        [
+            "#Starred",
+            "zeta",
+            "#Unreads",
+            "zeta",
+            "omega",
+            "#Channels",
+            "alpha",
+            "beta",
+            "omega"
+        ]
+    );
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let src = cx.new(|_| Src {
+        rows,
+        opened: vec![],
+        calls: Default::default(),
+        toggles: 0,
+        workspace_name: None,
+        connection: None,
+    });
+    let src2 = src.clone();
+    let (view, vcx) = cx.add_window_view(move |_w, cx| Sidebar::new(src2, cx));
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    // Starred, zeta, Unreads, zeta: the cursor is on the Unreads copy.
+    for _ in 0..4 {
+        vcx.dispatch_action(SelectNext);
+    }
+    let ring = vcx.update(|w, cx| view.read(cx).ring_row(w).cloned());
+    assert_eq!(ring, Some(c1));
+    // "beta" is starred: a row is inserted above the cursor.
+    s.starred.insert(ConversationId(Arc::from("C3")));
+    let rows = rows_for(&s, None);
+    assert_eq!(
+        labels(&rows),
+        [
+            "#Starred",
+            "beta",
+            "zeta",
+            "#Unreads",
+            "zeta",
+            "omega",
+            "#Channels",
+            "alpha",
+            "omega"
+        ]
+    );
+    src.update(vcx, |s, cx| {
+        s.rows = rows;
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.dispatch_action(SelectNext);
+    let ring = vcx.update(|w, cx| view.read(cx).ring_row(w).cloned());
+    assert_eq!(
+        ring,
+        Some(ConversationId(Arc::from("C4"))),
+        "the next stop follows the Unreads copy"
+    );
+}
+
 #[test]
 fn starred_hides_closed_direct_messages_like_the_dm_section() {
     let mut closed = conv("D1", ConversationKind::Group, "closed");
