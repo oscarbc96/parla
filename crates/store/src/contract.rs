@@ -1468,3 +1468,53 @@ pub async fn newer_pages_move_then_close_the_hole(s: &dyn Store) {
     reduce_into(s, &mut st, newer(21, 102, false)).await;
     assert!(s.gaps(&w, &cid("C1")).await.unwrap().is_empty());
 }
+
+/// Live posts in a conversation stored as read: a reload returns it unread
+/// with its mentions and newest message, a marker short of the newest post
+/// keeps it unread, and a marker that reaches it stores it as read.
+pub async fn live_post_unread_survives_a_reload(s: &dyn Store) {
+    let w = ws("a");
+    let mut c = conv("C1", "general");
+    c.last_read = Some(ts("4.000000"));
+    c.latest = Some(ts("4.000000"));
+    s.apply(&w, PersistOp::Conversations(vec![c.clone()]))
+        .await
+        .unwrap();
+    let mut st = domain::WorkspaceState::new(w.clone(), 200);
+    st.self_user = Some(uid("me"));
+    st.conversations.insert(cid("C1"), c);
+    let post = |m: Message| domain::Input::Provider(domain::ProviderEvent::MessagePosted(m));
+    let marker = |t: &str| {
+        domain::Input::Provider(domain::ProviderEvent::ReadMarker {
+            conversation: cid("C1"),
+            ts: ts(t),
+        })
+    };
+
+    reduce_into(s, &mut st, post(msg("C1", "5.000000", "a"))).await;
+    let got = s.conversations(&w).await.unwrap();
+    assert!(got[0].unread);
+    assert_eq!(got[0].mentions, 0);
+    assert_eq!(got[0].latest, Some(ts("5.000000")));
+
+    let mut mention = msg("C1", "6.000000", "b");
+    mention.mentions = Arc::from([domain::Mention::User(uid("me"))]);
+    reduce_into(s, &mut st, post(mention)).await;
+    reduce_into(s, &mut st, post(msg("C1", "7.000000", "c"))).await;
+    let got = s.conversations(&w).await.unwrap();
+    assert!(got[0].unread);
+    assert_eq!(got[0].mentions, 1);
+
+    reduce_into(s, &mut st, marker("6.000000")).await;
+    let got = s.conversations(&w).await.unwrap();
+    assert!(got[0].unread, "7 is still unread");
+    assert_eq!(got[0].last_read, Some(ts("6.000000")));
+    assert_eq!(got[0].latest, Some(ts("7.000000")));
+    assert_eq!(got[0].mentions, st.conversations[&cid("C1")].mentions);
+
+    reduce_into(s, &mut st, marker("7.000000")).await;
+    let got = s.conversations(&w).await.unwrap();
+    assert!(!got[0].unread);
+    assert_eq!(got[0].mentions, 0);
+    assert_eq!(got[0].last_read, Some(ts("7.000000")));
+}

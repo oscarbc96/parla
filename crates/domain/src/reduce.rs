@@ -1096,8 +1096,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                     conv.is_open = true;
                     fx.push(Effect::Changed(Changed::Conversations));
                 }
-                unread::on_live_post(state, &m);
-                unread::maybe_mark_read(state, &c, fx);
+                unread::live_post(state, &m, fx);
             }
             fx.push(Effect::MaybeNotify {
                 conversation: c.clone(),
@@ -1157,7 +1156,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 unread::recompute(state, &conversation);
                 fx.push(Effect::Changed(Changed::Conversations));
             }
-            fx.push(Effect::Persist(PersistOp::ReadMarker { conversation, ts }));
+            unread::store_marker(state, conversation, ts, fx);
         }
         ProviderEvent::ConversationMetaChanged(meta) => {
             crate::channel_admin::apply_meta(state, meta, fx);

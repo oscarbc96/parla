@@ -529,3 +529,94 @@ fn deleting_a_mention_outside_any_window_leaves_the_counts() {
     assert!(c.unread);
     assert_eq!(c.mentions, 1);
 }
+
+/// The conversation rows a reduce asked the store to upsert.
+fn stored_rows(fx: &[Effect]) -> Vec<domain::Conversation> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Persist(domain::PersistOp::Conversations(v)) => Some(v.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+fn read_up_to(t: &str) -> domain::Conversation {
+    let mut c = conv("c1", "g");
+    c.last_read = Some(ts(t));
+    c.latest = Some(ts(t));
+    c
+}
+
+#[test]
+fn a_live_post_that_turns_a_conversation_unread_stores_its_row() {
+    // The stored row paints the sidebar after a restart: it has to learn that
+    // the conversation went unread, and where its newest message now is.
+    let mut s = state_with(vec![read_up_to("4.000000")]);
+    let rows = stored_rows(&post(&mut s, msg("c1", "5.000000", "a")));
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].unread);
+    assert_eq!(rows[0].mentions, 0);
+    assert_eq!(rows[0].latest, Some(ts("5.000000")));
+    assert_eq!(rows[0].last_read, Some(ts("4.000000")));
+}
+
+#[test]
+fn more_posts_in_an_unread_conversation_store_the_row_only_for_a_mention() {
+    // Live posts are a hot path: chatter in a conversation already stored as
+    // unread writes no row; a mention changes the badge, so it does.
+    let mut s = state_with(vec![read_up_to("4.000000")]);
+    post(&mut s, msg("c1", "5.000000", "a"));
+    assert!(stored_rows(&post(&mut s, msg("c1", "6.000000", "b"))).is_empty());
+    let rows = stored_rows(&post(
+        &mut s,
+        mentioning(msg("c1", "7.000000", "c"), Mention::User(uid("me"))),
+    ));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].mentions, 1);
+    assert_eq!(rows[0].latest, Some(ts("7.000000")));
+}
+
+#[test]
+fn a_live_post_read_on_arrival_or_written_by_the_user_stores_no_row() {
+    let mut s = state_with(vec![read_up_to("4.000000")]);
+    let mut own = msg("c1", "5.000000", "mine");
+    own.author = Some(uid("me"));
+    assert!(stored_rows(&post(&mut s, own)).is_empty());
+    // Viewed at the bottom: the read marker alone keeps the stored row read.
+    focus(&mut s, Some("c1"), true, true);
+    let fx = post(&mut s, msg("c1", "6.000000", "a"));
+    assert_eq!(mark_reads(&fx), vec!["6.000000"]);
+    assert!(stored_rows(&fx).is_empty());
+}
+
+#[test]
+fn a_marker_short_of_the_newest_live_post_stores_the_row() {
+    // The stored `latest` trails posts that wrote no row. A marker that
+    // reaches it but not the newest post would store the conversation as read.
+    let mut s = state_with(vec![read_up_to("4.000000")]);
+    post(&mut s, msg("c1", "5.000000", "a"));
+    post(&mut s, msg("c1", "6.000000", "b"));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ReadMarker {
+            conversation: cid("c1"),
+            ts: ts("5.000000"),
+        }),
+    );
+    let rows = stored_rows(&fx);
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].unread);
+    assert_eq!(rows[0].last_read, Some(ts("5.000000")));
+    assert_eq!(rows[0].latest, Some(ts("6.000000")));
+    // A marker that reads everything needs no row: the marker clears it.
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ReadMarker {
+            conversation: cid("c1"),
+            ts: ts("6.000000"),
+        }),
+    );
+    assert!(stored_rows(&fx).is_empty());
+    assert!(!s.conversations[&cid("c1")].unread);
+}
