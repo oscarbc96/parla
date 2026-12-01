@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::ids::{ClientMsgId, MessageId, MessageTs};
 use crate::model::{DeliveryState, Message};
@@ -14,6 +15,15 @@ fn order_key(m: &Message) -> (bool, &MessageTs) {
     (local(m), &m.id.ts)
 }
 
+/// Source of [`MessageWindow::revision`] values: no two changes share one,
+/// in this window or another, so a window that was dropped and made again
+/// never repeats a revision its reader has seen.
+static NEXT_REV: AtomicU64 = AtomicU64::new(1);
+
+fn next_rev() -> u64 {
+    NEXT_REV.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Bounded view of one conversation's newest messages: confirmed rows in ts
 /// order, then the unconfirmed ones in ts order.
 #[derive(Clone, Debug)]
@@ -26,6 +36,8 @@ pub struct MessageWindow {
     /// A history page has arrived (even an empty one), so an empty window
     /// means an empty conversation, not one still loading.
     loaded: bool,
+    /// See [`Self::revision`].
+    rev: u64,
 }
 
 impl MessageWindow {
@@ -36,7 +48,19 @@ impl MessageWindow {
             has_more_before: false,
             has_more_after: false,
             loaded: false,
+            rev: next_rev(),
         }
+    }
+
+    /// Changes whenever the window does: a message added, replaced, removed
+    /// or handed out for editing, or one of its flags flipped. A reader that
+    /// saw this value has nothing to mirror again. A clone keeps it.
+    pub fn revision(&self) -> u64 {
+        self.rev
+    }
+
+    fn touch(&mut self) {
+        self.rev = next_rev();
     }
 
     pub fn messages(&self) -> &[Message] {
@@ -59,13 +83,19 @@ impl MessageWindow {
 
     #[cfg(not(feature = "test-support"))]
     pub(crate) fn set_has_more_after(&mut self, v: bool) {
-        self.has_more_after = v;
+        if self.has_more_after != v {
+            self.has_more_after = v;
+            self.touch();
+        }
     }
 
     /// Test helper: detach the window from the live end.
     #[cfg(feature = "test-support")]
     pub fn set_has_more_after(&mut self, v: bool) {
-        self.has_more_after = v;
+        if self.has_more_after != v {
+            self.has_more_after = v;
+            self.touch();
+        }
     }
 
     /// History has been fetched at least once.
@@ -74,7 +104,10 @@ impl MessageWindow {
     }
 
     pub(crate) fn mark_loaded(&mut self) {
-        self.loaded = true;
+        if !self.loaded {
+            self.loaded = true;
+            self.touch();
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -88,7 +121,10 @@ impl MessageWindow {
     }
 
     pub(crate) fn set_has_more_before(&mut self, v: bool) {
-        self.has_more_before = v;
+        if self.has_more_before != v {
+            self.has_more_before = v;
+            self.touch();
+        }
     }
 
     /// Replaces the contents with `msgs` (ascending), keeping at most
@@ -129,6 +165,7 @@ impl MessageWindow {
         self.msgs.make_contiguous();
         self.has_more_before = before;
         self.has_more_after = after;
+        self.touch();
     }
 
     /// Index of the message with this id. Each part (confirmed, then local)
@@ -148,8 +185,10 @@ impl MessageWindow {
         })
     }
 
+    /// The caller may change the message, so finding it counts as a change.
     pub(crate) fn get_mut(&mut self, id: &MessageId) -> Option<&mut Message> {
         let i = self.index_of(id)?;
+        self.touch();
         self.msgs.get_mut(i)
     }
 
@@ -158,6 +197,7 @@ impl MessageWindow {
             Some(i) => {
                 self.msgs.remove(i);
                 self.msgs.make_contiguous();
+                self.touch();
                 true
             }
             None => false,
@@ -204,6 +244,7 @@ impl MessageWindow {
             self.has_more_before = true;
         }
         self.msgs.make_contiguous();
+        self.touch();
     }
 }
 
@@ -236,6 +277,48 @@ mod tests {
         assert!(w.has_delivered(&id));
         assert!(w.remove(&id));
         assert_eq!(w.messages().len(), 2);
+    }
+
+    /// Every change gives the window a revision it never had; reading it or
+    /// asking for what it already is does not.
+    #[test]
+    fn every_mutator_changes_the_revision() {
+        let mut w = MessageWindow::new(2);
+        let mut seen = vec![w.revision()];
+        let mut changed = |w: &MessageWindow, what: &str| {
+            assert!(!seen.contains(&w.revision()), "{what} changes the revision");
+            seen.push(w.revision());
+        };
+        w.insert(msg("c1", "1.000000", "a"));
+        changed(&w, "insert");
+        // The same id again is a replaced message.
+        w.insert(msg("c1", "1.000000", "a2"));
+        changed(&w, "insert over the same id");
+        let id = w.messages()[0].id.clone();
+        w.get_mut(&id).unwrap().text = "edited".into();
+        changed(&w, "get_mut");
+        w.set_has_more_before(true);
+        changed(&w, "set_has_more_before");
+        w.set_has_more_after(true);
+        changed(&w, "set_has_more_after");
+        w.mark_loaded();
+        changed(&w, "mark_loaded");
+        w.replace(vec![msg("c1", "2.000000", "b")], None, false, false);
+        changed(&w, "replace");
+        let id = w.messages()[0].id.clone();
+        assert!(w.remove(&id));
+        changed(&w, "remove");
+
+        // No change, no new revision.
+        let rev = w.revision();
+        assert!(!w.remove(&id));
+        assert!(w.get_mut(&id).is_none());
+        w.set_has_more_before(w.has_more_before());
+        w.set_has_more_after(w.has_more_after());
+        w.mark_loaded();
+        let _ = (w.messages(), w.newest_ts(), w.is_live(), w.clone());
+        assert_eq!(w.revision(), rev);
+        assert_ne!(MessageWindow::new(2).revision(), rev, "a new window");
     }
 
     #[test]

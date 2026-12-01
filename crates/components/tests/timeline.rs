@@ -111,6 +111,8 @@ struct Src {
     failed: bool,
     history_retries: Vec<ConversationId>,
     expired: bool,
+    /// What the source reports as its members revision (`None`: not tracked).
+    members_rev: Option<u64>,
 }
 
 impl Src {
@@ -137,6 +139,9 @@ impl TimelineSource for Src {
     }
     fn self_user(&self) -> Option<&UserId> {
         Some(&self.me)
+    }
+    fn members_rev(&self) -> Option<u64> {
+        self.members_rev
     }
     fn capabilities(&self) -> &Capabilities {
         &self.caps
@@ -264,6 +269,7 @@ fn setup_with(
         failed: false,
         history_retries: vec![],
         expired: false,
+        members_rev: None,
     };
     if let Some(c) = conversation {
         s.state.conversations.insert(c.id.clone(), c);
@@ -1033,6 +1039,7 @@ fn open_with_marker_at(
         failed: false,
         history_retries: vec![],
         expired: false,
+        members_rev: None,
     };
     s.load(ms, more);
     let src = cx.new(|_| s);
@@ -1349,6 +1356,88 @@ fn an_expired_status_leaves_the_rows_at_its_expiry(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("message-row-status").is_some(), "shown");
 
     // The time passes; nothing notifies the session.
+    clock.0.store(1_000_061, Ordering::SeqCst);
+    vcx.executor().advance_clock(Duration::from_secs(51));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-row-status").is_none(), "gone");
+}
+
+/// A session notification that left the window alone does not mirror it
+/// again (no id and key lists, no hash of every message and reaction).
+#[gpui::test]
+fn unrelated_session_notification_does_not_mirror_the_window_again(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, n_msgs(50), false, all_caps());
+    vcx.run_until_parked();
+    let before = view.read_with(vcx, |v, _| v.sync_passes());
+    assert!(before > 0, "the window was mirrored once");
+    for _ in 0..10 {
+        src.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    assert_eq!(view.read_with(vcx, |v, _| v.sync_passes()), before);
+
+    // A change of the window is mirrored.
+    let first = src.read_with(vcx, |s, _| {
+        s.state.windows[&cid("C1")].messages()[0].id.clone()
+    });
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::Provider(domain::ProviderEvent::MessageDeleted(first.clone())),
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.sync_passes()), before + 1);
+    assert_eq!(view.read_with(vcx, |v, _| v.leads().len()), 49);
+}
+
+/// With a source that tracks its members, the status expiries are looked for
+/// again only when the window or a member changed, and the timer still
+/// follows a status set while the window stays the same.
+#[gpui::test]
+fn status_expiries_are_scanned_only_when_the_window_or_a_member_changed(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let (src, view, vcx) = setup(cx, n_msgs(3), false, all_caps());
+    let clock = Arc::new(Tick(std::sync::atomic::AtomicI64::new(1_000_010)));
+    let now: Arc<dyn domain::Now> = clock.clone();
+    vcx.update(|_, cx| {
+        components::set_time_zone(cx, TimeZone::UTC);
+        cx.set_global(components::NowGlobal(now));
+    });
+    src.update(vcx, |s, cx| {
+        s.members_rev = Some(1);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let scans = view.read_with(vcx, |v, _| v.status_scans());
+    for _ in 0..10 {
+        src.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    assert_eq!(view.read_with(vcx, |v, _| v.status_scans()), scans);
+
+    src.update(vcx, |s, cx| {
+        let mut bob = member("u2", "Bob");
+        bob.status = Some(domain::Status {
+            emoji: Some(domain::EmojiRef {
+                shortcode: Arc::from("palm_tree"),
+                unicode: Some(Arc::from("\u{1F334}")),
+                skin_tone: None,
+            }),
+            text: Arc::from("Out"),
+            expires: Some(1_000_060),
+        });
+        s.state.members.insert(uid("u2"), bob);
+        s.members_rev = Some(2);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.status_scans()), scans + 1);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("message-row-status").is_some(), "shown");
+
     clock.0.store(1_000_061, Ordering::SeqCst);
     vcx.executor().advance_clock(Duration::from_secs(51));
     vcx.run_until_parked();
