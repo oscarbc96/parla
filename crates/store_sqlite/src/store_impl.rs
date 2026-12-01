@@ -20,6 +20,10 @@ use crate::thread::SqliteStore;
 
 type Codec = Arc<dyn ExtCodec>;
 
+/// Ids per `messages_by_ids` statement: two variables each, under SQLite's
+/// limit of 999 on old builds.
+const BY_IDS_CHUNK: usize = 400;
+
 /// Numeric sort key (`secs * 1e6 + micros`) matching `MessageTs` ordering for
 /// well-formed timestamps; unparsable text sorts first.
 fn ts_key(ts: &MessageTs) -> i64 {
@@ -926,6 +930,33 @@ impl Store for SqliteStore {
             Ok(query_messages(c, codec, &sql, params![conv, ts])?
                 .into_iter()
                 .next())
+        })
+    }
+
+    /// One `IN` query per chunk of ids (two variables each), then put the rows
+    /// back in the order asked.
+    fn messages_by_ids(
+        &self,
+        ws: &WorkspaceKey,
+        ids: &[MessageId],
+    ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>> {
+        let ids: Vec<(String, String)> = ids
+            .iter()
+            .map(|i| (i.conversation.0.to_string(), ts_text(&i.ts)))
+            .collect();
+        self.read(ws, move |c, codec| {
+            let mut found: HashMap<(String, String), Message> = HashMap::with_capacity(ids.len());
+            for chunk in ids.chunks(BY_IDS_CHUNK) {
+                let marks = vec!["(?,?)"; chunk.len()].join(",");
+                let sql = format!(
+                    "SELECT {MSG_COLS} FROM messages WHERE (conversation_id, ts) IN (VALUES {marks})"
+                );
+                let p = rusqlite::params_from_iter(chunk.iter().flat_map(|(c, t)| [c, t]));
+                for m in query_messages(c, codec, &sql, p)? {
+                    found.insert((m.id.conversation.0.to_string(), ts_text(&m.id.ts)), m);
+                }
+            }
+            Ok(ids.iter().filter_map(|k| found.get(k).cloned()).collect())
         })
     }
 

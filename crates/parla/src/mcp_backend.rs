@@ -182,7 +182,7 @@ impl SessionIo {
         })
     }
 
-    async fn search(
+    pub async fn search(
         &self,
         query: &str,
         limit: u32,
@@ -193,16 +193,12 @@ impl SessionIo {
             .search(&self.workspace, query, limit as usize)
             .await
             .unwrap_or_default();
-        let mut out = Vec::new();
-        for h in hits {
-            if let Ok(Some(m)) = self
-                .store
-                .message(&self.workspace, &h.id.conversation, &h.id.ts)
-                .await
-            {
-                out.push(m);
-            }
-        }
+        let ids: Vec<MessageId> = hits.into_iter().map(|h| h.id).collect();
+        let mut out = self
+            .store
+            .messages_by_ids(&self.workspace, &ids)
+            .await
+            .unwrap_or_default();
         let mut calls = 0;
         if remote && out.len() < limit as usize && self.provider.capabilities().search {
             let q = SearchQuery {

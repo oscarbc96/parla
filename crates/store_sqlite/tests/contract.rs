@@ -69,6 +69,7 @@ case!(
     search_finds_plain_text,
     edit_updates_search_text,
     message_lookup_by_ts,
+    messages_by_ids_keep_order_skip_missing_and_chunk,
     equivalent_timestamps_are_one_message,
     wipe_removes_one_workspace_only,
     local_schedules_round_trip_ordered,
