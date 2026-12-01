@@ -183,7 +183,7 @@ describe("release app task", () => {
     const dir = makeTemp("parla-release-app-");
     const repo = join(dir, "repo");
     mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
-    for (const px of [16, 32, 64, 128, 256, 512, 1024]) {
+    for (const px of ["16", "32", "64", "128", "256", "512", "512@2x"]) {
       writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
     }
     const tools = releaseTools(repo);
@@ -192,12 +192,28 @@ describe("release app task", () => {
     expect(tools.calls().some((l) => l.startsWith("cargo run "))).toBe(false);
   });
 
+  test("every packager icon fits an .icns slot, as cargo-packager requires", () => {
+    // cargo-packager 0.11 reads density from the file name (`@2x` means 2) and
+    // aborts with "No matching IconType" for a size the .icns format has no
+    // slot for: v0.0.2's release failed on a plain 1024 px icon.
+    const slots: Record<number, number[]> = { 1: [16, 32, 64, 128, 256, 512], 2: [32, 64, 256, 512, 1024] };
+    const cargo = readFileSync(join(root, "crates/parla/Cargo.toml"), "utf8");
+    const icons = [...cargo.matchAll(/"\.\.\/\.\.\/(assets\/icons\/app\/[^"]+\.png)"/g)].map((m) => m[1]);
+    expect(icons.length).toBeGreaterThan(0);
+    for (const icon of icons) {
+      const png = readFileSync(join(root, icon));
+      const width = png.readUInt32BE(16);
+      const density = /@2x\.png$/.test(icon) ? 2 : 1;
+      expect(slots[density], `${icon}: ${width} px at density ${density}`).toContain(width);
+    }
+  });
+
   test("the packager lists every icon size the task checks", () => {
     const cargo = readFileSync(join(root, "crates/parla/Cargo.toml"), "utf8");
     const task = readFileSync(join(root, "mise-tasks/release/app"), "utf8");
-    const listed = [...cargo.matchAll(/assets\/icons\/app\/icon-(\d+)\.png/g)].map((m) => m[1]);
-    const checked = task.match(/for px in ([\d ]+); do/)?.[1].trim().split(" ");
-    expect(listed).toEqual(["16", "32", "64", "128", "256", "512", "1024"]);
+    const listed = [...cargo.matchAll(/assets\/icons\/app\/icon-(\d+(?:@2x)?)\.png/g)].map((m) => m[1]);
+    const checked = task.match(/for px in ([\d@x ]+); do/)?.[1].trim().split(" ");
+    expect(listed).toEqual(["16", "32", "64", "128", "256", "512", "512@2x"]);
     expect(checked).toEqual(listed);
   });
 });
