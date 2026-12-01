@@ -81,7 +81,9 @@ pub fn strip() -> Div {
 
 type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
-/// What the titlebar buttons do.
+/// What the titlebar buttons do. Cheap to clone: the callbacks and labels are
+/// shared.
+#[derive(Clone)]
 pub struct BarActions {
     pub back: Click,
     pub forward: Click,

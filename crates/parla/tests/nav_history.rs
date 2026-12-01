@@ -308,6 +308,48 @@ async fn back_forward_across_workspaces(cx: &mut TestAppContext) {
     expect_at(&view, cx, "w3", "D1");
 }
 
+/// The titlebar's callbacks and labels are built once and reused by every
+/// redraw; a language switch rewrites the labels and keeps the callbacks.
+#[gpui::test]
+async fn titlebar_actions_are_built_once(cx: &mut TestAppContext) {
+    let e = env(cx, "{}");
+    add_channels(&e);
+    let (view, cx) = view(cx, &e);
+    wait_channels_loaded(cx);
+    open(&view, "w1", "D1", cx);
+    let first = view.update(cx, |v, cx| v.titlebar_actions(cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let second = view.update(cx, |v, cx| v.titlebar_actions(cx));
+    for (a, b) in [
+        (&first.back, &second.back),
+        (&first.forward, &second.forward),
+        (&first.search, &second.search),
+        (&first.pause, &second.pause),
+        (&first.help, &second.help),
+    ] {
+        assert!(std::rc::Rc::ptr_eq(a, b));
+    }
+    assert_eq!(first.back_label.as_ref(), "Back");
+    assert_eq!(first.search_label, second.search_label);
+    let name = view.read_with(cx, |v, cx| {
+        v.session().unwrap().read(cx).state().name.clone()
+    });
+    assert!(!name.is_empty());
+    assert_eq!(first.search_label.as_ref(), format!("Search {name}"));
+    // The flags are read on every call.
+    assert!(!first.can_back);
+    open(&view, "w1", "C1", cx);
+    assert!(view.update(cx, |v, cx| v.titlebar_actions(cx)).can_back);
+
+    cx.update(|_, cx| {
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("ca".parse().unwrap()));
+    });
+    let ca = view.update(cx, |v, cx| v.titlebar_actions(cx));
+    assert_eq!(ca.back_label.as_ref(), "Enrere");
+    assert_eq!(ca.search_label.as_ref(), format!("Cerca a {name}"));
+    assert!(std::rc::Rc::ptr_eq(&first.back, &ca.back));
+}
+
 #[gpui::test]
 async fn new_open_after_back_drops_forward(cx: &mut TestAppContext) {
     let e = env(cx, "{}");
