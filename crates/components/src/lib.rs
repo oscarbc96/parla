@@ -71,6 +71,7 @@ pub mod scheduled_view;
 pub mod search_panel;
 pub mod send_later;
 pub mod settings_controls;
+pub mod share_picker;
 pub mod shortcuts_sheet;
 pub mod sidebar;
 pub mod sidebar_sections;
@@ -198,6 +199,10 @@ pub use search_panel::{
     results_count_label, results_label, search_context_width, with_filter, without_filter,
 };
 pub use send_later::{SendChoice, SendLaterConfig, SendLaterRow, needs_local, preset_choices};
+pub use share_picker::{
+    ShareChoice, ShareDisplay, ShareList, SharePickerEvent, SharePickerModel, ShareSource,
+    ShareTab, ShareWindow, share_picker, share_pill,
+};
 pub use sidebar::{
     DraggedRow, DraggedSection, MemberIndex, NextUnread, Open, SelectNext, SelectPrev, Sidebar,
     SidebarEvent, SidebarOption, SidebarRow, SidebarSection, SidebarSource, build_rows,
@@ -222,9 +227,9 @@ pub use toast_stack::{
     TOAST_TIMEOUT, Toast, ToastId, ToastKind, ToastStack, Toasts,
 };
 pub use video_stage::{
-    MAX_STRIP_TILES, MAX_VIDEO_TILES, VideoGrid, VideoStageContent, VideoStageLayout,
-    VideoStageModel, VideoStrip, VideoTileContent, VideoTileModel, frame_image, video_grid,
-    video_stage, video_strip,
+    MAX_STRIP_TILES, MAX_VIDEO_TILES, ScreenFit, ScreenViewer, ScreenViewerEvent, VideoGrid,
+    VideoStageContent, VideoStageLayout, VideoStageModel, VideoStrip, VideoTileContent,
+    VideoTileModel, frame_image, video_grid, video_stage, video_stage_with, video_strip,
 };
 
 /// The clock UI code reads. Defaults to [`domain::SystemNow`]; visual tests

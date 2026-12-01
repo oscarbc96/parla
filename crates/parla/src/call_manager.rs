@@ -30,8 +30,9 @@ use calls::native::{
 };
 use calls::{CallKey, CallPhase, CaptureState, FailReason, JoinRoute, ladder};
 use components::{
-    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, VideoControl, VideoControls,
-    VideoSide, VideoStageModel, VideoTileModel,
+    CallBarModel, CallBarPhase, CallPerson, DeviceMenu, MediaState, ShareChoice, ShareDisplay,
+    SharePickerEvent, SharePickerModel, ShareWindow, VideoControl, VideoControls, VideoSide,
+    VideoStageModel, VideoTileModel,
 };
 use domain::{
     ChatProvider, ConversationId, ConversationKind, MediaCapability, NativeCallJoin, UserId,
@@ -129,6 +130,11 @@ pub trait NativeHandle: Send {
     /// Starts or stops sending the camera or the screen; returns at once and
     /// the engine reports `LocalVideo`.
     fn set_video(&self, _kind: VideoKind, _on: bool) {}
+    /// Starts sharing the display or window the person chose in the share
+    /// picker; the engine reports `LocalVideo` for the screen.
+    fn share_screen(&self, _choice: ShareChoice) {
+        self.set_video(VideoKind::Screen, true);
+    }
 }
 
 /// Starts native calls. The app uses [`CpalEngine`]; tests use a fake.
@@ -149,6 +155,13 @@ pub trait NativeEngine: Send + Sync {
     /// take a moment: the manager calls it off the main thread.
     fn device_names(&self) -> (Vec<String>, Vec<String>) {
         (Vec::new(), Vec::new())
+    }
+    /// The displays and windows a screen share can show, for the share
+    /// picker; `None` when the system will not list them. May block (the
+    /// system asks the window server): the manager calls it off the main
+    /// thread.
+    fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
+        None
     }
 }
 
@@ -178,6 +191,26 @@ impl NativeHandle for NativeCall {
     fn set_video(&self, kind: VideoKind, on: bool) {
         NativeCall::set_video(self, kind, on.then(|| video_input(kind)).flatten());
     }
+    fn share_screen(&self, choice: ShareChoice) {
+        NativeCall::set_video(self, VideoKind::Screen, screen_input(choice));
+    }
+}
+
+/// The chosen display or window, on macOS; `None` elsewhere.
+fn screen_input(choice: ShareChoice) -> Option<calls::video::VideoInput> {
+    use calls::video::capture::ScreenTarget;
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let target = match choice.source {
+        components::ShareSource::Display(id) => ScreenTarget::Display(id),
+        components::ShareSource::Window(id) => ScreenTarget::Window(id),
+    };
+    Some(calls::video::VideoInput::screen(
+        target,
+        choice.show_cursor,
+        !choice.hide_own,
+    ))
 }
 
 /// What a camera or screen share sends: the system's default camera, or the
@@ -217,6 +250,33 @@ impl NativeEngine for CpalEngine {
             calls::native::input_device_names(),
             calls::native::output_device_names(),
         )
+    }
+    fn share_sources(&self) -> Option<(Vec<ShareDisplay>, Vec<ShareWindow>)> {
+        use calls::video::capture;
+        let content = futures::executor::block_on(capture::shareable_content(false))
+            .inspect_err(|e| crate::log::warn(&format!("share sources: {e}")))
+            .ok()?;
+        let main = capture::main_display_id();
+        let displays = content
+            .displays
+            .iter()
+            .map(|d| ShareDisplay {
+                id: d.id,
+                width: d.width,
+                height: d.height,
+                main: Some(d.id) == main,
+            })
+            .collect();
+        let windows = content
+            .windows
+            .iter()
+            .map(|w| ShareWindow {
+                id: w.id,
+                app: w.app_name.clone().into(),
+                title: w.title.clone().into(),
+            })
+            .collect();
+        Some((displays, windows))
     }
 }
 
@@ -284,6 +344,12 @@ struct Native {
     screen_start_pending: bool,
     /// The camera or screen whose refusal happened last.
     latest_refusal: Option<VideoSide>,
+    /// The share picker, open in the call window.
+    picker: Option<SharePickerModel>,
+    /// What this person shares (or is starting to), by name, for the pill.
+    share_name: Option<SharedString>,
+    /// Lists the picker's sources off the main thread.
+    _share_list: Option<Task<()>>,
     /// Remote cameras and screens on now, in arrival order.
     streams: Vec<RemoteVideo>,
     frames: Option<Arc<VideoFrames>>,
@@ -618,6 +684,9 @@ impl CallManager {
             camera_start_pending: false,
             screen_start_pending: false,
             latest_refusal: None,
+            picker: None,
+            share_name: None,
+            _share_list: None,
             streams: Vec::new(),
             frames: None,
             handle: None,
@@ -1415,10 +1484,116 @@ impl CallManager {
             Video::Starting | Video::On => false,
             Video::Off | Video::Refused(_) => true,
         };
+        if on && kind == VideoKind::Screen {
+            // A share starts from the picker: what to share comes first.
+            self.open_share_picker(cx);
+            return;
+        }
         n.set_video_pending(kind, on);
         *n.video_mut(kind) = if on { Video::Starting } else { Video::Off };
         if let Some(h) = &n.handle {
             h.set_video(kind, on);
+        }
+        cx.notify();
+    }
+
+    /// Opens the share picker in the call window (opening the window) and
+    /// lists the sources off the main thread.
+    fn open_share_picker(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_mut() else {
+            return;
+        };
+        if n.picker.is_none() {
+            n.picker = Some(SharePickerModel::loading());
+            let id = n.id;
+            n._share_list = self.engine.clone().map(|engine| {
+                cx.spawn(async move |this, cx| {
+                    let sources = cx
+                        .background_spawn(async move { engine.share_sources() })
+                        .await;
+                    let _ = this.update(cx, |m, cx| m.share_sources_listed(id, sources, cx));
+                })
+            });
+        }
+        self.open_video_window(cx);
+        cx.notify();
+    }
+
+    fn share_sources_listed(
+        &mut self,
+        id: u64,
+        sources: Option<(Vec<ShareDisplay>, Vec<ShareWindow>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self
+            .native
+            .as_mut()
+            .filter(|n| n.id == id)
+            .and_then(|n| n.picker.as_mut())
+        else {
+            return;
+        };
+        match sources {
+            Some((displays, windows)) => p.set_sources(displays, windows),
+            None => p.set_failed(),
+        }
+        cx.notify();
+    }
+
+    /// The share picker of the running call, while it is open.
+    pub fn share_picker(&self) -> Option<&SharePickerModel> {
+        self.native.as_ref().and_then(|n| n.picker.as_ref())
+    }
+
+    /// What this person shares (or is starting to), for the pill; `None`
+    /// while not sharing.
+    pub fn sharing(&self) -> Option<SharedString> {
+        let n = self.native.as_ref()?;
+        matches!(n.screen, Video::Starting | Video::On)
+            .then(|| n.share_name.clone())
+            .flatten()
+    }
+
+    /// Runs something done in the share picker: tabs, choices and options
+    /// change it; Share starts the chosen source; Cancel closes it.
+    pub fn share_picker_event(e: SharePickerEvent, cx: &mut App) {
+        Self::native_action(cx, |m, cx| m.on_share_picker(e, cx));
+    }
+
+    fn on_share_picker(&mut self, e: SharePickerEvent, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_mut() else {
+            return;
+        };
+        match e {
+            SharePickerEvent::Cancel => {
+                n.picker = None;
+                n._share_list = None;
+            }
+            SharePickerEvent::Share => {
+                let Some(p) = n.picker.as_ref() else {
+                    return;
+                };
+                let Some(choice) = p.choice() else {
+                    return;
+                };
+                let name: SharedString = p.source_name(choice.source, cx).into();
+                n.picker = None;
+                n._share_list = None;
+                if !n.video_ok || !n.content_cap.can_send() {
+                    return;
+                }
+                n.set_video_pending(VideoKind::Screen, true);
+                n.screen = Video::Starting;
+                n.share_name = Some(name);
+                if let Some(h) = &n.handle {
+                    h.share_screen(choice);
+                }
+            }
+            e => {
+                if let Some(p) = n.picker.as_mut() {
+                    p.apply(e);
+                }
+            }
         }
         cx.notify();
     }

@@ -15,7 +15,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use calls::frames::{TileKey, VideoFrames};
-use components::{VideoStageContent, VideoStageModel, frame_image, video_stage};
+use components::{
+    ScreenFit, ScreenViewer, ScreenViewerEvent, VideoStageContent, VideoStageModel, frame_image,
+    video_stage_with,
+};
 use futures::StreamExt as _;
 use gpui::{
     App, Context, IntoElement, Render, RenderImage, SharedString, Subscription, Task, Window, div,
@@ -39,7 +42,13 @@ pub struct CallVideoView {
     fill: bool,
     /// Where this stage is: it is active while the call's video is shown there.
     place: VideoPlace,
+    /// How a shared screen is drawn (the viewer's Fit / Actual size).
+    fit: ScreenFit,
+    /// Runs the viewer's controls; made once, not per paint.
+    on_viewer: ViewerHandler,
 }
+
+type ViewerHandler = std::rc::Rc<dyn Fn(ScreenViewerEvent, &mut Window, &mut gpui::App)>;
 
 impl CallVideoView {
     /// The stage under the call bar.
@@ -74,12 +83,48 @@ impl CallVideoView {
             _manager: manager,
             fill,
             place,
+            fit: ScreenFit::Fit,
+            on_viewer: {
+                let this = cx.entity().downgrade();
+                std::rc::Rc::new(move |e, window, cx| {
+                    let _ = this.update(cx, |v, cx| v.viewer_event(e, window, cx));
+                })
+            },
         };
         cx.on_release(|v, cx| v.drop_images(cx)).detach();
         if sync_now {
             v.sync(cx);
         }
         v
+    }
+
+    /// How a shared screen is drawn now.
+    pub fn fit(&self) -> ScreenFit {
+        self.fit
+    }
+
+    /// The viewer's controls over a shared screen: Fit / Actual size here,
+    /// Full screen toggles the call window's full screen.
+    pub fn viewer_event(
+        &mut self,
+        e: ScreenViewerEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match e {
+            ScreenViewerEvent::Fit(fit) => {
+                if self.fit != fit {
+                    self.fit = fit;
+                    cx.notify();
+                }
+            }
+            ScreenViewerEvent::FullScreen => {
+                if self.place == VideoPlace::Window {
+                    window.toggle_fullscreen();
+                    cx.notify();
+                }
+            }
+        }
     }
 
     /// Images held now (tests).
@@ -265,7 +310,16 @@ impl Render for CallVideoView {
         } else {
             window.viewport_size()
         };
-        video_stage(
+        // The mini window shows a camera only; elsewhere a shared screen gets
+        // the viewer's controls, and Full screen in the call window.
+        let viewer = (self.place != VideoPlace::Mini && self.content.screen.is_some()).then(|| {
+            ScreenViewer {
+                fit: self.fit,
+                full_screen: (self.place == VideoPlace::Window).then(|| window.is_fullscreen()),
+                on: self.on_viewer.clone(),
+            }
+        });
+        video_stage_with(
             self.content.clone(),
             |id| {
                 shown
@@ -275,6 +329,7 @@ impl Render for CallVideoView {
                     .cloned()
             },
             available,
+            viewer,
             cx,
         )
         .into_any_element()

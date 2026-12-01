@@ -75,20 +75,43 @@ impl VideoInput {
 
     /// The main display at the screen profile.
     pub fn main_display() -> Self {
+        Self::screen_with(None, true, false)
+    }
+
+    /// The display or window the person chose, at the screen profile.
+    /// `show_cursor` draws the pointer; `include_own_windows` keeps Parla's
+    /// own windows in a display share.
+    pub fn screen(target: ScreenTarget, show_cursor: bool, include_own_windows: bool) -> Self {
+        Self::screen_with(Some(target), show_cursor, include_own_windows)
+    }
+
+    /// `None` shares the main display (else the first one).
+    fn screen_with(
+        target: Option<ScreenTarget>,
+        show_cursor: bool,
+        include_own_windows: bool,
+    ) -> Self {
         Self {
-            open: Box::new(|events| {
-                let content = futures::executor::block_on(capture::shareable_content(false))?;
-                let main = main_display_id();
-                let display = content
-                    .displays
-                    .iter()
-                    .find(|d| Some(d.id) == main)
-                    .or_else(|| content.displays.first())
-                    .ok_or_else(|| VideoError::Source("no display to share".into()))?;
-                let mut pending = capture::ScreenSource::begin(
-                    ScreenRequest::new(ScreenTarget::Display(display.id)),
-                    events,
-                )?;
+            open: Box::new(move |events| {
+                let target = match target {
+                    Some(t) => t,
+                    None => {
+                        let content =
+                            futures::executor::block_on(capture::shareable_content(false))?;
+                        let main = capture::main_display_id();
+                        let display = content
+                            .displays
+                            .iter()
+                            .find(|d| Some(d.id) == main)
+                            .or_else(|| content.displays.first())
+                            .ok_or_else(|| VideoError::Source("no display to share".into()))?;
+                        ScreenTarget::Display(display.id)
+                    }
+                };
+                let mut request = ScreenRequest::new(target);
+                request.show_cursor = show_cursor;
+                request.include_own_windows = include_own_windows;
+                let mut pending = capture::ScreenSource::begin(request, events)?;
                 let screen = futures::executor::block_on(pending.wait())?;
                 let (width, height) = screen.size();
                 Ok((Box::new(screen), width, height))
@@ -97,16 +120,6 @@ impl VideoInput {
             kbps: SCREEN_KBPS,
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn main_display_id() -> Option<u32> {
-    Some(objc2_core_graphics::CGMainDisplayID())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn main_display_id() -> Option<u32> {
-    None
 }
 
 /// What happened to a sent stream, delivered on the sender thread.

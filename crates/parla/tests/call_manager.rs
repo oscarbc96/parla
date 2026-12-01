@@ -376,6 +376,8 @@ struct EngineState {
     video_asks: Mutex<Vec<(VideoKind, bool)>>,
     /// The frame slots of the call being run.
     frames: Mutex<Option<Arc<VideoFrames>>>,
+    /// Each screen share started from the picker.
+    shares: Mutex<Vec<components::ShareChoice>>,
 }
 
 #[derive(Clone, Default)]
@@ -406,6 +408,10 @@ impl NativeHandle for FakeHandle {
     fn set_video(&self, kind: VideoKind, on: bool) {
         self.0.video_asks.lock().unwrap().push((kind, on));
     }
+    fn share_screen(&self, choice: components::ShareChoice) {
+        self.0.shares.lock().unwrap().push(choice);
+        self.set_video(VideoKind::Screen, true);
+    }
 }
 
 impl NativeEngine for FakeEngine {
@@ -427,6 +433,31 @@ impl NativeEngine for FakeEngine {
             inputs.unwrap_or_else(|| vec!["Built-in Microphone".into(), "USB Mic".into()]),
             vec!["Built-in Speakers".into()],
         )
+    }
+    fn share_sources(
+        &self,
+    ) -> Option<(Vec<components::ShareDisplay>, Vec<components::ShareWindow>)> {
+        Some((
+            vec![
+                components::ShareDisplay {
+                    id: 2,
+                    width: 2560,
+                    height: 1440,
+                    main: false,
+                },
+                components::ShareDisplay {
+                    id: 1,
+                    width: 3024,
+                    height: 1964,
+                    main: true,
+                },
+            ],
+            vec![components::ShareWindow {
+                id: 7,
+                app: "Editor".into(),
+                title: "theme.rs".into(),
+            }],
+        ))
     }
 }
 
@@ -1159,12 +1190,133 @@ async fn a_press_while_starting_cancels_the_camera(cx: &mut TestAppContext) {
     );
 }
 
+fn picker(cx: &mut TestAppContext) -> Option<components::SharePickerModel> {
+    cx.update(|cx| {
+        cx.global::<CallManagerHandle>()
+            .0
+            .read(cx)
+            .share_picker()
+            .cloned()
+    })
+}
+
+fn sharing(cx: &mut TestAppContext) -> Option<SharedString> {
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.read(cx).sharing())
+}
+
+/// Share screen, then Share in the picker with what it chose first.
+fn share_first(cx: &mut TestAppContext) {
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::share_picker_event(components::SharePickerEvent::Share, cx));
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-async fn the_screen_starts_and_stops_on_the_engine(cx: &mut TestAppContext) {
+async fn share_screen_opens_the_picker_with_the_sources(cx: &mut TestAppContext) {
+    use components::{ShareList, ShareSource};
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    assert!(picker(cx).is_none());
+
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    let p = picker(cx).expect("Share screen opens the picker");
+    assert_eq!(p.list, ShareList::Ready);
+    let displays: Vec<u32> = p.displays.iter().map(|d| d.id).collect();
+    assert_eq!(displays, [1, 2], "the main display first");
+    assert_eq!(p.windows.len(), 1);
+    assert_eq!(p.selected, Some(ShareSource::Display(1)));
+    assert!(
+        cx.update(|cx| cx
+            .global::<CallManagerHandle>()
+            .0
+            .read(cx)
+            .video_window_open()),
+        "the picker shows in the call window"
+    );
+    assert!(
+        e.0.video_asks.lock().unwrap().is_empty(),
+        "nothing is shared until Share"
+    );
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+}
+
+#[gpui::test]
+async fn choosing_a_window_shares_that_window(cx: &mut TestAppContext) {
+    use components::{SharePickerEvent as P, ShareSource, ShareTab};
     let (r, e) = video_setup(cx);
     join(&r.session, "C1", cx);
     cx.update(CallManager::toggle_screen);
     cx.run_until_parked();
+    let send = |ev: P, cx: &mut TestAppContext| {
+        cx.update(|cx| CallManager::share_picker_event(ev, cx));
+        cx.run_until_parked();
+    };
+    send(P::Tab(ShareTab::Window), cx);
+    assert_eq!(picker(cx).unwrap().selected, Some(ShareSource::Window(7)));
+    send(P::ToggleCursor, cx);
+    send(P::Share, cx);
+
+    assert!(picker(cx).is_none(), "Share closes the picker");
+    let shares = e.0.shares.lock().unwrap().clone();
+    assert_eq!(
+        shares,
+        [components::ShareChoice {
+            source: ShareSource::Window(7),
+            show_cursor: false,
+            hide_own: true,
+        }]
+    );
+    assert_eq!(video_controls(cx).screen, VideoControl::Starting);
+    assert_eq!(sharing(cx).as_deref(), Some("Editor · theme.rs"));
+}
+
+#[gpui::test]
+async fn cancel_closes_the_picker_without_sharing(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    cx.update(|cx| CallManager::share_picker_event(components::SharePickerEvent::Cancel, cx));
+    cx.run_until_parked();
+    assert!(picker(cx).is_none());
+    assert!(e.0.video_asks.lock().unwrap().is_empty());
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+    assert!(sharing(cx).is_none());
+}
+
+#[gpui::test]
+async fn stop_ends_the_share_and_the_pill(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    share_first(cx);
+    e.say(CallEvent::LocalVideo {
+        kind: VideoKind::Screen,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    assert_eq!(sharing(cx).as_deref(), Some("Display 1"));
+
+    // The pill's Stop is the call bar's Share screen while sharing.
+    cx.update(CallManager::toggle_screen);
+    cx.run_until_parked();
+    assert!(picker(cx).is_none(), "Stop does not reopen the picker");
+    assert_eq!(video_controls(cx).screen, VideoControl::Off);
+    assert!(sharing(cx).is_none());
+    assert_eq!(
+        *e.0.video_asks.lock().unwrap(),
+        [(VideoKind::Screen, true), (VideoKind::Screen, false)]
+    );
+}
+
+#[gpui::test]
+async fn the_screen_starts_and_stops_on_the_engine(cx: &mut TestAppContext) {
+    let (r, e) = video_setup(cx);
+    join(&r.session, "C1", cx);
+    share_first(cx);
     assert_eq!(video_controls(cx).screen, VideoControl::Starting);
     assert_eq!(*e.0.video_asks.lock().unwrap(), [(VideoKind::Screen, true)]);
     e.say(CallEvent::LocalVideo {
@@ -1189,7 +1341,7 @@ async fn a_denied_permission_or_a_failed_source_is_a_refusal_with_its_reason(
     let (r, e) = video_setup(cx);
     join(&r.session, "C1", cx);
     cx.update(CallManager::toggle_camera);
-    cx.update(CallManager::toggle_screen);
+    share_first(cx);
     e.say(CallEvent::LocalVideo {
         kind: VideoKind::Camera,
         state: LocalVideoState::Denied,

@@ -632,6 +632,23 @@ fn call_window_on_top() {
 }
 
 #[test]
+fn call_share_picker() {
+    run("call_share_picker", || StageOptions {
+        call_window: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_share_presenting() {
+    run("call_share_presenting", || StageOptions {
+        call_window: true,
+        call_min_size: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn call_mini_window() {
     run("call_mini_window", || StageOptions {
         call_mini: true,

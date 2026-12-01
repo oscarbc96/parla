@@ -302,6 +302,17 @@ pub struct PluginPanel {
     pub tab: usize,
 }
 
+/// Screen sharing in the call window (board ScreenShare).
+#[derive(Clone)]
+pub struct ShareStage {
+    /// The share picker over the window.
+    pub picker: Option<components::SharePickerModel>,
+    /// What this person shares: the pill at the top of the stage.
+    pub sharing: Option<&'static str>,
+    /// The viewer's controls over the remote screen.
+    pub viewer: bool,
+}
+
 pub struct Scenario {
     pub name: &'static str,
     pub provider: Arc<FakeProvider>,
@@ -388,6 +399,8 @@ pub struct Scenario {
     pub call: Option<components::CallBarModel>,
     /// The call's video stage under the bar (tiles get a test pattern).
     pub video: Option<components::VideoStageModel>,
+    /// Screen sharing over the call window (with `call_window`).
+    pub share: Option<ShareStage>,
     /// The provider can start huddles: the bar offers Start where none runs.
     pub start_huddle: bool,
     /// The realtime connection is down (unsent messages show "Queued").
@@ -554,6 +567,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         huddles: Vec::new(),
         call: None,
         video: None,
+        share: None,
         start_huddle: false,
         offline: false,
         expired: false,
@@ -920,6 +934,61 @@ fn call_mini_window() -> Scenario {
     let mut s = call_window_screen();
     s.name = "call_mini_window";
     s.video = None;
+    s
+}
+
+/// The share picker over the call window: the Entire screen tab with two
+/// displays (the main one chosen), the options, Cancel and Share.
+fn call_share_picker() -> Scenario {
+    use components::{ShareDisplay, SharePickerModel, ShareWindow};
+    let mut s = call_window_screen();
+    s.name = "call_share_picker";
+    let mut picker = SharePickerModel::loading();
+    picker.set_sources(
+        vec![
+            ShareDisplay {
+                id: 1,
+                width: 3024,
+                height: 1964,
+                main: true,
+            },
+            ShareDisplay {
+                id: 2,
+                width: 2560,
+                height: 1440,
+                main: false,
+            },
+        ],
+        vec![ShareWindow {
+            id: 7,
+            app: "Editor".into(),
+            title: "theme.rs".into(),
+        }],
+    );
+    s.share = Some(ShareStage {
+        picker: Some(picker),
+        sharing: None,
+        viewer: false,
+    });
+    s
+}
+
+/// The call window at its minimum size while you share Display 1 (the pill
+/// with Stop) and Cleo shares hers (the viewer's Fit / Actual size and Full
+/// screen over it).
+fn call_share_presenting() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_share_presenting";
+    if let Some(c) = s.call.as_mut()
+        && let Some(v) = c.video.as_mut()
+    {
+        v.screen = components::VideoControl::On;
+    }
+    s.share = Some(ShareStage {
+        picker: None,
+        sharing: Some("Display 1"),
+        viewer: true,
+    });
     s
 }
 
@@ -4509,6 +4578,8 @@ pub fn all() -> Vec<Scenario> {
         call_window_screen(),
         call_window_on_top(),
         call_mini_window(),
+        call_share_picker(),
+        call_share_presenting(),
         huddle_start(),
         channel_admin(
             "channel_create",

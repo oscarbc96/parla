@@ -53,8 +53,32 @@ they have none) with Mute, the camera and Leave under it. Drag it anywhere. Its
 window again. The mini window closes with the call. Both have actions you can
 bind: `call::ToggleKeepOnTop` and `call::ShowMiniWindow`.
 
-A screen share is your whole main display. Parla leaves its own windows out, so
-they never appear in the share.
+### Sharing your screen
+
+**Share screen** opens the call window with the share picker over it. Its
+**Entire screen** tab lists your displays (the main one first, with its size),
+and its **Window** tab lists the open windows of other apps by app and title.
+Choose one, then **Share**; **Cancel**, Escape or a click outside closes the
+picker without sharing. Two options apply to the share:
+
+- **Hide Parla windows from the share** (on by default, displays only): your
+  messages and notifications stay out of a display share. Parla never lists
+  its own windows on the **Window** tab.
+- **Show cursor** (on by default): others see your pointer.
+
+While you share, a pill at the top of the call window says what you share,
+"You are sharing Display 1", with **Stop**. **Stop**, or **Share screen** in the
+call bar, ends the share.
+
+When someone else shares, two controls sit in the corner of their screen:
+**Fit** shows the whole screen, **Actual size** shows it one pixel per point
+(the edges are cut when it is larger than the view). In the call window,
+**Full screen** makes the call window fill the display; choose it again to leave
+full screen.
+
+The picker lists names, not previews. There is no region share, no system
+audio and no choice between text and motion: Parla shares a whole display or
+one window, at up to 720p and 5 frames per second.
 
 Seeing other people's video and sharing your screen have been checked on a
 live call. Sending your camera has not been checked on one yet.
