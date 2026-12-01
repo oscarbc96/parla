@@ -866,6 +866,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 // Forgotten, so the next change asks again.
                 Err((Load::Conversation(id), _)) => {
                     state.conversation_fetching.remove(id);
+                    state.conversation_pending.remove(id);
                 }
                 _ => {}
             }

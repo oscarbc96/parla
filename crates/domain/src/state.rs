@@ -66,6 +66,10 @@ pub struct WorkspaceState {
     /// the app does not hold), with what the change said (at most
     /// `MAX_CONVERSATION_FETCHES`).
     pub(crate) conversation_fetching: HashMap<ConversationId, crate::model::ConversationMeta>,
+    /// Live posts and counts that reached a conversation while it was being
+    /// asked for, applied when it arrives (ids bounded by `conversation_fetching`,
+    /// posts per id by `unread::MAX_PENDING_POSTS`).
+    pub(crate) conversation_pending: HashMap<ConversationId, crate::unread::PendingUnread>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
     /// From `performance.message_window` (default 200).
@@ -200,6 +204,7 @@ impl WorkspaceState {
             lean: false,
             jump: None,
             conversation_fetching: HashMap::new(),
+            conversation_pending: HashMap::new(),
             window_capacity,
             scheduled: Vec::new(),
             local_schedules: Vec::new(),

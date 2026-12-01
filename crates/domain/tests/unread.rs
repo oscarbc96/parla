@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
-    Bootstrap, Broadcast, ConversationCounts, ConversationKind, Effect, HistoryPage, Input,
-    Mention, Message, ProviderEvent, WorkspaceState, reduce,
+    Bootstrap, Broadcast, ConversationCounts, ConversationKind, Effect, HistoryPage, Input, Load,
+    Loaded, Mention, Message, ProviderEvent, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -619,4 +619,55 @@ fn a_marker_short_of_the_newest_live_post_stores_the_row() {
     );
     assert!(stored_rows(&fx).is_empty());
     assert!(!s.conversations[&cid("c1")].unread);
+}
+
+fn lookups(fx: &[Effect]) -> usize {
+    fx.iter()
+        .filter(|e| matches!(e, Effect::Load(Load::Conversation(_))))
+        .count()
+}
+
+#[test]
+fn a_post_to_an_unknown_conversation_looks_it_up_once_and_badges_it_on_arrival() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    s.caps.conversation_lookup = true;
+    let mut m1 = msg("d9", "5.000000", "hi");
+    m1.author = Some(uid("other"));
+    let mut m2 = msg("d9", "6.000000", "again");
+    m2.author = Some(uid("other"));
+    assert_eq!(lookups(&post(&mut s, m1)), 1);
+    assert_eq!(lookups(&post(&mut s, m2)), 0);
+    assert!(!s.conversations.contains_key(&cid("d9")));
+
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Conversation(conv("d9", "dm")))),
+    );
+    let c = &s.conversations[&cid("d9")];
+    assert!(c.unread);
+    assert!(s.totals().conversations >= 1);
+}
+
+#[test]
+fn counts_for_an_unknown_conversation_look_it_up_and_apply_on_arrival() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    s.caps.conversation_lookup = true;
+    let fx = reduce(
+        &mut s,
+        Input::CountsLoaded(vec![ConversationCounts {
+            conversation: cid("d8"),
+            latest: Some(ts("9.000000")),
+            last_read: Some(ts("5.000000")),
+            unread: true,
+            mentions: 2,
+        }]),
+    );
+    assert_eq!(lookups(&fx), 1);
+    reduce(
+        &mut s,
+        Input::Loaded(Ok(Loaded::Conversation(conv("d8", "dm")))),
+    );
+    let c = &s.conversations[&cid("d8")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 2);
 }
