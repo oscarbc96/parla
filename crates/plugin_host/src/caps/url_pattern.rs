@@ -14,10 +14,18 @@ pub struct UrlPattern {
     segments: Vec<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread called [`UrlPattern::new`].
+    pub(crate) static CONSTRUCTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl UrlPattern {
     /// `pattern` as the manifest wrote it; `None` without a path, with a
     /// scheme, or with a `*`, port or user in the host.
     pub fn new(pattern: &str) -> Option<Self> {
+        #[cfg(test)]
+        CONSTRUCTIONS.with(|c| c.set(c.get() + 1));
         if pattern.contains("://") {
             return None;
         }

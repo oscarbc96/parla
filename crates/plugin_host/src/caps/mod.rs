@@ -29,4 +29,6 @@ pub use grant::{Adds, ExecGrant, ExecMatch, Grant, GrantDiff, Implied};
 pub use map::{Area, area_capability, search_capability};
 pub(crate) use net::granted_https;
 pub use risk::{CardRow, Risk, card_rows};
+#[cfg(test)]
+pub(crate) use url_pattern::CONSTRUCTIONS;
 pub use url_pattern::UrlPattern;

@@ -287,10 +287,7 @@ pub(super) fn validate(r: RawManifest, source: ManifestSource, sink: &mut Sink<'
         renderers: r
             .renderers
             .into_iter()
-            .map(|x| Renderer {
-                id: x.id,
-                patterns: x.patterns,
-            })
+            .map(|x| Renderer::new(x.id, x.patterns))
             .collect(),
         media_providers: r
             .media_providers
