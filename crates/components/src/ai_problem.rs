@@ -54,11 +54,14 @@ pub struct AiProblemActions {
     pub retry: Option<AiAction>,
     /// Lets the user pick another model ("model not installed").
     pub other_model: Option<AiAction>,
+    /// Goes to the API key field ("refused the key", on a page that has
+    /// one); drawn instead of `open_settings` for that problem only.
+    pub check_key: Option<AiAction>,
 }
 
 /// The card. `id` prefixes the debug selectors and element ids:
 /// `<id>-problem`, `<id>-not-reachable` or `<id>-model-missing`,
-/// `<id>-command`, `<id>-copy`, `<id>-settings`, `<id>-retry`,
+/// `<id>-command`, `<id>-copy`, `<id>-settings`, `<id>-check-key`, `<id>-retry`,
 /// `<id>-other-model`.
 pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions, cx: &App) -> Div {
     let l = i18n::gpui::localizer(cx);
@@ -215,7 +218,19 @@ pub fn ai_problem_card(id: &str, problem: &AiProblem, actions: AiProblemActions,
         .gap(metrics::SPACE_3)
         .mt(metrics::SPACE_4);
     let mut any = false;
-    if let Some(f) = &actions.open_settings
+    let check_key = actions
+        .check_key
+        .as_ref()
+        .filter(|_| matches!(problem, AiProblem::Unauthorized { .. }));
+    if let Some(f) = check_key {
+        buttons = buttons.child(action(
+            "check-key",
+            t!(l, "ai-problem-check-key").into_owned(),
+            ButtonKind::Secondary,
+            f,
+        ));
+        any = true;
+    } else if let Some(f) = &actions.open_settings
         && !matches!(problem, AiProblem::ModelNotInstalled { .. })
     {
         buttons = buttons.child(action(

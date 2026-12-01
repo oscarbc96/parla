@@ -35,7 +35,18 @@ Elige **Compatible con OpenAI** para cualquier otro servidor que ofrezca
 `/v1/models` y `/v1/chat/completions`, como el servidor de llama.cpp. El
 endpoint empieza siendo `http://localhost:8080/v1`; escribe la dirección del
 servidor en **Endpoint**, con su ruta de versión, y pulsa Intro para guardarla.
-Aún no se admiten claves para los servidores que las piden.
+
+Si el servidor pide una clave, pégala en **Clave de API** y pulsa **Guardar**. El
+campo está enmascarado y se vacía al guardar la clave; la fila dice entonces
+**Clave guardada** y nunca vuelve a mostrarla. **Quitar** la borra. La clave se
+guarda en el llavero del sistema (en las compilaciones de depuración, en
+`development_credentials.json` en la carpeta de datos), nunca en
+`settings.json`, y queda asociada al host y el puerto del endpoint: Parla la
+envía como cabecera `Authorization: Bearer` solo a ese servidor, nunca a otro
+endpoint, a Ollama o LM Studio, ni a la dirección de una redirección. Parla
+nunca la registra. Si el servidor rechaza la clave, Probar conexión muestra
+**rechazó la clave**; su botón **Ajustes de IA** te lleva al campo **Clave de
+API**.
 
 ## La página de IA
 
@@ -81,3 +92,5 @@ Los ajustes se guardan en `settings.json` bajo `ai`:
 | `ai.endpoint`         | La dirección del servidor, `http://localhost:11434` por defecto |
 | `ai.model`            | El modelo de chat, como lo llama el servidor, o `null`          |
 | `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                  |
+
+La clave de API no es un ajuste: nunca se escribe en `settings.json`.

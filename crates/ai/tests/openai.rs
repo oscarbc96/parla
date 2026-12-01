@@ -187,3 +187,29 @@ async fn embeds_in_input_order() {
         .unwrap();
     assert_eq!(v, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
 }
+
+#[tokio::test]
+async fn the_key_never_follows_a_redirect_to_another_server() {
+    let other = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": []})))
+        .mount(&other)
+        .await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", format!("{}/v1/models", other.uri())),
+        )
+        .mount(&server)
+        .await;
+    let mut cfg = config(Backend::OpenAiCompatible, &base(&server));
+    cfg.api_key = Some(Zeroizing::new("sk-local".into()));
+    assert!(client(cfg).unwrap().list_models().await.is_err());
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    assert!(
+        other.received_requests().await.unwrap().is_empty(),
+        "nothing, and so no key, reaches the redirect target"
+    );
+}

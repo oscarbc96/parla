@@ -3,9 +3,8 @@
 //! same split the workspace credentials use).
 //!
 //! - Keychain entries are named by URL `parla://plugin/<id>/<key>`, username
-//!   `parla`, like the store keys' `parla://store/...`. GPUI's `AsyncApp` is
-//!   not `Send`, so requests hop to the main thread over a channel; callers on
-//!   the Tokio runtime wait and never block the main thread.
+//!   `parla`, like the store keys' `parla://store/...`, through the backends
+//!   the app shares (`crate::secret_store`).
 //! - The names of a plugin's keys are tracked in a small index entry
 //!   (`parla://plugin/<id>`, a JSON array), so `remove_all` works. At most
 //!   [`MAX_KEYS`] names are kept.
@@ -16,20 +15,18 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::SecretText;
-use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui::App;
 use plugin_host::install::PluginSecrets;
 use plugin_host::manifest::PluginId;
 
 use crate::dev_credentials::DevFile;
+use crate::secret_store::{DevFileSecrets, KeychainSecrets, RawError, RawSecrets, SecretBytes};
 
 /// Most key names one plugin may have (the index stays small).
 pub const MAX_KEYS: usize = 32;
 /// Longest key name.
 const MAX_KEY_BYTES: usize = 64;
-/// Username of every keychain item, as the store keys use.
-const USER: &str = "parla";
 
 /// The app's secrets store, behind one object-safe trait so tests script it.
 pub trait Secrets: Send + Sync + 'static {
@@ -47,6 +44,8 @@ pub trait Secrets: Send + Sync + 'static {
     fn delete<'a>(&'a self, plugin: &str, key: &str) -> BoxFuture<'a, Result<(), String>>;
     /// The plugin's key names, sorted; never the values.
     fn keys<'a>(&'a self, plugin: &str) -> BoxFuture<'a, Result<Vec<String>, String>>;
+    /// Every secret of `plugin` and its index ("Delete all data").
+    fn remove_all<'a>(&'a self, plugin: &str) -> BoxFuture<'a, Result<(), String>>;
 }
 
 /// `parla://plugin/<id>/<key>`, the keychain entry of one secret.
@@ -76,43 +75,36 @@ fn check_names(plugin: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The raw per-URL store: the keychain through the main thread, or the
-/// development credentials file.
-enum Raw {
-    Dev(Arc<DevFile>),
-    Keychain(Keychain),
+/// A backend failure in the words the plugin host has always logged.
+fn raw_error(e: RawError, writing: bool) -> String {
+    match e {
+        RawError::DevRead if !writing => "cannot read the development credentials file".to_owned(),
+        RawError::DevRead | RawError::DevWrite => {
+            "cannot write the development credentials file".to_owned()
+        }
+        RawError::Keychain(e) => format!("keychain: {e}"),
+        RawError::Unavailable => unavailable(),
+    }
 }
 
+/// The shared per-URL backend (`crate::secret_store`), with the plugin
+/// store's error strings.
+struct Raw(Arc<dyn RawSecrets>);
+
 impl Raw {
-    async fn get(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
-        match self {
-            Raw::Dev(file) => file
-                .get(url)
-                .map(|found| found.map(|(_, bytes)| bytes.to_vec()))
-                .map_err(|_| "cannot read the development credentials file".to_owned()),
-            Raw::Keychain(k) => k.ask(|reply| Request::Read(url.to_owned(), reply)).await,
-        }
+    async fn get(&self, url: &str) -> Result<Option<SecretBytes>, String> {
+        self.0.read(url).await.map_err(|e| raw_error(e, false))
     }
 
     async fn put(&self, url: &str, value: &[u8]) -> Result<(), String> {
-        match self {
-            Raw::Dev(file) => file
-                .put(url, USER, value)
-                .map_err(|_| "cannot write the development credentials file".to_owned()),
-            Raw::Keychain(k) => {
-                k.ask(|reply| Request::Write(url.to_owned(), value.to_vec(), reply))
-                    .await
-            }
-        }
+        self.0
+            .write(url, value)
+            .await
+            .map_err(|e| raw_error(e, true))
     }
 
     async fn delete(&self, url: &str) -> Result<(), String> {
-        match self {
-            Raw::Dev(file) => file
-                .remove(url)
-                .map_err(|_| "cannot write the development credentials file".to_owned()),
-            Raw::Keychain(k) => k.ask(|reply| Request::Delete(url.to_owned(), reply)).await,
-        }
+        self.0.delete(url).await.map_err(|e| raw_error(e, true))
     }
 }
 
@@ -124,16 +116,17 @@ pub struct PluginSecretStore {
 impl PluginSecretStore {
     /// Debug builds, `PARLA_DEV_USE_KEYCHAIN` unset: the JSON file.
     pub fn dev(file: Arc<DevFile>) -> Self {
-        Self {
-            raw: Raw::Dev(file),
-        }
+        Self::on(Arc::new(DevFileSecrets(file)))
     }
 
     /// Release builds (and an opted-in debug build): the keychain.
     pub fn keychain(cx: &mut App) -> Self {
-        Self {
-            raw: Raw::Keychain(Keychain::new(cx)),
-        }
+        Self::on(Arc::new(KeychainSecrets::new(cx)))
+    }
+
+    /// Any backend (tests use `secret_store::MemoryKeychain`).
+    pub fn on(raw: Arc<dyn RawSecrets>) -> Self {
+        Self { raw: Raw(raw) }
     }
 
     /// The plugin's key names from its index entry.
@@ -252,6 +245,11 @@ impl Secrets for PluginSecretStore {
         let plugin = plugin.to_owned();
         Box::pin(async move { PluginSecretStore::keys(self, &plugin).await })
     }
+
+    fn remove_all<'a>(&'a self, plugin: &str) -> BoxFuture<'a, Result<(), String>> {
+        let plugin = plugin.to_owned();
+        Box::pin(async move { PluginSecretStore::remove_all(self, &plugin).await })
+    }
 }
 
 /// The uninstall hook of `plugin_host::install`. Blocking: the installer's
@@ -337,6 +335,11 @@ impl Secrets for MemorySecrets {
         keys.sort();
         Box::pin(async move { Ok(keys) })
     }
+
+    fn remove_all<'a>(&'a self, plugin: &str) -> BoxFuture<'a, Result<(), String>> {
+        self.lock().retain(|(id, _), _| id != plugin);
+        Box::pin(async { Ok(()) })
+    }
 }
 
 impl PluginSecrets for MemorySecrets {
@@ -347,63 +350,8 @@ impl PluginSecrets for MemorySecrets {
     }
 }
 
-// ------------------------------------------------------------- keychain
-
-type Reply<T> = oneshot::Sender<Result<T, String>>;
-
-enum Request {
-    Read(String, Reply<Option<Vec<u8>>>),
-    Write(String, Vec<u8>, Reply<()>),
-    Delete(String, Reply<()>),
-}
-
 fn unavailable() -> String {
     "keychain unavailable".to_owned()
-}
-
-/// One keychain request at a time, answered on the main thread.
-struct Keychain {
-    tx: mpsc::UnboundedSender<Request>,
-}
-
-impl Keychain {
-    fn new(cx: &mut App) -> Self {
-        let (tx, mut rx) = mpsc::unbounded::<Request>();
-        cx.spawn(async move |cx| {
-            use futures::StreamExt as _;
-            while let Some(req) = rx.next().await {
-                match req {
-                    Request::Read(url, reply) => {
-                        let r = cx.update(|cx| cx.read_credentials(&url)).await;
-                        let _ = reply.send(
-                            r.map(|found| found.map(|(_, bytes)| bytes))
-                                .map_err(|e| format!("keychain: {e}")),
-                        );
-                    }
-                    Request::Write(url, bytes, reply) => {
-                        let r = cx
-                            .update(|cx| cx.write_credentials(&url, USER, &bytes))
-                            .await;
-                        let _ = reply.send(r.map_err(|e| format!("keychain: {e}")));
-                    }
-                    Request::Delete(url, reply) => {
-                        let r = cx.update(|cx| cx.delete_credentials(&url)).await;
-                        let _ = reply.send(r.map_err(|e| format!("keychain: {e}")));
-                    }
-                }
-            }
-        })
-        .detach();
-        Self { tx }
-    }
-
-    async fn ask<T>(&self, make: impl FnOnce(Reply<T>) -> Request) -> Result<T, String> {
-        let (reply, rx) = oneshot::channel();
-        self.tx
-            .unbounded_send(make(reply))
-            .map_err(|_| unavailable())?;
-        rx.await.map_err(|_| unavailable())?
-    }
 }
 
 #[cfg(test)]

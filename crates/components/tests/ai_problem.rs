@@ -30,6 +30,7 @@ impl Render for Host {
             open_settings: Some(Rc::new(move |_, _| settings.set(settings.get() + 1))),
             retry: Some(Rc::new(move |_, _| retried.set(retried.get() + 1))),
             other_model: Some(Rc::new(move |_, _| other.set(other.get() + 1))),
+            check_key: None,
         };
         div()
             .size_full()
@@ -145,4 +146,74 @@ fn the_pull_command_is_ollamas_own() {
         components::ai_problem::ollama_pull_command("llama3.1"),
         "ollama pull llama3.1"
     );
+}
+
+/// A card on a page with a key field: `check_key` is passed with the
+/// other actions.
+struct KeyHost {
+    problem: AiProblem,
+    settings: Counter,
+    key: Counter,
+}
+
+impl Render for KeyHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = self.settings.clone();
+        let key = self.key.clone();
+        let actions = AiProblemActions {
+            open_settings: Some(Rc::new(move |_, _| settings.set(settings.get() + 1))),
+            check_key: Some(Rc::new(move |_, _| key.set(key.get() + 1))),
+            ..Default::default()
+        };
+        div()
+            .size_full()
+            .child(ai_problem_card("test-ai", &self.problem, actions, cx))
+    }
+}
+
+fn open_with_key(
+    cx: &mut TestAppContext,
+    problem: AiProblem,
+) -> (Counter, Counter, &mut VisualTestContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let settings = Rc::new(Cell::new(0));
+    let key = Rc::new(Cell::new(0));
+    let host = KeyHost {
+        problem,
+        settings: settings.clone(),
+        key: key.clone(),
+    };
+    let (_view, vcx) = cx.add_window_view(move |_, _| host);
+    vcx.run_until_parked();
+    (settings, key, vcx)
+}
+
+#[gpui::test]
+fn a_refused_key_offers_check_api_key_instead_of_settings(cx: &mut TestAppContext) {
+    let (settings, key, vcx) = open_with_key(
+        cx,
+        AiProblem::Unauthorized {
+            provider: "OpenAI-compatible".into(),
+        },
+    );
+    assert!(vcx.debug_bounds("test-ai-settings").is_none());
+    click(vcx, "test-ai-check-key");
+    assert_eq!((settings.get(), key.get()), (0, 1));
+}
+
+#[gpui::test]
+fn check_api_key_is_only_for_a_refused_key(cx: &mut TestAppContext) {
+    let (settings, key, vcx) = open_with_key(
+        cx,
+        AiProblem::NotReachable {
+            provider: "Ollama".into(),
+            endpoint: "localhost:11434".into(),
+        },
+    );
+    assert!(vcx.debug_bounds("test-ai-check-key").is_none());
+    click(vcx, "test-ai-settings");
+    assert_eq!((settings.get(), key.get()), (1, 0));
 }

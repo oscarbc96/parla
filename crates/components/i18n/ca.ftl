@@ -1536,5 +1536,6 @@ ai-problem-invalid-endpoint-title = L'endpoint no és una adreça web
 ai-problem-invalid-endpoint-body = Fes servir una adreça http:// o https://, com ara http://localhost:11434.
 ai-problem-copy-command = Copia l'ordre
 ai-problem-open-settings = Paràmetres d'IA
+ai-problem-check-key = Revisa la clau d'API
 ai-problem-retry = Torna-ho a provar
 ai-problem-other-model = Fes servir un altre model

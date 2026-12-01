@@ -84,6 +84,27 @@ pub fn remove_config(paths: &settings::ConfigPaths, settings: bool) -> io::Resul
     remove_dir_all_checked(&paths.workspaces_dir)
 }
 
+/// The plugins that may have secrets: every folder under the plugins dir
+/// and every id with an entry in the settings, valid plugin ids only, sorted.
+pub fn plugin_ids(
+    paths: Option<&settings::ConfigPaths>,
+    settings_ids: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let mut ids: Vec<String> = settings_ids.into_iter().collect();
+    if let Some(entries) = paths.and_then(|p| std::fs::read_dir(&p.plugins_dir).ok()) {
+        ids.extend(
+            entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .filter_map(|e| e.file_name().into_string().ok()),
+        );
+    }
+    ids.retain(|id| plugin_host::manifest::PluginId::parse(id).is_some());
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// The folder name an export starts from (then `-1`, `-2`, ...).
 const EXPORT_DIR: &str = "parla-settings";
 

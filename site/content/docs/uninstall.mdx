@@ -54,7 +54,10 @@ In release builds, Parla stores saved sign-ins and store encryption keys in the
 system keychain as internet passwords whose server starts with `parla://`.
 These include `parla://workspace/<id>` for workspace sign-ins and
 `parla://store/app` and `parla://store/<provider>/<id>` for store encryption
-keys.
+keys, `parla://app/ai/<host>:<port>` for the API key of an AI server, with
+`parla://app` listing those, and `parla://plugin/<id>/<key>` for a plugin's
+secrets, such as a GIF provider's API key, with `parla://plugin/<id>` listing
+them. **Delete all data** removes all of these entries.
 
 After deleting Parla's data, open Keychain Access and search for `parla://` to
 remove any remaining entries if you want to fully remove stored credentials.

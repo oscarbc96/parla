@@ -252,3 +252,19 @@ async fn check_reports_a_chosen_model_that_is_not_installed() {
     assert_eq!(check(c.as_ref(), Some("mistral")).await.unwrap().len(), 1);
     assert_eq!(check(c.as_ref(), None).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn an_ollama_server_never_gets_a_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/tags"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"models": []})))
+        .mount(&server)
+        .await;
+    let mut cfg = config(Backend::Ollama, &server.uri());
+    cfg.api_key = Some(zeroize::Zeroizing::new("sk-local".into()));
+    client(cfg).unwrap().list_models().await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(!requests[0].headers.contains_key("authorization"));
+}

@@ -23,8 +23,11 @@ use gpui::{
 use settings::AiProvider;
 use themes::{ActiveTheme as _, metrics};
 
+use domain::SecretText;
+
 use super::{SettingChange, SettingsView, json_text, owned};
 use crate::ai_backend;
+use crate::secret_store::AppSecrets;
 
 /// One edit an AI page control makes.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +95,17 @@ pub(super) struct AiUi {
     /// Counts requests, so a late answer for an older server is dropped.
     generation: u64,
     _task: Option<Task<()>>,
+    /// The API key field (OpenAI-compatible only): masked, emptied once
+    /// saved; a saved key is never shown again.
+    key: Entity<TextInput>,
+    _key_sub: Subscription,
+    /// The key name (`ai/<host>:<port>`) `key_saved` was read for.
+    key_for: Option<String>,
+    /// Whether a key is saved for `key_for`; `None` until read.
+    key_saved: Option<bool>,
+    /// The last Save or Remove failed.
+    key_failed: bool,
+    _key_task: Option<Task<()>>,
 }
 
 /// The cloud providers the board lists; not offered in this version.
@@ -135,7 +149,22 @@ impl SettingsView {
                     cx.notify();
                 }
             });
+            let key = cx.new(TextInput::new);
+            let key_placeholder = t!(l, "settings-ai-key-placeholder").into_owned();
+            key.update(cx, |t, _| {
+                t.set_masked(true);
+                t.set_single_line(true);
+                t.set_placeholder(key_placeholder);
+            });
+            // Save turns on as soon as there is something to save.
+            let key_sub = cx.subscribe(&key, |_, _, _: &TextInputEvent, cx| cx.notify());
             self.ai = Some(AiUi {
+                key,
+                _key_sub: key_sub,
+                key_for: None,
+                key_saved: None,
+                key_failed: false,
+                _key_task: None,
                 endpoint: input,
                 endpoint_dirty: false,
                 _endpoint_sub: sub,
@@ -165,25 +194,32 @@ impl SettingsView {
         ui.generation += 1;
         let generation = ui.generation;
         ui.status = AiStatus::Checking;
-        let client = match ai_backend::client(&s, cx) {
-            Ok(c) => c,
-            Err(e) => {
-                ui.status = AiStatus::Failed(e);
-                cx.notify();
-                return;
-            }
-        };
+        // The key saved for this very endpoint, if it takes one.
+        let lookup = ai_backend::key_name(&s)
+            .and_then(|name| Some((cx.try_global::<AppSecrets>()?.clone(), name)));
         let model = if test { s.model.clone() } else { None };
         let handle = crate::runtime::handle(cx);
         cx.notify();
         let task = cx.spawn(async move |this, cx| {
-            let future = async move { ai::check(client.as_ref(), model.as_deref()).await };
-            let result = match handle {
-                Some(handle) => handle
-                    .spawn(future)
-                    .await
-                    .unwrap_or(Err(AiError::BadResponse)),
-                None => future.await,
+            let key = match lookup {
+                Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
+                None => None,
+            };
+            let made = this.update(cx, |_, cx| ai_backend::client(&s, key.as_ref(), cx));
+            drop(key);
+            let result = match made {
+                Ok(Ok(client)) => {
+                    let future = async move { ai::check(client.as_ref(), model.as_deref()).await };
+                    match handle {
+                        Some(handle) => handle
+                            .spawn(future)
+                            .await
+                            .unwrap_or(Err(AiError::BadResponse)),
+                        None => future.await,
+                    }
+                }
+                Ok(Err(e)) => Err(e),
+                Err(_) => return,
             };
             this.update(cx, |v, cx| {
                 let Some(ui) = v.ai.as_mut() else {
@@ -257,6 +293,105 @@ impl SettingsView {
         self.ai_server_changed(cx);
     }
 
+    /// Reads whether a key is saved for the server the settings name, once
+    /// per server (the index entry only, never the value).
+    fn refresh_ai_key(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        let Some(ui) = self.ai.as_mut() else {
+            return;
+        };
+        if ui.key_for == name {
+            return;
+        }
+        ui.key_for = name.clone();
+        ui.key_saved = None;
+        ui.key_failed = false;
+        ui._key_task = None;
+        let (Some(name), Some(secrets)) = (name, cx.try_global::<AppSecrets>().cloned()) else {
+            return;
+        };
+        ui._key_task = Some(cx.spawn(async move |this, cx| {
+            let saved = secrets
+                .names()
+                .await
+                .map(|names| names.contains(&name))
+                .ok();
+            this.update(cx, |v, cx| {
+                if let Some(ui) = v.ai.as_mut()
+                    && ui.key_for.as_deref() == Some(name.as_str())
+                {
+                    ui.key_saved = saved;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    /// Save: keeps the typed key in the keychain under the server's name and
+    /// empties the field. Nothing is written to `settings.json`.
+    fn save_ai_key(&mut self, cx: &mut Context<Self>) {
+        let s = self.settings(cx).ai;
+        let (Some(name), Some(ui)) = (ai_backend::key_name(&s), self.ai.as_ref()) else {
+            return;
+        };
+        let input = ui.key.clone();
+        let key = SecretText::new(input.read(cx).text().trim());
+        if key.expose().is_empty() {
+            return;
+        }
+        let secrets = cx.try_global::<AppSecrets>().cloned();
+        let task = cx.spawn(async move |this, cx| {
+            let saved = match secrets {
+                Some(secrets) => secrets.set(&name, key).await.is_ok(),
+                None => false,
+            };
+            this.update(cx, |v, cx| {
+                if saved {
+                    input.update(cx, |t, cx| t.set_text("", cx));
+                }
+                if let Some(ui) = v.ai.as_mut() {
+                    ui.key_failed = !saved;
+                    if saved && ui.key_for.as_deref() == Some(name.as_str()) {
+                        ui.key_saved = Some(true);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        if let Some(ui) = self.ai.as_mut() {
+            ui._key_task = Some(task);
+        }
+    }
+
+    /// Remove: deletes the server's saved key.
+    fn remove_ai_key(&mut self, cx: &mut Context<Self>) {
+        let s = self.settings(cx).ai;
+        let Some(name) = ai_backend::key_name(&s) else {
+            return;
+        };
+        let secrets = cx.try_global::<AppSecrets>().cloned();
+        let task = cx.spawn(async move |this, cx| {
+            let removed = match secrets {
+                Some(secrets) => secrets.delete(&name).await.is_ok(),
+                None => false,
+            };
+            this.update(cx, |v, cx| {
+                if let Some(ui) = v.ai.as_mut() {
+                    ui.key_failed = !removed;
+                    if removed && ui.key_for.as_deref() == Some(name.as_str()) {
+                        ui.key_saved = Some(false);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        });
+        if let Some(ui) = self.ai.as_mut() {
+            ui._key_task = Some(task);
+        }
+    }
+
     fn toggle_ai_select(&mut self, which: ModelSelect, cx: &mut Context<Self>) {
         if let Some(ui) = self.ai.as_mut() {
             ui.open = if ui.open == Some(which) {
@@ -290,10 +425,18 @@ impl SettingsView {
         if on && !self.ai.as_ref().is_some_and(|u| u.asked) {
             self.ask_ai(false, cx);
         }
+        // Only an OpenAI-compatible server takes a key.
+        let wants_key = s.provider == AiProvider::OpenAiCompatible;
+        if wants_key {
+            self.refresh_ai_key(ai_backend::key_name(&s), cx);
+        }
         let ui = self.ai.as_ref().expect("made above");
         let status = ui.status.clone();
         let models = ui.models.clone();
         let open = ui.open;
+        let key_input = ui.key.clone();
+        let key_saved = ui.key_saved == Some(true);
+        let key_failed = ui.key_failed;
 
         let master = self.wire(
             switch("settings-ai-enabled", on, &colors, tokens.switch_thumb)
@@ -460,6 +603,94 @@ impl SettingsView {
             .child(field)
             .when(dirty, |d| d.child(save));
 
+        let key_row = wants_key.then(|| {
+            let focused = key_input.focus_handle(cx).is_focused(window);
+            let typed = !key_input.read(cx).text().trim().is_empty();
+            let field = div()
+                .debug_selector(|| "settings-ai-key".into())
+                .flex()
+                .items_center()
+                .min_h(metrics::SPACE_10)
+                .px(metrics::SPACE_5)
+                .py(metrics::SPACE_2)
+                .rounded(metrics::RADIUS_MD)
+                .border_1()
+                .border_color(if focused {
+                    gpui::transparent_black()
+                } else {
+                    tokens.border_control
+                })
+                .bg(colors.surface_background)
+                .text_size(metrics::FONT_SIZE_SM)
+                .when(focused, |d| d.shadow(components::controls::ring(&colors)))
+                .w(metrics::LAYOUT_FIELD_MD)
+                .child(key_input.clone())
+                .on_key_down(cx.listener(|v, ev: &KeyDownEvent, _, cx| {
+                    if ev.keystroke.key == "enter" {
+                        v.save_ai_key(cx);
+                        cx.stop_propagation();
+                    }
+                }));
+            let save = compact(button(
+                "settings-ai-key-save",
+                t!(l, "settings-ai-key-save").into_owned(),
+                ButtonKind::Primary,
+                typed,
+                &colors,
+            ))
+            .debug_selector(|| "settings-ai-key-save".into());
+            let save = if typed {
+                self.wire(save, cx, |v, _, cx| v.save_ai_key(cx))
+            } else {
+                disabled(save, l)
+            };
+            let remove = compact(button(
+                "settings-ai-key-remove",
+                t!(l, "settings-ai-key-remove").into_owned(),
+                ButtonKind::Secondary,
+                key_saved,
+                &colors,
+            ))
+            .debug_selector(|| "settings-ai-key-remove".into());
+            let remove = if key_saved {
+                self.wire(remove, cx, |v, _, cx| v.remove_ai_key(cx))
+            } else {
+                disabled(remove, l)
+            };
+            let control = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(metrics::SPACE_3)
+                .child(field)
+                .child(save)
+                .child(remove)
+                .when(key_saved, |d| {
+                    d.child(
+                        tag(
+                            t!(l, "settings-ai-key-saved").into_owned(),
+                            tokens.success_soft,
+                            colors.text,
+                        )
+                        .debug_selector(|| "settings-ai-key-saved".into()),
+                    )
+                });
+            let help = if key_failed {
+                t!(l, "settings-ai-key-failed")
+            } else if key_saved {
+                t!(l, "settings-ai-key-saved-help")
+            } else {
+                t!(l, "settings-ai-key-help")
+            };
+            settings_row(
+                t!(l, "settings-ai-key").into_owned(),
+                Some(help.into_owned().into()),
+                control,
+                &colors,
+                subtle,
+            )
+        });
+
         let chat_select = self.ai_model_select(
             window,
             l,
@@ -551,8 +782,18 @@ impl SettingsView {
             AiStatus::Failed(e) => {
                 let this = cx.entity();
                 let retry_this = this.clone();
+                // "Check API key" goes to the key field (the card draws it
+                // only for a refused key); this page needs no "AI settings".
+                let to_key = wants_key.then(|| {
+                    let key_input = key_input.clone();
+                    std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                        let handle = key_input.focus_handle(cx);
+                        window.focus(&handle, cx);
+                    }) as components::ai_problem::AiAction
+                });
                 let actions = AiProblemActions {
                     open_settings: None,
+                    check_key: to_key,
                     retry: Some(std::rc::Rc::new(move |_, cx| {
                         retry_this.update(cx, |v, cx| v.ask_ai(true, cx));
                     })),
@@ -580,6 +821,7 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
+            .children(key_row)
             .child(settings_row(
                 t!(l, "settings-ai-model").into_owned(),
                 Some(t!(l, "settings-ai-model-help").into_owned().into()),

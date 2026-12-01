@@ -1055,7 +1055,8 @@ impl Workspaces {
     }
 
     /// `app::DeleteAllData`: removes every workspace, the app database and its
-    /// key, the installed plugins, then deletes the data and cache dirs. The
+    /// key, the app's own secrets (AI server keys), every plugin's secrets,
+    /// the installed plugins, then deletes the data and cache dirs. The
     /// settings, keymap and themes stay.
     pub fn delete_all(&mut self, cx: &mut Context<Self>) -> Task<Result<(), RemoveError>> {
         self.delete_all_with(false, cx)
@@ -1090,6 +1091,28 @@ impl Workspaces {
         .detach();
         let (registry, sqlite) = (self.registry.clone(), self.sqlite.clone());
         let dirs = self.dirs.clone();
+        let app_secrets = cx.try_global::<crate::secret_store::AppSecrets>().cloned();
+        // Every plugin's secrets, through its key index; the ids are read
+        // now, before the plugins folder goes.
+        let plugin_secrets = cx
+            .try_global::<crate::plugins::PluginSecretsHandle>()
+            .map(|h| h.0.clone());
+        let plugin_ids = if plugin_secrets.is_some() {
+            let in_settings = cx
+                .try_global::<settings::SettingsStore>()
+                .map(|s| {
+                    s.current()
+                        .plugins
+                        .entries
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            crate::removal::plugin_ids(config.as_ref(), in_settings)
+        } else {
+            Vec::new()
+        };
         self.changed(cx);
         cx.spawn(async move |this, cx| {
             let result = async {
@@ -1100,6 +1123,21 @@ impl Workspaces {
                     db.remove_app()
                         .await
                         .map_err(|e| RemoveError::Provider(ProviderError::Other(e.to_string())))?;
+                }
+                // The app's own secrets (AI server keys), before the data
+                // dir that holds the debug build's file.
+                if let Some(secrets) = &app_secrets {
+                    secrets.remove_all().await.map_err(|e| {
+                        RemoveError::Provider(ProviderError::Other(format!("{e:?}")))
+                    })?;
+                }
+                if let Some(secrets) = &plugin_secrets {
+                    for id in &plugin_ids {
+                        secrets
+                            .remove_all(id)
+                            .await
+                            .map_err(|e| RemoveError::Provider(ProviderError::Other(e)))?;
+                    }
                 }
                 if dirs.is_some() || config.is_some() {
                     let r = cx

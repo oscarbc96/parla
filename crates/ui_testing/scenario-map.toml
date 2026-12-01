@@ -263,5 +263,9 @@ glob = "crates/parla/src/ai_backend.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]
+glob = "crates/parla/src/secret_store.rs"
+scenarios = ["settings_ai_key*"]
+
+[[map]]
 glob = "crates/components/src/ai_problem.rs"
 scenarios = ["ai_provider_errors"]

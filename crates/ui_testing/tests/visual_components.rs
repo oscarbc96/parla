@@ -3823,6 +3823,50 @@ fn settings_ai_on() {
     }
 }
 
+/// Settings › AI on an OpenAI-compatible server: the API key field, empty
+/// (`saved` false) or with a key saved for this server. The keychain is an
+/// in-memory one, so nothing on the machine decides what the golden shows.
+fn settings_ai_key_capture(name: &str, saved: bool) {
+    for v in Variant::defaults() {
+        settings_capture_sized(
+            &v,
+            name,
+            false,
+            false,
+            parla::settings_window::Page::Ai,
+            Some(
+                r#"{ "ai": { "enabled": true, "provider": "openai_compatible",
+                    "endpoint": "http://localhost:8080/v1", "model": "llama3.1:latest" } }"#,
+            ),
+            move |cx| {
+                let secrets = parla::secret_store::AppSecrets::new(std::sync::Arc::new(
+                    parla::secret_store::MemoryKeychain::new(),
+                ));
+                if saved {
+                    futures::executor::block_on(
+                        secrets.set("ai/localhost:8080", domain::SecretText::new("sk-example")),
+                    )
+                    .unwrap();
+                }
+                cx.set_global(secrets);
+                cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                    Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+                }))
+            },
+        );
+    }
+}
+
+#[test]
+fn settings_ai_key() {
+    settings_ai_key_capture("settings_ai_key", false);
+}
+
+#[test]
+fn settings_ai_key_saved() {
+    settings_ai_key_capture("settings_ai_key_saved", true);
+}
+
 /// The AI provider error cards (the ErrorStates board, frame e): Ollama not
 /// reachable, and a model that is not installed with its pull command.
 struct AiProblems;
@@ -3852,6 +3896,7 @@ impl gpui::Render for AiProblems {
                     open_settings: Some(noop()),
                     retry: Some(noop()),
                     other_model: None,
+                    check_key: None,
                 },
                 cx,
             ))
@@ -3865,6 +3910,7 @@ impl gpui::Render for AiProblems {
                     open_settings: None,
                     retry: None,
                     other_model: Some(noop()),
+                    check_key: None,
                 },
                 cx,
             ))

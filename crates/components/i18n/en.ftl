@@ -1540,5 +1540,6 @@ ai-problem-invalid-endpoint-title = The endpoint is not a web address
 ai-problem-invalid-endpoint-body = Use an http:// or https:// address, such as http://localhost:11434.
 ai-problem-copy-command = Copy command
 ai-problem-open-settings = AI settings
+ai-problem-check-key = Check API key
 ai-problem-retry = Retry
 ai-problem-other-model = Use another model

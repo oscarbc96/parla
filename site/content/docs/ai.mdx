@@ -33,8 +33,18 @@ and sends nothing to one.
 Choose **OpenAI-compatible** for any other server that offers `/v1/models` and
 `/v1/chat/completions`, such as the llama.cpp server. The endpoint starts as
 `http://localhost:8080/v1`; type the server's address in **Endpoint**, including
-its version path, and press Enter to save it. Keys for servers that need one
-are not supported yet.
+its version path, and press Enter to save it.
+
+If the server asks for a key, paste it in **API key** and press **Save**. The
+field is masked and empties once the key is saved; the row then says **Key
+saved** and never shows the key again. **Remove** deletes it. The key is kept
+in your system keychain (in debug builds, in `development_credentials.json` in
+the data folder), never in `settings.json`, and is saved for the endpoint's
+host and port: Parla sends it as an `Authorization: Bearer` header only to that
+server, never to another endpoint, to Ollama or LM Studio, or to an address a
+redirect names. Parla never logs it. If the server refuses the key, Test
+connection shows **refused the key**; its **AI settings** button takes you to
+the **API key** field.
 
 ## The AI page
 
@@ -76,3 +86,5 @@ The settings are saved in `settings.json` under `ai`:
 | `ai.endpoint`         | The server address, `http://localhost:11434` by default |
 | `ai.model`            | The chat model, as the server names it, or `null`       |
 | `ai.embeddings_model` | The model for semantic search, or `null`                |
+
+The API key is not a setting: it is never written to `settings.json`.

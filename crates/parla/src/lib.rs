@@ -58,6 +58,7 @@ pub mod removal;
 pub mod ringer;
 pub mod root_view;
 pub mod runtime;
+pub mod secret_store;
 pub mod send_timing;
 pub mod session;
 pub mod settings_window;
