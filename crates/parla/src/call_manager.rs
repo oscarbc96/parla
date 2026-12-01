@@ -351,8 +351,29 @@ pub struct CallManager {
     /// The call window that shows a native call's video.
     video_window: Option<WindowHandle<crate::call_window::CallWindow>>,
     video_window_open: bool,
+    /// The call window floats above other apps (the header's Keep on top);
+    /// kept for the app session.
+    keep_on_top: bool,
+    /// The mini call window: the active speaker, always on top. It and the
+    /// call window are never open together.
+    mini_window: Option<WindowHandle<crate::call_mini_window::CallMiniWindow>>,
+    mini_window_open: bool,
+    /// Takes the window level requests instead of the platform (tests).
+    level_hook: Option<LevelHook>,
     _sub: Subscription,
     _settings: Option<Subscription>,
+}
+
+/// Receives a window level request: the window and whether it floats.
+pub type LevelHook = std::rc::Rc<dyn Fn(gpui::WindowId, bool)>;
+
+/// Where the call's video is shown: under the bar, in the call window or in
+/// the mini window. Only that stage reads the frame slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoPlace {
+    Inline,
+    Window,
+    Mini,
 }
 
 /// The manager entity in a GPUI global, so sessions, the ringer and actions reach it.
@@ -415,6 +436,10 @@ impl CallManager {
                 then: None,
                 video_window: None,
                 video_window_open: false,
+                keep_on_top: false,
+                mini_window: None,
+                mini_window_open: false,
+                level_hook: None,
                 _sub: sub,
             }
         });
@@ -447,6 +472,8 @@ impl CallManager {
         self.controller = None;
         self.video_window = None;
         self.video_window_open = false;
+        self.mini_window = None;
+        self.mini_window_open = false;
         // Leaving blocks for up to two seconds: never on the main thread.
         if let Some(h) = self.native.take().and_then(|n| n.handle) {
             std::thread::spawn(move || h.leave());
@@ -748,6 +775,7 @@ impl CallManager {
     /// Native could not join before media: take the next rung, once.
     fn native_fall_back(&mut self, why: &str, cx: &mut Context<Self>) {
         self.close_video_window(cx);
+        self.close_mini_window(cx);
         let Some(n) = self.native.take() else {
             return;
         };
@@ -807,6 +835,7 @@ impl CallManager {
     /// Leaves the native call now (the call bar's Leave, or a switch).
     fn end_native(&mut self, cx: &mut Context<Self>) {
         self.close_video_window(cx);
+        self.close_mini_window(cx);
         let Some(n) = self.native.take() else {
             return;
         };
@@ -837,6 +866,7 @@ impl CallManager {
     /// main thread.
     fn drop_native(&mut self, cx: &mut Context<Self>) {
         self.close_video_window(cx);
+        self.close_mini_window(cx);
         if let Some(n) = self.native.take() {
             if let Some(f) = &n.frames {
                 f.clear();
@@ -1413,6 +1443,12 @@ impl CallManager {
         !camera && !screen
     }
 
+    /// The mini window has no camera to show (it shows the speaker's
+    /// initials instead).
+    pub fn mini_stage_empty(&self, cx: &App) -> bool {
+        self.video_stage_empty() || self.video_stage(cx).speaker_only().is_empty()
+    }
+
     /// The video stage's tiles: remote cameras (named from the workspace's
     /// members, with the speaking ring), the self view while the camera is
     /// on or starting, and the first shared screen.
@@ -1504,6 +1540,48 @@ impl CallManager {
         self.video_window_open
     }
 
+    /// Where the call's video is shown now.
+    pub fn video_place(&self) -> VideoPlace {
+        if self.video_window_open {
+            VideoPlace::Window
+        } else if self.mini_window_open {
+            VideoPlace::Mini
+        } else {
+            VideoPlace::Inline
+        }
+    }
+
+    /// The call window floats above other apps (Keep on top).
+    pub fn keep_on_top(&self) -> bool {
+        self.keep_on_top
+    }
+
+    /// Whether the mini call window is open.
+    pub fn mini_window_open(&self) -> bool {
+        self.mini_window_open
+    }
+
+    /// The mini call window, for tests.
+    pub fn mini_window(&self) -> Option<WindowHandle<crate::call_mini_window::CallMiniWindow>> {
+        self.mini_window
+    }
+
+    /// Takes the window level requests instead of the platform (tests).
+    pub fn set_window_level_hook(&mut self, hook: Option<LevelHook>) {
+        self.level_hook = hook;
+    }
+
+    /// Floats `window` above other apps or returns it to the normal level.
+    fn set_level(&self, window: gpui::AnyWindowHandle, on_top: bool, cx: &mut App) {
+        if let Some(hook) = &self.level_hook {
+            hook(window.window_id(), on_top);
+            return;
+        }
+        let _ = window.update(cx, |_, window, _| {
+            crate::platform::set_window_on_top(window, on_top)
+        });
+    }
+
     /// The call window of a native call, for tests and the root view.
     pub fn video_window(&self) -> Option<WindowHandle<crate::call_window::CallWindow>> {
         self.video_window
@@ -1521,6 +1599,8 @@ impl CallManager {
     /// Opens the call window of a native call, or raises the one open; nothing
     /// without a native call that carries video.
     fn open_video_window(&mut self, cx: &mut Context<Self>) {
+        // The call window replaces the mini window (its Expand).
+        self.close_mini_window(cx);
         if let Some(h) = self.video_window {
             let raised = h
                 .update(cx, |_view, window, _| window.activate_window())
@@ -1557,6 +1637,9 @@ impl CallManager {
             return;
         };
         self.video_window = Some(handle);
+        if self.keep_on_top {
+            self.set_level(handle.into(), true, cx);
+        }
         if let Ok(view) = handle.entity(cx) {
             cx.observe_release(&view, |m: &mut Self, _view, cx| {
                 m.video_window = None;
@@ -1604,6 +1687,104 @@ impl CallManager {
         }
         self.video_window_open = false;
         cx.notify();
+    }
+
+    /// Opens the mini call window in the bottom right corner of the screen,
+    /// floating above other apps, in place of the call window; raises the one
+    /// open. Nothing without a native call.
+    fn open_mini_window(&mut self, cx: &mut Context<Self>) {
+        if let Some(h) = self.mini_window {
+            if h.update(cx, |_, window, _| window.activate_window())
+                .is_ok()
+            {
+                return;
+            }
+            self.mini_window = None;
+            self.mini_window_open = false;
+        }
+        let Some(n) = self.native.as_ref() else {
+            return;
+        };
+        let title = window_title(cx, &self.title(&n.key, cx));
+        let size = size(
+            themes::metrics::LAYOUT_CALL_MINI_WIDTH,
+            themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
+        );
+        let margin = themes::metrics::SPACE_8;
+        let bounds = match cx.primary_display() {
+            Some(d) => {
+                let area = d.visible_bounds();
+                Bounds::new(
+                    gpui::point(
+                        area.right() - size.width - margin,
+                        area.bottom() - size.height - margin,
+                    ),
+                    size,
+                )
+            }
+            None => Bounds::centered(None, size, cx),
+        };
+        self.close_video_window(cx);
+        // Set before the window builds its views, like the call window.
+        self.mini_window_open = true;
+        let opened = cx.open_window(
+            crate::window_options::call_mini(bounds),
+            move |window, cx| {
+                window.set_window_title(&title);
+                crate::call_mini_window::CallMiniWindow::new(cx)
+            },
+        );
+        let Ok(handle) = opened else {
+            self.mini_window_open = false;
+            crate::log::warn("mini call window could not open");
+            cx.notify();
+            return;
+        };
+        self.mini_window = Some(handle);
+        self.set_level(handle.into(), true, cx);
+        if let Ok(view) = handle.entity(cx) {
+            cx.observe_release(&view, |m: &mut Self, _view, cx| {
+                m.mini_window = None;
+                m.mini_window_open = false;
+                cx.notify();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// Closes the mini window; deferred like the call window's removal (the
+    /// press that closes it may run inside the mini window's own update).
+    fn close_mini_window(&mut self, cx: &mut Context<Self>) {
+        let Some(h) = self.mini_window.take() else {
+            return;
+        };
+        self.mini_window_open = false;
+        cx.defer(move |cx| {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        });
+        cx.notify();
+    }
+
+    /// Floats the call window above other apps, or stops
+    /// (`call::ToggleKeepOnTop`, the call window's Keep on top). The choice
+    /// lasts for the app session.
+    pub fn toggle_keep_on_top(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        h.update(cx, |m, cx| {
+            m.keep_on_top = !m.keep_on_top;
+            if let Some(w) = m.video_window {
+                m.set_level(w.into(), m.keep_on_top, cx);
+            }
+            cx.notify();
+        });
+    }
+
+    /// Swaps the call window for the mini window (`call::ShowMiniWindow`).
+    pub fn show_mini_window(cx: &mut App) {
+        Self::native_action(cx, |m, cx| m.open_mini_window(cx));
     }
 
     /// Opens or closes the call window (`call::ToggleVideoWindow`).

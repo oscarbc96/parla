@@ -304,7 +304,23 @@
     }
   },
   {
+    "action": "call::ShowMiniWindow",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
     "action": "call::ShowWindow",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
+    "action": "call::ToggleKeepOnTop",
     "defaults": {
       "linux": [],
       "macos": [],

@@ -623,6 +623,23 @@ fn call_window_screen() {
 }
 
 #[test]
+fn call_window_on_top() {
+    run("call_window_on_top", || StageOptions {
+        call_window: true,
+        keep_on_top: true,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn call_mini_window() {
+    run("call_mini_window", || StageOptions {
+        call_mini: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 fn timeline_offline() {
     run("timeline_offline", || StageOptions {
         banner: Some(offline()),

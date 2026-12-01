@@ -141,6 +141,18 @@ pub fn call(bounds: Bounds<Pixels>) -> WindowOptions {
     )
 }
 
+/// The mini call window: small, fixed size and without the traffic lights;
+/// its stage drags it. The call manager floats it above other apps.
+pub fn call_mini(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        titlebar: None,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    }
+}
+
 /// The Settings window; the header strip is the Settings header's height so
 /// the traffic lights centre in it.
 pub fn settings(bounds: Bounds<Pixels>) -> WindowOptions {

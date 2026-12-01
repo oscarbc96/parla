@@ -80,6 +80,15 @@ pub fn set_dock_visible(visible: bool) {
     let _ = visible;
 }
 
+/// Keeps `window` above other apps' windows (the floating level) or returns
+/// it to the normal level (macOS only; a no-op elsewhere and in tests).
+pub fn set_window_on_top(window: &gpui::Window, on_top: bool) {
+    #[cfg(target_os = "macos")]
+    macos::set_window_on_top(window, on_top);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, on_top);
+}
+
 /// Whether the Dock icon should show. It only goes away while the tray icon
 /// is on: with `with_window` while the window is hidden, with `never` always
 /// (menu bar only). Without the tray the icon stays, so the app can be reached.

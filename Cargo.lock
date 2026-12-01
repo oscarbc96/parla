@@ -6707,6 +6707,7 @@ dependencies = [
  "plugin_host",
  "plugin_view",
  "png 0.18.1",
+ "raw-window-handle",
  "redact",
  "regex",
  "reqwest",

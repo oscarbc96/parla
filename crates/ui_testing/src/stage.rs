@@ -62,6 +62,11 @@ pub struct StageOptions {
     /// Show the scenario as the call window does: the video fills the window
     /// above the call's controls, with no rail, sidebar or timeline.
     pub call_window: bool,
+    /// With `call_window`: the header's Keep on top is on.
+    pub keep_on_top: bool,
+    /// Show the scenario's call as the mini call window does (no video: the
+    /// speaker's initials).
+    pub call_mini: bool,
 }
 
 /// A sign-in provider with two options and a consent notice, for the sign-in screen.
@@ -586,6 +591,9 @@ pub struct Stage {
     rail_scroll: components::rail::RailScroll,
     /// The body is a call window (video over the call's controls).
     call_window: bool,
+    keep_on_top: bool,
+    /// The body is the mini call window.
+    call_mini: Option<Entity<components::CallMini>>,
 }
 
 impl Stage {
@@ -596,6 +604,7 @@ impl Stage {
         cx: &mut Context<Self>,
     ) -> Self {
         let call_window = opts.call_window;
+        let keep_on_top = opts.keep_on_top;
         if let Some(make) = opts.toasts.take() {
             for t in make(cx) {
                 components::Toasts::push(cx, t);
@@ -635,6 +644,8 @@ impl Stage {
                 rail_scroll: Default::default(),
                 body: Body::SignIn(screen),
                 call_window,
+                keep_on_top,
+                call_mini: None,
                 banner: None,
                 banner_above_composer: false,
                 switcher: None,
@@ -662,6 +673,8 @@ impl Stage {
                 rail_scroll: Default::default(),
                 body: Body::WorkspacePicker(picker),
                 call_window,
+                keep_on_top,
+                call_mini: None,
                 banner: None,
                 banner_above_composer: false,
                 switcher: None,
@@ -965,6 +978,8 @@ impl Stage {
                 rail_scroll: Default::default(),
                 body: Body::Popout(panel),
                 call_window,
+                keep_on_top,
+                call_mini: None,
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
                 switcher: None,
@@ -1076,9 +1091,16 @@ impl Stage {
             }
             (m, at)
         });
+        let call_mini = opts
+            .call_mini
+            .then(|| s.call.clone())
+            .flatten()
+            .map(|m| cx.new(|_| components::CallMini::new(m, None)));
         Self {
             rail_scroll: Default::default(),
             call_window,
+            keep_on_top,
+            call_mini,
             switcher,
             command_palette,
             menu,
@@ -1162,6 +1184,9 @@ impl Render for Stage {
                 session,
                 open,
             } => {
+                if let Some(mini) = &self.call_mini {
+                    return root.child(mini.clone());
+                }
                 if self.call_window {
                     let bar = call_bar
                         .clone()
@@ -1175,7 +1200,19 @@ impl Render for Stage {
                     let title = components::call_title(bar.read(cx).model(), cx);
                     return root
                         .flex_col()
-                        .child(components::call_title_strip(title.into(), cx))
+                        .child(components::call_title_strip(
+                            title.into(),
+                            Some(
+                                components::call_window_tools(
+                                    self.keep_on_top,
+                                    |_, _| {},
+                                    |_, _| {},
+                                    cx,
+                                )
+                                .into_any_element(),
+                            ),
+                            cx,
+                        ))
                         .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
                         .child(bar);
                 }
@@ -1603,7 +1640,24 @@ pub fn capture_frames(
 ) -> Result<Vec<RgbaImage>> {
     // The details scenarios keep the sidebar beside the 400 px panel, so they
     // use a wider stage than the 960 px default.
-    let width = if s.details.is_some() {
+    // The mini call window at its own size; the call window with Keep on top
+    // at its minimum size, so the baselines stay small.
+    let call_size = if opts.call_mini {
+        Some((
+            themes::metrics::LAYOUT_CALL_MINI_WIDTH,
+            themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
+        ))
+    } else if opts.keep_on_top {
+        Some((
+            themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
+            themes::metrics::LAYOUT_CALL_WINDOW_MIN_HEIGHT,
+        ))
+    } else {
+        None
+    };
+    let width = if let Some((w, _)) = call_size {
+        w.as_f32()
+    } else if s.details.is_some() {
         DETAILS_STAGE_WIDTH
     } else if s.search.is_some() || s.plugin_panel.is_some() || wide_later(&s) {
         SEARCH_STAGE_WIDTH
@@ -1612,7 +1666,9 @@ pub fn capture_frames(
     };
     // The reminder editor is taller than the default stage: grow it so its
     // Delete, Cancel and Save show.
-    let height = if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
+    let height = if let Some((_, h)) = call_size {
+        h.as_f32()
+    } else if s.reminders.as_ref().is_some_and(|r| r.edit.is_some()) {
         EDIT_STAGE_HEIGHT
     } else if s.search.is_some() || wide_later(&s) {
         // Wide but short (the window's minimum height): the baselines stay small.

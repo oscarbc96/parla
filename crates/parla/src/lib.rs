@@ -8,6 +8,7 @@ pub mod actions;
 pub mod app_confirm;
 mod app_state;
 pub mod call_manager;
+pub mod call_mini_window;
 pub mod call_video;
 pub mod call_window;
 pub mod code_viewer;

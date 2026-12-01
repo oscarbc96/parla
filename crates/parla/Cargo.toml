@@ -136,6 +136,8 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 # The block for the accessibility display change observer and the idle
 # lock's sleep and wake observer (already in the tree).
 block2 = "0.6"
+# The NSView behind a GPUI window, to float the call windows (already in the tree).
+raw-window-handle = "0.6"
 
 [package.metadata.packager]
 product-name = "Parla"

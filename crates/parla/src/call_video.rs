@@ -21,7 +21,7 @@ use gpui::{
     App, Context, IntoElement, Render, RenderImage, SharedString, Subscription, Task, Window, div,
 };
 
-use crate::call_manager::CallManagerHandle;
+use crate::call_manager::{CallManagerHandle, VideoPlace};
 
 pub struct CallVideoView {
     /// The prepared tiles and labels; rebuilt when the call changes, never in
@@ -37,21 +37,29 @@ pub struct CallVideoView {
     _manager: Option<Subscription>,
     /// Fills the call window instead of sitting under the call bar.
     fill: bool,
+    /// Where this stage is: it is active while the call's video is shown there.
+    place: VideoPlace,
 }
 
 impl CallVideoView {
     /// The stage under the call bar.
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::build(false, true, cx)
+        Self::build(VideoPlace::Inline, true, cx)
     }
 
     /// The stage that fills the call window. It first syncs when the manager
     /// notifies it (the window is created inside a manager update).
     pub fn new_fill(cx: &mut Context<Self>) -> Self {
-        Self::build(true, false, cx)
+        Self::build(VideoPlace::Window, false, cx)
     }
 
-    fn build(fill: bool, sync_now: bool, cx: &mut Context<Self>) -> Self {
+    /// The mini window's stage: the active speaker's camera alone.
+    pub fn new_mini(cx: &mut Context<Self>) -> Self {
+        Self::build(VideoPlace::Mini, false, cx)
+    }
+
+    fn build(place: VideoPlace, sync_now: bool, cx: &mut Context<Self>) -> Self {
+        let fill = place != VideoPlace::Inline;
         let manager = cx
             .try_global::<CallManagerHandle>()
             .map(|h| h.0.clone())
@@ -65,6 +73,7 @@ impl CallVideoView {
             _wake: None,
             _manager: manager,
             fill,
+            place,
         };
         cx.on_release(|v, cx| v.drop_images(cx)).detach();
         if sync_now {
@@ -94,7 +103,7 @@ impl CallVideoView {
     pub fn sync(&mut self, cx: &mut Context<Self>) {
         let active = cx
             .try_global::<CallManagerHandle>()
-            .is_some_and(|h| h.0.read(cx).video_window_open() == self.fill);
+            .is_some_and(|h| h.0.read(cx).video_place() == self.place);
         if !active {
             self.deactivate(cx);
             return;
@@ -103,6 +112,11 @@ impl CallVideoView {
             Some(h) => {
                 let m = h.0.read(cx);
                 let model = m.video_stage(cx);
+                let model = if self.place == VideoPlace::Mini {
+                    model.speaker_only()
+                } else {
+                    model
+                };
                 let keys: Vec<(SharedString, TileKey)> = model
                     .visible_ids()
                     .into_iter()
@@ -234,7 +248,13 @@ impl Render for CallVideoView {
             return div().into_any_element();
         }
         let (shown, images) = (&self.shown, &self.images);
-        let available = if self.fill {
+        let available = if self.place == VideoPlace::Mini {
+            let viewport = window.viewport_size();
+            gpui::size(
+                viewport.width,
+                viewport.height - themes::metrics::LAYOUT_CALL_MINI_BAR_HEIGHT,
+            )
+        } else if self.fill {
             let viewport = window.viewport_size();
             gpui::size(
                 viewport.width,
