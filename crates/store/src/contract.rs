@@ -1317,6 +1317,46 @@ pub async fn read_marker_below_latest_keeps_stored_counts(s: &dyn Store) {
     assert_eq!(got[0].mentions, 3);
 }
 
+/// "Mark unread" on a conversation stored as read: a reload returns it
+/// unread, with the marker before the message and `latest` at least the
+/// marked message, even when the stored `latest` trailed it.
+pub async fn mark_unread_survives_a_reload(s: &dyn Store) {
+    let w = ws("a");
+    for stored_latest in ["2.000000", "1.000000"] {
+        let mut c = conv("C1", "general");
+        c.last_read = Some(ts("2.000000"));
+        c.latest = Some(ts(stored_latest));
+        s.apply(&w, PersistOp::Conversations(vec![c.clone()]))
+            .await
+            .unwrap();
+        let mut st = domain::WorkspaceState::new(w.clone(), 200);
+        st.conversations.insert(cid("C1"), c);
+        reduce_into(
+            s,
+            &mut st,
+            domain::Input::HistoryLoaded {
+                conversation: cid("C1"),
+                page: domain::HistoryPage {
+                    messages: seq("C1", 1, 2),
+                    has_more: false,
+                },
+            },
+        )
+        .await;
+        reduce_into(
+            s,
+            &mut st,
+            domain::Input::MarkUnread(domain::test_support::mid("C1", "2.000000")),
+        )
+        .await;
+        let got = s.conversations(&w).await.unwrap();
+        assert!(got[0].unread, "stored latest {stored_latest}");
+        assert_eq!(got[0].last_read, Some(ts("1.000000")));
+        assert_eq!(got[0].latest, Some(ts("2.000000")));
+        assert_eq!(got[0].mentions, st.conversations[&cid("C1")].mentions);
+    }
+}
+
 fn seq(c: &str, from: u32, to: u32) -> Vec<Message> {
     (from..=to)
         .map(|n| msg(c, &format!("{n}.000000"), "x"))
