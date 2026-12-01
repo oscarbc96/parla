@@ -3,12 +3,16 @@
 //!
 //! Everything that comes back is validated here before the picker sees it.
 //! An invalid item is dropped, never a whole page; the only failures are the
-//! deadline, a crash and the guest's own error.
+//! deadline, a crash and the guest's own error. Every string a guest returns
+//! has a length limit: an item over one is dropped (its title and attribution
+//! are cut), a `next` cursor over 1 KiB ends the paging and error text is cut
+//! to 256 bytes.
 
 use std::time::Duration;
 
 use wasmtime::component::Val;
 
+use crate::api::http::MAX_URL_BYTES;
 use crate::caps::{Grant, granted_https};
 use crate::engine::{CallError, PluginEngine, PluginInstance};
 use crate::limits::truncate;
@@ -26,6 +30,12 @@ pub const MAX_ITEMS: usize = 50;
 const MAX_ID_BYTES: usize = 256;
 const MAX_TITLE_BYTES: usize = 256;
 const MAX_ATTRIBUTION_BYTES: usize = 128;
+/// Longest `mime-type`; an item with a longer one is dropped.
+const MAX_MIME_BYTES: usize = 128;
+/// Longest `next` cursor; a longer one ends the paging.
+const MAX_CURSOR_BYTES: usize = 1024;
+/// Longest guest error text; longer is cut on a char boundary.
+const MAX_ERROR_BYTES: usize = 256;
 const INTERFACE: &str = "parla:plugin/media-provider@0.1.0";
 
 /// A picker item: what it shows, where the bytes come from and how it is
@@ -224,11 +234,12 @@ fn error_from_val(error: Option<&Val>) -> MediaError {
     let Some(Val::Variant(name, payload)) = error else {
         return MediaError::Failed("the provider returned an error".to_owned());
     };
-    let text = payload
-        .as_deref()
-        .and_then(as_str)
-        .unwrap_or_default()
-        .to_owned();
+    // Guest text: cut before it is copied.
+    let text = truncate(
+        payload.as_deref().and_then(as_str).unwrap_or_default(),
+        MAX_ERROR_BYTES,
+    )
+    .to_owned();
     match name.as_str() {
         "invalid" => MediaError::Invalid(text),
         "denied" => MediaError::Denied(text),
@@ -238,7 +249,7 @@ fn error_from_val(error: Option<&Val>) -> MediaError {
         "unsupported" => MediaError::Failed("unsupported".to_owned()),
         "not-found" => MediaError::Failed("not found".to_owned()),
         "cancelled" => MediaError::Failed("cancelled".to_owned()),
-        other => MediaError::Failed(other.to_owned()),
+        other => MediaError::Failed(truncate(other, MAX_ERROR_BYTES).to_owned()),
     }
 }
 
@@ -262,7 +273,9 @@ fn page_from_val(
         .take(MAX_ITEMS)
         .collect();
     let next = match field(fields, "next") {
-        Some(Val::Option(Some(cursor))) => as_str(cursor).map(str::to_owned),
+        Some(Val::Option(Some(cursor))) => as_str(cursor)
+            .filter(|c| c.len() <= MAX_CURSOR_BYTES)
+            .map(str::to_owned),
         _ => None,
     };
     Ok(MediaPage { items, next })
@@ -281,10 +294,19 @@ fn item_from_val(
     if id.is_empty() || id.len() > MAX_ID_BYTES {
         return None;
     }
-    let preview_url = as_str(field(fields, "preview-url")?)?.to_owned();
-    let full_url = as_str(field(fields, "full-url")?)?.to_owned();
+    // Lengths are checked on the guest's strings, before anything is copied
+    // or parsed.
+    let preview_url = as_str(field(fields, "preview-url")?)?;
+    let full_url = as_str(field(fields, "full-url")?)?;
+    if preview_url.len() > MAX_URL_BYTES || full_url.len() > MAX_URL_BYTES {
+        return None;
+    }
     // Both URLs: https on a granted host, no port, user info or IP.
-    if !granted_https(grant, &preview_url) || !granted_https(grant, &full_url) {
+    if !granted_https(grant, preview_url) || !granted_https(grant, full_url) {
+        return None;
+    }
+    let mime_type = as_str(field(fields, "mime-type")?)?;
+    if mime_type.len() > MAX_MIME_BYTES || !is_media_type(mime_type) {
         return None;
     }
     let width = as_u32(field(fields, "width")?)?;
@@ -299,7 +321,6 @@ fn item_from_val(
     {
         return None;
     }
-    let mime_type = as_str(field(fields, "mime-type")?)?.to_owned();
     let bytes = as_u64(field(fields, "bytes")?)?;
     let title = truncate(as_str(field(fields, "title")?)?, MAX_TITLE_BYTES).to_owned();
     let attribution = match field(fields, "attribution") {
@@ -308,9 +329,9 @@ fn item_from_val(
     };
     Some(MediaItem {
         id,
-        preview_url,
-        full_url,
-        mime_type,
+        preview_url: preview_url.to_owned(),
+        full_url: full_url.to_owned(),
+        mime_type: mime_type.to_owned(),
         width,
         height,
         bytes,
@@ -318,6 +339,13 @@ fn item_from_val(
         rating,
         attribution,
     })
+}
+
+/// `image/...` or `video/...`, in any case.
+fn is_media_type(mime: &str) -> bool {
+    mime.as_bytes()
+        .get(..6)
+        .is_some_and(|p| p.eq_ignore_ascii_case(b"image/") || p.eq_ignore_ascii_case(b"video/"))
 }
 
 fn field<'a>(fields: &'a [(String, Val)], name: &str) -> Option<&'a Val> {
@@ -395,6 +423,136 @@ mod tests {
             ("rating".to_owned(), Val::Enum("g".to_owned())),
             ("attribution".to_owned(), Val::Option(None)),
         ])
+    }
+
+    fn grant() -> Grant {
+        let mut grant = Grant::default();
+        grant
+            .network
+            .insert(crate::manifest::NetworkHost::parse("img.example.test").unwrap());
+        grant
+    }
+
+    fn with_field(item: Val, name: &str, value: Val) -> Val {
+        let Val::Record(mut fields) = item else {
+            panic!("not a record");
+        };
+        fields.iter_mut().find(|(n, _)| n == name).unwrap().1 = value;
+        Val::Record(fields)
+    }
+
+    const OK_URL: &str = "https://img.example.test/a.gif";
+    const MB: usize = 1024 * 1024;
+
+    #[test]
+    fn item_mime_type_is_a_short_image_or_video_type() {
+        let grant = grant();
+        let mime = |m: &str| {
+            let item = with_field(
+                item_val(OK_URL, OK_URL),
+                "mime-type",
+                Val::String(m.to_owned()),
+            );
+            item_from_val(&item, &grant, None)
+        };
+        for ok in ["image/gif", "image/webp", "video/mp4", "Image/GIF"] {
+            assert!(mime(ok).is_some(), "{ok}");
+        }
+        for bad in [
+            "",
+            "text/html",
+            "application/octet-stream",
+            "image",
+            "xvideo/mp4",
+        ] {
+            assert!(mime(bad).is_none(), "{bad}");
+        }
+        assert!(mime(&format!("image/{}", "x".repeat(MB))).is_none());
+        let at_limit = format!("image/{}", "x".repeat(MAX_MIME_BYTES - 6));
+        assert!(mime(&at_limit).is_some());
+        assert!(mime(&format!("{at_limit}x")).is_none());
+    }
+
+    #[test]
+    fn item_with_an_oversize_url_is_dropped() {
+        let grant = grant();
+        let at_limit = format!("{OK_URL}?{}", "x".repeat(MAX_URL_BYTES - OK_URL.len() - 1));
+        assert_eq!(at_limit.len(), MAX_URL_BYTES);
+        assert!(item_from_val(&item_val(&at_limit, &at_limit), &grant, None).is_some());
+        let long = format!("{at_limit}x");
+        assert!(item_from_val(&item_val(&long, OK_URL), &grant, None).is_none());
+        assert!(item_from_val(&item_val(OK_URL, &long), &grant, None).is_none());
+    }
+
+    fn page_val(items: Vec<Val>, next: Option<String>) -> Val {
+        Val::Record(vec![
+            ("items".to_owned(), Val::List(items)),
+            (
+                "next".to_owned(),
+                Val::Option(next.map(|n| Box::new(Val::String(n)))),
+            ),
+        ])
+    }
+
+    #[test]
+    fn page_drops_invalid_items_and_an_oversize_cursor() {
+        let grant = grant();
+        let good = item_val(OK_URL, OK_URL);
+        let huge_mime = with_field(
+            good.clone(),
+            "mime-type",
+            Val::String(format!("image/{}", "x".repeat(MB))),
+        );
+        let bad_mime = with_field(
+            good.clone(),
+            "mime-type",
+            Val::String("text/html".to_owned()),
+        );
+        let long_url = item_val(&format!("{OK_URL}?{}", "x".repeat(MAX_URL_BYTES)), OK_URL);
+        let page = page_from_val(
+            &page_val(
+                vec![huge_mime, bad_mime, long_url, good],
+                Some("c".repeat(MB)),
+            ),
+            &grant,
+            ContentRating::Pg13,
+        )
+        .unwrap();
+        assert_eq!(page.items.len(), 1, "{}", page.items.len());
+        assert_eq!(page.items[0].mime_type, "image/gif");
+        assert_eq!(page.next, None);
+
+        let at_limit = "c".repeat(MAX_CURSOR_BYTES);
+        let page = page_from_val(
+            &page_val(Vec::new(), Some(at_limit.clone())),
+            &grant,
+            ContentRating::Pg13,
+        )
+        .unwrap();
+        assert_eq!(page.next, Some(at_limit));
+    }
+
+    #[test]
+    fn guest_error_text_is_truncated() {
+        // Multi-byte text, so the cut has to land on a char boundary.
+        let text = "é".repeat(MB / 2);
+        for case in ["invalid", "denied", "limit", "failed"] {
+            let val = Val::Variant(case.to_owned(), Some(Box::new(Val::String(text.clone()))));
+            let got = match error_from_val(Some(&val)) {
+                MediaError::Invalid(t)
+                | MediaError::Denied(t)
+                | MediaError::Limit(t)
+                | MediaError::Failed(t) => t,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(got.len(), MAX_ERROR_BYTES, "{case}");
+        }
+        // An unknown case name is guest text too.
+        let val = Val::Variant("x".repeat(MB), None);
+        let MediaError::Failed(got) = error_from_val(Some(&val)) else {
+            panic!("not failed");
+        };
+        assert_eq!(got.len(), MAX_ERROR_BYTES);
     }
 
     #[test]
