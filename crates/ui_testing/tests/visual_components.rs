@@ -582,6 +582,7 @@ plain_tests!(
     channel_browser_error,
     channel_details_about_admin,
     channel_details_settings_admin,
+    channel_details_member_menu,
     status_presets,
     dm_header,
     dm_intro,

@@ -455,3 +455,126 @@ fn members_online_come_first_under_a_caption(cx: &mut TestAppContext) {
     let first = vcx.debug_bounds("details-member").expect("a member row");
     assert!(caption.top() <= first.top());
 }
+
+/// Records what the member menu asked for.
+#[derive(Default)]
+struct Asked {
+    messages: Vec<domain::UserId>,
+    profiles: Vec<domain::UserId>,
+}
+
+impl ChannelDetailsSource for MenuSrc {
+    fn details_state(&self) -> &WorkspaceState {
+        &self.inner.state
+    }
+    fn details_conversation(&self) -> Option<&ConversationId> {
+        self.inner.open.as_ref()
+    }
+    fn details_message(&mut self, user: domain::UserId, _cx: &mut gpui::App) {
+        self.asked.messages.push(user);
+    }
+    fn details_profile(&mut self, user: domain::UserId, _cx: &mut gpui::App) {
+        self.asked.profiles.push(user);
+    }
+}
+
+struct MenuSrc {
+    inner: Src,
+    asked: Asked,
+}
+
+impl NotifyControls for MenuSrc {}
+
+fn menu_setup(
+    cx: &mut TestAppContext,
+    open_direct: bool,
+) -> (
+    Entity<MenuSrc>,
+    Entity<ChannelDetailsPanel<MenuSrc>>,
+    &mut VisualTestContext,
+) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut inner = src();
+    inner.state.caps.open_direct = open_direct;
+    let s = cx.new(|_| MenuSrc {
+        inner,
+        asked: Asked::default(),
+    });
+    let s2 = s.clone();
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ChannelDetailsPanel::new(s2, cx));
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    (s, panel, vcx)
+}
+
+fn click(vcx: &mut VisualTestContext, sel: &'static str) {
+    let b = vcx
+        .debug_bounds(sel)
+        .unwrap_or_else(|| panic!("{sel} is drawn"));
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// Board ChannelDetails: each member row ends in a "Member options" button
+/// whose menu offers Message (when a direct message can be opened) and View
+/// profile; Escape closes it.
+#[gpui::test]
+fn the_member_menu_messages_a_person_or_shows_their_profile(cx: &mut TestAppContext) {
+    let (s, _panel, vcx) = menu_setup(cx, true);
+    assert!(vcx.debug_bounds("details-member-menu").is_none());
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-menu").is_some());
+    click(vcx, "details-member-message");
+    // A pick closes the menu.
+    assert!(vcx.debug_bounds("details-member-menu").is_none());
+    click(vcx, "details-member-more-u3");
+    click(vcx, "details-member-profile");
+    s.read_with(vcx, |s, _| {
+        assert_eq!(s.asked.messages, [uid("u2")]);
+        assert_eq!(s.asked.profiles, [uid("u3")]);
+    });
+    // Escape closes the menu (and leaves the panel open).
+    click(vcx, "details-member-more-u4");
+    vcx.simulate_keystrokes("escape");
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("details-member-menu").is_none());
+}
+
+/// No Message for yourself, nor when the provider cannot open a direct
+/// message with someone you have none with; View profile stays.
+#[gpui::test]
+fn the_member_menu_hides_message_when_it_cannot_be_sent(cx: &mut TestAppContext) {
+    let (_s, _panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u1");
+    assert!(vcx.debug_bounds("details-member-message").is_none());
+    assert!(vcx.debug_bounds("details-member-profile").is_some());
+}
+
+#[gpui::test]
+fn the_member_menu_hides_message_without_open_direct(cx: &mut TestAppContext) {
+    let (_s, _panel, vcx) = menu_setup(cx, false);
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-message").is_none());
+    assert!(vcx.debug_bounds("details-member-profile").is_some());
+}
+
+/// A second click on the open menu's own button closes it (the press outside
+/// the menu must not let the click reopen it); another person's button
+/// moves the menu to them.
+#[gpui::test]
+fn clicking_the_open_menus_button_closes_it(cx: &mut TestAppContext) {
+    let (_s, panel, vcx) = menu_setup(cx, true);
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-menu").is_some());
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-menu").is_none());
+    // Closed, the same button opens it again.
+    click(vcx, "details-member-more-u2");
+    assert!(vcx.debug_bounds("details-member-menu").is_some());
+    click(vcx, "details-member-more-u3");
+    panel.read_with(vcx, |p, _| assert_eq!(p.member_menu(), Some(&uid("u3"))));
+}
