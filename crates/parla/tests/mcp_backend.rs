@@ -230,3 +230,51 @@ async fn backend_never_blocks_main_thread(cx: &mut TestAppContext) {
     let got = fut.await.unwrap().unwrap();
     assert_eq!(got.provider_calls, 1);
 }
+
+/// A page read for an agent lands away from what the store holds: the hole
+/// is recorded, and paging on from it adds none of its own.
+#[test]
+fn page_away_from_stored_history_records_the_hole() {
+    use domain::test_support::{FakeProvider, ts, uid};
+    use domain::{Gap, PersistOp};
+    use futures::executor::block_on;
+    use parla::mcp_backend::SessionIo;
+    use store::MemoryStore;
+
+    let seq = |from: u32, to: u32| -> Vec<domain::Message> {
+        (from..=to)
+            .map(|n| msg("C1", &format!("{n}.000000"), "x"))
+            .collect()
+    };
+    let p = FakeProvider::new("w1", uid("me"));
+    p.add_conversation(conv("C1", "general"));
+    for m in seq(1, 60) {
+        p.add_message(m);
+    }
+    let io = SessionIo {
+        workspace: key("w1"),
+        provider: Arc::new(p),
+        store: Arc::new(MemoryStore::default()),
+    };
+    block_on(io.store.apply(
+        &io.workspace,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: seq(1, 3),
+        },
+    ))
+    .unwrap();
+    let gap = |a: &str, b: &str| Gap {
+        conversation: cid("C1"),
+        after: ts(a),
+        before: ts(b),
+    };
+    let gaps = || block_on(io.store.gaps(&io.workspace, &cid("C1"))).unwrap();
+
+    let first = block_on(io.page(&cid("C1"), None, 5, true)).unwrap();
+    assert_eq!(first.provider_calls, 1);
+    assert_eq!(gaps(), [gap("3.000000", "56.000000")]);
+
+    block_on(io.page(&cid("C1"), Some(ts("56.000000")), 5, true)).unwrap();
+    assert_eq!(gaps(), [gap("3.000000", "51.000000")]);
+}

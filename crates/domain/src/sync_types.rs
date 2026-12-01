@@ -18,6 +18,18 @@ pub struct Gap {
     pub before: MessageTs,
 }
 
+/// What a fetched page says about the messages right above its newest one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Above {
+    /// Nothing newer exists: the page reaches the live end.
+    Live,
+    /// Newer messages exist and the page says nothing about them.
+    Unknown,
+    /// The page was fetched as the messages right before this ts, so
+    /// nothing is missing between its newest message and it.
+    Until(MessageTs),
+}
+
 impl Gap {
     /// The pieces of this gap left after `closed` was filled: the gap whole
     /// when they do not overlap, nothing when `closed` covers it.

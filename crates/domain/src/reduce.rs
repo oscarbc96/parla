@@ -186,9 +186,11 @@ pub enum Input {
         target: MessageId,
         page: crate::search::AroundPage,
     },
-    /// The answer of `Effect::FetchNewer`, ascending.
+    /// The answer of `Effect::FetchNewer { after }`, ascending. An answer
+    /// whose window no longer ends at `after` is dropped.
     NewerLoaded {
         conversation: ConversationId,
+        after: MessageTs,
         page: HistoryPage,
     },
     /// Leave a detached window: back to the newest messages.
@@ -552,9 +554,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         Input::AroundLoaded { target, page } => {
             crate::jump::around_loaded(state, target, page, &mut fx)
         }
-        Input::NewerLoaded { conversation, page } => {
-            crate::jump::newer_loaded(state, conversation, page, &mut fx)
-        }
+        Input::NewerLoaded {
+            conversation,
+            after,
+            page,
+        } => crate::jump::newer_loaded(state, conversation, after, page, &mut fx),
         Input::JumpToLatest(c) => crate::jump::to_latest(state, c, &mut fx),
         Input::Snooze { minutes, now_unix } => {
             dnd_logic::snooze(state, minutes, now_unix, &mut fx);

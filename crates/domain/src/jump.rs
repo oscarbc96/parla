@@ -1,11 +1,12 @@
 //! Jump to any message: a window detached from the live end holds the
 //! neighbourhood of the target until the user scrolls back down.
 
-use crate::ids::{ConversationId, MessageId};
+use crate::ids::{ConversationId, MessageId, MessageTs};
 use crate::model::{HistoryPage, Message, PersistOp};
 use crate::reduce::{Changed, Effect, window};
 use crate::search::AroundPage;
 use crate::state::WorkspaceState;
+use crate::sync_types::{Above, Gap};
 use crate::threads;
 
 /// A held message: in a channel window or in any open thread's replies.
@@ -66,6 +67,14 @@ pub(crate) fn jump_to(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Ef
     }
 }
 
+fn above(has_more_after: bool) -> Above {
+    if has_more_after {
+        Above::Unknown
+    } else {
+        Above::Live
+    }
+}
+
 pub(crate) fn around_loaded(
     state: &mut WorkspaceState,
     target: MessageId,
@@ -91,9 +100,11 @@ pub(crate) fn around_loaded(
         page.has_more_before,
         page.has_more_after,
     );
-    fx.push(Effect::Persist(PersistOp::Messages {
+    fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
+        more_before: page.has_more_before,
+        above: above(page.has_more_after),
     }));
     fx.push(Effect::Changed(Changed::Timeline(c)));
     if found.is_some() {
@@ -104,21 +115,46 @@ pub(crate) fn around_loaded(
 pub(crate) fn newer_loaded(
     state: &mut WorkspaceState,
     c: ConversationId,
+    after: MessageTs,
     page: HistoryPage,
     fx: &mut Vec<Effect>,
 ) {
-    let Some(w) = state.windows.get_mut(&c).filter(|w| !w.is_live()) else {
+    // The page follows `after`. A window that no longer ends there (another
+    // jump, or an earlier answer of the same fetch) has no use for it: the
+    // page would not touch its messages, nor say anything about a gap.
+    let Some(w) = state
+        .windows
+        .get_mut(&c)
+        .filter(|w| !w.is_live() && w.newest_delivered_ts() == Some(&after))
+    else {
         return;
     };
     let more = page.has_more && !page.messages.is_empty();
+    // Nothing is missing between `after` and the page's newest.
+    let joined = page
+        .messages
+        .iter()
+        .map(|m| &m.id.ts)
+        .max()
+        .cloned()
+        .map(|newest| (after, newest));
     for m in page.messages.iter().cloned() {
         w.insert(m);
     }
     w.set_has_more_after(more);
-    fx.push(Effect::Persist(PersistOp::Messages {
+    fx.push(Effect::Persist(PersistOp::Page {
         conversation: c.clone(),
         messages: page.messages,
+        more_before: false,
+        above: above(more),
     }));
+    if let Some((after, before)) = joined.filter(|(a, b)| a < b) {
+        fx.push(Effect::Persist(PersistOp::CloseGap(Gap {
+            conversation: c.clone(),
+            after,
+            before,
+        })));
+    }
     fx.push(Effect::Changed(Changed::Timeline(c.clone())));
     if !more {
         crate::unread::maybe_mark_read(state, &c, fx);

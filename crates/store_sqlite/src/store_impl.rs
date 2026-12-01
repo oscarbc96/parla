@@ -7,7 +7,7 @@ use std::sync::Arc;
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationKind, DeliveryState,
     DraftKey, ExtCodec, ExtKind, Gap, Member, Message, MessageId, MessageTs, OutboxItem, PersistOp,
-    SearchHit, UserId,
+    SearchHit, UserId, sync,
 };
 use futures::future::BoxFuture;
 use rusqlite::{Connection, Row, params};
@@ -245,6 +245,51 @@ fn save_gaps(c: &Connection, conv: &ConversationId, gaps: &[Gap]) -> Result<(), 
     Ok(())
 }
 
+/// What is stored around a page's oldest and newest message, in the channel
+/// window's `(ts_key, ts)` order and with its thread-reply filter.
+fn neighbours(
+    c: &Connection,
+    conv: &ConversationId,
+    oldest: &MessageTs,
+    newest: &MessageTs,
+) -> Result<sync::Neighbours, StoreError> {
+    use rusqlite::OptionalExtension;
+    const SHOWN: &str = "NOT (thread_ts IS NOT NULL AND thread_ts <> ts AND broadcast = 0)";
+    let one = |sql: &str, t: &MessageTs| {
+        c.prepare_cached(sql)
+            .and_then(|mut st| {
+                st.query_row(params![&*conv.0, ts_key(t), ts_text(t)], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()
+            })
+            .map_err(db)
+    };
+    let below = one(
+        &format!(
+            "SELECT ts FROM messages WHERE conversation_id = ?1              AND ts_key <= ?2 AND (ts_key < ?2 OR ts < ?3) AND {SHOWN}              ORDER BY ts_key DESC, ts DESC LIMIT 1"
+        ),
+        oldest,
+    )?;
+    let above = one(
+        &format!(
+            "SELECT ts FROM messages WHERE conversation_id = ?1              AND ts_key >= ?2 AND (ts_key > ?2 OR ts > ?3) AND {SHOWN}              ORDER BY ts_key ASC, ts ASC LIMIT 1"
+        ),
+        newest,
+    )?;
+    let stored = |t: &MessageTs| {
+        c.prepare_cached("SELECT 1 FROM messages WHERE conversation_id = ?1 AND ts = ?2")
+            .and_then(|mut st| st.exists(params![&*conv.0, ts_text(t)]))
+            .map_err(db)
+    };
+    Ok(sync::Neighbours {
+        below: below.map(|t| mts(t).normalized()),
+        above: above.map(|t| mts(t).normalized()),
+        oldest_stored: stored(oldest)?,
+        newest_stored: stored(newest)?,
+    })
+}
+
 fn conversation_from_row(r: &Row, codec: &Codec) -> Result<Conversation, StoreError> {
     let os = |i: usize| r.get::<_, Option<String>>(i).map_err(db);
     let flag = |i: usize| r.get::<_, Option<i64>>(i).map(|v| v.unwrap_or(0) != 0);
@@ -474,6 +519,46 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 ],
             )
             .map_err(db)?;
+        }
+        PersistOp::Page {
+            conversation,
+            messages,
+            more_before,
+            above,
+        } => {
+            // Read the neighbours before the page's own rows land.
+            let plan = match sync::page_span(&messages) {
+                Some((o, n)) => {
+                    let near = neighbours(c, &conversation, &o, &n)?;
+                    Some(sync::page_gaps(
+                        &conversation,
+                        &o,
+                        &n,
+                        more_before,
+                        &above,
+                        &near,
+                    ))
+                }
+                None => None,
+            };
+            for m in &messages {
+                upsert_message(c, codec, &conversation, m)?;
+            }
+            if let Some(plan) = plan.filter(|p| p.close.is_some() || !p.add.is_empty()) {
+                let stored = load_gaps(c, &conversation)?;
+                let mut gaps: Vec<Gap> = match &plan.close {
+                    Some(closed) => stored.iter().flat_map(|g| g.subtract(closed)).collect(),
+                    None => stored.clone(),
+                };
+                for g in plan.add {
+                    if !gaps.contains(&g) {
+                        gaps.push(g);
+                    }
+                }
+                if gaps != stored {
+                    save_gaps(c, &conversation, &gaps)?;
+                }
+            }
         }
         PersistOp::AddGap(g) => {
             let mut gaps = load_gaps(c, &g.conversation)?;

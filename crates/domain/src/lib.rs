@@ -122,7 +122,7 @@ pub use slash::{
     REMIND_USAGE, RemindTarget, SlashCommand, SlashError, parse_slash, slash_to_input,
 };
 pub use state::{Connection, Session, WorkspaceState};
-pub use sync_types::{ConversationCounts, Gap, SearchHit};
+pub use sync_types::{Above, ConversationCounts, Gap, SearchHit};
 pub use thread_follow::MAX_THREAD_FOLLOW;
 pub use threads::ThreadWindow;
 pub use typing::{TYPERS_MAX, TYPING_PLACES_MAX, TYPING_SEND_EVERY, TYPING_TTL, Typer};

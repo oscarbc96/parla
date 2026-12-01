@@ -482,3 +482,159 @@ async fn failed_reopen_after_lean_falls_back_to_memory(cx: &mut TestAppContext) 
         s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unreadable)
     });
 }
+
+/// More than a page of live history is stored above a jumped island. Scrolling
+/// down from the island asks the provider for what follows it; the stored
+/// rows past the hole are not served as its continuation and the hole stays
+/// recorded, moved up to the new page.
+#[gpui::test]
+async fn scrolling_down_from_an_island_does_not_jump_the_hole(cx: &mut TestAppContext) {
+    use domain::test_support::mid;
+    let e = env();
+    for i in 2..=200 {
+        e.provider
+            .add_message(msg("C1", &format!("{i}.000000"), "m"));
+    }
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    let stored = |n: usize| {
+        store_read(block(db.messages_before(&ws(), &cid("C1"), None, 500)))
+            .is_some_and(|v| v.len() == n)
+    };
+    let gaps = || store_read(block(db.gaps(&ws(), &cid("C1")))).unwrap_or_default();
+    let pair = |a: &str, b: &str| vec![(ts(a), ts(b))];
+    let held =
+        |g: Vec<domain::Gap>| -> Vec<_> { g.into_iter().map(|g| (g.after, g.before)).collect() };
+    // The newest page, then one older page: 101..200 stored.
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| stored(50));
+    s.update(cx, |s, cx| s.load_older(cid("C1"), cx));
+    settle_until(cx, |_| stored(100));
+    // Jump far below: 1..45 lands as an island under a hole.
+    s.update(cx, |s, cx| s.jump_to(mid("C1", "20.000000"), cx));
+    settle_until(cx, |_| !gaps().is_empty());
+    assert_eq!(held(gaps()), pair("45.000000", "101.000000"));
+    // The bottom of the island: what follows comes from the provider.
+    s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
+    settle_until(cx, |_| held(gaps()) != pair("45.000000", "101.000000"));
+    assert_eq!(held(gaps()), pair("95.000000", "101.000000"));
+    let newest = s.read_with(cx, |s, _| {
+        s.state().windows[&cid("C1")]
+            .messages()
+            .last()
+            .map(|m| m.id.ts.clone())
+    });
+    assert_eq!(newest, Some(ts("95.000000")));
+}
+
+fn island_env(stored_from: u32) -> Env {
+    let e = env();
+    let all = (2..=200).map(|i| msg("C1", &format!("{i}.000000"), "m"));
+    e.provider.add_messages(&cid("C1"), all.collect());
+    assert!(stored_from == 101 || stored_from == 151);
+    e
+}
+
+/// Opens C1 (2..=200 at the provider), keeps `stored_from..=200` stored and
+/// jumps to 20: the island 1..=45 under a hole up to `stored_from`.
+fn jump_to_island(
+    cx: &mut TestAppContext,
+    e: &Env,
+    db: &SqliteStore,
+    stored_from: u32,
+) -> Entity<WorkspaceSession> {
+    use domain::test_support::mid;
+    let s = start(cx, e, db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    let stored = |n: usize| {
+        store_read(block(db.messages_before(&ws(), &cid("C1"), None, 500)))
+            .is_some_and(|v| v.len() == n)
+    };
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| stored(50));
+    if stored_from == 101 {
+        s.update(cx, |s, cx| s.load_older(cid("C1"), cx));
+        settle_until(cx, |_| stored(100));
+    }
+    s.update(cx, |s, cx| s.jump_to(mid("C1", "20.000000"), cx));
+    settle_until(cx, |_| held_gaps(db).len() == 1);
+    assert_eq!(
+        held_gaps(db),
+        [(ts("45.000000"), ts(&format!("{stored_from}.000000")))]
+    );
+    s
+}
+
+fn held_gaps(db: &SqliteStore) -> Vec<(domain::MessageTs, domain::MessageTs)> {
+    store_read(block(db.gaps(&ws(), &cid("C1"))))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| (g.after, g.before))
+        .collect()
+}
+
+fn window_newest(
+    cx: &mut TestAppContext,
+    s: &Entity<WorkspaceSession>,
+) -> Option<domain::MessageTs> {
+    s.read_with(cx, |s, _| {
+        s.state()
+            .windows
+            .get(&cid("C1"))
+            .and_then(|w| w.messages().last().map(|m| m.id.ts.clone()))
+    })
+}
+
+/// The live end moved far beyond the paging bound while an island sits under
+/// a recorded hole. Scrolling down pages inside the hole (its upper end is
+/// known), so the island still grows; at the end of the hole the stored rows
+/// follow and the hole closes.
+#[gpui::test]
+async fn scrolling_down_a_hole_does_not_depend_on_the_live_end(cx: &mut TestAppContext) {
+    let e = island_env(101);
+    let db = sqlite(&e);
+    let s = jump_to_island(cx, &e, &db, 101);
+    let later = (201..=700).map(|i| msg("C1", &format!("{i}.000000"), "m"));
+    e.provider.add_messages(&cid("C1"), later.collect());
+    s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
+    settle_until(cx, |cx| window_newest(cx, &s) == Some(ts("95.000000")));
+    settle_until(cx, |_| {
+        held_gaps(&db) == [(ts("95.000000"), ts("101.000000"))]
+    });
+    // The rest of the hole, then the stored rows over it.
+    s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
+    settle_until(cx, |cx| window_newest(cx, &s) == Some(ts("145.000000")));
+    settle_until(cx, |_| held_gaps(&db).is_empty());
+    let w = s.read_with(cx, |s, _| {
+        let w = &s.state().windows[&cid("C1")];
+        (w.is_live(), w.has_more_after())
+    });
+    assert_eq!(w, (false, true));
+}
+
+/// A hole wider than the paging bound cannot be scrolled into from below.
+/// The window returns to the newest messages instead of staying stuck at
+/// the bottom of the island with nothing loading.
+#[gpui::test]
+async fn a_hole_out_of_reach_returns_to_the_newest_messages(cx: &mut TestAppContext) {
+    let e = island_env(151);
+    let db = sqlite(&e);
+    let s = jump_to_island(cx, &e, &db, 151);
+    let inside = (1..=500).map(|i| msg("C1", &format!("60.{i:06}"), "m"));
+    e.provider.add_messages(&cid("C1"), inside.collect());
+    s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.state()
+                .windows
+                .get(&cid("C1"))
+                .is_some_and(|w| w.is_live())
+        })
+    });
+    assert_eq!(window_newest(cx, &s), Some(ts("200.000000")));
+}
