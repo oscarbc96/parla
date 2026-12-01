@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use components::media::{
-    Animation, ImageCache, ImageState, MediaError, MediaFetcher, decode, key_hash,
+    Animation, DiskBudget, ImageCache, ImageState, MediaError, MediaFetcher, decode, key_hash,
     prune_disk_cache, should_play,
 };
 use domain::ImageRef;
@@ -294,6 +294,65 @@ fn disk_prune_removes_oldest_to_fit_cap() {
     prune_disk_cache(dir.path(), 250);
     assert!(!sub.join("a").exists());
     assert!(sub.join("b").exists() && sub.join("c").exists());
+}
+
+fn set_mtime(p: &std::path::Path, secs: u64) {
+    let t = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+    std::fs::File::options()
+        .write(true)
+        .open(p)
+        .unwrap()
+        .set_modified(t)
+        .unwrap();
+}
+
+#[test]
+fn disk_budget_prunes_below_cap_then_stays_quiet() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 0..11u64 {
+        let p = dir.path().join(format!("f{i}"));
+        std::fs::write(&p, vec![0u8; 100]).unwrap();
+        set_mtime(&p, 1000 + i);
+    }
+    // 1100 bytes against a cap of 1000.
+    let b = DiskBudget::new(dir.path().to_path_buf(), 1000);
+    b.record(100);
+    let size = |d: &std::path::Path| -> u64 {
+        std::fs::read_dir(d)
+            .unwrap()
+            .flatten()
+            .map(|e| e.metadata().unwrap().len())
+            .sum()
+    };
+    assert!(size(dir.path()) <= 900, "left {}", size(dir.path()));
+    assert_eq!(b.walks(), 1);
+    // Small writes after the prune stay under the cap: no further walks.
+    for _ in 0..5 {
+        b.record(10);
+    }
+    assert_eq!(b.walks(), 1, "one walk until the cap is crossed again");
+}
+
+#[gpui::test]
+fn disk_hit_refreshes_mtime_so_recent_use_survives_prune(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = png(8, 8);
+    cache(cx, dir.path(), bytes.clone(), 64 * 1024 * 1024);
+    let a = web(1);
+    let path = |n: u32| {
+        dir.path()
+            .join(key_hash(&format!("https://example.invalid/{n}.png")))
+    };
+    let (pa, pb) = (path(1), path(2));
+    std::fs::write(&pa, &bytes).unwrap();
+    std::fs::write(&pb, &bytes).unwrap();
+    set_mtime(&pa, 1000);
+    set_mtime(&pb, 2000);
+    let _ = state(cx, &a, 8.0, 8.0, 1.0);
+    cx.run_until_parked();
+    prune_disk_cache(dir.path(), bytes.len() as u64);
+    assert!(pa.exists(), "recently used file was evicted");
+    assert!(!pb.exists());
 }
 
 #[test]
