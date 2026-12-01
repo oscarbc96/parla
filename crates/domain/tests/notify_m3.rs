@@ -9,7 +9,7 @@ use domain::test_support::{cid, conv, msg, uid};
 use domain::{
     Bootstrap, CallOutput, Changed, ConversationPrefs, DndDay, DndStatus, Effect, Input, Load,
     Loaded, Mention, Message, NotifyLevel, ProviderCall, ProviderError, ProviderEvent,
-    WorkspaceState, dnd_ends, reduce,
+    WorkspaceState, dnd_ends, dnd_starts, reduce,
 };
 use jiff::tz::TimeZone;
 use settings::{DesktopNotifications, NotificationSettings, WorkspaceKey};
@@ -774,4 +774,23 @@ fn prefs_for_follows_the_capability() {
     st.caps.notify_prefs = true;
     assert_eq!(st.prefs_for(&cid("c1")), Some(&server));
     assert_eq!(st.prefs_for(&cid("zz")), None);
+}
+
+#[test]
+fn dnd_starts_is_the_next_scheduled_start_after_now() {
+    let sched = |enabled, start, end| DndStatus {
+        enabled,
+        next_start: start,
+        next_end: end,
+        snooze_until: None,
+    };
+    assert_eq!(
+        dnd_starts(&sched(true, Some(160), Some(3_700)), 100),
+        Some(160)
+    );
+    // Already started, disabled, or no window: nothing to wait for.
+    assert_eq!(dnd_starts(&sched(true, Some(100), Some(3_700)), 100), None);
+    assert_eq!(dnd_starts(&sched(true, Some(50), Some(3_700)), 100), None);
+    assert_eq!(dnd_starts(&sched(false, Some(160), Some(3_700)), 100), None);
+    assert_eq!(dnd_starts(&sched(true, None, None), 100), None);
 }

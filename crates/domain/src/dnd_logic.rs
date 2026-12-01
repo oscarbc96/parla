@@ -292,3 +292,12 @@ pub fn dnd_ends(s: &DndStatus, now: i64, tz: &jiff::tz::TimeZone) -> Option<DndE
     };
     Some(DndEnds { at, day })
 }
+
+/// The next scheduled DND start strictly after `now`, when the schedule is
+/// enabled. `None` when it is off, has no window, or the window has started.
+pub fn dnd_starts(s: &DndStatus, now: i64) -> Option<i64> {
+    match (s.enabled, s.next_start, s.next_end) {
+        (true, Some(start), Some(end)) if start > now && end > start => Some(start),
+        _ => None,
+    }
+}

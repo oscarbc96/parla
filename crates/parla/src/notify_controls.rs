@@ -145,19 +145,25 @@ impl WorkspaceSession {
         }
     }
 
-    /// Arms one timer for the end of the user's pause so the rail and the
-    /// sidebar drop their paused marks; no timer while nothing is paused.
-    /// Not polling: it fires once and is re-armed only by a change.
+    /// Arms one timer for the earliest future boundary of the user's pause:
+    /// the next scheduled start, else the end of the pause now active, so
+    /// the badge, rail and sidebar marks follow both. No timer while nothing
+    /// is scheduled or paused. Not polling: it fires once and is re-armed
+    /// only by a change or its own firing.
     pub(crate) fn arm_pause_wake(&mut self, cx: &mut Context<Self>) {
         let now = components::now_secs(cx);
-        let end = self
+        let status = self
             .state
             .self_user
             .as_ref()
-            .and_then(|me| self.state.dnd.get(me))
-            .and_then(|d| domain::dnd_ends(d, now, &TimeZone::UTC))
-            .map(|e| e.at.timestamp().as_second())
-            .filter(|&end| end > now);
+            .and_then(|me| self.state.dnd.get(me));
+        let end = status.and_then(|d| {
+            domain::dnd_starts(d, now).or_else(|| {
+                domain::dnd_ends(d, now, &TimeZone::UTC)
+                    .map(|e| e.at.timestamp().as_second())
+                    .filter(|&end| end > now)
+            })
+        });
         if self.notify_runner.armed == end {
             return;
         }
@@ -173,7 +179,7 @@ impl WorkspaceSession {
                 s.notify_runner.timer = None;
                 s.notify_runner.armed = None;
                 s.arm_pause_wake(cx);
-                // The paused badge goes when the pause ends.
+                // The paused badge follows the pause starting or ending.
                 s.sync_badge_pause(cx);
                 // Reminder alerts held by the pause come now.
                 s.arm_reminder_wake(cx);
