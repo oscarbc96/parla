@@ -188,6 +188,7 @@ composer-emoji = Añadir emoji
 composer-gif = GIF
 composer-mention = Mencionar a alguien
 composer-commands = Comandos de barra
+composer-record = Grabar un clip
 composer-send = Enviar
 composer-key-hint = { $send } enviar { $dot } { $newline } nueva línea
 composer-key-enter = intro
@@ -1472,3 +1473,22 @@ plugin-install-cancel = Cancelar
 plugin-install-confirm = Instalar
 plugin-install-read-only = solo lectura
 plugin-install-manifest-note = Los permisos son el límite del propio complemento; el anfitrión los aplica en cada llamada.
+
+## Clip recorder (composer)
+
+clip-recorder-max = máx. { $time }
+clip-recorder-level = Nivel de audio
+clip-recorder-audio = Audio
+clip-recorder-default-device = Micrófono del sistema
+clip-recorder-discard = Descartar
+clip-recorder-stop = Detener
+clip-recorder-send = Enviar clip
+clip-recorder-close = Cerrar
+clip-recorder-open-settings = Abrir Ajustes del Sistema
+clip-recorder-error-denied = Parla no puede usar el micrófono. Permítelo en Ajustes del Sistema, Privacidad y seguridad, Micrófono, y vuelve a intentarlo.
+clip-recorder-error-device = No se ha podido abrir ningún micrófono.
+clip-recorder-error-write = No se ha podido guardar el clip.
+clip-recorder-error-unsupported = Grabar clips no está disponible en este sistema.
+clip-review-title = Clip grabado
+clip-review-caption = Añade un texto…
+clip-review-retake = Repetir

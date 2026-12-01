@@ -188,6 +188,7 @@ composer-emoji = Afegeix un emoji
 composer-gif = GIF
 composer-mention = Menciona algú
 composer-commands = Ordres de barra
+composer-record = Grava un clip
 composer-send = Envia
 composer-key-hint = { $send } envia { $dot } { $newline } nova línia
 composer-key-enter = intro
@@ -1472,3 +1473,22 @@ plugin-install-cancel = Cancel·la
 plugin-install-confirm = Instal·la
 plugin-install-read-only = només lectura
 plugin-install-manifest-note = Els permisos són el límit del mateix connector; l'amfitrió els aplica a cada crida.
+
+## Clip recorder (composer)
+
+clip-recorder-max = màx. { $time }
+clip-recorder-level = Nivell d'àudio
+clip-recorder-audio = Àudio
+clip-recorder-default-device = Micròfon del sistema
+clip-recorder-discard = Descarta
+clip-recorder-stop = Atura
+clip-recorder-send = Envia el clip
+clip-recorder-close = Tanca
+clip-recorder-open-settings = Obre la Configuració del Sistema
+clip-recorder-error-denied = Parla no pot fer servir el micròfon. Permet-ho a Configuració del Sistema, Privacitat i seguretat, Micròfon, i torna-ho a provar.
+clip-recorder-error-device = No s'ha pogut obrir cap micròfon.
+clip-recorder-error-write = No s'ha pogut desar el clip.
+clip-recorder-error-unsupported = Gravar clips no està disponible en aquest sistema.
+clip-review-title = Clip gravat
+clip-review-caption = Afegeix un text…
+clip-review-retake = Torna a gravar

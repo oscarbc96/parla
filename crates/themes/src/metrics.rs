@@ -888,6 +888,18 @@ pub const LAYOUT_CLIP_WIDTH: Pixels = px(480.0);
 /// Token `layout.clip-height`.
 pub const LAYOUT_CLIP_HEIGHT: Pixels = px(270.0);
 
+/// Token `layout.clip-thumb-width`.
+pub const LAYOUT_CLIP_THUMB_WIDTH: Pixels = px(168.0);
+
+/// Token `layout.clip-thumb-height`.
+pub const LAYOUT_CLIP_THUMB_HEIGHT: Pixels = px(96.0);
+
+/// Token `layout.rec-dot`.
+pub const LAYOUT_REC_DOT: Pixels = px(10.0);
+
+/// Token `layout.wave-bar`.
+pub const LAYOUT_WAVE_BAR: Pixels = px(3.0);
+
 /// Token `layout.pdf-page-width`.
 pub const LAYOUT_PDF_PAGE_WIDTH: Pixels = px(84.0);
 

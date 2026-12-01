@@ -26,6 +26,8 @@ use crate::timeline::TimelineEvent;
 use crate::upload::{Refusal, refusals_text};
 use i18n::{Localizer, Translate as _};
 
+mod recorder;
+
 actions!(
     composer,
     [
@@ -343,6 +345,17 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// Uploads a recorded clip (a temp file the session owns from here on)
+    /// as one message, `caption` as its text.
+    fn send_clip(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _clip: crate::clip_recorder::RecordedClip,
+        _caption: Option<String>,
+        _cx: &mut App,
+    ) {
+    }
     /// Sends the picked GIF as an uploaded file (`gifs.send_as = upload`);
     /// `send` is false when it goes into the draft instead. Returns whether the
     /// session took it: the default is false, and the composer sends the link.
@@ -535,6 +548,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     join_shown: bool,
     /// The Join strip's words, built when the language changes.
     join_text: JoinText,
+    /// The clip recorder and its review, in place of the message box while open.
+    recorder: recorder::RecorderUi,
     _input_changed: Subscription,
     /// Tells the session about the user's own typing (never a restored draft).
     _input_typed: Subscription,
@@ -664,6 +679,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_focus: cx.focus_handle(),
             join_shown: false,
             join_text: JoinText::new(cx),
+            recorder: recorder::RecorderUi::default(),
             _input_changed: sub,
             _input_typed: typed,
         }
@@ -1740,6 +1756,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.notice = None;
             self.snippet_offer = None;
             self.oversized = None;
+            // A clip is recorded for the conversation it started in.
+            self.discard_recorder(cx);
             cx.notify();
         }
     }
@@ -4404,6 +4422,9 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             self.join_shown = true;
             return self.render_join(cx).into_any_element();
         }
+        if let Some(card) = self.render_recorder(window, cx) {
+            return card;
+        }
         // The join landed while Join had the focus: the draft is waiting.
         if std::mem::take(&mut self.join_shown) && self.join_focus.is_focused(window) {
             self.refocus = true;
@@ -4443,6 +4464,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         let emoji_picker = self.emoji_picker.clone();
         let gif_picker = self.gif_picker.clone();
         let gif_button = self.gif_button_shown(cx);
+        let record_button = self.record_button_shown(cx);
         let send_later_menu = self.render_send_later(cx).map(float_above);
         let slash_notice = self.slash_notice(cx.localizer());
         let slash_open = self.slash_open_label(cx);
@@ -4731,6 +4753,20 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                     .mx(themes::metrics::SPACE_1)
                                     .bg(colors.border),
                             )
+                            .when(record_button, |d| {
+                                d.child(
+                                    action_button(
+                                        "composer-record",
+                                        IconName::Mic,
+                                        themes::metrics::ICON_SIZE_LG,
+                                        |cx| t!(cx, "composer-record").into_owned(),
+                                        colors,
+                                    )
+                                    .role(gpui::Role::Button)
+                                    .aria_label(t!(cx, "composer-record").into_owned())
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_recorder(cx))),
+                                )
+                            })
                             .child(
                                 action_button(
                                     "composer-commands",

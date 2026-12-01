@@ -11,6 +11,10 @@ glob = "crates/components/src/composer.rs"
 scenarios = ["composer_*", "empty_conversation"]
 
 [[map]]
+glob = "crates/components/src/{clip_recorder,composer/recorder}.rs"
+scenarios = ["composer_record_button", "composer_clip_*"]
+
+[[map]]
 glob = "crates/components/src/text_input/**"
 scenarios = ["composer_custom_emoji"]
 

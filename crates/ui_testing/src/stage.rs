@@ -788,6 +788,9 @@ impl Stage {
                     composer.update(cx, |c, cx| c.toggle_language_menu(window, cx));
                 }
             }
+            if let Some(stage) = d.clip {
+                stage_clip_recorder(&composer, stage, cx);
+            }
             if let Some(stage) = d.send_later {
                 composer.update(cx, |c, cx| {
                     c.open_send_later(cx);
@@ -1983,4 +1986,86 @@ impl StageVideo {
         )
         .into_any_element()
     }
+}
+
+/// A clip backend for scenarios: names a synthetic microphone and records
+/// nothing; it holds each capture's events so none ends on its own.
+#[derive(Default)]
+struct StagedClipBackend {
+    held: std::cell::RefCell<Vec<components::clip_recorder::RecorderEvents>>,
+}
+
+struct StagedCapture;
+
+impl components::clip_recorder::ClipCapture for StagedCapture {
+    fn stop(&mut self) {}
+    fn cancel(&mut self) {}
+}
+
+impl components::clip_recorder::ClipBackend for StagedClipBackend {
+    fn device_name(&self, _cx: &App) -> Option<String> {
+        Some("Studio Display Microphone".into())
+    }
+    fn start(
+        &self,
+        _path: std::path::PathBuf,
+        events: components::clip_recorder::RecorderEvents,
+        _cx: &App,
+    ) -> Box<dyn components::clip_recorder::ClipCapture> {
+        self.held.borrow_mut().push(events);
+        Box::new(StagedCapture)
+    }
+}
+
+/// The board's waveform (ComposerExtras "Clip recorder"), in 40ths of the
+/// bar height: the first 29 bars recorded.
+const STAGED_WAVE: [u8; 29] = [
+    8, 14, 22, 30, 18, 12, 26, 34, 38, 24, 16, 10, 20, 28, 36, 32, 22, 14, 8, 12, 18, 26, 30, 24,
+    16, 10, 14, 20, 12,
+];
+
+fn stage_clip_recorder(
+    composer: &Entity<Composer<ScenarioSession>>,
+    stage: crate::scenario::ClipStage,
+    cx: &mut App,
+) {
+    use crate::scenario::ClipStage;
+    use components::clip_recorder::{
+        ClipRecorderBackend, Level, RecordedClip, RecorderFailure, RecorderInput,
+    };
+    cx.set_global(ClipRecorderBackend(Rc::new(StagedClipBackend::default())));
+    if stage == ClipStage::Button {
+        return;
+    }
+    composer.update(cx, |c, cx| {
+        c.recorder_input(RecorderInput::Open, cx);
+        match stage {
+            ClipStage::Button => {}
+            ClipStage::Recording => {
+                let last = STAGED_WAVE.len() as u64 - 1;
+                for (i, h) in STAGED_WAVE.iter().enumerate() {
+                    c.recorder_input(
+                        RecorderInput::Level(Level {
+                            elapsed_ms: 37_000 - (last - i as u64) * 100,
+                            peak: f32::from(*h) / 40.0,
+                        }),
+                        cx,
+                    );
+                }
+            }
+            ClipStage::Review => {
+                c.recorder_input(RecorderInput::Stop, cx);
+                c.recorder_input(
+                    RecorderInput::Finished(Ok(RecordedClip {
+                        path: std::path::PathBuf::from("clip-staged.m4a"),
+                        duration_ms: 42_000,
+                    })),
+                    cx,
+                );
+            }
+            ClipStage::Denied => {
+                c.recorder_input(RecorderInput::Finished(Err(RecorderFailure::Denied)), cx)
+            }
+        }
+    });
 }

@@ -3,6 +3,7 @@
 //! provider-specific may appear here; the provider hands in a
 //! `domain::CallSurface` that carries every host and path.
 
+pub mod clip;
 pub mod frames;
 pub mod ladder;
 pub mod native;

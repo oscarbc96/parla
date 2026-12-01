@@ -18,6 +18,14 @@ pub async fn request_camera_permission() -> Permission {
     Permission::Unsupported
 }
 
+pub fn microphone_permission() -> Permission {
+    Permission::Unsupported
+}
+
+pub async fn request_microphone_permission() -> Permission {
+    Permission::Unsupported
+}
+
 pub fn screen_permission() -> Permission {
     Permission::Unsupported
 }

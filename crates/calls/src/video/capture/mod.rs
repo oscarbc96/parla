@@ -180,6 +180,17 @@ pub async fn request_camera_permission() -> Permission {
     imp::request_camera_permission().await
 }
 
+/// Microphone permission now, without prompting.
+pub fn microphone_permission() -> Permission {
+    imp::microphone_permission()
+}
+
+/// Asks for microphone permission (a prompt the first time only) and
+/// resolves with the answer.
+pub async fn request_microphone_permission() -> Permission {
+    imp::request_microphone_permission().await
+}
+
 /// Screen recording permission now, without prompting. macOS reports only
 /// granted or not; "not" is [`Permission::Denied`].
 pub fn screen_permission() -> Permission {

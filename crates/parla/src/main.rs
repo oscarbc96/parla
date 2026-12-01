@@ -198,6 +198,7 @@ fn main() {
         // Settings first asks. It needs the app's store handle, so it is set
         // after the store, before any window.
         parla::plugins::install(cx, &ConfigPaths::discover());
+        parla::clip_recorder::install(cx);
         // Close the databases and join the store threads before exit: SQLCipher's
         // `atexit` hook frees its crypto state under any thread still running.
         let (quit_store, executor) = (sqlite.clone(), cx.background_executor().clone());

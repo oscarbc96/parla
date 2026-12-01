@@ -18,6 +18,19 @@ use std::rc::Rc;
 
 use crate::session::{WorkspaceSession, new_client_id};
 
+/// What becomes of a temp file handed to the upload path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Adopt {
+    /// Waits in the draft until Send.
+    Stage,
+    /// Goes out at once with the files already attached to the draft,
+    /// `text` as the message (the draft is cleared).
+    Send { text: Option<String> },
+    /// Goes out at once on its own, `text` as the message; the draft's text
+    /// and attachments stay (a recorded clip).
+    SendAlone { text: Option<String> },
+}
+
 /// The draft a staged file belongs to: a conversation, or one of its threads.
 type StageKey = (ConversationId, Option<MessageTs>);
 
@@ -349,7 +362,7 @@ impl WorkspaceSession {
         thread: Option<MessageTs>,
         path: PathBuf,
         name: String,
-        send: bool,
+        then: Adopt,
         cx: &mut Context<Self>,
     ) {
         let dir = self.upload_temp_dir();
@@ -368,6 +381,9 @@ impl WorkspaceSession {
             );
         };
         upload.name = name.as_str().into();
+        if let Adopt::SendAlone { text } = then {
+            return self.send_alone(c, thread, upload, text, cx);
+        }
         self.files.next_id += 1;
         self.files.staged.push(Staged {
             key: (c.clone(), thread.clone()),
@@ -378,9 +394,49 @@ impl WorkspaceSession {
             state: StagedState::Ready,
         });
         self.staged_changed(cx);
-        if send {
-            self.send_staged(c, thread, None, cx);
+        if let Adopt::Send { text } = then {
+            self.send_staged(c, thread, text, cx);
         }
+    }
+
+    /// Uploads `upload` as a message of its own, `text` as its text, without
+    /// touching the draft's text or its attached files. It shows as an
+    /// uploading chip until it lands, with Retry and Remove if it fails.
+    fn send_alone(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        upload: Upload,
+        text: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.connection != Connection::Online {
+            cleanup_temp(&[upload.path], &self.upload_temp_dir());
+            return self.file_error(
+                i18n::LocalizedText::new("parla", "file-error-needs-connection"),
+                cx,
+            );
+        }
+        self.files.next_id += 1;
+        let batch = self.files.next_id;
+        self.files.next_id += 1;
+        self.files.staged.push(Staged {
+            key: (c, thread),
+            id: self.files.next_id,
+            upload,
+            lines: 0,
+            batch: Some(batch),
+            state: StagedState::Ready,
+        });
+        self.files.batches.insert(
+            batch,
+            Batch {
+                text,
+                abort: None,
+                attempt: 0,
+            },
+        );
+        self.start_batch(batch, cx);
     }
 
     /// Attaches a snippet created from a long paste: its text is written to a temp file on
@@ -955,7 +1011,7 @@ mod tests {
                 None,
                 path.clone(),
                 "party cat.gif".into(),
-                false,
+                Adopt::Stage,
                 cx,
             );
             let staged = s.staged_files(&cid("C1"), None);
@@ -977,7 +1033,14 @@ mod tests {
         std::fs::write(&path, b"GIF89a").unwrap();
         session.update(cx, |s, cx| {
             s.files.upload_dir = Some(dir.path().to_path_buf());
-            s.adopt_upload(cid("C1"), None, path.clone(), "cat.gif".into(), true, cx);
+            s.adopt_upload(
+                cid("C1"),
+                None,
+                path.clone(),
+                "cat.gif".into(),
+                Adopt::Send { text: None },
+                cx,
+            );
         });
         cx.run_until_parked();
         let uploads: Vec<_> = provider
@@ -991,5 +1054,100 @@ mod tests {
         };
         assert_eq!(files[0].name.as_ref(), "cat.gif");
         assert!(!path.exists());
+    }
+
+    /// A recorded clip goes out as one audio upload with its caption as the
+    /// message text, and its temp file goes with it.
+    #[gpui::test]
+    async fn a_recorded_clip_is_sent_with_its_caption(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let (provider, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip-1a2b3c4d.m4a");
+        std::fs::write(&path, b"m4a").unwrap();
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(dir.path().to_path_buf());
+            s.send_clip(
+                cid("C1"),
+                None,
+                components::clip_recorder::RecordedClip {
+                    path: path.clone(),
+                    duration_ms: 4_000,
+                },
+                Some("standup notes".into()),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads: Vec<_> = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .collect();
+        assert_eq!(uploads.len(), 1);
+        let domain::test_support::Call::Upload { files, text, .. } = &uploads[0] else {
+            unreachable!()
+        };
+        assert_eq!(files[0].name.as_ref(), "clip-1a2b3c4d.m4a");
+        assert_eq!(files[0].mime.as_ref(), "audio/mp4");
+        assert_eq!(text.as_deref(), Some("standup notes"));
+        assert!(!path.exists());
+    }
+
+    /// Sending a clip sends only the clip: files attached to the draft and
+    /// the draft's text stay for the message being written.
+    #[gpui::test]
+    async fn a_clip_leaves_the_draft_and_its_attachments_alone(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let (provider, session) = session(cx);
+        let uploads_dir = tempfile::tempdir().unwrap();
+        let draft_dir = tempfile::tempdir().unwrap();
+        let clip = uploads_dir.path().join("clip-0f0f0f0f.m4a");
+        std::fs::write(&clip, b"m4a").unwrap();
+        let key = domain::DraftKey {
+            conversation: cid("C1"),
+            thread: None,
+        };
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(uploads_dir.path().to_path_buf());
+            s.set_draft(key.clone(), "half-written reply", cx);
+            stage_one(s, draft_dir.path(), "notes.txt", cx);
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.send_clip(
+                cid("C1"),
+                None,
+                components::clip_recorder::RecordedClip {
+                    path: clip.clone(),
+                    duration_ms: 2_000,
+                },
+                Some("listen".into()),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        let uploads: Vec<_> = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .collect();
+        assert_eq!(uploads.len(), 1);
+        let domain::test_support::Call::Upload { files, text, .. } = &uploads[0] else {
+            unreachable!()
+        };
+        assert_eq!(files.len(), 1, "only the clip goes out");
+        assert_eq!(files[0].name.as_ref(), "clip-0f0f0f0f.m4a");
+        assert_eq!(text.as_deref(), Some("listen"));
+        session.read_with(cx, |s, _| {
+            assert_eq!(
+                s.draft(&key).map(|d| d.text.to_string()).as_deref(),
+                Some("half-written reply")
+            );
+            let staged = s.staged_files(&cid("C1"), None);
+            assert_eq!(staged.len(), 1);
+            assert_eq!(staged[0].name.as_ref(), "notes.txt");
+            assert_eq!(staged[0].state, StagedState::Ready);
+        });
     }
 }

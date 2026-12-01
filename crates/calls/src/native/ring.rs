@@ -40,6 +40,11 @@ impl Ring {
             .wrapping_sub(self.tail.load(Ordering::Acquire))
     }
 
+    /// Nothing is queued.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// Samples dropped because the ring was full.
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)

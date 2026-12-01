@@ -305,6 +305,45 @@ impl ClipController {
         }
     }
 
+    /// A clip already on disk (a recording in review): nothing to fetch, no
+    /// poster and no captions.
+    pub fn local(
+        path: PathBuf,
+        name: &str,
+        size: u64,
+        duration_ms: Option<u64>,
+        factory: PlayerFactory,
+    ) -> Self {
+        Self {
+            state: ClipState::Poster,
+            source: None,
+            dest: Some(path),
+            duration_ms,
+            name: SharedString::from(name.to_string()),
+            poster: None,
+            size,
+            factory,
+            player: None,
+            frame: None,
+            refresh_frames: 0,
+            speed: NORMAL_SPEED,
+            speed_menu: false,
+            volume: 1.0,
+            muted: false,
+            vtt: None,
+            captions_on: false,
+            captions_fetching: false,
+            captions_error: false,
+            captions: None,
+            shown_cue: None,
+            cue_changed: false,
+            bars: Bars::default(),
+            labels: None,
+            label_builds: 0,
+            on: None,
+        }
+    }
+
     /// The view's control handler, built once when the clip opens.
     pub fn set_on(&mut self, on: OnClipControl) {
         self.on = Some(on);
@@ -617,17 +656,21 @@ impl ClipController {
     pub fn click(&mut self) -> ClipAction {
         match self.state.clone() {
             ClipState::Poster => {
-                let (Some(url), Some(dest)) = (self.source.clone(), self.dest.clone()) else {
+                let Some(dest) = self.dest.clone() else {
+                    self.state = ClipState::Fallback(ClipFailure::NoSource);
+                    return ClipAction::None;
+                };
+                if dest.is_file() {
+                    self.apply(ClipEvent::Click);
+                    self.downloaded();
+                    return ClipAction::None;
+                }
+                let Some(url) = self.source.clone() else {
                     self.state = ClipState::Fallback(ClipFailure::NoSource);
                     return ClipAction::None;
                 };
                 self.apply(ClipEvent::Click);
-                if dest.is_file() {
-                    self.downloaded();
-                    ClipAction::None
-                } else {
-                    ClipAction::Download { url, dest }
-                }
+                ClipAction::Download { url, dest }
             }
             ClipState::Playing => {
                 self.apply(ClipEvent::Click);

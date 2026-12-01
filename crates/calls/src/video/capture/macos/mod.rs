@@ -228,6 +228,14 @@ pub async fn request_camera_permission() -> Permission {
     camera::request_permission().await
 }
 
+pub fn microphone_permission() -> Permission {
+    camera::permission_for(camera::Media::Microphone)
+}
+
+pub async fn request_microphone_permission() -> Permission {
+    camera::request_permission_for(camera::Media::Microphone).await
+}
+
 pub fn screen_permission() -> Permission {
     if objc2_core_graphics::CGPreflightScreenCaptureAccess() {
         Permission::Granted
