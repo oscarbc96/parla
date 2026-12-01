@@ -10,7 +10,7 @@ use domain::{
 use slack_api::{SearchFile, SearchMessage};
 
 use crate::SlackProvider;
-use crate::map::{map_conversation, map_message_as, map_user, ts_opt};
+use crate::map::{map_conversation, map_message_parsed, map_user, ts_opt};
 use crate::provider::OrFail;
 
 /// Match delimiters the server wraps around hits when `highlight` is on.
@@ -111,6 +111,21 @@ pub fn snippet(text: &str) -> String {
     slack_markup::plain_text(&strip_hl(text))
 }
 
+fn map_hit(hit: SearchMessage, me: Option<&str>) -> MessageHit {
+    let SearchMessage { channel, message } = hit;
+    // Markers go before mapping so `plain` and `mentions` are clean.
+    let mut message = message;
+    message.text = strip_hl(&message.text);
+    let text = slack_markup::ParsedText::new(&message.text);
+    let snippet = Arc::from(text.plain_text());
+    let message = map_message_parsed(&channel, message, me, text);
+    MessageHit {
+        message,
+        snippet,
+        source: HitSource::Remote,
+    }
+}
+
 impl SlackProvider {
     pub(crate) async fn do_search_messages(
         &self,
@@ -127,22 +142,7 @@ impl SlackProvider {
             .await
             .or_fail(&self.sh)?;
         let me = Some(self.sh.self_user.as_str());
-        let items = r
-            .items
-            .into_iter()
-            .map(|SearchMessage { channel, message }| {
-                // Markers go before mapping so `plain` and `mentions` are clean.
-                let mut message = message;
-                message.text = strip_hl(&message.text);
-                let snippet = Arc::from(slack_markup::plain_text(&message.text));
-                let message = map_message_as(&channel, message, me);
-                MessageHit {
-                    message,
-                    snippet,
-                    source: HitSource::Remote,
-                }
-            })
-            .collect();
+        let items = r.items.into_iter().map(|hit| map_hit(hit, me)).collect();
         Ok(Page {
             items,
             next: r.next_cursor.map(Arc::from),
@@ -238,4 +238,32 @@ fn first_share_channel(f: &slack_api::File) -> Option<String> {
         .values()
         .filter_map(|scope| scope.as_object()?.keys().next().cloned())
         .next()
+}
+
+#[cfg(test)]
+mod parse_once_tests {
+    use super::*;
+
+    /// Perf guard: a search hit needs the snippet, the rich text and the mentions
+    /// of one text, and parses that text once for all three.
+    #[test]
+    fn a_search_hit_parses_its_text_once() {
+        let message: slack_api::types::Message = serde_json::from_str(
+            r#"{"type":"message","ts":"1700000000.000100","user":"U0000001",
+                "text":"rolled \ue000back\ue001 <@U0000002> *now*"}"#,
+        )
+        .unwrap();
+        let before = slack_markup::text_parses();
+        let hit = map_hit(
+            SearchMessage {
+                channel: "C0000001".into(),
+                message,
+            },
+            Some("U0000002"),
+        );
+        assert_eq!(slack_markup::text_parses() - before, 1);
+        assert_eq!(&*hit.snippet, "rolled back @U0000002 now");
+        assert_eq!(&*hit.message.plain, "rolled back @U0000002 now");
+        assert_eq!(hit.message.mentions.len(), 1);
+    }
 }

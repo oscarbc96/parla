@@ -17,6 +17,16 @@ pub fn parse_message(
     attachments: Option<&RawValue>,
     room: Option<&RawValue>,
 ) -> RichText {
+    combine(|| mrkdwn::parse(text), blocks, attachments, room)
+}
+
+/// [`parse_message`] with the text parsed only when the blocks do not replace it.
+pub(crate) fn combine(
+    text: impl FnOnce() -> RichText,
+    blocks: Option<&RawValue>,
+    attachments: Option<&RawValue>,
+    room: Option<&RawValue>,
+) -> RichText {
     let parsed = |r: &RawValue| serde_json::from_str::<Value>(r.get()).ok();
     let from_blocks = blocks
         .and_then(parsed)
@@ -31,7 +41,7 @@ pub fn parse_message(
     let mut out = if renders {
         from_blocks
     } else {
-        let mut o = mrkdwn::parse(text).blocks.to_vec();
+        let mut o = text().blocks.to_vec();
         o.extend(from_blocks);
         o
     };

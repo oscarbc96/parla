@@ -327,3 +327,108 @@ async fn errors_do_not_echo_request() {
     assert!(!text.contains("xoxc") && !text.contains("xoxd") && !text.contains("secretcookie"));
     assert!(!text.contains(&port.to_string()), "{text}");
 }
+
+async fn reply_to<R: serde::de::DeserializeOwned>(body: &str) -> Result<R, ApiError> {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+    client(config(&server))
+        .call::<R>(method::AUTH_TEST, &[], Priority::User)
+        .await
+}
+
+/// Perf guard: a reply decodes straight into its type, with no JSON tree in
+/// between, so a raw field is the server's own bytes and not a re-serialised copy.
+#[tokio::test]
+async fn raw_fields_keep_the_wire_bytes() {
+    #[derive(Debug, serde::Deserialize)]
+    struct Raw {
+        blocks: Box<serde_json::value::RawValue>,
+    }
+    let r: Raw = reply_to(r#"{"ok":true,"blocks":[ {"type" : "x", "u":"a\/b"} ]}"#)
+        .await
+        .unwrap();
+    assert_eq!(r.blocks.get(), r#"[ {"type" : "x", "u":"a\/b"} ]"#);
+}
+
+/// The envelope is read leniently: only a literal `"ok":true` is success, the last
+/// `ok` wins, and anything else is an error named by `error` when that is a string.
+#[tokio::test]
+async fn envelope_is_lenient_about_shape() {
+    let slack_error = |r: Result<serde::de::IgnoredAny, ApiError>| match r {
+        Err(ApiError::Slack { error, needed, .. }) => (error, needed),
+        other => panic!("unexpected {other:?}"),
+    };
+    for body in [
+        "[]",
+        "7",
+        r#""ok""#,
+        "null",
+        "{}",
+        r#"{"ok":"true"}"#,
+        r#"{"ok":1}"#,
+        r#"{"ok":false,"error":{"code":1},"needed":[1]}"#,
+        r#"{"ok":true,"ok":null}"#,
+    ] {
+        assert_eq!(
+            slack_error(reply_to(body).await),
+            ("unknown_error".to_string(), None),
+            "{body}"
+        );
+    }
+    assert_eq!(
+        slack_error(reply_to(r#"{"error":"e1","needed":"n1","extra":{"ok":true}}"#).await),
+        ("e1".to_string(), Some("n1".to_string()))
+    );
+    assert_eq!(
+        slack_error(reply_to(r#"{"ok":true,"error":"first","error":"last","ok":false}"#).await),
+        ("last".to_string(), None)
+    );
+    let last_ok = reply_to::<serde::de::IgnoredAny>(r#"{"ok":false,"ok":true}"#).await;
+    assert!(last_ok.is_ok(), "{last_ok:?}");
+    assert!(matches!(
+        reply_to::<serde::de::IgnoredAny>(r#"{"error":"invalid_auth"}"#).await,
+        Err(ApiError::InvalidAuth)
+    ));
+}
+
+/// A reply that is not JSON reports the parser's own message at the root.
+#[tokio::test]
+async fn malformed_json_is_a_decode_error_at_the_root() {
+    for body in [
+        "",
+        "not json",
+        r#"{"ok":true,"team_id":"#,
+        r#"{"ok":true,"team_id":"T1"} trailing"#,
+        r#"{"ok":true,"team_id":[1,}"#,
+    ] {
+        let want = serde_json::from_str::<serde_json::Value>(body)
+            .unwrap_err()
+            .to_string();
+        match reply_to::<AuthTest>(body).await {
+            Err(ApiError::Decode {
+                pointer, message, ..
+            }) => {
+                assert_eq!(pointer, "", "{body}");
+                assert_eq!(message, want, "{body}");
+            }
+            other => panic!("unexpected {other:?} for {body}"),
+        }
+    }
+}
+
+/// Entries of `files` that do not decode are skipped; the rest keep their order.
+#[test]
+fn files_typed_skips_entries_that_do_not_decode() {
+    let m: slack_api::types::Message = serde_json::from_str(
+        r#"{"ts":"1.0","files":[{"id":"F0000001","name":"a.txt"},7,{"id":5},{"id":"F0000002"}]}"#,
+    )
+    .unwrap();
+    let ids: Vec<_> = m.files_typed().into_iter().map(|f| f.id).collect();
+    assert_eq!(ids, ["F0000001", "F0000002"]);
+    let none: slack_api::types::Message =
+        serde_json::from_str(r#"{"ts":"1.0","files":{"not":"a list"}}"#).unwrap();
+    assert!(none.files_typed().is_empty());
+}

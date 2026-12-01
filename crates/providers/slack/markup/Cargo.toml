@@ -9,6 +9,10 @@ autotests = false
 [lib]
 path = "src/lib.rs"
 
+[features]
+# Test-only: counts mrkdwn text parses (`text_parses`) so callers can pin "parsed once".
+test-support = []
+
 # One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
 [[test]]
 name = "it"

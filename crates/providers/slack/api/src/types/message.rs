@@ -74,10 +74,10 @@ impl Message {
     pub fn files_typed(&self) -> Vec<super::file::File> {
         self.files
             .as_ref()
-            .and_then(|r| serde_json::from_str::<Vec<serde_json::Value>>(r.get()).ok())
+            .and_then(|r| serde_json::from_str::<Vec<&RawValue>>(r.get()).ok())
             .unwrap_or_default()
             .into_iter()
-            .filter_map(|v| serde_json::from_value(v).ok())
+            .filter_map(|v| serde_json::from_str(v.get()).ok())
             .collect()
     }
 

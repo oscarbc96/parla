@@ -37,6 +37,7 @@ zeroize.workspace = true
 jiff.workspace = true
 slack_api = { path = "../api", features = ["test-support"] }
 slack_auth = { path = "../auth", features = ["test-support"] }
+slack_markup = { path = "../markup", features = ["test-support"] }
 slack_realtime = { path = "../realtime", features = ["test-support"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }

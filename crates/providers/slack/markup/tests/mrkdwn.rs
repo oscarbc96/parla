@@ -540,3 +540,34 @@ fn the_shrug_renders_literally_with_both_underscores() {
             .any(|i| matches!(i, Inline::Text { style, .. } if style.italic))
     );
 }
+
+/// `ParsedText` gives the same views as the functions that parse the text themselves.
+#[test]
+fn parsed_text_matches_the_one_shot_functions() {
+    use serde_json::value::RawValue;
+    use slack_markup::{ParsedText, parse_message};
+    let raw = |s: &str| RawValue::from_string(s.to_string()).unwrap();
+    let rendering =
+        raw(r#"[{"type":"section","text":{"type":"mrkdwn","text":"shown <@U0000003>"}}]"#);
+    let unsupported = raw(r#"[{"type":"mystery"}]"#);
+    let attachments = raw(r#"[{"text":"attached *words*"}]"#);
+    for text in [
+        "",
+        "plain",
+        "hi <@U0000001> and <!subteam^S0000001|@team> <!here> *bold* :wave:",
+        "> quoted <@U0000002>\n```code <@U0000009>```\n- item",
+    ] {
+        let p = || ParsedText::new(text);
+        assert_eq!(p().mentions(), mentions(text), "{text}");
+        assert_eq!(p().plain_text(), plain_text(text), "{text}");
+        for blocks in [None, Some(&*rendering), Some(&*unsupported)] {
+            for atts in [None, Some(&*attachments)] {
+                assert_eq!(
+                    p().into_message(blocks, atts, None),
+                    parse_message(text, blocks, atts, None),
+                    "{text}"
+                );
+            }
+        }
+    }
+}

@@ -132,14 +132,25 @@ fn reactions(m: &types::Message, me: Option<&str>) -> Arc<[Reaction]> {
 
 /// `me`: the signed-in user, to flag own reactions.
 pub fn map_message_as(channel: &str, m: types::Message, me: Option<&str>) -> Message {
+    let text = slack_markup::ParsedText::new(&m.text);
+    map_message_parsed(channel, m, me, text)
+}
+
+/// [`map_message_as`] for a caller that already parsed `m.text` into `text`.
+pub(crate) fn map_message_parsed(
+    channel: &str,
+    m: types::Message,
+    me: Option<&str>,
+    text: slack_markup::ParsedText,
+) -> Message {
     let thread_root = m.thread_ts.as_deref().filter(|t| *t != m.ts).map(ts_of);
-    let rich = slack_markup::parse_message(
-        &m.text,
+    // The mentions come from the text even when the blocks replace it.
+    let mentions: Arc<[_]> = text.mentions().into();
+    let rich = text.into_message(
         m.blocks.as_deref(),
         m.attachments.as_deref(),
         m.room.as_deref(),
     );
-    let mentions: Arc<[_]> = slack_markup::mentions(&m.text).into();
     let reactions = reactions(&m, me);
     let files: Arc<[domain::FileRef]> =
         m.files_typed().iter().map(crate::files::map_file).collect();
@@ -699,5 +710,44 @@ mod avatar_tests {
             None
         );
         assert_eq!(map_profile(raw(None)).image, None);
+    }
+}
+
+#[cfg(test)]
+mod parse_once_tests {
+    use super::*;
+
+    fn message(json: &str) -> types::Message {
+        serde_json::from_str(json).unwrap()
+    }
+
+    /// Perf guard: the rich text and the mentions come from one parse of the text.
+    #[test]
+    fn a_text_only_message_parses_its_text_once() {
+        let m = message(
+            r#"{"type":"message","ts":"1700000000.000100","user":"U0000001",
+                "text":"hi <@U0000002> and <!here> *bold*"}"#,
+        );
+        let before = slack_markup::text_parses();
+        let d = map_message("C0000001", m);
+        assert_eq!(slack_markup::text_parses() - before, 1);
+        assert_eq!(&*d.plain, "hi @U0000002 and @here bold");
+        assert_eq!(d.mentions.len(), 2);
+    }
+
+    /// Blocks that render replace the text, whose mentions still count.
+    #[test]
+    fn rendering_blocks_still_take_mentions_from_the_text() {
+        let m = message(
+            r#"{"type":"message","ts":"1700000000.000100","user":"U0000001",
+                "text":"fallback <@U0000002>",
+                "blocks":[{"type":"section","text":{"type":"mrkdwn","text":"shown"}}]}"#,
+        );
+        let d = map_message("C0000001", m);
+        assert_eq!(&*d.plain, "shown");
+        assert_eq!(
+            &*d.mentions,
+            [domain::Mention::User(user_id("U0000002"))].as_slice()
+        );
     }
 }
