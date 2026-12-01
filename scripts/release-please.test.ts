@@ -35,17 +35,26 @@ describe("release-please config", () => {
       expect(config[k]).toBeUndefined();
     }
   });
-  test("releases have shipped, so no release-as pin keeps proposing one again", () => {
+  test("a release-as pin is only ever for a version not shipped yet", () => {
     expect(config.packages["."]["initial-version"]).toBe("0.0.1");
-    expect(config.packages["."]["release-as"]).toBeUndefined();
     // The manifest moves with every release: it holds a plain x.y.z version
     // no lower than the initial one.
     const shipped = (JSON.parse(readFileSync(join(root, ".release-please-manifest.json"), "utf8")) as any)["."];
     expect(shipped).toMatch(/^\d+\.\d+\.\d+$/);
     const parts = (v: string) => v.split(".").map(Number);
-    const [a, b] = [parts(shipped), parts("0.0.1")];
-    const cmp = a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-    expect(cmp).toBeGreaterThanOrEqual(0);
+    const cmp = (x: string, y: string) => {
+      const [a, b] = [parts(x), parts(y)];
+      return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    };
+    expect(cmp(shipped, "0.0.1")).toBeGreaterThanOrEqual(0);
+    // A pin chooses the next version (pre-1.0 a feat would otherwise bump the
+    // minor). Once that version ships the pin is stale and must go, or every
+    // later release would propose it again.
+    const pin = config.packages["."]["release-as"];
+    if (pin !== undefined) {
+      expect(pin).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(cmp(pin, shipped)).toBeGreaterThan(0);
+    }
   });
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {
     expect(config["bootstrap-sha"]).toBeUndefined();
