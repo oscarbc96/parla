@@ -1148,7 +1148,12 @@ impl Engine {
                             let ended = !matches!(state, LocalVideoState::On);
                             if ended {
                                 content = None;
-                                self.start_pending_screen(video, &mut content);
+                                if !self.start_pending_screen(video, &mut content) {
+                                    self.emit(CallEvent::LocalVideo {
+                                        kind: VideoKind::Screen,
+                                        state,
+                                    });
+                                }
                             } else if self.pending_screen.is_none() {
                                 self.emit(CallEvent::LocalVideo {
                                     kind: VideoKind::Screen,

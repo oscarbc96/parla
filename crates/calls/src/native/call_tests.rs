@@ -1813,6 +1813,71 @@ async fn a_screen_share_runs_on_a_second_connection() {
 }
 
 #[tokio::test]
+async fn a_denied_screen_share_reports_denied() {
+    let host = audio_host().await;
+    let content_host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content_host]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput {
+            open: Box::new(|_| Err(VideoError::PermissionDenied("no screen recording".into()))),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::Denied
+    );
+    live.call.leave();
+}
+
+#[tokio::test]
+async fn a_screen_capture_that_fails_mid_share_reports_failed() {
+    let host = audio_host().await;
+    let content_host = audio_host().await;
+    let server = signalling(Behaviour::Normal, vec![host.clone(), content_host]).await;
+    let (mut devices, played) = devices();
+    devices.video = Some(Arc::new(FakeCodecs));
+    let mut live = live_from(host, server, devices, played).await;
+
+    live.call.set_video(
+        VideoKind::Screen,
+        Some(VideoInput {
+            open: Box::new(|events| {
+                let (width, height) = (320, 180);
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(600));
+                    events(crate::video::capture::CaptureEvent::Failed(
+                        "the display went away".into(),
+                    ));
+                });
+                Ok((
+                    Box::new(crate::video::SyntheticSource::new(width, height, 15)),
+                    width,
+                    height,
+                ))
+            }),
+            fps: 15,
+            kbps: 600,
+        }),
+    );
+    assert_eq!(
+        local_video(&mut live.events, VideoKind::Screen).await,
+        LocalVideoState::On
+    );
+    match local_video(&mut live.events, VideoKind::Screen).await {
+        LocalVideoState::Failed(text) => assert!(text.contains("display"), "{text}"),
+        other => panic!("expected Failed, got {other:?}"),
+    }
+    live.call.leave();
+}
+
+#[tokio::test]
 async fn a_screen_share_without_a_content_join_fails() {
     let host = audio_host().await;
     let server = signalling(Behaviour::Normal, vec![host.clone()]).await;
