@@ -7,11 +7,15 @@
 //! window (swaps it for the mini call window). The manager
 //! owns it (one per app) and the inline stage under the bar gives it the frame
 //! slots while it is open.
+//!
+//! Sharing a screen also happens here (board ScreenShare): Share screen opens
+//! this window with the share picker over it, and while this person shares
+//! a pill at the top of the stage says what and offers Stop.
 
-use components::{CallBar, CallBarEvent};
+use components::{CallBar, CallBarEvent, SharePickerModel};
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, Render, SharedString, Subscription, Window,
-    div, prelude::*,
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, SharedString,
+    Subscription, Window, div, prelude::*,
 };
 use themes::{ActiveTheme, metrics};
 
@@ -27,6 +31,13 @@ pub struct CallWindow {
     title: SharedString,
     /// The header's Keep on top is on.
     keep_on_top: bool,
+    /// The share picker, while it is open.
+    picker: Option<SharePickerModel>,
+    /// Takes the picker's keys (Escape); focused when the picker opens.
+    picker_focus: FocusHandle,
+    picker_focused: bool,
+    /// What this person shares, for the pill.
+    sharing: Option<SharedString>,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -53,6 +64,10 @@ impl CallWindow {
                 empty: true,
                 title: SharedString::default(),
                 keep_on_top: false,
+                picker: None,
+                picker_focus: cx.focus_handle(),
+                picker_focused: false,
+                sharing: None,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -86,6 +101,19 @@ impl CallWindow {
         let mut changed = empty != self.empty || m.keep_on_top() != self.keep_on_top;
         self.empty = empty;
         self.keep_on_top = m.keep_on_top();
+        let picker = m.share_picker().cloned();
+        if picker != self.picker {
+            if picker.is_none() {
+                self.picker_focused = false;
+            }
+            self.picker = picker;
+            changed = true;
+        }
+        let sharing = m.sharing();
+        if sharing != self.sharing {
+            self.sharing = sharing;
+            changed = true;
+        }
         if let Some(model) = m.call_window_model(cx) {
             let title = SharedString::from(components::call_title(&model, cx));
             if title != self.title {
@@ -122,7 +150,7 @@ fn empty_model() -> components::CallBarModel {
 }
 
 impl Render for CallWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let colors = *cx.theme().colors();
         let l = i18n::gpui::localizer(cx);
@@ -157,14 +185,45 @@ impl Render for CallWindow {
                 cx,
             ))
         });
+        // While sharing: the pill over the top of the stage.
+        let pill = self.sharing.as_ref().map(|name| {
+            div()
+                .absolute()
+                .top(themes::metrics::SPACE_5)
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .px(themes::metrics::SPACE_5)
+                .child(components::share_pill(
+                    name,
+                    |_, cx| CallManager::toggle_screen(cx),
+                    cx,
+                ))
+        });
+        let picker = self.picker.as_ref().map(|p| {
+            if !self.picker_focused {
+                self.picker_focused = true;
+                self.picker_focus.focus(window, cx);
+            }
+            components::share_picker(
+                p,
+                &self.picker_focus,
+                |e, _, cx| CallManager::share_picker_event(e, cx),
+                cx,
+            )
+        });
         let body = div()
+            .relative()
             .flex()
             .flex_col()
             .size_full()
             .bg(colors.background)
             .text_color(colors.text)
             .child(area)
-            .child(self.bar.clone());
+            .child(self.bar.clone())
+            .children(pill)
+            .children(picker);
         div()
             .flex()
             .flex_col()

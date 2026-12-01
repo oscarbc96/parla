@@ -63,12 +63,12 @@ glob = "crates/components/src/command_palette.rs"
 scenarios = ["command_palette_open"]
 
 [[map]]
-glob = "crates/components/src/{huddle_bar,call_card,ring_banner,call_bar,call_mini,video_stage}.rs"
-scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window"]
+glob = "crates/components/src/{huddle_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker}.rs"
+scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
 glob = "crates/parla/src/{call_window,call_mini_window,call_video}.rs"
-scenarios = ["call_video_*", "call_window_*", "call_mini_window"]
+scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
 glob = "crates/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"

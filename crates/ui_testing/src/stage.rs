@@ -64,6 +64,8 @@ pub struct StageOptions {
     pub call_window: bool,
     /// With `call_window`: the header's Keep on top is on.
     pub keep_on_top: bool,
+    /// With `call_window`: render at the window's minimum size.
+    pub call_min_size: bool,
     /// Show the scenario's call as the mini call window does (no video: the
     /// speaker's initials).
     pub call_mini: bool,
@@ -592,6 +594,9 @@ pub struct Stage {
     /// The body is a call window (video over the call's controls).
     call_window: bool,
     keep_on_top: bool,
+    /// Screen sharing over the call window: the picker, the pill, the
+    /// viewer's controls; the focus handle takes the picker's keys.
+    share: Option<(crate::scenario::ShareStage, gpui::FocusHandle)>,
     /// The body is the mini call window.
     call_mini: Option<Entity<components::CallMini>>,
 }
@@ -645,6 +650,7 @@ impl Stage {
                 body: Body::SignIn(screen),
                 call_window,
                 keep_on_top,
+                share: None,
                 call_mini: None,
                 banner: None,
                 banner_above_composer: false,
@@ -674,6 +680,7 @@ impl Stage {
                 body: Body::WorkspacePicker(picker),
                 call_window,
                 keep_on_top,
+                share: None,
                 call_mini: None,
                 banner: None,
                 banner_above_composer: false,
@@ -979,6 +986,7 @@ impl Stage {
                 body: Body::Popout(panel),
                 call_window,
                 keep_on_top,
+                share: None,
                 call_mini: None,
                 banner: opts.banner,
                 banner_above_composer: opts.banner_above_composer,
@@ -1096,10 +1104,16 @@ impl Stage {
             .then(|| s.call.clone())
             .flatten()
             .map(|m| cx.new(|_| components::CallMini::new(m, None)));
+        let share = s
+            .share
+            .clone()
+            .filter(|_| call_window)
+            .map(|sh| (sh, cx.focus_handle()));
         Self {
             rail_scroll: Default::default(),
             call_window,
             keep_on_top,
+            share,
             call_mini,
             switcher,
             command_palette,
@@ -1191,10 +1205,39 @@ impl Render for Stage {
                     let bar = call_bar
                         .clone()
                         .expect("a call window scenario has the call's bar");
+                    let viewer = self.share.as_ref().filter(|(sh, _)| sh.viewer).map(|_| {
+                        components::ScreenViewer {
+                            fit: components::ScreenFit::Fit,
+                            full_screen: Some(false),
+                            on: Rc::new(|_, _, _| {}),
+                        }
+                    });
                     let stage = video
                         .as_ref()
                         .filter(|v| !v.content.tiles.is_empty() || v.content.screen.is_some())
-                        .map(|v| v.render(window, cx));
+                        .map(|v| v.render_with(viewer, window, cx));
+                    // Screen sharing over the stage, as `parla::call_window`
+                    // draws it: the pill at the top, the picker over all.
+                    let pill = self
+                        .share
+                        .as_ref()
+                        .and_then(|(sh, _)| sh.sharing)
+                        .map(|name| {
+                            div()
+                                .absolute()
+                                .top(themes::metrics::SPACE_5)
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .px(themes::metrics::SPACE_5)
+                                .child(components::share_pill(name, |_, _| {}, cx))
+                        });
+                    let picker = self.share.as_ref().and_then(|(sh, focus)| {
+                        sh.picker
+                            .as_ref()
+                            .map(|p| components::share_picker(p, focus, |_, _, _| {}, cx))
+                    });
                     // The window's top strip with the call's title, as
                     // `parla::call_window` draws it on macOS.
                     let title = components::call_title(bar.read(cx).model(), cx);
@@ -1213,8 +1256,18 @@ impl Render for Stage {
                             ),
                             cx,
                         ))
-                        .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
-                        .child(bar);
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_h_0()
+                                .child(div().flex().flex_col().flex_1().min_h_0().children(stage))
+                                .child(bar)
+                                .children(pill)
+                                .children(picker),
+                        );
                 }
                 let tokens = parla_tokens(&theme);
                 let banner = self.banner.as_ref().map(|b| b(window, cx));
@@ -1647,7 +1700,7 @@ pub fn capture_frames(
             themes::metrics::LAYOUT_CALL_MINI_WIDTH,
             themes::metrics::LAYOUT_CALL_MINI_HEIGHT,
         ))
-    } else if opts.keep_on_top {
+    } else if opts.keep_on_top || opts.call_min_size {
         Some((
             themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
             themes::metrics::LAYOUT_CALL_WINDOW_MIN_HEIGHT,
@@ -1866,6 +1919,15 @@ impl StageVideo {
     }
 
     fn render(&self, window: &Window, cx: &App) -> gpui::AnyElement {
+        self.render_with(None, window, cx)
+    }
+
+    fn render_with(
+        &self,
+        viewer: Option<components::ScreenViewer>,
+        window: &Window,
+        cx: &App,
+    ) -> gpui::AnyElement {
         let available = if self.content.fill {
             let viewport = window.viewport_size();
             gpui::size(
@@ -1877,10 +1939,11 @@ impl StageVideo {
         } else {
             window.viewport_size()
         };
-        components::video_stage(
+        components::video_stage_with(
             self.content.clone(),
             |id| self.images.get(id).cloned(),
             available,
+            viewer,
             cx,
         )
         .into_any_element()

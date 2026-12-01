@@ -59,6 +59,7 @@ mod search_panel;
 mod search_view;
 mod send_later;
 mod settings_controls;
+mod share_picker;
 mod shortcuts_sheet;
 mod sidebar;
 mod sidebar_entry_points;
