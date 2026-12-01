@@ -1,5 +1,7 @@
 //! The menu-bar (tray) icon: Parla's own template glyph, a dot and the mention
 //! count when something needs you, and a menu with one entry per workspace.
+//! The model is platform neutral; macOS and Windows draw it with `tray-icon`,
+//! Linux hands it to the desktop's status notifier host (`sni` below).
 //!
 //! Event driven, like the dock badge: a change of any workspace (a conversation
 //! list, a pause, an expired session, a workspace added or activated) asks for
@@ -238,6 +240,97 @@ pub fn action_for_id(id: &str) -> Option<TrayAction> {
     }
 }
 
+/// One node of a menu the host draws from data (the D-Bus menu of a Linux
+/// status notifier), made from the same model as the menu bar's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuNode {
+    /// `id` maps back through [`action_for_id`]; a disabled item only reports.
+    Item {
+        id: String,
+        label: String,
+        enabled: bool,
+    },
+    Submenu {
+        label: String,
+        children: Vec<MenuNode>,
+    },
+    Separator,
+}
+
+/// A label as a D-Bus menu draws it: `_` marks a mnemonic, so a literal one is
+/// doubled, and the host has no right-hand column, so the tab before a count
+/// becomes a gap. Pure.
+pub fn dbusmenu_label(text: &str) -> String {
+    text.replace('_', "__").replace('\t', "   ")
+}
+
+/// The host-drawn menu of `view`: the entries in order, the pause choices as a
+/// submenu, the header disabled. No key equivalents and no swatches (the
+/// board's status notifier menu shows neither). Pure.
+pub fn menu_nodes(view: &TrayView) -> Vec<MenuNode> {
+    view.entries
+        .iter()
+        .zip(&view.labels)
+        .map(|(entry, label)| match (entry, id_of(entry)) {
+            (TrayEntry::PauseNotifications, _) => MenuNode::Submenu {
+                label: dbusmenu_label(label),
+                children: view
+                    .pause_items
+                    .iter()
+                    .map(|(id, text)| MenuNode::Item {
+                        id: id.clone(),
+                        label: dbusmenu_label(text),
+                        enabled: true,
+                    })
+                    .collect(),
+            },
+            (_, Some(id)) => MenuNode::Item {
+                id,
+                label: dbusmenu_label(label),
+                enabled: !matches!(entry, TrayEntry::Header { .. }),
+            },
+            (_, None) => MenuNode::Separator,
+        })
+        .collect()
+}
+
+/// Straight RGBA pixels as ARGB32 in network byte order, the status notifier
+/// icon format. Pure.
+pub fn argb32(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| [a, r, g, b])
+        .collect()
+}
+
+/// `rgba`, a `side`-square icon, with the unread dot in `dot` drawn over its
+/// top-right quarter (a quarter of the side across, antialiased). Pure.
+pub fn icon_with_dot(rgba: &[u8], side: u32, dot: [u8; 4]) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let s = side as f32;
+    let (cx, cy, r) = (s * 0.75, s * 0.25, s * 0.2);
+    for y in 0..side {
+        for x in 0..side {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            let cover = (r + 0.5 - d).clamp(0.0, 1.0) * f32::from(dot[3]) / 255.0;
+            if cover <= 0.0 {
+                continue;
+            }
+            let i = ((y * side + x) * 4) as usize;
+            let Some(px) = out.get_mut(i..i + 4) else {
+                continue;
+            };
+            for c in 0..3 {
+                px[c] =
+                    (f32::from(dot[c]) * cover + f32::from(px[c]) * (1.0 - cover)).round() as u8;
+            }
+            px[3] = (255.0 * cover + f32::from(px[3]) * (1.0 - cover)).round() as u8;
+        }
+    }
+    out
+}
+
 /// Everything the status item shows, already localized.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrayView {
@@ -251,6 +344,9 @@ pub struct TrayView {
     /// Colour of each workspace's swatch (RGBA), parallel to `keys`: the fill
     /// of its rail badge.
     pub swatches: Vec<[u8; 4]>,
+    /// Colour of the unread dot (RGBA), where the icon draws it itself: the
+    /// theme's mention badge.
+    pub dot: [u8; 4],
     /// Mentions over all workspaces: the dot shows above 0, the title is it.
     pub badge: u32,
     pub tooltip: String,
@@ -541,6 +637,13 @@ fn show_window(cx: &mut App) {
     }
 }
 
+/// A theme colour as straight RGBA bytes, for the tray's own images.
+fn rgba_bytes(color: gpui::Hsla) -> [u8; 4] {
+    let c = themes::color::hsla_to_rgba(color);
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [byte(c.r), byte(c.g), byte(c.b), byte(c.a)]
+}
+
 fn build_view(cx: &App) -> TrayView {
     let l = i18n::gpui::localizer(cx);
     let (rows, paused) = match cx.try_global::<WorkspacesHandle>() {
@@ -566,10 +669,7 @@ fn build_view(cx: &App) -> TrayView {
         let theme = cx.theme();
         rows.iter()
             .map(|(_, name, ..)| {
-                let fill = themes::avatar_fill(components::badge::hue(name), theme);
-                let c = themes::color::hsla_to_rgba(fill);
-                let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-                [byte(c.r), byte(c.g), byte(c.b), byte(c.a)]
+                rgba_bytes(themes::avatar_fill(components::badge::hue(name), theme))
             })
             .collect()
     };
@@ -607,12 +707,18 @@ fn build_view(cx: &App) -> TrayView {
         })
         .collect();
     let pause_items = pause_items(cx, &l);
+    // The rail's mention badge colour.
+    let dot = {
+        use themes::ActiveTheme as _;
+        rgba_bytes(cx.theme().status().error)
+    };
     TrayView {
         entries,
         labels,
         pause_items,
         keys: rows.into_iter().map(|r| r.0).collect(),
         swatches,
+        dot,
         badge,
         tooltip: if badge > 0 {
             t!(l, "tray-tooltip-mentions", count = badge).into_owned()
@@ -790,11 +896,281 @@ mod system {
     }
 }
 
+/// The Linux status notifier (StatusNotifierItem over D-Bus, through `ksni`):
+/// no GTK, no main loop of its own. The host (the KDE panel, GNOME's
+/// AppIndicator extension, waybar, ...) draws the icon and the menu from
+/// [`menu_nodes`]; a click comes back as a menu id. Event driven: the port
+/// swaps the content and tells the host it changed, nothing is polled.
+#[cfg(target_os = "linux")]
+mod sni {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use futures::StreamExt as _;
+    use futures::channel::mpsc::UnboundedSender;
+    use gpui::App;
+    use ksni::TrayMethods as _;
+
+    use super::{MenuNode, Tray, TrayPort, TrayView, action_for_id, argb32, icon_with_dot};
+
+    /// The app icon at the sizes panels ask for (status notifier icons are
+    /// drawn in colour: a host does not tint them as macOS does a template).
+    const APP_ICONS: [&[u8]; 2] = [
+        include_bytes!("../../../assets/icons/app/icon-32.png"),
+        include_bytes!("../../../assets/icons/app/icon-64.png"),
+    ];
+
+    /// Straight RGBA of a square PNG and its side.
+    fn decode(png: &[u8]) -> Option<(u32, Vec<u8>)> {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .ok()?;
+        let mut buf = vec![0; reader.output_buffer_size()?];
+        let info = reader.next_frame(&mut buf).ok()?;
+        buf.truncate(info.buffer_size());
+        (info.color_type == png::ColorType::Rgba && info.width == info.height)
+            .then_some((info.width, buf))
+    }
+
+    /// What the host reads, swapped whole by the port.
+    #[derive(Default)]
+    struct Content {
+        nodes: Vec<MenuNode>,
+        title: String,
+        tooltip: String,
+        icons: Vec<ksni::Icon>,
+    }
+
+    struct SniTray {
+        content: Arc<Mutex<Content>>,
+        clicks: UnboundedSender<String>,
+    }
+
+    impl SniTray {
+        fn read<R>(&self, f: impl FnOnce(&Content) -> R) -> R {
+            f(&self.content.lock().unwrap_or_else(PoisonError::into_inner))
+        }
+    }
+
+    fn items(nodes: &[MenuNode]) -> Vec<ksni::MenuItem<SniTray>> {
+        use ksni::menu::{StandardItem, SubMenu};
+        nodes
+            .iter()
+            .map(|node| match node {
+                MenuNode::Item { id, label, enabled } => {
+                    let id = id.clone();
+                    StandardItem {
+                        label: label.clone(),
+                        enabled: *enabled,
+                        activate: Box::new(move |t: &mut SniTray| {
+                            let _ = t.clicks.unbounded_send(id.clone());
+                        }),
+                        ..Default::default()
+                    }
+                    .into()
+                }
+                MenuNode::Submenu { label, children } => SubMenu {
+                    label: label.clone(),
+                    submenu: items(children),
+                    ..Default::default()
+                }
+                .into(),
+                MenuNode::Separator => ksni::MenuItem::Separator,
+            })
+            .collect()
+    }
+
+    impl ksni::Tray for SniTray {
+        fn id(&self) -> String {
+            env!("CARGO_PKG_NAME").into()
+        }
+        fn title(&self) -> String {
+            self.read(|c| c.title.clone())
+        }
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+            self.read(|c| c.icons.clone())
+        }
+        fn tool_tip(&self) -> ksni::ToolTip {
+            self.read(|c| ksni::ToolTip {
+                title: c.tooltip.clone(),
+                ..Default::default()
+            })
+        }
+        /// A left click opens the window, like Open in the menu.
+        fn activate(&mut self, _x: i32, _y: i32) {
+            if let Some(id) = super::id_of(&super::TrayEntry::Open) {
+                let _ = self.clicks.unbounded_send(id);
+            }
+        }
+        fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
+            self.read(|c| items(&c.nodes))
+        }
+    }
+
+    enum Slot {
+        Off,
+        /// The service is being registered; `removed` when the setting went
+        /// off meanwhile.
+        Starting {
+            removed: bool,
+        },
+        On(ksni::Handle<SniTray>),
+    }
+
+    pub struct SniPort {
+        content: Arc<Mutex<Content>>,
+        clicks: UnboundedSender<String>,
+        slot: Rc<RefCell<Slot>>,
+        failed: Rc<Cell<bool>>,
+        /// The decoded app icons, read once.
+        icons: Vec<(u32, Vec<u8>)>,
+    }
+
+    impl SniPort {
+        /// Routes menu clicks to the app through one channel; no polling.
+        pub fn install(cx: &mut App) -> Rc<Self> {
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+            cx.spawn(async move |cx| {
+                while let Some(id) = rx.next().await {
+                    if let Some(action) = action_for_id(&id) {
+                        cx.update(|cx| Tray::dispatch(action, cx));
+                    }
+                }
+            })
+            .detach();
+            Rc::new(Self {
+                content: Arc::default(),
+                clicks: tx,
+                slot: Rc::new(RefCell::new(Slot::Off)),
+                failed: Rc::new(Cell::new(false)),
+                icons: APP_ICONS.iter().filter_map(|png| decode(png)).collect(),
+            })
+        }
+
+        fn pixmaps(&self, view: &TrayView) -> Vec<ksni::Icon> {
+            self.icons
+                .iter()
+                .map(|(side, rgba)| {
+                    let rgba = if view.badge > 0 {
+                        icon_with_dot(rgba, *side, view.dot)
+                    } else {
+                        rgba.clone()
+                    };
+                    let side = i32::try_from(*side).unwrap_or_default();
+                    ksni::Icon {
+                        width: side,
+                        height: side,
+                        data: argb32(&rgba),
+                    }
+                })
+                .collect()
+        }
+
+        /// Registers the item with the host, off the main thread.
+        fn start(&self, cx: &mut App) {
+            *self.slot.borrow_mut() = Slot::Starting { removed: false };
+            let tray = SniTray {
+                content: self.content.clone(),
+                clicks: self.clicks.clone(),
+            };
+            let (slot, failed) = (self.slot.clone(), self.failed.clone());
+            let started = cx
+                .background_executor()
+                .spawn(async move { tray.spawn().await });
+            cx.spawn(async move |cx| {
+                let started = started.await;
+                cx.update(|cx| {
+                    let removed = matches!(*slot.borrow(), Slot::Starting { removed: true });
+                    match started {
+                        Ok(handle) if removed => {
+                            // The request is sent here; nothing waits for it.
+                            drop(handle.shutdown());
+                            *slot.borrow_mut() = Slot::Off;
+                        }
+                        Ok(handle) => *slot.borrow_mut() = Slot::On(handle),
+                        Err(e) => {
+                            // No status notifier host (GNOME without the
+                            // AppIndicator extension): closing the window
+                            // quits again, as without the setting.
+                            crate::log::info(&format!("tray icon unavailable: {e}"));
+                            *slot.borrow_mut() = Slot::Off;
+                            failed.set(true);
+                            Tray::settings_changed(cx);
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
+    impl TrayPort for SniPort {
+        fn show(&self, view: &TrayView, cx: &mut App) {
+            if self.failed.get() {
+                return;
+            }
+            *self.content.lock().unwrap_or_else(PoisonError::into_inner) = Content {
+                nodes: super::menu_nodes(view),
+                title: view.tooltip.clone(),
+                tooltip: view.tooltip.clone(),
+                icons: self.pixmaps(view),
+            };
+            let mut slot = self.slot.borrow_mut();
+            match &mut *slot {
+                Slot::On(handle) => {
+                    // The host re-reads the properties and the menu.
+                    let handle = handle.clone();
+                    cx.background_executor()
+                        .spawn(async move { handle.update(|_| ()).await })
+                        .detach();
+                }
+                Slot::Starting { removed } => *removed = false,
+                Slot::Off => {
+                    drop(slot);
+                    self.start(cx);
+                }
+            }
+        }
+
+        fn remove(&self) {
+            let mut slot = self.slot.borrow_mut();
+            match &mut *slot {
+                Slot::On(handle) => {
+                    drop(handle.shutdown());
+                    *slot = Slot::Off;
+                }
+                Slot::Starting { removed } => *removed = true,
+                Slot::Off => {}
+            }
+        }
+
+        /// GPUI cannot hide an app on Linux: the windows close instead and the
+        /// app keeps running behind the icon; Open makes the window again.
+        fn hide_app(&self, cx: &mut App) {
+            for window in cx.windows() {
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, _| window.remove_window());
+                });
+            }
+        }
+
+        /// No Dock on Linux.
+        fn set_dock(&self, _visible: bool) {}
+
+        fn is_available(&self) -> bool {
+            !self.failed.get()
+        }
+    }
+}
+
 /// Installs the real status item where the platform has one. Elsewhere the app
 /// has no tray and closing the last window quits, as before.
 pub fn install_system(cx: &mut App) {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     Tray::new(system::SystemPort::install(cx)).install(cx);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "linux")]
+    Tray::new(sni::SniPort::install(cx)).install(cx);
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = cx;
 }
