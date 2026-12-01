@@ -341,6 +341,7 @@ fn window_detached_by_older_pages_returns_to_live() {
     )));
     let newer = |from: u32, to: u32, has_more| Input::NewerLoaded {
         conversation: cid("c1"),
+        after: ts(&format!("{}.000000", from - 1)),
         page: HistoryPage {
             messages: (from..=to)
                 .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
@@ -432,6 +433,7 @@ fn send_finishing_while_detached_settles_its_row() {
         &mut s,
         Input::NewerLoaded {
             conversation: cid("c1"),
+            after: ts("9.000000"),
             page: HistoryPage {
                 messages: vec![
                     msg("c1", "10.000000", "10"),
@@ -819,4 +821,74 @@ fn a_cache_painted_window_does_not_fetch_on_open() {
     );
     let fx = reduce(&mut s, Input::Open(cid("c1")));
     assert_eq!(history_fetches(&fx, "c1"), 0, "{fx:?}");
+}
+
+/// A newer page joins the newest delivered row (what the fetch asked
+/// after), not a pending send's local ts.
+#[test]
+fn newer_page_closes_the_gap_from_the_newest_delivered_row() {
+    let mut s = full_window(3, 10, 11);
+    send(&mut s, "mine", "k1");
+    history(&mut s, 8, 9, true);
+    let fx = reduce(
+        &mut s,
+        Input::NewerLoaded {
+            conversation: cid("c1"),
+            after: ts("9.000000"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "10.000000", "10"), msg("c1", "11.000000", "11")],
+                has_more: true,
+            },
+        },
+    );
+    let closed: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Persist(PersistOp::CloseGap(g)) => Some((g.after.clone(), g.before.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closed, [(ts("9.000000"), ts("11.000000"))]);
+}
+
+/// A newer page answers the fetch sent after one message. When the window
+/// moved meanwhile (a jump elsewhere in the conversation) the late answer is
+/// dropped: it neither joins the new window nor closes a gap up to it.
+#[test]
+fn late_newer_page_for_a_replaced_window_is_dropped() {
+    let mut s = state(50);
+    let around = |from: u32, to: u32| domain::AroundPage {
+        messages: (from..=to)
+            .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
+            .collect(),
+        has_more_before: true,
+        has_more_after: true,
+    };
+    // Island A (100..=110), then a jump to the older island 10..=20 while
+    // the fetch after 110 is still out.
+    for (target, from, to) in [(105, 100, 110), (15, 10, 20)] {
+        reduce(
+            &mut s,
+            Input::AroundLoaded {
+                target: mid("c1", &format!("{target}.000000")),
+                page: around(from, to),
+            },
+        );
+    }
+    let fx = reduce(
+        &mut s,
+        Input::NewerLoaded {
+            conversation: cid("c1"),
+            after: ts("110.000000"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "111.000000", "111")],
+                has_more: true,
+            },
+        },
+    );
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Persist(_))),
+        "{fx:?}"
+    );
+    assert_eq!(texts(&s, "c1").last().map(String::as_str), Some("20"));
 }

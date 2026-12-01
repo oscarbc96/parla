@@ -11,7 +11,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use domain::{
-    ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, HistoryPage, Member,
+    Above, ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, HistoryPage, Member,
     Message, MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status,
     UserId,
 };
@@ -128,14 +128,18 @@ impl SessionIo {
                 provider_calls: 0,
             });
         }
-        let mut page = self.provider.history(c, before, limit).await?;
+        let mut page = self.provider.history(c, before.clone(), limit).await?;
         let _ = self
             .store
             .apply(
                 &self.workspace,
-                PersistOp::Messages {
+                // Not known to touch stored history: the store records the
+                // holes around it.
+                PersistOp::Page {
                     conversation: c.clone(),
                     messages: page.messages.clone(),
+                    more_before: page.has_more,
+                    above: before.map_or(Above::Live, Above::Until),
                 },
             )
             .await;

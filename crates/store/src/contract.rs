@@ -1316,3 +1316,115 @@ pub async fn read_marker_below_latest_keeps_stored_counts(s: &dyn Store) {
     assert!(got[0].unread);
     assert_eq!(got[0].mentions, 3);
 }
+
+fn seq(c: &str, from: u32, to: u32) -> Vec<Message> {
+    (from..=to)
+        .map(|n| msg(c, &format!("{n}.000000"), "x"))
+        .collect()
+}
+
+/// Reduces `input` for workspace `a` and applies its persist effects in order.
+async fn reduce_into(s: &dyn Store, state: &mut domain::WorkspaceState, input: domain::Input) {
+    for e in domain::reduce(state, input) {
+        if let domain::Effect::Persist(op) = e {
+            s.apply(&ws("a"), op).await.unwrap();
+        }
+    }
+}
+
+fn jump_state() -> domain::WorkspaceState {
+    let mut st = domain::WorkspaceState::new(ws("a"), 200);
+    st.conversations.insert(cid("C1"), conv("C1", "general"));
+    st
+}
+
+fn around(from: u32, to: u32, before: bool, after: bool) -> domain::Input {
+    domain::Input::AroundLoaded {
+        target: domain::test_support::mid("C1", &format!("{from}.000000")),
+        page: domain::AroundPage {
+            messages: seq("C1", from, to),
+            has_more_before: before,
+            has_more_after: after,
+        },
+    }
+}
+
+async fn older(s: &dyn Store, oldest: &str) -> domain::sync::Older {
+    let (w, c, oldest) = (ws("a"), cid("C1"), ts(oldest));
+    let gaps = s.gaps(&w, &c).await.unwrap();
+    let has = !s
+        .messages_before(&w, &c, Some(oldest.clone()), 1)
+        .await
+        .unwrap()
+        .is_empty();
+    domain::sync::next_older(&oldest, has, &gaps)
+}
+
+/// A jumped page far below stored history is an island: the hole above it is
+/// recorded, so scrolling up from the stored rows asks the remote.
+pub async fn jumped_page_below_history_records_the_hole(s: &dyn Store) {
+    let w = ws("a");
+    put(s, &w, "C1", seq("C1", 100, 102)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(10, 12, true, true)).await;
+    assert_eq!(
+        s.gaps(&w, &cid("C1")).await.unwrap(),
+        [gap("12.000000", "100.000000")]
+    );
+    assert_eq!(
+        older(s, "100.000000").await,
+        domain::sync::Older::Remote {
+            after: Some(ts("12.000000")),
+            before: ts("100.000000"),
+        }
+    );
+}
+
+/// A jumped page above stale stored rows records the hole below it.
+pub async fn jumped_page_above_history_records_the_hole(s: &dyn Store) {
+    let w = ws("a");
+    put(s, &w, "C1", seq("C1", 1, 3)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(50, 52, true, false)).await;
+    assert_eq!(
+        s.gaps(&w, &cid("C1")).await.unwrap(),
+        [gap("3.000000", "50.000000")]
+    );
+}
+
+/// A page whose ends are already stored, or that reaches the live end or the
+/// start of the conversation, adds no gap.
+pub async fn contiguous_jumped_page_records_no_gap(s: &dyn Store) {
+    let w = ws("a");
+    put(s, &w, "C1", seq("C1", 1, 30)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(10, 12, true, true)).await;
+    assert!(s.gaps(&w, &cid("C1")).await.unwrap().is_empty());
+    reduce_into(s, &mut st, around(40, 45, false, false)).await;
+    assert!(s.gaps(&w, &cid("C1")).await.unwrap().is_empty());
+    assert_eq!(older(s, "20.000000").await, domain::sync::Older::Store);
+}
+
+/// Scrolling down from an island moves the hole up with it and closes it
+/// when the page meets stored history.
+pub async fn newer_pages_move_then_close_the_hole(s: &dyn Store) {
+    let w = ws("a");
+    put(s, &w, "C1", seq("C1", 100, 102)).await;
+    let mut st = jump_state();
+    reduce_into(s, &mut st, around(10, 12, false, true)).await;
+    let newer = |from: u32, to: u32, has_more| domain::Input::NewerLoaded {
+        conversation: cid("C1"),
+        after: ts(&format!("{}.000000", from - 1)),
+        page: domain::HistoryPage {
+            messages: seq("C1", from, to),
+            has_more,
+        },
+    };
+    reduce_into(s, &mut st, newer(13, 20, true)).await;
+    assert_eq!(
+        s.gaps(&w, &cid("C1")).await.unwrap(),
+        [gap("20.000000", "100.000000")]
+    );
+    reduce_into(s, &mut st, newer(21, 102, false)).await;
+    assert!(s.gaps(&w, &cid("C1")).await.unwrap().is_empty());
+}

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationPrefs, DraftKey, EmojiRef,
     Gap, LocalSchedule, Member, Message, MessageTs, OutboxItem, PersistOp, ScheduleId, SearchHit,
-    SearchQuery, UserId,
+    SearchQuery, UserId, sync,
 };
 use futures::future::{BoxFuture, FutureExt};
 use settings::WorkspaceKey;
@@ -31,6 +31,17 @@ struct Workspace {
     /// `(emoji, used_ms)`, unordered.
     emoji: HashMap<Arc<str>, (EmojiRef, i64)>,
     user_groups: Vec<domain::UserGroup>,
+}
+
+fn add_gap(v: &mut Vec<Gap>, g: Gap) {
+    if !v.contains(&g) {
+        v.push(g);
+    }
+}
+
+fn close_gap(v: &mut Vec<Gap>, closed: &Gap) {
+    let out: Vec<Gap> = v.drain(..).flat_map(|g| g.subtract(closed)).collect();
+    *v = out;
 }
 
 /// A thread reply that is not shown in the channel window.
@@ -175,16 +186,47 @@ impl Store for MemoryStore {
                     m.latest_reply = latest_reply;
                 }
             }
-            PersistOp::AddGap(g) => {
-                let v = w.gaps.entry(g.conversation.clone()).or_default();
-                if !v.contains(&g) {
-                    v.push(g);
+            PersistOp::Page {
+                conversation,
+                messages,
+                more_before,
+                above,
+            } => {
+                let map = w.messages.entry(conversation.clone()).or_default();
+                let plan = sync::page_span(&messages).map(|(o, n)| {
+                    let shown = |(_, m): &(&MessageTs, &Message)| !hidden_in_channel(m);
+                    let near = sync::Neighbours {
+                        below: map
+                            .range((Bound::Unbounded, Bound::Excluded(&o)))
+                            .rev()
+                            .find(shown)
+                            .map(|(t, _)| t.clone()),
+                        above: map
+                            .range((Bound::Excluded(&n), Bound::Unbounded))
+                            .find(shown)
+                            .map(|(t, _)| t.clone()),
+                        oldest_stored: map.contains_key(&o),
+                        newest_stored: map.contains_key(&n),
+                    };
+                    sync::page_gaps(&conversation, &o, &n, more_before, &above, &near)
+                });
+                for m in messages {
+                    map.insert(m.id.ts.clone(), m);
+                }
+                if let Some(plan) = plan {
+                    let v = w.gaps.entry(conversation).or_default();
+                    if let Some(c) = &plan.close {
+                        close_gap(v, c);
+                    }
+                    for g in plan.add {
+                        add_gap(v, g);
+                    }
                 }
             }
+            PersistOp::AddGap(g) => add_gap(w.gaps.entry(g.conversation.clone()).or_default(), g),
             PersistOp::CloseGap(c) => {
                 if let Some(v) = w.gaps.get_mut(&c.conversation) {
-                    let out: Vec<Gap> = v.drain(..).flat_map(|g| g.subtract(&c)).collect();
-                    *v = out;
+                    close_gap(v, &c);
                 }
             }
             // The in-memory conversation model keeps no last-opened time.

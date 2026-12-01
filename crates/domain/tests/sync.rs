@@ -236,3 +236,256 @@ fn filled_gap_is_closed() {
     let g = closed(&fx);
     assert_eq!((g.after, g.before), (ts("6.000000"), ts("9.000000")));
 }
+
+#[test]
+fn store_page_stops_at_a_gap_under_the_oldest_held() {
+    let gaps = [Gap {
+        conversation: cid("c1"),
+        after: ts("12.000000"),
+        before: ts("100.000000"),
+    }];
+    // Newest first, as the store returns it: 149..100 then the island.
+    let mut page: Vec<Message> = [149, 120, 100, 12, 11, 10]
+        .iter()
+        .map(|n| msg("c1", &format!("{n}.000000"), "x"))
+        .collect();
+    assert_eq!(sync::clip_at_gap(&mut page, &ts("150.000000"), &gaps), None);
+    let kept: Vec<_> = page.iter().map(|m| m.id.ts.clone()).collect();
+    assert_eq!(kept, [ts("149.000000"), ts("120.000000"), ts("100.000000")]);
+
+    // Nothing stored above the gap: the remote fills it.
+    let mut page = vec![msg("c1", "12.000000", "x")];
+    assert_eq!(
+        sync::clip_at_gap(&mut page, &ts("150.000000"), &gaps),
+        Some(Older::Remote {
+            after: Some(ts("12.000000")),
+            before: ts("150.000000"),
+        })
+    );
+
+    // A gap that ends at the oldest held message: the same answer as
+    // `next_older`, the rows under it are not served.
+    let mut page = vec![msg("c1", "12.000000", "x")];
+    assert_eq!(
+        sync::clip_at_gap(&mut page, &ts("100.000000"), &gaps),
+        Some(Older::Remote {
+            after: Some(ts("12.000000")),
+            before: ts("100.000000"),
+        })
+    );
+    // A gap over the oldest held message says nothing about older rows.
+    let mut page = vec![msg("c1", "11.000000", "x")];
+    assert_eq!(sync::clip_at_gap(&mut page, &ts("12.000000"), &gaps), None);
+    assert_eq!(page.len(), 1);
+}
+
+#[test]
+fn page_gaps_only_where_a_new_end_faces_a_stored_neighbour() {
+    use domain::Above;
+    let c = cid("c1");
+    let g = |a: &str, b: &str| Gap {
+        conversation: cid("c1"),
+        after: ts(a),
+        before: ts(b),
+    };
+    let near = sync::Neighbours {
+        below: Some(ts("3.000000")),
+        above: Some(ts("100.000000")),
+        oldest_stored: false,
+        newest_stored: false,
+    };
+    let (o, n) = (ts("10.000000"), ts("12.000000"));
+    let both = sync::page_gaps(&c, &o, &n, true, &Above::Unknown, &near);
+    assert_eq!(both.close, Some(g("10.000000", "12.000000")));
+    assert_eq!(
+        both.add,
+        [g("3.000000", "10.000000"), g("12.000000", "100.000000")]
+    );
+    // Start of the conversation and the live end: nothing is missing.
+    assert!(
+        sync::page_gaps(&c, &o, &n, false, &Above::Live, &near)
+            .add
+            .is_empty()
+    );
+    // Fetched as the page right before the stored neighbour.
+    let until = Above::Until(ts("100.000000"));
+    let p = sync::page_gaps(&c, &o, &n, false, &until, &near);
+    assert_eq!(p.close, Some(g("10.000000", "100.000000")));
+    assert!(p.add.is_empty());
+    // Fetched before a ts under the stored neighbour: the hole stays, from
+    // the page's newest message (so that ts itself is fetched), and the
+    // closed range stops there too: no piece overlaps the added gap.
+    let until = Above::Until(ts("50.000000"));
+    let p = sync::page_gaps(&c, &o, &n, false, &until, &near);
+    assert_eq!(p.close, Some(g("10.000000", "12.000000")));
+    assert_eq!(p.add, [g("12.000000", "100.000000")]);
+    // Ends that were stored already keep what the store knew.
+    let known = sync::Neighbours {
+        oldest_stored: true,
+        newest_stored: true,
+        ..near
+    };
+    assert!(
+        sync::page_gaps(&c, &o, &n, true, &Above::Unknown, &known)
+            .add
+            .is_empty()
+    );
+}
+
+#[test]
+fn page_span_ignores_thread_replies() {
+    let mut reply = msg("c1", "99.000000", "r");
+    reply.thread_root = Some(ts("5.000000"));
+    let page = [
+        msg("c1", "7.000000", "a"),
+        reply,
+        msg("c1", "5.000000", "b"),
+    ];
+    assert_eq!(
+        sync::page_span(&page),
+        Some((ts("5.000000"), ts("7.000000")))
+    );
+    assert_eq!(sync::page_span(&[]), None);
+}
+
+fn rows(c: &str, v: impl IntoIterator<Item = u32>) -> Vec<Message> {
+    v.into_iter()
+        .map(|n| msg(c, &format!("{n}.000000"), "x"))
+        .collect()
+}
+
+fn tss(v: &[Message]) -> Vec<MessageTs> {
+    v.iter().map(|m| m.id.ts.clone()).collect()
+}
+
+/// A page around a stored target, read from the store, stops at a hole on
+/// either side instead of joining rows across it.
+#[test]
+fn stored_rows_around_a_target_stop_at_holes() {
+    let gap = |a: &str, b: &str| Gap {
+        conversation: cid("c1"),
+        after: ts(a),
+        before: ts(b),
+    };
+    let gaps = [
+        gap("500.000000", "900.000000"),
+        gap("300.000000", "470.000000"),
+    ];
+    let at = ts("480.000000");
+    // Newer half: 481..500 then, past the hole, 900..904.
+    let mut after = rows("c1", (481..=500).chain(900..=904));
+    assert!(sync::clip_newer(&mut after, &at, &gaps));
+    assert_eq!(after.len(), 20);
+    assert_eq!(after.last().unwrap().id.ts, ts("500.000000"));
+    // Older half, newest first: 479..470 then, past the hole, 300..296.
+    let mut before = rows("c1", (470..=479).rev().chain((296..=300).rev()));
+    assert!(sync::clip_older(&mut before, &at, &gaps));
+    assert_eq!(before.len(), 10);
+    assert_eq!(before.last().unwrap().id.ts, ts("470.000000"));
+    // No hole on a side: untouched.
+    let mut after = rows("c1", 901..=950);
+    assert!(!sync::clip_newer(&mut after, &ts("900.000000"), &gaps));
+    assert_eq!(after.len(), 50);
+    let mut before = rows("c1", 201..=250);
+    assert!(!sync::clip_older(&mut before, &ts("251.000000"), &gaps));
+    assert_eq!(before.len(), 50);
+}
+
+/// More than a page of rows stored above an island: none of them follows
+/// the island's newest message, so the store serves nothing.
+#[test]
+fn stored_rows_above_an_island_do_not_follow_it() {
+    let gaps = [Gap {
+        conversation: cid("c1"),
+        after: ts("12.000000"),
+        before: ts("100.000000"),
+    }];
+    let mut stored = rows("c1", 100..=150);
+    assert!(sync::clip_newer(&mut stored, &ts("12.000000"), &gaps));
+    assert!(stored.is_empty());
+    // From inside the island its own rows still follow.
+    let mut stored = rows("c1", (11..=12).chain(100..=148));
+    assert!(sync::clip_newer(&mut stored, &ts("10.000000"), &gaps));
+    assert_eq!(tss(&stored), [ts("11.000000"), ts("12.000000")]);
+}
+
+#[test]
+fn newer_is_the_page_right_after_or_fails_when_out_of_reach() {
+    let f = fake(12);
+    let newer = |f: &FakeProvider, after: &str, until: Option<&str>| {
+        block_on(sync::newer(
+            f,
+            &cid("c1"),
+            &ts(after),
+            until.map(ts).as_ref(),
+            2,
+        ))
+        .unwrap()
+    };
+    let page = newer(&f, "1.000000", None).unwrap();
+    assert_eq!(tss(&page.messages), [ts("2.000000"), ts("3.000000")]);
+    assert!(page.has_more);
+    let page = newer(&f, "10.000000", None).unwrap();
+    assert_eq!(tss(&page.messages), [ts("11.000000"), ts("12.000000")]);
+    assert!(!page.has_more);
+    // 39 messages follow: 8 pages of 2 never reach the ones right after.
+    let far = fake(40);
+    assert!(newer(&far, "1.000000", None).is_none());
+    // A hole whose upper end is known is paged from that end, not from the
+    // newest message: the page right after is reached however far the live
+    // end is, and no request leaves the hole.
+    let page = newer(&far, "1.000000", Some("12.000000")).unwrap();
+    assert_eq!(tss(&page.messages), [ts("2.000000"), ts("3.000000")]);
+    assert!(page.has_more);
+    let until = ts("12.000000");
+    assert!(far.calls().iter().skip(8).all(|c| match c {
+        Call::HistoryBetween { before, .. } => before.as_ref().is_some_and(|b| *b <= until),
+        _ => true,
+    }));
+    // The last stretch of the hole: nothing more inside it.
+    let page = newer(&far, "10.000000", Some("12.000000")).unwrap();
+    assert_eq!(tss(&page.messages), [ts("11.000000")]);
+    assert!(!page.has_more);
+    // A hole wider than the paging bound stays out of reach.
+    assert!(newer(&far, "1.000000", Some("30.000000")).is_none());
+    assert_eq!(
+        sync::hole_end(
+            &ts("12.000000"),
+            &[
+                Gap {
+                    conversation: cid("c1"),
+                    after: ts("12.000000"),
+                    before: ts("30.000000"),
+                },
+                Gap {
+                    conversation: cid("c1"),
+                    after: ts("3.000000"),
+                    before: ts("8.000000"),
+                },
+            ]
+        ),
+        Some(ts("30.000000"))
+    );
+}
+
+/// The oldest held message lies inside a recorded hole (a stored jump target
+/// in the middle of a gap): the stored rows under the hole do not lead up to
+/// it, so the remote is asked for the stretch between.
+#[test]
+fn store_page_does_not_join_from_inside_a_gap() {
+    let gap = |a: &str, b: &str| Gap {
+        conversation: cid("c1"),
+        after: ts(a),
+        before: ts(b),
+    };
+    let gaps = [gap("12.000000", "100.000000"), gap("3.000000", "8.000000")];
+    let mut page: Vec<Message> = rows("c1", [12, 11, 10]);
+    assert_eq!(
+        sync::clip_at_gap(&mut page, &ts("50.000000"), &gaps),
+        Some(Older::Remote {
+            after: Some(ts("12.000000")),
+            before: ts("50.000000"),
+        })
+    );
+    assert!(page.is_empty());
+}

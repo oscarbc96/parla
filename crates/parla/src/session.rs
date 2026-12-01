@@ -1869,11 +1869,22 @@ impl WorkspaceSession {
                 match sync::next_older(&oldest, has_older, &gaps) {
                     Older::Store => {
                         let mut v: Vec<Message> = st
-                            .messages_before(&ws, &conv, Some(oldest), HISTORY_PAGE as usize)
+                            .messages_before(
+                                &ws,
+                                &conv,
+                                Some(oldest.clone()),
+                                HISTORY_PAGE as usize,
+                            )
                             .await
                             .unwrap_or_default();
-                        v.reverse();
-                        (Older::Store, Some(v))
+                        // A store page never spans a recorded hole.
+                        match sync::clip_at_gap(&mut v, &oldest, &gaps) {
+                            Some(remote) => (remote, None),
+                            None => {
+                                v.reverse();
+                                (Older::Store, Some(v))
+                            }
+                        }
                     }
                     o => (o, None),
                 }
@@ -2378,20 +2389,25 @@ impl WorkspaceSession {
                                 .messages_before(&ws, &t.conversation, Some(t.ts.clone()), half)
                                 .await
                                 .unwrap_or_default();
-                            let after = st
+                            let mut after = st
                                 .messages_after(&ws, &t.conversation, &t.ts, half)
                                 .await
                                 .unwrap_or_default();
-                            let page_flags = (before.len() == half, after.len() == half);
+                            // Stored rows past a recorded hole are not the
+                            // target's neighbours: the page stops there.
+                            let gaps = st.gaps(&ws, &t.conversation).await.unwrap_or_default();
+                            let hole_before = sync::clip_older(&mut before, &t.ts, &gaps);
+                            let hole_after = sync::clip_newer(&mut after, &t.ts, &gaps);
+                            let full = (before.len() == half, after.len() == half);
                             before.reverse();
                             before.push(at);
                             before.extend(after);
                             let page = domain::AroundPage {
                                 messages: before,
-                                has_more_before: page_flags.0,
-                                has_more_after: page_flags.1,
+                                has_more_before: full.0 || hole_before,
+                                has_more_after: full.1 || hole_after,
                             };
-                            if page_flags == (true, true) {
+                            if full == (true, true) {
                                 return Ok(page);
                             }
                             held = Some(page);
@@ -2420,7 +2436,7 @@ impl WorkspaceSession {
             } => {
                 let p = self.provider.clone();
                 let (st, ws) = (self.store.clone(), self.state.workspace.clone());
-                let (c, a) = (conversation.clone(), after);
+                let (c, a) = (conversation.clone(), after.clone());
                 self.run(
                     cx,
                     async move {
@@ -2430,42 +2446,64 @@ impl WorkspaceSession {
                             .messages_after(&ws, &c, &a, n + 1)
                             .await
                             .unwrap_or_default();
-                        if stored.len() > n {
+                        // Stored rows past a recorded hole do not follow `a`:
+                        // what is under the hole serves, the rest is fetched.
+                        let gaps = st.gaps(&ws, &c).await.unwrap_or_default();
+                        let hole = sync::clip_newer(&mut stored, &a, &gaps);
+                        if stored.len() > n || (hole && !stored.is_empty()) {
                             stored.truncate(n);
-                            return Ok(HistoryPage {
+                            return Ok(Some(HistoryPage {
                                 messages: stored,
                                 has_more: true,
-                            });
+                            }));
                         }
-                        // `history_between` answers newest first, so the
-                        // messages right after `a` are reached by paging
-                        // down (bounded); keep the oldest page of them.
-                        let mut all: Vec<Message> = Vec::new();
-                        let mut bound: Option<MessageTs> = None;
-                        for _ in 0..domain::AROUND_MAX_PAGES {
-                            let page = p
-                                .history_between(&c, a.clone(), bound.clone(), HISTORY_PAGE)
-                                .await?;
-                            bound = page.messages.iter().map(|m| m.id.ts.clone()).min();
-                            let more = page.has_more && bound.is_some();
-                            all.extend(page.messages);
-                            if !more {
-                                break;
+                        // Under a recorded hole paging stays inside it, however
+                        // far the live end is. The provider's page touches `a`,
+                        // or there is none (`None`: out of reach).
+                        let until = sync::hole_end(&a, &gaps);
+                        let page = sync::newer(&*p, &c, &a, until.as_ref(), HISTORY_PAGE).await?;
+                        let (mut page, until) = match (page, until) {
+                            (Some(page), Some(until)) if !page.has_more => (page, until),
+                            (page, _) => return Ok(page),
+                        };
+                        // The hole is used up: the stored rows from its upper
+                        // end follow, up to the next hole.
+                        let from = page.messages.last().map_or(&a, |m| &m.id.ts);
+                        let mut rest = st
+                            .messages_after(&ws, &c, from, n + 1)
+                            .await
+                            .unwrap_or_default();
+                        sync::clip_newer(&mut rest, &until, &gaps);
+                        page.messages.extend(rest);
+                        if page.messages.is_empty() {
+                            // Nothing in the hole and nothing stored over it.
+                            return sync::newer(&*p, &c, &a, None, HISTORY_PAGE).await;
+                        }
+                        page.messages.truncate(n);
+                        page.has_more = true;
+                        Ok(Some(page))
+                    },
+                    move |s, r, cx| match r {
+                        Ok(Some(page)) => s.apply(
+                            Input::NewerLoaded {
+                                conversation,
+                                after,
+                                page,
+                            },
+                            cx,
+                        ),
+                        // What follows cannot be reached from here: back to
+                        // the newest messages instead of a bottom that never
+                        // loads, unless the window moved on meanwhile.
+                        Ok(None) => {
+                            let stuck = s.state.windows.get(&conversation).is_some_and(|w| {
+                                !w.is_live() && w.newest_delivered_ts() == Some(&after)
+                            });
+                            if stuck {
+                                s.jump_to_latest(conversation, cx);
                             }
                         }
-                        all.sort_by(|x, y| x.id.ts.cmp(&y.id.ts));
-                        let n = HISTORY_PAGE as usize;
-                        let has_more = all.len() > n;
-                        all.truncate(n);
-                        Ok::<_, ProviderError>(HistoryPage {
-                            messages: all,
-                            has_more,
-                        })
-                    },
-                    move |s, r, cx| {
-                        if let Ok(page) = r {
-                            s.apply(Input::NewerLoaded { conversation, page }, cx)
-                        }
+                        Err(_) => {}
                     },
                 );
             }

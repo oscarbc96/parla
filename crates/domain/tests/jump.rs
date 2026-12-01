@@ -106,6 +106,7 @@ fn scrolling_down_fetches_newer_until_live() {
         &mut s,
         Input::NewerLoaded {
             conversation: cid("c1"),
+            after: ts(&t(15)),
             page: HistoryPage {
                 messages: (16..=25).map(m).collect(),
                 has_more: true,
@@ -118,6 +119,7 @@ fn scrolling_down_fetches_newer_until_live() {
         &mut s,
         Input::NewerLoaded {
             conversation: cid("c1"),
+            after: ts(&t(25)),
             page: HistoryPage {
                 messages: (26..=30).map(m).collect(),
                 has_more: false,
@@ -224,6 +226,7 @@ fn detached_window_respects_capacity() {
         &mut s,
         Input::NewerLoaded {
             conversation: cid("c1"),
+            after: ts(&t(80)),
             page: HistoryPage {
                 messages: (81..=95).map(m).collect(),
                 has_more: true,

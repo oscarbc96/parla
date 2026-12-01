@@ -7,7 +7,7 @@ use crate::ids::{ClientMsgId, ConversationId, FileId, MessageId, MessageTs, User
 use crate::people::{ConversationPrefs, DndStatus, Status};
 use crate::reactions::Reaction;
 use crate::rich::{EmojiRef, ImageRef, Mention};
-use crate::sync_types::Gap;
+use crate::sync_types::{Above, Gap};
 
 /// Direct and group conversations the sidebar lists before "Show more"
 /// (unread and the open one are always listed too).
@@ -383,6 +383,17 @@ pub enum PersistOp {
         root: MessageId,
         reply_count: u32,
         latest_reply: Option<MessageTs>,
+    },
+    /// A page fetched away from stored history (a jump, a page read for an
+    /// agent). The store keeps its messages and records the holes between
+    /// the page and its nearest stored neighbours ([`crate::sync::page_gaps`]),
+    /// so scrolling never shows the page next to rows it does not touch.
+    Page {
+        conversation: ConversationId,
+        messages: Vec<Message>,
+        /// Older messages exist below the page.
+        more_before: bool,
+        above: Above,
     },
     AddGap(Gap),
     /// Removes exactly that range, splitting any stored gap that covers more.
