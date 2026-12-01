@@ -2,7 +2,7 @@
 
 use crate::ids::{ConversationId, MessageId, MessageTs, UserId};
 use crate::model::PersistOp;
-use crate::model::{Conversation, ConversationKind, DeliveryState, Message};
+use crate::model::{Conversation, ConversationKind, ConversationMeta, DeliveryState, Message};
 use crate::reduce::{Changed, Effect};
 use crate::rich::Mention;
 use crate::state::WorkspaceState;
@@ -74,6 +74,41 @@ impl WorkspaceState {
     }
 }
 
+/// Most posts remembered per conversation while it is being asked for.
+pub(crate) const MAX_PENDING_POSTS: usize = 20;
+
+/// What reached a conversation before it was held.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PendingUnread {
+    counts: Option<ConversationCounts>,
+    posts: Vec<Message>,
+}
+
+/// Asks for a conversation not held and remembers what reached it, if the
+/// lookup is under way; `ask_for` ignores it without the capability.
+fn remember_unknown(
+    state: &mut WorkspaceState,
+    id: &ConversationId,
+    note: impl FnOnce(&mut PendingUnread),
+    fx: &mut Vec<Effect>,
+) {
+    crate::channel_admin::ask_for(state, ConversationMeta::new(id.clone()), fx);
+    if state.conversation_fetching.contains_key(id) {
+        note(state.conversation_pending.entry(id.clone()).or_default());
+    }
+}
+
+/// Applies what was remembered once the conversation is held: the counts
+/// first, then the posts after them.
+pub(crate) fn apply_pending(state: &mut WorkspaceState, p: PendingUnread, fx: &mut Vec<Effect>) {
+    if let Some(k) = p.counts {
+        counts_loaded(state, vec![k], fx);
+    }
+    for m in &p.posts {
+        on_live_post(state, m);
+    }
+}
+
 pub(crate) fn counts_loaded(
     state: &mut WorkspaceState,
     all: Vec<ConversationCounts>,
@@ -91,6 +126,9 @@ pub(crate) fn counts_loaded(
             c.last_read = k.last_read;
             c.unread = k.unread;
             c.mentions = k.mentions;
+        } else if k.unread {
+            let id = k.conversation.clone();
+            remember_unknown(state, &id, |p| p.counts = Some(k), fx);
         }
     }
     fx.push(Effect::Changed(Changed::Conversations));
@@ -129,6 +167,19 @@ pub(crate) fn live_post(state: &mut WorkspaceState, m: &Message, fx: &mut Vec<Ef
     let c = &m.id.conversation;
     let badge = |s: &WorkspaceState| s.conversations.get(c).map(|x| (x.unread, x.mentions));
     let before = badge(state);
+    if before.is_none() && state.self_user.is_some() && m.author != state.self_user {
+        remember_unknown(
+            state,
+            c,
+            |p| {
+                if p.posts.len() < MAX_PENDING_POSTS {
+                    p.posts.push(m.clone());
+                }
+            },
+            fx,
+        );
+        return;
+    }
     on_live_post(state, m);
     maybe_mark_read(state, c, fx);
     if badge(state) != before

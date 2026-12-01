@@ -264,7 +264,7 @@ pub(crate) fn apply_meta(state: &mut WorkspaceState, meta: ConversationMeta, fx:
 /// change said (the answer may arrive before or after another change) so its
 /// membership and archive state are not lost. Without the capability, or past
 /// [`MAX_CONVERSATION_FETCHES`], the change is ignored as before.
-fn ask_for(state: &mut WorkspaceState, meta: ConversationMeta, fx: &mut Vec<Effect>) {
+pub(crate) fn ask_for(state: &mut WorkspaceState, meta: ConversationMeta, fx: &mut Vec<Effect>) {
     if !state.caps.conversation_lookup {
         return;
     }
@@ -316,6 +316,7 @@ pub(crate) fn conversation_loaded(
     fx: &mut Vec<Effect>,
 ) {
     let hint = state.conversation_fetching.remove(&c.id);
+    let pending = state.conversation_pending.remove(&c.id);
     if state.conversations.contains_key(&c.id) {
         let meta = ConversationMeta {
             id: c.id.clone(),
@@ -351,8 +352,14 @@ pub(crate) fn conversation_loaded(
             c.member_count = h.member_count;
         }
     }
-    state.conversations.insert(c.id.clone(), c.clone());
-    fx.push(Effect::Persist(PersistOp::Conversations(vec![c])));
+    let id = c.id.clone();
+    state.conversations.insert(id.clone(), c);
+    if let Some(p) = pending {
+        crate::unread::apply_pending(state, p, fx);
+    }
+    if let Some(c) = state.conversations.get(&id) {
+        fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+    }
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
