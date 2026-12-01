@@ -1018,9 +1018,14 @@ fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     profiles::on_open_direct(state, &c, fx);
     let latest = state.conversations.get(&c).and_then(|x| x.latest.clone());
     let w = window(state, &c);
-    let empty = w.is_empty();
+    // A window can hold messages without ever having had a page: a send or
+    // a live message to a conversation not opened yet creates it. Nothing
+    // older is known then (`has_more_before` is off, so there is no load
+    // more either), so the first page is still owed. A cache-painted window
+    // (older rows flagged) and a detached one are left as they are.
+    let unfetched = w.is_empty() || (!w.is_loaded() && !w.has_more_before() && w.is_live());
     let newest = w.newest_ts().cloned().or(latest);
-    if empty {
+    if unfetched {
         fx.push(Effect::FetchHistory {
             conversation: c.clone(),
             before: None,

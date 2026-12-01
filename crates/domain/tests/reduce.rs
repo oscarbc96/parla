@@ -502,3 +502,116 @@ fn conversation_meta_changed_ignores_unknown_and_unchanged() {
     assert!(!s.conversations.contains_key(&cid("nope")));
     assert!(reduce(&mut s, meta("c1", "general")).is_empty());
 }
+
+fn history_fetches(fx: &[Effect], c: &str) -> usize {
+    fx.iter()
+        .filter(|e| {
+            matches!(e, Effect::FetchHistory { conversation, before: None } if *conversation == cid(c))
+        })
+        .count()
+}
+
+/// Sends to `c2` without opening it and settles the send at ts `200`.
+fn sent_to_unopened_c2() -> WorkspaceState {
+    let mut s = state(50);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c2"), conv("c2", "random"));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: false }),
+    );
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("c2"),
+            text: Arc::from("sent"),
+            thread: None,
+            id: cmid("x1"),
+            now: ts("200.000000"),
+            now_ms: 200_000,
+        },
+    );
+    let mut m = msg("c2", "200.000000", "sent");
+    m.author = Some(uid("me"));
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c2"),
+            id: cmid("x1"),
+            result: Ok(m),
+        },
+    );
+    s
+}
+
+#[test]
+fn opening_a_conversation_only_sent_to_fetches_its_history() {
+    let mut s = sent_to_unopened_c2();
+    let w = &s.windows[&cid("c2")];
+    assert!(!w.is_empty() && !w.is_loaded() && !w.has_more_before());
+    let fx = reduce(&mut s, Input::Open(cid("c2")));
+    assert_eq!(history_fetches(&fx, "c2"), 1, "{fx:?}");
+}
+
+#[test]
+fn the_first_page_merges_with_the_sent_message() {
+    let mut s = sent_to_unopened_c2();
+    reduce(&mut s, Input::Open(cid("c2")));
+    let mut own = msg("c2", "200.000000", "sent");
+    own.author = Some(uid("me"));
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c2"),
+            page: HistoryPage {
+                messages: vec![
+                    msg("c2", "100.000000", "older"),
+                    msg("c2", "150.000000", "old"),
+                    own,
+                ],
+                has_more: true,
+            },
+        },
+    );
+    assert_eq!(texts(&s, "c2"), vec!["older", "old", "sent"]);
+    let w = &s.windows[&cid("c2")];
+    assert!(w.is_loaded() && w.has_more_before());
+    let fx = reduce(&mut s, Input::Open(cid("c2")));
+    assert_eq!(history_fetches(&fx, "c2"), 0, "{fx:?}");
+}
+
+#[test]
+fn a_loaded_window_does_not_refetch_on_open() {
+    let mut s = state(50);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    let fx = reduce(&mut s, Input::Open(cid("c1")));
+    assert_eq!(history_fetches(&fx, "c1"), 1);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.000000", "hi")],
+                has_more: false,
+            },
+        },
+    );
+    let fx = reduce(&mut s, Input::Open(cid("c1")));
+    assert_eq!(history_fetches(&fx, "c1"), 0, "{fx:?}");
+}
+
+#[test]
+fn a_cache_painted_window_does_not_fetch_on_open() {
+    let mut s = state(50);
+    reduce(
+        &mut s,
+        Input::CacheLoaded {
+            conversations: vec![conv("c1", "general")],
+            members: vec![],
+            conversation: Some(cid("c1")),
+            messages: vec![msg("c1", "1.000000", "hi")],
+        },
+    );
+    let fx = reduce(&mut s, Input::Open(cid("c1")));
+    assert_eq!(history_fetches(&fx, "c1"), 0, "{fx:?}");
+}
