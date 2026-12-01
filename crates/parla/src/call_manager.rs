@@ -1660,6 +1660,11 @@ impl CallManager {
             name: name(&person(stream)).into(),
             speaking: n.speaking.iter().any(|s| s == &stream.key.user),
             own: false,
+            // The roster says who is muted; a shared screen has no mute.
+            muted: stream.key.kind == VideoKind::Camera
+                && n.people
+                    .iter()
+                    .any(|p| p.attendee_id == stream.key.user && p.muted),
         };
         let mut cameras: Vec<VideoTileModel> = n
             .streams
@@ -1682,6 +1687,7 @@ impl CallManager {
                 name: t!(l, "call-video-you").into_owned().into(),
                 speaking: own_attendee.is_some_and(|a| n.speaking.contains(&a)),
                 own: true,
+                muted: n.muted,
             });
         }
         let screen = n
@@ -2022,7 +2028,48 @@ impl CallManager {
             E::PickOutput(d) => Self::pick_output(d, cx),
             E::ToggleCamera => Self::toggle_camera(cx),
             E::ToggleScreen => Self::toggle_screen(cx),
+            E::OpenChat => Self::open_chat(cx),
         }
+    }
+
+    /// The call window's Chat: the huddle's conversation opens in the main
+    /// window showing its workspace, which comes forward. A call has no chat
+    /// of its own, so its people talk in that conversation.
+    pub fn open_chat(cx: &mut App) {
+        let Some(h) = cx.try_global::<CallManagerHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        let key = {
+            let m = h.read(cx);
+            match &m.native {
+                Some(n) => Some(n.key.clone()),
+                None => m
+                    .controller
+                    .as_ref()
+                    .and_then(|c| c.read(cx).state().key.clone()),
+            }
+        };
+        let Some(key) = key else { return };
+        let workspaces = cx
+            .try_global::<crate::workspaces::WorkspacesHandle>()
+            .map(|w| w.0.clone());
+        if let Some(w) = &workspaces {
+            w.update(cx, |w, cx| w.activate(&key.workspace, cx));
+        }
+        if let Some(session) = cx
+            .try_global::<Notifications>()
+            .and_then(|n| n.session(&key.workspace))
+        {
+            session.update(cx, |s, cx| s.open(key.conversation.clone(), cx));
+        }
+        let main = workspaces.and_then(|w| w.read(cx).window_showing(&key.workspace));
+        if let Some(main) = main {
+            // The call window may be the one being updated (its own click).
+            cx.defer(move |cx| {
+                let _ = main.update(cx, |_, window, _| window.activate_window());
+            });
+        }
+        crate::tray::bring_to_front(cx);
     }
 
     fn drive(cx: &mut App, f: impl FnOnce(&mut CallController, &mut Context<CallController>)) {

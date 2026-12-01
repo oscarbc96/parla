@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, DeviceMenu, HuddleAction,
-    HuddleBar, HuddleSource, MediaState, MuteControl, VideoControl, VideoControls, VideoSide,
+    CallBar, CallBarEvent, CallBarModel, CallBarPhase, CallPerson, CallShortcut, CallShortcutKind,
+    DeviceMenu, HuddleAction, HuddleBar, HuddleSource, MediaState, MuteControl, VideoControl,
+    VideoControls, VideoSide,
 };
 use domain::test_support::{cid, member, uid};
 use domain::{ConversationId, Huddle, HuddleId, Member, UserId, WorkspaceState};
@@ -747,6 +748,123 @@ fn in_the_call_window_the_bar_is_a_row_of_larger_controls(cx: &mut TestAppContex
     assert!(
         menu.bottom() <= devices.top(),
         "above: {menu:?} {devices:?}"
+    );
+}
+
+#[gpui::test]
+fn in_the_call_window_chat_opens_the_huddles_conversation(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    let seen = recorder(&b, vcx);
+    click_on(vcx, "call-bar-chat");
+    assert_eq!(*seen.lock().unwrap(), [CallBarEvent::OpenChat]);
+    let chat = vcx.debug_bounds("call-bar-chat").expect("Chat");
+    let leave = vcx.debug_bounds("call-bar-leave").expect("Leave");
+    assert!(chat.right() <= leave.left(), "Chat comes before Leave");
+    assert_eq!(
+        chat.size.height,
+        themes::metrics::LAYOUT_CALL_CONTROL,
+        "a control like the others"
+    );
+
+    // The main window's bar has the conversation already: no Chat.
+    b.update(vcx, |b, cx| b.set_model(model(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-chat").is_none());
+}
+
+#[gpui::test]
+fn the_call_window_row_hints_the_bound_shortcuts(cx: &mut TestAppContext) {
+    let mut m = model();
+    m.in_window = true;
+    m.show_window = false;
+    let (b, vcx) = bar(cx, m);
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-bar-shortcuts").is_none(),
+        "no binding, no hint"
+    );
+    let keys = format!(
+        "{}{}M",
+        components::keycap::COMMAND,
+        components::keycap::SHIFT
+    );
+    b.update(vcx, |b, cx| {
+        b.set_shortcuts(
+            vec![CallShortcut {
+                keys: keys.into(),
+                kind: CallShortcutKind::Mute,
+            }],
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    let hint = vcx.debug_bounds("call-bar-shortcuts").expect("the hint");
+    let mute = vcx
+        .debug_bounds("call-bar-shortcut-mute")
+        .expect("the mute hint");
+    let controls = vcx.debug_bounds("call-bar-controls").expect("controls");
+    let row = vcx.debug_bounds("call-bar").expect("the row");
+    assert!(
+        hint.left() >= controls.right() && hint.right() <= row.right(),
+        "at the row's right, clear of the controls: {hint:?} {controls:?}"
+    );
+    assert!(mute.size.width > gpui::px(0.0));
+    // The controls stay centred with the hint.
+    let row_mid = row.left() + row.size.width / 2.0;
+    let mid = controls.left() + controls.size.width / 2.0;
+    assert!((f32::from(row_mid) - f32::from(mid)).abs() <= f32::from(themes::metrics::SPACE_5));
+
+    // A narrow call window leaves the room to the controls.
+    vcx.simulate_resize(gpui::size(
+        themes::metrics::LAYOUT_CALL_WINDOW_MIN_WIDTH,
+        themes::metrics::LAYOUT_CALL_WINDOW_MIN_HEIGHT,
+    ));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-shortcuts").is_none());
+    vcx.simulate_resize(gpui::size(
+        themes::metrics::LAYOUT_CALL_WINDOW_WIDTH,
+        themes::metrics::LAYOUT_CALL_WINDOW_HEIGHT,
+    ));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-shortcuts").is_some());
+
+    // The main window's bar has no room for it.
+    b.update(vcx, |b, cx| b.set_model(model(), cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-bar-shortcuts").is_none());
+}
+
+#[gpui::test]
+fn the_call_windows_header_counts_who_is_in_the_huddle(cx: &mut TestAppContext) {
+    use gpui::prelude::*;
+    setup(cx);
+    struct Header(u32);
+    impl gpui::Render for Header {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::div().children(components::call_window_people(self.0, cx))
+        }
+    }
+    let (h, vcx) = cx.add_window_view(|_, _| Header(4));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("call-window-people").is_some());
+    let label = vcx.update(|_, cx| components::call_window_people_label(4, cx));
+    assert_eq!(label, "4 in the huddle");
+    h.update(vcx, |h, cx| {
+        h.0 = 0;
+        cx.notify()
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("call-window-people").is_none(),
+        "nobody known yet: no count"
     );
 }
 

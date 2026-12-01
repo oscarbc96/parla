@@ -104,12 +104,15 @@ pub use badge::{workspace_badge, workspace_badge_sized};
 pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
-    DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_bar_layout, call_title, call_title_strip,
-    elapsed_label,
+    CallShortcut, CallShortcutKind, DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl,
+    VideoButton, VideoButtons, VideoControl, VideoControls, VideoSide, call_bar_layout, call_title,
+    call_title_strip, elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
-pub use call_mini::{CallMini, CallMiniLayout, MiniFace, call_window_tools};
+pub use call_mini::{
+    CallMini, CallMiniLayout, MiniFace, call_window_people, call_window_people_label,
+    call_window_tools, call_window_wide,
+};
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
     ConfirmDialog, ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview,

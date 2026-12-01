@@ -11,8 +11,14 @@
 //! Sharing a screen also happens here (board ScreenShare): Share screen opens
 //! this window with the share picker over it, and while this person shares
 //! a pill at the top of the stage says what and offers Stop.
+//!
+//! Board Huddle adds: how many people are in the call at the right of the top
+//! strip, a mute badge on the tile of anyone the call reports muted, Chat in
+//! the control row (it opens the huddle's conversation in the main window)
+//! and the bound call shortcuts at the row's right. Only what the call
+//! reports is shown: it reports no recording, raised hands or reactions.
 
-use components::{CallBar, CallBarEvent, SharePickerModel};
+use components::{CallBar, CallBarEvent, CallShortcut, CallShortcutKind, SharePickerModel};
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, SharedString,
     Subscription, Window, div, prelude::*,
@@ -36,6 +42,8 @@ pub struct CallWindow {
     /// Takes the picker's keys (Escape); focused when the picker opens.
     picker_focus: FocusHandle,
     picker_focused: bool,
+    /// How many people the call reports, for the top strip.
+    people: u32,
     /// What this person shares, for the pill.
     sharing: Option<SharedString>,
     /// How many times the window has rendered (a test hook: a frame or a
@@ -67,6 +75,7 @@ impl CallWindow {
                 picker: None,
                 picker_focus: cx.focus_handle(),
                 picker_focused: false,
+                people: 0,
                 sharing: None,
                 renders: 0,
                 _bar: bar_sub,
@@ -120,12 +129,46 @@ impl CallWindow {
                 self.title = title;
                 changed = true;
             }
-            self.bar.update(cx, |b, cx| b.set_model(model, cx));
+            if model.participants != self.people {
+                self.people = model.participants;
+                changed = true;
+            }
+            let shortcuts = call_shortcuts(cx);
+            self.bar.update(cx, |b, cx| {
+                b.set_model(model, cx);
+                b.set_shortcuts(shortcuts, cx);
+            });
         }
         if changed {
             cx.notify();
         }
     }
+}
+
+/// The call shortcuts the keymap binds now, for the control row's hint: the
+/// last binding of each wins, as menus show it. Unbound actions are left out.
+pub fn call_shortcuts(cx: &App) -> Vec<CallShortcut> {
+    use gpui::Action;
+    let os = cx.platform_info().os;
+    let mac = cfg!(target_os = "macos");
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let actions: [(&dyn Action, CallShortcutKind); 2] = [
+        (&crate::actions::ToggleMute, CallShortcutKind::Mute),
+        (&crate::actions::Leave, CallShortcutKind::Leave),
+    ];
+    actions
+        .into_iter()
+        .filter_map(|(action, kind)| {
+            let b = keymap.bindings_for_action(action).next_back()?;
+            let binding: Vec<String> = b.keystrokes().iter().map(|k| k.unparse(os)).collect();
+            let caps = crate::shortcuts::key_caps(&binding.join(" "), mac);
+            Some(CallShortcut {
+                keys: caps.join(if mac { "" } else { "+" }).into(),
+                kind,
+            })
+        })
+        .collect()
 }
 
 /// The bar's model before the first sync (the window only opens with a call).
@@ -173,12 +216,20 @@ impl Render for CallWindow {
         // On macOS the top strip is the window's titlebar: it shows the call's
         // title and drags the window. Elsewhere the native titlebar stays.
         let strip = cfg!(target_os = "macos").then(|| {
-            let tools = components::call_window_tools(
-                self.keep_on_top,
-                |_, cx| CallManager::toggle_keep_on_top(cx),
-                |_, cx| CallManager::show_mini_window(cx),
-                cx,
-            );
+            let tools = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .when(components::call_window_wide(window), |d| {
+                    d.children(components::call_window_people(self.people, cx))
+                })
+                .child(components::call_window_tools(
+                    self.keep_on_top,
+                    |_, cx| CallManager::toggle_keep_on_top(cx),
+                    |_, cx| CallManager::show_mini_window(cx),
+                    cx,
+                ));
             crate::titlebar::draggable(components::call_title_strip(
                 self.title.clone(),
                 Some(tools.into_any_element()),

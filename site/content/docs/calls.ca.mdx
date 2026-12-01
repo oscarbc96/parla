@@ -35,7 +35,8 @@ Una trucada amb vídeo mostra les càmeres en una graella sota la barra de
 trucada. Una pantalla compartida ocupa la vista gran sobre les càmeres, que
 passen a una tira. La vista pròpia es diu **Tu**; una càmera que parla té un
 anell i una petita marca d'altaveu a la seva etiqueta, i la barra de trucada
-també nomena qui parla.
+també nomena qui parla. La càmera d'algú que la trucada indica com a silenciat
+té un micròfon ratllat a la cantonada superior dreta.
 
 Els controls de la barra de trucada són **Activa el vídeo**, **Comparteix la
 pantalla** i **Mostra la finestra de la trucada**. **Activa el vídeo** i
@@ -47,6 +48,14 @@ finestra de la trucada mostra el títol de la trucada a dalt i els mateixos
 controls, més grans, en una fila sota el vídeo. El
 vídeo no es mostra mai als dos llocs alhora. Aquesta finestra no té drecera
 predeterminada; pots assignar `call::ToggleVideoWindow` a `keymap.json`.
+
+La finestra de la trucada també diu quantes persones hi ha a la trucada (a la
+dreta de la franja del títol, a macOS), i la seva fila de controls té **Obre la
+conversa del huddle**: les trucades no tenen xat propi, així que mostra la
+conversa del huddle a la finestra principal i la porta al davant. A la dreta de
+la fila nomena les dreceres de trucada que tens assignades, com la de silenciar
+(`call::ToggleMute`, `cmd-shift-m` per defecte a macOS). Parla no mostra enregistrament,
+mans aixecades ni reaccions en una trucada: la trucada no els indica.
 
 A macOS la franja del títol de la finestra de la trucada té dos controls més.
 **Mantén en primer pla** manté la finestra de la trucada sobre les finestres

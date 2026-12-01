@@ -7,8 +7,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::support::call_fake::{Fake, Silent};
+use calls::frames::LocalVideoState;
 use calls::frames::{TileKey, VideoFrame, VideoFrames, VideoKind};
-use calls::native::{CallEvent, CallEvents, RemoteVideo};
+use calls::native::{CallEvent, CallEvents, Participant, RemoteVideo};
 use domain::test_support::{FakeProvider, cid, conv, member, uid};
 use domain::{Capabilities, ChatProvider, Huddle, HuddleId, NativeCallJoin};
 use futures::channel::mpsc;
@@ -684,4 +685,122 @@ async fn the_picker_shares_the_display_and_the_pill_stops_it(cx: &mut TestAppCon
         [(VideoKind::Screen, true), (VideoKind::Screen, false)]
     );
     assert!(vcx.debug_bounds("share-pill").is_none());
+}
+
+fn attendee(id: &str, user: &str, muted: bool) -> Participant {
+    Participant {
+        attendee_id: id.into(),
+        external_user_id: user.into(),
+        muted,
+        ..Default::default()
+    }
+}
+
+#[gpui::test]
+async fn a_tile_carries_the_mute_the_call_reports(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", true),
+    ]));
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    r.engine.say(CallEvent::LocalVideo {
+        kind: VideoKind::Camera,
+        state: LocalVideoState::On,
+    });
+    cx.run_until_parked();
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    let ada = stage.cameras.iter().find(|t| !t.own).expect("Ada's tile");
+    assert!(ada.muted, "Ada muted herself");
+    let own = stage.cameras.iter().find(|t| t.own).expect("the self view");
+    let mic_muted = |cx: &mut TestAppContext| {
+        cx.update(|cx| manager(cx).bar_model(cx).map(|m| m.mic))
+            == Some(components::MediaState::Muted)
+    };
+    assert_eq!(
+        own.muted,
+        mic_muted(cx),
+        "the self view follows this user's mute"
+    );
+
+    // This user's own mute marks the self view.
+    let before = own.muted;
+    cx.update(CallManager::toggle_mute);
+    cx.run_until_parked();
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    assert_eq!(stage.cameras.iter().find(|t| t.own).unwrap().muted, !before);
+
+    // Ada unmutes: the next roster says so.
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", false),
+    ]));
+    cx.run_until_parked();
+    let stage = cx.update(|cx| manager(cx).video_stage(cx));
+    assert!(!stage.cameras.iter().find(|t| !t.own).unwrap().muted);
+}
+
+#[gpui::test]
+async fn chat_opens_the_huddles_conversation_in_the_main_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    r.provider.add_conversation(conv("C2", "random"));
+    cx.run_until_parked();
+    join(&r, cx);
+    r.session.update(cx, |s, cx| s.open(cid("C2"), cx));
+    cx.run_until_parked();
+    assert_eq!(
+        r.session.read_with(cx, |s, _| s.selected().cloned()),
+        Some(cid("C2"))
+    );
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    click(vcx, "call-bar-chat");
+    assert_eq!(
+        r.session.read_with(vcx, |s, _| s.selected().cloned()),
+        Some(cid("C1")),
+        "the huddle's conversation is open"
+    );
+    assert!(
+        vcx.update(|_, cx| window_open(cx)),
+        "the call window stays open"
+    );
+}
+
+#[gpui::test]
+async fn the_call_window_hints_the_mute_shortcut(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    assert!(
+        vcx.debug_bounds("call-bar-shortcut-mute").is_some(),
+        "the default keymap binds call::ToggleMute"
+    );
+    assert!(
+        vcx.debug_bounds("call-bar-shortcut-leave").is_none(),
+        "call::Leave has no default binding: no hint"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[gpui::test]
+async fn the_call_windows_header_counts_the_people_in_the_call(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::Participants(vec![
+        attendee("a-me", "u1", false),
+        attendee("a-ada", "u2", false),
+    ]));
+    cx.run_until_parked();
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let vcx = window_context(cx);
+    let count = vcx
+        .debug_bounds("call-window-people")
+        .expect("the count in the header");
+    let title = vcx.debug_bounds("call-window-title").expect("the header");
+    assert!(count.top() >= title.top() && count.bottom() <= title.bottom());
 }

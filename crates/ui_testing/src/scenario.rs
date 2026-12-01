@@ -838,6 +838,7 @@ fn call_video(name: &'static str, screen: bool) -> Scenario {
         name: name.to_string().into(),
         speaking,
         own,
+        muted: false,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -902,6 +903,7 @@ fn call_video_live() -> Scenario {
         name: name.to_string().into(),
         speaking,
         own,
+        muted: false,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1043,6 +1045,7 @@ fn call_window_screen() -> Scenario {
         name: name.to_string().into(),
         speaking,
         own,
+        muted: false,
     };
     s.video = Some(VideoStageModel {
         cameras: vec![
@@ -1051,6 +1054,78 @@ fn call_window_screen() -> Scenario {
             tile("pending:u4", "Dev Patel", false, false),
         ],
         screen: Some(tile("pending:screen:u3", "Cleo Diaz", false, false)),
+        fill: false,
+    });
+    s.chrome = Some(Chrome {
+        me: false,
+        icon: None,
+        rail: None,
+    });
+    s
+}
+
+/// The call window as board Huddle draws it, with what the call reports:
+/// four cameras (no frames yet), Cleo and this user muted (the badges), the
+/// people count in the header, Chat in the controls and the mute shortcut.
+fn call_window_huddle() -> Scenario {
+    use components::{
+        CallBarModel, CallBarPhase, CallPerson, MediaState, VideoControl, VideoControls,
+        VideoStageModel, VideoTileModel,
+    };
+    let mut s = general("call_window_huddle", Vec::new());
+    for (id, n) in [
+        ("u2", "Bob Reyes"),
+        ("u3", "Cleo Diaz"),
+        ("u4", "Dev Patel"),
+    ] {
+        s.provider.add_member(member(id, n));
+    }
+    s.huddles = vec![live_huddle("C1", &["u1", "u2", "u3", "u4"], 4)];
+    let person = |name: &str, speaking: bool, muted: bool| CallPerson {
+        name: name.to_string().into(),
+        speaking,
+        muted,
+    };
+    s.call = Some(CallBarModel {
+        // Started 6 min 12 s before the fixed clock: "06:12".
+        started: Some(NOW_SECS as i64 - 372),
+        channel: true,
+        in_window: true,
+        title: "general".into(),
+        phase: CallBarPhase::Live,
+        mic: MediaState::Muted,
+        camera: MediaState::Active,
+        participants: 4,
+        load_slow: false,
+        screen_share_unavailable: false,
+        show_window: false,
+        people: vec![
+            person("Bob Reyes", true, false),
+            person("Cleo Diaz", false, true),
+            person("Dev Patel", false, false),
+        ],
+        devices: None,
+        video: Some(VideoControls {
+            camera: VideoControl::On,
+            screen: VideoControl::Off,
+            latest: None,
+        }),
+    });
+    let tile = |id: &str, name: &str, speaking: bool, own: bool, muted: bool| VideoTileModel {
+        id: id.to_string().into(),
+        name: name.to_string().into(),
+        speaking,
+        own,
+        muted,
+    };
+    s.video = Some(VideoStageModel {
+        cameras: vec![
+            tile("pending:u2", "Bob Reyes", true, false, false),
+            tile("pending:u3", "Cleo Diaz", false, false, true),
+            tile("pending:u4", "Dev Patel", false, false, false),
+            tile("own", "You", false, true, true),
+        ],
+        screen: None,
         fill: false,
     });
     s.chrome = Some(Chrome {
@@ -4603,6 +4678,7 @@ pub fn all() -> Vec<Scenario> {
         call_video("call_video_screen", true),
         call_video_live(),
         call_window_screen(),
+        call_window_huddle(),
         call_window_on_top(),
         call_mini_window(),
         call_share_picker(),

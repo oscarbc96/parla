@@ -35,7 +35,8 @@ Una llamada con vídeo muestra las cámaras en una cuadrícula bajo la barra de
 llamada. Una pantalla compartida ocupa la vista grande sobre las cámaras, que
 pasan a una tira. La vista propia se llama **Tú**; una cámara que habla tiene un
 anillo y una pequeña marca de altavoz en su etiqueta, y la barra de llamada
-también nombra a quien habla.
+también nombra a quien habla. La cámara de alguien que la llamada indica como
+silenciado tiene un micrófono tachado en la esquina superior derecha.
 
 Los controles de la barra de llamada son **Activar vídeo**, **Compartir
 pantalla** y **Mostrar ventana de la llamada**. **Activar vídeo** y **Compartir
@@ -47,6 +48,15 @@ llamada muestra el título de la llamada arriba y los mismos controles, más
 grandes, en una fila bajo el vídeo. El vídeo nunca se muestra
 en los dos sitios a la vez. Esa ventana no tiene atajo predeterminado; puedes
 asignar `call::ToggleVideoWindow` en `keymap.json`.
+
+La ventana de la llamada también dice cuántas personas hay en la llamada (a la
+derecha de la franja del título, en macOS), y su fila de controles tiene
+**Abrir la conversación del huddle**: las llamadas no tienen chat propio, así
+que muestra la conversación del huddle en la ventana principal y la trae al
+frente. A la derecha de la fila nombra los atajos de llamada que tienes
+asignados, como el de silenciar (`call::ToggleMute`, `cmd-shift-m` por defecto en macOS).
+Parla no muestra grabación, manos levantadas ni reacciones en una llamada: la
+llamada no los indica.
 
 En macOS la franja del título de la ventana de la llamada tiene dos controles
 más. **Mantener en primer plano** mantiene la ventana de la llamada sobre las

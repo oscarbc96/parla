@@ -227,6 +227,44 @@ pub enum CallBarEvent {
     ToggleCamera,
     /// Starts or stops sharing the screen.
     ToggleScreen,
+    /// Opens the huddle's conversation in the main window (the call
+    /// window's Chat: calls have no chat of their own).
+    OpenChat,
+}
+
+/// A call action the call window's row names a shortcut for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallShortcutKind {
+    Mute,
+    Leave,
+}
+
+impl CallShortcutKind {
+    fn selector(self) -> &'static str {
+        match self {
+            Self::Mute => "call-bar-shortcut-mute",
+            Self::Leave => "call-bar-shortcut-leave",
+        }
+    }
+
+    /// What the shortcut does, in a word ("mute").
+    fn label(self, cx: &App) -> String {
+        let l = i18n::Translate::localizer(cx);
+        match self {
+            Self::Mute => t!(l, "call-shortcut-mute").into_owned(),
+            Self::Leave => t!(l, "call-shortcut-leave").into_owned(),
+        }
+    }
+}
+
+/// A bound shortcut the call window's row shows at its right (board Huddle,
+/// the mute hint): the keys as the keymap binds them, drawn as a key cap.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallShortcut {
+    /// The key caps as text (the modifier symbols on macOS, "Ctrl+Shift+M"
+    /// elsewhere); `keycap` draws the symbols as icons.
+    pub keys: SharedString,
+    pub kind: CallShortcutKind,
 }
 
 /// The mute control as it is painted.
@@ -280,6 +318,8 @@ pub struct CallBar {
     tabular: FontFeatures,
     /// How many times the bar has rendered (a test hook).
     renders: usize,
+    /// The bound call shortcuts the call window's row hints at.
+    shortcuts: Vec<CallShortcut>,
 }
 
 /// The time since a call started as the bar shows it: "06:12" under an hour,
@@ -518,6 +558,7 @@ impl CallBar {
             tick: None,
             tabular: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
             renders: 0,
+            shortcuts: Vec::new(),
         }
     }
 
@@ -603,6 +644,19 @@ impl CallBar {
 
     pub fn toggle_screen(&mut self, cx: &mut Context<Self>) {
         cx.emit(CallBarEvent::ToggleScreen);
+    }
+
+    /// The shortcuts the call window's row hints at (the host reads them
+    /// from the keymap); repaints only when they change.
+    pub fn set_shortcuts(&mut self, shortcuts: Vec<CallShortcut>, cx: &mut Context<Self>) {
+        if shortcuts != self.shortcuts {
+            self.shortcuts = shortcuts;
+            cx.notify();
+        }
+    }
+
+    pub fn open_chat(&mut self, cx: &mut Context<Self>) {
+        cx.emit(CallBarEvent::OpenChat);
     }
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
@@ -1153,6 +1207,21 @@ impl Render for CallBar {
                     .pipe_activate(cx, |this, _, cx| this.open_in_browser(cx)),
                 );
             }
+            // The call window's Chat (board Huddle footer): calls carry no
+            // chat of their own, so it opens the huddle's conversation in the
+            // main window.
+            if in_window {
+                controls = controls.child(
+                    icon_control(
+                        "call-bar-chat",
+                        IconName::Message,
+                        t!(l, "call-bar-chat").into_owned(),
+                        None,
+                        Look::Neutral,
+                    )
+                    .pipe_activate(cx, |this, _, cx| this.open_chat(cx)),
+                );
+            }
             // Leave: the danger button with the hang-up icon and its word
             // (board `btn-danger`), as tall as the controls.
             controls = controls.child(
@@ -1196,6 +1265,37 @@ impl Render for CallBar {
             .text_color(tokens.sidebar_text)
             .bg(tokens.sidebar_background);
         if in_window {
+            // The bound shortcuts, at the right (board Huddle footer): the
+            // key cap and what it does.
+            // A narrow window leaves the room to the controls.
+            let wide = crate::call_mini::call_window_wide(window);
+            let shortcuts = (wide && !self.shortcuts.is_empty()).then(|| {
+                div()
+                    .debug_selector(|| "call-bar-shortcuts".to_string())
+                    .flex()
+                    .items_center()
+                    .gap(metrics::SPACE_5)
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.sidebar_muted)
+                    .children(self.shortcuts.iter().map(|s| {
+                        let selector = s.kind.selector();
+                        div()
+                            .debug_selector(move || selector.to_string())
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(metrics::SPACE_2)
+                            .child(crate::keycap::kbd(
+                                s.keys.clone(),
+                                tokens.sidebar_border,
+                                tokens.sidebar_muted,
+                                cx,
+                            ))
+                            .child(s.kind.label(cx))
+                    }))
+            });
             // The call window's control row: the status at the left, the
             // controls centred, the same space at the right.
             return bar
@@ -1218,7 +1318,14 @@ impl Render for CallBar {
                         .when(has_hints, |d| d.child(hints)),
                 )
                 .child(controls)
-                .child(div().flex_1())
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .justify_end()
+                        .children(shortcuts),
+                )
                 .into_any_element();
         }
         let bar = bar

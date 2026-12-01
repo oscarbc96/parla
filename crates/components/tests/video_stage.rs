@@ -17,6 +17,7 @@ fn tile(id: &str, speaking: bool) -> VideoTileModel {
         name: format!("Person {id}").into(),
         speaking,
         own: false,
+        muted: false,
     }
 }
 
@@ -26,6 +27,7 @@ fn own() -> VideoTileModel {
         name: "You".into(),
         speaking: false,
         own: true,
+        muted: false,
     }
 }
 
@@ -268,4 +270,38 @@ fn the_mini_window_shows_the_speaker_alone() {
         ..Default::default()
     };
     assert!(alone.speaker_only().is_empty(), "never the self view");
+}
+
+#[gpui::test]
+fn a_muted_tile_shows_the_mute_badge_and_says_so(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let muted = VideoTileModel {
+        muted: true,
+        ..tile("b", false)
+    };
+    let model = VideoStageModel {
+        cameras: vec![tile("a", false), muted],
+        screen: None,
+        fill: true,
+    };
+    let content = cx.update(|cx| model.content(cx));
+    assert_eq!(content.tiles[1].label.as_ref(), "Person b, muted");
+    assert_eq!(content.tiles[0].label.as_ref(), "Person a");
+    let (_v, vcx) = cx.add_window_view(move |_, _| Filled { model });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("video-tile-1-muted").is_some(),
+        "the badge"
+    );
+    assert!(vcx.debug_bounds("video-tile-0-muted").is_none());
+    let tile = vcx.debug_bounds("video-tile-1").expect("the tile");
+    let badge = vcx.debug_bounds("video-tile-1-muted").expect("the badge");
+    assert!(
+        badge.top() < tile.top() + tile.size.height / 2.0
+            && badge.left() > tile.left() + tile.size.width / 2.0,
+        "the badge sits in the tile's top right corner: {tile:?} {badge:?}"
+    );
 }
