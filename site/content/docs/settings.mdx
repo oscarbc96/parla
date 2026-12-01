@@ -339,6 +339,11 @@ connections does not raise these limits. Each workspace may make 20 provider
 reads per minute. A client that exceeds a limit is told to retry later, and
 Parla stays responsive.
 
+A call to a tool Parla does not have counts as a read and is recorded in the
+audit log as `unknown_tool`, without the name the client sent. A single request
+may be at most 1 MiB: a larger one is refused with an "Invalid request" error
+and the connection stays open.
+
 ## Advanced
 
 | Control                                  | What it does                                                        |
