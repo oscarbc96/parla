@@ -1,5 +1,13 @@
 [
   {
+    "action": "ai::Ask",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
     "action": "app::About",
     "defaults": {
       "linux": [],

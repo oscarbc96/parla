@@ -1541,7 +1541,7 @@ ai-problem-check-key = Revisar la clave de API
 ai-problem-retry = Reintentar
 ai-problem-other-model = Usar otro modelo
 ai-problem-off-title = La IA está desactivada
-ai-problem-off-body = Activa las funciones de IA en los ajustes de IA para resumir lo que te has perdido.
+ai-problem-off-body = Activa las funciones de IA en los ajustes de IA para usar Ponerse al día y Preguntar.
 ai-problem-no-model-title = No hay ningún modelo elegido
 ai-problem-no-model-body = Elige un modelo de chat en los ajustes de IA.
 
@@ -1574,3 +1574,26 @@ catch-up-person-mentions = { $count ->
    *[other] { $count } menciones
 } · { $conversation }
 catch-up-person-direct = Mensaje directo
+
+## Ask window
+
+ask-title = Preguntar
+ask-new = Nueva pregunta
+ask-new-title = Nueva pregunta
+ask-history-today = Hoy
+ask-history-week = Esta semana
+ask-history-note = Las preguntas solo se conservan hasta que cierras Parla. No se guarda nada.
+ask-runs-locally = Se ejecuta en local
+ask-runs-remote = Se ejecuta en un servidor
+ask-placeholder = Pregunta sobre tus conversaciones
+ask-placeholder-follow-up = Haz otra pregunta
+ask-send = Preguntar
+ask-stop = Detener
+ask-thinking = Buscando en tus mensajes…
+ask-stopped = Detenido.
+ask-sources = Fuentes
+ask-trace-read = Lectura
+ask-trace-limit = Se alcanzó el límite de herramientas: la respuesta usa lo encontrado hasta ahora.
+ask-empty-title = Pregunta sobre tus conversaciones
+ask-empty-body = Las respuestas salen de tus mensajes, con enlaces a los que usan.
+ask-read-only-note = Preguntar solo lee. Nunca envía, edita ni reacciona.

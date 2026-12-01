@@ -100,6 +100,18 @@ pub fn audit_log(bounds: Bounds<Pixels>) -> WindowOptions {
     )
 }
 
+/// The Ask window.
+pub fn ask(bounds: Bounds<Pixels>) -> WindowOptions {
+    base(
+        bounds,
+        size(
+            m::LAYOUT_WINDOW_ASK_MIN_WIDTH,
+            m::LAYOUT_WINDOW_ASK_MIN_HEIGHT,
+        ),
+        crate::titlebar::MAC_TOP_INSET,
+    )
+}
+
 /// A pop-out window; `thread` windows have the taller header strip.
 pub fn popout(bounds: Bounds<Pixels>, thread: bool) -> WindowOptions {
     base(

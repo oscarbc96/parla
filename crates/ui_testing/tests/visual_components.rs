@@ -4050,3 +4050,107 @@ fn catch_up_loading() {
 fn catch_up_error() {
     catch_up_capture("catch_up_error", "error");
 }
+
+/// The Ask window (board AskAssistant): history, the model chip, a question
+/// with its tool call trace, the cited answer and the question box.
+fn ask_state() -> components::ask::AskState {
+    use components::ask::*;
+    let row = |name: &str, args: &str, result: &str| AskTraceRow {
+        name: name.to_owned().into(),
+        args: args.to_owned().into(),
+        result: result.to_owned().into(),
+        ok: true,
+    };
+    AskState {
+        model: Some(AskModelInfo {
+            label: "llama3.1 · Ollama".into(),
+            local: true,
+        }),
+        turns: vec![AskTurn {
+            question: "What did we decide about the theme format and who owns the follow-ups?"
+                .into(),
+            trace: vec![
+                row("search_messages", "query=\"theme format\"", "3.2 KB"),
+                row(
+                    "read_thread",
+                    "workspace=\"fake/W1\" conversation=\"C1\" ts=\"1700000000.000100\"",
+                    "1.4 KB",
+                ),
+                row("list_channels", "workspace=\"fake/W1\"", "0.9 KB"),
+            ],
+            trace_summary: "Used 3 tools · 1.8 s".into(),
+            limit_reached: false,
+            answer: "Theme files keep the JSON shape, with the app's own colours in one object; overrides list only what changes [1].\nFor the first release the accent is one of five presets rather than a free picker [2].\nPriya documents personal overrides; Jonas wires the presets into Settings [2]."
+                .into(),
+            sources: vec![
+                AskSourceChip {
+                    number: 1,
+                    label: "#design · 09:12".into(),
+                },
+                AskSourceChip {
+                    number: 2,
+                    label: "#design · 17:05".into(),
+                },
+            ],
+            phase: AskPhase::Done,
+        }],
+        history: vec![
+            AskHistoryEntry {
+                id: 3,
+                title: "Theme format decision and owners".into(),
+                earlier: false,
+            },
+            AskHistoryEntry {
+                id: 2,
+                title: "Who is waiting on me?".into(),
+                earlier: false,
+            },
+            AskHistoryEntry {
+                id: 1,
+                title: "Release blockers across workspaces".into(),
+                earlier: true,
+            },
+        ],
+        selected: Some(3),
+        running: false,
+        blocked: None,
+    }
+}
+
+fn ask_capture(name: &str, state: components::ask::AskState) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let s = state.clone();
+        let w = h.open_sized(880.0, 600.0, move |_, app| {
+            app.new(|cx| {
+                let mut view = components::ask::AskView::new(cx);
+                view.set_state(s, cx);
+                view
+            })
+        });
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+#[test]
+fn ask_answer() {
+    ask_capture("ask_answer", ask_state());
+}
+
+/// Ask when the model server is not reachable: the AI provider error card
+/// in place of the answer.
+#[test]
+fn ask_error() {
+    let mut s = ask_state();
+    let t = &mut s.turns[0];
+    t.trace.clear();
+    t.trace_summary = "".into();
+    t.answer = "".into();
+    t.sources.clear();
+    t.phase = components::ask::AskPhase::Failed(components::ai_problem::AiProblem::NotReachable {
+        provider: "Ollama".into(),
+        endpoint: "localhost:11434".into(),
+    });
+    ask_capture("ask_error", s);
+}

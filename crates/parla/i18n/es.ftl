@@ -261,6 +261,7 @@ tray-tooltip-mentions =
        *[other] Parla, { $count } menciones
     }
 action-mcp-open-audit-log = Abrir el registro de auditoría de MCP
+action-ai-ask = Preguntar sobre tus conversaciones…
 
 ## MCP status
 mcp-status-off = MCP: desactivado
@@ -1093,3 +1094,18 @@ plugin-cap-adds-media-providers = Añadir una búsqueda de GIF al selector multi
 plugin-cap-adds-mcp-tools = Añadir herramientas para clientes MCP
 plugin-cap-can-send-what-it-reads = Puede enviar lo que lee a estos destinos
 plugin-cap-memory = Usar hasta { $mb } MB de memoria
+
+## Ask window
+
+ask-model-label = { $model } · { $provider }
+ask-source-label = { $place } · { $time }
+ask-trace-summary = { $count ->
+    [one] Se usó 1 herramienta · { $seconds } s
+   *[other] Se usaron { $count } herramientas · { $seconds } s
+}
+ask-trace-running = { $count ->
+    [one] Usando 1 herramienta…
+   *[other] Usando { $count } herramientas…
+}
+ask-trace-size = { $size } KB
+ask-trace-failed = Error

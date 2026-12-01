@@ -370,6 +370,12 @@ fn layout_matches_tokens() {
             ("window-popout-min-height", LAYOUT_WINDOW_POPOUT_MIN_HEIGHT),
             ("window-audit-min-width", LAYOUT_WINDOW_AUDIT_MIN_WIDTH),
             ("window-audit-min-height", LAYOUT_WINDOW_AUDIT_MIN_HEIGHT),
+            ("window-ask-width", LAYOUT_WINDOW_ASK_WIDTH),
+            ("window-ask-height", LAYOUT_WINDOW_ASK_HEIGHT),
+            ("window-ask-min-width", LAYOUT_WINDOW_ASK_MIN_WIDTH),
+            ("window-ask-min-height", LAYOUT_WINDOW_ASK_MIN_HEIGHT),
+            ("ask-history", LAYOUT_ASK_HISTORY),
+            ("ask-column", LAYOUT_ASK_COLUMN),
             ("window-settings-width", LAYOUT_WINDOW_SETTINGS_WIDTH),
             ("window-settings-height", LAYOUT_WINDOW_SETTINGS_HEIGHT),
             (

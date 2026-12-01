@@ -103,6 +103,44 @@ Si la IA está desactivada, no hay ningún modelo elegido o el servidor falla, l
 vista lo indica encima de las tarjetas, con **Ajustes de IA** y **Reintentar**.
 Las tarjetas siguen ahí para abrirlas o marcarlas como leídas.
 
+## Preguntar
+
+**Preguntar** responde preguntas sobre tus propias conversaciones con el modelo
+de chat elegido en la página de IA. Ábrelo desde **Ir > Preguntar sobre tus
+conversaciones…** o la paleta de comandos. Escribe una pregunta y pulsa Intro;
+haz otra pregunta en la misma casilla.
+
+Para responder, el modelo busca con las herramientas de lectura de Parla, las
+mismas que ofrece el servidor MCP: `search_messages`,
+`read_channel`, `read_thread`, `list_channels`, `get_unreads` y las de personas.
+Leen todos los espacios de trabajo con sesión iniciada, mensajes directos
+incluidos, primero de la copia local. Preguntar no está limitado por los ajustes
+de MCP: lee todo lo que puedes leer en Parla, incluidos tus mensajes directos, y
+envía lo que devuelven las herramientas al modelo de la página de IA.
+
+- **Traza de herramientas**: encima de la respuesta, **Se usaron 3 herramientas
+  · 1.8 s** lista cada llamada con sus argumentos y el tamaño de lo que devolvió.
+  Haz clic para plegarla.
+- **Fuentes**: la respuesta cita los mensajes que usó como `[1]`, `[2]`. Las
+  etiquetas de debajo indican la conversación y la hora; haz clic en una para
+  abrir la conversación en ese mensaje en la ventana principal.
+- **Con límites**: una pregunta hace como máximo 6 llamadas a herramientas, cada
+  resultado se recorta a un tamaño fijo antes de que lo lea el modelo y una
+  pregunta se detiene a los 3 minutos. **Detener** (o Escape) la termina al
+  momento y conserva lo respondido hasta entonces.
+- **Solo lectura**: Preguntar no puede enviar, editar, reaccionar ni cambiar tu
+  estado. Las herramientas de escritura no se ofrecen al modelo y no pueden
+  ejecutarse.
+- **Historial**: las preguntas de esta sesión se listan a la izquierda, en
+  **Hoy** y **Esta semana**. Se guardan solo en memoria, como máximo 20
+  conversaciones, y desaparecen al cerrar Parla. Nada de una pregunta ni de su
+  respuesta se escribe en el disco.
+
+Cuando la IA está desactivada, no hay modelo de chat elegido o el servidor
+falla, Preguntar muestra las mismas tarjetas que la página de IA, con **Ajustes
+de IA** y **Reintentar**. Un modelo o servidor sin llamadas a herramientas
+nativas recibe las herramientas descritas en el mensaje del sistema.
+
 ## Privacidad
 
 La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al

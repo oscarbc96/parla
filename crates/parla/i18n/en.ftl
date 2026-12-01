@@ -2,6 +2,7 @@
 # unused-ok: action-app-quit action-app-open-settings action-app-open-settings-file action-app-open-keymap action-app-reload-config action-app-command-palette settings-quiet-mon-name settings-quiet-tue-name settings-quiet-wed-name settings-quiet-thu-name settings-quiet-fri-name settings-quiet-sat-name settings-quiet-sun-name
 # unused-ok: action-theme-toggle-mode action-store-rebuild-cache action-mcp-rebuild-audit-log action-mcp-open-audit-log action-auth-sign-in-again action-auth-sign-out
 # unused-ok: action-workspace-remove-workspace action-workspace-pause-notifications action-workspace-set-status action-app-delete-all-data action-app-show-crash-reports action-app-check-for-updates action-app-about action-workspace-pop-out-conversation action-workspace-pop-out-thread action-workspace-new-window
+# unused-ok: action-ai-ask
 # unused-ok: error-session-expired error-not-allowed error-rate-limited error-network error-detail error-unsupported error-too-large error-removal-running
 # unused-ok: message-edit-failed message-delete-failed shell-unknown-provider shell-bootstrap-timeout file-error-no-download file-error-download-failed file-error-needs-connection file-error-refused huddle-open-in call-fallback-browser call-fallback-app call-native-fallback-browser call-native-fallback-app call-native-no-mic call-native-failed call-helper-crashed call-switch-title call-switch-leave call-switch-stay
 # unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-tray-title settings-tray-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
@@ -277,6 +278,7 @@ tray-tooltip-mentions =
        *[other] Parla, { $count } mentions
     }
 action-mcp-open-audit-log = Open the MCP audit log
+action-ai-ask = Ask about your conversations…
 
 ## MCP status
 mcp-status-off = MCP: off
@@ -1109,3 +1111,18 @@ plugin-cap-adds-media-providers = Add a GIF search to the media picker
 plugin-cap-adds-mcp-tools = Add tools for MCP clients
 plugin-cap-can-send-what-it-reads = Can send what it reads to these places
 plugin-cap-memory = Use up to { $mb } MB of memory
+
+## Ask window
+
+ask-model-label = { $model } · { $provider }
+ask-source-label = { $place } · { $time }
+ask-trace-summary = { $count ->
+    [one] Used 1 tool · { $seconds } s
+   *[other] Used { $count } tools · { $seconds } s
+}
+ask-trace-running = { $count ->
+    [one] Using 1 tool…
+   *[other] Using { $count } tools…
+}
+ask-trace-size = { $size } KB
+ask-trace-failed = Failed

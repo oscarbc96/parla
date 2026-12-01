@@ -261,6 +261,7 @@ tray-tooltip-mentions =
        *[other] Parla, { $count } mencions
     }
 action-mcp-open-audit-log = Obre el registre d'auditoria de MCP
+action-ai-ask = Pregunta sobre les teves converses…
 
 ## MCP status
 mcp-status-off = MCP: desactivat
@@ -1093,3 +1094,18 @@ plugin-cap-adds-media-providers = Afegir una cerca de GIF al selector multimèdi
 plugin-cap-adds-mcp-tools = Afegir eines per a clients MCP
 plugin-cap-can-send-what-it-reads = Pot enviar el que llegeix a aquests destins
 plugin-cap-memory = Fer servir fins a { $mb } MB de memòria
+
+## Ask window
+
+ask-model-label = { $model } · { $provider }
+ask-source-label = { $place } · { $time }
+ask-trace-summary = { $count ->
+    [one] S'ha fet servir 1 eina · { $seconds } s
+   *[other] S'han fet servir { $count } eines · { $seconds } s
+}
+ask-trace-running = { $count ->
+    [one] S'està fent servir 1 eina…
+   *[other] S'estan fent servir { $count } eines…
+}
+ask-trace-size = { $size } KB
+ask-trace-failed = Error

@@ -16,9 +16,13 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use zeroize::Zeroizing;
 
+pub mod agent;
 mod http;
 mod ollama;
 mod openai;
+mod tools;
+
+pub use tools::{ChatEvent, Events, ToolCall, ToolChatRequest, ToolSpec, TurnMessage};
 
 /// The wire format an endpoint speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,7 +144,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn wire(self) -> &'static str {
+    pub(crate) fn wire(self) -> &'static str {
         match self {
             Role::System => "system",
             Role::User => "user",
@@ -177,6 +181,14 @@ pub trait AiClient: Send + Sync {
         model: &str,
         inputs: Vec<String>,
     ) -> BoxFuture<'_, Result<Vec<Vec<f32>>, AiError>>;
+    /// Starts an answer that may call `request.tools`; text and complete
+    /// tool calls stream as they arrive. A server or model without native
+    /// tool calling fails with [`AiError::BadResponse`] (the default), and
+    /// the caller falls back to [`AiClient::chat`].
+    fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
+        let _ = request;
+        Box::pin(async { Err(AiError::BadResponse) })
+    }
 }
 
 /// A client for `config`. Fails only on an endpoint that is not an `http`

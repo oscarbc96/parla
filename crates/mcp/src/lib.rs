@@ -13,6 +13,7 @@ pub mod ids;
 pub mod ipc;
 pub mod limits;
 mod line_cap;
+pub mod local;
 pub mod policy;
 pub mod render;
 pub mod resources;

@@ -82,6 +82,8 @@ enum Msg {
 }
 
 struct Inner {
+    /// Records nothing ([`Auditor::off`]).
+    off: bool,
     tx: mpsc::Sender<Msg>,
     settings: Arc<dyn SettingsSource>,
     now: fn() -> i64,
@@ -114,6 +116,7 @@ impl Auditor {
     ) -> Auditor {
         let (tx, mut rx) = mpsc::channel::<Msg>(CHANNEL_CAPACITY);
         let inner = Arc::new(Inner {
+            off: false,
             tx,
             settings,
             now,
@@ -140,6 +143,23 @@ impl Auditor {
             }
         });
         Auditor { inner }
+    }
+
+    /// An auditor that records nothing: for the app's own in-process tool
+    /// calls (Ask), which show their own trace and are not MCP clients.
+    /// Needs no runtime.
+    pub fn off(settings: Arc<dyn SettingsSource>) -> Auditor {
+        let (tx, _) = mpsc::channel::<Msg>(1);
+        Auditor {
+            inner: Arc::new(Inner {
+                off: true,
+                tx,
+                settings,
+                now: || 0,
+                dropped: AtomicU64::new(0),
+                last_warn: Mutex::new(None),
+            }),
+        }
     }
 
     /// Starts a span; call it before anything else in the tool.
@@ -224,6 +244,9 @@ impl AuditSpan {
         let Some(mut e) = self.entry.take() else {
             return;
         };
+        if self.inner.off {
+            return;
+        }
         e.outcome = outcome;
         if let Some(d) = detail {
             e.detail = Some(Arc::from(d));

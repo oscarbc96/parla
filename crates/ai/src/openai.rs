@@ -6,7 +6,8 @@ use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::Deserialize;
 
-use crate::http::{self, Http, Line};
+use crate::http::{self, Http, Line, Parse, Step};
+use crate::tools::{ChatEvent, Events, ToolCall, ToolChatRequest, TurnMessage, tools_json};
 use crate::{AiClient, AiError, ChatRequest, Model, Tokens};
 
 pub(crate) struct OpenAi {
@@ -39,6 +40,132 @@ struct Choice {
 struct Delta {
     #[serde(default)]
     content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<CallDelta>,
+}
+
+/// A piece of a streamed tool call: the first piece of index `i` names it,
+/// the rest add to its arguments string.
+#[derive(Deserialize)]
+struct CallDelta {
+    #[serde(default)]
+    index: usize,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    function: Option<FunctionDelta>,
+}
+
+#[derive(Deserialize)]
+struct FunctionDelta {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Option<String>,
+}
+
+/// Most tool calls one answer may carry.
+const MAX_CALLS: usize = 16;
+
+#[derive(Default)]
+struct PendingCall {
+    id: Option<String>,
+    name: String,
+    arguments: String,
+}
+
+/// The events of an answer with tools: text as it arrives, tool calls once
+/// the answer ends (their arguments stream in pieces).
+#[derive(Default)]
+struct ToolEvents {
+    calls: Vec<PendingCall>,
+}
+
+impl Parse for ToolEvents {
+    type Item = ChatEvent;
+
+    fn line(&mut self, line: &str) -> Result<Step<ChatEvent>, AiError> {
+        let Some(data) = line.strip_prefix("data:") else {
+            return Ok(Step::Items(Vec::new()));
+        };
+        let data = data.trim();
+        if data == "[DONE]" {
+            return Ok(Step::Done);
+        }
+        let chunk: Chunk = serde_json::from_str(data).map_err(|_| AiError::BadResponse)?;
+        let mut items = Vec::new();
+        for delta in chunk.choices.into_iter().filter_map(|c| c.delta) {
+            if let Some(t) = delta.content.filter(|t| !t.is_empty()) {
+                items.push(ChatEvent::Token(t));
+            }
+            for piece in delta.tool_calls {
+                if piece.index >= MAX_CALLS {
+                    return Err(AiError::BadResponse);
+                }
+                if self.calls.len() <= piece.index {
+                    self.calls
+                        .resize_with(piece.index + 1, PendingCall::default);
+                }
+                let call = &mut self.calls[piece.index];
+                if piece.id.is_some() {
+                    call.id = piece.id;
+                }
+                if let Some(f) = piece.function {
+                    if let Some(n) = f.name {
+                        call.name.push_str(&n);
+                    }
+                    if let Some(a) = f.arguments {
+                        call.arguments.push_str(&a);
+                    }
+                }
+            }
+        }
+        Ok(Step::Items(items))
+    }
+
+    fn finish(&mut self) -> Result<Vec<ChatEvent>, AiError> {
+        std::mem::take(&mut self.calls)
+            .into_iter()
+            .filter(|c| !c.name.is_empty())
+            .map(|c| {
+                let arguments = if c.arguments.trim().is_empty() {
+                    serde_json::json!({})
+                } else {
+                    serde_json::from_str(&c.arguments).map_err(|_| AiError::BadResponse)?
+                };
+                Ok(ChatEvent::ToolCall(ToolCall {
+                    id: c.id,
+                    name: c.name,
+                    arguments,
+                }))
+            })
+            .collect()
+    }
+}
+
+fn turn_json(m: &TurnMessage) -> serde_json::Value {
+    match m {
+        TurnMessage::System(c) => serde_json::json!({ "role": "system", "content": c }),
+        TurnMessage::User(c) => serde_json::json!({ "role": "user", "content": c }),
+        TurnMessage::Assistant { content, calls } if calls.is_empty() => {
+            serde_json::json!({ "role": "assistant", "content": content })
+        }
+        TurnMessage::Assistant { content, calls } => serde_json::json!({
+            "role": "assistant",
+            "content": if content.is_empty() { serde_json::Value::Null } else { content.clone().into() },
+            "tool_calls": calls
+                .iter()
+                .map(|c| serde_json::json!({
+                    "id": c.id,
+                    "type": "function",
+                    "function": { "name": c.name, "arguments": c.arguments.to_string() },
+                }))
+                .collect::<Vec<_>>(),
+        }),
+        TurnMessage::Tool {
+            call_id, content, ..
+        } => serde_json::json!({ "role": "tool", "tool_call_id": call_id, "content": content }),
+    }
 }
 
 #[derive(Deserialize)]
@@ -104,6 +231,27 @@ impl AiClient for OpenAi {
             )
             .await?;
             Ok(http::lines(resp, &self.http.limits, event_line))
+        }
+        .boxed()
+    }
+
+    fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
+        async move {
+            let messages: Vec<_> = request.messages.iter().map(turn_json).collect();
+            let mut body = serde_json::json!({
+                "model": request.model,
+                "messages": messages,
+                "stream": true,
+            });
+            if !request.tools.is_empty() {
+                body["tools"] = tools_json(&request.tools);
+            }
+            let resp = http::send(
+                self.http.post("/chat/completions", &body, false),
+                Some(&request.model),
+            )
+            .await?;
+            Ok(http::parsed(resp, &self.http.limits, ToolEvents::default()))
         }
         .boxed()
     }

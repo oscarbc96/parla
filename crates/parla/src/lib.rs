@@ -8,6 +8,7 @@ pub mod actions;
 pub mod ai_backend;
 pub mod app_confirm;
 mod app_state;
+pub mod ask;
 pub mod call_manager;
 pub mod call_mini_window;
 pub mod call_video;

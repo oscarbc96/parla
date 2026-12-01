@@ -43,6 +43,7 @@ actions!(
 );
 actions!(store, [RebuildCache]);
 actions!(mcp, [RebuildAuditLog, OpenAuditLog]);
+actions!(ai, [Ask]);
 actions!(auth, [SignInAgain, SignOut]);
 actions!(
     workspace,
@@ -141,6 +142,7 @@ pub const KNOWN: &[&str] = &[
     "mcp::ApproveWrite",
     "mcp::ApproveWriteForSession",
     "mcp::DeclineWrite",
+    "ai::Ask",
     "timeline::EditMessage",
     "timeline::DeleteMessage",
     "timeline::OpenActions",

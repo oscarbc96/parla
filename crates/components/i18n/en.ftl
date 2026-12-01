@@ -1545,7 +1545,7 @@ ai-problem-check-key = Check API key
 ai-problem-retry = Retry
 ai-problem-other-model = Use another model
 ai-problem-off-title = AI is off
-ai-problem-off-body = Turn on AI features in AI settings to summarise what you missed.
+ai-problem-off-body = Turn on AI features in AI settings to use catch-up and Ask.
 ai-problem-no-model-title = No model chosen
 ai-problem-no-model-body = Choose a chat model in AI settings.
 
@@ -1578,3 +1578,26 @@ catch-up-person-mentions = { $count ->
    *[other] { $count } mentions
 } · { $conversation }
 catch-up-person-direct = Direct message
+
+## Ask window
+
+ask-title = Ask
+ask-new = New question
+ask-new-title = New question
+ask-history-today = Today
+ask-history-week = This week
+ask-history-note = Questions are kept only until Parla quits. Nothing is saved.
+ask-runs-locally = Runs locally
+ask-runs-remote = Runs on a server
+ask-placeholder = Ask about your conversations
+ask-placeholder-follow-up = Ask a follow-up
+ask-send = Ask
+ask-stop = Stop
+ask-thinking = Looking through your messages…
+ask-stopped = Stopped.
+ask-sources = Sources
+ask-trace-read = Read
+ask-trace-limit = Tool limit reached: the answer uses what was found so far.
+ask-empty-title = Ask about your conversations
+ask-empty-body = Answers come from your messages, with links to the ones they use.
+ask-read-only-note = Ask only reads. It never sends, edits or reacts.

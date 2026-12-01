@@ -97,6 +97,41 @@ If AI is off, no model is chosen or the server fails, the view says so above
 the cards, with **AI settings** and **Retry**. The cards are still there to open
 or mark read.
 
+## Ask
+
+**Ask** answers questions about your own conversations with the chat model
+chosen on the AI page. Open it from **Go > Ask about your conversations…** or
+the command palette. Type a question and press Enter; ask a follow-up in the
+same box.
+
+To answer, the model looks things up with Parla's own read tools, the same
+ones the MCP server offers: `search_messages`, `read_channel`,
+`read_thread`, `list_channels`, `get_unreads` and the people tools. They read
+every signed-in workspace, direct messages included, from the local copy first.
+Ask is not limited by the MCP settings: it reads everything you can read in
+Parla, including your direct messages, and sends what the tools return to the
+model on the AI page.
+
+- **Tool call trace**: above the answer, **Used 3 tools · 1.8 s** lists each
+  call with its arguments and the size of what came back. Click it to fold it.
+- **Sources**: the answer cites the messages it used as `[1]`, `[2]`. The chips
+  under it name the conversation and time; click one to open the conversation
+  at that message in the main window.
+- **Bounded**: one question makes at most 6 tool calls, each result is cut to a
+  fixed size before the model reads it, and a question stops after 3 minutes.
+  **Stop** (or Escape) ends it at once and keeps what was answered so far.
+- **Read only**: Ask cannot send, edit, react or set your status. Write tools
+  are not offered to the model and cannot run.
+- **History**: the questions of this session are listed on the left, under
+  **Today** and **This week**. They are kept in memory only, at most 20
+  conversations, and are gone when Parla quits. Nothing about a question or its
+  answer is written to disk.
+
+When AI is off, no chat model is chosen, or the server fails, Ask shows the
+same cards as the AI page, with **AI settings** and **Retry**. A model or
+server without native tool calling gets the tools described in the prompt
+instead.
+
 ## Privacy
 
 AI is off by default. When you turn it on, Parla sends text only to the

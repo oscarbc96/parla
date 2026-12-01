@@ -1,0 +1,905 @@
+//! The Ask window: a question about the user's conversations, answered by
+//! the model chosen in Settings › AI with the app's own read-only tools (the
+//! MCP server's read handlers, in-process: [`mcp::local`]). The loop itself
+//! is [`ai::agent`]; this module runs it off the main thread, bounds it in
+//! time, cancels it, and keeps the questions of this session.
+//!
+//! History lives in memory only ([`AskHistory`], bounded): nothing about a
+//! question or its answer is written to disk, as the uninstall docs promise.
+//! Ask never writes: write tools are not offered and cannot run.
+
+use std::collections::HashMap;
+use std::str::FromStr as _;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ai::AiError;
+use ai::agent::{AgentEvent, AgentLimits, AgentRequest, Citation, Exchange, Source, ToolOutput};
+use components::ai_problem::AiProblem;
+use components::ask::{
+    AskEvent, AskHistoryEntry, AskModelInfo, AskPhase, AskSourceChip, AskState, AskTraceRow,
+    AskTurn, AskView,
+};
+use domain::{ConversationId, ConversationKind, MessageId, MessageTs};
+use futures::FutureExt as _;
+use futures::StreamExt as _;
+use futures::future::BoxFuture;
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global,
+    IntoElement, Render, Subscription, Task, Window, size,
+};
+use mcp::backend::Backend;
+use mcp::limits::Limits;
+use mcp::local::LocalTools;
+use serde_json::Value;
+use settings::{SettingsStore, WorkspaceKey};
+
+use crate::ai_backend;
+use crate::secret_store::AppSecrets;
+
+/// Conversations the history keeps; the oldest goes first.
+pub const MAX_CONVERSATIONS: usize = 20;
+/// Questions one conversation keeps; a further one starts a new conversation.
+pub const MAX_TURNS: usize = 20;
+/// Earlier exchanges sent to the model with a follow-up.
+const CONTEXT_EXCHANGES: usize = 6;
+/// Longest a question may take, tool calls included.
+pub const OVERALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// Longest argument value the trace shows.
+const MAX_ARG_CHARS: usize = 32;
+/// Longest argument summary the trace shows.
+const MAX_ARGS_CHARS: usize = 96;
+/// Days a conversation shows in the history ("This week").
+const HISTORY_DAYS: i64 = 7;
+
+/// The backend Ask's tools read through. Tests install a `FakeBackend`;
+/// without it Ask uses the MCP host's.
+#[derive(Clone)]
+pub struct AskBackend(pub Arc<dyn Backend>);
+
+impl Global for AskBackend {}
+
+/// One tool call as the trace shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallRecord {
+    pub name: String,
+    pub args: String,
+    /// `None` while it runs.
+    pub ok: Option<bool>,
+    pub bytes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Thinking,
+    Answering,
+    Done,
+    Stopped,
+    Failed(AiError),
+}
+
+/// One question and what came of it.
+#[derive(Clone, Debug)]
+pub struct Turn {
+    pub question: String,
+    pub calls: Vec<CallRecord>,
+    pub limit_reached: bool,
+    pub answer: String,
+    pub citations: Vec<Citation>,
+    /// `(workspace, conversation)` to the name a source chip shows.
+    pub names: HashMap<(String, String), String>,
+    pub phase: Phase,
+    pub elapsed: Option<Duration>,
+}
+
+impl Turn {
+    fn new(question: String) -> Self {
+        Self {
+            question,
+            calls: Vec::new(),
+            limit_reached: false,
+            answer: String::new(),
+            citations: Vec::new(),
+            names: HashMap::new(),
+            phase: Phase::Thinking,
+            elapsed: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Conversation {
+    pub id: u64,
+    pub started: jiff::Timestamp,
+    pub turns: Vec<Turn>,
+}
+
+/// The questions asked since Parla started. Memory only; at most
+/// [`MAX_CONVERSATIONS`] of [`MAX_TURNS`] questions each.
+#[derive(Default)]
+pub struct AskHistory {
+    next_id: u64,
+    /// Oldest first.
+    conversations: Vec<Conversation>,
+}
+
+impl Global for AskHistory {}
+
+impl AskHistory {
+    pub fn conversations(&self) -> &[Conversation] {
+        &self.conversations
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Conversation> {
+        self.conversations.iter().find(|c| c.id == id)
+    }
+
+    fn get_mut(&mut self, id: u64) -> Option<&mut Conversation> {
+        self.conversations.iter_mut().find(|c| c.id == id)
+    }
+
+    fn start(&mut self, started: jiff::Timestamp) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.conversations.push(Conversation {
+            id,
+            started,
+            turns: Vec::new(),
+        });
+        if self.conversations.len() > MAX_CONVERSATIONS {
+            self.conversations.remove(0);
+        }
+        id
+    }
+
+    fn turn_mut(&mut self, id: u64, turn: usize) -> Option<&mut Turn> {
+        self.get_mut(id)?.turns.get_mut(turn)
+    }
+}
+
+/// The tools Ask offers: the MCP read tools, in-process.
+struct AskTools {
+    local: LocalTools,
+}
+
+impl ai::agent::ToolRunner for AskTools {
+    fn specs(&self) -> Vec<ai::ToolSpec> {
+        mcp::local::read_tools()
+            .into_iter()
+            .map(|t| ai::ToolSpec {
+                name: t.name,
+                description: t.description,
+                parameters: t.input_schema,
+            })
+            .collect()
+    }
+
+    fn call(&self, name: &str, arguments: Value, first_cite: usize) -> BoxFuture<'_, ToolOutput> {
+        let name = name.to_owned();
+        async move {
+            let out = self.local.call(&name, arguments, first_cite).await;
+            ToolOutput {
+                ok: out.ok,
+                text: out.text,
+                sources: out
+                    .sources
+                    .into_iter()
+                    .map(|m| Source {
+                        workspace: m.workspace,
+                        conversation: m.conversation,
+                        ts: m.ts,
+                    })
+                    .collect(),
+            }
+        }
+        .boxed()
+    }
+}
+
+/// The arguments of a call as the trace shows them: `key=value` pairs,
+/// strings quoted and long values cut.
+pub fn short_args(args: &Value) -> String {
+    let Value::Object(o) = args else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for (k, v) in o {
+        let shown = match v {
+            Value::String(s) => {
+                let cut: String = s.chars().take(MAX_ARG_CHARS).collect();
+                let more = if s.chars().count() > MAX_ARG_CHARS {
+                    "…"
+                } else {
+                    ""
+                };
+                format!("{k}=\"{cut}{more}\"")
+            }
+            Value::Number(_) | Value::Bool(_) => format!("{k}={v}"),
+            Value::Null => continue,
+            Value::Array(_) | Value::Object(_) => format!("{k}=…"),
+        };
+        parts.push(shown);
+    }
+    let joined = parts.join(" ");
+    if joined.chars().count() > MAX_ARGS_CHARS {
+        let cut: String = joined.chars().take(MAX_ARGS_CHARS).collect();
+        cut + "…"
+    } else {
+        joined
+    }
+}
+
+/// What the run sends the window.
+enum Msg {
+    Agent(AgentEvent),
+    Names(Vec<((String, String), String)>),
+}
+
+/// Stops a Tokio task when dropped (a cancelled question).
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct Running {
+    conversation: u64,
+    turn: usize,
+    started: Instant,
+    /// Dropping it stops the question.
+    _task: Task<()>,
+}
+
+/// The Ask window's root: the view and the questions in flight.
+pub struct AskRoot {
+    view: Entity<AskView>,
+    current: Option<u64>,
+    running: Option<Running>,
+    _subs: Vec<Subscription>,
+}
+
+impl AskRoot {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let view = cx.new(AskView::new);
+        let subs = vec![
+            cx.subscribe_in(&view, window, |this, _, ev: &AskEvent, window, cx| {
+                this.on_event(ev, window, cx)
+            }),
+            cx.observe_global::<SettingsStore>(|this, cx| this.refresh(cx)),
+        ];
+        cx.default_global::<AskHistory>();
+        let current = cx
+            .global::<AskHistory>()
+            .conversations()
+            .last()
+            .map(|c| c.id);
+        let mut root = Self {
+            view,
+            current,
+            running: None,
+            _subs: subs,
+        };
+        root.refresh(cx);
+        let focus = root.view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        root
+    }
+
+    pub fn view(&self) -> &Entity<AskView> {
+        &self.view
+    }
+
+    /// The conversation shown.
+    pub fn current(&self) -> Option<u64> {
+        self.current
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    fn on_event(&mut self, ev: &AskEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            AskEvent::Submit(q) => self.ask(q.clone(), cx),
+            AskEvent::Cancel => self.cancel(cx),
+            AskEvent::OpenSource { turn, number } => self.open_source(*turn, *number, cx),
+            AskEvent::OpenSettings => {
+                crate::app_state::open_settings_page(cx, crate::settings_window::Page::Ai)
+            }
+            AskEvent::Retry => self.retry(cx),
+            AskEvent::NewChat => {
+                self.cancel(cx);
+                self.current = None;
+                self.refresh(cx);
+            }
+            AskEvent::Select(id) => {
+                if self.running.is_none() {
+                    self.current = Some(*id);
+                    self.refresh(cx);
+                }
+            }
+        }
+    }
+
+    /// Asks `question` in the conversation shown (a new one when there is
+    /// none or it is full).
+    pub fn ask(&mut self, question: String, cx: &mut Context<Self>) {
+        let question = question.trim().to_owned();
+        if question.is_empty() || self.running.is_some() {
+            return;
+        }
+        let s = cx.global::<SettingsStore>().current().ai.clone();
+        if !s.enabled || s.model.is_none() {
+            self.refresh(cx);
+            return;
+        }
+        let now = components::now(cx);
+        let history = cx.global_mut::<AskHistory>();
+        let id = match self.current {
+            Some(id) if history.get(id).is_some_and(|c| c.turns.len() < MAX_TURNS) => id,
+            _ => history.start(now),
+        };
+        let Some(conversation) = history.get_mut(id) else {
+            return;
+        };
+        conversation.turns.push(Turn::new(question));
+        let turn = conversation.turns.len() - 1;
+        self.current = Some(id);
+        self.start(id, turn, cx);
+    }
+
+    /// Asks the last question of the conversation shown again.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.current else { return };
+        if self.running.is_some() {
+            return;
+        }
+        let Some(c) = cx.global_mut::<AskHistory>().get_mut(id) else {
+            return;
+        };
+        let Some(last) = c.turns.last_mut() else {
+            return;
+        };
+        *last = Turn::new(std::mem::take(&mut last.question));
+        let turn = c.turns.len() - 1;
+        self.start(id, turn, cx);
+    }
+
+    /// Stops the question in flight; what was answered so far stays.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        let Some(r) = self.running.take() else { return };
+        let elapsed = r.started.elapsed();
+        if let Some(t) = cx
+            .global_mut::<AskHistory>()
+            .turn_mut(r.conversation, r.turn)
+        {
+            t.phase = Phase::Stopped;
+            t.elapsed = Some(elapsed);
+            for c in t.calls.iter_mut().filter(|c| c.ok.is_none()) {
+                c.ok = Some(false);
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn start(&mut self, id: u64, turn: usize, cx: &mut Context<Self>) {
+        let s = cx.global::<SettingsStore>().current().ai.clone();
+        let Some(model) = s.model.clone() else { return };
+        let (question, earlier) = {
+            let c = cx.global::<AskHistory>().get(id).expect("conversation");
+            let earlier: Vec<Exchange> = c.turns[..turn]
+                .iter()
+                .filter(|t| t.phase == Phase::Done && !t.answer.is_empty())
+                .map(|t| Exchange {
+                    question: t.question.clone(),
+                    answer: t.answer.clone(),
+                })
+                .collect();
+            let skip = earlier.len().saturating_sub(CONTEXT_EXCHANGES);
+            (
+                c.turns[turn].question.clone(),
+                earlier.into_iter().skip(skip).collect::<Vec<_>>(),
+            )
+        };
+        let request = AgentRequest {
+            model,
+            history: earlier,
+            question,
+        };
+        let backend = cx
+            .try_global::<AskBackend>()
+            .map(|b| b.0.clone())
+            .or_else(|| crate::mcp_host::McpHost::backend(cx));
+        let limits = cx.default_global::<AskLimitsSlot>().get().clone();
+        let lookup = ai_backend::key_name(&s)
+            .and_then(|name| Some((cx.try_global::<AppSecrets>()?.clone(), name)));
+        let handle = crate::runtime::handle(cx);
+        let started = Instant::now();
+        let task = cx.spawn(async move |this, cx| {
+            let key = match lookup {
+                Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
+                None => None,
+            };
+            let made = this.update(cx, |_, cx| ai_backend::client(&s, key.as_ref(), cx));
+            drop(key);
+            let client = match (made, backend) {
+                (Ok(Ok(c)), Some(b)) => (c, b),
+                (Ok(Err(e)), _) => {
+                    let _ = this.update(cx, |v, cx| v.finish_with(Phase::Failed(e), cx));
+                    return;
+                }
+                (Ok(Ok(_)), None) => {
+                    let _ = this.update(cx, |v, cx| {
+                        v.finish_with(Phase::Failed(AiError::BadResponse), cx)
+                    });
+                    return;
+                }
+                (Err(_), _) => return,
+            };
+            let (client, backend) = client;
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
+            let run = run_question(client, backend, limits, request, tx);
+            // Kept here: dropping this task (Stop, a new question, the
+            // window closing) stops the run.
+            let _guard: Box<dyn std::any::Any> = match handle {
+                Some(h) => Box::new(AbortOnDrop(h.spawn(run))),
+                None => Box::new(cx.background_spawn(run)),
+            };
+            let mut timeout = cx.background_executor().timer(OVERALL_TIMEOUT).fuse();
+            loop {
+                let next = futures::select! {
+                    m = rx.next() => m,
+                    _ = timeout => {
+                        let _ = this.update(cx, |v, cx| {
+                            v.finish_with(Phase::Failed(AiError::Timeout), cx)
+                        });
+                        return;
+                    }
+                };
+                let Some(msg) = next else { break };
+                if this.update(cx, |v, cx| v.apply(msg, cx)).is_err() {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |v, cx| v.finish_with(Phase::Done, cx));
+        });
+        self.running = Some(Running {
+            conversation: id,
+            turn,
+            started,
+            _task: task,
+        });
+        self.refresh(cx);
+    }
+
+    /// Ends the question in flight with `phase`, unless it already ended.
+    fn finish_with(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        let Some(r) = self.running.take() else { return };
+        if let Some(t) = cx
+            .global_mut::<AskHistory>()
+            .turn_mut(r.conversation, r.turn)
+        {
+            if matches!(t.phase, Phase::Thinking | Phase::Answering) {
+                t.phase = phase;
+            }
+            t.elapsed = Some(r.started.elapsed());
+        }
+        self.refresh(cx);
+    }
+
+    fn apply(&mut self, msg: Msg, cx: &mut Context<Self>) {
+        let Some(r) = &self.running else { return };
+        let (id, turn) = (r.conversation, r.turn);
+        let mut ended = None;
+        {
+            let Some(t) = cx.global_mut::<AskHistory>().turn_mut(id, turn) else {
+                return;
+            };
+            match msg {
+                Msg::Names(names) => t.names.extend(names),
+                Msg::Agent(e) => match e {
+                    AgentEvent::Token(s) => {
+                        t.phase = Phase::Answering;
+                        t.answer.push_str(&s);
+                    }
+                    AgentEvent::ResetAnswer => {
+                        t.phase = Phase::Thinking;
+                        t.answer.clear();
+                    }
+                    AgentEvent::ToolStarted { name, arguments } => t.calls.push(CallRecord {
+                        name,
+                        args: short_args(&arguments),
+                        ok: None,
+                        bytes: 0,
+                    }),
+                    AgentEvent::ToolFinished { ok, result_bytes } => {
+                        if let Some(c) = t.calls.iter_mut().rev().find(|c| c.ok.is_none()) {
+                            c.ok = Some(ok);
+                            c.bytes = result_bytes;
+                        }
+                    }
+                    AgentEvent::ToolLimitReached => t.limit_reached = true,
+                    AgentEvent::Finished { answer, citations } => {
+                        t.answer = answer;
+                        t.citations = citations;
+                        ended = Some(Phase::Done);
+                    }
+                    AgentEvent::Failed(e) => ended = Some(Phase::Failed(e)),
+                },
+            }
+        }
+        match ended {
+            Some(p) => self.finish_with(p, cx),
+            None => self.refresh(cx),
+        }
+    }
+
+    /// Where source `number` of answer `turn` (of the conversation shown) is.
+    pub fn citation_target(
+        &self,
+        turn: usize,
+        number: usize,
+        cx: &App,
+    ) -> Option<(WorkspaceKey, MessageId)> {
+        let c = cx.try_global::<AskHistory>()?.get(self.current?)?;
+        let s = &c
+            .turns
+            .get(turn)?
+            .citations
+            .iter()
+            .find(|c| c.number == number)?
+            .source;
+        let ws = WorkspaceKey::from_str(&s.workspace).ok()?;
+        Some((
+            ws,
+            MessageId {
+                conversation: ConversationId(s.conversation.as_str().into()),
+                ts: MessageTs(s.ts.as_str().into()),
+            },
+        ))
+    }
+
+    /// Shows the cited message in a main window.
+    fn open_source(&mut self, turn: usize, number: usize, cx: &mut Context<Self>) {
+        let Some((ws, id)) = self.citation_target(turn, number, cx) else {
+            return;
+        };
+        let front = cx
+            .try_global::<crate::workspaces::WorkspacesHandle>()
+            .and_then(|h| {
+                let w = h.0.read(cx);
+                w.window_showing(&ws).or_else(|| w.front_window())
+            });
+        let Some(root) = front.and_then(|h| h.downcast::<crate::root_view::RootView>()) else {
+            return;
+        };
+        let _ = root.update(cx, |root, window, cx| {
+            root.navigate(ws, id.conversation.clone(), Some(id), window, cx);
+            window.activate_window();
+        });
+        cx.activate(true);
+    }
+
+    /// Redraws the view from the history and the settings.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let state = self.state(cx);
+        self.view.update(cx, |v, cx| v.set_state(state, cx));
+    }
+
+    fn state(&self, cx: &App) -> AskState {
+        let l = i18n::gpui::localizer(cx);
+        let s = &cx.global::<SettingsStore>().current().ai;
+        let blocked = if !s.enabled {
+            Some(AiProblem::Off)
+        } else if s.model.is_none() {
+            Some(AiProblem::NoModel)
+        } else {
+            None
+        };
+        let model = s.model.as_ref().map(|m| AskModelInfo {
+            label: t!(
+                l,
+                "ask-model-label",
+                model = m.clone(),
+                provider = ai_backend::provider_name(&l, s.provider)
+            )
+            .into_owned()
+            .into(),
+            local: ai::is_local_endpoint(&s.endpoint),
+        });
+        let tz = components::time_zone(cx);
+        let now = components::now(cx);
+        let today = tz.to_datetime(now).date();
+        let clock = cx.global::<SettingsStore>().current().messages.clock;
+        let history = cx.try_global::<AskHistory>();
+        let entries = history
+            .map(|h| {
+                h.conversations()
+                    .iter()
+                    .rev()
+                    .filter(|c| !c.turns.is_empty())
+                    .filter(|c| (now - c.started).as_secs() < HISTORY_DAYS * 86_400)
+                    .map(|c| AskHistoryEntry {
+                        id: c.id,
+                        title: c.turns[0].question.clone().into(),
+                        earlier: tz.to_datetime(c.started).date() < today,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let turns = self
+            .current
+            .and_then(|id| history?.get(id))
+            .map(|c| {
+                c.turns
+                    .iter()
+                    .map(|t| self.turn_state(t, s, clock, &tz, today, &l))
+                    .collect()
+            })
+            .unwrap_or_default();
+        AskState {
+            model,
+            turns,
+            history: entries,
+            selected: self.current,
+            running: self.running.is_some(),
+            blocked,
+        }
+    }
+
+    fn turn_state(
+        &self,
+        t: &Turn,
+        s: &settings::AiSettings,
+        clock: settings::Clock,
+        tz: &jiff::tz::TimeZone,
+        today: jiff::civil::Date,
+        l: &i18n::Localizer,
+    ) -> AskTurn {
+        let trace = t
+            .calls
+            .iter()
+            .map(|c| AskTraceRow {
+                name: c.name.clone().into(),
+                args: c.args.clone().into(),
+                result: match c.ok {
+                    None => SharedStr::from("…"),
+                    Some(false) => t!(l, "ask-trace-failed").into_owned().into(),
+                    Some(true) => {
+                        let kb = ((c.bytes as f64 / 1024.0) * 10.0).round().max(1.0) / 10.0;
+                        t!(l, "ask-trace-size", size = kb).into_owned().into()
+                    }
+                },
+                ok: c.ok != Some(false),
+            })
+            .collect::<Vec<_>>();
+        let count = t.calls.len();
+        let trace_summary = match t.elapsed {
+            _ if count == 0 => SharedStr::default(),
+            Some(d) => {
+                let seconds = (d.as_secs_f64() * 10.0).round() / 10.0;
+                t!(l, "ask-trace-summary", count = count, seconds = seconds)
+                    .into_owned()
+                    .into()
+            }
+            None => t!(l, "ask-trace-running", count = count)
+                .into_owned()
+                .into(),
+        };
+        let sources = t
+            .citations
+            .iter()
+            .map(|c| AskSourceChip {
+                number: c.number,
+                label: source_label(c, &t.names, clock, tz, today, l).into(),
+            })
+            .collect();
+        let phase = match &t.phase {
+            Phase::Thinking => AskPhase::Thinking,
+            Phase::Answering => AskPhase::Answering,
+            Phase::Done => AskPhase::Done,
+            Phase::Stopped => AskPhase::Stopped,
+            Phase::Failed(e) => AskPhase::Failed(ai_backend::problem(e, s, l)),
+        };
+        AskTurn {
+            question: t.question.clone().into(),
+            trace,
+            trace_summary,
+            limit_reached: t.limit_reached,
+            answer: t.answer.clone().into(),
+            sources,
+            phase,
+        }
+    }
+}
+
+type SharedStr = gpui::SharedString;
+
+/// `#design · 09:12`: where the cited message is and when it was written
+/// (with the date when not today).
+fn source_label(
+    c: &Citation,
+    names: &HashMap<(String, String), String>,
+    clock: settings::Clock,
+    tz: &jiff::tz::TimeZone,
+    today: jiff::civil::Date,
+    l: &i18n::Localizer,
+) -> String {
+    let place = names
+        .get(&(c.source.workspace.clone(), c.source.conversation.clone()))
+        .cloned()
+        .unwrap_or_else(|| c.source.conversation.clone());
+    let ts = MessageTs(c.source.ts.as_str().into());
+    let same_day = c
+        .source
+        .ts
+        .split('.')
+        .next()
+        .and_then(|s| s.parse::<i64>().ok())
+        .and_then(|s| jiff::Timestamp::from_second(s).ok())
+        .is_some_and(|t| tz.to_datetime(t).date() == today);
+    let time = if same_day {
+        components::message_row::format_time(&ts, clock, tz, l)
+    } else {
+        components::message_row::format_date_time(&ts, clock, tz, l)
+    };
+    t!(l, "ask-source-label", place = place, time = time).into_owned()
+}
+
+/// The question's run, off the main thread: the agent loop, then the
+/// names of the conversations its citations point at. Sends everything to
+/// the window; ends when done.
+async fn run_question(
+    client: Arc<dyn ai::AiClient>,
+    backend: Arc<dyn Backend>,
+    limits: Arc<Limits>,
+    request: AgentRequest,
+    tx: futures::channel::mpsc::UnboundedSender<Msg>,
+) {
+    let tools = AskTools {
+        local: LocalTools::new(backend.clone(), limits),
+    };
+    let mut finished = None;
+    {
+        let mut emit = |e: AgentEvent| {
+            if matches!(e, AgentEvent::Finished { .. }) {
+                finished = Some(e);
+            } else {
+                let _ = tx.unbounded_send(Msg::Agent(e));
+            }
+        };
+        ai::agent::run(
+            client.as_ref(),
+            &tools,
+            request,
+            &AgentLimits::default(),
+            &mut emit,
+        )
+        .await;
+    }
+    if let Some(AgentEvent::Finished { citations, .. }) = &finished {
+        let names = names(backend.as_ref(), citations).await;
+        let _ = tx.unbounded_send(Msg::Names(names));
+    }
+    if let Some(f) = finished {
+        let _ = tx.unbounded_send(Msg::Agent(f));
+    }
+}
+
+/// The display names of the cited conversations: `#name` for a channel,
+/// the name of a direct message or group.
+async fn names(backend: &dyn Backend, citations: &[Citation]) -> Vec<((String, String), String)> {
+    let mut out = Vec::new();
+    let mut workspaces: Vec<&str> = citations
+        .iter()
+        .map(|c| c.source.workspace.as_str())
+        .collect();
+    workspaces.sort_unstable();
+    workspaces.dedup();
+    for ws in workspaces {
+        let Ok(key) = WorkspaceKey::from_str(ws) else {
+            continue;
+        };
+        let Ok(conversations) = backend.conversations(&key).await else {
+            continue;
+        };
+        for c in citations.iter().filter(|c| c.source.workspace == ws) {
+            let Some(conv) = conversations
+                .iter()
+                .find(|x| *x.id.0 == *c.source.conversation)
+            else {
+                continue;
+            };
+            let name = match conv.kind {
+                ConversationKind::Channel | ConversationKind::PrivateChannel => {
+                    format!("#{}", conv.name)
+                }
+                ConversationKind::Direct | ConversationKind::Group => {
+                    if conv.name.is_empty() {
+                        conv.peer
+                            .as_ref()
+                            .map(|p| p.0.to_string())
+                            .unwrap_or_default()
+                    } else {
+                        conv.name.to_string()
+                    }
+                }
+            };
+            out.push(((ws.to_owned(), c.source.conversation.clone()), name));
+        }
+    }
+    out
+}
+
+/// Ask's own rate limits: one budget for the app, apart from MCP
+/// clients', made on first use.
+#[derive(Default)]
+struct AskLimitsSlot(Option<Arc<Limits>>);
+
+impl Global for AskLimitsSlot {}
+
+impl AskLimitsSlot {
+    fn get(&mut self) -> &Arc<Limits> {
+        self.0.get_or_insert_with(|| Arc::new(Limits::system()))
+    }
+}
+
+impl Render for AskRoot {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.view.clone()
+    }
+}
+
+/// The open Ask window, if any.
+#[derive(Default)]
+struct AskWindow(Option<AnyWindowHandle>);
+
+impl Global for AskWindow {}
+
+/// Registers `ai::Ask`.
+pub fn install(cx: &mut App) {
+    cx.on_action(|_: &crate::actions::Ask, cx| {
+        open(cx);
+    });
+}
+
+/// Opens the Ask window, or brings it forward.
+pub fn open(cx: &mut App) -> Option<AnyWindowHandle> {
+    if crate::idle_lock::is_locked(cx) {
+        return None;
+    }
+    if let Some(h) = cx.default_global::<AskWindow>().0
+        && h.update(cx, |_, w, _| w.activate_window()).is_ok()
+    {
+        crate::tray::bring_to_front(cx);
+        return Some(h);
+    }
+    let bounds = Bounds::centered(
+        None,
+        size(
+            themes::metrics::LAYOUT_WINDOW_ASK_WIDTH,
+            themes::metrics::LAYOUT_WINDOW_ASK_HEIGHT,
+        ),
+        cx,
+    );
+    let opened = cx
+        .open_window(crate::window_options::ask(bounds), |window, cx| {
+            cx.new(|cx| AskRoot::new(window, cx))
+        })
+        .ok()?;
+    let h: AnyWindowHandle = opened.into();
+    cx.default_global::<AskWindow>().0 = Some(h);
+    crate::tray::bring_to_front(cx);
+    Some(h)
+}
+
+/// Closes the Ask window if it is open (the idle lock); the question in
+/// flight stops with it.
+pub fn close(cx: &mut App) {
+    if let Some(h) = cx.try_global::<AskWindow>().and_then(|w| w.0) {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+        cx.default_global::<AskWindow>().0 = None;
+    }
+}
