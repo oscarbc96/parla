@@ -120,6 +120,15 @@ running, so notifications and counts keep arriving. Choose **Open Parla** from
 the icon to show the window again. Set `"tray": false` in `settings.json` to
 remove the icon and quit when the last window closes.
 
+On Linux the icon goes in the system tray, as a StatusNotifierItem: the KDE
+panel shows it, and GNOME does with the AppIndicator extension. It is the app
+icon, with a dot in the badge colour when something mentions you, and its menu
+has the same entries without the key equivalents; clicking the icon opens
+Parla. Closing the window keeps Parla running in the tray, and **Open Parla**
+opens a new window. Linux has no Dock, so Settings, General shows **Tray icon**
+instead, a switch for the icon. Without a tray host, closing the last window
+quits, as with the icon off.
+
 On macOS, **Dock and menu bar** in Settings, General chooses whether the Dock
 icon is always shown, shown only while a window is open, or never shown. The
 last two need the menu-bar icon.

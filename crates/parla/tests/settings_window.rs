@@ -3,8 +3,8 @@
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 use i18n::LocalePref;
 use parla::settings_window::{
-    AppearanceChange, AppearanceModel, GeneralChange, GeneralModel, NotificationsChange,
-    NotificationsModel, Page, SettingsView,
+    AppearanceChange, AppearanceModel, DesktopIcon, GeneralChange, GeneralModel,
+    NotificationsChange, NotificationsModel, Page, SettingsView,
 };
 use settings::{
     Clock, ConfigPaths, Density, DesktopNotifications, DockIcon, InlineImages, LocaleSetting,
@@ -1071,6 +1071,43 @@ fn restore_windows_and_menu_bar_only_write_their_keys(cx: &mut TestAppContext) {
     let s = stored(&paths);
     assert!(!s.windows.restore, "the switch was on, so it turned off");
     assert_eq!(s.dock_icon, DockIcon::Never);
+}
+
+#[test]
+fn the_desktop_icon_section_follows_the_platform() {
+    let want = if cfg!(target_os = "macos") {
+        DesktopIcon::Dock
+    } else if cfg!(target_os = "linux") {
+        DesktopIcon::Tray
+    } else {
+        DesktopIcon::Hidden
+    };
+    assert_eq!(DesktopIcon::current(), want);
+    assert_eq!(
+        (
+            GeneralChange::Tray(false).key_path().join("."),
+            GeneralChange::Tray(false).raw_json()
+        ),
+        ("tray".into(), "false".into())
+    );
+}
+
+/// Linux has no Dock: the section is the tray icon switch, which writes `tray`.
+#[gpui::test]
+fn the_tray_section_switches_the_tray_icon(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::General)
+            .with_desktop_icon(DesktopIcon::Tray)
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-dock-never").is_none(),
+        "no Dock cards"
+    );
+    click(vcx, "settings-tray");
+    assert!(!stored(&paths).tray, "the switch was on, so it turned off");
 }
 
 #[gpui::test]

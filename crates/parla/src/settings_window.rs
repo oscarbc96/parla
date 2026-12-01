@@ -149,6 +149,32 @@ pub enum GeneralChange {
     Clock(Clock),
     InlineImages(InlineImages),
     UpdatesCheck(bool),
+    /// The tray icon (the Linux General page's switch).
+    Tray(bool),
+}
+
+/// What the General page offers for the app's icon outside the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopIcon {
+    /// macOS: where the icon shows, Dock and menu bar.
+    Dock,
+    /// Linux: no Dock, so a switch for the tray icon.
+    Tray,
+    /// No section (Windows for now).
+    Hidden,
+}
+
+impl DesktopIcon {
+    /// The section of the platform this build is for.
+    pub fn current() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Dock
+        } else if cfg!(target_os = "linux") {
+            Self::Tray
+        } else {
+            Self::Hidden
+        }
+    }
 }
 
 impl GeneralChange {
@@ -162,6 +188,7 @@ impl GeneralChange {
             Self::Clock(_) => &["messages", "clock"],
             Self::InlineImages(_) => &["messages", "inline_images"],
             Self::UpdatesCheck(_) => &["updates", "check"],
+            Self::Tray(_) => &["tray"],
         }
     }
 
@@ -169,9 +196,10 @@ impl GeneralChange {
     pub fn raw_json(&self) -> String {
         let json = match self {
             Self::Locale(v) => serde_json::to_string(v),
-            Self::LaunchAtLogin(v) | Self::UpdatesCheck(v) | Self::RestoreWindows(v) => {
-                serde_json::to_string(v)
-            }
+            Self::LaunchAtLogin(v)
+            | Self::UpdatesCheck(v)
+            | Self::RestoreWindows(v)
+            | Self::Tray(v) => serde_json::to_string(v),
             Self::DockIcon(v) => serde_json::to_string(v),
             Self::Clock(v) => serde_json::to_string(v),
             Self::InlineImages(v) => serde_json::to_string(v),
@@ -196,6 +224,7 @@ pub struct GeneralModel {
     pub clock: Clock,
     pub inline_images: InlineImages,
     pub updates_check: bool,
+    pub tray: bool,
 }
 
 impl GeneralModel {
@@ -208,6 +237,7 @@ impl GeneralModel {
             clock: s.messages.clock,
             inline_images: s.messages.inline_images,
             updates_check: s.updates.check,
+            tray: s.tray,
         }
     }
 
@@ -627,6 +657,8 @@ pub struct SettingsView {
     theme_editor: Option<theme_editor_page::EditorUi>,
     /// The plugin browser, open over the Plugins page.
     plugin_browser: Option<plugin_browser::BrowserUi>,
+    /// The General page's section for the icon outside the window.
+    desktop_icon: DesktopIcon,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -669,6 +701,13 @@ impl SettingsView {
         self.mcp_recent = Some(rows);
         self
     }
+
+    /// Shows another platform's icon section (the tests render Linux's on
+    /// any machine).
+    pub fn with_desktop_icon(mut self, desktop_icon: DesktopIcon) -> Self {
+        self.desktop_icon = desktop_icon;
+        self
+    }
 }
 
 impl SettingsView {
@@ -705,6 +744,7 @@ impl SettingsView {
             plugin_install: None,
             theme_editor: None,
             plugin_browser: None,
+            desktop_icon: DesktopIcon::current(),
         }
     }
 
@@ -1283,13 +1323,42 @@ impl SettingsView {
                 v.apply(GeneralChange::RestoreWindows(on), cx)
             },
         );
+        let tray = self.wire(
+            switch(
+                "settings-tray",
+                m.tray,
+                &colors,
+                themes::parla_tokens(cx.theme()).switch_thumb,
+            ),
+            cx,
+            |v, _, cx| {
+                let on = !v.settings(cx).tray;
+                v.apply(GeneralChange::Tray(on), cx)
+            },
+        );
+        let tray_body = settings_row(
+            t!(l, "settings-tray-label").into_owned(),
+            Some(t!(l, "settings-tray-help").into_owned().into()),
+            tray,
+            &colors,
+            subtle,
+        );
         let startup_body = div()
             .flex()
             .flex_col()
             .gap(metrics::SPACE_3)
             .child(settings_row(
                 t!(l, "settings-login-label").into_owned(),
-                Some(t!(l, "settings-login-help").into_owned().into()),
+                // Where a hidden start leaves the icon: the menu bar on
+                // macOS, the system tray on Linux.
+                Some(
+                    match self.desktop_icon {
+                        DesktopIcon::Tray => t!(l, "settings-login-help-tray"),
+                        _ => t!(l, "settings-login-help"),
+                    }
+                    .into_owned()
+                    .into(),
+                ),
                 login,
                 &colors,
                 subtle,
@@ -1590,13 +1659,24 @@ impl SettingsView {
                 div().child(startup_body),
                 false,
             ));
-        if cfg!(target_os = "macos") {
-            page = page.child(section(
-                "settings-dock-title",
-                "settings-dock-desc",
-                dock_body,
-                false,
-            ));
+        match self.desktop_icon {
+            DesktopIcon::Dock => {
+                page = page.child(section(
+                    "settings-dock-title",
+                    "settings-dock-desc",
+                    dock_body,
+                    false,
+                ));
+            }
+            DesktopIcon::Tray => {
+                page = page.child(section(
+                    "settings-tray-title",
+                    "settings-tray-desc",
+                    div().child(tray_body),
+                    false,
+                ));
+            }
+            DesktopIcon::Hidden => {}
         }
         page.child(section(
             "settings-messages-title",

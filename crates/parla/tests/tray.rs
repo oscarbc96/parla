@@ -13,8 +13,9 @@ use domain::ProviderEvent;
 use domain::test_support::msg;
 use gpui::{BorrowAppContext as _, QuitMode, SharedString, TestAppContext, VisualTestContext};
 use parla::tray::{
-    SWATCH_CANVAS, Tray, TrayAction, TrayEntry, TrayKey, TrayPort, TrayView, TrayWorkspace,
-    action_for_id, key_of, swatch_rgba, tray_menu_model, workspace_label,
+    MenuNode, SWATCH_CANVAS, Tray, TrayAction, TrayEntry, TrayKey, TrayPort, TrayView,
+    TrayWorkspace, action_for_id, argb32, dbusmenu_label, icon_with_dot, key_of, menu_nodes,
+    swatch_rgba, tray_menu_model, workspace_label,
 };
 use parla::workspaces::WorkspacesHandle;
 use settings::DockIcon;
@@ -138,6 +139,119 @@ fn menu_ids_map_back_to_actions() {
     assert_eq!(action_for_id("header"), None, "the header is not a command");
     assert_eq!(action_for_id("ws:x"), None);
     assert_eq!(action_for_id("nope"), None);
+}
+
+/// A view as `build_view` makes it, for the host-drawn menu tests.
+fn view_of(ws: &[TrayWorkspace], unread: u32, paused: bool) -> TrayView {
+    let entries = tray_menu_model(ws, unread, paused);
+    let labels = entries
+        .iter()
+        .map(|e| match e {
+            TrayEntry::Header { unread, .. } => format!("{unread} unread"),
+            TrayEntry::Workspace { name, unread, .. } => workspace_label(name, *unread),
+            TrayEntry::PauseNotifications => "Pause".into(),
+            TrayEntry::Resume => "Resume".into(),
+            TrayEntry::SetStatus => "Status".into(),
+            TrayEntry::Settings => "Settings".into(),
+            TrayEntry::Open => "Open".into(),
+            TrayEntry::Quit => "Quit".into(),
+            TrayEntry::Separator => String::new(),
+        })
+        .collect();
+    TrayView {
+        entries,
+        labels,
+        pause_items: vec![
+            ("pause:30".into(), "30 min".into()),
+            ("pause:custom".into(), "Custom".into()),
+        ],
+        keys: Vec::new(),
+        swatches: Vec::new(),
+        dot: [200, 30, 60, 255],
+        badge: 0,
+        tooltip: "Parla".into(),
+    }
+}
+
+fn item(id: &str, label: &str) -> MenuNode {
+    MenuNode::Item {
+        id: id.into(),
+        label: label.into(),
+        enabled: true,
+    }
+}
+
+/// The status notifier's menu (Linux) is the same model as the menu bar's:
+/// the unread header (not a command), the workspaces with their counts, the
+/// pause submenu, then Open and Quit; the host draws it.
+#[test]
+fn the_host_drawn_menu_follows_the_model() {
+    let nodes = menu_nodes(&view_of(&[ws("North_wind", 2, 9, false)], 12, false));
+    assert_eq!(
+        nodes,
+        vec![
+            MenuNode::Item {
+                id: "header".into(),
+                label: "12 unread".into(),
+                enabled: false
+            },
+            MenuNode::Separator,
+            item("ws:0", "North__wind   9"),
+            MenuNode::Separator,
+            MenuNode::Submenu {
+                label: "Pause".into(),
+                children: vec![item("pause:30", "30 min"), item("pause:custom", "Custom")],
+            },
+            item("status", "Status"),
+            MenuNode::Separator,
+            item("open", "Open"),
+            item("settings", "Settings"),
+            item("quit", "Quit"),
+        ]
+    );
+    // Every command maps back to its action, as the menu bar's ids do.
+    for node in &nodes {
+        if let MenuNode::Item {
+            id, enabled: true, ..
+        } = node
+        {
+            assert!(action_for_id(id).is_some(), "{id}");
+        }
+    }
+    let paused = menu_nodes(&view_of(&[ws("A", 0, 0, false)], 0, true));
+    assert!(paused.contains(&item("resume", "Resume")));
+}
+
+/// D-Bus menu labels treat `_` as a mnemonic marker and draw a tab as is.
+#[test]
+fn dbusmenu_labels_keep_underscores_and_drop_the_tab() {
+    assert_eq!(dbusmenu_label("dev_ops\t3"), "dev__ops   3");
+    assert_eq!(dbusmenu_label("Plain"), "Plain");
+}
+
+/// The status notifier icon is ARGB32 in network byte order.
+#[test]
+fn status_icons_are_argb32() {
+    assert_eq!(
+        argb32(&[1, 2, 3, 4, 5, 6, 7, 8]),
+        vec![4, 1, 2, 3, 8, 5, 6, 7]
+    );
+}
+
+/// With mentions the icon gets a dot in the badge colour at its top right; the
+/// rest of the icon is untouched.
+#[test]
+fn the_unread_dot_sits_top_right() {
+    let side = 32u32;
+    let plain: Vec<u8> = [10, 20, 30, 255].repeat((side * side) as usize);
+    let dot = [200, 30, 60, 255];
+    let out = icon_with_dot(&plain, side, dot);
+    assert_eq!(out.len(), plain.len());
+    let at = |x: u32, y: u32| &out[((y * side + x) * 4) as usize..][..4];
+    let (cx, cy) = (side * 3 / 4, side / 4);
+    assert_eq!(at(cx, cy), &dot, "dot centre");
+    assert_eq!(at(2, side - 3), &[10, 20, 30, 255], "bottom left untouched");
+    assert_eq!(at(side / 4, side * 3 / 4), &[10, 20, 30, 255]);
 }
 
 #[gpui::test]

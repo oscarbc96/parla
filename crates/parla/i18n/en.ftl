@@ -4,7 +4,7 @@
 # unused-ok: action-workspace-remove-workspace action-workspace-pause-notifications action-workspace-set-status action-app-delete-all-data action-app-show-crash-reports action-app-check-for-updates action-app-about action-workspace-pop-out-conversation action-workspace-pop-out-thread
 # unused-ok: error-session-expired error-not-allowed error-rate-limited error-network error-detail error-unsupported error-too-large error-removal-running
 # unused-ok: message-edit-failed message-delete-failed shell-unknown-provider shell-bootstrap-timeout file-error-no-download file-error-download-failed file-error-needs-connection file-error-refused huddle-open-in call-fallback-browser call-fallback-app call-native-fallback-browser call-native-fallback-app call-native-no-mic call-native-failed call-helper-crashed call-switch-title call-switch-leave call-switch-stay
-# unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
+# unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-tray-title settings-tray-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
 # unused-ok: action-call-toggle-mute action-call-leave action-call-show-window action-call-toggle-video-window
 # unused-ok: shortcuts-area-navigation shortcuts-area-messages shortcuts-area-composer shortcuts-area-calls shortcuts-area-app shortcuts-area-text
 # unused-ok: call-window-title call-window-title-empty
@@ -352,6 +352,7 @@ settings-startup-title = Startup
 settings-startup-desc = Parla uses no CPU while idle, so it is safe to keep running.
 settings-login-label = Open Parla at login
 settings-login-help = Starts hidden in the menu bar
+settings-login-help-tray = Starts hidden in the system tray
 settings-restore-label = Restore windows from last session
 settings-restore-help = Takes effect the next time Parla starts.
 settings-dock-title = Dock and menu bar
@@ -362,6 +363,10 @@ settings-dock-window = Dock with window
 settings-dock-window-desc = Dock icon only while a window is open.
 settings-dock-never = Menu bar only
 settings-dock-never-desc = No Dock icon at all.
+settings-tray-title = Tray icon
+settings-tray-desc = Linux has no Dock: the Parla icon lives in the system tray.
+settings-tray-label = Show Parla in the system tray
+settings-tray-help = Closing the window keeps Parla running there.
 settings-messages-title = Messages
 settings-messages-desc = How time and media appear in conversations.
 settings-clock-label = Clock

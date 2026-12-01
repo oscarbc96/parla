@@ -2393,6 +2393,37 @@ fn settings_general() {
     }
 }
 
+/// The General page as Linux shows it: the tray icon switch in place of the
+/// Dock cards. At the minimum size, which keeps the PNG small.
+#[test]
+fn settings_general_linux_tray() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::General,
+                    )
+                    .with_desktop_icon(parla::settings_window::DesktopIcon::Tray)
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_general_linux_tray",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 #[test]
 fn settings_general_en_xa() {
     for v in Variant::defaults() {
