@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use crate::doc;
+use crate::ids::create_private;
 use crate::{IdMap, Redactor, RuleSet, check_text, create_private_dir, write_private};
 
 /// Environment variable naming the output directory.
@@ -41,7 +42,91 @@ struct State {
     redactor: Redactor,
     http: usize,
     ws: usize,
-    index: Vec<Value>,
+    index: Index,
+}
+
+/// What closes the index array on disk; each new entry overwrites it and writes it again.
+const INDEX_TAIL: &str = "\n]\n";
+
+/// `index.json`, grown one entry per event.
+///
+/// The file is always the pretty-printed JSON array `recon redact` writes. An
+/// event overwrites the closing bracket with its entry and a new bracket, so its
+/// cost does not depend on how many entries came before, and no entry is kept in
+/// memory.
+#[derive(Default)]
+enum Index {
+    /// No entry yet: the file is created (or emptied) by the first one.
+    #[default]
+    Empty,
+    /// `end` is the offset of [`INDEX_TAIL`].
+    Open {
+        file: std::fs::File,
+        end: u64,
+        /// Bytes written to the file so far.
+        #[cfg(test)]
+        written: u64,
+    },
+    /// A write failed, so the file may be cut short: nothing more is appended.
+    Failed,
+}
+
+impl Index {
+    /// Add `entry`, unless its text trips the leak checker.
+    fn push(&mut self, path: &Path, entry: &Value, rules: &dyn RuleSet) {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let pretty = serde_json::to_string_pretty(entry).expect("json serialises");
+        // One array element, indented as `to_string_pretty` indents it inside the array.
+        let mut chunk = String::with_capacity(pretty.len() + 16);
+        chunk.push_str(match self {
+            Index::Empty => "[",
+            _ => ",",
+        });
+        for line in pretty.lines() {
+            chunk.push_str("\n  ");
+            chunk.push_str(line);
+        }
+        if !check_text(&chunk, rules).is_empty() {
+            return;
+        }
+        let body = chunk.len() as u64;
+        chunk.push_str(INDEX_TAIL);
+        match std::mem::replace(self, Index::Failed) {
+            Index::Empty => {
+                let Ok(mut file) = create_private(path) else {
+                    return;
+                };
+                if file.write_all(chunk.as_bytes()).is_ok() {
+                    *self = Index::Open {
+                        file,
+                        end: body,
+                        #[cfg(test)]
+                        written: chunk.len() as u64,
+                    };
+                }
+            }
+            Index::Open {
+                mut file,
+                end,
+                #[cfg(test)]
+                written,
+            } => {
+                let wrote = file
+                    .seek(SeekFrom::Start(end))
+                    .and_then(|_| file.write_all(chunk.as_bytes()));
+                if wrote.is_ok() {
+                    *self = Index::Open {
+                        file,
+                        end: end + body,
+                        #[cfg(test)]
+                        written: written + chunk.len() as u64,
+                    };
+                }
+            }
+            Index::Failed => {}
+        }
+    }
 }
 
 pub struct Recorder {
@@ -68,7 +153,7 @@ impl Recorder {
                 redactor: Redactor::new(IdMap::new(), rules),
                 http: 0,
                 ws: 0,
-                index: Vec::new(),
+                index: Index::Empty,
             }),
         })
     }
@@ -94,9 +179,12 @@ impl Recorder {
         write_private(&self.dir.join(name), text.as_bytes()).is_ok()
     }
 
-    fn write_index(&self, st: &mut State) {
-        let doc = Value::Array(st.index.clone());
-        self.write(st, "index.json", &doc);
+    /// Add the entry of a file that is on disk to `index.json`.
+    fn index(&self, st: &mut State, entry: &Value) {
+        let State {
+            redactor, index, ..
+        } = st;
+        index.push(&self.dir.join("index.json"), entry, redactor.rules());
     }
 
     /// Record one HTTP exchange. `form` is the decoded request form (the `token` field
@@ -150,8 +238,7 @@ impl Recorder {
         });
         let entry = doc::http_index(&name, &label, status.into());
         if self.write(st, &name, &doc) {
-            st.index.push(entry);
-            self.write_index(st);
+            self.index(st, &entry);
         }
     }
 
@@ -187,8 +274,51 @@ impl Recorder {
         });
         let entry = doc::ws_index(&name, &kind);
         if self.write(st, &name, &doc) {
-            st.index.push(entry);
-            self.write_index(st);
+            self.index(st, &entry);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FakeRules;
+
+    fn index_bytes(rec: &Recorder) -> u64 {
+        match rec.state.lock().unwrap().index {
+            Index::Open { written, .. } => written,
+            _ => 0,
+        }
+    }
+
+    /// Each event adds its own entry to the index; it does not write the earlier ones again.
+    #[test]
+    fn index_write_per_event_does_not_grow_with_the_session() {
+        if !enabled() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Recorder::new(dir.path(), Arc::new(FakeRules::default())).unwrap();
+        let frame = r#"{"type":"item_added"}"#;
+        let mut per_event = Vec::new();
+        for _ in 0..200 {
+            let before = index_bytes(&rec);
+            rec.record_ws(Direction::Receive, frame);
+            per_event.push(index_bytes(&rec) - before);
+        }
+        assert!(per_event[1] > 0);
+        assert_eq!(
+            per_event[199], per_event[1],
+            "event 200 wrote {} index bytes, event 2 wrote {}",
+            per_event[199], per_event[1]
+        );
+        let total: u64 = per_event.iter().sum();
+        let on_disk = std::fs::metadata(dir.path().join("index.json"))
+            .unwrap()
+            .len();
+        assert!(
+            total < on_disk * 2,
+            "wrote {total} bytes for a {on_disk} byte index"
+        );
     }
 }
