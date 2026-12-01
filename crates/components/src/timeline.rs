@@ -488,7 +488,7 @@ fn window_signature(msgs: &[Message]) -> u64 {
     for m in msgs {
         m.id.ts.0.hash(&mut h);
         m.edited.as_ref().map(|e| &e.0).hash(&mut h);
-        m.text.len().hash(&mut h);
+        crate::render_cache::hash_content_identity(m, &mut h);
         std::mem::discriminant(&m.state).hash(&mut h);
         m.author.as_ref().map(|a| &a.0).hash(&mut h);
         m.reply_count.hash(&mut h);
@@ -4017,6 +4017,28 @@ mod sync_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message replaced without an edit stamp (same id, same text length,
+    /// or only a new extension) is laid out again.
+    #[test]
+    fn the_window_signature_follows_replaced_text_and_ext() {
+        let m = domain::test_support::msg("C1", "1000.000001", "one");
+        let sig = window_signature(std::slice::from_ref(&m));
+        let clone = m.clone();
+        assert_eq!(
+            sig,
+            window_signature(std::slice::from_ref(&clone)),
+            "a clone is the same"
+        );
+
+        let mut text = m.clone();
+        text.text = "two".into();
+        assert_ne!(sig, window_signature(&[text]));
+
+        let mut ext = m.clone();
+        ext.ext = domain::ProviderExt::new(7_u32);
+        assert_ne!(sig, window_signature(&[ext]));
+    }
 
     #[test]
     fn a_mentioned_message_is_tinted_unless_selected() {

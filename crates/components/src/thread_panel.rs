@@ -259,8 +259,8 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             .unwrap_or_default()
     }
 
-    /// Hash of what a row's height depends on: ids, edit stamps, text length,
-    /// delivery state and reactions.
+    /// Hash of what a row's height depends on: ids, edit stamps, which text
+    /// and extension the message carries, delivery state and reactions.
     fn signature(&self, cx: &App) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -268,7 +268,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             for m in t.root.iter().chain(t.replies.messages()) {
                 m.id.ts.0.hash(&mut h);
                 m.edited.as_ref().map(|e| &e.0).hash(&mut h);
-                m.text.len().hash(&mut h);
+                crate::render_cache::hash_content_identity(m, &mut h);
                 std::mem::discriminant(&m.state).hash(&mut h);
                 m.author.as_ref().map(|a| &a.0).hash(&mut h);
                 for r in m.reactions.iter() {

@@ -86,3 +86,17 @@ fn neighbouring_ts_saturate_instead_of_overflowing() {
     assert!(big.just_before() < big);
     assert!(big.just_after() > big);
 }
+
+#[test]
+fn ext_identity_is_shared_by_clones_only() {
+    let a = ProviderExt::new(Foo(1));
+    assert!(a.ptr_eq(&a.clone()));
+    assert_eq!(a.identity(), a.clone().identity());
+    // Equal values built apart are different extensions.
+    let b = ProviderExt::new(Foo(1));
+    assert!(!a.ptr_eq(&b));
+    assert_ne!(a.identity(), b.identity());
+    assert!(!a.ptr_eq(&ProviderExt::none()));
+    assert!(ProviderExt::none().ptr_eq(&ProviderExt::none()));
+    assert_eq!(ProviderExt::none().identity(), 0);
+}

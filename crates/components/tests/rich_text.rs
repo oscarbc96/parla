@@ -174,6 +174,38 @@ fn cache_reuses_and_invalidates_on_edit() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
+/// A provider may replace a message without an edit stamp (a link card
+/// arrives, an app rewrites its message): the parse follows the content.
+#[test]
+fn cache_parses_again_when_text_or_ext_is_replaced_without_an_edit() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let p = Counting {
+        calls: calls.clone(),
+    };
+    let mut cache = RenderCache::new();
+    let mut m = msg("C1", "1000.000001", "hi");
+    cache.get_or_parse(&m, &p);
+    // A clone shares the text and the extension: still one parse.
+    cache.get_or_parse(&m.clone(), &p);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // New text, same id, no edit stamp.
+    m.text = "hi, with a card".into();
+    let a = cache.get_or_parse(&m, &p);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(Arc::ptr_eq(&a, &cache.get_or_parse(&m, &p)));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // New extension, same text, no edit stamp.
+    m.ext = domain::ProviderExt::new(7_u32);
+    cache.get_or_parse(&m, &p);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    cache.get_or_parse(&m, &p);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    // One entry per message, whatever was replaced.
+    assert_eq!(cache.len(), 1);
+}
+
 #[test]
 fn cache_is_bounded() {
     let mut cache = RenderCache::new();

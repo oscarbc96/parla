@@ -3290,25 +3290,32 @@ impl TimelineSource for WorkspaceSession {
         m: &Message,
         cx: &mut App,
     ) -> Vec<components::timeline::LinkPreview> {
+        // Asked per visible row on every frame: a message without links
+        // (most of them) answers from the service's cache and stops here,
+        // before the manager or the settings are touched.
+        let Some(service) = cx
+            .try_global::<crate::plugins::previews::LinkPreviews>()
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        if service.urls(m, self.content.as_ref()).is_empty() {
+            return Vec::new();
+        }
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
             return Vec::new();
         };
-        let plugins = self.settings(cx).plugins.clone();
-        let parser = self.content.clone();
         let Some(conversation) = self.selected().cloned() else {
             return Vec::new();
         };
-        let this = self.this.clone();
-        let service = cx
-            .global::<crate::plugins::previews::LinkPreviews>()
-            .clone();
+        let settings = self.settings(cx);
         service.collect(
             &manager,
-            &plugins,
+            &settings.plugins,
             m,
-            parser.as_ref(),
+            self.content.as_ref(),
             conversation,
-            this,
+            self.this.clone(),
             cx,
         )
     }
