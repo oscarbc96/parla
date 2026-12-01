@@ -188,6 +188,18 @@ fn parse<A: DeserializeOwned>(request: &CallToolRequestParams) -> Result<A, Tool
         .map_err(|e| ToolFailure::bad_argument(format!("bad arguments: {e}")))
 }
 
+/// Drops a connection's limiter state when its serve future ends or is dropped.
+struct ForgetClient {
+    limits: Arc<Limits>,
+    client: ClientId,
+}
+
+impl Drop for ForgetClient {
+    fn drop(&mut self) {
+        self.limits.forget(self.client);
+    }
+}
+
 impl ParlaServer {
     /// Waits this long for the user instead of [`crate::confirm::CONFIRM_TIMEOUT`].
     pub fn with_confirm_timeout(mut self, timeout: Duration) -> ParlaServer {
@@ -235,13 +247,16 @@ impl ParlaServer {
     where
         RW: AsyncRead + AsyncWrite + Send + Unpin + 'static,
     {
-        let limits = self.shared.limits.clone();
-        let client = self.client;
+        // Runs however this future ends: the peer leaving, a failed start,
+        // or the app dropping it when MCP is turned off.
+        let _forget = ForgetClient {
+            limits: self.shared.limits.clone(),
+            client: self.client,
+        };
         let running = ServiceExt::serve(self, io)
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let ended = running.waiting().await;
-        limits.forget(client);
         ended
             .map(|_| ())
             .map_err(|e| McpError::internal_error(e.to_string(), None))

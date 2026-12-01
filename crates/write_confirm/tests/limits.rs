@@ -25,7 +25,10 @@ fn reads_rate_limited_per_client() {
         retry_after_ms > 0 && retry_after_ms <= 500,
         "{retry_after_ms}"
     );
-    l.read(b).unwrap();
+    // A second client starts with its own budget, inside the one all MCP
+    // clients share: here that shared budget is what refuses it.
+    assert!(l.read(b).is_err());
+    assert_eq!(l.client_count(), 2);
 }
 
 #[test]
@@ -85,8 +88,8 @@ fn pending_confirmations_capped_and_freed_on_drop() {
         .map(|_| l.pending(a).unwrap())
         .collect();
     assert!(l.pending(a).is_err());
-    // Another client has its own queue.
-    let _other = l.pending(ClientId(2)).unwrap();
+    // Another client waits too: the queue is shared by all MCP clients.
+    assert!(l.pending(ClientId(2)).is_err());
     drop(guards);
     let again = l.pending(a).unwrap();
     drop(again);
@@ -103,7 +106,8 @@ fn forget_releases_client_state() {
     assert_eq!(l.client_count(), 1);
     l.forget(a);
     assert_eq!(l.client_count(), 0);
-    l.read(a).unwrap();
+    // Forgetting a client does not refill the budget all MCP clients share.
+    assert!(l.read(a).is_err());
 }
 
 #[test]
@@ -155,4 +159,49 @@ fn plugin_reads_sixty_per_minute() {
     assert_eq!(l.read(p.clone()).unwrap_err().retry_after_ms, 1_000);
     clock.advance(Duration::from_secs(1));
     l.read(p).unwrap();
+}
+
+#[test]
+fn mcp_writes_share_one_budget_across_clients() {
+    use write_confirm::limits::{RequesterKey, WRITES_PER_MIN};
+    let (l, clock) = Limits::fake();
+    for _ in 0..WRITE_BURST {
+        l.write(ClientId(1)).unwrap();
+    }
+    // A reconnect is a new client id; it gets no fresh burst.
+    let wait = 60_000 / u64::from(WRITES_PER_MIN);
+    assert_eq!(l.write(ClientId(2)).unwrap_err().retry_after_ms, wait);
+    // Plugins are not MCP clients and keep their own budget.
+    l.write(RequesterKey::plugin("standup-bot")).unwrap();
+    clock.advance(Duration::from_millis(wait));
+    l.write(ClientId(3)).unwrap();
+    assert!(l.write(ClientId(4)).is_err());
+}
+
+#[test]
+fn mcp_reads_share_one_budget_across_clients() {
+    let (l, _clock) = Limits::fake();
+    for i in 0..READ_BURST {
+        l.read(ClientId(u64::from(i))).unwrap();
+    }
+    assert!(l.read(ClientId(1_000)).is_err());
+}
+
+#[test]
+fn mcp_pending_confirmations_capped_across_clients() {
+    use write_confirm::limits::RequesterKey;
+    let (l, _clock) = Limits::fake();
+    let mut guards = Vec::new();
+    for c in 0..8 {
+        for _ in 0..MAX_PENDING_CONFIRMATIONS {
+            guards.extend(l.pending(ClientId(c)).ok());
+        }
+    }
+    assert_eq!(guards.len(), MAX_PENDING_CONFIRMATIONS);
+    // A plugin's queue is its own.
+    let _plugin = l.pending(RequesterKey::plugin("standup-bot")).unwrap();
+    guards.pop();
+    // A freed slot goes to whichever client asks next.
+    guards.push(l.pending(ClientId(7)).unwrap());
+    assert!(l.pending(ClientId(0)).is_err());
 }

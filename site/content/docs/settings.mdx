@@ -322,9 +322,11 @@ default) are removed at the next start.
 
 ### Limits
 
-Each client may make 120 reads and 10 writes per minute. Each workspace may make
-20 provider reads per minute. A client that exceeds a limit is told to retry
-later, and Parla stays responsive.
+All MCP clients together may make 120 reads and 10 writes per minute, and at most
+three writes wait for your confirmation at a time. Reconnecting or opening more
+connections does not raise these limits. Each workspace may make 20 provider
+reads per minute. A client that exceeds a limit is told to retry later, and
+Parla stays responsive.
 
 ## Advanced
 

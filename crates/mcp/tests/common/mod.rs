@@ -246,10 +246,17 @@ impl World {
 
     /// A new connection to the same server state, as after a shim reconnect.
     pub async fn reconnect(&self, lc: Lifecycle) -> Client {
+        self.reconnect_with(lc, self.limits.clone()).await
+    }
+
+    /// [`World::reconnect`] on a limiter of the test's choosing: a fresh one
+    /// for a test that makes more writes than one minute's burst and is not
+    /// about rate limits.
+    pub async fn reconnect_with(&self, lc: Lifecycle, limits: Arc<Limits>) -> Client {
         let server = ParlaServer::new(
             self.backend.clone(),
             self.settings.clone(),
-            self.limits.clone(),
+            limits,
             self.auditor.clone(),
             self.confirmer.clone(),
             Some(7),

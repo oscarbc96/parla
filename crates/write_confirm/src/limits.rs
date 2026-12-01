@@ -1,6 +1,11 @@
 //! Rate limits and the confirmation queue cap: each MCP client and each plugin has its own limits,
 //! below the user's budget. Limits are checked on each call, so an idle
 //! requester costs nothing. Moved from `mcp::limits`.
+//!
+//! An MCP client id lasts one connection, and nothing a client says about
+//! itself (name, uid) can be trusted as a key. So MCP calls also draw on one
+//! budget and one confirmation queue shared by every MCP connection: a client
+//! that reconnects or opens several connections gets no more than one would.
 
 use std::{
     collections::HashMap,
@@ -77,21 +82,42 @@ struct ClientState<C: Clock> {
     pending: Arc<AtomicUsize>,
 }
 
+/// The budget and confirmation queue shared by every MCP connection.
+struct McpShared<C: Clock> {
+    reads: Direct<C>,
+    writes: Direct<C>,
+    pending: Arc<AtomicUsize>,
+}
+
 /// Frees a confirmation slot when dropped.
 #[derive(Debug)]
 pub struct PendingGuard {
     slot: Arc<AtomicUsize>,
+    /// The slot in the queue shared by all MCP connections, for an MCP client.
+    shared: Option<Arc<AtomicUsize>>,
 }
 
 impl Drop for PendingGuard {
     fn drop(&mut self) {
         self.slot.fetch_sub(1, Ordering::AcqRel);
+        if let Some(shared) = &self.shared {
+            shared.fetch_sub(1, Ordering::AcqRel);
+        }
     }
+}
+
+/// Takes one of `MAX_PENDING_CONFIRMATIONS` places; false when all are taken.
+fn claim(slot: &AtomicUsize) -> bool {
+    slot.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        (n < MAX_PENDING_CONFIRMATIONS).then_some(n + 1)
+    })
+    .is_ok()
 }
 
 pub struct Limits<C: Clock = DefaultClock> {
     clock: C,
     clients: Mutex<HashMap<RequesterKey, Arc<ClientState<C>>>>,
+    mcp: McpShared<C>,
     provider: Keyed<C>,
 }
 
@@ -129,9 +155,18 @@ impl<C: Clock + Clone> Limits<C> {
             ),
             clock.clone(),
         );
+        let mcp = McpShared {
+            reads: RateLimiter::direct_with_clock(quota(READS_PER_MIN, READ_BURST), clock.clone()),
+            writes: RateLimiter::direct_with_clock(
+                quota(WRITES_PER_MIN, WRITE_BURST),
+                clock.clone(),
+            ),
+            pending: Arc::new(AtomicUsize::new(0)),
+        };
         Self {
             clock,
             clients: Mutex::new(HashMap::new()),
+            mcp,
             provider,
         }
     }
@@ -168,12 +203,26 @@ impl<C: Clock + Clone> Limits<C> {
         })
     }
 
+    /// The requester's own budget first, so a connection that is already
+    /// over it does not use up the budget the MCP connections share.
     pub fn read(&self, client: impl Into<RequesterKey>) -> Result<(), Limited> {
-        self.check(&self.client(client.into()).reads)
+        let key = client.into();
+        let is_mcp = matches!(key, RequesterKey::Mcp(_));
+        self.check(&self.client(key).reads)?;
+        if is_mcp {
+            self.check(&self.mcp.reads)?;
+        }
+        Ok(())
     }
 
     pub fn write(&self, client: impl Into<RequesterKey>) -> Result<(), Limited> {
-        self.check(&self.client(client.into()).writes)
+        let key = client.into();
+        let is_mcp = matches!(key, RequesterKey::Mcp(_));
+        self.check(&self.client(key).writes)?;
+        if is_mcp {
+            self.check(&self.mcp.writes)?;
+        }
+        Ok(())
     }
 
     /// Charges `n` provider requests to `ws`, shared by every client. Checked
@@ -198,18 +247,24 @@ impl<C: Clock + Clone> Limits<C> {
 
     /// Claims a confirmation slot; dropping the guard frees it.
     pub fn pending(&self, client: impl Into<RequesterKey>) -> Result<PendingGuard, Limited> {
-        let slot = self.client(client.into()).pending.clone();
-        let taken = slot.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            (n < MAX_PENDING_CONFIRMATIONS).then_some(n + 1)
-        });
-        match taken {
-            Ok(_) => Ok(PendingGuard { slot }),
-            // A slot frees when the user answers or the prompt times out;
-            // there is no useful wait time to report, so suggest a short one.
-            Err(_) => Err(Limited {
-                retry_after_ms: 5_000,
-            }),
+        // A slot frees when the user answers or the prompt times out;
+        // there is no useful wait time to report, so suggest a short one.
+        const FULL: Limited = Limited {
+            retry_after_ms: 5_000,
+        };
+        let key = client.into();
+        let shared = matches!(key, RequesterKey::Mcp(_)).then(|| self.mcp.pending.clone());
+        let slot = self.client(key).pending.clone();
+        if !claim(&slot) {
+            return Err(FULL);
         }
+        if let Some(shared) = &shared
+            && !claim(shared)
+        {
+            slot.fetch_sub(1, Ordering::AcqRel);
+            return Err(FULL);
+        }
+        Ok(PendingGuard { slot, shared })
     }
 
     /// Drops a disconnected client's or an unloaded plugin's state.

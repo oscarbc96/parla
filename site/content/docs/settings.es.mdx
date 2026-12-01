@@ -336,7 +336,9 @@ herramienta o solo escrituras, y vaciarlo ahí. Las entradas anteriores a
 
 ### Límites
 
-Cada cliente puede hacer 120 lecturas y 10 escrituras por minuto. Cada espacio
+Entre todos los clientes MCP pueden hacer 120 lecturas y 10 escrituras por
+minuto, y como máximo tres escrituras esperan tu confirmación a la vez. Volver a
+conectarse o abrir más conexiones no aumenta estos límites. Cada espacio
 puede hacer 20 lecturas al proveedor por minuto. A un cliente que supera un
 límite se le pide que lo intente más tarde, y Parla sigue respondiendo.
 
