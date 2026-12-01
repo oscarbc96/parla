@@ -881,7 +881,11 @@ async fn always_for_this_session_skips_later_prompts_for_that_tool_and_destinati
         assert_eq!(*w.settings.0.lock().unwrap(), before, "{lc:?}");
 
         // A new session (the client reconnects, or the app restarts) asks again.
-        let mut again = w.reconnect(lc).await;
+        // This is the fourth write in a moment, over the burst all MCP
+        // connections share, so it runs on a fresh limiter.
+        let mut again = w
+            .reconnect_with(lc, Arc::new(mcp::limits::Limits::system()))
+            .await;
         let call = again.call("send_message", send_args("new session"));
         let user = async {
             let (_req, reply) = next(&mut prompts).await;

@@ -331,7 +331,9 @@ per defecte) s'eliminen al següent inici.
 
 ### Límits
 
-Cada client pot fer 120 lectures i 10 escriptures per minut. Cada espai pot fer 20
+Entre tots els clients MCP poden fer 120 lectures i 10 escriptures per minut, i
+com a màxim tres escriptures esperen la teva confirmació alhora. Tornar-se a
+connectar o obrir més connexions no augmenta aquests límits. Cada espai pot fer 20
 lectures al proveïdor per minut. A un client que supera un límit se li demana que
 ho torni a provar més tard, i Parla segueix responent.
 

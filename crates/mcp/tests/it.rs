@@ -8,6 +8,7 @@ mod common;
 mod audit;
 mod confirm_adapter;
 mod docs;
+mod global_limits;
 mod ipc;
 mod ipc_windows;
 mod limits;
