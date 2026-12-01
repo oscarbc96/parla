@@ -597,6 +597,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     activation: Option<gpui::Subscription>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
+    /// A menu or picker closed because its message left the window: the next
+    /// render takes the focus back.
+    refocus: bool,
     /// The message whose "Remind me" presets are open.
     remind_menu: Option<MessageId>,
     /// The first preset, focused when they open.
@@ -748,6 +751,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             window_active: true,
             activation: None,
             menu: None,
+            refocus: false,
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
             hovered: None,
@@ -2097,7 +2101,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
 
     /// Mirrors the source's window into the list, keeping the scroll position
     /// when older pages are prepended or newer messages appended.
-    fn sync(&mut self, cx: &App) {
+    fn sync(&mut self, cx: &mut Context<Self>) {
         // A detached window must not stick to its bottom: it is a place in
         // history, not the live tail.
         let mode = if self.is_detached(cx) {
@@ -2149,6 +2153,9 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             self.previews.retain(|id, _| loaded.contains(id));
         }
         self.follow_confirmed(&old, &old_keys);
+        if old != self.ids {
+            self.drop_gone(cx);
+        }
         let marker_was_none = self.open_marker.is_none();
         let remeasure = match id_splices(&old_keys, &self.keys) {
             IdOps::Same => sig != self.sig,
@@ -2220,6 +2227,37 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 *slot = Some(n.clone());
             }
         }
+    }
+
+    /// Per-message state (selection, hover, open menus, the delete question,
+    /// the emoji picker) of a message that left the window goes with it. The
+    /// host closes its delete dialog, and the focus a closed menu or picker
+    /// held returns to the timeline on the next render.
+    fn drop_gone(&mut self, cx: &mut Context<Self>) {
+        let ids = &self.ids;
+        let gone = |slot: &Option<MessageId>| slot.as_ref().is_some_and(|id| !ids.contains(id));
+        let pending = gone(&self.pending_delete);
+        let picker = gone(&self.picker_target);
+        let mut refocus = picker;
+        for slot in [&mut self.menu, &mut self.remind_menu] {
+            if gone(slot) {
+                *slot = None;
+                refocus = true;
+            }
+        }
+        for slot in [&mut self.selected, &mut self.hovered] {
+            if gone(slot) {
+                *slot = None;
+            }
+        }
+        if picker {
+            self.picker = None;
+            self.picker_target = None;
+        }
+        if pending {
+            self.drop_pending_delete(cx);
+        }
+        self.refocus |= refocus;
     }
 
     /// Remembers the read marker the first time the conversation has messages,
@@ -3839,6 +3877,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         // this frame, so look again once it is done.
         if !self.list.is_following_tail() {
             self.schedule_focus_report(cx);
+        }
+        if std::mem::take(&mut self.refocus) {
+            window.focus(&self.focus, cx);
         }
         self.rendered = 0;
         self.sweep_clips();

@@ -1471,3 +1471,105 @@ fn enter_opens_the_selected_message_actions(cx: &mut TestAppContext) {
         "and the hint goes"
     );
 }
+
+/// Someone else deletes `id`: the source's window loses it.
+fn delete_remote(src: &Entity<Src>, vcx: &mut gpui::VisualTestContext, id: &MessageId) {
+    src.update(vcx, |s, cx| {
+        reduce(
+            &mut s.state,
+            Input::Provider(domain::ProviderEvent::MessageDeleted(id.clone())),
+        );
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+/// A message that leaves the window takes its open menu, its selection and
+/// its delete question with it: the host's dialog is told to close once, and
+/// a late answer deletes nothing.
+#[gpui::test]
+fn a_message_that_leaves_the_window_drops_its_menu_selection_and_pending_delete(
+    cx: &mut TestAppContext,
+) {
+    let mine = m("2000000.000001", "u1");
+    let other = m("2000100.000001", "u1");
+    let (src, view, vcx) = setup(cx, vec![mine.clone(), other.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ev = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&view, move |_, e: &TimelineEvent, _| {
+            ev.lock().unwrap().push(e.clone())
+        })
+        .detach()
+    });
+    view.update(vcx, |v, cx| v.select(Some(mine.id.clone()), cx));
+    vcx.dispatch_action(DeleteMessage);
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.pending_delete().cloned()),
+        Some(mine.id.clone())
+    );
+    assert_eq!(
+        view.read_with(vcx, |v, _| v.menu_open_for().cloned()),
+        Some(mine.id.clone())
+    );
+
+    delete_remote(&src, vcx, &mine.id);
+
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.menu_open_for(), None);
+        assert_eq!(v.pending_delete(), None);
+        assert_eq!(v.selected(), None);
+    });
+    let cancelled = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|e| **e == TimelineEvent::DeleteCancelled)
+        .count();
+    assert_eq!(cancelled, 1);
+    // The answer arrives late: nothing is deleted.
+    view.update(vcx, |v, cx| v.confirm_delete(cx));
+    assert!(src.read_with(vcx, |s, _| s.deletes.is_empty()));
+    // The focus the menu held is back on the timeline.
+    vcx.run_until_parked();
+    assert!(vcx.update(|w, cx| view.read(cx).focus_handle(cx).is_focused(w)));
+}
+
+/// The state of a message that stays is left alone when another one leaves.
+#[gpui::test]
+fn a_message_that_stays_keeps_its_menu_and_pending_delete(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let other = m("2000100.000001", "u1");
+    let (src, view, vcx) = setup(cx, vec![mine.clone(), other.clone()], false, all_caps());
+    vcx.update(|w, cx| w.focus(&view.read(cx).focus_handle(cx), cx));
+    view.update(vcx, |v, cx| v.select(Some(mine.id.clone()), cx));
+    vcx.dispatch_action(DeleteMessage);
+    view.update(vcx, |v, cx| v.open_menu(mine.id.clone(), cx));
+
+    delete_remote(&src, vcx, &other.id);
+
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.menu_open_for(), Some(&mine.id));
+        assert_eq!(v.pending_delete(), Some(&mine.id));
+        assert_eq!(v.selected(), Some(&mine.id));
+    });
+}
+
+/// The emoji picker of a message that leaves the window closes: a picked
+/// emoji would react to a message that is gone.
+#[gpui::test]
+fn a_message_that_leaves_the_window_closes_its_emoji_picker(cx: &mut TestAppContext) {
+    let mine = m("2000000.000001", "u1");
+    let other = m("2000100.000001", "u1");
+    let (src, view, vcx) = setup(cx, vec![mine.clone(), other.clone()], false, all_caps());
+    vcx.update(|w, cx| view.update(cx, |t, cx| t.open_picker(mine.id.clone(), w, cx)));
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |t, _| t.picker().is_some()));
+
+    delete_remote(&src, vcx, &mine.id);
+
+    assert!(view.read_with(vcx, |t, _| t.picker().is_none()));
+    assert!(vcx.update(|w, cx| view.read(cx).focus_handle(cx).is_focused(w)));
+}
