@@ -3655,6 +3655,30 @@ impl TimelineSource for WorkspaceSession {
         cx.defer(move |cx| crate::media_viewer::open(gallery, host, cx));
     }
 
+    fn open_clip(
+        &mut self,
+        gallery: components::media_viewer::Gallery,
+        clip: components::clip::ClipHandoff,
+        full_screen: bool,
+        done: components::timeline::ClipOpened,
+        cx: &mut App,
+    ) {
+        let host: std::rc::Rc<dyn crate::media_viewer::ViewerHost> =
+            std::rc::Rc::new(self.this.clone());
+        // Deferred: a window opens outside the timeline's and session's updates.
+        cx.defer(move |cx| {
+            let opened = crate::media_viewer::open_clip(
+                gallery,
+                clip,
+                full_screen,
+                host,
+                Box::new(components::platform::new_player),
+                cx,
+            );
+            done(opened.map_err(|c| *c), cx);
+        });
+    }
+
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, cx: &mut App) {
         self.file_opened(&gallery, true, cx);
         let host: std::rc::Rc<dyn crate::code_viewer::CodeHost> =

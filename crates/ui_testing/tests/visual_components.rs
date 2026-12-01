@@ -3058,6 +3058,98 @@ fn media_viewer_pdf() {
     media_viewer_capture("media_viewer_pdf", ViewerShot::Pdf);
 }
 
+/// A decoder stand-in for the viewer's clip: it only keeps the position.
+struct StillClip(std::rc::Rc<std::cell::Cell<u64>>);
+
+impl components::platform::VideoPlayer for StillClip {
+    fn open(&mut self, _: &std::path::Path) -> Result<(), components::platform::ClipError> {
+        Ok(())
+    }
+    fn play(&mut self) {}
+    fn pause(&mut self) {}
+    fn seek(&mut self, ms: u64) {
+        self.0.set(ms);
+    }
+    fn frame(&mut self) -> Option<components::platform::Frame> {
+        None
+    }
+    fn position_ms(&self) -> u64 {
+        self.0.get()
+    }
+}
+
+/// A video clip opened in the media viewer from its card: paused at 0:32
+/// at 1.5x with a caption showing, and the viewer's Full screen toggle.
+#[test]
+fn media_viewer_clip() {
+    use std::sync::Arc;
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let disk = dir.path().to_path_buf();
+        struct NoHost;
+        impl parla::media_viewer::ViewerHost for NoHost {
+            fn download(&self, _: &domain::FileRef, _: &mut gpui::App) {}
+            fn open_external(&self, _: &domain::FileRef, _: &mut gpui::App) {}
+        }
+        let mut item = viewer_gallery().current().unwrap().clone();
+        item.file.name = Arc::from("walkthrough.mp4");
+        item.file.mime = Arc::from("video/mp4");
+        item.file.kind = domain::FileKind::Video;
+        item.file.size = 8_200_000;
+        item.file.thumbs = Arc::from([]);
+        item.file.video = Some(domain::VideoInfo {
+            mp4_low: Some(domain::RemoteUrl(Arc::from(
+                "https://files.example/low.mp4",
+            ))),
+            duration_ms: Some(95_000),
+            ..Default::default()
+        });
+        let file = item.file.clone();
+        let gallery = components::media_viewer::Gallery::new(vec![item], 0)
+            .with_place(Some("#design-system".into()));
+        let still = || -> components::clip::PlayerFactory {
+            let at = std::rc::Rc::new(std::cell::Cell::new(0));
+            Box::new(move || Box::new(StillClip(at.clone())))
+        };
+        let mut card = components::clip::ClipController::new(&file, &disk, still());
+        card.click();
+        card.downloaded();
+        card.seek_to(32_000);
+        card.click();
+        card.set_speed(3);
+        card.set_volume(0.6);
+        // Captions come along already loaded, as from the card.
+        card.captions_loaded(components::vtt::parse(
+            "WEBVTT\n\n00:30.000 --> 00:36.000\nThe sidebar keeps your sections where you left them.\n",
+        ));
+        card.toggle_captions();
+        let handoff = card.handoff().expect("an open clip");
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_MEDIA_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_MEDIA_HEIGHT.into(),
+            move |_, app| {
+                app.new(|cx| {
+                    let mut viewer = parla::media_viewer::MediaViewer::new(
+                        gallery,
+                        components::media::ViewerCache::new(
+                            std::sync::Arc::new(ViewerFetcher),
+                            disk.join("viewer"),
+                        ),
+                        std::rc::Rc::new(NoHost),
+                        cx,
+                    );
+                    viewer.set_clip(handoff, still(), cx);
+                    viewer
+                })
+            },
+        );
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, "media_viewer_clip", &v, &img, Tolerance::default());
+    }
+}
+
 /// A neutral sign-in for the first-run screens (they never run it).
 struct ExampleProviderSignIn;
 

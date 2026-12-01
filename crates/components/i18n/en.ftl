@@ -403,6 +403,9 @@ clip-captions-error = Captions could not be loaded.
 clip-transcript = Transcript
 clip-seek = Position
 clip-volume = Volume
+clip-open-in-viewer = Open in viewer
+clip-full-screen = Full screen
+clip-exit-full-screen = Exit full screen
 
 ## Rich text
 rich-open-in = Open in { $provider }

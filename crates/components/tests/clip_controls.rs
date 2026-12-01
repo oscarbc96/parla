@@ -103,10 +103,16 @@ enum Answer {
     TooLarge,
 }
 
+/// A clip handed to the viewer: file, position, playing, full screen.
+type Opened = Rc<RefCell<Vec<(String, u64, bool, bool)>>>;
+
 struct Src {
     state: WorkspaceState,
     fetched: Rc<RefCell<Vec<(String, u64)>>>,
     answer: Answer,
+    opened: Opened,
+    /// Whether the viewer window opens for a clip handed to it.
+    viewer_opens: Rc<std::cell::Cell<bool>>,
 }
 
 impl TimelineSource for Src {
@@ -135,6 +141,25 @@ impl TimelineSource for Src {
         match self.answer {
             Answer::Captions => done(Ok(VTT.as_bytes().to_vec()), cx),
             Answer::TooLarge => done(Err("too large".into()), cx),
+        }
+    }
+    fn open_clip(
+        &mut self,
+        gallery: components::media_viewer::Gallery,
+        clip: components::clip::ClipHandoff,
+        full_screen: bool,
+        done: components::timeline::ClipOpened,
+        cx: &mut App,
+    ) {
+        let file = gallery.current().expect("the clip").file.id.0.to_string();
+        self.opened
+            .borrow_mut()
+            .push((file, clip.position_ms, clip.playing, full_screen));
+        // Answered at once, inside the timeline's own update, as a source may.
+        if self.viewer_opens.get() {
+            done(Ok(()), cx)
+        } else {
+            done(Err(clip), cx)
         }
     }
 }
@@ -177,11 +202,18 @@ struct Setup<'a> {
     fetched: Rc<RefCell<Vec<(String, u64)>>>,
     typed: Rc<RefCell<Vec<String>>>,
     bubbled: Rc<RefCell<Vec<String>>>,
+    opened: Opened,
+    viewer_opens: Rc<std::cell::Cell<bool>>,
     _dir: tempfile::TempDir,
 }
 
 /// A timeline with one clip; `open` puts a playing controller on it.
 fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
+    setup_with(cx, answer, open, clip_file())
+}
+
+/// [`setup`] with `file` as the clip.
+fn setup_with(cx: &mut TestAppContext, answer: Answer, open: bool, file: FileRef) -> Setup<'_> {
     cx.update(|cx| {
         themes::init_default(cx);
         components::init(cx);
@@ -191,7 +223,7 @@ fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
     state.members.insert(uid("u2"), member("u2", "Bob"));
     let mut m = msg("C1", "1000.000001", "clip");
     m.author = Some(uid("u2"));
-    m.files = Arc::from([clip_file()]);
+    m.files = Arc::from([file.clone()]);
     reduce(
         &mut state,
         Input::HistoryLoaded {
@@ -203,13 +235,19 @@ fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
         },
     );
     let fetched = Rc::new(RefCell::new(Vec::new()));
+    let opened: Opened = Rc::default();
     let (typed, bubbled) = (Rc::default(), Rc::default());
     let (f, t, b) = (fetched.clone(), Rc::clone(&typed), Rc::clone(&bubbled));
+    let o = opened.clone();
+    let viewer_opens = Rc::new(std::cell::Cell::new(true));
+    let vo = viewer_opens.clone();
     let (root, vcx) = cx.add_window_view(move |window, cx| {
         let src = cx.new(move |_| Src {
             state,
             fetched: f,
             answer,
+            opened: o,
+            viewer_opens: vo,
         });
         let timeline = cx.new(|cx| Timeline::new(src, cid("C1"), Clock::H24, cx));
         let composer = cx.focus_handle();
@@ -226,14 +264,14 @@ fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
     if open {
         let l = log.clone();
         let mut ctl = ClipController::new(
-            &clip_file(),
+            &file,
             dir.path(),
             Box::new(move || Box::new(Fake(l.clone()))),
         );
         assert!(matches!(ctl.click(), ClipAction::Download { .. }));
         ctl.downloaded();
         let timeline = root.read_with(vcx, |r, _| r.timeline.clone());
-        timeline.update(vcx, |t, cx| t.insert_clip(clip_file(), clip_msg(), ctl, cx));
+        timeline.update(vcx, |t, cx| t.insert_clip(file, clip_msg(), ctl, cx));
     }
     vcx.run_until_parked();
     vcx.update(|w, cx| w.draw(cx).clear(cx));
@@ -244,6 +282,8 @@ fn setup(cx: &mut TestAppContext, answer: Answer, open: bool) -> Setup<'_> {
         fetched,
         typed,
         bubbled,
+        opened,
+        viewer_opens,
         _dir: dir,
     }
 }
@@ -518,4 +558,84 @@ fn the_transcript_lists_the_cues_and_a_click_seeks(cx: &mut TestAppContext) {
         !after.iter().any(|c| c == "play" || c == "pause"),
         "the line does not toggle the card: {after:?}"
     );
+}
+
+#[gpui::test]
+fn a_video_clip_offers_the_viewer_and_full_screen_after_speed(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    let card = s.vcx.debug_bounds("file-card-V1").expect("player drawn");
+    let mut b = |sel: &'static str| s.vcx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel}"));
+    let (speed, viewer, full) = (b("clip-speed"), b("clip-open-viewer"), b("clip-fullscreen"));
+    assert!(speed.right() <= viewer.left() && viewer.right() <= full.left());
+    assert!(full.right() <= card.right(), "inside the player");
+    assert_eq!(viewer.size.height, themes::metrics::LAYOUT_ICON_TILE);
+    assert!(
+        s.vcx.debug_bounds("clip-pip").is_none(),
+        "no picture in picture: the player has no layer to hand to the OS"
+    );
+}
+
+#[gpui::test]
+fn an_audio_clip_has_no_viewer_or_full_screen(cx: &mut TestAppContext) {
+    let mut f = clip_file();
+    f.kind = FileKind::Audio;
+    f.mime = Arc::from("audio/mp4");
+    let s = setup_with(cx, Answer::Captions, true, f);
+    assert!(
+        s.vcx.debug_bounds("clip-play-pause").is_some(),
+        "controls drawn"
+    );
+    assert!(s.vcx.debug_bounds("clip-open-viewer").is_none());
+    assert!(s.vcx.debug_bounds("clip-fullscreen").is_none());
+}
+
+#[gpui::test]
+fn open_in_viewer_hands_the_clip_over_at_its_position(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    // Seek to the middle (60 s clip), then open it in the viewer.
+    click(s.vcx, "clip-seek");
+    assert_eq!(calls(&s.log).last().unwrap(), "seek 30000");
+    click(s.vcx, "clip-open-viewer");
+    assert_eq!(
+        s.opened.borrow().clone(),
+        vec![("V1".to_string(), 30_000, true, false)]
+    );
+    // One decoder at a time: the card goes back to its poster.
+    assert!(s.vcx.debug_bounds("clip-play-pause").is_none());
+    assert!(s.vcx.debug_bounds("clip-poster-play").is_some());
+}
+
+#[gpui::test]
+fn full_screen_on_the_card_opens_the_viewer_full_screen(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    click(s.vcx, "clip-play-pause");
+    click(s.vcx, "clip-fullscreen");
+    assert_eq!(
+        s.opened.borrow().clone(),
+        vec![("V1".to_string(), 0, false, true)],
+        "paused, and full screen"
+    );
+}
+
+#[gpui::test]
+fn a_viewer_that_cannot_open_leaves_the_clip_playing_on_its_card(cx: &mut TestAppContext) {
+    let s = setup(cx, Answer::Captions, true);
+    s.viewer_opens.set(false);
+    click(s.vcx, "clip-seek");
+    click(s.vcx, "clip-speed");
+    click(s.vcx, "clip-speed-option-3");
+    s.log.borrow_mut().0.clear();
+    click(s.vcx, "clip-open-viewer");
+    assert_eq!(s.opened.borrow().len(), 1, "the viewer was asked");
+    // The card plays on from where it was, at its speed.
+    assert!(
+        s.vcx.debug_bounds("clip-play-pause").is_some(),
+        "still open"
+    );
+    assert!(s.vcx.debug_bounds("clip-poster-play").is_none());
+    let log = calls(&s.log);
+    assert!(log.contains(&"play".to_string()), "{log:?}");
+    assert!(log.contains(&"rate 1.5".to_string()), "{log:?}");
+    assert_eq!(log.last().unwrap(), "seek 30000", "{log:?}");
+    assert_eq!(s.log.borrow().1, 30_000);
 }

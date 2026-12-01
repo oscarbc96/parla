@@ -181,6 +181,43 @@ pub enum ClipControl {
     Captions,
     /// A key on the focused card.
     Key(ClipKey),
+    /// Opens the clip in the media viewer (the timeline's card only).
+    OpenInViewer,
+    /// The timeline's card opens the clip in the viewer full screen; the
+    /// viewer toggles its window's full screen.
+    FullScreen,
+}
+
+/// What an open clip hands to the media viewer so it plays on there: the file
+/// on disk, where it was, and how it sounded. The viewer opens its own
+/// decoder from it ([`ClipController::from_handoff`]).
+#[derive(Clone)]
+pub struct ClipHandoff {
+    pub path: PathBuf,
+    pub name: SharedString,
+    pub poster: Option<ImageRef>,
+    pub size: u64,
+    pub duration_ms: Option<u64>,
+    pub position_ms: u64,
+    pub playing: bool,
+    /// Index into [`SPEEDS`].
+    pub speed: usize,
+    pub volume: f32,
+    pub muted: bool,
+    /// Captions already loaded (the viewer fetches none), and whether they show.
+    pub captions: Option<Captions>,
+    pub captions_on: bool,
+}
+
+/// Where an open clip is drawn, which decides its extra controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// A video card in the timeline: Open in viewer and Full screen.
+    Card,
+    /// In the media viewer: Full screen toggles the window's.
+    Viewer,
+    /// Sound only, or a recording in review: no extra controls.
+    Plain,
 }
 
 /// Called when a control is worked; the view routes it to its controller.
@@ -218,6 +255,8 @@ pub struct ClipLabels {
     pub captions: SharedString,
     pub captions_error: SharedString,
     pub size: SharedString,
+    pub open_viewer: SharedString,
+    pub full_screen: SharedString,
 }
 
 #[derive(Clone, PartialEq)]
@@ -228,6 +267,7 @@ struct LabelKey {
     muted: bool,
     volume_pct: u32,
     second: u64,
+    full_screen: bool,
 }
 
 pub struct ClipController {
@@ -264,6 +304,9 @@ pub struct ClipController {
     /// Times the labels were built (for tests).
     label_builds: usize,
     on: Option<OnClipControl>,
+    place: Place,
+    /// The viewer's window is full screen (set by the viewer each frame).
+    full_screen: bool,
 }
 
 impl ClipController {
@@ -302,6 +345,12 @@ impl ClipController {
             labels: None,
             label_builds: 0,
             on: None,
+            place: if f.kind == FileKind::Video {
+                Place::Card
+            } else {
+                Place::Plain
+            },
+            full_screen: false,
         }
     }
 
@@ -341,7 +390,107 @@ impl ClipController {
             labels: None,
             label_builds: 0,
             on: None,
+            place: Place::Plain,
+            full_screen: false,
         }
+    }
+
+    /// What the viewer needs to play this clip on from where it is: `None`
+    /// unless its decoder is open. Changes nothing here; the caller releases
+    /// this clip once the viewer took it.
+    pub fn handoff(&self) -> Option<ClipHandoff> {
+        if !self.is_open() {
+            return None;
+        }
+        Some(ClipHandoff {
+            path: self.dest.clone()?,
+            name: self.name.clone(),
+            poster: self.poster.clone(),
+            size: self.size,
+            duration_ms: self.duration_ms,
+            position_ms: self.position_ms(),
+            playing: self.state == ClipState::Playing,
+            speed: self.speed,
+            volume: self.volume,
+            muted: self.muted,
+            captions: self.captions.clone(),
+            captions_on: self.captions_on && self.captions.is_some(),
+        })
+    }
+
+    /// The clip `h` describes, opened at once in a new decoder from `factory`
+    /// at its position, speed and volume, playing or paused as it was. Drawn
+    /// in the media viewer, with its Full screen toggle.
+    pub fn from_handoff(h: ClipHandoff, factory: PlayerFactory) -> Self {
+        let mut c = Self::local(h.path.clone(), &h.name, h.size, h.duration_ms, factory);
+        c.place = Place::Viewer;
+        c.poster = h.poster.clone();
+        c.resume(h);
+        c
+    }
+
+    /// Opens a new decoder and plays on as `h` says: its position, speed,
+    /// volume, and playing or paused. The card does this when the viewer it
+    /// handed the clip to could not open.
+    pub fn resume(&mut self, h: ClipHandoff) {
+        self.release_player();
+        self.dest = Some(h.path);
+        self.speed = h.speed.min(SPEEDS.len() - 1);
+        self.volume = h.volume.clamp(0.0, 1.0);
+        self.muted = h.muted;
+        // Loaded captions come along, so the viewer fetches none.
+        if h.captions.is_some() {
+            self.captions = h.captions;
+        }
+        self.captions_on = h.captions_on && self.captions.is_some();
+        self.state = ClipState::Downloading;
+        self.downloaded();
+        if !h.playing {
+            // Paused first, so the seek below pulls its picture.
+            self.click();
+        }
+        self.seek_to(h.position_ms);
+    }
+
+    /// True for a video clip in the timeline or the viewer: it offers Open
+    /// in viewer (the timeline) and Full screen.
+    pub fn expands(&self) -> bool {
+        self.place != Place::Plain
+    }
+
+    /// Tells a clip in the viewer whether its window is full screen.
+    pub fn set_full_screen(&mut self, on: bool) {
+        self.full_screen = on;
+    }
+
+    /// Runs a control that only changes this clip (seek, speed, sound);
+    /// false for the ones the view handles (play and pause, keys, captions,
+    /// the viewer and full screen).
+    pub fn adjust(&mut self, control: ClipControl) -> bool {
+        match control {
+            ClipControl::Seek(x) => self.seek_fraction(x),
+            ClipControl::SeekBy(ms) => self.seek_by(ms),
+            ClipControl::SeekTo(ms) => self.seek_to(ms),
+            ClipControl::Speed => self.toggle_speed_menu(),
+            ClipControl::SetSpeed(ix) => {
+                self.set_speed(ix);
+            }
+            ClipControl::Mute => {
+                self.toggle_mute();
+            }
+            ClipControl::Volume(v) => self.set_volume(v),
+            ClipControl::VolumeBy(d) => {
+                let v = if self.muted { 0.0 } else { self.volume };
+                // Whole percents, so steps land on 0.8, not 0.79999.
+                self.set_volume(((v + d) * 100.0).round() / 100.0);
+            }
+            ClipControl::PlayPause
+            | ClipControl::Captions
+            | ClipControl::Key(_)
+            | ClipControl::OpenInViewer
+            | ClipControl::FullScreen => return false,
+        }
+        true
     }
 
     /// The view's control handler, built once when the clip opens.
@@ -510,9 +659,10 @@ impl ClipController {
         }
     }
 
-    /// True when the provider supplies captions for this clip.
+    /// True when the provider supplies captions for this clip (or they came
+    /// along, loaded, from the timeline).
     pub fn has_captions(&self) -> bool {
-        self.vtt.is_some()
+        self.vtt.is_some() || self.captions.is_some()
     }
 
     pub fn captions_on(&self) -> bool {
@@ -528,7 +678,9 @@ impl ClipController {
     /// fetch (at most [`vtt::MAX_BYTES`]), then [`Self::captions_loaded`] or
     /// [`Self::captions_failed`].
     pub fn toggle_captions(&mut self) -> Option<RemoteUrl> {
-        let vtt = self.vtt.clone()?;
+        if !self.has_captions() {
+            return None;
+        }
         self.captions_error = false;
         self.captions_on = !self.captions_on;
         self.shown_cue = None;
@@ -536,7 +688,7 @@ impl ClipController {
             return None;
         }
         self.captions_fetching = true;
-        Some(vtt)
+        self.vtt.clone()
     }
 
     pub fn captions_loaded(&mut self, cues: Vec<Cue>) {
@@ -600,6 +752,7 @@ impl ClipController {
             muted: self.muted,
             volume_pct: (self.volume * 100.0).round() as u32,
             second: position / 1000,
+            full_screen: self.full_screen,
         };
         if self.labels.as_ref().map(|(k, _)| k) != Some(&key) {
             let labels = self.build_labels(&key, position, l);
@@ -646,6 +799,14 @@ impl ClipController {
             captions: captions_label(l).into(),
             captions_error: t!(l, "clip-captions-error").into_owned().into(),
             size: format_size(self.size, l).into(),
+            open_viewer: t!(l, "clip-open-in-viewer").into_owned().into(),
+            full_screen: if key.full_screen {
+                t!(l, "clip-exit-full-screen")
+            } else {
+                t!(l, "clip-full-screen")
+            }
+            .into_owned()
+            .into(),
         }
     }
 
@@ -886,15 +1047,28 @@ pub fn failure_text(failure: &ClipFailure, l: &Localizer) -> String {
 /// The dark 16:9 player box every clip state is drawn in (the VideoClip
 /// board's `.player`): the same ground in every theme, like the media viewer.
 fn player(theme: &Theme, id: impl Into<gpui::ElementId>) -> Stateful<gpui::Div> {
+    player_sized(
+        theme,
+        id,
+        gpui::size(metrics::LAYOUT_CLIP_WIDTH, metrics::LAYOUT_CLIP_HEIGHT),
+    )
+    .my_1()
+}
+
+/// [`player`] at `size` (the media viewer's stage).
+fn player_sized(
+    theme: &Theme,
+    id: impl Into<gpui::ElementId>,
+    size: gpui::Size<Pixels>,
+) -> Stateful<gpui::Div> {
     let tokens = themes::parla_tokens(theme);
     div()
         .id(id)
         .relative()
         .flex_none()
-        .my_1()
-        .w(metrics::LAYOUT_CLIP_WIDTH)
+        .w(size.width)
         .max_w_full()
-        .h(metrics::LAYOUT_CLIP_HEIGHT)
+        .h(size.height)
         .rounded(metrics::RADIUS_LG)
         .overflow_hidden()
         .border_1()
@@ -1136,6 +1310,27 @@ pub fn render_open_clip(
     l: &Localizer,
     id: impl Into<gpui::ElementId>,
 ) -> Option<Stateful<gpui::Div>> {
+    render_open_clip_sized(
+        ctl,
+        seek_focus,
+        theme,
+        l,
+        id,
+        gpui::size(metrics::LAYOUT_CLIP_WIDTH, metrics::LAYOUT_CLIP_HEIGHT),
+    )
+    .map(|p| p.my_1())
+}
+
+/// [`render_open_clip`] in a player of `size` (the media viewer's stage); the
+/// picture fits inside it.
+pub fn render_open_clip_sized(
+    ctl: &mut ClipController,
+    seek_focus: &FocusHandle,
+    theme: &Theme,
+    l: &Localizer,
+    id: impl Into<gpui::ElementId>,
+    size: gpui::Size<Pixels>,
+) -> Option<Stateful<gpui::Div>> {
     if !ctl.is_open() {
         return None;
     }
@@ -1144,10 +1339,7 @@ pub fn render_open_clip(
     let ctl = &*ctl;
     let labels = &ctl.labels.as_ref()?.1;
     let tokens = themes::parla_tokens(theme);
-    let (max_w, max_h) = (
-        metrics::LAYOUT_CLIP_WIDTH.as_f32(),
-        metrics::LAYOUT_CLIP_HEIGHT.as_f32(),
-    );
+    let (max_w, max_h) = (size.width.as_f32(), size.height.as_f32());
     let picture: Option<AnyElement> = match ctl.last_frame() {
         #[cfg(target_os = "macos")]
         Some(Frame {
@@ -1186,7 +1378,7 @@ pub fn render_open_clip(
             .child(labels.captions_error.clone())
     });
     Some(
-        player(theme, id)
+        player_sized(theme, id, size)
             .aria_label(ctl.name.clone())
             .child(stage(picture))
             .children(caption)
@@ -1310,7 +1502,29 @@ fn controls(
                 ClipControl::Captions,
             )
         }))
-        .child(speed_control(labels, theme, on, ctl.speed_menu, ctl.speed));
+        .child(speed_control(labels, theme, on, ctl.speed_menu, ctl.speed))
+        .when(ctl.place == Place::Card, |row| {
+            row.child(icon_control(
+                "clip-open-viewer",
+                IconName::External,
+                labels.open_viewer.clone(),
+                None,
+                theme,
+                on,
+                ClipControl::OpenInViewer,
+            ))
+        })
+        .when(ctl.place != Place::Plain, |row| {
+            row.child(icon_control(
+                "clip-fullscreen",
+                IconName::Maximize,
+                labels.full_screen.clone(),
+                (ctl.place == Place::Viewer).then_some(ctl.full_screen),
+                theme,
+                on,
+                ClipControl::FullScreen,
+            ))
+        });
     div()
         .absolute()
         .left_0()
