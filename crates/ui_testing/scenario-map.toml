@@ -277,3 +277,7 @@ scenarios = ["catch_up_*"]
 [[map]]
 glob = "crates/components/src/ask.rs"
 scenarios = ["ask_answer", "ask_error"]
+
+[[map]]
+glob = "crates/components/src/{catch_up_all,catch_up,ai_problem}.rs"
+scenarios = ["catch_up_all_*"]

@@ -153,6 +153,7 @@ fn view_window_and_help_wiring() {
             "workspace::AllMentions",
             "workspace::AllScheduled",
             "workspace::CatchUp",
+            "workspace::CatchUpAll",
             "ai::Ask",
         ]
     );

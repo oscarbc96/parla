@@ -2397,6 +2397,14 @@
     }
   },
   {
+    "action": "workspace::CatchUpAll",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
     "action": "workspace::ClosePanel",
     "defaults": {
       "linux": [

@@ -734,3 +734,13 @@ reason = "system prompt sent to the user's own model server for catch-up summari
 path = "crates/parla/src/catch_up.rs"
 literal = "Each line is a conversation, its unread message count and its summary. List the main topics across them, at most four, most discussed first. Answer one topic per line as \"topic | number of messages\", the topic two to four words long. No other text. Write in the language with the BCP 47 tag {lang}."
 reason = "system prompt sent to the user's own model server for the catch-up topics row; never shown in the UI"
+
+[[allow]]
+path = "crates/parla/src/catch_up_all.rs"
+literal = "You summarise unread chat messages for the person reading them. The first line names the conversation; each other line is one message as \"author: text\". Answer with one or two short bullet points, one per line, each starting with \"- \". Start a bullet with [decision] when it records a decision that was made. Name open questions and anything asked of the reader. No introduction and no closing line. Write in the language with the BCP 47 tag {lang}."
+reason = "system prompt sent to the user's own model server for the cross-workspace catch-up summaries; the model is told the UI language, the prompt itself is never shown"
+
+[[allow]]
+path = "crates/parla/src/catch_up_all.rs"
+literal = "Each line is a summary of chat messages as \"workspace: summary\". List the tasks the reader should do, at most five, most urgent first. Answer one task per line, each starting with \"- \", in a few words. If there is none, answer with nothing. No other text. Write in the language with the BCP 47 tag {lang}."
+reason = "system prompt sent to the user's own model server for the cross-workspace catch-up action items; never shown in the UI"

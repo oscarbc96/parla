@@ -4051,6 +4051,169 @@ fn catch_up_error() {
     catch_up_capture("catch_up_error", "error");
 }
 
+/// The cross-workspace catch-up (board CatchupAll) with fixed data: three
+/// workspaces, their chips, Needs your reply, action items and threads.
+fn catch_up_all_data(stage: &str) -> components::catch_up_all::CatchUpAllData {
+    use components::catch_up::{CatchUpStatus, SummaryState};
+    use components::catch_up_all::{
+        ActionItems, CatchUpAllData, CatchUpBullet, CatchUpPeriod, CatchUpWorkspace,
+        FollowedThread, NeedsReply, WorkspaceChip,
+    };
+    use domain::test_support::{cid, ts};
+    let key = |id: &str| settings::WorkspaceKey::new("fake", id);
+    let bullet = |text: &str, source: &str| CatchUpBullet {
+        text: text.to_string().into(),
+        source: source.to_string().into(),
+        conversation: cid("C1"),
+    };
+    let ws = |id: &str,
+              name: &str,
+              initials: &str,
+              messages: u32,
+              chip: WorkspaceChip,
+              bullets: Vec<CatchUpBullet>| CatchUpWorkspace {
+        key: key(id),
+        name: name.to_string().into(),
+        initials: initials.to_string().into(),
+        messages,
+        conversations: 3,
+        state: SummaryState::Done,
+        bullets,
+        chip,
+        accent: None,
+    };
+    let mut d = CatchUpAllData::new(CatchUpPeriod::Day);
+    d.model = Some("llama3.1".into());
+    d.workspaces = vec![
+        ws(
+            "w1",
+            "Northwind Studio",
+            "N",
+            47,
+            WorkspaceChip::Reply(2),
+            vec![
+                bullet(
+                    "Accent presets replace the free colour picker for v0.1.",
+                    "#design-system",
+                ),
+                bullet(
+                    "Release 0.1.0 is blocked on notarisation; Jonas retries tonight.",
+                    "#releases",
+                ),
+            ],
+        ),
+        ws(
+            "w2",
+            "Fieldwork",
+            "F",
+            33,
+            WorkspaceChip::Decision,
+            vec![
+                bullet(
+                    "Survey launches Monday with the shorter 12-question form.",
+                    "#research",
+                ),
+                bullet("Your interview slot is Wednesday 10:00.", "#interviews"),
+            ],
+        ),
+        ws(
+            "w3",
+            "Open Source Club",
+            "OS",
+            6,
+            WorkspaceChip::Quiet(6),
+            vec![bullet("A new contributor guide draft is up.", "#general")],
+        ),
+    ];
+    d.replies = vec![
+        NeedsReply {
+            key: key("w1"),
+            workspace: "Northwind Studio".into(),
+            conversation: cid("C1"),
+            author: "Jonas Weber".into(),
+            initials: "JW".into(),
+            text: "Contrast check on the dark sidebar muted text?".into(),
+            detail: "#design-system · Northwind Studio".into(),
+        },
+        NeedsReply {
+            key: key("w1"),
+            workspace: "Northwind Studio".into(),
+            conversation: cid("D1"),
+            author: "Priya Raman".into(),
+            initials: "PR".into(),
+            text: "Review the keymap PR before Friday".into(),
+            detail: "Direct message · Northwind Studio".into(),
+        },
+    ];
+    d.actions = ActionItems::Ready(vec![
+        "Send muted-text contrast numbers today".into(),
+        "Export tokens to the site".into(),
+    ]);
+    d.threads = vec![
+        FollowedThread {
+            key: key("w1"),
+            root: domain::MessageId {
+                conversation: cid("C1"),
+                ts: ts("1700000000.000100"),
+            },
+            title: "Accent presets".into(),
+            replies: 3,
+            workspace: "Northwind Studio".into(),
+        },
+        FollowedThread {
+            key: key("w1"),
+            root: domain::MessageId {
+                conversation: cid("C2"),
+                ts: ts("1700000000.000200"),
+            },
+            title: "Notarisation retry".into(),
+            replies: 5,
+            workspace: "Northwind Studio".into(),
+        },
+    ];
+    d.status = CatchUpStatus::Ready;
+    if stage == "error" {
+        for w in &mut d.workspaces {
+            w.state = SummaryState::Skipped;
+            w.bullets.clear();
+            w.chip = WorkspaceChip::None;
+        }
+        d.actions = ActionItems::Omitted;
+        d.status = CatchUpStatus::Problem(components::ai_problem::AiProblem::NotReachable {
+            provider: "Ollama".into(),
+            endpoint: "localhost:11434".into(),
+        });
+    }
+    d
+}
+
+fn catch_up_all_capture(name: &str, stage: &'static str, height: f32) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(880.0, height, move |_, app| {
+            app.new(|cx| {
+                components::catch_up_all::CatchUpAllView::new(catch_up_all_data(stage), cx)
+            })
+        });
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// A card per workspace with its chip, then Needs your reply, Your action
+/// items and Threads you follow.
+#[test]
+fn catch_up_all_summaries() {
+    catch_up_all_capture("catch_up_all_summaries", "summaries", 860.0);
+}
+
+/// The model server is not reachable: the error card, the cards without
+/// summaries, and Needs your reply still listed.
+#[test]
+fn catch_up_all_error() {
+    catch_up_all_capture("catch_up_all_error", "error", 720.0);
+}
+
 /// The Ask window (board AskAssistant): history, the model chip, a question
 /// with its tool call trace, the cited answer and the question box.
 fn ask_state() -> components::ask::AskState {

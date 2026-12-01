@@ -68,6 +68,12 @@ pub struct CatchUpRun {
     io: Io,
 }
 
+impl CatchUpRun {
+    pub(crate) fn new(task: Task<()>, io: Io) -> Self {
+        Self { _task: task, io }
+    }
+}
+
 impl Drop for CatchUpRun {
     fn drop(&mut self) {
         self.io.abort();
@@ -77,12 +83,19 @@ impl Drop for CatchUpRun {
 /// The request on the I/O runtime right now, so a drop can abort it. Tests
 /// run without a runtime: their requests live inside the task and go with it.
 #[derive(Clone, Default)]
-struct Io {
+pub(crate) struct Io {
     handle: Option<tokio::runtime::Handle>,
     current: Arc<Mutex<Option<tokio::task::AbortHandle>>>,
 }
 
 impl Io {
+    pub(crate) fn new(cx: &App) -> Self {
+        Self {
+            handle: crate::runtime::handle(cx),
+            current: Arc::default(),
+        }
+    }
+
     fn abort(&self) {
         if let Some(h) = self.current.lock().ok().and_then(|mut c| c.take()) {
             h.abort();
@@ -90,7 +103,7 @@ impl Io {
     }
 
     /// Runs `fut` on the I/O runtime (or here, without one).
-    async fn run<T: Send + 'static>(
+    pub(crate) async fn run<T: Send + 'static>(
         &self,
         fut: impl Future<Output = T> + Send + 'static,
     ) -> Option<T> {
@@ -108,7 +121,7 @@ impl Io {
 
     /// Starts a chat and forwards its tokens; the receiver ends with the
     /// answer. The returned task (without a runtime) must be kept alive.
-    fn chat(
+    pub(crate) fn chat(
         &self,
         client: Arc<dyn AiClient>,
         request: ChatRequest,
@@ -149,11 +162,13 @@ impl Io {
 
 /// One unread message as the model reads it.
 #[derive(Clone, Debug)]
-struct Line {
-    author: String,
-    author_id: Option<UserId>,
-    text: String,
-    mentions_me: bool,
+pub(crate) struct Line {
+    pub(crate) author: String,
+    pub(crate) author_id: Option<UserId>,
+    pub(crate) text: String,
+    pub(crate) mentions_me: bool,
+    /// When it was sent, in Unix seconds.
+    pub(crate) at: Option<i64>,
 }
 
 /// A conversation picked for the catch-up.
@@ -192,7 +207,7 @@ fn mentions_me(m: &Message, me: Option<&UserId>) -> bool {
 
 /// `m` as a line: the author's name and the plain text on one line, cut at
 /// [`MAX_MESSAGE_CHARS`].
-fn line(m: &Message, s: &WorkspaceSession) -> Line {
+pub(crate) fn line(m: &Message, s: &WorkspaceSession) -> Line {
     use components::TimelineSource as _;
     let state = s.state();
     let author = m
@@ -215,12 +230,18 @@ fn line(m: &Message, s: &WorkspaceSession) -> Line {
         author_id: m.author.clone(),
         text,
         mentions_me: mentions_me(m, state.self_user.as_ref()),
+        at: secs(&m.id.ts),
     }
+}
+
+/// The whole seconds of a message time.
+pub(crate) fn secs(ts: &domain::MessageTs) -> Option<i64> {
+    ts.0.split('.').next()?.parse().ok()
 }
 
 /// The text sent for one conversation: its name, then the newest messages
 /// that fit in [`MAX_PROMPT_CHARS`], oldest first.
-fn conversation_text(label: &str, lines: &[Line]) -> String {
+pub(crate) fn conversation_text(label: &str, lines: &[Line]) -> String {
     let head = ["#", label].concat();
     let mut used = head.chars().count();
     let mut kept: Vec<String> = Vec::new();
@@ -243,11 +264,17 @@ fn conversation_text(label: &str, lines: &[Line]) -> String {
 /// The bullets of a (possibly partial) answer: one per non-empty line, the
 /// list marker taken off, at most [`MAX_BULLETS`].
 pub fn parse_bullets(answer: &str) -> Vec<SharedString> {
+    parse_list(answer, MAX_BULLETS)
+}
+
+/// The items of a (possibly partial) list answer: one per non-empty line,
+/// the list marker taken off, at most `max`, each cut at a bullet's length.
+pub(crate) fn parse_list(answer: &str, max: usize) -> Vec<SharedString> {
     answer
         .lines()
         .map(strip_marker)
         .filter(|l| !l.is_empty())
-        .take(MAX_BULLETS)
+        .take(max)
         .map(|l| {
             let mut s: String = l.chars().take(MAX_BULLET_CHARS).collect();
             if l.chars().count() > MAX_BULLET_CHARS {
@@ -288,11 +315,11 @@ pub fn parse_topics(answer: &str, total: u32) -> Vec<(SharedString, u32)> {
         .collect()
 }
 
-fn prompt(template: &str, lang: &str) -> String {
+pub(crate) fn prompt(template: &str, lang: &str) -> String {
     template.replace("{lang}", lang)
 }
 
-fn request(model: &str, system: String, user: String) -> ChatRequest {
+pub(crate) fn request(model: &str, system: String, user: String) -> ChatRequest {
     ChatRequest {
         model: model.to_owned(),
         messages: vec![
@@ -414,18 +441,9 @@ pub fn start(
     let l = i18n::gpui::localizer(cx);
     let snap = snapshot(session.read(cx), cx);
     let provider = session.read(cx).provider.clone();
-    let model = ai.model.clone().filter(|m| !m.trim().is_empty());
-    let off = if !ai.enabled {
-        Some(AiProblem::Off)
-    } else if model.is_none() {
-        Some(AiProblem::NoModel)
-    } else {
-        None
-    };
-    let model = match (off, model) {
-        (None, Some(m)) => m,
-        (off, _) => {
-            let p = off.unwrap_or(AiProblem::NoModel);
+    let model = match ready_model(&ai) {
+        Ok(m) => m,
+        Err(p) => {
             fill(
                 view,
                 &snap,
@@ -438,14 +456,7 @@ pub fn start(
             return None;
         }
     };
-    // The key saved for this very endpoint, if its server takes one: read
-    // in the task, since the keychain answers asynchronously.
-    let lookup = crate::ai_backend::key_name(&ai).and_then(|name| {
-        Some((
-            cx.try_global::<crate::secret_store::AppSecrets>()?.clone(),
-            name,
-        ))
-    });
+    let lookup = key_lookup(&ai, cx);
     fill(
         view,
         &snap,
@@ -456,25 +467,13 @@ pub fn start(
         cx,
     );
     let lang = l.locale().to_string();
-    let io = Io {
-        handle: crate::runtime::handle(cx),
-        current: Arc::default(),
-    };
+    let io = Io::new(cx);
     let weak = view.downgrade();
     let session = session.downgrade();
     let task_io = io.clone();
     let Snapshot { picked, me, .. } = snap;
     let task = cx.spawn(async move |cx: &mut AsyncApp| {
-        let key = match lookup {
-            Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
-            None => None,
-        };
-        let made = cx.update(|cx| {
-            crate::ai_backend::client(&ai, key.as_ref(), cx)
-                .map_err(|e| crate::ai_backend::problem(&e, &ai, &i18n::gpui::localizer(cx)))
-        });
-        drop(key);
-        let client = match made {
+        let client = match make_client(&ai, lookup, cx).await {
             Ok(c) => c,
             Err(p) => {
                 set(&weak, cx, |d| {
@@ -491,7 +490,111 @@ pub fn start(
         )
         .await;
     });
-    Some(CatchUpRun { _task: task, io })
+    Some(CatchUpRun::new(task, io))
+}
+
+/// The chat model to use, or why nothing can be sent (AI off, no model).
+pub(crate) fn ready_model(ai: &AiSettings) -> Result<String, AiProblem> {
+    if !ai.enabled {
+        return Err(AiProblem::Off);
+    }
+    ai.model
+        .clone()
+        .filter(|m| !m.trim().is_empty())
+        .ok_or(AiProblem::NoModel)
+}
+
+/// Where the key saved for this very endpoint is read from, if its server
+/// takes one: read in the task, since the keychain answers asynchronously.
+pub(crate) fn key_lookup(
+    ai: &AiSettings,
+    cx: &App,
+) -> Option<(crate::secret_store::AppSecrets, String)> {
+    let name = crate::ai_backend::key_name(ai)?;
+    Some((
+        cx.try_global::<crate::secret_store::AppSecrets>()?.clone(),
+        name,
+    ))
+}
+
+/// Reads the key (if any), builds the client with it and drops the key.
+pub(crate) async fn make_client(
+    ai: &AiSettings,
+    lookup: Option<(crate::secret_store::AppSecrets, String)>,
+    cx: &mut AsyncApp,
+) -> Result<Arc<dyn AiClient>, AiProblem> {
+    let key = match lookup {
+        Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
+        None => None,
+    };
+    let made = cx.update(|cx| {
+        crate::ai_backend::client(ai, key.as_ref(), cx)
+            .map_err(|e| crate::ai_backend::problem(&e, ai, &i18n::gpui::localizer(cx)))
+    });
+    drop(key);
+    made
+}
+
+/// The unread messages of a conversation the window does not hold: one
+/// page from the provider (after `last_read`), the user's own and unsent
+/// ones left out. Nothing fetched is stored.
+pub(crate) async fn fetch_unread(
+    io: &Io,
+    provider: Arc<dyn domain::ChatProvider>,
+    session: &WeakEntity<WorkspaceSession>,
+    conversation: ConversationId,
+    last_read: Option<domain::MessageTs>,
+    me: Option<UserId>,
+    cx: &mut AsyncApp,
+) -> Vec<Line> {
+    let page = io
+        .run(async move {
+            match last_read {
+                Some(after) => provider
+                    .history_between(&conversation, after, None, MAX_MESSAGES as u32)
+                    .await
+                    .map(|mut p| {
+                        p.messages.reverse();
+                        p.messages
+                    }),
+                None => provider
+                    .history(&conversation, None, MAX_MESSAGES as u32)
+                    .await
+                    .map(|p| p.messages),
+            }
+        })
+        .await;
+    let msgs = match page {
+        Some(Ok(m)) => m,
+        _ => Vec::new(),
+    };
+    session
+        .read_with(cx, |s, _| {
+            msgs.iter()
+                .filter(|m| m.state == DeliveryState::Delivered)
+                .filter(|m| me.is_none() || m.author != me)
+                .map(|m| line(m, s))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+/// Sends `request` and collects the answer, calling `on_token` with the
+/// answer so far after every token.
+pub(crate) async fn ask(
+    io: &Io,
+    client: Arc<dyn AiClient>,
+    request: ChatRequest,
+    cx: &mut AsyncApp,
+    mut on_token: impl FnMut(&str, &mut AsyncApp),
+) -> Result<String, AiError> {
+    let (mut rx, _forward) = io.chat(client, request, cx);
+    let mut answer = String::new();
+    while let Some(t) = rx.next().await {
+        answer.push_str(&t?);
+        on_token(&answer, cx);
+    }
+    Ok(answer)
 }
 
 /// The view's first state: every picked conversation, the held counts and
@@ -564,39 +667,16 @@ async fn run(
         let ls = match p.held {
             Some(h) => h,
             None => {
-                let prov = provider.clone();
-                let (conv, after) = (c.clone(), p.last_read.clone());
-                let page = io
-                    .run(async move {
-                        match after {
-                            Some(after) => prov
-                                .history_between(&conv, after, None, MAX_MESSAGES as u32)
-                                .await
-                                .map(|mut p| {
-                                    p.messages.reverse();
-                                    p.messages
-                                }),
-                            None => prov
-                                .history(&conv, None, MAX_MESSAGES as u32)
-                                .await
-                                .map(|p| p.messages),
-                        }
-                    })
-                    .await;
-                let msgs = match page {
-                    Some(Ok(m)) => m,
-                    _ => Vec::new(),
-                };
-                let me = me.clone();
-                session
-                    .read_with(cx, |s, _| {
-                        msgs.iter()
-                            .filter(|m| m.state == DeliveryState::Delivered)
-                            .filter(|m| me.is_none() || m.author != me)
-                            .map(|m| line(m, s))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default()
+                fetch_unread(
+                    &io,
+                    provider.clone(),
+                    &session,
+                    c.clone(),
+                    p.last_read.clone(),
+                    me.clone(),
+                    cx,
+                )
+                .await
             }
         };
         let count = ls.len() as u32;
@@ -617,36 +697,32 @@ async fn run(
             continue;
         }
         let req = request(&model, system.clone(), conversation_text(&p.label, &ls));
-        let (mut rx, _forward) = io.chat(client.clone(), req, cx);
-        let mut answer = String::new();
-        while let Some(t) = rx.next().await {
-            match t {
-                Ok(t) => {
-                    answer.push_str(&t);
-                    let bullets = parse_bullets(&answer);
-                    set(&view, cx, |d| {
-                        if let Some(i) = channel(d, &c) {
-                            d.channels[i].bullets = bullets;
-                        }
-                    });
+        let streamed = ask(&io, client.clone(), req, cx, |answer, cx| {
+            let bullets = parse_bullets(answer);
+            set(&view, cx, |d| {
+                if let Some(i) = channel(d, &c) {
+                    d.channels[i].bullets = bullets;
                 }
-                Err(e) => {
-                    let problem = cx.update(|cx| {
-                        crate::ai_backend::problem(&e, &ai, &i18n::gpui::localizer(cx))
-                    });
-                    set(&view, cx, |d| {
-                        for ch in &mut d.channels {
-                            if ch.state != SummaryState::Done {
-                                ch.state = SummaryState::Skipped;
-                            }
+            });
+        })
+        .await;
+        let answer = match streamed {
+            Ok(a) => a,
+            Err(e) => {
+                let problem =
+                    cx.update(|cx| crate::ai_backend::problem(&e, &ai, &i18n::gpui::localizer(cx)));
+                set(&view, cx, |d| {
+                    for ch in &mut d.channels {
+                        if ch.state != SummaryState::Done {
+                            ch.state = SummaryState::Skipped;
                         }
-                        d.topics = CatchUpTopics::Omitted;
-                        d.status = CatchUpStatus::Problem(problem);
-                    });
-                    return;
-                }
+                    }
+                    d.topics = CatchUpTopics::Omitted;
+                    d.status = CatchUpStatus::Problem(problem);
+                });
+                return;
             }
-        }
+        };
         let bullets = parse_bullets(&answer);
         summaries.push((p.label.clone(), count, bullets.clone()));
         set(&view, cx, |d| {
@@ -674,18 +750,9 @@ async fn run(
             .collect::<Vec<_>>()
             .join("\n");
         let req = request(&model, prompt(TOPICS_PROMPT, &lang), text);
-        let (mut rx, _forward) = io.chat(client.clone(), req, cx);
-        let mut answer = String::new();
-        let mut ok = true;
-        while let Some(t) = rx.next().await {
-            match t {
-                Ok(t) => answer.push_str(&t),
-                Err(_) => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
+        let answer = ask(&io, client.clone(), req, cx, |_, _| {}).await;
+        let ok = answer.is_ok();
+        let answer = answer.unwrap_or_default();
         let topics = if ok {
             parse_topics(&answer, total)
         } else {
@@ -725,6 +792,7 @@ mod tests {
             author_id: None,
             text: t.into(),
             mentions_me: false,
+            at: None,
         };
         let big = "x".repeat(MAX_MESSAGE_CHARS);
         let lines: Vec<Line> = (0..40).map(|_| l(&big)).chain([l("newest")]).collect();

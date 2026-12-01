@@ -290,6 +290,11 @@ enum CollectionKind {
         Entity<components::catch_up::CatchUpView>,
         Option<crate::catch_up::CatchUpRun>,
     ),
+    /// The cross-workspace catch-up and its model requests.
+    CatchUpAll(
+        Entity<components::catch_up_all::CatchUpAllView>,
+        Option<crate::catch_up::CatchUpRun>,
+    ),
 }
 
 struct CollectionPane {
@@ -2406,6 +2411,113 @@ impl RootView {
                     *run = crate::catch_up::start(view, &session, cx);
                 }
             }
+            E::OpenSettings => {
+                crate::app_state::open_settings_page(cx, crate::settings_window::Page::Ai)
+            }
+        }
+    }
+
+    /// The open cross-workspace catch-up, if any.
+    pub fn catch_up_all_view(&self) -> Option<&Entity<components::catch_up_all::CatchUpAllView>> {
+        match &self.ready.as_ref()?.collection.as_ref()?.kind {
+            CollectionKind::CatchUpAll(v, _) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Opens the catch-up of every workspace in the centre column (beside
+    /// All unreads and Later) and starts summarising the last 24 hours;
+    /// asking again while it is open closes it.
+    pub fn open_catch_up_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use components::catch_up_all::{CatchUpAllData, CatchUpAllView, CatchUpPeriod};
+        if self.catch_up_all_view().is_some() {
+            if let Some(r) = self.ready.as_mut() {
+                r.collection = None;
+            }
+            self.focus_chat_or_root(window, cx);
+            cx.notify();
+            return;
+        }
+        self.aggregate = None;
+        let Some(ready) = self.ready.as_mut() else {
+            return;
+        };
+        if !matches!(ready.right, Some(RightPanel::Thread(_))) {
+            ready.close_right(cx);
+        }
+        ready.pins = None;
+        // Drop an older run before the new one starts.
+        ready.collection = None;
+        let period = CatchUpPeriod::default();
+        let view = cx.new(|cx| CatchUpAllView::new(CatchUpAllData::new(period), cx));
+        let run = crate::catch_up_all::start(&view, &self.workspaces, period, cx);
+        let sub = cx.subscribe_in(&view, window, Self::on_catch_up_all_event);
+        let focus = view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        if let Some(ready) = self.ready.as_mut() {
+            ready.collection = Some(CollectionPane {
+                kind: CollectionKind::CatchUpAll(view, run),
+                _sub: sub,
+            });
+        }
+        cx.notify();
+    }
+
+    fn on_catch_up_all_event(
+        &mut self,
+        view: &Entity<components::catch_up_all::CatchUpAllView>,
+        ev: &components::catch_up_all::CatchUpAllEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use components::catch_up_all::CatchUpAllEvent as E;
+        let restart = |this: &mut Self, cx: &mut Context<Self>| {
+            let period = view.read(cx).data().period;
+            let workspaces = this.workspaces.clone();
+            if let Some(CollectionPane {
+                kind: CollectionKind::CatchUpAll(_, run),
+                ..
+            }) = this.ready.as_mut().and_then(|r| r.collection.as_mut())
+            {
+                // The old run goes first: its request is cancelled.
+                *run = None;
+                *run = crate::catch_up_all::start(view, &workspaces, period, cx);
+            }
+        };
+        match ev {
+            E::Close => {
+                if let Some(r) = self.ready.as_mut() {
+                    r.collection = None;
+                }
+                self.focus_chat_or_root(window, cx);
+                cx.notify();
+            }
+            E::Open {
+                workspace,
+                conversation,
+            } => {
+                if let Some(r) = self.ready.as_mut() {
+                    r.collection = None;
+                }
+                self.open_aggregate_row(
+                    workspace.clone(),
+                    AggregateTarget::Conversation(conversation.clone()),
+                    window,
+                    cx,
+                );
+            }
+            E::OpenThread { workspace, root } => {
+                if let Some(r) = self.ready.as_mut() {
+                    r.collection = None;
+                }
+                self.open_aggregate_row(
+                    workspace.clone(),
+                    AggregateTarget::Message(root.clone()),
+                    window,
+                    cx,
+                );
+            }
+            E::Period(_) | E::Regenerate => restart(self, cx),
             E::OpenSettings => {
                 crate::app_state::open_settings_page(cx, crate::settings_window::Page::Ai)
             }
@@ -5208,6 +5320,7 @@ impl RootView {
                         CollectionKind::Threads(v) => v.clone().into_any_element(),
                         CollectionKind::Later(v) => v.clone().into_any_element(),
                         CollectionKind::CatchUp(v, _) => v.clone().into_any_element(),
+                        CollectionKind::CatchUpAll(v, _) => v.clone().into_any_element(),
                     };
                     return col
                         .child(div().flex_1().min_h_0().child(view))
@@ -5816,6 +5929,11 @@ impl Render for RootView {
                     this.open_catch_up(window, cx)
                 }),
             )
+            .on_action(cx.listener(
+                |this, _: &components::catch_up_all::CatchUpAll, window, cx| {
+                    this.open_catch_up_all(window, cx)
+                },
+            ))
             .on_action(cx.listener(|this, _: &AllUnreads, window, cx| {
                 this.open_aggregate(AggregateKind::Unreads, window, cx)
             }))
@@ -6057,6 +6175,7 @@ impl RootView {
                         CollectionKind::Threads(v) => Some(v.focus_handle(cx)),
                         CollectionKind::Later(v) => Some(v.focus_handle(cx)),
                         CollectionKind::CatchUp(v, _) => Some(v.focus_handle(cx)),
+                        CollectionKind::CatchUpAll(v, _) => Some(v.focus_handle(cx)),
                     };
                 }
                 self.ready

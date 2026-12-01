@@ -97,6 +97,32 @@ If AI is off, no model is chosen or the server fails, the view says so above
 the cards, with **AI settings** and **Retry**. The cards are still there to open
 or mark read.
 
+## Catch up on all workspaces
+
+**Go > Catch up on all workspaces** (or the command palette) opens a catch-up of
+every workspace at once; asking again closes it.
+
+- **Today**, **24h** and **Week** pick which unread messages are read: those
+  sent since midnight, in the last 24 hours (the default) or in the last 7 days.
+  Picking another period asks the model again.
+- Each workspace gets a card with one or two bullet points per conversation,
+  each naming the conversation it came from (click it to open the
+  conversation). A chip says **@2 to reply** when people are waiting on you,
+  **Decision made** when the model found a decision, or **Quiet** when little
+  happened.
+- **Needs your reply** lists the mentions and direct messages waiting for you.
+  It comes from your unread messages, without asking the model, so it is there
+  even when AI is off.
+- **Your action items** is one more request over the summaries; it is left out
+  when the model finds none.
+- **Threads you follow** lists followed threads with new replies in the period.
+
+It reads at most 5 conversations per workspace, with the same limits per
+conversation as above, and sends one request at a time, workspace after
+workspace. It runs only when you open it, pick a period or press
+**Regenerate**, and closing it cancels the request in flight. There is no
+"since your last visit" period: Parla does not record when you were last here.
+
 ## Ask
 
 **Ask** answers questions about your own conversations with the chat model
