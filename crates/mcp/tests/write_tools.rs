@@ -391,6 +391,33 @@ async fn retry_with_same_key_sends_once() {
     }
 }
 
+#[tokio::test]
+async fn reused_key_with_a_different_message_is_rejected() {
+    for lc in LIFECYCLES {
+        let (mut w, mut prompts, _p) = world(lc).await;
+        let first = json!({"workspace": "fake/W1", "conversation": "C1", "text": "once", "idempotency_key": "k1"});
+        let call = w.client.call("send_message", first.clone());
+        let user = async {
+            let (_req, reply) = next(&mut prompts).await;
+            reply.send(Confirmation::Approved).unwrap();
+        };
+        let (sent, ()) = tokio::join!(call, user);
+        let other = json!({"workspace": "fake/W1", "conversation": "C1", "text": "other", "idempotency_key": "k1"});
+        let r = w.client.call("send_message", other).await;
+        assert_eq!(error_code(&r), "bad_argument", "{lc:?}");
+        assert_eq!(
+            error_of(&r)["message"],
+            "idempotency_key was already used for a different message"
+        );
+        assert!(prompts.try_recv().is_err(), "the user is never asked");
+        assert_eq!(w.backend.sent().len(), 1);
+        // The first message still replays under its key.
+        let again = w.client.call("send_message", first).await;
+        assert_eq!(payload(&sent), payload(&again), "{lc:?}");
+        assert_eq!(w.backend.sent().len(), 1);
+    }
+}
+
 fn in_days(n: i64) -> String {
     (jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24 * n)).to_string()
 }
@@ -640,38 +667,62 @@ async fn write_tools_are_annotated_as_writes() {
 
 #[tokio::test]
 async fn idempotency_keeps_64_keys_for_ten_minutes_per_client_name() {
-    use mcp::idempotency::Idempotency;
+    use mcp::idempotency::{Fingerprint, Idempotency, Replay};
     use std::time::Instant;
     let store = Idempotency::default();
     let t0 = Instant::now();
+    let fp = Fingerprint::of(&"request");
     let put = |c: &str, k: &str, v: Value| {
         let slot = store.slot(c, k, t0);
         async move {
             let mut h = slot.acquire().await;
-            h.store(v, t0);
+            h.store(fp, v, t0);
         }
     };
     let get = |c: &str, k: &str, at: Instant| {
         let slot = store.slot(c, k, at);
-        async move { slot.acquire().await.replay(at) }
+        async move { slot.acquire().await.replay(fp, at) }
     };
     put("a", "k", json!({"ts": "1"})).await;
-    assert_eq!(get("a", "k", t0).await, Some(json!({"ts": "1"})));
-    assert_eq!(get("b", "k", t0).await, None, "keys are per client name");
-    assert!(get("a", "k", t0 + Duration::from_secs(599)).await.is_some());
-    assert!(get("a", "k", t0 + Duration::from_secs(600)).await.is_none());
+    let stored = Replay::Stored(json!({"ts": "1"}));
+    assert_eq!(get("a", "k", t0).await, stored);
+    assert_eq!(
+        get("b", "k", t0).await,
+        Replay::Fresh,
+        "keys are per client name"
+    );
+    assert_eq!(get("a", "k", t0 + Duration::from_secs(599)).await, stored);
+    // Another request under the same key is refused until the key expires.
+    // Checked before the expired lookup below, which drops the entry.
+    let other = Fingerprint::of(&"other request");
+    let held = store.slot("a", "k", t0).acquire().await;
+    assert_eq!(held.replay(other, t0), Replay::Mismatch);
+    assert_eq!(
+        held.replay(other, t0 + Duration::from_secs(600)),
+        Replay::Fresh
+    );
+    drop(held);
+    assert_eq!(
+        get("a", "k", t0 + Duration::from_secs(600)).await,
+        Replay::Fresh
+    );
     for i in 0..65 {
         put("a", &format!("n{i}"), json!(i)).await;
     }
-    assert!(get("a", "n0", t0).await.is_none(), "only the last 64 stay");
-    assert!(get("a", "n64", t0).await.is_some());
+    assert_eq!(
+        get("a", "n0", t0).await,
+        Replay::Fresh,
+        "only the last 64 stay"
+    );
+    assert_eq!(get("a", "n64", t0).await, Replay::Stored(json!(64)));
 }
 
 #[tokio::test]
 async fn concurrent_calls_with_one_key_run_once_and_the_rest_replay() {
-    use mcp::idempotency::Idempotency;
+    use mcp::idempotency::{Fingerprint, Idempotency, Replay};
     use std::time::Instant;
     let store = Arc::new(Idempotency::default());
+    let fp = Fingerprint::of(&"request");
     let first = store.slot("c", "k", Instant::now()).acquire().await;
     let waiter = {
         let store = store.clone();
@@ -680,15 +731,15 @@ async fn concurrent_calls_with_one_key_run_once_and_the_rest_replay() {
                 .slot("c", "k", Instant::now())
                 .acquire()
                 .await
-                .replay(Instant::now())
+                .replay(fp, Instant::now())
         })
     };
     tokio::task::yield_now().await;
     assert!(!waiter.is_finished(), "the retry waits for the first call");
     let mut first = first;
-    first.store(json!({"ts": "7"}), Instant::now());
+    first.store(fp, json!({"ts": "7"}), Instant::now());
     drop(first);
-    assert_eq!(waiter.await.unwrap(), Some(json!({"ts": "7"})));
+    assert_eq!(waiter.await.unwrap(), Replay::Stored(json!({"ts": "7"})));
 }
 
 #[tokio::test]

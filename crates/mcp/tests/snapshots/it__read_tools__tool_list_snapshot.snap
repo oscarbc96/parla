@@ -360,7 +360,7 @@ expression: "serde_json::to_string_pretty(&canon(&shapes[0])).unwrap()"
           "type": "string"
         },
         "idempotency_key": {
-          "description": "A key you choose (up to 64 characters): repeating the call with the\nsame key returns the first result instead of sending again.",
+          "description": "A key you choose (up to 64 characters): repeating the call with the\nsame key returns the first result instead of sending again. A key\nreused for a different message is an error.",
           "type": [
             "string",
             "null"
