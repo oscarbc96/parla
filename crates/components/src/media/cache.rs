@@ -18,7 +18,7 @@ use super::anim::Animation;
 use super::decode::decode;
 use super::{MAX_IMAGE_BYTES, MediaError, MediaFetcher};
 
-/// Disk cache cap, enforced by [`prune_disk_cache`] at startup only.
+/// Disk cache cap, enforced at startup by [`prune_disk_cache`] and as files are added by [`DiskBudget`].
 pub const DISK_CAP_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Hex of the 128-bit FNV-1a of `s`.
@@ -49,6 +49,12 @@ pub(crate) fn src_key(src: &ImageRef) -> &str {
 /// Removes the oldest files under `root` until the total size is at most
 /// `cap`; returns the total left.
 pub fn prune_disk_cache(root: &Path, cap: u64) -> u64 {
+    prune_to(root, cap, cap)
+}
+
+/// One walk of `root`: when the total is over `cap`, removes the oldest files
+/// until it is at most `low`; returns the total left.
+fn prune_to(root: &Path, cap: u64, low: u64) -> u64 {
     let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -69,9 +75,12 @@ pub fn prune_disk_cache(root: &Path, cap: u64) -> u64 {
         }
     }
     let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= cap {
+        return total;
+    }
     files.sort();
     for (_, len, p) in files {
-        if total <= cap {
+        if total <= low {
             break;
         }
         if std::fs::remove_file(&p).is_ok() {
@@ -88,6 +97,7 @@ pub struct DiskBudget {
     root: PathBuf,
     cap: u64,
     used: std::sync::Mutex<Option<u64>>,
+    walks: AtomicU64,
 }
 
 impl DiskBudget {
@@ -96,7 +106,13 @@ impl DiskBudget {
             root,
             cap,
             used: std::sync::Mutex::new(None),
+            walks: AtomicU64::new(0),
         }
+    }
+
+    /// How many folder walks this budget has run (for tests).
+    pub fn walks(&self) -> u64 {
+        self.walks.load(Ordering::Relaxed)
     }
 
     /// Counts `added` bytes just written under the root; prunes past the cap.
@@ -104,17 +120,39 @@ impl DiskBudget {
         let Ok(mut used) = self.used.lock() else {
             return;
         };
-        let total = match *used {
-            Some(u) => u + added,
+        // Prune down to a low-water mark so the next walk waits for the
+        // folder to grow back past the cap, not for the very next write.
+        let low = self.cap / 10 * 9;
+        *used = Some(match *used {
+            Some(u) if u + added <= self.cap => u + added,
+            Some(_) => {
+                self.walks.fetch_add(1, Ordering::Relaxed);
+                prune_to(&self.root, self.cap, low)
+            }
             // The first write: size what is there (it includes this file).
-            None => prune_disk_cache(&self.root, u64::MAX),
-        };
-        *used = Some(if total > self.cap {
-            prune_disk_cache(&self.root, self.cap)
-        } else {
-            total
+            None => {
+                self.walks.fetch_add(1, Ordering::Relaxed);
+                prune_to(&self.root, self.cap, low)
+            }
         });
     }
+}
+
+/// A disk entry older than this is touched on a hit, so eviction by mtime
+/// follows recent use without a write per read.
+const TOUCH_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Reads a cached file and, when its mtime is stale, sets it to now so the
+/// pruner keeps what is still shown. The touch is best effort.
+fn read_and_touch(path: &Path, now: SystemTime) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let stale = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > TOUCH_AFTER));
+    if stale && let Ok(f) = std::fs::File::options().write(true).open(path) {
+        let _ = f.set_modified(now);
+    }
+    Some(bytes)
 }
 
 /// Nominal memory cost of a failed entry, so the budget can evict them.
@@ -290,10 +328,12 @@ impl ImageCache {
             // A local file is read again rather than copied into the cache.
             let keep_on_disk = !matches!(src, ImageRef::Local(_));
             let k = key;
+            let now =
+                SystemTime::UNIX_EPOCH + Duration::from_secs(crate::now_secs(cx).max(0) as u64);
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let bg = cx.background_executor().clone();
                 let p = path.clone();
-                let cached = bg.spawn(async move { std::fs::read(p).ok() }).await;
+                let cached = bg.spawn(async move { read_and_touch(&p, now) }).await;
                 let (raw, from_disk) = match cached {
                     Some(b) => (Ok(b), true),
                     None => {
