@@ -397,7 +397,8 @@ struct Member {
 fn edit_object(text: &str, open: usize, path: &[&str], raw: &str, depth: usize) -> Option<String> {
     let members = members(text, open)?;
     let pad = "  ".repeat(depth);
-    let Some(m) = members.iter().find(|m| m.key == path[0]) else {
+    // The loader keeps the last copy of a duplicated key, so edit that one.
+    let Some(m) = members.iter().rfind(|m| m.key == path[0]) else {
         let insert = if path.len() == 1 {
             format!("{}: {raw}", quote(path[0]))
         } else {

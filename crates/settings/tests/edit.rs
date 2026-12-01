@@ -148,3 +148,27 @@ fn an_atomic_rewrite_keeps_the_file_permissions() {
     assert_eq!(mode, 0o600);
     assert!(!std::fs::read_to_string(&f).unwrap().contains("transport"));
 }
+
+fn lenient(out: &str) -> serde_json::Value {
+    serde_json_lenient::from_str(out).unwrap()
+}
+
+#[test]
+fn edits_the_last_copy_of_a_duplicated_key() {
+    let out = update_value(r#"{"a":1,"a":2}"#, &["a"], "3").unwrap();
+    assert_eq!(lenient(&out)["a"], 3);
+}
+
+#[test]
+fn edits_the_last_copy_of_a_duplicated_nested_key() {
+    let out = update_value(r#"{"s":{"x":1},"s":{"x":2}}"#, &["s", "x"], "3").unwrap();
+    assert_eq!(lenient(&out)["s"]["x"], 3);
+}
+
+#[test]
+fn inserts_into_the_last_copy_when_the_path_is_missing_there() {
+    let out = update_value(r#"{"s":{"x":1},"s":{"y":2}}"#, &["s", "x"], "3").unwrap();
+    let v = lenient(&out);
+    assert_eq!(v["s"]["x"], 3);
+    assert_eq!(v["s"]["y"], 2);
+}
