@@ -6,7 +6,8 @@
 //! because the dropped frame left a gap. A hidden tile is not decoded at all
 //! and its decoder is dropped; when it is shown again the stream waits for a
 //! keyframe and asks for one (at most once per stream per second). There is
-//! no timer: the rate limit is checked when a frame arrives.
+//! no timer: the rate limit is checked when a frame arrives. A decoded
+//! picture over 1920x1088 pixels is dropped and counted as a decode error.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -27,6 +28,11 @@ const RECEIVE_QUEUE: usize = 64;
 const MAX_FRAMES_PER_WAKE: usize = 64;
 /// A keyframe is asked for at most this often per stream.
 const KEYFRAME_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The largest decoded picture that is converted and shown (1080p as H.264
+/// codes it, in whole macroblocks). The conversion costs four bytes and one
+/// loop pass per pixel, per frame, per tile; a larger picture is dropped.
+const MAX_DECODED_PIXELS: u64 = 1920 * 1088;
 
 /// The receiver thread's keyframe request callback.
 type KeyframeRequest = Box<dyn FnMut(&TileKey) + Send>;
@@ -370,6 +376,15 @@ impl Worker {
             }
             if !dropped {
                 match stream.decoder.decode(&annexb) {
+                    Ok(Some(frame))
+                        if u64::from(frame.width) * u64::from(frame.height)
+                            > MAX_DECODED_PIXELS =>
+                    {
+                        // Too large to convert and paint: not shown, and
+                        // the deltas that follow are not decoded.
+                        failed = true;
+                        stream.needs_keyframe = true;
+                    }
                     Ok(Some(frame)) => decoded = Some(frame),
                     Ok(None) => {
                         // A keyframe that produced nothing (for example a
@@ -500,11 +515,15 @@ mod tests {
         }
 
         fn with_key(key: TileKey) -> Self {
+            Self::with_codecs(key, Arc::new(FakeCodecs))
+        }
+
+        fn with_codecs(key: TileKey, codecs: Arc<dyn VideoCodecs>) -> Self {
             let frames = Arc::new(VideoFrames::default());
             let requests = Arc::new(Mutex::new(Vec::new()));
             let seen = requests.clone();
             let receiver = VideoReceiver::start(
-                Arc::new(FakeCodecs),
+                codecs,
                 frames.clone(),
                 Box::new(move |key| {
                     if let Ok(mut seen) = seen.lock() {
@@ -555,6 +574,83 @@ mod tests {
         assert_eq!(stats.decode_errors, 0);
         assert_eq!(stats.streams, 1);
         assert_eq!(stats.keyframes_requested, 0);
+    }
+
+    /// Codecs whose decoder answers every frame with one of a fixed size.
+    struct SizedCodecs {
+        width: u32,
+        height: u32,
+    }
+
+    struct SizedDecoder {
+        width: u32,
+        height: u32,
+        calls: Arc<AtomicU64>,
+    }
+
+    impl VideoDecoder for SizedDecoder {
+        fn decode(&mut self, _annexb: &[u8]) -> Result<Option<I420Frame>, VideoError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            let len = (self.width as usize * self.height as usize * 3) / 2;
+            I420Frame::new(self.width, self.height, 0, vec![128; len]).map(Some)
+        }
+    }
+
+    fn sized_codecs(width: u32, height: u32) -> (Arc<dyn VideoCodecs>, Arc<AtomicU64>) {
+        struct Codecs(SizedCodecs, Arc<AtomicU64>);
+        impl VideoCodecs for Codecs {
+            fn encoder(
+                &self,
+                settings: crate::video::EncoderSettings,
+            ) -> Result<Box<dyn crate::video::VideoEncoder>, VideoError> {
+                FakeCodecs.encoder(settings)
+            }
+            fn decoder(&self) -> Result<Box<dyn VideoDecoder>, VideoError> {
+                Ok(Box::new(SizedDecoder {
+                    width: self.0.width,
+                    height: self.0.height,
+                    calls: self.1.clone(),
+                }))
+            }
+        }
+        let calls = Arc::new(AtomicU64::new(0));
+        (
+            Arc::new(Codecs(SizedCodecs { width, height }, calls.clone())),
+            calls,
+        )
+    }
+
+    #[test]
+    fn a_decoded_frame_over_the_size_cap_is_dropped_as_a_decode_error() {
+        let (codecs, calls) = sized_codecs(4096, 2304);
+        let h = Harness::with_codecs(key_for("u_bob"), codecs);
+        h.visible();
+        let frames = stream(64, 36, 2);
+        h.receiver.push(&h.key, frames[0].clone(), true);
+        h.wait(|| calls.load(Ordering::Relaxed) == 1);
+        h.wait(|| h.receiver.stats().decode_errors == 1);
+        let stats = h.receiver.stats();
+        assert_eq!(stats.frames_decoded, 0);
+        assert_eq!(stats.decode_errors, 1);
+        assert_eq!(h.frames.take(&h.key), None);
+
+        // The stream waits for a keyframe: a delta is not decoded.
+        h.receiver.push(&h.key, frames[1].clone(), true);
+        h.wait(|| h.receiver.stats().frames_dropped == 1);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(h.receiver.stats().frames_decoded, 0);
+        assert_eq!(h.frames.take(&h.key), None);
+    }
+
+    #[test]
+    fn a_decoded_frame_at_the_size_cap_is_shown() {
+        let (codecs, _calls) = sized_codecs(1920, 1088);
+        let h = Harness::with_codecs(key_for("u_bob"), codecs);
+        h.visible();
+        h.receiver.push(&h.key, stream(64, 36, 1).remove(0), true);
+        h.wait(|| h.receiver.stats().frames_decoded == 1);
+        assert_eq!(h.receiver.stats().decode_errors, 0);
+        assert!(h.frames.take(&h.key).is_some());
     }
 
     #[test]
