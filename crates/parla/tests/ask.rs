@@ -2,7 +2,9 @@
 //! `FakeProvider` data: a tool call runs the MCP read handler and its result
 //! feeds the next turn, the answer cites the message it used, the tool-call
 //! cap and Stop work, write tools never run, AI off and server failures show
-//! the error card, and the history stays in memory, bounded.
+//! the error card, and the history stays in memory, bounded. Writes (while
+//! MCP allows them) open the confirmation, run on a yes, are audited, tell
+//! the model about a no, and stay within the caps.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -12,7 +14,7 @@ use ai::{
     TurnMessage,
 };
 use components::ai_problem::AiProblem;
-use components::ask::{AskPhase, AskState};
+use components::ask::{AskPhase, AskState, AskWrite};
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
 use domain::{Message, MessageId};
 use futures::FutureExt as _;
@@ -20,12 +22,17 @@ use futures::StreamExt as _;
 use futures::future::BoxFuture;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use i18n::LocalePref;
+use mcp::audit::Auditor;
+use mcp::confirm::{Confirmation, Confirmer, WriteRequest};
+use mcp::local::LocalWrites;
+use mcp::policy::SettingsSource;
 use mcp::test_support::FakeBackend;
 use parla::ai_backend::AiClients;
-use parla::ask::{AskBackend, AskHistory, AskRoot, MAX_CONVERSATIONS};
+use parla::ask::{AskBackend, AskHistory, AskRoot, AskWrites, MAX_CONVERSATIONS};
 use parla::secret_store::{AppSecrets, MemoryKeychain};
 use serde_json::{Value, json};
 use settings::{ConfigPaths, SettingsStore};
+use store::{AppStore as _, AuditQuery, MemoryAppStore, WriteDecision};
 
 enum Step {
     Say(Vec<ChatEvent>),
@@ -97,6 +104,8 @@ fn world() -> (Arc<FakeProvider>, Arc<FakeBackend>) {
     p.add_member(member("u1", "Me"));
     p.add_member(member("u2", "Alice"));
     p.add_conversation(conv("C1", "design"));
+    // No history: the fake numbers a sent message past the newest one.
+    p.add_conversation(conv("C2", "general"));
     p.add_messages(
         &cid("C1"),
         vec![
@@ -319,7 +328,7 @@ fn stop_cancels_the_question(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn write_tools_are_never_offered_and_never_run(cx: &mut TestAppContext) {
+fn write_tools_are_never_offered_and_never_run_while_mcp_is_off(cx: &mut TestAppContext) {
     let mut a = open(cx, ON);
     a.script.push(Step::Say(vec![call(
         "send_message",
@@ -423,4 +432,215 @@ fn history_stays_in_memory_and_is_bounded(cx: &mut TestAppContext) {
         }
     }
     assert_eq!(std::fs::read_to_string(&settings).ok(), before);
+}
+
+// Writes.
+
+type Reply = futures::channel::oneshot::Sender<Confirmation>;
+
+/// The confirmation window, scripted: each prompt goes to the test, or is
+/// answered at once with `auto`.
+struct Prompts {
+    tx: std::sync::mpsc::Sender<(WriteRequest, Reply)>,
+    auto: Option<Confirmation>,
+}
+
+impl Confirmer for Prompts {
+    fn confirm(&self, req: WriteRequest) -> BoxFuture<'static, Confirmation> {
+        if let Some(a) = self.auto {
+            return async move { a }.boxed();
+        }
+        let (reply, answer) = futures::channel::oneshot::channel();
+        let _ = self.tx.send((req, reply));
+        async move { answer.await.unwrap_or(Confirmation::Declined) }.boxed()
+    }
+}
+
+struct McpSettingsFake(Mutex<settings::McpSettings>);
+
+impl SettingsSource for McpSettingsFake {
+    fn mcp(&self) -> Arc<settings::McpSettings> {
+        Arc::new(self.0.lock().unwrap().clone())
+    }
+    fn include_content(&self) -> bool {
+        false
+    }
+}
+
+struct Writes {
+    prompts: std::sync::mpsc::Receiver<(WriteRequest, Reply)>,
+    audit: Arc<MemoryAppStore>,
+    auditor: Auditor,
+}
+
+/// MCP on with W1's writes allowed (`allow_writes`), not confirmed: Ask
+/// still asks.
+fn with_writes(a: &mut Ask, allow_writes: bool, auto: Option<Confirmation>) -> Writes {
+    let mut s = settings::McpSettings {
+        enabled: true,
+        ..settings::McpSettings::default()
+    };
+    s.workspaces.insert(
+        "fake/W1".into(),
+        settings::McpWorkspaceSettings {
+            enabled: true,
+            allow_writes,
+            confirm_writes: false,
+            ..settings::McpWorkspaceSettings::default()
+        },
+    );
+    let settings: Arc<dyn SettingsSource> = Arc::new(McpSettingsFake(Mutex::new(s)));
+    let audit = Arc::new(MemoryAppStore::default());
+    let (tx, prompts) = std::sync::mpsc::channel();
+    let auditor = a.vcx.update(|_, cx| {
+        let rt = parla::runtime::handle(cx).unwrap();
+        let _enter = rt.enter();
+        Auditor::new(audit.clone(), settings.clone(), || 1_000)
+    });
+    let writes = AskWrites {
+        writes: LocalWrites {
+            settings,
+            auditor: auditor.clone(),
+            confirmer: Arc::new(Prompts { tx, auto }),
+            idempotency: Arc::default(),
+        },
+        ready: None,
+    };
+    a.vcx.update(|_, cx| cx.set_global(writes));
+    Writes {
+        prompts,
+        audit,
+        auditor,
+    }
+}
+
+fn send_call(text: &str) -> ChatEvent {
+    call(
+        "send_message",
+        json!({ "workspace": "fake/W1", "conversation": "C2", "text": text }),
+    )
+}
+
+fn audit_rows(a: &mut Ask, w: &Writes) -> Vec<store::AuditRow> {
+    let rt = a.vcx.update(|_, cx| parla::runtime::handle(cx).unwrap());
+    rt.block_on(async {
+        w.auditor.flush().await;
+        w.audit
+            .audit_page(AuditQuery {
+                limit: 50,
+                ..AuditQuery::default()
+            })
+            .await
+            .unwrap()
+    })
+}
+
+/// Waits for the write's prompt, showing in the trace as waiting.
+fn prompt(a: &mut Ask, w: &Writes) -> (WriteRequest, Reply) {
+    a.settle(|s| {
+        s.turns
+            .last()
+            .is_some_and(|t| t.trace.iter().any(|r| r.write == Some(AskWrite::Waiting)))
+    });
+    w.prompts
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the confirmation opened")
+}
+
+#[gpui::test]
+fn a_write_opens_the_confirmation_and_runs_once_confirmed(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    let w = with_writes(&mut a, true, None);
+    a.script
+        .push(Step::Say(vec![send_call("Summary: five presets")]));
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("Posted.".into())]));
+    a.root.update(&mut a.vcx, |r, cx| {
+        r.ask("post a summary to #general".into(), cx)
+    });
+    let (req, reply) = prompt(&mut a, &w);
+    match &req.action {
+        mcp::confirm::WriteAction::Send { text, .. } => {
+            assert_eq!(&**text, "Summary: five presets")
+        }
+        other => panic!("{other:?}"),
+    }
+    // Waiting: nothing sent, the trace says so.
+    assert!(a.backend.sent().is_empty());
+    let s = a.state();
+    assert!(s.running);
+    assert!(s.turns[0].waiting_for_confirmation());
+    assert_eq!(s.turns[0].trace[0].result.as_ref(), "Waiting for you");
+    // The model was offered the write tools and told about confirmation.
+    let first = &a.script.seen()[0];
+    assert!(first.tools.iter().any(|t| t.name == "send_message"));
+    reply.send(Confirmation::Approved).unwrap();
+    a.settle(|s| !s.running);
+
+    let sent = a.backend.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(&*sent[0].1.text, "Summary: five presets");
+    let t = &a.state().turns[0];
+    assert_eq!(t.trace[0].write, Some(AskWrite::Confirmed));
+    assert_eq!(t.trace[0].result.as_ref(), "Confirmed");
+    assert_eq!(t.answer.as_ref(), "Posted.");
+    let rows = audit_rows(&mut a, &w);
+    assert_eq!(rows.len(), 1, "the write is audited, reads are not");
+    assert_eq!(&*rows[0].tool, "send_message");
+    assert_eq!(rows[0].decision, Some(WriteDecision::Confirmed));
+}
+
+#[gpui::test]
+fn a_denied_write_sends_nothing_and_the_model_is_told(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    let w = with_writes(&mut a, true, None);
+    a.script.push(Step::Say(vec![send_call("no")]));
+    a.script
+        .push(Step::Say(vec![ChatEvent::Token("Not sent.".into())]));
+    a.root
+        .update(&mut a.vcx, |r, cx| r.ask("post it".into(), cx));
+    let (_, reply) = prompt(&mut a, &w);
+    reply.send(Confirmation::Declined).unwrap();
+    a.settle(|s| !s.running);
+    assert!(a.backend.sent().is_empty());
+    let seen = a.script.seen();
+    let Some(TurnMessage::Tool { content, .. }) = seen[1].messages.last() else {
+        panic!("{:?}", seen[1].messages.last());
+    };
+    assert!(content.contains("declined"), "{content}");
+    let t = &a.state().turns[0];
+    assert_eq!(t.trace[0].write, Some(AskWrite::Denied));
+    assert_eq!(t.trace[0].result.as_ref(), "Denied");
+    let rows = audit_rows(&mut a, &w);
+    assert_eq!(rows[0].decision, Some(WriteDecision::Declined));
+}
+
+#[gpui::test]
+fn writes_are_blocked_while_mcp_writes_are_off(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    let w = with_writes(&mut a, false, None);
+    a.script.push(Step::Say(vec![send_call("x")]));
+    a.ask("post it");
+    let offered = &a.script.seen()[0].tools;
+    assert!(!offered.iter().any(|t| t.name == "send_message"));
+    assert!(w.prompts.try_recv().is_err(), "no confirmation");
+    assert!(a.backend.sent().is_empty());
+    let t = &a.state().turns[0];
+    assert_eq!(t.trace[0].write, Some(AskWrite::NotRun));
+    assert!(!t.trace[0].ok);
+}
+
+#[gpui::test]
+fn the_caps_hold_for_writes(cx: &mut TestAppContext) {
+    let mut a = open(cx, ON);
+    let _w = with_writes(&mut a, true, Some(Confirmation::Approved));
+    for i in 0..8 {
+        a.script.push(Step::Say(vec![send_call(&format!("m{i}"))]));
+    }
+    a.ask("spam the channel");
+    let t = &a.state().turns[0];
+    // The tool-call cap, then the MCP write burst.
+    assert_eq!(t.trace.len(), 6);
+    assert!(t.limit_reached);
+    assert_eq!(a.backend.sent().len(), mcp::limits::WRITE_BURST as usize);
 }

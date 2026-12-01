@@ -155,9 +155,20 @@ missatges directes, i envia el que tornen les eines al model de la pàgina d'IA.
   retalla a una mida fixa abans que el llegeixi el model i una pregunta s'atura
   als 3 minuts. **Atura** (o Escape) l'acaba de seguida i conserva el que s'ha
   respost fins llavors.
-- **Només lectura**: Preguntar no pot enviar, editar, reaccionar ni canviar el
-  teu estat. Les eines d'escriptura no s'ofereixen al model i no es poden
-  executar.
+- **Les escriptures necessiten la teva confirmació**: amb MCP activat,
+  Preguntar també ofereix al model les eines d'escriptura (`send_message`,
+  `schedule_message`, `add_reaction`, `set_status`), però només als espais de
+  treball on els paràmetres de MCP permeten escriure, i només a les converses on
+  podria escriure un client MCP. Cada escriptura obre la mateixa finestra de
+  confirmació que reben els clients MCP, amb **Preguntar (a Parla)** com a client, encara que **Pregunta abans de cada
+  escriptura** estigui desactivat; no s'envia res fins que tries **Permet una
+  vegada**. Una escriptura denegada o sense resposta no es torna a provar: al
+  model se li diu que l'has rebutjada. La traça marca cada escriptura com a
+  **Escriptura** i mostra **Esperant la teva resposta**, **Confirmat** o
+  **Denegat**. **Sempre en aquesta sessió** dura fins que acaba la pregunta. Les
+  escriptures compten dins les 6 crides a eines, comparteixen el límit
+  d'escriptura de MCP (3 seguides, 10 per minut) i es registren a **Activitat
+  d'agents**; les lectures no. Amb MCP desactivat, Preguntar només llegeix.
 - **Historial**: les preguntes d'aquesta sessió es llisten a l'esquerra, a
   **Avui** i **Aquesta setmana**. Només es guarden a la memòria, com a màxim 20
   converses, i desapareixen quan tanques Parla. Res d'una pregunta ni de la seva

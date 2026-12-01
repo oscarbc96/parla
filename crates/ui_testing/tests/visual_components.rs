@@ -1162,8 +1162,8 @@ impl gpui::Render for PromptStage {
     }
 }
 
-#[test]
-fn confirm_write() {
+/// The MCP write prompt for `client` (or for Ask, `in_app`).
+fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app: bool) {
     use gpui::AppContext as _;
     use std::sync::Arc;
     for v in Variant::defaults() {
@@ -1171,8 +1171,8 @@ fn confirm_write() {
         let req = mcp::confirm::WriteRequest {
             client: mcp::audit::ClientInfo {
                 id: mcp::limits::ClientId(1),
-                name: Arc::from("claude-code"),
-                peer_pid: Some(4242),
+                name: Arc::from(client),
+                peer_pid,
             },
             workspace: mcp::backend::WorkspaceInfo {
                 key: settings::WorkspaceKey::new("fake", "W1"),
@@ -1182,6 +1182,7 @@ fn confirm_write() {
                 caps: domain::Capabilities::default(),
             },
             as_user: Some(Arc::from("Marta Vidal")),
+            in_app,
             action: mcp::confirm::WriteAction::Send {
                 conversation_name: Arc::from("design-system"),
                 thread: None,
@@ -1205,8 +1206,20 @@ fn confirm_write() {
             components::confirm_write::ARM_DELAY + std::time::Duration::from_millis(100),
         );
         let img = h.capture(w.into()).unwrap();
-        assert_matches(SUITE, "confirm_write", &v, &img, Tolerance::default());
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }
+}
+
+#[test]
+fn confirm_write() {
+    confirm_write_capture("confirm_write", "claude-code", Some(4242), false);
+}
+
+/// The same prompt for a write Ask asks for: "Ask (in Parla)", no
+/// transport chip.
+#[test]
+fn confirm_write_ask() {
+    confirm_write_capture("confirm_write_ask", "parla-ask", None, true);
 }
 
 /// The plugin install consent dialog over a dimmed Settings-sized window, as
@@ -4223,6 +4236,7 @@ fn ask_state() -> components::ask::AskState {
         args: args.to_owned().into(),
         result: result.to_owned().into(),
         ok: true,
+        write: None,
     };
     AskState {
         model: Some(AskModelInfo {
@@ -4316,4 +4330,32 @@ fn ask_error() {
         endpoint: "localhost:11434".into(),
     });
     ask_capture("ask_error", s);
+}
+
+/// Ask with a write waiting for the user: the follow-up's `send_message`
+/// row tagged Write with a warning border, and the note pointing at the
+/// confirmation window (board AskAssistant, "a write tool confirmation").
+#[test]
+fn ask_write_waiting() {
+    use components::ask::*;
+    let mut s = ask_state();
+    s.turns.push(AskTurn {
+        question: "Post a summary to #design".into(),
+        trace: vec![AskTraceRow {
+            name: "send_message".into(),
+            args:
+                "workspace=\"fake/W1\" conversation=\"C1\" text=\"Summary of the theme decisio…\""
+                    .into(),
+            result: "Waiting for you".into(),
+            ok: true,
+            write: Some(AskWrite::Waiting),
+        }],
+        trace_summary: "Using 1 tool…".into(),
+        limit_reached: false,
+        answer: "".into(),
+        sources: Vec::new(),
+        phase: AskPhase::Thinking,
+    });
+    s.running = true;
+    ask_capture("ask_write_waiting", s);
 }

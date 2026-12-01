@@ -203,6 +203,7 @@ impl Shared {
             client: client.clone(),
             workspace: t.info.clone(),
             as_user,
+            in_app: self.in_app,
             action,
         });
         let answer = tokio::time::timeout(self.confirm_timeout, asked)

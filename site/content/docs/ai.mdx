@@ -146,8 +146,18 @@ model on the AI page.
 - **Bounded**: one question makes at most 6 tool calls, each result is cut to a
   fixed size before the model reads it, and a question stops after 3 minutes.
   **Stop** (or Escape) ends it at once and keeps what was answered so far.
-- **Read only**: Ask cannot send, edit, react or set your status. Write tools
-  are not offered to the model and cannot run.
+- **Writes need your confirmation**: while MCP is on, Ask also offers the
+  model the write tools (`send_message`, `schedule_message`, `add_reaction`,
+  `set_status`), but only in workspaces where the MCP settings allow writes,
+  and only to conversations an MCP client could write to. Every write opens
+  the same confirmation window MCP clients get, with **Ask (in Parla)** as the client, even when **Ask before each
+  write** is off; nothing is sent until you choose **Allow once**. A denied or
+  unanswered write is not retried: the model is told you declined. The trace
+  tags each write **Write** and shows **Waiting for you**, **Confirmed** or
+  **Denied**. **Always for this session** lasts until the question ends.
+  Writes count towards the 6 tool calls, share the MCP write limit (3 at once,
+  10 a minute) and are recorded in **Agent activity**; reads are not. With MCP
+  off, Ask only reads.
 - **History**: the questions of this session are listed on the left, under
   **Today** and **This week**. They are kept in memory only, at most 20
   conversations, and are gone when Parla quits. Nothing about a question or its

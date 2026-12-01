@@ -1,12 +1,16 @@
 //! The Ask window: a question about the user's conversations, answered by
-//! the model chosen in Settings › AI with the app's own read-only tools (the
-//! MCP server's read handlers, in-process: [`mcp::local`]). The loop itself
+//! the model chosen in Settings › AI with the app's own tools (the MCP
+//! server's handlers, in-process: [`mcp::local`]). The loop itself
 //! is [`ai::agent`]; this module runs it off the main thread, bounds it in
 //! time, cancels it, and keeps the questions of this session.
 //!
 //! History lives in memory only ([`AskHistory`], bounded): nothing about a
 //! question or its answer is written to disk, as the uninstall docs promise.
-//! Ask never writes: write tools are not offered and cannot run.
+//! Writes: while MCP is on ([`AskWrites`]) the model is also offered the
+//! write tools, in workspaces where Settings › MCP allows writes. Every
+//! write opens the app's write confirmation window (the one MCP clients
+//! get), is audited, and draws on the MCP write limits; a declined write
+//! tells the model so. The trace shows each write and its outcome.
 
 use std::collections::HashMap;
 use std::str::FromStr as _;
@@ -18,7 +22,7 @@ use ai::agent::{AgentEvent, AgentLimits, AgentRequest, Citation, Exchange, Sourc
 use components::ai_problem::AiProblem;
 use components::ask::{
     AskEvent, AskHistoryEntry, AskModelInfo, AskPhase, AskSourceChip, AskState, AskTraceRow,
-    AskTurn, AskView,
+    AskTurn, AskView, AskWrite,
 };
 use domain::{ConversationId, ConversationKind, MessageId, MessageTs};
 use futures::FutureExt as _;
@@ -29,8 +33,9 @@ use gpui::{
     IntoElement, Render, Subscription, Task, Window, size,
 };
 use mcp::backend::Backend;
+use mcp::confirm::{Confirmation, Confirmer};
 use mcp::limits::Limits;
-use mcp::local::LocalTools;
+use mcp::local::{LocalTools, LocalWrites};
 use serde_json::Value;
 use settings::{SettingsStore, WorkspaceKey};
 
@@ -59,6 +64,26 @@ pub struct AskBackend(pub Arc<dyn Backend>);
 
 impl Global for AskBackend {}
 
+/// What Ask writes through: the MCP host's (while MCP is on), or a test's.
+#[derive(Clone)]
+pub struct AskWrites {
+    pub writes: LocalWrites,
+    /// Resolves once the audit log is open.
+    pub ready: Option<futures::future::Shared<BoxFuture<'static, ()>>>,
+}
+
+impl Global for AskWrites {}
+
+/// Where a write call is with the user's confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteState {
+    /// Not asked yet (the policy checks run first).
+    Pending,
+    Waiting,
+    Confirmed,
+    Denied,
+}
+
 /// One tool call as the trace shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallRecord {
@@ -67,6 +92,8 @@ pub struct CallRecord {
     /// `None` while it runs.
     pub ok: Option<bool>,
     pub bytes: usize,
+    /// `Some` for a write tool.
+    pub write: Option<WriteState>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,14 +184,19 @@ impl AskHistory {
     }
 }
 
-/// The tools Ask offers: the MCP read tools, in-process.
+/// The tools Ask offers: the MCP tools, in-process.
 struct AskTools {
     local: LocalTools,
 }
 
 impl ai::agent::ToolRunner for AskTools {
+    fn can_write(&self) -> bool {
+        self.local.can_write()
+    }
+
     fn specs(&self) -> Vec<ai::ToolSpec> {
-        mcp::local::read_tools()
+        self.local
+            .tools()
             .into_iter()
             .map(|t| ai::ToolSpec {
                 name: t.name,
@@ -233,6 +265,33 @@ pub fn short_args(args: &Value) -> String {
 enum Msg {
     Agent(AgentEvent),
     Names(Vec<((String, String), String)>),
+    /// The write in flight was put to the user, or answered.
+    Write(WriteState),
+}
+
+/// The app's confirmer, reporting to the trace when it asks and what the
+/// user answered.
+struct Watched {
+    inner: Arc<dyn Confirmer>,
+    tx: futures::channel::mpsc::UnboundedSender<Msg>,
+}
+
+impl Confirmer for Watched {
+    fn confirm(&self, req: mcp::confirm::WriteRequest) -> BoxFuture<'static, Confirmation> {
+        let _ = self.tx.unbounded_send(Msg::Write(WriteState::Waiting));
+        let answer = self.inner.confirm(req);
+        let tx = self.tx.clone();
+        async move {
+            let a = answer.await;
+            let state = match a {
+                Confirmation::Approved | Confirmation::ApprovedForSession => WriteState::Confirmed,
+                Confirmation::Declined | Confirmation::TimedOut => WriteState::Denied,
+            };
+            let _ = tx.unbounded_send(Msg::Write(state));
+            a
+        }
+        .boxed()
+    }
 }
 
 /// Stops a Tokio task when dropped (a cancelled question).
@@ -379,6 +438,9 @@ impl AskRoot {
             t.elapsed = Some(elapsed);
             for c in t.calls.iter_mut().filter(|c| c.ok.is_none()) {
                 c.ok = Some(false);
+                if c.write == Some(WriteState::Waiting) {
+                    c.write = Some(WriteState::Denied);
+                }
             }
         }
         self.refresh(cx);
@@ -413,6 +475,10 @@ impl AskRoot {
             .map(|b| b.0.clone())
             .or_else(|| crate::mcp_host::McpHost::backend(cx));
         let limits = cx.default_global::<AskLimitsSlot>().get().clone();
+        let writes = cx
+            .try_global::<AskWrites>()
+            .cloned()
+            .or_else(|| crate::mcp_host::McpHost::ask_writes(cx));
         let lookup = ai_backend::key_name(&s)
             .and_then(|name| Some((cx.try_global::<AppSecrets>()?.clone(), name)));
         let handle = crate::runtime::handle(cx);
@@ -440,7 +506,7 @@ impl AskRoot {
             };
             let (client, backend) = client;
             let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
-            let run = run_question(client, backend, limits, request, tx);
+            let run = run_question(client, backend, limits, writes, request, tx);
             // Kept here: dropping this task (Stop, a new question, the
             // window closing) stops the run.
             let _guard: Box<dyn std::any::Any> = match handle {
@@ -499,6 +565,11 @@ impl AskRoot {
             };
             match msg {
                 Msg::Names(names) => t.names.extend(names),
+                Msg::Write(state) => {
+                    if let Some(c) = t.calls.iter_mut().rev().find(|c| c.ok.is_none()) {
+                        c.write = c.write.map(|_| state);
+                    }
+                }
                 Msg::Agent(e) => match e {
                     AgentEvent::Token(s) => {
                         t.phase = Phase::Answering;
@@ -509,6 +580,7 @@ impl AskRoot {
                         t.answer.clear();
                     }
                     AgentEvent::ToolStarted { name, arguments } => t.calls.push(CallRecord {
+                        write: mcp::local::is_write_tool(&name).then_some(WriteState::Pending),
                         name,
                         args: short_args(&arguments),
                         ok: None,
@@ -518,6 +590,10 @@ impl AskRoot {
                         if let Some(c) = t.calls.iter_mut().rev().find(|c| c.ok.is_none()) {
                             c.ok = Some(ok);
                             c.bytes = result_bytes;
+                            // The prompt gave up (timeout) without an answer.
+                            if c.write == Some(WriteState::Waiting) {
+                                c.write = Some(WriteState::Denied);
+                            }
                         }
                     }
                     AgentEvent::ToolLimitReached => t.limit_reached = true,
@@ -661,18 +737,35 @@ impl AskRoot {
         let trace = t
             .calls
             .iter()
-            .map(|c| AskTraceRow {
-                name: c.name.clone().into(),
-                args: c.args.clone().into(),
-                result: match c.ok {
-                    None => SharedStr::from("…"),
-                    Some(false) => t!(l, "ask-trace-failed").into_owned().into(),
-                    Some(true) => {
+            .map(|c| {
+                let write = c.write.map(|w| match (w, c.ok) {
+                    // Allowed earlier in this question ("Always for this session").
+                    (WriteState::Pending, Some(true)) => AskWrite::Confirmed,
+                    (WriteState::Pending, Some(false)) => AskWrite::NotRun,
+                    (WriteState::Pending, None) => AskWrite::Pending,
+                    (WriteState::Waiting, _) => AskWrite::Waiting,
+                    (WriteState::Confirmed, Some(false)) => AskWrite::NotRun,
+                    (WriteState::Confirmed, _) => AskWrite::Confirmed,
+                    (WriteState::Denied, _) => AskWrite::Denied,
+                });
+                let result: SharedStr = match (write, c.ok) {
+                    (Some(AskWrite::Waiting), _) => t!(l, "ask-trace-waiting").into_owned().into(),
+                    (Some(AskWrite::Denied), _) => t!(l, "ask-trace-denied").into_owned().into(),
+                    (_, None) => SharedStr::from("…"),
+                    (_, Some(false)) => t!(l, "ask-trace-failed").into_owned().into(),
+                    (Some(_), Some(true)) => t!(l, "ask-trace-confirmed").into_owned().into(),
+                    (None, Some(true)) => {
                         let kb = ((c.bytes as f64 / 1024.0) * 10.0).round().max(1.0) / 10.0;
                         t!(l, "ask-trace-size", size = kb).into_owned().into()
                     }
-                },
-                ok: c.ok != Some(false),
+                };
+                AskTraceRow {
+                    name: c.name.clone().into(),
+                    args: c.args.clone().into(),
+                    result,
+                    ok: c.ok != Some(false) || write == Some(AskWrite::Denied),
+                    write,
+                }
             })
             .collect::<Vec<_>>();
         let count = t.calls.len();
@@ -755,12 +848,24 @@ async fn run_question(
     client: Arc<dyn ai::AiClient>,
     backend: Arc<dyn Backend>,
     limits: Arc<Limits>,
+    writes: Option<AskWrites>,
     request: AgentRequest,
     tx: futures::channel::mpsc::UnboundedSender<Msg>,
 ) {
-    let tools = AskTools {
-        local: LocalTools::new(backend.clone(), limits),
-    };
+    let mut local = LocalTools::new(backend.clone(), limits);
+    if let Some(w) = writes {
+        if let Some(ready) = w.ready {
+            ready.await;
+        }
+        local = local.with_writes(LocalWrites {
+            confirmer: Arc::new(Watched {
+                inner: w.writes.confirmer.clone(),
+                tx: tx.clone(),
+            }),
+            ..w.writes
+        });
+    }
+    let tools = AskTools { local };
     let mut finished = None;
     {
         let mut emit = |e: AgentEvent| {

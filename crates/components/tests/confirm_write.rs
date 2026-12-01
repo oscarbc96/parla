@@ -39,6 +39,7 @@ fn request(action: WriteAction) -> WriteRequest {
             caps: Capabilities::default(),
         },
         as_user: Some(Arc::from("Marta Vidal")),
+        in_app: false,
         action,
     }
 }
@@ -650,4 +651,21 @@ fn the_allow_buttons_say_unavailable_until_armed(cx: &mut TestAppContext) {
     assert!(label(vcx, ConfirmButton::AllowSession).ends_with(", unavailable"));
     arm(vcx);
     assert_eq!(label(vcx, ConfirmButton::AllowOnce), "Allow once");
+}
+
+#[gpui::test]
+fn an_ask_write_names_ask_without_a_transport_chip(cx: &mut TestAppContext) {
+    let mut req = request(send("Summary"));
+    req.client.name = Arc::from("parla-ask");
+    req.client.peer_pid = None;
+    req.in_app = true;
+    let (view, vcx, _) = open_request(cx, req);
+    let l = common::en();
+    view.read_with(vcx, |v, _| {
+        assert_eq!(v.title(&l), "Ask wants to send a message");
+        let rows = texts(v.rows(&l, &jiff::tz::TimeZone::UTC));
+        assert_eq!(rows[0], row("Client", "Ask (in Parla)", None));
+        assert_eq!(rows[1], row("Tool", "send_message", None));
+        assert_eq!(rows[2], row("Post to", "#general", Some("in Acme")));
+    });
 }

@@ -401,3 +401,43 @@ async fn dropping_the_run_stops_it() {
             .any(|e| matches!(e, AgentEvent::Finished { .. }))
     );
 }
+
+/// Tools that include writes: the model is told each write is confirmed.
+struct WriteTools(Tools);
+
+impl ToolRunner for WriteTools {
+    fn specs(&self) -> Vec<ToolSpec> {
+        self.0.specs()
+    }
+    fn call(&self, name: &str, arguments: Value, first_cite: usize) -> BoxFuture<'_, ToolOutput> {
+        self.0.call(name, arguments, first_cite)
+    }
+    fn can_write(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn the_model_is_told_writes_need_the_users_confirmation_only_when_offered() {
+    let system = |tools: &dyn ToolRunner| {
+        let model = Scripted::new(vec![vec![ChatEvent::Token("ok".into())]]);
+        futures::executor::block_on(collect(
+            &model,
+            tools,
+            question("q"),
+            &AgentLimits::default(),
+        ));
+        let seen = model.seen.lock().unwrap();
+        match &seen[0].messages[0] {
+            TurnMessage::System(s) => s.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let read_only = system(&Tools::default());
+    assert!(!read_only.contains("declined"), "{read_only}");
+    let writes = system(&WriteTools(Tools::default()));
+    assert!(
+        writes.contains("confirms or declines every write"),
+        "{writes}"
+    );
+}

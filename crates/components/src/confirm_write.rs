@@ -154,10 +154,11 @@ pub fn window_title(l: &i18n::Localizer, action: &WriteAction) -> String {
 
 /// The sentence that names what the requester wants, per action.
 pub fn request_title(l: &i18n::Localizer, req: &WriteRequest) -> String {
-    let Requester::Plugin { name, .. } = &req.requester else {
-        return window_title(l, &req.action);
+    let plugin = match &req.requester {
+        Requester::Plugin { name, .. } => name.to_string(),
+        Requester::Ask(_) => t!(l, "confirm-write-ask-name").into_owned(),
+        Requester::Mcp(_) => return window_title(l, &req.action),
     };
-    let plugin = name.to_string();
     match &req.action {
         WriteAction::Send { .. } => t!(l, "confirm-write-plugin-title-send", plugin = plugin),
         WriteAction::Schedule { .. } => {
@@ -497,6 +498,10 @@ impl ConfirmWriteView {
                 t!(l, "confirm-write-label-client").into_owned(),
                 client.name.to_string(),
             ),
+            Requester::Ask(_) => Row::new(
+                t!(l, "confirm-write-label-client").into_owned(),
+                t!(l, "confirm-write-ask-client").into_owned(),
+            ),
             Requester::Plugin { name, source, .. } => Row::new(
                 t!(l, "confirm-write-label-plugin").into_owned(),
                 name.to_string(),
@@ -553,6 +558,18 @@ impl ConfirmWriteView {
                     .mark(RowMark::Code),
                 ]
             }
+            // The app itself: no client name to trust, no transport.
+            Requester::Ask(_) => vec![
+                Row::new(
+                    t!(l, "confirm-write-label-client").into_owned(),
+                    t!(l, "confirm-write-ask-client").into_owned(),
+                ),
+                Row::new(
+                    t!(l, "confirm-write-label-tool").into_owned(),
+                    r.action.tool().to_string(),
+                )
+                .mark(RowMark::Code),
+            ],
             Requester::Plugin { name, source, .. } => vec![
                 Row::new(
                     t!(l, "confirm-write-label-plugin").into_owned(),
