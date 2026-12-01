@@ -2722,7 +2722,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let has_reactions = !m.reactions.is_empty();
         let msg_files = m.files.clone();
         let parser = session.content();
-        let rich = self.cache.get_or_parse(m, parser.as_ref());
+        let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
         let edited_mark = m
             .edited
@@ -2746,6 +2746,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.on_open_url = self.open_url.clone();
         rcx.suffix = edited_mark.as_deref();
+        rcx.code = Some(&code);
         rcx.replaced_cards = &replaced_cards;
         // Emoji and images are leaves that ignore the text colour; their own
         // opacity dims them like main's group opacity, and nothing overlaps.

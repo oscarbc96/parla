@@ -1214,6 +1214,55 @@ fn card_fields_are_a_grid_of_labels_over_values() {
     }
 }
 
+/// Parses every message as one code block without a language.
+struct Fenced;
+
+impl ContentParser for Fenced {
+    fn parse(&self, m: &Message) -> RichText {
+        RichText {
+            blocks: Arc::from(vec![Block::Code {
+                lang: None,
+                text: m.text.clone(),
+            }]),
+        }
+    }
+}
+
+#[gpui::test]
+fn repaints_reuse_the_highlighted_code_block(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut s = src();
+    s.parser = Some(Arc::new(Fenced));
+    reduce(
+        &mut s.state,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page: HistoryPage {
+                messages: vec![msg("C1", "1000.000001", "fn main() {\n    let x = 1;\n}")],
+                has_more: false,
+            },
+        },
+    );
+    let e = cx.new(|_| s);
+    let (view, vcx) = cx.add_window_view(move |_w, cx| Timeline::new(e, cid("C1"), Clock::H24, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let built = components::code_block_builds();
+    assert!(built >= 1, "the code block was highlighted");
+    for _ in 0..2 {
+        view.update(vcx, |_, cx| cx.notify());
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    assert_eq!(
+        components::code_block_builds(),
+        built,
+        "an unchanged window is not highlighted again"
+    );
+}
+
 #[test]
 fn a_fenced_code_block_carries_its_syntax_spans() {
     let s = src();

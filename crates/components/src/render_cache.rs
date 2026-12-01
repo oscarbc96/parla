@@ -3,10 +3,13 @@
 
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use domain::{ContentParser, Message, MessageId, MessageTs, ProviderExt, RichText};
 use lru::LruCache;
+
+use crate::rich_text::CodeHighlights;
 
 pub const CAPACITY: usize = 512;
 
@@ -20,6 +23,8 @@ struct Entry {
     text: Arc<str>,
     ext: ProviderExt,
     rich: Arc<RichText>,
+    /// The parse's highlighted code blocks; a new parse starts an empty one.
+    code: Rc<CodeHighlights>,
 }
 
 impl Entry {
@@ -49,12 +54,23 @@ impl RenderCache {
     /// or its text or extension was replaced; the new parse takes the old
     /// one's place.
     pub fn get_or_parse(&mut self, m: &Message, p: &dyn ContentParser) -> Arc<RichText> {
+        self.get_or_parse_with_code(m, p).0
+    }
+
+    /// [`Self::get_or_parse`] plus the parse's highlighted code blocks, for
+    /// [`crate::RichTextCx::code`]. They live and die with the cached parse.
+    pub fn get_or_parse_with_code(
+        &mut self,
+        m: &Message,
+        p: &dyn ContentParser,
+    ) -> (Arc<RichText>, Rc<CodeHighlights>) {
         if let Some(hit) = self.cache.get(&m.id)
             && hit.is_of(m)
         {
-            return hit.rich.clone();
+            return (hit.rich.clone(), hit.code.clone());
         }
         let rich = Arc::new(p.parse(m));
+        let code = Rc::new(CodeHighlights::default());
         self.cache.put(
             m.id.clone(),
             Entry {
@@ -62,9 +78,10 @@ impl RenderCache {
                 text: m.text.clone(),
                 ext: m.ext.clone(),
                 rich: rich.clone(),
+                code: code.clone(),
             },
         );
-        rich
+        (rich, code)
     }
 
     pub fn len(&self) -> usize {

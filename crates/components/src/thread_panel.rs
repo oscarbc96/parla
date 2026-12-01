@@ -429,7 +429,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         );
         let id = m.id.clone();
         let parser = s.content();
-        let rich = self.cache.get_or_parse(m, parser.as_ref());
+        let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
         // The "(edited)" mark is appended inline to the body's last text run.
         let edited_mark = m
             .edited
@@ -458,6 +458,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         rcx.code_font = self.code_font.clone();
         rcx.id = crate::rich_text::element_key(&m.id);
         rcx.suffix = edited_mark.as_deref();
+        rcx.code = Some(&code);
         let row = MessageRow {
             rich: Some(render_rich_text(&rich, &rcx)),
             author,
