@@ -1573,3 +1573,18 @@ fn a_message_that_leaves_the_window_closes_its_emoji_picker(cx: &mut TestAppCont
     assert!(view.read_with(vcx, |t, _| t.picker().is_none()));
     assert!(vcx.update(|w, cx| view.read(cx).focus_handle(cx).is_focused(w)));
 }
+
+/// Selection only paints a row's highlight; it never changes a height, so
+/// moving it must not mark rows for a new measure.
+#[gpui::test]
+fn moving_the_selection_does_not_remeasure_rows(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, n_msgs(100), false, all_caps());
+    vcx.run_until_parked();
+    let before = view.read_with(vcx, |t, _| t.remeasured_rows());
+    for i in 3..8 {
+        view.update(vcx, |t, cx| t.select(Some(id_at(i)), cx));
+        vcx.run_until_parked();
+    }
+    let after = view.read_with(vcx, |t, _| t.remeasured_rows());
+    assert!(after - before <= 2, "{} rows remeasured", after - before);
+}
