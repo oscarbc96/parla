@@ -287,6 +287,10 @@ impl PluginEngine {
         let clock = plugin.store.data().clock().clone();
         clock.begin(deadline, Some(guard.pauser()));
         plugin.store.set_epoch_deadline(ticks(deadline));
+        // Pessimistic until the call returns: if this future is dropped
+        // mid-call (the caller gave up) the store is left inside the guest
+        // and must not be entered again.
+        plugin.trapped = true;
         let result = clock
             .bound(TICK, func.call_async(&mut plugin.store, params, results))
             .await;
@@ -297,7 +301,7 @@ impl PluginEngine {
             // The call future was dropped mid-call: the store is unusable.
             None => Err(CallError::Deadline),
         };
-        plugin.trapped |= result.is_err();
+        plugin.trapped = result.is_err();
         if let Err(e) = &result {
             plugin.failure = plugin.failure.or(e.failure_reason());
         }
@@ -332,6 +336,10 @@ impl PluginEngine {
         let clock = plugin.store.data().clock().clone();
         clock.begin(deadline, Some(guard.pauser()));
         plugin.store.set_epoch_deadline(ticks(deadline));
+        // Pessimistic until the call returns: if this future is dropped
+        // mid-call (the caller gave up) the store is left inside the guest
+        // and must not be entered again.
+        plugin.trapped = true;
         let result = clock
             .bound(TICK, typed.call_async(&mut plugin.store, params))
             .await;
@@ -342,7 +350,7 @@ impl PluginEngine {
             // The call future was dropped mid-call: the store is unusable.
             None => Err(CallError::Deadline),
         };
-        plugin.trapped |= result.is_err();
+        plugin.trapped = result.is_err();
         if let Err(e) = &result {
             plugin.failure = plugin.failure.or(e.failure_reason());
         }
