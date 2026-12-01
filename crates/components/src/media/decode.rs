@@ -65,7 +65,9 @@ pub fn decode(bytes: &[u8], target_w: u32, target_h: u32) -> Result<Decoded, Med
         .with_guessed_format()
         .map_err(|_| MediaError::Decode)?;
     reader.limits(limits());
-    let gif = reader.format() == Some(ImageFormat::Gif);
+    // A one-frame GIF is a still image: it takes the plain path and never
+    // schedules animation wakes.
+    let gif = reader.format() == Some(ImageFormat::Gif) && gif_has_second_frame(bytes);
     let img = reader.decode().map_err(|_| MediaError::Decode)?;
     let (image, bytes) = render_frame(img, target_w, target_h);
     Ok(Decoded {
@@ -73,4 +75,13 @@ pub fn decode(bytes: &[u8], target_w: u32, target_h: u32) -> Result<Decoded, Med
         bytes,
         gif,
     })
+}
+
+fn gif_has_second_frame(bytes: &[u8]) -> bool {
+    use image::AnimationDecoder;
+    let Ok(mut dec) = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)) else {
+        return true;
+    };
+    let _ = image::ImageDecoder::set_limits(&mut dec, limits());
+    dec.into_frames().take(2).count() > 1
 }
