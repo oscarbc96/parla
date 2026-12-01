@@ -273,6 +273,25 @@ fn for_workspace_is_cached_until_the_generation_moves() {
 }
 
 #[test]
+fn for_workspace_caches_the_fallback_of_an_invalid_file() {
+    let (_d, paths) = setup();
+    paths.ensure_exists().unwrap();
+    fs::create_dir_all(paths.workspaces_dir.join("fake")).unwrap();
+    let file = paths.workspaces_dir.join("fake").join("W1.json");
+    fs::write(&file, "{ not json").unwrap();
+    let mut store = SettingsStore::load(paths);
+    let key = WorkspaceKey::new("fake", "W1");
+    // Invalid workspace file: the user's settings apply.
+    assert_eq!(store.for_workspace(&key), *store.current());
+    // No disk read on the second call: the corrected file is not seen until
+    // the watcher reports it.
+    fs::write(&file, "{\"density\":\"cozy\"}").unwrap();
+    assert_eq!(store.for_workspace(&key).density, Density::Compact);
+    store.note_workspace_changed();
+    assert_eq!(store.for_workspace(&key).density, Density::Cozy);
+}
+
+#[test]
 fn a_removed_transport_key_loads_with_a_warning() {
     let (_d, paths) = setup();
     paths.ensure_exists().unwrap();
