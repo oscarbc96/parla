@@ -380,3 +380,99 @@ async fn activity_tabs_switch_the_view_or_open_threads(cx: &mut TestAppContext) 
     assert!(view.read_with(cx, |v, _| v.aggregate_view().is_none()));
     assert!(view.read_with(cx, |v, _| v.collection_open()));
 }
+
+/// Three accounts as [`env`], able to save, where w1 and w3 saved D1's message.
+fn later_env(cx: &mut TestAppContext) -> Env {
+    use domain::test_support::{FakeProvider, member, msg, uid};
+    let providers = ["w1", "w2", "w3"]
+        .iter()
+        .map(|id| {
+            let p = Arc::new(FakeProvider::new(id, uid("u1")).with_capabilities(
+                domain::Capabilities {
+                    saved: true,
+                    ..Default::default()
+                },
+            ));
+            let mut dm = conv("D1", "dm");
+            dm.kind = domain::ConversationKind::Direct;
+            p.add_conversation(dm);
+            p.add_member(member("u1", "Me"));
+            p.add_member(member("u2", "Other"));
+            let mut m = msg("D1", "1.000000", &format!("saved in {id}"));
+            m.author = Some(uid("u2"));
+            if *id != "w2" {
+                p.set_saved_items(vec![domain::SavedItem {
+                    message: m.id.clone(),
+                    saved_at: 5,
+                    due: None,
+                    done: false,
+                }]);
+            }
+            p.add_message(m);
+            p
+        })
+        .collect();
+    env_with(cx, "{}", providers)
+}
+
+#[gpui::test]
+async fn later_aside_merges_workspaces_and_opens_the_message_in_its_own(cx: &mut TestAppContext) {
+    let e = later_env(cx);
+    let (view, cx) = view(cx, &e);
+    cx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    cx.dispatch_action(AllUnreads);
+    let v = view.clone();
+    settle_visual_until(cx, |cx| {
+        v.read_with(cx, |v, cx| {
+            v.aggregate_view().is_some_and(|a| {
+                let g = a.read(cx).later_shown();
+                g.len() == 2 && g.iter().all(|g| !g.rows[0].item.preview.loading)
+            })
+        })
+    });
+    let agg = view
+        .read_with(cx, |v, _| v.aggregate_view().cloned())
+        .expect("All unreads opens");
+    let groups: Vec<(String, String)> = agg.read_with(cx, |a, _| {
+        a.later_shown()
+            .iter()
+            .map(|g| {
+                (
+                    g.workspace.key.id.0.clone(),
+                    g.rows[0].item.preview.text.clone(),
+                )
+            })
+            .collect()
+    });
+    assert_eq!(
+        groups,
+        [
+            ("w1".to_string(), "saved in w1".to_string()),
+            ("w3".to_string(), "saved in w3".to_string()),
+        ],
+        "every workspace's Later, grouped in workspace order"
+    );
+    // Click w3's row: the window switches to w3 and shows the message's conversation.
+    settle_visual(cx);
+    let row = cx
+        .debug_bounds("later-row-1-0")
+        .expect("w3's Later row is drawn");
+    cx.simulate_click(row.center(), gpui::Modifiers::none());
+    let ws = cx.update(|_, cx| cx.global::<WorkspacesHandle>().0.clone());
+    {
+        let (v, w) = (view.clone(), ws.clone());
+        settle_visual_until(cx, move |cx| {
+            w.read_with(cx, |w, _| w.active().cloned()) == Some(key("w3"))
+                && v.read_with(cx, |v, _| v.shown_conversation().cloned()) == Some(cid("D1"))
+                && v.read_with(cx, |v, _| v.aggregate_view().is_none())
+        });
+    }
+    assert_eq!(
+        ws.read_with(cx, |w, _| w.active().cloned()),
+        Some(key("w3"))
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        Some(cid("D1"))
+    );
+}

@@ -287,6 +287,9 @@ pub const LAYOUT_AVATAR_RING: Pixels = px(44.0);
 /// Token `layout.people-panel`.
 pub const LAYOUT_PEOPLE_PANEL: Pixels = px(480.0);
 
+/// Token `layout.later-aside`.
+pub const LAYOUT_LATER_ASIDE: Pixels = px(380.0);
+
 /// Token `layout.preset-row`.
 pub const LAYOUT_PRESET_ROW: Pixels = px(40.0);
 
