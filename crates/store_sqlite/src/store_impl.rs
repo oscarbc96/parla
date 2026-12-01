@@ -821,34 +821,17 @@ impl Store for SqliteStore {
         query: &str,
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<SearchHit>, StoreError>> {
-        let user = query.to_owned();
+        let q = domain::SearchQuery {
+            text: query.into(),
+            ..Default::default()
+        };
         self.read(ws, move |c, _| {
-            let Some(q) = crate::search::fts_query(&user) else {
+            // An empty filtered query lists the newest messages; a plain
+            // search with nothing to look for finds nothing.
+            if crate::search::fts_query(&q.text).is_none() {
                 return Ok(Vec::new());
-            };
-            let mut st = c
-                .prepare_cached(
-                    "SELECT m.conversation_id, m.ts, m.plain, bm25(messages_fts) AS r \
-                     FROM messages_fts \
-                     JOIN messages_fts_map f ON f.rowid = messages_fts.rowid \
-                     JOIN messages m ON m.conversation_id = f.conversation_id AND m.ts = f.ts \
-                     WHERE messages_fts MATCH ?1 ORDER BY r, m.ts_key DESC LIMIT ?2",
-                )
-                .map_err(db)?;
-            let mut rows = st.query(params![q, limit as i64]).map_err(db)?;
-            let mut out = Vec::new();
-            while let Some(r) = rows.next().map_err(db)? {
-                let plain: String = r.get(2).map_err(db)?;
-                out.push(SearchHit {
-                    id: MessageId {
-                        conversation: ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
-                        ts: mts(r.get(1).map_err(db)?),
-                    },
-                    snippet: Arc::from(crate::search::snippet(&plain, &user)),
-                    rank: -r.get::<_, f64>(3).map_err(db)?,
-                });
             }
-            Ok(out)
+            crate::search::search_filtered(c, &q, limit)
         })
     }
 
