@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use domain::{
-    Message, PersistOp,
-    test_support::{FakeProvider, cid, conv},
+    Message, PersistOp, ProviderError,
+    test_support::{FakeProvider, Op, cid, conv},
 };
 use serde_json::{Value, json};
 use store::{AppStore, AuditQuery, Store};
@@ -78,6 +78,65 @@ async fn get_unreads_mentions_first_across_workspaces() {
         assert_eq!(c1.len(), 2);
         assert_eq!(c1[0]["ts"], ts(4));
         assert_eq!(c1[0]["author"]["untrusted_name"], "Alice");
+    }
+}
+
+/// W1 healthy, W2's provider history failing: `(provider, provider)`.
+fn one_workspace_offline() -> (Arc<FakeProvider>, Arc<FakeProvider>) {
+    let (p1, p2) = (provider("W1"), provider("W2"));
+    p1.add_conversation(unread("C1", "general", 1, 10, 0));
+    p2.add_conversation(unread("C3", "dev", 1, 3, 5));
+    p1.add_messages(&cid("C1"), vec![text_msg("C1", 2, "hello")]);
+    p2.add_messages(&cid("C3"), vec![text_msg("C3", 2, "urgent")]);
+    p2.fail_next(Op::History, ProviderError::SessionExpired);
+    (p1, p2)
+}
+
+#[tokio::test]
+async fn get_unreads_is_partial_when_one_workspace_history_fails() {
+    for lc in LIFECYCLES {
+        let (p1, p2) = one_workspace_offline();
+        let mut w = World::new(lc, vec![p1, p2], &["W1", "W2"]).await;
+        w.warm().await;
+        w.backend
+            .store()
+            .apply(
+                &ws("W2"),
+                PersistOp::Messages {
+                    conversation: cid("C3"),
+                    messages: vec![text_msg("C3", 2, "urgent")],
+                },
+            )
+            .await
+            .unwrap();
+        let r = w.client.call("get_unreads", json!({})).await;
+        let page = payload(&r);
+        assert_eq!(page["partial"], json!(true), "{lc:?}");
+        let convs = page["conversations"].as_array().unwrap();
+        let order: Vec<&str> = convs
+            .iter()
+            .map(|c| c["conversation"]["conversation"].as_str().unwrap())
+            .collect();
+        // The failing conversation keeps what the store has; W1 is whole.
+        assert_eq!(order, ["C3", "C1"], "{lc:?}");
+        assert_eq!(convs[0]["messages"].as_array().unwrap().len(), 1);
+        let c1 = convs[1]["messages"].as_array().unwrap();
+        assert_eq!(c1.len(), 1, "{lc:?}");
+        assert_eq!(c1[0]["ts"], ts(2));
+    }
+}
+
+#[tokio::test]
+async fn get_unreads_for_one_workspace_reports_a_history_failure() {
+    for lc in LIFECYCLES {
+        let (p1, p2) = one_workspace_offline();
+        let mut w = World::new(lc, vec![p1, p2], &["W1", "W2"]).await;
+        w.warm().await;
+        let r = w
+            .client
+            .call("get_unreads", json!({"workspace": "fake/W2"}))
+            .await;
+        assert_eq!(r["isError"], json!(true), "{lc:?}: {r}");
     }
 }
 
