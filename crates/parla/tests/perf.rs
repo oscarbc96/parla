@@ -173,6 +173,10 @@ impl Store for CountingStore {
         self.read();
         self.inner.search(ws, q, limit)
     }
+    fn messages_by_ids(&self, ws: &WorkspaceKey, ids: &[MessageId]) -> R<'_, Vec<Message>> {
+        self.read();
+        self.inner.messages_by_ids(ws, ids)
+    }
     fn local_notify_prefs(
         &self,
         ws: &WorkspaceKey,
@@ -734,6 +738,35 @@ async fn window_memory_is_bounded(cx: &mut TestAppContext) {
             );
         }
     });
+}
+
+#[test]
+fn mcp_search_loads_its_hits_in_one_store_call() {
+    // Agent search over the local store: one read for the hits, one for
+    // their rows, however many hits there are (it was one read per hit).
+    let w = WorkspaceKey::new("fake", "w1");
+    let st = CountingStore::new(true);
+    let msgs: Vec<Message> = (1..=60)
+        .map(|n| domain::test_support::msg("C1", &format!("{n}.000000"), "needle text"))
+        .collect();
+    futures::executor::block_on(st.apply(
+        &w,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: msgs,
+        },
+    ))
+    .unwrap();
+    let io = parla::mcp_backend::SessionIo {
+        workspace: w,
+        provider: Arc::new(FakeProvider::new("w1", uid("me"))),
+        store: st.clone(),
+    };
+    let before = st.reads();
+    let got = futures::executor::block_on(io.search("needle", 50, false)).unwrap();
+    assert_eq!(got.value.len(), 50);
+    let used = st.reads() - before;
+    assert!(used <= 2, "search used {used} store reads for 50 hits");
 }
 
 #[test]

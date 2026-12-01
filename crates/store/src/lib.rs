@@ -12,8 +12,8 @@ use std::collections::HashMap;
 
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationPrefs, DraftKey, EmojiRef,
-    Gap, LocalSchedule, Member, Message, MessageTs, NotifyExtras, OutboxItem, PersistOp, SearchHit,
-    SearchQuery,
+    Gap, LocalSchedule, Member, Message, MessageId, MessageTs, NotifyExtras, OutboxItem, PersistOp,
+    SearchHit, SearchQuery,
 };
 use futures::future::BoxFuture;
 use settings::WorkspaceKey;
@@ -164,6 +164,13 @@ pub trait Store: Send + Sync + 'static {
         c: &ConversationId,
         ts: &MessageTs,
     ) -> BoxFuture<'_, Result<Option<Message>, StoreError>>;
+    /// Many messages in one read, in the order of `ids`; ids that are not
+    /// stored are skipped.
+    fn messages_by_ids(
+        &self,
+        ws: &WorkspaceKey,
+        ids: &[MessageId],
+    ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>>;
     fn search(
         &self,
         ws: &WorkspaceKey,

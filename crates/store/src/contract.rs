@@ -5,8 +5,8 @@ use std::sync::Arc;
 use domain::test_support::{cid, cmid, conv, msg, ts, uid};
 use domain::{
     ComposedText, DraftKey, EmojiRef, FileId, FileKind, FileRef, Gap, Has, LocalSchedule,
-    LocalScheduleState, Message, OutboxItem, OutboxState, PersistOp, ProviderExt, Reaction,
-    ScheduleId, SearchQuery, Upload,
+    LocalScheduleState, Message, MessageId, OutboxItem, OutboxState, PersistOp, ProviderExt,
+    Reaction, ScheduleId, SearchQuery, Upload,
 };
 use settings::WorkspaceKey;
 
@@ -369,6 +369,38 @@ pub async fn message_lookup_by_ts(s: &dyn Store) {
             .unwrap()
             .is_none()
     );
+}
+
+/// The batch getter answers in request order, skips what is missing and
+/// reads more ids than one query holds.
+pub async fn messages_by_ids_keep_order_skip_missing_and_chunk(s: &dyn Store) {
+    let w = ws("a");
+    let mk = |c: &str, n: usize| msg(c, &format!("{n}.000000"), &format!("{c}-{n}"));
+    put(s, &w, "C1", (1..=1000).map(|n| mk("C1", n)).collect()).await;
+    put(s, &w, "C2", vec![mk("C2", 5)]).await;
+    let id = |c: &str, n: usize| MessageId {
+        conversation: cid(c),
+        ts: ts(&format!("{n}.000000")),
+    };
+    let got = s
+        .messages_by_ids(&w, &[id("C2", 5), id("C1", 9), id("C1", 77), id("C1", 3)])
+        .await
+        .unwrap();
+    let texts: Vec<_> = got.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(texts, ["C2-5", "C1-9", "C1-77", "C1-3"]);
+    let got = s
+        .messages_by_ids(&w, &[id("C1", 1), id("C1", 5000), id("C3", 1), id("C1", 2)])
+        .await
+        .unwrap();
+    let texts: Vec<_> = got.iter().map(|m| m.text.to_string()).collect();
+    assert_eq!(texts, ["C1-1", "C1-2"]);
+    assert!(s.messages_by_ids(&w, &[]).await.unwrap().is_empty());
+    // More ids than one statement can bind, newest first.
+    let ids: Vec<MessageId> = (1..=1000).rev().map(|n| id("C1", n)).collect();
+    let got = s.messages_by_ids(&w, &ids).await.unwrap();
+    assert_eq!(got.len(), 1000);
+    assert_eq!(got[0].text.as_ref(), "C1-1000");
+    assert_eq!(got[999].text.as_ref(), "C1-1");
 }
 
 /// `MessageTs` compares by numeric value, so two spellings of the same

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use domain::{
     ClientMsgId, ComposedText, Conversation, ConversationId, ConversationPrefs, DraftKey, EmojiRef,
-    Gap, LocalSchedule, Member, Message, MessageTs, OutboxItem, PersistOp, ScheduleId, SearchHit,
-    SearchQuery, UserId, sync,
+    Gap, LocalSchedule, Member, Message, MessageId, MessageTs, OutboxItem, PersistOp, ScheduleId,
+    SearchHit, SearchQuery, UserId, sync,
 };
 use futures::future::{BoxFuture, FutureExt};
 use settings::WorkspaceKey;
@@ -469,6 +469,19 @@ impl Store for MemoryStore {
         ts: &MessageTs,
     ) -> BoxFuture<'_, Result<Option<Message>, StoreError>> {
         let r = self.peek(ws, |w| w.messages.get(c).and_then(|m| m.get(ts)).cloned());
+        async move { r }.boxed()
+    }
+
+    fn messages_by_ids(
+        &self,
+        ws: &WorkspaceKey,
+        ids: &[MessageId],
+    ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>> {
+        let r = self.peek(ws, |w| {
+            ids.iter()
+                .filter_map(|id| w.messages.get(&id.conversation)?.get(&id.ts).cloned())
+                .collect()
+        });
         async move { r }.boxed()
     }
 
