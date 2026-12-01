@@ -1135,3 +1135,94 @@ fn the_thread_window_header_has_back_bell_and_more(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("thread-more-menu").is_some());
 }
+
+/// A pop-out of workspace A keeps loading A's images through A's provider (and
+/// A's disk cache) after the main window switches to workspace B.
+#[gpui::test]
+async fn popout_images_load_through_their_own_workspace(cx: &mut TestAppContext) {
+    use domain::test_support::{Call, FakeProvider, conv, member, msg, uid};
+    let avatar = domain::RemoteUrl("https://files.example.test/w1-avatar.png".into());
+    let providers = ["w1", "w2"]
+        .iter()
+        .map(|id| {
+            let p = Arc::new(FakeProvider::new(id, uid("u1")));
+            let mut dm = conv("D1", "dm");
+            dm.kind = domain::ConversationKind::Direct;
+            p.add_conversation(dm);
+            p.add_member(member("u1", "Me"));
+            let mut other = member("u2", "Other");
+            if *id == "w1" {
+                other.avatar =
+                    domain::Avatar::new(Some(domain::ImageRef::Provider(avatar.clone())), None);
+            }
+            p.add_member(other);
+            p.add_message(msg("D1", "1.000000", "hi"));
+            // Both answer, so a fetch through the wrong one is seen, not refused.
+            p.add_file(avatar.clone(), tiny_png());
+            p
+        })
+        .collect();
+    let e = env_with(cx, "{}", providers);
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (_view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+
+    let (k1, k2) = (key("w1"), key("w2"));
+    w.update(cxv, |w, cx| w.activate(&k1, cx));
+    settle(cxv);
+    let handle = cxv
+        .update(|_window, cx| {
+            parla::popout::open(PopOutTarget::conversation(k1.clone(), cid("D1")), cx)
+        })
+        .unwrap();
+    settle(cxv);
+    let fetched = |p: &FakeProvider| {
+        p.calls()
+            .iter()
+            .filter(|c| **c == Call::Fetch(avatar.clone()))
+            .count()
+    };
+    assert_eq!(fetched(&e.providers[0]), 1, "the pop-out shows A's avatar");
+
+    w.update(cxv, |w, cx| w.activate(&k2, cx));
+    settle(cxv);
+    cxv.update(|_window, cx| {
+        handle.update(cx, |_, window, _| window.refresh()).unwrap();
+        cx.refresh_windows();
+    });
+    settle(cxv);
+    assert_eq!(
+        fetched(&e.providers[1]),
+        0,
+        "workspace B's provider never fetches A's avatar"
+    );
+    let b_dir = parla::media::workspace_media_dir(&e.cache, &k2);
+    let has_files =
+        |d: &std::path::Path| std::fs::read_dir(d).is_ok_and(|mut r| r.next().is_some());
+    assert!(!has_files(&b_dir), "nothing of A lands in B's cache folder");
+}
+
+/// A 2x2 PNG.
+fn tiny_png() -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, 2, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[9u8; 16]).unwrap();
+    }
+    out
+}

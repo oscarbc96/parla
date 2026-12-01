@@ -190,18 +190,16 @@ pub(crate) fn pills_row<V: 'static>(
                 .when_some(text, |d, c| d.text_color(c))
                 .text_size(themes::metrics::FONT_SIZE_XS)
                 .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
-                .child(
-                    match (&p.image, cx.has_global::<crate::media::ImageCache>()) {
-                        (Some(image), true) => div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(crate::media::emoji_hook(image, &p.emoji.shortcode))
-                            .child(p.count.to_string())
-                            .into_any_element(),
-                        _ => div().child(p.label.clone()).into_any_element(),
-                    },
-                )
+                .child(match (&p.image, crate::media::has_image_cache(cx)) {
+                    (Some(image), true) => div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(crate::media::emoji_hook(image, &p.emoji.shortcode))
+                        .child(p.count.to_string())
+                        .into_any_element(),
+                    _ => div().child(p.label.clone()).into_any_element(),
+                })
                 .tooltip(tooltip_view(p.tooltip.clone()))
                 .on_click(
                     cx.listener(move |this, _, _, cx| toggle(this, mid.clone(), emoji.clone(), cx)),

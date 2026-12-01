@@ -533,7 +533,7 @@ impl EmojiPicker {
         } else {
             None
         };
-        match (image, cx.has_global::<crate::media::ImageCache>()) {
+        match (image, crate::media::has_image_cache(cx)) {
             (Some(image), true) => crate::media::emoji_hook(image, &e.shortcode),
             _ => glyph(e).into_any_element(),
         }

@@ -4,6 +4,7 @@
 
 pub mod anim;
 pub mod cache;
+pub mod caches;
 pub mod decode;
 mod element;
 pub mod viewer;
@@ -16,6 +17,7 @@ pub use cache::{
     DISK_CAP_BYTES, DiskBudget, FailureHook, ImageCache, ImageState, SuccessHook, key_hash,
     prune_disk_cache,
 };
+pub use caches::{ImageCaches, has_image_cache, image_cache, image_cache_of, with_image_cache};
 pub use decode::{Decoded, decode};
 pub use element::{
     MediaImage, animation_canvas, animation_for, autoplay_setting, emoji_hook, emoji_hook_dimmed,

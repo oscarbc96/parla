@@ -352,10 +352,7 @@ impl Display {
             };
         }
         // Nothing to replace: the painted text is the real text.
-        if i.spans().is_empty()
-            || !i.has_span_images()
-            || !cx.has_global::<crate::media::ImageCache>()
-        {
+        if i.spans().is_empty() || !i.has_span_images() || !crate::media::has_image_cache(cx) {
             return Self {
                 text: real.clone(),
                 real,

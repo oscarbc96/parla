@@ -311,14 +311,14 @@ fn frozen_motion_keeps_gif_on_frame_zero(cx: &mut TestAppContext) {
     let boxed = size(px(8.0), px(8.0));
     // Live: an animation exists.
     cx.update(|cx| {
-        assert!(animation_for(cx, &src, boxed, 1.0, GifAutoplay::Visible).is_some());
+        assert!(animation_for(None, cx, &src, boxed, 1.0, GifAutoplay::Visible).is_some());
     });
     // Frozen: none is handed out, whatever the clock does; nothing ticks.
     cx.update(|cx| components::set_motion(cx, Motion::Frozen));
     cx.executor().advance_clock(Duration::from_secs(2));
     cx.run_until_parked();
     cx.update(|cx| {
-        assert!(animation_for(cx, &src, boxed, 1.0, GifAutoplay::Visible).is_none());
+        assert!(animation_for(None, cx, &src, boxed, 1.0, GifAutoplay::Visible).is_none());
     });
 }
 
@@ -526,4 +526,130 @@ fn a_good_picture_reports_nothing(cx: &mut TestAppContext) {
         bytes: png(8, 8),
     });
     assert!(kinds_seen(cx, ok).is_empty());
+}
+
+mod per_workspace {
+    use super::*;
+    use components::media::{ImageCaches, image_cache, with_image_cache};
+    use settings::WorkspaceKey;
+
+    fn counting(bytes: Vec<u8>) -> Arc<Counting> {
+        Arc::new(Counting {
+            calls: AtomicUsize::new(0),
+            bytes,
+        })
+    }
+
+    fn get(
+        cx: &mut TestAppContext,
+        win: Option<gpui::WindowId>,
+        src: &ImageRef,
+        w: f32,
+        h: f32,
+    ) -> Option<ImageState> {
+        cx.update(|cx| with_image_cache(win, cx, |c, cx| c.get(src, size(px(w), px(h)), 1.0, cx)))
+    }
+
+    #[gpui::test]
+    fn a_bound_window_loads_through_its_workspace(cx: &mut TestAppContext) {
+        let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (fa, fb) = (counting(png(4, 4)), counting(png(4, 4)));
+        let (a, b) = (
+            WorkspaceKey::new("fake", "a"),
+            WorkspaceKey::new("fake", "b"),
+        );
+        let win = gpui::WindowId::from(7u64);
+        cx.update(|cx| {
+            let mut r = ImageCaches::new(1 << 20);
+            r.insert(
+                a.clone(),
+                ImageCache::new(fa.clone(), da.path().into(), 1 << 20),
+            );
+            r.insert(
+                b.clone(),
+                ImageCache::new(fb.clone(), db.path().into(), 1 << 20),
+            );
+            r.set_active(Some(b.clone()));
+            r.bind_window(win, a.clone());
+            cx.set_global(r);
+        });
+        let _ = get(cx, Some(win), &web(1), 4.0, 4.0);
+        cx.run_until_parked();
+        assert_eq!(
+            fa.calls.load(Ordering::SeqCst),
+            1,
+            "the bound window uses A"
+        );
+        assert_eq!(fb.calls.load(Ordering::SeqCst), 0);
+        // An unbound window (the main one) uses the active workspace.
+        let _ = get(cx, None, &web(1), 4.0, 4.0);
+        cx.run_until_parked();
+        assert_eq!(fb.calls.load(Ordering::SeqCst), 1);
+        assert!(
+            cx.update(|cx| image_cache(Some(win), cx).map(|c| c.disk_dir().to_path_buf()))
+                == Some(da.path().to_path_buf())
+        );
+
+        // A's cache gone (signed out): the bound window shows no image rather
+        // than loading through B.
+        cx.update(|cx| cx.global_mut::<ImageCaches>().remove(&a));
+        assert!(get(cx, Some(win), &web(2), 4.0, 4.0).is_none());
+        assert_eq!(fb.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn caches_nobody_shows_are_dropped(cx: &mut TestAppContext) {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            WorkspaceKey::new("fake", "a"),
+            WorkspaceKey::new("fake", "b"),
+        );
+        let win = gpui::WindowId::from(7u64);
+        let mut r = ImageCaches::new(1 << 20);
+        for k in [&a, &b] {
+            r.insert(
+                k.clone(),
+                ImageCache::new(counting(png(1, 1)), d.path().into(), 1),
+            );
+        }
+        r.set_active(Some(b.clone()));
+        r.bind_window(win, a.clone());
+        r.drop_unused();
+        assert_eq!(r.len(), 2, "active and bound stay");
+        r.unbind_window(win);
+        r.drop_unused();
+        assert_eq!(r.len(), 1);
+        assert!(r.contains(&b) && !r.contains(&a));
+        let _ = cx;
+    }
+
+    #[gpui::test]
+    fn the_caches_share_one_budget(cx: &mut TestAppContext) {
+        let (da, db) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        // 256x512 BGRA = 512 KB each; one shared 1 MB budget.
+        let (a, b) = (
+            WorkspaceKey::new("fake", "a"),
+            WorkspaceKey::new("fake", "b"),
+        );
+        let win = gpui::WindowId::from(7u64);
+        let budget = 1024 * 1024;
+        cx.update(|cx| {
+            let mut r = ImageCaches::new(budget);
+            let (fa, fb) = (counting(png(256, 512)), counting(png(256, 512)));
+            r.insert(a.clone(), ImageCache::new(fa, da.path().into(), budget));
+            r.insert(b.clone(), ImageCache::new(fb, db.path().into(), budget));
+            r.set_active(Some(b.clone()));
+            r.bind_window(win, a.clone());
+            cx.set_global(r);
+        });
+        for n in 0..3 {
+            let _ = get(cx, Some(win), &web(n), 256.0, 512.0);
+            cx.run_until_parked();
+            let _ = get(cx, None, &web(10 + n), 256.0, 512.0);
+            cx.run_until_parked();
+        }
+        let used = cx.update(|cx| cx.global::<ImageCaches>().used_bytes());
+        assert!(used <= budget, "together within one budget: {used}");
+        assert!(used > 0);
+    }
 }

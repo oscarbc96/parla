@@ -2,14 +2,13 @@
 
 use domain::ImageRef;
 use gpui::{
-    AnyElement, App, BorrowAppContext as _, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, RenderOnce, Styled as _, Window, div, img, prelude::FluentBuilder as _,
-    size,
+    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    RenderOnce, Styled as _, Window, div, img, prelude::FluentBuilder as _, size,
 };
 
 use themes::{ActiveTheme as _, parla_tokens};
 
-use crate::media::{ImageCache, ImageState};
+use crate::media::{ImageState, with_image_cache};
 
 /// Side of the square badge.
 pub const SIZE: gpui::Pixels = themes::metrics::LAYOUT_WORKSPACE_BADGE;
@@ -154,16 +153,17 @@ impl WorkspaceBadge {
 
 impl RenderOnce for WorkspaceBadge {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let image = match (&self.icon, cx.has_global::<ImageCache>()) {
-            (Some(src), true) => {
+        let image = match &self.icon {
+            Some(src) => {
                 let scale = window.scale_factor();
                 let boxed = size(self.side, self.side);
-                match cx.update_global::<ImageCache, _>(|c, cx| c.get(src, boxed, scale, cx)) {
-                    ImageState::Ready(image) => Some(image),
+                let win = Some(window.window_handle().window_id());
+                match with_image_cache(win, cx, |c, cx| c.get(src, boxed, scale, cx)) {
+                    Some(ImageState::Ready(image)) => Some(image),
                     _ => None,
                 }
             }
-            _ => None,
+            None => None,
         };
         let inner = match image {
             Some(image) => img(image)
