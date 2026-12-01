@@ -1024,7 +1024,7 @@ impl ChatProvider for FakeProvider {
                     .collect()
             })),
         };
-        Box::pin(ready(r))
+        Self::answer(&mut g, Op::Counts, r)
     }
 
     fn custom_emoji(&self) -> BoxFuture<'_, Result<Vec<CustomEmoji>, ProviderError>> {
