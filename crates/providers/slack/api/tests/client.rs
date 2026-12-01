@@ -198,6 +198,90 @@ async fn decode_error_has_pointer() {
     }
 }
 
+/// A decode failure names where and what kind, never the value the server sent.
+#[tokio::test]
+async fn decode_error_message_omits_the_server_value() {
+    #[derive(Debug, serde::Deserialize)]
+    struct Numeric {
+        #[allow(dead_code)]
+        team_id: u64,
+    }
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(r#"{"ok":true,"team_id":"xoxc-SECRET"}"#),
+        )
+        .mount(&server)
+        .await;
+    let err = client(config(&server))
+        .call::<Numeric>(method::AUTH_TEST, &[], Priority::User)
+        .await
+        .unwrap_err();
+    let text = format!("{err} {err:?}");
+    assert!(!text.contains("xoxc-SECRET"), "{text}");
+    match err {
+        ApiError::Decode {
+            pointer, message, ..
+        } => {
+            assert_eq!(pointer, "/team_id");
+            assert_eq!(message, "invalid type, expected u64");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// An unknown enum variant quotes the server's value; only the kind and the choices stay.
+#[tokio::test]
+async fn decode_error_message_omits_an_unknown_variant() {
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Kind {
+        A,
+        B,
+    }
+    #[derive(Debug, serde::Deserialize)]
+    struct Tagged {
+        #[allow(dead_code)]
+        kind: Kind,
+        #[allow(dead_code)]
+        name: String,
+    }
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(r#"{"ok":true,"kind":"private, expected SECRET","name":"n"}"#),
+        )
+        .mount(&server)
+        .await;
+    let c = client(config(&server));
+    let err = c
+        .call::<Tagged>(method::AUTH_TEST, &[], Priority::User)
+        .await
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(
+        !text.contains("SECRET") && !text.contains("private"),
+        "{text}"
+    );
+    assert!(
+        text.contains("unknown variant, expected `a` or `b`"),
+        "{text}"
+    );
+
+    // A missing field names only the struct's own field: kept as is.
+    let server = MockServer::start().await;
+    Mock::given(path("/api/auth.test"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ok":true,"kind":"a"}"#))
+        .mount(&server)
+        .await;
+    let err = client(config(&server))
+        .call::<Tagged>(method::AUTH_TEST, &[], Priority::User)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("missing field `name`"), "{err}");
+}
+
 #[tokio::test]
 async fn generic_call_uses_method_name() {
     let server = MockServer::start().await;

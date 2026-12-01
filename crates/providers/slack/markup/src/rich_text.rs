@@ -24,7 +24,8 @@ fn element(e: &Value) -> Option<Block> {
         "rich_text_list" => {
             let style = match e.get("style").and_then(Value::as_str) {
                 Some("ordered") => ListStyle::Ordered {
-                    start: (e.get("offset").and_then(Value::as_u64).unwrap_or(0) as u32)
+                    start: u32::try_from(e.get("offset").and_then(Value::as_u64).unwrap_or(0))
+                        .unwrap_or(u32::MAX)
                         .saturating_add(1),
                 },
                 _ => ListStyle::Bullet,

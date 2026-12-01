@@ -386,3 +386,15 @@ fn ordered_list_offset_at_u32_max_does_not_overflow() {
         {"type":"rich_text_section","elements":[{"type":"text","text":"x"}]}]}]}]"#;
     assert!(!parse_blocks(&raw(j)).is_empty());
 }
+
+#[test]
+fn ordered_list_offset_past_u32_saturates_instead_of_wrapping() {
+    // 2^32 used to truncate to 0 and number the list from 1.
+    let j = r#"[{"type":"rich_text","elements":[{"type":"rich_text_list","style":"ordered","offset":4294967296,"elements":[
+        {"type":"rich_text_section","elements":[{"type":"text","text":"x"}]}]}]}]"#;
+    let b = parse_blocks(&raw(j));
+    let Block::List { style, .. } = &b[0] else {
+        panic!("{b:?}")
+    };
+    assert_eq!(*style, ListStyle::Ordered { start: u32::MAX });
+}
