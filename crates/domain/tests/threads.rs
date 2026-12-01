@@ -229,6 +229,55 @@ fn send_with_the_panel_closed_leaves_no_window() {
     send_reply(&mut s);
     assert!(!s.threads.contains_key(&root()));
     assert_eq!(conv_root(&s).reply_count, 1);
+    // The realtime echo of the same reply is not a second reply.
+    let fx = post(&mut s, own_echo());
+    assert_eq!(conv_root(&s).reply_count, 1);
+    assert!(!s.threads.contains_key(&root()));
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Persist(domain::PersistOp::ThreadSummary { .. }))),
+        "the echo persists no second summary"
+    );
+}
+
+/// The echo can beat the send's answer: the reply still counts once and the
+/// window made for the pending row is dropped when the answer lands.
+#[test]
+fn echo_before_the_send_answer_counts_once_and_leaves_no_window() {
+    let mut s = state(true);
+    reduce(
+        &mut s,
+        Input::Reply {
+            root: root(),
+            text: Arc::from("hi"),
+            broadcast: false,
+            id: cmid("a"),
+            now: ts("10.000000"),
+            now_ms: 10_000,
+        },
+    );
+    post(&mut s, own_echo());
+    assert_eq!(conv_root(&s).reply_count, 1);
+    let mut done = msg("c1", "11.000000", "hi");
+    done.thread_root = Some(ts("1.000000"));
+    reduce(
+        &mut s,
+        Input::SendFinished {
+            conversation: cid("c1"),
+            id: cmid("a"),
+            result: Ok(done),
+        },
+    );
+    assert_eq!(conv_root(&s).reply_count, 1);
+    assert!(!s.threads.contains_key(&root()));
+}
+
+/// The realtime copy of the reply `send_reply` sends.
+fn own_echo() -> Message {
+    let mut m = msg("c1", "11.000000", "hi");
+    m.thread_root = Some(ts("1.000000"));
+    m.client_msg_id = Some(cmid("a"));
+    m
 }
 
 #[test]

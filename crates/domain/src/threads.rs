@@ -201,11 +201,14 @@ fn bump(root: &mut Message, reply: &Message) {
 
 /// A delivered reply arrived (live post or send result): file it in its
 /// thread window and update the root summary wherever the root is held.
-/// `create` makes the window when absent (own sends).
+/// `create` makes the window when absent (own sends). `settled` says this
+/// own send already settled (by its echo or its answer) before this copy: it
+/// is counted, even when no window holds it any more.
 pub(crate) fn deliver_reply(
     state: &mut WorkspaceState,
     m: &Message,
     create: bool,
+    settled: bool,
     fx: &mut Vec<Effect>,
 ) {
     let Some(r) = m.thread_root.clone() else {
@@ -213,10 +216,11 @@ pub(crate) fn deliver_reply(
     };
     let c = m.id.conversation.clone();
     let tid = root_id(&c, &r);
-    let already = state
-        .threads
-        .get(&tid)
-        .is_some_and(|t| t.replies.has_delivered(&m.id))
+    let already = settled
+        || state
+            .threads
+            .get(&tid)
+            .is_some_and(|t| t.replies.has_delivered(&m.id))
         || (m.broadcast
             && state
                 .windows
@@ -230,7 +234,7 @@ pub(crate) fn deliver_reply(
         t.replies.insert(m.clone());
     }
     if already {
-        if has_window {
+        if has_window && !(create && release_unviewed(state, &tid)) {
             fx.push(Effect::Changed(Changed::Thread(tid)));
         }
         return;

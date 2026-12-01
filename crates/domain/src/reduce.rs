@@ -758,6 +758,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             result,
         } => {
             let item = state.outbox.iter().find(|i| i.id == id).cloned();
+            // Read before `finished` records it: the echo may have settled
+            // this send already.
+            let settled = result.as_ref().is_ok_and(|m| state.settled.contains(&m.id));
             outbox_logic::finished(state, &id, &result, &mut fx);
             if let Ok(mut m) = result {
                 m.client_msg_id = Some(id);
@@ -769,7 +772,7 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                     m.broadcast |= i.broadcast;
                 }
                 if let Some(root) = m.thread_root.clone() {
-                    threads::deliver_reply(state, &m, true, &mut fx);
+                    threads::deliver_reply(state, &m, true, settled, &mut fx);
                     let root = MessageId {
                         conversation: conversation.clone(),
                         ts: root,
@@ -1055,6 +1058,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         }
         ProviderEvent::MessagePosted(mut m) => {
             let c = m.id.conversation.clone();
+            // Read before this copy is noted: the send's answer may have
+            // settled it already.
+            let settled = state.settled.contains(&m.id);
             if m.client_msg_id.is_none() {
                 m.client_msg_id = outbox_logic::echo_of(state, &m);
             }
@@ -1066,7 +1072,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                 outbox_logic::on_echo(state, cid, fx);
             }
             let reply = m.thread_root.is_some();
-            threads::deliver_reply(state, &m, false, fx);
+            threads::deliver_reply(state, &m, false, settled, fx);
             // A plain reply stays in its thread; only a broadcast reaches
             // the channel (and its unread state).
             if !reply || m.broadcast {
