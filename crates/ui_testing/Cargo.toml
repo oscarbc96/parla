@@ -39,6 +39,7 @@ skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 swash = "0.2.10"
 
 [dev-dependencies]
+ai = { path = "../ai" }
 smallvec = "1"
 tempfile.workspace = true
 toml.workspace = true

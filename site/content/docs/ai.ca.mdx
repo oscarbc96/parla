@@ -1,0 +1,83 @@
+---
+title: IA
+description: Connecta Parla amb un model al teu ordinador amb Ollama, LM Studio o un servidor compatible amb OpenAI. Desactivat per defecte i només local.
+---
+
+Les funcions d'IA de Parla (posada al dia, resums i Pregunta, a mesura que
+arribin) fan servir un model de llenguatge que s'executa al teu ordinador. Estan
+desactivades fins que les activis, i aquesta versió només parla amb servidors de
+models locals: Ollama, LM Studio o qualsevol servidor que parli l'API compatible
+amb OpenAI. Parla no té cap servei d'IA propi ni n'hi envia res.
+
+## Configura Ollama
+
+1. Instal·la [Ollama](https://ollama.com/) i obre'l. Escolta a
+   `http://localhost:11434`.
+2. Instal·la un model de xat en un terminal, per exemple `ollama pull llama3.1`.
+   Per a la cerca semàntica, instal·la també un model d'embeddings com
+   `ollama pull nomic-embed-text`.
+3. Obre **Paràmetres > IA**, activa **Fes servir les funcions d'IA** i tria
+   **Ollama**.
+4. Tria el **Model de xat** i el **Model d'embeddings** a les llistes i prem
+   **Prova la connexió**.
+
+## Configura LM Studio
+
+1. Instal·la [LM Studio](https://lmstudio.ai/), baixa un model i inicia el seu
+   servidor local (la pestanya Developer). Escolta a `http://localhost:1234/v1`.
+2. A **Paràmetres > IA**, activa **Fes servir les funcions d'IA**, tria **LM
+   Studio** i escull els models a les llistes.
+3. Prem **Prova la connexió**.
+
+## Un altre servidor compatible amb OpenAI
+
+Tria **Compatible amb OpenAI** per a qualsevol altre servidor que ofereixi
+`/v1/models` i `/v1/chat/completions`, com el servidor de llama.cpp. L'endpoint
+comença sent `http://localhost:8080/v1`; escriu l'adreça del servidor a
+**Endpoint**, amb el seu camí de versió, i prem Retorn per desar-la. Encara no
+s'admeten claus per als servidors que en demanen.
+
+## La pàgina d'IA
+
+- **Fes servir les funcions d'IA** és l'interruptor general. Mentre està
+  desactivat, Parla no contacta amb cap servidor de models, ni tan sols per
+  llistar-los.
+- **Proveïdor** tria el servidor. En triar-ne un també es fixa el seu endpoint
+  local per defecte. Anthropic, OpenAI i Google surten com a **Encara no
+  disponible**.
+- **Model de xat** i **Model d'embeddings** llisten els models que el servidor
+  va indicar en obrir la pàgina. **Actualitza** torna a preguntar; Parla mai no
+  pregunta amb un temporitzador.
+- **Prova la connexió** llista els models i comprova que el model de xat triat
+  està instal·lat.
+
+Quan alguna cosa falla, la pàgina diu què passa i com arreglar-ho:
+
+- **No es pot connectar**: no ha respost res a l'endpoint. Inicia el servidor,
+  revisa l'adreça i prem **Torna-ho a provar**.
+- **El model no està instal·lat**: el servidor no té el model triat. Amb Ollama,
+  la targeta mostra l'ordre d'instal·lació, com `ollama pull llama3.1`, amb un
+  botó que la copia. **Fes servir un altre model** obre la llista de models.
+- **Ha trigat massa**, **ha rebutjat la clau** o **ha enviat una resposta que
+  Parla no pot llegir**: comprova que el servidor està en marxa i que l'endpoint
+  és l'adreça de la seva API, i prem **Torna-ho a provar**.
+
+## Privadesa
+
+La IA està desactivada per defecte. Quan l'actives, Parla només envia text a
+l'endpoint de la pàgina d'IA, i només quan fas servir una funció d'IA. Un
+servidor a `localhost`, `127.0.0.1` o `::1` ho manté tot al teu ordinador. Si
+escrius un endpoint en una altra màquina, la pàgina t'avisa que el text que
+enviïs a les funcions d'IA surt del teu ordinador. Les peticions mai no segueixen
+una redirecció ni passen per un proxy, així que només arriben a l'adreça que has
+escrit.
+
+Els paràmetres es desen a `settings.json` sota `ai`:
+
+| Clau                  | Significat                                                  |
+| --------------------- | ----------------------------------------------------------- |
+| `ai.enabled`          | L'interruptor general, `false` per defecte                  |
+| `ai.provider`         | `ollama` (per defecte), `lmstudio` o `openai_compatible`    |
+| `ai.endpoint`         | L'adreça del servidor, `http://localhost:11434` per defecte |
+| `ai.model`            | El model de xat, tal com l'anomena el servidor, o `null`    |
+| `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                 |

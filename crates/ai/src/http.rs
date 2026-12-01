@@ -1,0 +1,209 @@
+//! The shared HTTP layer: one `reqwest` client per [`crate::client`], error
+//! mapping, capped body reads and a line splitter for streamed answers.
+
+use futures::StreamExt as _;
+use reqwest::StatusCode;
+use serde::de::DeserializeOwned;
+use zeroize::Zeroizing;
+
+use crate::{AiError, ClientConfig, Limits};
+
+/// Longest single line of a streamed answer.
+const MAX_LINE_BYTES: usize = 1024 * 1024;
+
+pub(crate) struct Http {
+    client: reqwest::Client,
+    /// The endpoint without a trailing slash.
+    base: String,
+    api_key: Option<Zeroizing<String>>,
+    pub(crate) limits: Limits,
+}
+
+impl Http {
+    pub(crate) fn new(config: &ClientConfig) -> Result<Self, AiError> {
+        let endpoint = config.endpoint.trim();
+        let url = url::Url::parse(endpoint).map_err(|_| AiError::InvalidEndpoint)?;
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+            return Err(AiError::InvalidEndpoint);
+        }
+        let client = reqwest::Client::builder()
+            .connect_timeout(config.limits.connect_timeout)
+            .read_timeout(config.limits.stream_idle_timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+            .map_err(|_| AiError::InvalidEndpoint)?;
+        Ok(Self {
+            client,
+            base: endpoint.trim_end_matches('/').to_owned(),
+            api_key: config.api_key.clone(),
+            limits: config.limits.clone(),
+        })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    fn authorize(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.api_key {
+            Some(key) if !key.is_empty() => req.bearer_auth(key.as_str()),
+            _ => req,
+        }
+    }
+
+    pub(crate) fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.authorize(self.client.get(self.url(path)))
+            .timeout(self.limits.request_timeout)
+    }
+
+    /// A POST with a whole-request timeout (`timed`) or only the idle read
+    /// timeout (a streamed answer).
+    pub(crate) fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        timed: bool,
+    ) -> reqwest::RequestBuilder {
+        let req = self.authorize(self.client.post(self.url(path)).json(body));
+        if timed {
+            req.timeout(self.limits.request_timeout)
+        } else {
+            req
+        }
+    }
+}
+
+/// Maps a transport failure to its kind.
+pub(crate) fn transport(e: reqwest::Error) -> AiError {
+    if e.is_timeout() && !e.is_connect() {
+        AiError::Timeout
+    } else if e.is_connect() || e.is_request() {
+        AiError::NotReachable
+    } else if e.is_timeout() {
+        AiError::Timeout
+    } else {
+        AiError::BadResponse
+    }
+}
+
+/// Sends `req`; a status other than success becomes an error. `model` is the
+/// model the request names, for a 404 that means "no such model".
+pub(crate) async fn send(
+    req: reqwest::RequestBuilder,
+    model: Option<&str>,
+) -> Result<reqwest::Response, AiError> {
+    let resp = req.send().await.map_err(transport)?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    Err(match (status, model) {
+        (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _) => AiError::Unauthorized,
+        (StatusCode::NOT_FOUND, Some(model)) => AiError::ModelNotInstalled {
+            model: model.to_owned(),
+        },
+        _ => AiError::BadResponse,
+    })
+}
+
+/// Reads the whole body, at most `max` bytes, and parses it.
+pub(crate) async fn json<T: DeserializeOwned>(
+    mut resp: reqwest::Response,
+    max: usize,
+) -> Result<T, AiError> {
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Err(AiError::BadResponse);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(transport)? {
+        if body.len() + chunk.len() > max {
+            return Err(AiError::BadResponse);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|_| AiError::BadResponse)
+}
+
+/// What a line parser makes of one line of a streamed answer.
+pub(crate) enum Line {
+    /// A piece of the answer (may be empty).
+    Token(String),
+    /// Nothing to report (a comment, a role-only delta, a blank line).
+    Skip,
+    /// The answer is complete.
+    Done,
+}
+
+/// Splits a streamed body into lines and hands each to `parse`; yields the
+/// tokens. Ends at `Done`, at the end of the body, or at the first error,
+/// which is the last item. The total read is capped at `max_stream_bytes`.
+pub(crate) fn lines(
+    resp: reqwest::Response,
+    limits: &Limits,
+    parse: fn(&str) -> Result<Line, AiError>,
+) -> crate::Tokens {
+    struct State {
+        resp: reqwest::Response,
+        buf: Vec<u8>,
+        read: usize,
+        max: usize,
+        ended: bool,
+        parse: fn(&str) -> Result<Line, AiError>,
+    }
+    let state = State {
+        resp,
+        buf: Vec::new(),
+        read: 0,
+        max: limits.max_stream_bytes,
+        ended: false,
+        parse,
+    };
+    futures::stream::unfold(state, |mut s| async move {
+        loop {
+            if s.ended {
+                return None;
+            }
+            // A whole line in the buffer: parse it.
+            if let Some(pos) = s.buf.iter().position(|b| *b == b'\n') {
+                let raw: Vec<u8> = s.buf.drain(..=pos).collect();
+                let text = String::from_utf8_lossy(&raw);
+                match (s.parse)(text.trim_end_matches(['\n', '\r'])) {
+                    Ok(Line::Token(t)) if !t.is_empty() => return Some((Ok(t), s)),
+                    Ok(Line::Token(_) | Line::Skip) => continue,
+                    Ok(Line::Done) => return None,
+                    Err(e) => {
+                        s.ended = true;
+                        return Some((Err(e), s));
+                    }
+                }
+            }
+            if s.buf.len() > MAX_LINE_BYTES {
+                s.ended = true;
+                return Some((Err(AiError::BadResponse), s));
+            }
+            match s.resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    s.read += chunk.len();
+                    if s.read > s.max {
+                        s.ended = true;
+                        return Some((Err(AiError::BadResponse), s));
+                    }
+                    s.buf.extend_from_slice(&chunk);
+                }
+                Ok(None) => {
+                    // A last line without its newline still counts.
+                    if s.buf.is_empty() {
+                        return None;
+                    }
+                    s.buf.push(b'\n');
+                }
+                Err(e) => {
+                    s.ended = true;
+                    return Some((Err(transport(e)), s));
+                }
+            }
+        }
+    })
+    .boxed()
+}

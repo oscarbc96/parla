@@ -38,6 +38,7 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 
 mod accounts_page;
 mod advanced_page;
+mod ai_page;
 mod calls_page;
 mod device_tests;
 mod gif_page;
@@ -49,6 +50,7 @@ mod theme_editor_page;
 
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
+pub use ai_page::{AiChange, AiStatus};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::TestState;
 pub use gif_page::{
@@ -667,6 +669,9 @@ pub struct SettingsView {
     plugin_browser: Option<plugin_browser::BrowserUi>,
     /// The General page's section for the icon outside the window.
     desktop_icon: DesktopIcon,
+    /// The AI page's endpoint field, model list and connection state, made
+    /// on first show.
+    ai: Option<ai_page::AiUi>,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -756,6 +761,7 @@ impl SettingsView {
             theme_editor: None,
             plugin_browser: None,
             desktop_icon: DesktopIcon::current(),
+            ai: None,
         }
     }
 
@@ -1172,52 +1178,6 @@ impl SettingsView {
                     .text_color(colors.text_muted)
                     .child(s)
             }))
-    }
-
-    fn placeholder(
-        &mut self,
-        page: Page,
-        l: &i18n::Localizer,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let colors = *cx.theme().colors();
-        let open = self.open_file_button(
-            "settings-placeholder-open-file",
-            t!(l, "settings-open-file").into_owned(),
-            cx,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .gap(metrics::SPACE_6)
-            .child(Self::page_header(page.label(l), None, &colors))
-            .child(
-                div()
-                    .debug_selector(|| "settings-placeholder".into())
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(metrics::SPACE_4)
-                    .max_w(metrics::LAYOUT_SETTINGS_CONTENT_MAX)
-                    .p(metrics::SPACE_6)
-                    .rounded(metrics::RADIUS_LG)
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.surface_background)
-                    .child(
-                        div()
-                            .text_size(metrics::FONT_SIZE_MD)
-                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(t!(l, "settings-placeholder-title").into_owned()),
-                    )
-                    .child(
-                        div()
-                            .text_size(metrics::FONT_SIZE_SM)
-                            .text_color(colors.text_muted)
-                            .child(t!(l, "settings-placeholder-body").into_owned()),
-                    )
-                    .child(open),
-            )
     }
 
     fn general(
@@ -3502,8 +3462,8 @@ impl Render for SettingsView {
                 self.plugin_browser_page(window, &l, cx)
             }
             Page::Plugins => self.plugins_page(window, &l, cx),
+            Page::Ai => self.ai_page(window, &l, cx),
             Page::Advanced => self.advanced_page(&l, cx),
-            other => self.placeholder(other, &l, cx),
         };
         let header = self.header(window, &l, cx);
         let nav = self.nav(&l, cx);

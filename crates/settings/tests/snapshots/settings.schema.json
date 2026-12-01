@@ -146,6 +146,16 @@
         "workspaces": {}
       }
     },
+    "ai": {
+      "$ref": "#/$defs/AiSettings",
+      "default": {
+        "enabled": false,
+        "provider": "ollama",
+        "endpoint": "http://localhost:11434",
+        "model": null,
+        "embeddings_model": null
+      }
+    },
     "log": {
       "$ref": "#/$defs/LogSettings",
       "default": {
@@ -685,6 +695,62 @@
           "default": []
         }
       }
+    },
+    "AiSettings": {
+      "description": "AI features (catch-up, summaries, Ask): off until the user turns them on,\nand only local model servers. An OpenAI-compatible endpoint's key lives in\nthe keychain, never here.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "The master switch; nothing is sent to any model while it is off.",
+          "type": "boolean",
+          "default": false
+        },
+        "provider": {
+          "$ref": "#/$defs/AiProvider",
+          "default": "ollama"
+        },
+        "endpoint": {
+          "description": "The server URL; `provider`'s default when the provider changes.",
+          "type": "string",
+          "default": "http://localhost:11434"
+        },
+        "model": {
+          "description": "The chat model, as the server names it; `None` until chosen.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "embeddings_model": {
+          "description": "The model that embeds text for semantic search; `None` until chosen.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "AiProvider": {
+      "description": "The local model server the AI features talk to.",
+      "oneOf": [
+        {
+          "description": "Ollama, at its server root.",
+          "type": "string",
+          "const": "ollama"
+        },
+        {
+          "description": "LM Studio's OpenAI-compatible server.",
+          "type": "string",
+          "const": "lmstudio"
+        },
+        {
+          "description": "Any server speaking the OpenAI-compatible API, at the URL the user\ntypes (with its version path, e.g. `/v1`).",
+          "type": "string",
+          "const": "openai_compatible"
+        }
+      ]
     },
     "LogSettings": {
       "type": "object",

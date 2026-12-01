@@ -1,0 +1,83 @@
+---
+title: IA
+description: Conecta Parla con un modelo en tu propio ordenador con Ollama, LM Studio o un servidor compatible con OpenAI. Desactivado por defecto y solo local.
+---
+
+Las funciones de IA de Parla (puesta al día, resúmenes y Preguntar, a medida que
+lleguen) usan un modelo de lenguaje que se ejecuta en tu propio ordenador. Están
+desactivadas hasta que las actives, y esta versión solo habla con servidores de
+modelos locales: Ollama, LM Studio o cualquier servidor que hable la API
+compatible con OpenAI. Parla no tiene un servicio de IA propio ni envía nada a
+uno.
+
+## Configurar Ollama
+
+1. Instala [Ollama](https://ollama.com/) y ábrelo. Escucha en
+   `http://localhost:11434`.
+2. Instala un modelo de chat en un terminal, por ejemplo `ollama pull llama3.1`.
+   Para la búsqueda semántica, instala también un modelo de embeddings como
+   `ollama pull nomic-embed-text`.
+3. Abre **Ajustes > IA**, activa **Usar funciones de IA** y elige **Ollama**.
+4. Elige el **Modelo de chat** y el **Modelo de embeddings** en las listas y
+   pulsa **Probar conexión**.
+
+## Configurar LM Studio
+
+1. Instala [LM Studio](https://lmstudio.ai/), descarga un modelo e inicia su
+   servidor local (la pestaña Developer). Escucha en `http://localhost:1234/v1`.
+2. En **Ajustes > IA**, activa **Usar funciones de IA**, elige **LM Studio** y
+   escoge los modelos en las listas.
+3. Pulsa **Probar conexión**.
+
+## Otro servidor compatible con OpenAI
+
+Elige **Compatible con OpenAI** para cualquier otro servidor que ofrezca
+`/v1/models` y `/v1/chat/completions`, como el servidor de llama.cpp. El
+endpoint empieza siendo `http://localhost:8080/v1`; escribe la dirección del
+servidor en **Endpoint**, con su ruta de versión, y pulsa Intro para guardarla.
+Aún no se admiten claves para los servidores que las piden.
+
+## La página de IA
+
+- **Usar funciones de IA** es el interruptor general. Mientras está desactivado,
+  Parla no contacta con ningún servidor de modelos, ni siquiera para listarlos.
+- **Proveedor** elige el servidor. Al elegir uno también se fija su endpoint
+  local por defecto. Anthropic, OpenAI y Google aparecen como **Aún no
+  disponible**.
+- **Modelo de chat** y **Modelo de embeddings** listan los modelos que el
+  servidor indicó al abrir la página. **Actualizar** vuelve a preguntar; Parla
+  nunca pregunta con un temporizador.
+- **Probar conexión** lista los modelos y comprueba que el modelo de chat
+  elegido está instalado.
+
+Cuando algo falla, la página dice qué pasa y cómo arreglarlo:
+
+- **No se puede conectar**: nada respondió en el endpoint. Inicia el servidor,
+  revisa la dirección y pulsa **Reintentar**.
+- **El modelo no está instalado**: el servidor no tiene el modelo elegido. Con
+  Ollama, la tarjeta muestra el comando de instalación, como
+  `ollama pull llama3.1`, con un botón que lo copia. **Usar otro modelo** abre
+  la lista de modelos.
+- **Tardó demasiado**, **rechazó la clave** o **envió una respuesta que Parla no
+  puede leer**: comprueba que el servidor está en marcha y que el endpoint es la
+  dirección de su API, y pulsa **Reintentar**.
+
+## Privacidad
+
+La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al
+endpoint de la página de IA, y solo cuando usas una función de IA. Un servidor
+en `localhost`, `127.0.0.1` o `::1` lo mantiene todo en tu ordenador. Si
+escribes un endpoint en otra máquina, la página te avisa de que el texto que
+envíes a las funciones de IA sale de tu ordenador. Las peticiones nunca siguen
+una redirección ni pasan por un proxy, así que solo llegan a la dirección que
+escribiste.
+
+Los ajustes se guardan en `settings.json` bajo `ai`:
+
+| Clave                 | Significado                                                     |
+| --------------------- | --------------------------------------------------------------- |
+| `ai.enabled`          | El interruptor general, `false` por defecto                     |
+| `ai.provider`         | `ollama` (por defecto), `lmstudio` u `openai_compatible`        |
+| `ai.endpoint`         | La dirección del servidor, `http://localhost:11434` por defecto |
+| `ai.model`            | El modelo de chat, como lo llama el servidor, o `null`          |
+| `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                  |

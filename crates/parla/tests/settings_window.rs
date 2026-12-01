@@ -221,7 +221,7 @@ fn the_page_follows_the_settings_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn nav_lists_every_page_and_unbuilt_pages_offer_the_file(cx: &mut TestAppContext) {
+fn nav_lists_every_page_and_each_page_is_built(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (view, vcx) = open(cx, &paths);
     for page in Page::ALL {
@@ -234,8 +234,8 @@ fn nav_lists_every_page_and_unbuilt_pages_offer_the_file(cx: &mut TestAppContext
 
     click(vcx, "settings-nav-ai");
     assert_eq!(view.read_with(vcx, |v, _| v.page()), Page::Ai);
-    assert!(vcx.debug_bounds("settings-placeholder").is_some());
-    assert!(vcx.debug_bounds("settings-placeholder-open-file").is_some());
+    assert!(vcx.debug_bounds("settings-placeholder").is_none());
+    assert!(vcx.debug_bounds("settings-ai-enabled").is_some());
     assert!(vcx.debug_bounds("settings-clock-12h").is_none());
 
     click(vcx, "settings-nav-general");

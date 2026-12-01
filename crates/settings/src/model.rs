@@ -527,6 +527,68 @@ impl McpSettings {
     }
 }
 
+/// The local model server the AI features talk to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum AiProvider {
+    /// Ollama, at its server root.
+    #[default]
+    #[serde(rename = "ollama")]
+    Ollama,
+    /// LM Studio's OpenAI-compatible server.
+    #[serde(rename = "lmstudio")]
+    LmStudio,
+    /// Any server speaking the OpenAI-compatible API, at the URL the user
+    /// types (with its version path, e.g. `/v1`).
+    #[serde(rename = "openai_compatible")]
+    OpenAiCompatible,
+}
+
+impl AiProvider {
+    pub const ALL: [AiProvider; 3] = [
+        AiProvider::Ollama,
+        AiProvider::LmStudio,
+        AiProvider::OpenAiCompatible,
+    ];
+
+    /// Where the provider listens out of the box: always this machine.
+    pub fn default_endpoint(self) -> &'static str {
+        match self {
+            AiProvider::Ollama => "http://localhost:11434",
+            AiProvider::LmStudio => "http://localhost:1234/v1",
+            AiProvider::OpenAiCompatible => "http://localhost:8080/v1",
+        }
+    }
+}
+
+/// AI features (catch-up, summaries, Ask): off until the user turns them on,
+/// and only local model servers. An OpenAI-compatible endpoint's key lives in
+/// the keychain, never here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct AiSettings {
+    /// The master switch; nothing is sent to any model while it is off.
+    pub enabled: bool,
+    pub provider: AiProvider,
+    /// The server URL; `provider`'s default when the provider changes.
+    pub endpoint: String,
+    /// The chat model, as the server names it; `None` until chosen.
+    pub model: Option<String>,
+    /// The model that embeds text for semantic search; `None` until chosen.
+    pub embeddings_model: Option<String>,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: AiProvider::Ollama,
+            endpoint: AiProvider::Ollama.default_endpoint().into(),
+            model: None,
+            embeddings_model: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct LogSettings {
@@ -789,6 +851,7 @@ pub struct Settings {
     pub calls: CallSettings,
     pub updates: UpdateSettings,
     pub mcp: McpSettings,
+    pub ai: AiSettings,
     pub log: LogSettings,
     /// Local crash reports: `off`, `ask` or `local`. Never sent anywhere.
     pub crash_reports: CrashReports,
@@ -831,6 +894,7 @@ impl Default for Settings {
             calls: CallSettings::default(),
             updates: UpdateSettings::default(),
             mcp: McpSettings::default(),
+            ai: AiSettings::default(),
             log: LogSettings::default(),
             crash_reports: CrashReports::Ask,
             windows: WindowSettings::default(),
