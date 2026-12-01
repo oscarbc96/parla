@@ -414,11 +414,27 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             .map_err(db)?;
         }
         PersistOp::ReadMarker { conversation, ts } => {
-            c.execute(
-                "UPDATE conversations SET last_read = ?2 WHERE id = ?1",
-                params![&*conversation.0, ts_text(&ts)],
-            )
-            .map_err(db)?;
+            use rusqlite::OptionalExtension;
+            // The stored counts are the last snapshot's: a marker that reaches
+            // the stored `latest` leaves nothing unread, so they are cleared
+            // with it. Compared as timestamps, not text.
+            let latest = c
+                .query_row(
+                    "SELECT latest FROM conversations WHERE id = ?1",
+                    params![&*conversation.0],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+                .map_err(db)?
+                .flatten()
+                .map(mts);
+            let sql = if latest.is_some_and(|l| l > ts) {
+                "UPDATE conversations SET last_read = ?2 WHERE id = ?1"
+            } else {
+                "UPDATE conversations SET last_read = ?2, unread = 0, mentions = 0 WHERE id = ?1"
+            };
+            c.execute(sql, params![&*conversation.0, ts_text(&ts)])
+                .map_err(db)?;
         }
         PersistOp::ReplaceMessage(m) => upsert_message(c, codec, &m.id.conversation, &m)?,
         PersistOp::Reactions { id, reactions } => {
