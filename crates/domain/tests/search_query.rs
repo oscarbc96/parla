@@ -161,3 +161,18 @@ fn link_and_pin_are_remote_only() {
     q.has = vec![Has::Pin];
     assert!(!local_supported(&q));
 }
+
+#[test]
+fn fold_diacritics_matches_the_index() {
+    use std::borrow::Cow;
+    assert!(matches!(
+        domain::fold_diacritics("cafe"),
+        Cow::Borrowed("cafe")
+    ));
+    assert_eq!(
+        domain::fold_diacritics("café José Ñandú"),
+        "cafe Jose Nandu"
+    );
+    assert_eq!(domain::fold_diacritics("cafe\u{301}"), "cafe");
+    assert_eq!(domain::fold_diacritics("日本"), "日本");
+}

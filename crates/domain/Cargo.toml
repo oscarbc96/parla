@@ -23,6 +23,7 @@ path = "tests/it.rs"
 settings = { path = "../settings", default-features = false }
 i18n = { path = "../i18n" }
 futures.workspace = true
+icu_normalizer.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

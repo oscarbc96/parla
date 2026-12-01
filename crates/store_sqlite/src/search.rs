@@ -84,12 +84,12 @@ pub fn fts_query(user: &str) -> Option<String> {
     Some(parts.join(" "))
 }
 
-/// Lowercased alphanumeric runs of `s`: the same split the FTS index
+/// Lowercased, accent-folded alphanumeric runs of `s`: the same split the FTS index
 /// (unicode61) makes, so `well-known` is `well` + `known`.
 fn tokens(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
-        .map(str::to_lowercase)
+        .map(|t| domain::fold_diacritics(t).to_lowercase())
 }
 
 /// A token a snippet looks for; `prefix` matches any token starting with it.

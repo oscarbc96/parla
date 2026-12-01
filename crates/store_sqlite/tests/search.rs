@@ -147,3 +147,26 @@ async fn snippet_shows_hit_inside_punctuated_word() {
         );
     }
 }
+
+/// The index folds accents (`cafe` finds `café`); the snippet has to as well.
+#[tokio::test]
+async fn snippet_shows_hit_with_accent() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    let lead: Vec<String> = (1..=20).map(|i| format!("w{i}")).collect();
+    let lead = lead.join(" ");
+    put(
+        &s,
+        vec![msg("C1", "1.000000", &format!("{lead} café tail"))],
+    )
+    .await;
+    for query in ["cafe", "caf*", "CAFÉ"] {
+        let hits = s.search(&w(), query, 10).await.unwrap();
+        assert_eq!(hits.len(), 1, "query {query}");
+        assert!(
+            hits[0].snippet.contains("café"),
+            "query {query}: snippet {:?} omits café",
+            hits[0].snippet
+        );
+    }
+}

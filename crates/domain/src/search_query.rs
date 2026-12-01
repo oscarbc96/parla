@@ -6,6 +6,7 @@
 //! exclusive, like `before:` and `after:`. Warnings carry the offending token
 //! as typed; the UI words them through the catalog.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use jiff::civil::Date;
@@ -14,6 +15,25 @@ use crate::ids::{ConversationId, MessageId, UserId};
 use crate::model::{ConversationKind, Member};
 use crate::search::{Has, MessageHit, SearchQuery};
 use crate::state::WorkspaceState;
+
+/// `s` with accents removed the way the search index (unicode61) folds
+/// them: canonical decomposition, then combining marks dropped, so `café`
+/// is `cafe`. ASCII input is returned as is, without allocating.
+pub fn fold_diacritics(s: &str) -> Cow<'_, str> {
+    if s.is_ascii() {
+        return Cow::Borrowed(s);
+    }
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd().normalize(s);
+    if nfd.chars().any(is_combining_mark) {
+        Cow::Owned(nfd.chars().filter(|c| !is_combining_mark(*c)).collect())
+    } else {
+        Cow::Owned(nfd.into_owned())
+    }
+}
+
+fn is_combining_mark(c: char) -> bool {
+    matches!(c, '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
+}
 
 /// A query split into free text and operators. Never an error.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

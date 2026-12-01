@@ -526,3 +526,11 @@ fn copy_link_puts_the_hit_link_on_the_clipboard(cx: &mut TestAppContext) {
         Some("https://example.invalid/1.000001")
     );
 }
+
+#[test]
+fn highlight_folds_accents_like_the_index() {
+    let s = "un café y José";
+    assert_eq!(highlight_spans(s, "cafe"), vec![3..8]);
+    assert_eq!(highlight_spans(s, "jose"), vec![11..16]);
+    assert_eq!(highlight_spans(s, "CAFÉ"), vec![3..8]);
+}
