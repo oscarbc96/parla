@@ -26,6 +26,9 @@ pub enum MessageAction {
     PreviewLinks,
     /// Open the GitHub previewer's issue form filled in from the message.
     CreateIssue,
+    /// A plugin's own message action: the index into the source's
+    /// [`PluginMenuAction`] list for the message.
+    Plugin(u8),
     Edit,
     Delete,
 }
@@ -46,6 +49,8 @@ impl MessageAction {
             MessageAction::OpenInNewWindow => t!(l, "message-action-open-window"),
             MessageAction::PreviewLinks => t!(l, "message-action-preview-links"),
             MessageAction::CreateIssue => t!(l, "message-action-create-issue"),
+            // The menu shows the plugin's own title (see `PluginMenuAction`).
+            MessageAction::Plugin(_) => t!(l, "message-actions-plugins"),
             MessageAction::Edit => t!(l, "message-action-edit"),
             MessageAction::Delete => t!(l, "message-action-delete"),
         }
@@ -65,6 +70,7 @@ impl MessageAction {
             MessageAction::OpenInNewWindow => IconName::External,
             MessageAction::PreviewLinks => IconName::Eye,
             MessageAction::CreateIssue => IconName::Plus,
+            MessageAction::Plugin(_) => IconName::Plug,
             MessageAction::Edit => IconName::Pencil,
             MessageAction::Delete => IconName::Trash,
         }
@@ -86,7 +92,30 @@ impl MessageAction {
             | MessageAction::Unpin
             | MessageAction::OpenInNewWindow => 1,
             MessageAction::Edit | MessageAction::Delete => 2,
-            MessageAction::PreviewLinks | MessageAction::CreateIssue => 3,
+            MessageAction::PreviewLinks | MessageAction::CreateIssue | MessageAction::Plugin(_) => {
+                3
+            }
+        }
+    }
+
+    /// A small number unique to the action, for element ids.
+    pub fn ordinal(self) -> usize {
+        match self {
+            MessageAction::ReplyInThread => 0,
+            MessageAction::AddReaction => 1,
+            MessageAction::Save => 2,
+            MessageAction::RemoveSaved => 3,
+            MessageAction::RemindMe => 4,
+            MessageAction::Pin => 5,
+            MessageAction::Unpin => 6,
+            MessageAction::CopyLink => 7,
+            MessageAction::MarkUnread => 8,
+            MessageAction::OpenInNewWindow => 9,
+            MessageAction::PreviewLinks => 10,
+            MessageAction::CreateIssue => 11,
+            MessageAction::Edit => 12,
+            MessageAction::Delete => 13,
+            MessageAction::Plugin(ix) => 14 + usize::from(ix),
         }
     }
 
@@ -95,6 +124,19 @@ impl MessageAction {
         self == MessageAction::Delete
     }
 }
+
+/// One message action a plugin adds (its manifest's `[[message_actions]]`),
+/// as the menu shows it in the plugins' group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginMenuAction {
+    /// The plugin's name, on the entry's tag.
+    pub plugin: gpui::SharedString,
+    /// The entry's title, as the plugin's manifest gives it.
+    pub label: gpui::SharedString,
+}
+
+/// Most plugin actions one message's menu lists.
+pub const MAX_PLUGIN_ACTIONS: usize = 16;
 
 /// The actions of `m`, in menu order. `own` is whether the user wrote it and
 /// `has_link` whether the provider can make a link to it.

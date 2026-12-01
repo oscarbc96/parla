@@ -6,6 +6,7 @@
 mod common;
 
 mod caps;
+mod composer_checks;
 mod engine;
 mod examples;
 mod host_api;

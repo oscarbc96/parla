@@ -24,6 +24,7 @@ mod command_palette;
 mod completion;
 mod composer;
 mod composer_extras;
+mod composer_presend;
 mod composer_snippet;
 mod composer_staging;
 mod composer_typing;

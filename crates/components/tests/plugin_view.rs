@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use components::message_actions::MessageAction;
+use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
 use components::timeline::{LinkPreview, LinkPreviewState};
 use components::{PluginPanel, PluginPanelEvent, Timeline, TimelineSource};
@@ -588,6 +588,10 @@ struct Src {
     issue: Option<SharedString>,
     /// Messages `create_issue` was asked for.
     issues: Vec<String>,
+    /// What `plugin_actions` offers on every message.
+    plugin_actions: Vec<PluginMenuAction>,
+    /// The plugin actions run: message and index.
+    ran: Vec<(String, usize)>,
 }
 
 /// Plain text, plus the provider's own card for the link when one is set.
@@ -653,6 +657,12 @@ impl TimelineSource for Src {
     }
     fn create_issue(&mut self, m: &Message, _: &mut App) {
         self.issues.push(m.id.ts.0.to_string());
+    }
+    fn plugin_actions(&self, _: &Message, _: &App) -> Vec<PluginMenuAction> {
+        self.plugin_actions.clone()
+    }
+    fn run_plugin_action(&mut self, m: &Message, ix: usize, _: &mut App) {
+        self.ran.push((m.id.ts.0.to_string(), ix));
     }
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
         self.state.windows.get(c)
@@ -759,6 +769,8 @@ fn timeline_with_card<'a>(
         requested: Vec::new(),
         issue: None,
         issues: Vec::new(),
+        plugin_actions: Vec::new(),
+        ran: Vec::new(),
     });
     let source = src.clone();
     let (view, vcx) =
@@ -1212,4 +1224,49 @@ fn create_issue_sits_in_the_plugin_group_and_only_hands_the_message_over(cx: &mu
     assert!(vcx.debug_bounds("message-action-PreviewLinks").is_none());
     assert!(vcx.debug_bounds("message-action-CreateIssue").is_some());
     assert!(vcx.debug_bounds("message-actions-plugin").is_some());
+}
+
+#[gpui::test]
+fn plugin_message_actions_join_the_plugin_group_and_run_by_index(cx: &mut TestAppContext) {
+    let (src, view, vcx) = timeline(cx, vec![]);
+    let link = MessageId {
+        conversation: cid("C1"),
+        ts: domain::MessageTs("2000.000001".into()),
+    };
+    let action = |plugin: &str, label: &str| PluginMenuAction {
+        plugin: plugin.to_owned().into(),
+        label: label.to_owned().into(),
+    };
+    src.update(vcx, |s, cx| {
+        s.issue = Some("GitHub previewer".into());
+        s.plugin_actions = vec![
+            action("Lingo", "Translate with Lingo"),
+            action("Standup helper", "Add to standup"),
+        ];
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    // After the previewer's entry, before Edit and Delete.
+    view.update(vcx, |t, cx| {
+        let actions = t.actions(&link, cx);
+        let at = actions
+            .iter()
+            .position(|a| *a == MessageAction::CreateIssue)
+            .unwrap();
+        assert_eq!(
+            actions[at + 1..at + 3],
+            [MessageAction::Plugin(0), MessageAction::Plugin(1)]
+        );
+        assert!(actions[at + 3..].iter().all(|a| a.group() == 2));
+    });
+    view.update(vcx, |t, cx| t.open_menu(link, cx));
+    vcx.run_until_parked();
+    // One "Plugins" heading; each entry names its plugin.
+    assert!(vcx.debug_bounds("message-actions-plugin").is_some());
+    assert!(vcx.debug_bounds("message-action-tag-Plugin(1)").is_some());
+    click(vcx, "message-action-Plugin(1)");
+    src.read_with(vcx, |s, _| {
+        assert_eq!(s.ran, [("2000.000001".to_string(), 1)]);
+        assert!(s.issues.is_empty());
+    });
 }

@@ -180,6 +180,18 @@ composer-typing =
         [2] { $first } i { $second } estan escrivint
        *[other] Diverses persones estan escrivint
     }
+# The strip above the composer when a plugin's pre-send check found
+# something in the draft. $count is how many issues.
+composer-presend-chip =
+    { $count ->
+        [one] Revisió abans d'enviar: 1 problema
+       *[other] Revisió abans d'enviar: { $count } problemes
+    }
+# After the issue's own text: "… · from Spellguard plugin".
+composer-presend-from = del connector { $plugin }
+composer-presend-fix = Corregeix
+composer-presend-send-anyway = Envia igualment
+composer-presend-edit = Edita
 composer-edit-placeholder = Edita el missatge
 composer-reply-placeholder = Respon…
 composer-reply-in-thread-placeholder = Respon al fil
@@ -779,6 +791,8 @@ message-action-copy-link = Copia l'enllaç
 message-action-mark-unread = Marca com a no llegit
 message-action-open-window = Obre en una finestra nova
 message-action-preview-links = Mostra les previsualitzacions dels enllaços
+# Heading of the message menu's group of entries that plugins add.
+message-actions-plugins = Connectors
 message-action-create-issue = Crea una incidència a partir del missatge
 message-action-edit = Edita el missatge
 message-action-delete = Elimina el missatge

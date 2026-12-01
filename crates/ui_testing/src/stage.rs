@@ -794,6 +794,10 @@ impl Stage {
             if let Some(stage) = d.clip {
                 stage_clip_recorder(&composer, stage, cx);
             }
+            if !d.presend.is_empty() {
+                let findings = d.presend.clone();
+                composer.update(cx, |c, cx| c.show_presend(findings, cx));
+            }
             if let Some(stage) = d.send_later {
                 composer.update(cx, |c, cx| {
                     c.open_send_later(cx);

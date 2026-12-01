@@ -448,6 +448,17 @@ pub trait ComposerSource {
     fn conversation_placeholder(&self, _c: &ConversationId) -> Option<SharedString> {
         None
     }
+    /// Pre-send checks of `draft`, the text about to be sent: `None` when
+    /// no plugin checks drafts, so Send goes out at once; otherwise a task
+    /// with the findings of the checks that answered within their time
+    /// budget (a slow or failing check is skipped, never waited on).
+    fn presend_check(
+        &mut self,
+        _draft: &str,
+        _cx: &mut App,
+    ) -> Option<gpui::Task<Vec<crate::presend::PresendFinding>>> {
+        None
+    }
     /// Presets, zone and capability for the Send later menu.
     fn send_later(&self, _cx: &App) -> crate::send_later::SendLaterConfig {
         crate::send_later::SendLaterConfig {
@@ -561,9 +572,32 @@ pub struct Composer<S: ComposerSource + 'static> {
     join_text: JoinText,
     /// The clip recorder and its review, in place of the message box while open.
     recorder: recorder::RecorderUi,
+    /// Pre-send checks running on the draft, or their findings on show.
+    presend: Option<Presend>,
     _input_changed: Subscription,
     /// Tells the session about the user's own typing (never a restored draft).
     _input_typed: Subscription,
+}
+
+/// Pre-send checks of one draft: `text` is the draft as it was checked, so
+/// an edit to it drops the checks or their findings.
+enum Presend {
+    Checking {
+        text: String,
+        _task: gpui::Task<()>,
+    },
+    Found {
+        text: String,
+        findings: Vec<crate::presend::PresendFinding>,
+    },
+}
+
+impl Presend {
+    fn text(&self) -> &str {
+        match self {
+            Presend::Checking { text, .. } | Presend::Found { text, .. } => text,
+        }
+    }
 }
 
 /// The Join strip's words in the active language.
@@ -613,7 +647,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
             }));
         });
         // Repaint with the input (placeholder, focus ring).
-        let sub = cx.observe(&input, |this, _, cx| {
+        let sub = cx.observe(&input, |this, input, cx| {
+            if this
+                .presend
+                .as_ref()
+                .is_some_and(|p| p.text() != input.read(cx).text())
+            {
+                this.presend = None;
+            }
             this.refresh_popup(cx);
             cx.notify();
         });
@@ -691,6 +732,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_shown: false,
             join_text: JoinText::new(cx),
             recorder: recorder::RecorderUi::default(),
+            presend: None,
             _input_changed: sub,
             _input_typed: typed,
         }
@@ -1156,6 +1198,97 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     /// Three fading dots and the "is typing" line, above the draft.
+    /// The pre-send strip (board PluginPanel): a warning chip with the
+    /// number of issues, the first issue and its plugin, then Fix (when the
+    /// issue has one), Send anyway and Edit.
+    fn render_presend(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let Some(Presend::Found { findings, .. }) = &self.presend else {
+            return None;
+        };
+        let has_fix = findings.first()?.fix.is_some();
+        let count = findings.len();
+        let line = self.presend_text(cx)?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let warning = theme.status().warning;
+        let chip_label = t!(cx, "composer-presend-chip", count = count).into_owned();
+        let chip = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_2)
+            .px(metrics::SPACE_4)
+            .py(metrics::SPACE_1)
+            .rounded_full()
+            .bg(tokens.warning_soft)
+            .text_color(warning)
+            .text_size(metrics::FONT_SIZE_2XS)
+            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+            .child(
+                crate::icon::Icon::new(crate::icon::IconName::Alert)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(warning),
+            )
+            .child(chip_label);
+        let button = |id: &'static str, label: String, kind| {
+            crate::controls::button_small(id, label, kind, &colors)
+                .debug_selector(move || id.into())
+                .flex_none()
+        };
+        let fix = has_fix.then(|| {
+            let b = button(
+                "composer-presend-fix",
+                t!(cx, "composer-presend-fix").into_owned(),
+                crate::controls::ButtonKind::Primary,
+            );
+            crate::controls::on_activate(b, cx, |this, _, cx| this.presend_fix(cx))
+        });
+        let anyway = crate::controls::on_activate(
+            button(
+                "composer-presend-send-anyway",
+                t!(cx, "composer-presend-send-anyway").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+            ),
+            cx,
+            |this, _, cx| this.send_unchecked(cx),
+        );
+        let edit = crate::controls::on_activate(
+            button(
+                "composer-presend-edit",
+                t!(cx, "composer-presend-edit").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+            ),
+            cx,
+            |this, _, cx| this.presend_edit(cx),
+        );
+        Some(
+            div()
+                .id("composer-presend")
+                .debug_selector(|| "composer-presend".into())
+                .role(gpui::Role::Status)
+                .aria_label(line.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .pb(metrics::SPACE_3)
+                .child(chip)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(line),
+                )
+                .children(fix)
+                .child(anyway)
+                .child(edit)
+                .into_any_element(),
+        )
+    }
+
     fn render_typing(&self, cx: &App) -> Option<gpui::AnyElement> {
         let (text, names) = self.typing_line(cx)?;
         let label = text.clone();
@@ -2209,6 +2342,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     fn reset(&mut self, cx: &mut Context<Self>) {
+        self.presend = None;
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.editing = None;
         self.edit_original = None;
@@ -2400,6 +2534,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
             cx.notify();
             return;
         }
+        // Plugins check the draft first; it goes out when they find nothing.
+        if self.start_presend(cx) {
+            return;
+        }
+        self.emit_body(body, cx);
+    }
+
+    /// Sends `body`: the edit, the reply or the message the composer is in.
+    fn emit_body(&mut self, body: ComposedText, cx: &mut Context<Self>) {
         let ev = match (self.editing.take(), self.reply_root.clone()) {
             (Some(id), _) => ComposerEvent::SubmitEdit { id, body },
             (None, Some(root)) => ComposerEvent::SubmitReply {
@@ -2412,6 +2555,110 @@ impl<S: ComposerSource + 'static> Composer<S> {
         self.reset(cx);
         cx.emit(ev);
         cx.notify();
+    }
+
+    /// Asks the session's pre-send checks about the draft. Returns whether
+    /// they run (the send then waits for them); `false` when no plugin
+    /// checks drafts. A second Send while they run does nothing more.
+    fn start_presend(&mut self, cx: &mut Context<Self>) -> bool {
+        if matches!(self.presend, Some(Presend::Checking { .. })) {
+            return true;
+        }
+        let text = self.input.read(cx).text().to_owned();
+        let Some(task) = self.session.update(cx, |s, cx| s.presend_check(&text, cx)) else {
+            return false;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            let findings = task.await;
+            this.update(cx, |this, cx| this.presend_done(findings, cx))
+                .ok();
+        });
+        self.presend = Some(Presend::Checking { text, _task: task });
+        true
+    }
+
+    /// The checks answered: the draft goes out when they found nothing,
+    /// otherwise the strip shows their findings. A draft edited meanwhile
+    /// has already dropped them.
+    fn presend_done(
+        &mut self,
+        findings: Vec<crate::presend::PresendFinding>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Presend::Checking { text, .. }) = self.presend.take() else {
+            return;
+        };
+        if text != self.input.read(cx).text() {
+            return;
+        }
+        if findings.is_empty() {
+            self.send_unchecked(cx);
+        } else {
+            self.presend = Some(Presend::Found { text, findings });
+            cx.notify();
+        }
+    }
+
+    /// Sends the draft as it is, without checks (Send anyway, or after
+    /// checks that found nothing).
+    fn send_unchecked(&mut self, cx: &mut Context<Self>) {
+        self.presend = None;
+        let Some(body) = trimmed_body(&self.composed(cx)) else {
+            cx.notify();
+            return;
+        };
+        self.emit_body(body, cx);
+    }
+
+    /// Fix: the first finding's replacement goes into the draft; the strip
+    /// moves on to the next finding, or closes after the last.
+    fn presend_fix(&mut self, cx: &mut Context<Self>) {
+        let Some(Presend::Found { text, findings }) = &self.presend else {
+            return;
+        };
+        let Some((fixed, rest)) = crate::presend::apply_fix(text, findings, 0) else {
+            return;
+        };
+        let range = findings[0].range.clone();
+        let with = findings[0].fix.clone().unwrap_or_default();
+        self.presend = (!rest.is_empty()).then(|| Presend::Found {
+            text: fixed,
+            findings: rest,
+        });
+        self.input
+            .update(cx, |i, cx| i.replace_range(range, &with, cx));
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// Shows `findings` for the draft as it is now, as if the checks had
+    /// just answered (tests and visual scenarios).
+    pub fn show_presend(
+        &mut self,
+        findings: Vec<crate::presend::PresendFinding>,
+        cx: &mut Context<Self>,
+    ) {
+        let text = self.input.read(cx).text().to_owned();
+        self.presend = (!findings.is_empty()).then_some(Presend::Found { text, findings });
+        cx.notify();
+    }
+
+    /// Edit: the strip closes and the draft keeps the focus.
+    fn presend_edit(&mut self, cx: &mut Context<Self>) {
+        self.presend = None;
+        self.refocus = true;
+        cx.notify();
+    }
+
+    /// The strip's line for the first finding ("<message> · from <plugin>
+    /// plugin"), while findings show.
+    pub fn presend_text(&self, cx: &App) -> Option<String> {
+        let Some(Presend::Found { findings, .. }) = &self.presend else {
+            return None;
+        };
+        let f = findings.first()?;
+        let from = t!(cx, "composer-presend-from", plugin = f.plugin.to_string());
+        Some([f.message.as_ref(), from.as_ref()].join(" · "))
     }
 
     /// Opens the Send later menu for the text in the field. Nothing opens for
@@ -4503,6 +4750,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             float_above(card)
         });
         let typing = self.render_typing(cx);
+        let presend = self.render_presend(cx);
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
         let toolbar = self.render_toolbar(cx);
@@ -4597,6 +4845,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             .children(slash_menu)
             .children(send_later_menu)
             .children(typing)
+            .children(presend)
             .child(
                 div()
                     .debug_selector(|| "composer-frame".into())

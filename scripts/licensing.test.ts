@@ -96,6 +96,7 @@ describe("licensing", () => {
       "crates/parla_plugin_api/Cargo.toml",
       "plugins/sdk-rust/Cargo.toml",
       "plugins/examples/hello-command/Cargo.toml",
+      "plugins/examples/todo-check/Cargo.toml",
     ]);
     for (const { path, license } of manifests()) {
       if (path === "Cargo.toml") continue;

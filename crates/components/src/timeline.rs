@@ -177,6 +177,19 @@ pub trait TimelineSource {
     /// Opens that plugin's issue form filled in from `m`. Nothing is created
     /// until the user presses Create issue there and allows it.
     fn create_issue(&mut self, _m: &Message, _cx: &mut App) {}
+    /// The message actions plugins add to `m`'s menu (each plugin's
+    /// `[[message_actions]]`), in order; the menu lists the first
+    /// [`MAX_PLUGIN_ACTIONS`](crate::message_actions::MAX_PLUGIN_ACTIONS).
+    fn plugin_actions(
+        &self,
+        _m: &Message,
+        _cx: &App,
+    ) -> Vec<crate::message_actions::PluginMenuAction> {
+        Vec::new()
+    }
+    /// The user picked plugin action `ix` (an index into
+    /// [`Self::plugin_actions`]) on `m`.
+    fn run_plugin_action(&mut self, _m: &Message, _ix: usize, _cx: &mut App) {}
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow>;
     /// The thread under `root` is open in a panel: its summary pill shows the
     /// open state and the root row reads as selected.
@@ -1886,6 +1899,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             }
             if s.issue_offer(&m, cx).is_some() {
                 out.insert(at, MessageAction::CreateIssue);
+                at += 1;
+            }
+            let plugin = s.plugin_actions(&m, cx).len();
+            for ix in 0..plugin.min(crate::message_actions::MAX_PLUGIN_ACTIONS) {
+                out.insert(at, MessageAction::Plugin(ix as u8));
+                at += 1;
             }
         }
         out
@@ -1996,6 +2015,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             MessageAction::CreateIssue => {
                 if let Some(m) = self.find(&id, cx) {
                     self.session.update(cx, |s, cx| s.create_issue(&m, cx));
+                }
+            }
+            MessageAction::Plugin(ix) => {
+                if let Some(m) = self.find(&id, cx) {
+                    self.session
+                        .update(cx, |s, cx| s.run_plugin_action(&m, usize::from(ix), cx));
                 }
             }
             MessageAction::Edit => {
@@ -2399,6 +2424,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         .into_any_element()
     }
 
+    /// The plugins that add entries to message `id`'s plugins group.
+    fn plugin_entries(&self, id: &MessageId, cx: &App) -> PluginEntries {
+        let s = self.session.read(cx);
+        match self.find(id, cx) {
+            Some(m) => PluginEntries {
+                preview: s.preview_offer(&m, cx),
+                issue: s.issue_offer(&m, cx),
+                actions: s.plugin_actions(&m, cx),
+            },
+            None => PluginEntries {
+                preview: None,
+                issue: None,
+                actions: Vec::new(),
+            },
+        }
+    }
+
     /// The actions menu, a 300 px popover row per action: icon, label and the
     /// key the action is bound to, a divider between groups, Delete in danger.
     fn actions_menu(
@@ -2416,6 +2458,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let hover = colors.element_hover;
         let mut rows: Vec<AnyElement> = Vec::with_capacity(actions.len() * 2);
         let mut group: Option<u8> = None;
+        let mut plugin_entries: Option<PluginEntries> = None;
         for (slot, a) in actions.into_iter().enumerate() {
             let g = a.group();
             if group.is_some_and(|prev| prev != g) {
@@ -2428,17 +2471,17 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .into_any_element(),
                 );
             }
-            if a.group() == 3
-                && group != Some(3)
-                && let Some(plugin) = self.find(id, cx).and_then(|m| {
-                    let s = self.session.read(cx);
-                    match a {
-                        MessageAction::PreviewLinks => s.preview_offer(&m, cx),
-                        _ => s.issue_offer(&m, cx),
-                    }
-                })
-            {
-                // The plugins' group is headed by the plugin's own name.
+            // The plugin that adds an entry of the plugins' group, and the
+            // entry's own title for a plugin's message action.
+            let (plugin, title) = if g == 3 {
+                plugin_entries
+                    .get_or_insert_with(|| self.plugin_entries(id, cx))
+                    .entry(a)
+            } else {
+                (None, None)
+            };
+            if g == 3 && group != Some(3) {
+                // The board's "Plugins" heading; each entry names its plugin.
                 rows.push(
                     div()
                         .debug_selector(|| "message-actions-plugin".into())
@@ -2447,12 +2490,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .text_size(themes::metrics::FONT_SIZE_2XS)
                         .font_weight(themes::metrics::FONT_WEIGHT_SEMIBOLD)
                         .text_color(parla_tokens(&theme).text_subtle)
-                        .child(plugin.to_uppercase())
+                        .child(t!(l, "message-actions-plugins").to_uppercase())
                         .into_any_element(),
                 );
             }
             group = Some(g);
-            let label = a.label(&l);
+            let label = title.map_or_else(|| a.label(&l), |t| t.to_string());
+            let tag = plugin.map(|name| {
+                div()
+                    .debug_selector(move || format!("message-action-tag-{a:?}"))
+                    .flex_none()
+                    .max_w(themes::metrics::LAYOUT_POPOVER_MD / 3.0)
+                    .truncate()
+                    .px(themes::metrics::SPACE_3)
+                    .rounded(themes::metrics::RADIUS_SM)
+                    .bg(parla_tokens(&theme).bg_sunken)
+                    .text_size(themes::metrics::FONT_SIZE_2XS)
+                    .text_color(colors.text_muted)
+                    .child(name)
+            });
             let danger = a.danger().then(|| theme.status().error);
             let shortcut = action_shortcut(a, window, &self.focus, os);
             let target = id.clone();
@@ -2477,7 +2533,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         .size(themes::metrics::ICON_SIZE_MD)
                         .color(danger.unwrap_or(colors.text_muted)),
                 )
-                .child(div().flex_1().min_w_0().child(label))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(tag)
                 .children(shortcut.map(|keys| {
                     crate::keycap::kbd(keys, colors.border, colors.text_muted, cx)
                         .bg(colors.surface_background)
@@ -3365,7 +3422,7 @@ fn hover_bar_button<S: TimelineSource + 'static>(
     crate::controls::icon_button_styled(
         (
             "timeline-hover-action",
-            ix.wrapping_mul(16).wrapping_add(action as usize),
+            ix.wrapping_mul(32).wrapping_add(action.ordinal()),
         ),
         action.icon(),
         label.clone(),
@@ -3383,6 +3440,30 @@ fn hover_bar_button<S: TimelineSource + 'static>(
     .aria_label(label)
     .debug_selector(move || format!("message-hover-{action:?}"))
     .into_any_element()
+}
+
+/// Who adds the entries of a message's plugins group: the previewer's
+/// name for its two entries, each plugin action's plugin and title.
+struct PluginEntries {
+    preview: Option<SharedString>,
+    issue: Option<SharedString>,
+    actions: Vec<crate::message_actions::PluginMenuAction>,
+}
+
+impl PluginEntries {
+    /// The plugin's name and, for a plugin action, its title.
+    fn entry(&self, a: MessageAction) -> (Option<SharedString>, Option<SharedString>) {
+        match a {
+            MessageAction::PreviewLinks => (self.preview.clone(), None),
+            MessageAction::CreateIssue => (self.issue.clone(), None),
+            MessageAction::Plugin(ix) => {
+                self.actions.get(usize::from(ix)).map_or((None, None), |p| {
+                    (Some(p.plugin.clone()), Some(p.label.clone()))
+                })
+            }
+            _ => (None, None),
+        }
+    }
 }
 
 /// The keys the keymap binds to the action on the timeline ("⌘⇧T"), if any.
@@ -3409,7 +3490,8 @@ fn action_shortcut(
         MessageAction::RemindMe
         | MessageAction::OpenInNewWindow
         | MessageAction::PreviewLinks
-        | MessageAction::CreateIssue => {
+        | MessageAction::CreateIssue
+        | MessageAction::Plugin(_) => {
             return None;
         }
     };

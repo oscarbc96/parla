@@ -1,0 +1,337 @@
+//! Pre-send checks and plugin message actions through the plugin manager,
+//! with real guests installed from file: `plugins/examples/todo-check` (a
+//! `kind = "check"` composer transform) and the `views` test guest (a
+//! `[[message_actions]]` entry that copies what it was handed).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use parla::plugins::manager::{
+    ManagerConfig, PRESEND_BUDGET, PluginManager, PluginMessageAction, PresendCheck, within_budget,
+};
+use parla::plugins::secrets::MemorySecrets;
+use parla::plugins::ui::UiSink;
+use plugin_host::backend::{ApiError, UiReply, UiRequest};
+use plugin_host::package::pack;
+use plugin_host::view::{InvokeContext, MessageRef};
+use settings::{ConfigPaths, PluginsSettings, SettingsStore};
+use store::MemoryAppStore;
+use tokio::runtime::Runtime;
+
+const TODO_MANIFEST: &str = include_str!("../../../plugins/examples/todo-check/plugin.toml");
+
+/// The `views` test guest's contributions, without `exec` (a file install
+/// refuses programs).
+const ACTIONS_MANIFEST: &str = r#"id = "views-test"
+name = "Views"
+version = "0.1.0"
+api = "0.1"
+license = "MIT"
+activation = ["message_action:copy", "render:echo", "panel:main"]
+
+[capabilities]
+panel = true
+clipboard_write = true
+
+[[renderers]]
+id = "echo"
+patterns = ["code.example.test/*/*"]
+
+[[message_actions]]
+id = "copy"
+title = "Copy reference"
+
+[[panels]]
+id = "main"
+title = "Main"
+icon = "plugin"
+"#;
+
+fn runtime() -> Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+fn wasm(name: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/plugins")
+        .join(format!("{name}.wasm"));
+    assert!(
+        path.exists(),
+        "{}: missing; run `mise run plugins:build`",
+        path.display()
+    );
+    path
+}
+
+/// `manifest` with the built component `wasm`, packed into `dir`.
+fn package(dir: &Path, manifest: &str, wasm: &Path) -> PathBuf {
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("plugin.toml"), manifest).unwrap();
+    std::fs::copy(wasm, src.path().join("plugin.wasm")).unwrap();
+    std::fs::write(src.path().join("LICENSE"), "MIT").unwrap();
+    let path = dir.join("plugin.parlaplugin");
+    std::fs::write(&path, pack(src.path()).unwrap()).unwrap();
+    path
+}
+
+#[derive(Default)]
+struct RecordingUi {
+    requests: Mutex<Vec<UiRequest>>,
+}
+
+impl UiSink for RecordingUi {
+    fn call(&self, _: &str, request: UiRequest) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        self.requests.lock().unwrap().push(request);
+        Box::pin(async { Ok(UiReply::Done) })
+    }
+}
+
+struct Harness {
+    _dir: tempfile::TempDir,
+    paths: ConfigPaths,
+    ui: Arc<RecordingUi>,
+    manager: PluginManager,
+    /// The install dialog's rows, by id.
+    consent: Vec<&'static str>,
+}
+
+impl Harness {
+    /// A manager with `manifest` (built as `wasm_name`) installed from file.
+    fn installed(rt: &Runtime, manifest: &str, wasm_name: &str) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path().join("config"));
+        std::fs::create_dir_all(&paths.root).unwrap();
+        std::fs::write(&paths.settings, "{}\n").unwrap();
+        let ui = Arc::new(RecordingUi::default());
+        let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
+            .with_plugins_dir(paths.plugins_dir.clone())
+            .with_store(Arc::new(MemoryAppStore::default()))
+            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+            .with_ui(ui.clone());
+        let secrets = Arc::new(MemorySecrets::new());
+        let manager = PluginManager::with_parts(
+            config,
+            secrets.clone(),
+            secrets,
+            Arc::new(parla::plugins::backend::HttpTransport::new()),
+        );
+        let file = package(dir.path(), manifest, &wasm(wasm_name));
+        let consent = rt.block_on(async {
+            let consent = manager.prepare_file_install(&file).await.unwrap();
+            manager.commit_file_install(true).await.unwrap();
+            consent.rows.iter().map(|r| r.id).collect()
+        });
+        Self {
+            _dir: dir,
+            paths,
+            ui,
+            manager,
+            consent,
+        }
+    }
+
+    fn plugins(&self) -> PluginsSettings {
+        SettingsStore::load(self.paths.clone())
+            .current()
+            .plugins
+            .clone()
+    }
+}
+
+#[test]
+fn an_installed_check_finds_a_todo_and_offers_its_fix() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, TODO_MANIFEST, "todo_check");
+    // The install dialog said the plugin reads the draft before it is sent.
+    assert_eq!(h.consent, ["plugin-cap-composer-check"]);
+    let plugins = h.plugins();
+    assert_eq!(
+        h.manager.presend_checks(&plugins),
+        [PresendCheck {
+            plugin: "todo-check".to_owned(),
+            name: "TODO check".to_owned(),
+            check: "todo".to_owned(),
+        }]
+    );
+    // The first call starts the plugin: give it time, as a later send would.
+    let issues = rt.block_on(h.manager.run_presend_checks(
+        &plugins,
+        "Ship TODO: tests",
+        Duration::from_secs(10),
+    ));
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].name, "TODO check");
+    assert_eq!(issues[0].issue.range, 5..11);
+    assert_eq!(issues[0].issue.fix.as_deref(), Some(""));
+    // Warm, it answers within the real budget; a clean draft has nothing.
+    let clean = rt.block_on(h.manager.run_presend_checks(
+        &plugins,
+        "Ship the tests",
+        PRESEND_BUDGET,
+    ));
+    assert!(clean.is_empty());
+}
+
+#[test]
+fn a_disabled_plugin_checks_nothing() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, TODO_MANIFEST, "todo_check");
+    let mut plugins = h.plugins();
+    plugins.entries.get_mut("todo-check").unwrap().enabled = false;
+    assert!(h.manager.presend_checks(&plugins).is_empty());
+    assert!(
+        rt.block_on(
+            h.manager
+                .run_presend_checks(&plugins, "TODO", Duration::from_secs(10))
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn a_late_check_is_skipped_at_the_budget() {
+    let rt = runtime();
+    let started = std::time::Instant::now();
+    let out = rt.block_on(within_budget(
+        [
+            (
+                "fast".to_owned(),
+                Box::pin(async { Ok(1) }) as BoxFuture<'static, _>,
+            ),
+            (
+                "slow".to_owned(),
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    Ok(2)
+                }),
+            ),
+            (
+                "failing".to_owned(),
+                Box::pin(async { Err("no".to_owned()) }),
+            ),
+        ],
+        Duration::from_millis(50),
+    ));
+    assert_eq!(out, [1]);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "never waits for the slow one"
+    );
+}
+
+#[test]
+fn a_plugin_message_action_is_listed_and_runs_with_the_message() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    assert!(
+        h.consent.contains(&"plugin-cap-adds-message-actions"),
+        "{:?}",
+        h.consent
+    );
+    let plugins = h.plugins();
+    assert_eq!(
+        h.manager.message_actions(&plugins),
+        [PluginMessageAction {
+            plugin: "views-test".to_owned(),
+            name: "Views".to_owned(),
+            action: "copy".to_owned(),
+            title: "Copy reference".to_owned(),
+        }]
+    );
+    let message = MessageRef {
+        conversation: "C1".to_owned(),
+        message: "2000.000001".to_owned(),
+    };
+    let context = InvokeContext {
+        workspace: Some("W1".to_owned()),
+        conversation: Some("C1".to_owned()),
+        thread: None,
+        message: Some(message.clone()),
+    };
+    let handoff = parla::plugins::previews::message_handoff(
+        parla::plugins::previews::MESSAGE_ACTION_FORM,
+        "copy",
+        "Ship it",
+        Some("https://chat.example.test/C1/p2000"),
+        &[],
+    );
+    let result = rt.block_on(h.manager.message_action(
+        &plugins,
+        "views-test",
+        "copy",
+        message,
+        context,
+        Some(("views-test:99".to_owned(), handoff)),
+    ));
+    // The hand-off reached the guest's views after the action: its form
+    // submit tries a program this grant has none of, and that is the answer.
+    assert_eq!(result, Err("denied: exec: echo".to_owned()));
+    let requests = h.ui.requests.lock().unwrap().clone();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, UiRequest::Copy { text } if text == "copy:W1:C1/2000.000001")),
+        "{requests:?}"
+    );
+}
+
+/// The hand-off of `ACTIONS_MANIFEST`'s action with `read` as the manifest's
+/// `workspace_read`, through the grant the install dialog gives.
+fn scoped(read: &str) -> plugin_view::ViewEvent {
+    let manifest = ACTIONS_MANIFEST.replace(
+        "[capabilities]\n",
+        &format!("[capabilities]\nworkspace_read = [{read}]\n"),
+    );
+    let manifest =
+        plugin_host::manifest::parse(&manifest, plugin_host::manifest::ManifestSource::Package)
+            .unwrap();
+    let grant = plugin_host::caps::Grant::from_manifest(&manifest);
+    let full = parla::plugins::previews::message_handoff(
+        parla::plugins::previews::MESSAGE_ACTION_FORM,
+        "copy",
+        "Ship it",
+        Some("https://chat.example.test/C1/p2000"),
+        &["https://code.example.test/o/r".into()],
+    );
+    parla::plugins::manager::scoped_handoff(&grant, full)
+}
+
+fn fields(event: &plugin_view::ViewEvent) -> Vec<(String, String)> {
+    let plugin_view::ViewEvent::Submit { values, .. } = event else {
+        panic!("a form submit, got {event:?}");
+    };
+    values
+        .iter()
+        .map(|(k, v)| match v {
+            plugin_view::FieldValue::Text(t) => (k.clone(), t.clone()),
+            other => panic!("text fields only, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn without_messages_read_the_handoff_carries_only_the_action() {
+    let event = scoped("");
+    assert_eq!(fields(&event), [("action".to_owned(), "copy".to_owned())]);
+}
+
+#[test]
+fn with_messages_read_the_handoff_carries_text_and_links() {
+    let event = scoped("\"messages:read\"");
+    assert_eq!(
+        fields(&event),
+        [
+            ("action", "copy"),
+            ("text", "Ship it"),
+            ("link", "https://chat.example.test/C1/p2000"),
+            ("url", "https://code.example.test/o/r"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    );
+}
