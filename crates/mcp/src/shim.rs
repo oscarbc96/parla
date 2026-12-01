@@ -25,9 +25,26 @@ const EXIT_NO_START: u8 = 3;
 const EXIT_BUSY: u8 = 4;
 const EXIT_OTHER: u8 = 5;
 
-/// Copies bytes both ways until either side closes. No parsing and no
-/// buffering beyond `tokio::io::copy`'s own.
+/// How long the relay keeps delivering the app's output after the client
+/// closed its own.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Copies bytes both ways until the app closes its side. A client that closes
+/// its output first (a pipe that ends after the last request) still gets the
+/// answers on their way: the relay goes on until the app closes too, for at
+/// most [`DRAIN_TIMEOUT`]. No parsing and no buffering beyond
+/// `tokio::io::copy`'s own.
 pub async fn relay<A, B>(client: A, app: B) -> io::Result<()>
+where
+    A: AsyncRead + AsyncWrite + Unpin,
+    B: AsyncRead + AsyncWrite + Unpin,
+{
+    relay_with_drain(client, app, DRAIN_TIMEOUT).await
+}
+
+/// [`relay`] with its own bound on the wait for the app once the client has
+/// closed its output.
+pub async fn relay_with_drain<A, B>(client: A, app: B, drain: Duration) -> io::Result<()>
 where
     A: AsyncRead + AsyncWrite + Unpin,
     B: AsyncRead + AsyncWrite + Unpin,
@@ -43,9 +60,19 @@ where
         tokio::io::copy(&mut app_r, &mut client_w).await?;
         client_w.flush().await
     };
+    tokio::pin!(up, down);
     tokio::select! {
-        r = up => r,
-        r = down => r,
+        r = &mut down => r,
+        r = &mut up => {
+            r?;
+            // Requests already sent may still be answered: returning here
+            // would drop those bytes and leave a write with no visible result.
+            match tokio::time::timeout(drain, &mut down).await {
+                Ok(r) => r,
+                // The app kept its side open: give up, the client is gone.
+                Err(_) => Ok(()),
+            }
+        }
     }
 }
 
