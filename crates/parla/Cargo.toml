@@ -133,8 +133,10 @@ block2 = "0.6"
 product-name = "Parla"
 identifier = "com.justparla.parla"
 formats = ["app"]
-# Every .icns slot from 16 to 1024 px (512@2x), rendered from the SVG by
-# mise run assets:icons; release:app renders any that are missing.
+# Every .icns slot from 16 to 1024 px, rendered from the SVG by
+# mise run assets:icons. The 1024 px render is named icon-512@2x.png: the
+# packager reads density from `@2x` and has no plain 1024 slot.
+# release:app renders any that are missing.
 icons = [
   "../../assets/icons/app/icon-16.png",
   "../../assets/icons/app/icon-32.png",
@@ -142,7 +144,7 @@ icons = [
   "../../assets/icons/app/icon-128.png",
   "../../assets/icons/app/icon-256.png",
   "../../assets/icons/app/icon-512.png",
-  "../../assets/icons/app/icon-1024.png",
+  "../../assets/icons/app/icon-512@2x.png",
 ]
 binaries = [{ path = "parla", main = true }]
 # One <locale>.lproj per locale in i18n/locales.toml (checked by tests/bundle.rs).
