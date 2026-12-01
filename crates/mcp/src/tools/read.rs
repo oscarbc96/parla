@@ -542,7 +542,14 @@ impl Shared {
             .thread(&ws, &c.id, &root, after.clone(), limit, false)
             .await?
             .value;
-        let covered = cached.messages.len() >= limit as usize;
+        // The backend answers a complete cache without a provider call.
+        let covered = cached.messages.len() >= limit as usize
+            || crate::backend::thread_cache_complete(
+                &cached.messages,
+                &root,
+                after.is_none(),
+                limit,
+            );
         let remote = || self.backend.thread(&ws, &c.id, &root, after, limit, true);
         let (page, partial) = self
             .page_or_fetch(&ws, cached, covered, false, remote)

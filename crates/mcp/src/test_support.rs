@@ -193,9 +193,7 @@ impl Backend for FakeBackend {
                     .thread(&ws, &c, &root, limit as usize)
                     .await
                     .map_err(store_err)?;
-                let complete = cached.first().is_some_and(|r| {
-                    r.id.ts == root && cached.len() as u32 > r.reply_count.min(limit - 1)
-                });
+                let complete = crate::backend::thread_cache_complete(&cached, &root, true, limit);
                 if complete {
                     return Ok(Fetched {
                         value: HistoryPage {

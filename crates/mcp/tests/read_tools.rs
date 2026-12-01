@@ -619,3 +619,48 @@ async fn slow_sync_backend_calls_do_not_block_the_runtime() {
         ticks.load(std::sync::atomic::Ordering::Relaxed)
     );
 }
+
+/// A short thread the store holds in full is answered with no provider call,
+/// so it must not take a provider read from the workspace's budget either.
+#[tokio::test]
+async fn cached_short_threads_do_not_spend_the_provider_budget() {
+    let lc = Lifecycle::Initialize;
+    let p = provider("W1");
+    seeded(&p, "C1", 30);
+    let mut w = World::new(lc, vec![p], &["W1", "W2"]).await;
+    w.warm().await;
+    let mut root = text_msg("C1", 1, "root");
+    root.reply_count = 2;
+    let mut first = text_msg("C1", 2, "first");
+    first.thread_root = Some(domain::test_support::ts(&ts(1)));
+    let mut second = text_msg("C1", 3, "second");
+    second.thread_root = Some(domain::test_support::ts(&ts(1)));
+    w.backend
+        .store()
+        .apply(
+            &ws("W1"),
+            PersistOp::Messages {
+                conversation: cid("C1"),
+                messages: vec![root, first, second],
+            },
+        )
+        .await
+        .unwrap();
+    // Under the client's read burst (20), so only the provider budget counts.
+    for _ in 0..15 {
+        let r = w
+            .client
+            .call(
+                "read_thread",
+                json!({"workspace": "fake/W1", "conversation": "C1", "ts": ts(1)}),
+            )
+            .await;
+        assert_eq!(payload(&r)["partial"], json!(false));
+    }
+    assert_eq!(w.backend.remote_reads(), 0);
+    // The whole per-minute provider budget is still there for real fetches.
+    assert!(
+        w.limits.provider_reads(&ws("W1"), 20).is_ok(),
+        "cached thread reads spent provider budget"
+    );
+}

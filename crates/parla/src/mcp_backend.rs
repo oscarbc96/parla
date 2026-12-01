@@ -164,10 +164,7 @@ impl SessionIo {
             .thread(&self.workspace, c, root, limit as usize)
             .await
             .unwrap_or_default();
-        let complete = after.is_none()
-            && cached.first().is_some_and(|r| {
-                r.id.ts == *root && cached.len() as u32 > r.reply_count.min(limit.saturating_sub(1))
-            });
+        let complete = mcp::backend::thread_cache_complete(&cached, root, after.is_none(), limit);
         if complete || !remote {
             let messages = if after.is_none() { cached } else { Vec::new() };
             return Ok(Fetched {
