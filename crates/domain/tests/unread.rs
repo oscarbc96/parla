@@ -394,3 +394,94 @@ fn marker_at_latest_clears_mentions_of_an_unopened_conversation() {
     assert!(!c.unread);
     assert_eq!(c.mentions, 0);
 }
+
+/// c1 held in a live window, read up to 2.000000, and not focused.
+fn open_but_unfocused() -> WorkspaceState {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "2.000000", "b")],
+                has_more: false,
+            },
+        },
+    );
+    reduce(&mut s, Input::Open(cid("c1")));
+    focus(&mut s, None, false, true);
+    assert_eq!(s.conversations[&cid("c1")].last_read, Some(ts("2.000000")));
+    s
+}
+fn delete(s: &mut WorkspaceState, c: &str, t: &str) -> Vec<Effect> {
+    let id = msg(c, t, "").id;
+    reduce(s, Input::Provider(ProviderEvent::MessageDeleted(id)))
+}
+
+#[test]
+fn deleting_an_unread_mention_clears_the_badge_and_latest() {
+    let mut s = open_but_unfocused();
+    post(
+        &mut s,
+        mentioning(msg("c1", "5.000000", "hi"), Mention::User(uid("me"))),
+    );
+    let c = &s.conversations[&cid("c1")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+    assert_eq!(c.latest, Some(ts("5.000000")));
+
+    let fx = delete(&mut s, "c1", "5.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.mentions, 0);
+    assert!(!c.unread);
+    assert_eq!(c.latest, Some(ts("2.000000")));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Changed(domain::Changed::Conversations))),
+        "the sidebar must redraw"
+    );
+}
+
+#[test]
+fn deleting_one_unread_message_keeps_the_other_mention() {
+    let mut s = open_but_unfocused();
+    post(
+        &mut s,
+        mentioning(msg("c1", "5.000000", "hi"), Mention::User(uid("me"))),
+    );
+    post(&mut s, msg("c1", "6.000000", "plain"));
+    delete(&mut s, "c1", "6.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+    assert_eq!(c.latest, Some(ts("5.000000")));
+}
+
+#[test]
+fn deleting_a_read_message_leaves_the_counts() {
+    let mut s = open_but_unfocused();
+    post(
+        &mut s,
+        mentioning(msg("c1", "5.000000", "hi"), Mention::User(uid("me"))),
+    );
+    delete(&mut s, "c1", "2.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+    assert_eq!(c.latest, Some(ts("5.000000")));
+}
+
+#[test]
+fn deleting_a_mention_outside_any_window_leaves_the_counts() {
+    // Without the message there is no telling whether it was a mention.
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(
+        &mut s,
+        mentioning(msg("c1", "5.000000", "hi"), Mention::User(uid("me"))),
+    );
+    post(&mut s, msg("c1", "6.000000", "plain"));
+    delete(&mut s, "c1", "6.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+}

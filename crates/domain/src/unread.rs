@@ -240,6 +240,57 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
     };
 }
 
+/// A message is about to be deleted: take it out of the unread state. Call
+/// before it leaves the window, which is the only place that still knows
+/// whether it counted as a mention. A message no window holds leaves the
+/// counts alone.
+pub(crate) fn on_deleted(state: &mut WorkspaceState, id: &MessageId, fx: &mut Vec<Effect>) {
+    let Some(me) = state.self_user.clone() else {
+        return;
+    };
+    let held = state.windows.get(&id.conversation);
+    let groups = &state.user_groups;
+    let Some(conv) = state.conversations.get_mut(&id.conversation) else {
+        return;
+    };
+    let read = conv.last_read.clone();
+    if read.as_ref().is_some_and(|r| *r >= id.ts) && conv.latest.as_ref() != Some(&id.ts) {
+        return;
+    }
+    let before = (conv.unread, conv.mentions, conv.latest.clone());
+    let unread_mention = held
+        .and_then(|w| w.messages().iter().find(|m| m.id == *id))
+        .is_some_and(|m| {
+            read.as_ref().is_none_or(|r| m.id.ts > *r)
+                && m.author.as_ref() != Some(&me)
+                && counts_as_mention(m, &me, conv, groups)
+        });
+    if unread_mention {
+        conv.mentions = conv.mentions.saturating_sub(1);
+    }
+    // Only a live window knows what is newest once the message is gone.
+    if conv.latest.as_ref() == Some(&id.ts)
+        && let Some(w) = held.filter(|w| w.is_live())
+    {
+        conv.latest = w
+            .messages()
+            .iter()
+            .rev()
+            .find(|m| m.id != *id && m.state == DeliveryState::Delivered)
+            .map(|m| m.id.ts.clone())
+            .or_else(|| read.clone());
+        if let Some(r) = &read
+            && conv.latest.as_ref().is_none_or(|l| l <= r)
+        {
+            conv.unread = false;
+            conv.mentions = 0;
+        }
+    }
+    if before != (conv.unread, conv.mentions, conv.latest.clone()) {
+        fx.push(Effect::Changed(Changed::Conversations));
+    }
+}
+
 /// Marks `c` read up to `ts` whether or not it is shown.
 pub(crate) fn mark_read(
     state: &mut WorkspaceState,
