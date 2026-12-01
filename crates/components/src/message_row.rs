@@ -257,9 +257,13 @@ pub fn body_indent() -> Pixels {
 /// The avatar: the picture once loaded, else initials on a colour derived from
 /// the name, in a rounded square.
 pub fn avatar(name: &str, theme: &Theme, image: Option<&ImageRef>) -> AnyElement {
-    avatar_box(name, theme, themes::metrics::LAYOUT_MSG_AVATAR, image)
-        .debug_selector(|| "message-avatar".into())
-        .into_any_element()
+    avatar_shared(SharedString::from(name.to_string()), theme, image)
+}
+
+/// [`avatar`] for a caller that holds the name as a `SharedString`: the name
+/// is shared, not copied (a row draws its avatar every frame).
+pub fn avatar_shared(name: SharedString, theme: &Theme, image: Option<&ImageRef>) -> AnyElement {
+    avatar_dimmed(name, theme, image, 1.0, theme.colors().editor_background)
 }
 
 /// The avatar of a bot or app author: a server mark on the soft accent ground,
@@ -296,6 +300,27 @@ pub fn avatar_sized(
     avatar_box(name, theme, size, image).into_any_element()
 }
 
+/// [`avatar_sized`] for a caller that keeps the name and its initials (see
+/// [`crate::badge::initials_shared`]): nothing is built per frame.
+pub fn avatar_sized_with(
+    name: SharedString,
+    initials: SharedString,
+    theme: &Theme,
+    size: Pixels,
+    image: Option<&ImageRef>,
+) -> AnyElement {
+    avatar_box_with(
+        name,
+        initials,
+        theme,
+        size,
+        image,
+        1.0,
+        theme.colors().editor_background,
+    )
+    .into_any_element()
+}
+
 /// [`avatar_sized`] with a presence dot on its bottom right corner, ringed in
 /// `ring` (the ground it sits on). No dot when `presence` is unknown.
 pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
@@ -309,7 +334,7 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
 ) -> gpui::Div {
     let tokens = parla_tokens(theme);
     avatar_box_with(
-        name,
+        SharedString::from(name.to_string()),
         initials,
         theme,
         size,
@@ -343,8 +368,8 @@ pub fn avatar_with_presence<D: Into<gpui::ElementId>>(
 
 fn avatar_box(name: &str, theme: &Theme, size: Pixels, image: Option<&ImageRef>) -> gpui::Div {
     avatar_box_with(
-        name,
-        crate::badge::initials(name).into(),
+        SharedString::from(name.to_string()),
+        crate::badge::initials_shared(name),
         theme,
         size,
         image,
@@ -359,15 +384,16 @@ fn avatar_box(name: &str, theme: &Theme, size: Pixels, image: Option<&ImageRef>)
 /// in light and grey in dark; element opacity would fade them over the
 /// already-faded fill instead.
 fn avatar_dimmed(
-    name: &str,
+    name: SharedString,
     theme: &Theme,
     image: Option<&ImageRef>,
     strength: f32,
     ground: gpui::Hsla,
 ) -> AnyElement {
+    let initials = crate::badge::initials_shared(&name);
     avatar_box_with(
         name,
-        crate::badge::initials(name).into(),
+        initials,
         theme,
         themes::metrics::LAYOUT_MSG_AVATAR,
         image,
@@ -414,7 +440,7 @@ fn avatar_font(size: Pixels) -> Pixels {
 /// [`avatar_box`] with its letters given (a caller that keeps them). The box
 /// has the avatar's size; its face is the picture or the initials.
 fn avatar_box_with(
-    name: &str,
+    name: SharedString,
     initials: SharedString,
     theme: &Theme,
     size: Pixels,
@@ -422,12 +448,13 @@ fn avatar_box_with(
     strength: f32,
     ground: gpui::Hsla,
 ) -> gpui::Div {
+    let fill = themes::avatar_fill(crate::badge::hue(&name), theme);
     div().flex_none().size(size).child(AvatarFace {
-        name: SharedString::from(name.to_string()),
+        name,
         initials,
         size,
         image: image.cloned(),
-        fill: themes::avatar_fill(crate::badge::hue(name), theme),
+        fill,
         text: parla_tokens(theme).avatar_text,
         edge: parla_tokens(theme).border_subtle,
         strength,
@@ -720,14 +747,14 @@ impl MessageRow {
                     app_avatar(&self.author, theme)
                 } else if alpha < 1.0 {
                     avatar_dimmed(
-                        &self.author,
+                        self.author.clone(),
                         theme,
                         self.avatar.as_ref(),
                         alpha,
                         self.ground,
                     )
                 } else {
-                    avatar(&self.author, theme, self.avatar.as_ref())
+                    avatar_shared(self.author.clone(), theme, self.avatar.as_ref())
                 }))
             })
             .child(body)

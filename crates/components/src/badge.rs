@@ -36,6 +36,34 @@ pub fn initials(name: &str) -> String {
     }
 }
 
+/// [`initials`] as the string an element shows, built in place: one
+/// allocation instead of one per intermediate string, none for `?`. Avatars
+/// call it for every row they draw.
+pub fn initials_shared(name: &str) -> gpui::SharedString {
+    let mut words = name
+        .split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric));
+    let (first, second) = (words.next(), words.next());
+    fn letters(w: &str, n: usize) -> impl Iterator<Item = char> + '_ {
+        w.chars().filter(|c| c.is_alphanumeric()).take(n)
+    }
+    // Two letters; an upper-cased letter is at most three chars of four bytes.
+    let mut buf = [0u8; 24];
+    let mut len = 0;
+    let picked = match (first, second) {
+        (Some(a), Some(b)) => letters(a, 1).chain(letters(b, 1)),
+        (Some(a), None) => letters(a, 2).chain(letters("", 0)),
+        _ => return gpui::SharedString::new_static("?"),
+    };
+    for c in picked.flat_map(char::to_uppercase) {
+        len += c.encode_utf8(&mut buf[len..]).len();
+    }
+    match std::str::from_utf8(&buf[..len]) {
+        Ok(s) => gpui::SharedString::from(std::sync::Arc::<str>::from(s)),
+        Err(_) => initials(name).into(),
+    }
+}
+
 /// A stable hue in `0.0..1.0` for the name (FNV-1a).
 pub fn hue(name: &str) -> f32 {
     let mut h: u32 = 0x811c_9dc5;
@@ -194,6 +222,26 @@ mod tests {
         assert_eq!(initials("  "), "?");
         assert_eq!(initials("Acme - Corp Inc"), "AC");
         assert_eq!(initials("x"), "X");
+    }
+
+    #[test]
+    fn shared_initials_match_initials() {
+        for name in [
+            "Acme Corp",
+            "acme",
+            "  ",
+            "",
+            "Acme - Corp Inc",
+            "x",
+            "ßeta straße",
+            "ǆ ŉ",
+            "éa",
+            "- -",
+            "日本 語",
+            "a1 2b",
+        ] {
+            assert_eq!(initials_shared(name).as_ref(), initials(name), "{name:?}");
+        }
     }
 
     #[test]

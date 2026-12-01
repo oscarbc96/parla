@@ -208,16 +208,23 @@ impl Localizer {
         }
     }
 
-    /// "just now", "5 minutes ago", "3 hours ago", "2 days ago" from the
-    /// `i18n` catalog. A `then` in the future reads as "just now".
-    pub fn relative(&self, then: jiff::Timestamp, now: jiff::Timestamp) -> String {
+    /// The message and count [`Self::relative`] words `then` with at `now`.
+    /// The text changes only when this does, so a caller that keeps the text
+    /// can key it on the step instead of formatting it again.
+    pub fn relative_step(then: jiff::Timestamp, now: jiff::Timestamp) -> (&'static str, i64) {
         let secs = now.as_second().saturating_sub(then.as_second());
-        let (id, count) = match secs {
+        match secs {
             ..60 => ("time-just-now", 0),
             60..3600 => ("time-minutes-ago", secs / 60),
             3600..86400 => ("time-hours-ago", secs / 3600),
             _ => ("time-days-ago", secs / 86400),
-        };
+        }
+    }
+
+    /// "just now", "5 minutes ago", "3 hours ago", "2 days ago" from the
+    /// `i18n` catalog. A `then` in the future reads as "just now".
+    pub fn relative(&self, then: jiff::Timestamp, now: jiff::Timestamp) -> String {
+        let (id, count) = Self::relative_step(then, now);
         let mut text = LocalizedText::new("i18n", id);
         if count > 0 {
             text = text.with("count", count);
