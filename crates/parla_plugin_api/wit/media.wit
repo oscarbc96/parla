@@ -2,6 +2,13 @@
 /// optional export. Every URL must be on a host the plugin's `network`
 /// grant holds. The host renders the picker and sends the pick; a provider
 /// never posts. Deadline 5 s per call.
+///
+/// The host checks what comes back. An item is dropped when its `id` is
+/// empty or over 256 bytes, a URL is over 8 KiB, `mime-type` is over 128
+/// bytes or is not `image/...` or `video/...`, or `width` or `height` is 0.
+/// `title` is cut to 256 bytes and `attribution` to 128. A page keeps at
+/// most 50 items; a `next` cursor over 1 KiB is read as no next page. Error
+/// text is cut to 256 bytes.
 interface media-provider {
   use types.{error, cursor};
 

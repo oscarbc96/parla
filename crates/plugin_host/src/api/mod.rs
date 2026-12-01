@@ -10,7 +10,7 @@ wasmtime::component::bindgen!({
 
 mod exec;
 mod host;
-mod http;
+pub(crate) mod http;
 mod secrets;
 mod settings;
 mod ui;
