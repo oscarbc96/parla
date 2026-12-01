@@ -494,6 +494,9 @@ pub struct RootView {
     rail_self: Option<RailSelfCache>,
     /// The rail's callbacks, built once.
     rail_actions: Option<RailActions>,
+    /// The titlebar's callbacks, built once, and its labels, rebuilt when the
+    /// language or the workspace name changes.
+    titlebar_cache: Option<TitlebarCache>,
     /// The header's callbacks for the shown session, built once per session.
     header_fns: std::cell::RefCell<Option<(gpui::EntityId, components::HeaderActions)>>,
     /// The workspace name and whether it was online when the icon was last read:
@@ -590,6 +593,7 @@ impl RootView {
             rail_icon: None,
             rail_self: None,
             rail_actions: None,
+            titlebar_cache: None,
             header_fns: Default::default(),
             rail_probe: None,
             rail_subs: Vec::new(),
@@ -966,6 +970,82 @@ impl RootView {
             item: item.clone(),
         });
         Some(item)
+    }
+
+    /// What the titlebar's buttons do and say. The callbacks are built once
+    /// (they hold the root weakly, so there is no cycle) and the labels once
+    /// per language and workspace name, so a redraw allocates none of them;
+    /// only the flags are read on every call.
+    pub fn titlebar_actions(&mut self, cx: &mut Context<Self>) -> titlebar::BarActions {
+        let l = i18n::gpui::localizer(cx);
+        let session = self.ready.as_ref().map(|r| r.session.read(cx));
+        let workspace = session.map(|s| &s.state().name).filter(|n| !n.is_empty());
+        // The bell is crossed out while notifications are paused.
+        let paused = session.is_some_and(|s| s.notifications_paused(components::now_secs(cx)));
+        let me = cx.entity().downgrade();
+        let cache = self.titlebar_cache.get_or_insert_with(|| {
+            let (back, forward, search, pause) = (me.clone(), me.clone(), me.clone(), me);
+            let label = gpui::SharedString::default;
+            TitlebarCache {
+                labelled: None,
+                actions: titlebar::BarActions {
+                    back: Rc::new(move |_, window, cx| {
+                        back.update(cx, |this, cx| this.go_back(window, cx)).ok();
+                    }),
+                    forward: Rc::new(move |_, window, cx| {
+                        forward
+                            .update(cx, |this, cx| this.go_forward(window, cx))
+                            .ok();
+                    }),
+                    search: Rc::new(move |_, window, cx| {
+                        search
+                            .update(cx, |this, cx| this.open_search(window, cx))
+                            .ok();
+                    }),
+                    pause: Rc::new(move |_, window, cx| {
+                        pause
+                            .update(cx, |this, cx| this.pause_notifications(window, cx))
+                            .ok();
+                    }),
+                    help: Rc::new(move |_, _, cx| cx.open_url(crate::menus::DOCS_URL)),
+                    can_back: false,
+                    can_forward: false,
+                    paused: false,
+                    search_label: label(),
+                    back_label: label(),
+                    forward_label: label(),
+                    pause_label: label(),
+                    help_label: label(),
+                },
+            }
+        });
+        let fresh = cache
+            .labelled
+            .as_ref()
+            .is_some_and(|(with, name)| Arc::ptr_eq(with, &l) && name.as_ref() == workspace);
+        if !fresh {
+            let a = &mut cache.actions;
+            a.search_label = match workspace {
+                Some(name) => t!(l, "titlebar-search", workspace = name.to_string()).into_owned(),
+                None => t!(l, "titlebar-search-plain").into_owned(),
+            }
+            .into();
+            a.back_label = t!(l, "titlebar-back").into_owned().into();
+            a.forward_label = t!(l, "titlebar-forward").into_owned().into();
+            a.pause_label = t!(l, "action-workspace-pause-notifications")
+                .into_owned()
+                .into();
+            a.help_label = t!(l, "titlebar-help").into_owned().into();
+            cache.labelled = Some((l, workspace.cloned()));
+        }
+        let mut actions = cache.actions.clone();
+        // Same rule as the buttons' handlers: no enabled button that does nothing.
+        actions.can_back = self.nav.can_back_to(nav_entry_valid(&self.workspaces, cx));
+        actions.can_forward = self
+            .nav
+            .can_forward_to(nav_entry_valid(&self.workspaces, cx));
+        actions.paused = paused;
+        actions
     }
 
     /// The rail's entries from the manager's accounts and sessions.
@@ -5334,57 +5414,8 @@ impl Render for RootView {
                 .child(titlebar::body(div().size_full().child(p)))
         });
 
-        let titlebar_bar = cfg!(target_os = "macos").then(|| {
-            let w = cx.entity();
-            let (w_back, w_fwd, w_search, w_pause) = (w.clone(), w.clone(), w.clone(), w);
-            let l = i18n::gpui::localizer(cx);
-            let workspace = self
-                .ready
-                .as_ref()
-                .map(|r| r.session.read(cx).state().name.to_string())
-                .filter(|n| !n.is_empty());
-            let search_label = match workspace {
-                Some(name) => t!(l, "titlebar-search", workspace = name).into_owned(),
-                None => t!(l, "titlebar-search-plain").into_owned(),
-            };
-            // The bell is crossed out while notifications are paused.
-            let paused = self.ready.as_ref().is_some_and(|r| {
-                r.session
-                    .read(cx)
-                    .notifications_paused(components::now_secs(cx))
-            });
-            titlebar::bar(
-                titlebar::BarActions {
-                    back: std::rc::Rc::new(move |_, window, cx| {
-                        w_back.update(cx, |this, cx| this.go_back(window, cx))
-                    }),
-                    forward: std::rc::Rc::new(move |_, window, cx| {
-                        w_fwd.update(cx, |this, cx| this.go_forward(window, cx))
-                    }),
-                    search: std::rc::Rc::new(move |_, window, cx| {
-                        w_search.update(cx, |this, cx| this.open_search(window, cx))
-                    }),
-                    pause: std::rc::Rc::new(move |_, window, cx| {
-                        w_pause.update(cx, |this, cx| this.pause_notifications(window, cx))
-                    }),
-                    help: std::rc::Rc::new(move |_, _, cx| cx.open_url(crate::menus::DOCS_URL)),
-                    // Same rule as the buttons' handlers: no enabled button that does nothing.
-                    can_back: self.nav.can_back_to(nav_entry_valid(&self.workspaces, cx)),
-                    can_forward: self
-                        .nav
-                        .can_forward_to(nav_entry_valid(&self.workspaces, cx)),
-                    paused,
-                    search_label: search_label.into(),
-                    back_label: t!(l, "titlebar-back").into_owned().into(),
-                    forward_label: t!(l, "titlebar-forward").into_owned().into(),
-                    pause_label: t!(l, "action-workspace-pause-notifications")
-                        .into_owned()
-                        .into(),
-                    help_label: t!(l, "titlebar-help").into_owned().into(),
-                },
-                cx,
-            )
-        });
+        let titlebar_bar =
+            cfg!(target_os = "macos").then(|| titlebar::bar(self.titlebar_actions(cx), cx));
         let (ui_font, ui_size) = components::live_settings::ui_font(cx);
         let root = div()
             .flex()
@@ -5973,6 +6004,15 @@ fn header_actions(
             })
         })),
     }
+}
+
+/// The titlebar's actions as last built.
+struct TitlebarCache {
+    /// The localizer (a language switch installs a new one) and the workspace
+    /// name the labels were made from; `None` before the first labelling.
+    labelled: Option<(Arc<i18n::Localizer>, Option<Arc<str>>)>,
+    /// The callbacks and labels; the flags are set per call.
+    actions: titlebar::BarActions,
 }
 
 /// The rail's own avatar and what it was built from.

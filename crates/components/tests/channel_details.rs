@@ -119,6 +119,76 @@ fn members_filter_matches_names_ignoring_case() {
     assert!(hit("zzz").is_empty());
 }
 
+/// You first, then active people, then by name ignoring case; equal names keep
+/// the provider's order.
+#[test]
+fn members_order_is_you_then_active_then_name_ignoring_case() {
+    let mut s = src();
+    let ids = ["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8"];
+    for (id, name) in [
+        ("u1", "zoe"),
+        ("u2", "carla Vidal"),
+        ("u3", "Ben Okafor"),
+        ("u4", "ana reyes"),
+        ("u5", "Émile Roux"),
+        ("u6", "DAN weber"),
+        ("u7", "Ana Reyes"),
+        ("u8", "bea Soler"),
+    ] {
+        s.state.members.insert(uid(id), member(id, name));
+    }
+    let c = s.state.conversations.get_mut(&cid("G1")).unwrap();
+    c.member_ids = ids.iter().map(|i| uid(i)).collect();
+    s.state.presence.clear();
+    s.state.presence.insert(uid("u6"), true);
+    s.state.presence.insert(uid("u8"), true);
+    s.state.presence.insert(uid("u3"), false);
+    let list = member_rows(&s.state, &s.state.conversations[&cid("G1")], &en());
+    let got: Vec<_> = list.rows.iter().map(|r| r.id.clone()).collect();
+    let want: Vec<_> = ["u1", "u8", "u6", "u4", "u7", "u3", "u2", "u5"]
+        .iter()
+        .map(|i| uid(i))
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn members_filter_matches_titles_and_mixed_case_queries() {
+    let mut s = src();
+    s.state
+        .members
+        .insert(uid("u5"), member("u5", "ÉMILE Roux"));
+    s.state.profiles.insert(
+        uid("u3"),
+        domain::Profile {
+            user: uid("u3"),
+            display_name: "Ben Okafor".into(),
+            real_name: "Ben Okafor".into(),
+            title: Some("Staff ENGINEER".into()),
+            pronouns: None,
+            tz: None,
+            status: None,
+            email: None,
+            phone: None,
+            fields: Vec::new(),
+            image: None,
+            is_bot: false,
+            deleted: false,
+        },
+    );
+    let list = member_rows(&s.state, &s.state.conversations[&cid("G1")], &en());
+    let hit = |q: &str| -> Vec<&str> {
+        filter_members(&list.rows, q)
+            .into_iter()
+            .map(|r| r.name.as_str())
+            .collect()
+    };
+    assert_eq!(hit("engineer"), ["Ben Okafor"]);
+    assert_eq!(hit(" StAfF "), ["Ben Okafor"]);
+    assert_eq!(hit("émile"), ["ÉMILE Roux"]);
+    assert_eq!(hit("ME"), ["Me (you)"]);
+}
+
 #[gpui::test]
 fn panel_filters_the_members_as_the_query_changes(cx: &mut TestAppContext) {
     let (_s, panel, vcx) = setup(cx);
