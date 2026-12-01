@@ -3,6 +3,7 @@
 use settings::WorkspaceKey;
 use store::StoreError;
 
+use crate::DbId;
 use crate::thread::SqliteStore;
 
 const DAY_MS: i64 = 86_400_000;
@@ -37,7 +38,51 @@ pub(crate) const PRUNE_DELETE_SQL: &str = "DELETE FROM messages \
 /// last row read.
 type Cursor = (i64, String, String);
 
+/// Free pages one `incremental_vacuum` job releases. Each page costs about a
+/// few microseconds, so a chunk holds the writer for a few ms at most.
+pub(crate) const VACUUM_PAGES: i64 = 256;
+
 impl SqliteStore {
+    /// Frees the freelist pages a delete left (`auto_vacuum=INCREMENTAL`) in
+    /// chunks of [`VACUUM_PAGES`], one write job each, so writes queued
+    /// meanwhile run between two chunks instead of waiting for the whole
+    /// freelist. A separate job from the delete: inside its transaction the
+    /// pragma leaves pages behind. Runs until the freelist is empty, or a
+    /// chunk frees nothing (a db without incremental auto-vacuum keeps its
+    /// freelist; looping on it would never end).
+    pub(crate) async fn vacuum_db(&self, id: &DbId) -> Result<(), StoreError> {
+        let mut left = i64::MAX;
+        loop {
+            let now = self.vacuum_chunk_db(id).await?;
+            if now == 0 || now >= left {
+                return Ok(());
+            }
+            left = now;
+        }
+    }
+
+    /// One bounded `incremental_vacuum` job; returns the pages still free.
+    pub(crate) async fn vacuum_chunk_db(&self, id: &DbId) -> Result<i64, StoreError> {
+        self.write_db(id, |c, _| {
+            let db = crate::err::other;
+            let mut st = c
+                .prepare(&format!("PRAGMA incremental_vacuum({VACUUM_PAGES})"))
+                .map_err(db)?;
+            let mut rows = st.query([]).map_err(db)?;
+            while rows.next().map_err(db)?.is_some() {}
+            drop(rows);
+            c.query_row("PRAGMA freelist_count", [], |r| r.get(0))
+                .map_err(db)
+        })
+        .await
+    }
+
+    /// One bounded vacuum job on a workspace db; the pages still free.
+    #[cfg(feature = "test-support")]
+    pub async fn vacuum_chunk(&self, ws: &WorkspaceKey) -> Result<i64, StoreError> {
+        self.vacuum_chunk_db(&DbId::Workspace(ws.clone())).await
+    }
+
     /// Deletes messages older than `retention_days` in conversations not
     /// opened in the last 30 days (or never), then frees the pages with
     /// `PRAGMA incremental_vacuum`. Outbox and drafts are untouched. Returns
@@ -84,14 +129,7 @@ impl SqliteStore {
             Ok(())
         })
         .await?;
-        // A separate job: inside the delete's transaction it leaves pages on the freelist.
-        self.write(ws, move |c, _| {
-            let mut st = c.prepare("PRAGMA incremental_vacuum").map_err(db)?;
-            let mut rows = st.query([]).map_err(db)?;
-            while rows.next().map_err(db)?.is_some() {}
-            Ok(())
-        })
-        .await?;
+        self.vacuum_db(&DbId::Workspace(ws.clone())).await?;
         Ok(deleted)
     }
 
