@@ -8,6 +8,7 @@ use semver::Version;
 use serde::Deserialize;
 
 use super::areas::{ReadArea, WriteArea};
+use crate::caps::UrlPattern;
 
 /// Default guest memory cap in MiB. The one
 /// definition; the engine reads it from here.
@@ -383,6 +384,27 @@ pub struct Renderer {
     /// `host/path` globs: the host is literal, `*` matches within a path
     /// segment. At most [`MAX_RENDERER_PATTERNS`].
     pub patterns: Vec<String>,
+    /// `patterns`, parsed once when the manifest is validated, so a link
+    /// lookup builds nothing.
+    pub(crate) link_patterns: Vec<UrlPattern>,
+}
+
+impl Renderer {
+    /// A renderer with `patterns` parsed. One the link matcher does not
+    /// take is left out of the matching, as before.
+    pub(crate) fn new(id: String, patterns: Vec<String>) -> Self {
+        let link_patterns = patterns.iter().filter_map(|p| UrlPattern::new(p)).collect();
+        Self {
+            id,
+            patterns,
+            link_patterns,
+        }
+    }
+
+    /// The parsed `patterns`.
+    pub fn link_patterns(&self) -> &[UrlPattern] {
+        &self.link_patterns
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

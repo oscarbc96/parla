@@ -9,7 +9,6 @@ use url::Url;
 use wasmtime::component::{ComponentType, Lift};
 
 use crate::api::parla::plugin::view as wit;
-use crate::caps::UrlPattern;
 use crate::engine::{PluginEngine, PluginInstance};
 use crate::guest::{self, GuestError};
 use crate::linker::Handling;
@@ -49,14 +48,14 @@ struct WitRendered {
     cache_seconds: u32,
 }
 
-/// The first renderer of `manifest` with a pattern that matches `url`.
+/// The first renderer of `manifest` with a pattern that matches `url`. The
+/// patterns were parsed with the manifest; nothing is built here.
 pub fn renderer_for<'a>(manifest: &'a Manifest, url: &Url) -> Option<&'a Renderer> {
-    manifest.contributions.renderers.iter().find(|r| {
-        r.patterns
-            .iter()
-            .filter_map(|p| UrlPattern::new(p))
-            .any(|p| p.matches(url))
-    })
+    manifest
+        .contributions
+        .renderers
+        .iter()
+        .find(|r| r.link_patterns().iter().any(|p| p.matches(url)))
 }
 
 /// `renderer.render` for the link `url` under the host-assigned `view_id`,
@@ -142,5 +141,21 @@ patterns = ["code.example.test/*/*/issues/*", "code.example.test/*/*/issue/*"]
         assert_eq!(id("https://code.example.test/o/r/pull/12/files"), None);
         assert_eq!(id("https://other.example.test/o/r/pull/12"), None);
         assert_eq!(id("ftp://code.example.test/o/r/pull/12"), None);
+    }
+
+    #[test]
+    fn a_lookup_parses_no_pattern() {
+        use crate::caps::CONSTRUCTIONS;
+
+        let m = manifest();
+        let hit = Url::parse("https://code.example.test/o/r/issue/3").unwrap();
+        let miss = Url::parse("https://other.example.test/o/r/pull/12").unwrap();
+        let before = CONSTRUCTIONS.with(std::cell::Cell::get);
+        for _ in 0..500 {
+            assert_eq!(renderer_for(&m, &hit).map(|r| r.id.as_str()), Some("issue"));
+            assert!(renderer_for(&m, &miss).is_none());
+        }
+        let built = CONSTRUCTIONS.with(std::cell::Cell::get) - before;
+        assert_eq!(built, 0, "1,000 lookups built {built} patterns");
     }
 }
