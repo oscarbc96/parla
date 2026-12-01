@@ -7,9 +7,14 @@
 //!   [`MAX_FILES`] files in total, oldest (by modification time) removed. A
 //!   `.cwasm` is about 2.8 times its `.wasm` (M8 A1 spike), so a 1 MB plugin
 //!   costs about 3 MB here.
-//! - The SHA-256 of every `.cwasm` is recorded through [`CwasmHashes`]
-//!   (`app.db` from plan M8 B1). [`PrecompileCache::load`] reads the file
-//!   once, checks that buffer against the hash and hands the same buffer to
+//! - A hash of every `.cwasm` is recorded through [`CwasmHashes`]
+//!   (`app.db` from plan M8 B1): the SHA-256 of the SHA-256 of the `.wasm`
+//!   it was compiled from followed by the `.cwasm` bytes. The file name
+//!   holds only id, version and engine, so the hash is what ties a `.cwasm`
+//!   to its source: another package under the same id and version is
+//!   compiled again, never served the earlier one's code.
+//!   [`PrecompileCache::load`] reads the file once, checks that buffer and
+//!   the current `.wasm` against the hash and hands the same buffer to
 //!   the engine, so a file swapped after the check is never loaded. A
 //!   mismatch or a missing hash deletes the file and compiles it again.
 //! - A component that imports anything the host does not provide is
@@ -100,7 +105,7 @@ impl CwasmKey {
     }
 }
 
-/// Where the SHA-256 of each `.cwasm` is kept, outside the cache directory
+/// Where the hash of each `.cwasm` (with its source, [`bound_hash`]) is kept, outside the cache directory
 /// (`app.db` in the app). The cache removes a key whenever it removes the
 /// file, so a store holds at most [`MAX_FILES`] entries.
 pub trait CwasmHashes: Send + Sync {
@@ -412,7 +417,7 @@ impl PrecompileCache {
 
     fn load_locked(&self, key: &CwasmKey, path: &Path, wasm: &Path) -> Result<Vec<u8>, CacheError> {
         let _lock = key_lock(key);
-        if let Some(bytes) = self.read_verified(key, path) {
+        if let Some(bytes) = self.read_verified(key, path, wasm) {
             // Mark it recently used for the oldest-first eviction.
             let _ = std::fs::File::options()
                 .write(true)
@@ -439,11 +444,13 @@ impl PrecompileCache {
         Ok((CwasmKey::new(id, version, &self.engine_tag), path))
     }
 
-    /// Reads the file once and returns it only if it matches its hash.
-    fn read_verified(&self, key: &CwasmKey, path: &Path) -> Option<Vec<u8>> {
+    /// Reads the file once and returns it only if it and the `.wasm` it is
+    /// wanted for match its hash.
+    fn read_verified(&self, key: &CwasmKey, path: &Path, wasm: &Path) -> Option<Vec<u8>> {
         let want = self.hashes.get(key)?;
         let bytes = std::fs::read(path).ok()?;
-        if sha256(&bytes) != want {
+        let source = sha256(&read_wasm(wasm).ok()?);
+        if bound_hash(&source, &bytes) != want {
             return None;
         }
         if let Some(hook) = &self.after_verify {
@@ -468,7 +475,7 @@ impl PrecompileCache {
         if let Some(name) = forbidden_import_in(&source)? {
             return Err(CacheError::ForbiddenImport(name));
         }
-        drop(source);
+        let source = sha256(&source);
         let dir = path.parent().unwrap_or(&self.root);
         std::fs::create_dir_all(dir)?;
         let tmp = unique_temp(dir, "tmp");
@@ -477,7 +484,7 @@ impl PrecompileCache {
             self.compiler.run(wasm, &tmp, &err)?;
             let bytes = std::fs::read(&tmp)?;
             std::fs::rename(&tmp, path)?;
-            if let Err(e) = self.hashes.put(key, sha256(&bytes)) {
+            if let Err(e) = self.hashes.put(key, bound_hash(&source, &bytes)) {
                 let _ = std::fs::remove_file(path);
                 return Err(e);
             }
@@ -532,6 +539,15 @@ impl PrecompileCache {
             }
         }
     }
+}
+
+/// The recorded hash of a `.cwasm`: over the SHA-256 of the `.wasm` it was
+/// compiled from, then its own bytes.
+fn bound_hash(wasm_sha256: &[u8; 32], cwasm: &[u8]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(wasm_sha256);
+    h.update(cwasm);
+    h.finalize().into()
 }
 
 /// A temporary file name no other compile uses: process id, a process-wide
