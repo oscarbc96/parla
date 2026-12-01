@@ -187,8 +187,9 @@ pub use reminders_view::{
 };
 pub use render_cache::RenderCache;
 pub use rich_text::{
-    ImageHook, Node, OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx, Role, Span,
-    TextNode, break_long_tokens, build_nodes, render_rich_text, role_highlight,
+    CodeHighlights, ImageHook, Node, OpenConversation, OpenUrl, OpenUser, RichColors, RichTextCx,
+    Role, Span, TextNode, break_long_tokens, build_nodes, code_block_builds, render_rich_text,
+    role_highlight,
 };
 pub use ring_banner::{RingBannerData, ring_banner};
 pub use saved_view::{

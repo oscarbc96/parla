@@ -4,7 +4,7 @@
 //! Code is monospace with the snippet syntax colours; links go through [`open_link`].
 
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -187,6 +187,9 @@ pub struct RichTextCx<'a> {
     /// Links a plugin preview already shows: a card whose title links to
     /// one of them is not drawn, so the same link is not previewed twice.
     pub replaced_cards: &'a [SharedString],
+    /// The message's highlighted code blocks, when its parse is cached;
+    /// without it each build highlights them again.
+    pub code: Option<&'a CodeHighlights>,
 }
 
 impl<'a> RichTextCx<'a> {
@@ -213,6 +216,7 @@ impl<'a> RichTextCx<'a> {
             on_join_huddle: None,
             suffix: None,
             replaced_cards: &[],
+            code: None,
         }
     }
 }
@@ -269,7 +273,42 @@ pub type SyntaxSpans = Vec<(std::ops::Range<usize>, crate::snippet_highlight::Cl
 pub struct CodeBlock {
     /// Each line (an empty one as a space, so it keeps its height) and its
     /// syntax spans.
-    pub lines: Vec<(SharedString, SyntaxSpans)>,
+    pub lines: Arc<[(SharedString, SyntaxSpans)]>,
+}
+
+/// The highlighted code blocks of one parsed message, kept beside its parse
+/// in [`crate::RenderCache`] so a repaint does not highlight them again. It
+/// holds at most one entry per code block of that parse and is dropped with
+/// it.
+#[derive(Default)]
+pub struct CodeHighlights {
+    blocks: RefCell<Vec<Highlighted>>,
+}
+
+struct Highlighted {
+    text: Arc<str>,
+    lang: Option<Arc<str>>,
+    block: CodeBlock,
+}
+
+impl CodeHighlights {
+    /// The block of `text` (matched by identity) in `lang`, highlighted once.
+    fn get_or_build(&self, lang: &Option<Arc<str>>, text: &Arc<str>) -> CodeBlock {
+        let mut blocks = self.blocks.borrow_mut();
+        if let Some(hit) = blocks
+            .iter()
+            .find(|h| Arc::ptr_eq(&h.text, text) && h.lang == *lang)
+        {
+            return hit.block.clone();
+        }
+        let block = code_block(lang.as_deref(), text);
+        blocks.push(Highlighted {
+            text: text.clone(),
+            lang: lang.clone(),
+            block: block.clone(),
+        });
+        block
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -430,10 +469,22 @@ fn text_node(items: &[Inline], cx: &RichTextCx) -> TextNode {
     out
 }
 
+thread_local! {
+    static CODE_BLOCK_BUILDS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Code blocks highlighted so far on this thread; a repaint of unchanged
+/// messages adds none.
+#[doc(hidden)]
+pub fn code_block_builds() -> usize {
+    CODE_BLOCK_BUILDS.with(Cell::get)
+}
+
 /// A code block's lines with their syntax spans. The language comes from the
 /// fence when known, else from the text's first lines (the board's inline `pre`
 /// is highlighted too).
 fn code_block(lang: Option<&str>, text: &str) -> CodeBlock {
+    CODE_BLOCK_BUILDS.with(|n| n.set(n.get() + 1));
     let language = match lang {
         Some(id) => crate::snippet::language_by_id(id),
         None => Some(crate::snippet::detect_language(text)),
@@ -500,7 +551,10 @@ fn block_node(b: &Block, cx: &RichTextCx) -> Node {
         Block::Paragraph(i) => Node::Text(text_node(i, cx)),
         Block::Heading(i) => Node::Heading(text_node(i, cx)),
         Block::Quote(bs) => Node::Quote(bs.iter().map(|b| block_node(b, cx)).collect()),
-        Block::Code { lang, text } => Node::Code(code_block(lang.as_deref(), text)),
+        Block::Code { lang, text } => Node::Code(match cx.code {
+            Some(cache) => cache.get_or_build(lang, text),
+            None => code_block(lang.as_deref(), text),
+        }),
         Block::List {
             style,
             indent,
