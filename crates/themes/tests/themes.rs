@@ -527,3 +527,66 @@ fn hover_shows_on_the_raised_surface(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// Loads the single theme in `json` (a theme-family file) as a user theme.
+fn load_one(cx: &mut TestAppContext, json: &str, name: &str) -> std::sync::Arc<themes::Theme> {
+    let registry = setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("one.json"), json).unwrap();
+    let errors = load_user_themes(&registry, dir.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    registry.get(name).unwrap()
+}
+
+/// A theme written for another editor has a `syntax` block and no `parla`
+/// object: its syntax colours still reach the code tokens.
+#[gpui::test]
+fn syntax_colours_load_without_a_parla_object(cx: &mut TestAppContext) {
+    let theme = load_one(
+        cx,
+        r##"{ "themes": [ { "name": "Plain Syntax", "appearance": "dark", "style": {
+            "syntax": {
+                "keyword": { "color": "#ff0000" },
+                "string": { "color": "#00ff00" },
+                "function": { "color": "#0000ff" },
+                "comment": { "color": "#111111" },
+                "number": { "color": "#222222" },
+                "type": { "color": "#333333" }
+            }
+        } } ] }"##,
+        "Plain Syntax",
+    );
+    let tokens = parla_tokens(&theme);
+    assert_eq!(tokens.code_keyword, hex("#ff0000"));
+    assert_eq!(tokens.code_string, hex("#00ff00"));
+    assert_eq!(tokens.code_function, hex("#0000ff"));
+    assert_eq!(tokens.code_comment, hex("#111111"));
+    assert_eq!(tokens.code_number, hex("#222222"));
+    assert_eq!(tokens.code_type, hex("#333333"));
+}
+
+/// A theme that sets the top-level `info` keys and no `parla.info` gets one
+/// informational colour everywhere: the chat token follows `status.info`, not
+/// the accent.
+#[gpui::test]
+fn info_tokens_fall_back_to_the_status_info_colours(cx: &mut TestAppContext) {
+    let theme = load_one(
+        cx,
+        r##"{ "themes": [ { "name": "Plain Info", "appearance": "light", "style": {
+            "text.accent": "#aa0000",
+            "accent.soft": "#bb0000",
+            "info": "#112233",
+            "info.background": "#445566"
+        } } ] }"##,
+        "Plain Info",
+    );
+    let tokens = parla_tokens(&theme);
+    assert_eq!(theme.status().info, hex("#112233"));
+    assert_eq!(theme.status().info_soft, hex("#445566"));
+    assert_eq!(tokens.info, theme.status().info);
+    assert_eq!(tokens.info_soft, theme.status().info_soft);
+}
+
+fn hex(text: &str) -> gpui::Hsla {
+    themes::parse_color(text).unwrap()
+}
