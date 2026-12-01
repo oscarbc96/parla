@@ -163,6 +163,7 @@ impl ScenarioSession {
         let mut state = WorkspaceState::new(p.workspace().clone(), PAGE as usize);
         state.caps.member_lookup = p.capabilities().member_lookup;
         state.caps.channel_admin = p.capabilities().channel_admin;
+        state.caps.open_direct = p.capabilities().open_direct;
         state.caps.custom_emoji = s.custom_emoji_capability;
         let boot = block_on(p.bootstrap()).expect("fake bootstrap");
         let fx = reduce(&mut state, Input::Bootstrapped(boot));

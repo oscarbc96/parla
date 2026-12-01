@@ -4139,6 +4139,14 @@ impl components::ChannelDetailsSource for WorkspaceSession {
         self.selected()
     }
 
+    fn details_message(&mut self, user: UserId, cx: &mut App) {
+        components::TimelineSource::open_direct(self, user, cx)
+    }
+
+    fn details_profile(&mut self, user: UserId, cx: &mut App) {
+        components::TimelineSource::open_profile(self, user, cx)
+    }
+
     fn details_content(&self) -> std::sync::Arc<dyn domain::ContentParser> {
         components::TimelineSource::content(self)
     }

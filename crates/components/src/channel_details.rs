@@ -50,6 +50,11 @@ pub trait ChannelDetailsSource: NotifyControls {
     fn details_link(&self) -> Option<String> {
         None
     }
+    /// The member menu's Message: opens the direct message with `user`
+    /// (shown when one exists or the provider can open one).
+    fn details_message(&mut self, _user: UserId, _cx: &mut App) {}
+    /// The member menu's View profile: shows `user`'s profile.
+    fn details_profile(&mut self, _user: UserId, _cx: &mut App) {}
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,6 +102,8 @@ pub struct MemberRow {
     /// Active (`Some(true)`) or away; `None` while presence is unknown.
     pub active: Option<bool>,
     pub bot: bool,
+    /// The signed-in user.
+    pub you: bool,
     /// The person's picture (initials while it loads and when there is none).
     pub avatar: Option<domain::ImageRef>,
     /// `name` in lower case, made once when the row is built: the sort and the
@@ -213,6 +220,7 @@ pub fn member_rows(state: &WorkspaceState, c: &Conversation, l: &Localizer) -> M
                 title: title.map(str::to_string),
                 active: state.presence.get(&id).copied(),
                 bot: m.is_bot,
+                you,
                 avatar: m.avatar_for(themes::metrics::SPACE_9.as_f32()).cloned(),
                 name,
                 id,
@@ -288,6 +296,13 @@ pub struct ChannelDetailsPanel<S: ChannelDetailsSource + 'static> {
     rows: std::cell::RefCell<Option<Rc<MemberList>>>,
     input: Entity<TextInput>,
     focus: FocusHandle,
+    /// The member whose options menu is open.
+    member_menu: Option<UserId>,
+    /// A press outside just closed this person's menu, so the click on their
+    /// button that follows must not reopen it.
+    member_menu_just_closed: Option<UserId>,
+    /// The open member menu's first row, focused when it opens.
+    menu_focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -330,6 +345,9 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             rows: std::cell::RefCell::new(None),
             input,
             focus: cx.focus_handle(),
+            member_menu: None,
+            member_menu_just_closed: None,
+            menu_focus: cx.focus_handle(),
             _subs: vec![on_input, on_session],
         }
     }
@@ -342,6 +360,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         if now != self.current {
             self.current = now;
             self.tab = DetailsTab::About;
+            self.member_menu = None;
             if !self.query.is_empty() {
                 self.query.clear();
                 self.input.update(cx, |i, cx| i.set_text("", cx));
@@ -355,7 +374,71 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
 
     pub fn set_tab(&mut self, tab: DetailsTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.member_menu = None;
         cx.notify();
+    }
+
+    /// The member whose options menu is open.
+    pub fn member_menu(&self) -> Option<&UserId> {
+        self.member_menu.as_ref()
+    }
+
+    /// Opens the options menu of `user` (closes it when it is already open).
+    pub fn toggle_member_menu(
+        &mut self,
+        user: UserId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.member_menu_just_closed.take().as_ref() == Some(&user) {
+            return;
+        }
+        if self.member_menu.as_ref() == Some(&user) {
+            self.close_member_menu(cx);
+            return;
+        }
+        self.member_menu = Some(user);
+        window.focus(&self.menu_focus, cx);
+        cx.notify();
+    }
+
+    /// Shows the options menu of `user` without moving the focus (a still
+    /// capture of the open menu).
+    pub fn show_member_menu(&mut self, user: UserId, cx: &mut Context<Self>) {
+        self.member_menu = Some(user);
+        cx.notify();
+    }
+
+    fn close_member_menu(&mut self, cx: &mut Context<Self>) {
+        if self.member_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Whether the member menu offers Message for `user`: not yourself, and a
+    /// direct message exists or the provider can open one.
+    fn can_message(&self, user: &UserId, cx: &App) -> bool {
+        let st = self.session.read(cx).details_state();
+        st.self_user.as_ref() != Some(user)
+            && (st.caps.open_direct
+                || st
+                    .conversations
+                    .values()
+                    .any(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(user)))
+    }
+
+    fn pick_member_action(&mut self, message: bool, cx: &mut Context<Self>) {
+        let Some(user) = self.member_menu.take() else {
+            return;
+        };
+        cx.notify();
+        self.session.update(cx, |s, cx| {
+            if message {
+                s.details_message(user, cx);
+            } else {
+                s.details_profile(user, cx);
+            }
+        });
     }
 
     /// Sets the members filter (the field is typed into in the app).
@@ -833,9 +916,33 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             .into_any_element()
     }
 
-    fn member_row(&self, r: &MemberRow, theme: &themes::Theme, l: &Localizer) -> AnyElement {
+    fn member_row(
+        &self,
+        r: &MemberRow,
+        theme: &themes::Theme,
+        l: &Localizer,
+        options: &gpui::SharedString,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let colors = theme.colors();
         let tokens = parla_tokens(theme);
+        let open = self.member_menu.as_ref() == Some(&r.id);
+        let more = {
+            let this = cx.entity();
+            let user = r.id.clone();
+            let sel = r.id.0.clone();
+            crate::controls::icon_button(
+                gpui::ElementId::Name(r.id.0.clone().into()),
+                IconName::More,
+                options.clone(),
+                colors,
+                move |window, cx| {
+                    let user = user.clone();
+                    this.update(cx, |p, cx| p.toggle_member_menu(user, window, cx))
+                },
+            )
+            .debug_selector(move || format!("details-member-more-{sel}"))
+        };
         div()
             .debug_selector(|| "details-member".into())
             .flex()
@@ -909,7 +1016,101 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                         .child(t!(l, "details-bot").into_owned()),
                 )
             })
+            .child(div().relative().flex_none().child(more).when(open, |d| {
+                d.child(self.member_menu_view(&r.id, theme, l, cx))
+            }))
             .into_any_element()
+    }
+
+    /// The open member menu, under its button and right-aligned with it:
+    /// Message (when one can be sent) and View profile. Every row is a tab
+    /// stop with the focus ring; Escape or a press outside closes it.
+    fn member_menu_view(
+        &self,
+        user: &UserId,
+        theme: &themes::Theme,
+        l: &Localizer,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let colors = *theme.colors();
+        let row = |id: &'static str, icon: IconName, label: String| {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .flex()
+                .items_center()
+                .gap(themes::metrics::SPACE_4)
+                .h(themes::metrics::LAYOUT_MENU_ROW)
+                .px(themes::metrics::SPACE_4)
+                .rounded(themes::metrics::RADIUS_SM)
+                .text_size(themes::metrics::FONT_SIZE_SM)
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(|h| h.bg(colors.element_hover))
+                .focus_visible(crate::controls::focus_style(&colors))
+                .role(gpui::Role::MenuItem)
+                .child(
+                    Icon::new(icon)
+                        .size(themes::metrics::ICON_SIZE_MD)
+                        .color(colors.text_muted),
+                )
+                .child(div().min_w_0().truncate().child(label))
+        };
+        let message = self.can_message(user, cx);
+        let mut first = Some(self.menu_focus.clone());
+        let mut focus = |el: gpui::Stateful<gpui::Div>| match first.take() {
+            Some(f) => el.track_focus(&f),
+            None => el.tab_stop(true).focusable(),
+        };
+        let list = div()
+            .id("details-member-menu")
+            .debug_selector(|| "details-member-menu".to_string())
+            .role(gpui::Role::Menu)
+            .flex()
+            .flex_col()
+            .w(themes::metrics::LAYOUT_POPOVER_SM)
+            .mt(themes::metrics::SPACE_2)
+            .p(themes::metrics::SPACE_2)
+            .rounded(themes::metrics::RADIUS_MD)
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.elevated_surface_background)
+            .shadow_md()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                // Kept until the click that follows this press: the panel
+                // clears it at the start of every press (`render`).
+                if let Some(user) = this.member_menu.take() {
+                    this.member_menu_just_closed = Some(user);
+                    cx.notify();
+                }
+            }))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" {
+                    this.close_member_menu(cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .when(message, |d| {
+                d.child(crate::controls::on_activate(
+                    focus(row(
+                        "details-member-message",
+                        IconName::Message,
+                        t!(l, "details-member-message").into_owned(),
+                    )),
+                    cx,
+                    |this, _, cx| this.pick_member_action(true, cx),
+                ))
+            })
+            .child(crate::controls::on_activate(
+                focus(row(
+                    "details-member-profile",
+                    IconName::User,
+                    t!(l, "details-member-profile").into_owned(),
+                )),
+                cx,
+                |this, _, cx| this.pick_member_action(false, cx),
+            ));
+        gpui::deferred(div().absolute().right_0().top_full().child(list)).priority(1)
     }
 
     fn members_body(
@@ -994,6 +1195,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
         // With presence known, the people online come first under their own
         // caps caption, then everyone else (board `.t-caps` "Online · 5").
         let rows: Vec<&MemberRow> = shown.iter().take(MEMBER_ROWS_MAX).collect();
+        let options: gpui::SharedString = t!(&l, "details-member-options").into_owned().into();
         let mut col = div().flex().flex_col();
         if rows.iter().any(|r| r.active.is_some()) {
             let online: Vec<&MemberRow> = rows
@@ -1030,7 +1232,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     "details-members-online",
                 ));
                 for r in online {
-                    col = col.child(self.member_row(r, theme, &l));
+                    col = col.child(self.member_row(r, theme, &l, &options, cx));
                 }
             }
             if !away.is_empty() {
@@ -1040,15 +1242,15 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     "details-members-away",
                 ));
                 for r in away {
-                    col = col.child(self.member_row(r, theme, &l));
+                    col = col.child(self.member_row(r, theme, &l, &options, cx));
                 }
             }
             for r in unknown {
-                col = col.child(self.member_row(r, theme, &l));
+                col = col.child(self.member_row(r, theme, &l, &options, cx));
             }
         } else {
             for r in rows {
-                col = col.child(self.member_row(r, theme, &l));
+                col = col.child(self.member_row(r, theme, &l, &options, cx));
             }
         }
         body = body.child(col);
@@ -1276,6 +1478,12 @@ impl<S: ChannelDetailsSource + 'static> Render for ChannelDetailsPanel<S> {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            // Painted before the member menu, so this runs before the menu's
+            // press-outside: a stale "just closed" from an earlier press
+            // never stops a later click from opening the menu.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.member_menu_just_closed = None;
+            }))
             .debug_selector(|| "channel-details".into())
             .flex()
             .flex_col()

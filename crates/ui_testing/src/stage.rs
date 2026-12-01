@@ -954,9 +954,13 @@ impl Stage {
         });
         let details = s.details.map(|tab| {
             let ss = session.clone();
+            let menu = s.details_member_menu.clone();
             cx.new(|cx| {
                 let mut p = components::ChannelDetailsPanel::new(ss, cx);
                 p.set_tab(tab, cx);
+                if let Some(user) = menu {
+                    p.show_member_menu(user, cx);
+                }
                 p
             })
         });

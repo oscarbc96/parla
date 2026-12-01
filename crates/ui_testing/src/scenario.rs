@@ -404,6 +404,8 @@ pub struct Scenario {
     pub profiles: Vec<domain::Profile>,
     /// The channel details panel is open in the right column on this tab.
     pub details: Option<components::DetailsTab>,
+    /// The details panel's member options menu is open for this person.
+    pub details_member_menu: Option<domain::UserId>,
     /// A channel admin dialog is open over the window.
     pub admin: Option<AdminStage>,
     /// Whether each person on screen is active (the presence dots).
@@ -578,6 +580,7 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         profile: None,
         profiles: Vec::new(),
         details: None,
+        details_member_menu: None,
         admin: None,
         presence: Vec::new(),
         typing: Vec::new(),
@@ -3058,13 +3061,28 @@ fn channel_details_with(
     recent: bool,
     admin: bool,
 ) -> Scenario {
-    let p = if admin {
-        base().with_capabilities(domain::Capabilities {
-            channel_admin: true,
+    channel_details_caps(
+        name,
+        tab,
+        recent,
+        domain::Capabilities {
+            channel_admin: admin,
             ..Default::default()
-        })
-    } else {
+        },
+    )
+}
+
+/// [`channel_details`] with the provider's capabilities.
+fn channel_details_caps(
+    name: &'static str,
+    tab: components::DetailsTab,
+    recent: bool,
+    caps: domain::Capabilities,
+) -> Scenario {
+    let p = if caps == domain::Capabilities::default() {
         base()
+    } else {
+        base().with_capabilities(caps)
     };
     let mut c = conv("C1", "design-system");
     c.topic = Arc::from("Tokens, components and the theme format.");
@@ -3107,6 +3125,22 @@ fn channel_details_with(
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), true), (uid("u4"), false)];
     s.details = Some(tab);
+    s
+}
+
+/// The members tab with a person's options menu open: Message and View
+/// profile (the provider can open a direct message).
+fn channel_details_member_menu() -> Scenario {
+    let mut s = channel_details_caps(
+        "channel_details_member_menu",
+        components::DetailsTab::Members,
+        false,
+        domain::Capabilities {
+            open_direct: true,
+            ..Default::default()
+        },
+    );
+    s.details_member_menu = Some(uid("u3"));
     s
 }
 
@@ -4920,6 +4954,7 @@ pub fn all() -> Vec<Scenario> {
             false,
             true,
         ),
+        channel_details_member_menu(),
         status_dialog("status_dialog", false),
         status_dialog("status_dialog_custom", true),
         status_presets(),
