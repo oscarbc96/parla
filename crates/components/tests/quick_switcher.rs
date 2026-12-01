@@ -300,6 +300,29 @@ fn the_matching_letters_are_highlighted(cx: &mut TestAppContext) {
     });
 }
 
+/// The marked letters of the top match for `query` over a single `label`.
+fn marked_for(label: &str, query: &str, cx: &mut TestAppContext) -> String {
+    let (view, vcx, _) = setup_with(vec![item("w1", "C1", label, false)], vec![], cx);
+    vcx.simulate_input(query);
+    view.read_with(vcx, |v, _| {
+        let it = &v.delegate().matches()[0];
+        let label = it.label.as_ref();
+        it.highlights.iter().map(|r| &label[r.clone()]).collect()
+    })
+}
+
+#[gpui::test]
+fn a_letter_with_a_longer_lowercase_is_highlighted(cx: &mut TestAppContext) {
+    // "İ" lowercases to "i" plus a combining dot: listed, so it is marked too.
+    assert_eq!(marked_for("İstanbul", "İst", cx), "İst");
+}
+
+#[gpui::test]
+fn a_trailing_space_still_highlights_the_match(cx: &mut TestAppContext) {
+    // The ranking trims the query; the highlight follows it.
+    assert_eq!(marked_for("general", "gen ", cx), "gen");
+}
+
 #[gpui::test]
 fn meta_carries_the_unread_count_and_person_context(cx: &mut TestAppContext) {
     let mut unread = item("w1", "C1", "design-crit", true);

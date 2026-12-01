@@ -320,25 +320,38 @@ fn meta(it: &SwitchItem, not_joined: &str, cx: &App) -> SharedString {
 }
 
 /// Byte ranges of `label` whose characters match `query`, in order. Empty when
-/// nothing matches (the row would not be listed).
+/// nothing matches (the row would not be listed). Compares like
+/// [`crate::emoji_picker::fuzzy_score`], which ranked the row: the trimmed
+/// query against the label's full lowercase, so a letter whose lowercase is
+/// longer than one character ("İ") still matches.
 fn highlight_ranges(query: &str, label: &str) -> Vec<Range<usize>> {
-    let mut wanted = query.chars().flat_map(char::to_lowercase).peekable();
-    let mut want = wanted.next();
+    let mut wanted = query.trim().chars().flat_map(char::to_lowercase).peekable();
     let mut ranges: Vec<Range<usize>> = Vec::new();
     for (at, ch) in label.char_indices() {
-        let Some(w) = want else { break };
-        if ch.to_lowercase().next().unwrap_or(ch) == w {
-            if let Some(last) = ranges.last_mut()
-                && last.end == at
-            {
-                last.end = at + ch.len_utf8();
-            } else {
-                ranges.push(at..at + ch.len_utf8());
+        if wanted.peek().is_none() {
+            break;
+        }
+        let mut hit = false;
+        for lc in ch.to_lowercase() {
+            if wanted.peek() == Some(&lc) {
+                wanted.next();
+                hit = true;
             }
-            want = wanted.next();
+        }
+        if !hit {
+            continue;
+        }
+        let end = at + ch.len_utf8();
+        match ranges.last_mut() {
+            Some(last) if last.end == at => last.end = end,
+            _ => ranges.push(at..end),
         }
     }
-    if want.is_some() { Vec::new() } else { ranges }
+    if wanted.peek().is_some() {
+        Vec::new()
+    } else {
+        ranges
+    }
 }
 
 type PasteHandler =
