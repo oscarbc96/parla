@@ -51,11 +51,6 @@ impl fmt::Display for Leak {
 
 /// Scan `text` against `rules` and return every leak found, in line order.
 pub fn check_text(text: &str, rules: &dyn RuleSet) -> Vec<Leak> {
-    let host_res: Vec<_> = rules
-        .host_suffixes()
-        .iter()
-        .map(|s| hosts::host_regex(&s.suffix))
-        .collect();
     let mut leaks = Vec::new();
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
@@ -130,8 +125,8 @@ pub fn check_text(text: &str, rules: &dyn RuleSet) -> Vec<Leak> {
                 }
             }
         }
-        for (re, suffix) in host_res.iter().zip(rules.host_suffixes()) {
-            for caps in re.captures_iter(line) {
+        for suffix in rules.host_suffixes() {
+            for caps in suffix.regex().captures_iter(line) {
                 let prefix = caps["labels"].trim_end_matches('.');
                 let labels: Vec<&str> = prefix.split('.').filter(|l| !l.is_empty()).collect();
                 // A bare file host is already reported as a file URL.
@@ -148,4 +143,25 @@ pub fn check_text(text: &str, rules: &dyn RuleSet) -> Vec<Leak> {
         }
     }
     leaks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_text;
+    use crate::FakeRules;
+    use crate::hosts::HOST_REGEX_BUILDS;
+
+    #[test]
+    fn check_text_compiles_no_host_regex() {
+        let rules = FakeRules::default();
+        let text = "see https://acme.chat.example.test/x and https://app.chat.example.test/y\n";
+        let before = HOST_REGEX_BUILDS.with(|n| n.get());
+        let first = check_text(text, &rules);
+        for _ in 0..3 {
+            assert_eq!(check_text(text, &rules), first);
+        }
+        assert!(!first.is_empty(), "the real workspace host is still found");
+        let built = HOST_REGEX_BUILDS.with(|n| n.get()) - before;
+        assert_eq!(built, 0, "check_text compiled {built} host regexes");
+    }
 }

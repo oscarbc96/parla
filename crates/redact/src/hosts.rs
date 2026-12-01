@@ -49,6 +49,12 @@ pub fn classify(labels: &[&str], suffix: &HostSuffix) -> HostClass {
 /// letters, digits or `-`. Only these count as an escape before a host.
 const ESCAPES: &str = "[01][0-9a-f]|2[0-9a-ce-f]|3[a-f]|40|5[b-f]|60|7[b-f]";
 
+#[cfg(test)]
+thread_local! {
+    /// How many host regexes this thread compiled, for the tests that pin "compile once".
+    pub(crate) static HOST_REGEX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Build the regex that finds hosts under `suffix`.
 ///
 /// The host may directly follow a percent escape (`%2F`, or `%252F` when encoded twice),
@@ -56,6 +62,8 @@ const ESCAPES: &str = "[01][0-9a-f]|2[0-9a-ce-f]|3[a-f]|40|5[b-f]|60|7[b-f]";
 /// part of the first label. Hex that could be label text (`%de`, `%41`) is not an escape.
 /// `labels` captures the labels before the suffix.
 pub fn host_regex(suffix: &str) -> Regex {
+    #[cfg(test)]
+    HOST_REGEX_BUILDS.with(|n| n.set(n.get() + 1));
     let pattern = format!(
         r"(?i)(?:(?P<pfx>%(?:25)*(?:{ESCAPES}))|\b)(?P<labels>(?:[a-z0-9][a-z0-9-]*\.)*){}\b",
         regex::escape(suffix)

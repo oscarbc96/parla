@@ -121,24 +121,28 @@ pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-/// Write `bytes` to `path`, creating it with mode 0600 and fixing the mode if it existed.
-pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
+/// Open `path` for writing, empty, creating it with mode 0600 and fixing the mode if it existed.
+pub(crate) fn create_private(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
             .open(path)?;
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(bytes)
+        Ok(file)
     }
     #[cfg(not(unix))]
     {
-        let mut file = std::fs::File::create(path)?;
-        file.write_all(bytes)
+        std::fs::File::create(path)
     }
+}
+
+/// Write `bytes` to `path`, creating it with mode 0600 and fixing the mode if it existed.
+pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    create_private(path)?.write_all(bytes)
 }

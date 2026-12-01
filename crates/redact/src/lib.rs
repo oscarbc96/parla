@@ -16,8 +16,6 @@ mod rules;
 
 use std::sync::Arc;
 
-use regex::Regex;
-
 pub use check::{Leak, LeakKind, check_text};
 pub use fake::FakeRules;
 pub use ids::{IdMap, create_private_dir, write_private};
@@ -28,17 +26,13 @@ pub use rules::{HostSuffix, LOGIN_CODE, PATH_SLASH, RuleSet};
 pub struct Redactor {
     map: IdMap,
     rules: Arc<dyn RuleSet>,
-    /// `(regex, suffix)` for each host suffix whose workspace subdomains are rewritten.
-    host_suffixes: Vec<(Regex, HostSuffix)>,
+    /// Each host suffix whose workspace subdomains are rewritten, with its compiled regex.
+    host_suffixes: Vec<HostSuffix>,
 }
 
 impl Redactor {
     pub fn new(map: IdMap, rules: Arc<dyn RuleSet>) -> Self {
-        let host_suffixes = rules
-            .host_suffixes()
-            .iter()
-            .map(|s| (hosts::host_regex(&s.suffix), s.clone()))
-            .collect();
+        let host_suffixes = rules.host_suffixes().to_vec();
         Self {
             map,
             rules,
@@ -50,20 +44,14 @@ impl Redactor {
     /// It keeps the same infrastructure labels and marker as the provider's first suffix.
     pub fn with_host_suffix(mut self, suffix: &str) -> Self {
         let mut extra = HostSuffix::new(suffix);
-        if extra.suffix.is_empty()
-            || self
-                .host_suffixes
-                .iter()
-                .any(|(_, s)| s.suffix == extra.suffix)
-        {
+        if extra.suffix.is_empty() || self.host_suffixes.iter().any(|s| s.suffix == extra.suffix) {
             return self;
         }
-        if let Some((_, first)) = self.host_suffixes.first() {
+        if let Some(first) = self.host_suffixes.first() {
             extra.keep = first.keep.clone();
             extra.marker = first.marker.clone();
         }
-        self.host_suffixes
-            .push((hosts::host_regex(&extra.suffix), extra));
+        self.host_suffixes.push(extra);
         self
     }
 
@@ -112,8 +100,8 @@ impl Redactor {
                 format!("user{n}@example.test")
             })
             .into_owned();
-        for (re, suffix) in &self.host_suffixes {
-            out = hosts::rewrite_hosts(&out, re, suffix, &mut self.map);
+        for suffix in &self.host_suffixes {
+            out = hosts::rewrite_hosts(&out, suffix.regex(), suffix, &mut self.map);
         }
         if let Some(re) = rules.path_slugs() {
             out = re

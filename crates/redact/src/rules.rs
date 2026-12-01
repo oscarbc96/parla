@@ -7,7 +7,10 @@ use url::Url;
 
 /// A domain suffix whose workspace subdomains are rewritten to
 /// `workspace`, `workspace2`, ...
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Build it with [`HostSuffix::new`]: that compiles the regex that finds its hosts,
+/// once, so redacting and leak checking never compile one per call.
+#[derive(Debug, Clone)]
 pub struct HostSuffix {
     /// Lower-case suffix without a leading dot (for example `chat.example.test`).
     pub suffix: String,
@@ -16,15 +19,33 @@ pub struct HostSuffix {
     pub keep: Vec<String>,
     /// Trailing label that marks an organisation-level host (`<ws>.<marker>.<suffix>`).
     pub marker: Option<String>,
+    /// Finds hosts under `suffix` as it was when [`HostSuffix::new`] ran.
+    regex: Regex,
 }
+
+/// The compiled regex follows from `suffix`, so it takes no part in equality.
+impl PartialEq for HostSuffix {
+    fn eq(&self, other: &Self) -> bool {
+        self.suffix == other.suffix && self.keep == other.keep && self.marker == other.marker
+    }
+}
+
+impl Eq for HostSuffix {}
 
 impl HostSuffix {
     pub fn new(suffix: &str) -> Self {
+        let suffix = suffix.trim_start_matches('.').to_ascii_lowercase();
         Self {
-            suffix: suffix.trim_start_matches('.').to_ascii_lowercase(),
+            regex: crate::hosts::host_regex(&suffix),
+            suffix,
             keep: Vec::new(),
             marker: None,
         }
+    }
+
+    /// The regex that finds hosts under this suffix (see `hosts::host_regex`).
+    pub(crate) fn regex(&self) -> &Regex {
+        &self.regex
     }
 
     pub fn with_keep(mut self, keep: &[&str]) -> Self {
