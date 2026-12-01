@@ -109,7 +109,8 @@
       "default": {
         "providers": [
           "giphy",
-          "klipy"
+          "klipy",
+          "my-gifs"
         ],
         "rating": "pg-13",
         "send_as": "upload",
@@ -508,7 +509,8 @@
           },
           "default": [
             "giphy",
-            "klipy"
+            "klipy",
+            "my-gifs"
           ]
         },
         "rating": {

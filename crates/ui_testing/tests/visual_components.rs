@@ -517,6 +517,8 @@ plain_tests!(
     gif_picker_setup_card,
     gif_picker_install_card,
     gif_picker_empty,
+    gif_picker_my_gifs,
+    gif_picker_choose_folder,
     composer_multiline,
     composer_editing,
     composer_selection,
@@ -1957,6 +1959,81 @@ fn settings_github_previewer_installed() {
         );
     }
 }
+
+/// Settings › Plugins scrolled to the GIF providers (board SettingsPlugins):
+/// the installed GitHub previewer's version, the tab order with My GIFs and
+/// its arrows, and the My GIFs folder. Every value is pinned: the previewer's
+/// state, the catalog, and a folder path in the seeded settings (no folder
+/// is read).
+#[test]
+fn settings_gif_tab_order() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        h.app().update(|cx| {
+            cx.set_global(parla::settings_window::GithubExecState {
+                detected: Some(std::path::PathBuf::from("/usr/local/bin/gh")),
+                user_path: String::new(),
+                installed: true,
+                enabled: true,
+            });
+            cx.set_global(parla::settings_window::PinnedCatalogPackaged);
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{"gifs": {"providers": ["my-gifs", "giphy", "klipy"], "folder": "~/Pictures/GIFs"}}"#,
+        )
+        .unwrap();
+        h.app()
+            .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Plugins,
+                    )
+                })
+            },
+        );
+        h.settle();
+        // Down to the GIF providers' tab order and folder.
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_GIF_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_gif_tab_order",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+/// How far [`settings_gif_tab_order`] scrolls the Plugins page.
+const SETTINGS_GIF_SCROLL: f32 = 1990.0;
 
 /// The plugin browser over Settings › Plugins on Discover (board
 /// PluginRegistry): the category nav with counts, the search field and one

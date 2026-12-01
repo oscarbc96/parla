@@ -2,6 +2,7 @@
 
 #[cfg(feature = "test-support")]
 pub mod fake;
+pub mod folder;
 mod picker;
 mod source;
 

@@ -42,6 +42,7 @@ pub(crate) fn src_key(src: &ImageRef) -> &str {
     match src {
         ImageRef::Provider(u) => &u.0,
         ImageRef::Web(u) => u,
+        ImageRef::Local(p) => p,
     }
 }
 
@@ -286,6 +287,8 @@ impl ImageCache {
             let disk_budget = self.disk_budget.clone();
             let path = self.disk.join(format!("{:032x}", key.src));
             let src = src.clone();
+            // A local file is read again rather than copied into the cache.
+            let keep_on_disk = !matches!(src, ImageRef::Local(_));
             let k = key;
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let bg = cx.background_executor().clone();
@@ -312,7 +315,7 @@ impl ImageCache {
                     Err(e) => Err(e),
                     Ok(bytes) => {
                         bg.spawn(async move {
-                            if !from_disk {
+                            if !from_disk && keep_on_disk {
                                 if let Some(dir) = path.parent() {
                                     let _ = std::fs::create_dir_all(dir);
                                 }

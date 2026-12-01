@@ -8,7 +8,7 @@
 # unused-ok: action-workspace-all-unreads action-workspace-all-mentions action-workspace-all-scheduled
 # unused-ok: action-workspace-quick-switch action-workspace-go-back action-workspace-go-forward
 # unused-ok: action-workspace-close-panel action-workspace-search action-workspace-next-workspace action-workspace-previous-workspace action-workspace-activate-workspace1 action-workspace-activate-workspace2 action-workspace-activate-workspace3 action-workspace-activate-workspace4 action-workspace-activate-workspace5 action-workspace-activate-workspace6 action-workspace-activate-workspace7 action-workspace-activate-workspace8 action-workspace-activate-workspace9 action-workspace-focus-next-pane action-workspace-focus-previous-pane
-# unused-ok: gif-provider-giphy-description gif-provider-klipy-description
+# unused-ok: gif-provider-giphy-description gif-provider-klipy-description gif-my-gifs
 
 ## Acciones
 action-sidebar-select-next = Seleccionar la conversación siguiente
@@ -313,6 +313,13 @@ gif-install-hosts = Se comunica con: { $hosts }
 gif-install-verified = Se descarga de la versión de Parla y se verifica antes de instalarse.
 gif-install-failed = No se ha podido instalar { $title }. Comprueba la conexión e inténtalo de nuevo.
 gif-unavailable = Este proveedor de GIF no está disponible en esta versión.
+gif-my-gifs = Mis GIF
+gif-folder-title = Elige una carpeta para Mis GIF
+gif-folder-hint = La pestaña muestra los GIF más recientes de la carpeta cada vez que la abres.
+gif-folder-choose = Elegir una carpeta…
+gif-folder-failed = No se ha podido guardar la carpeta.
+gif-folder-keys = Intro para enviar, Mayús-Intro para adjuntar
+gif-folder-policy = De tu carpeta · se sube como archivo
 gif-provider-giphy-description = Busca y comparte GIF de GIPHY.
 gif-provider-klipy-description = Busca y comparte GIF de KLIPY.
 

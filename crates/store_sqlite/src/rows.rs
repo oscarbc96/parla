@@ -339,6 +339,7 @@ pub(crate) fn encode_avatar(a: &domain::ImageRef) -> String {
     match a {
         domain::ImageRef::Provider(u) => format!("p:{}", u.0),
         domain::ImageRef::Web(u) => format!("w:{u}"),
+        domain::ImageRef::Local(p) => format!("l:{p}"),
     }
 }
 

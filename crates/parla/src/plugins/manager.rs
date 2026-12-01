@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use components::gif_picker::folder::{FOLDER_LIMIT, MY_GIFS, filter, list_folder};
 use components::gif_picker::{
     GifError, GifItem, GifPage, GifSource, GifSources, GifTab, GifTabState,
 };
@@ -1470,6 +1471,7 @@ fn gif_item(item: MediaItem) -> GifItem {
         bytes: item.bytes,
         title: item.title.into(),
         attribution: item.attribution.map(SharedString::from),
+        local: None,
     }
 }
 
@@ -1707,37 +1709,144 @@ impl PluginManager {
 
 // ------------------------------------------------------------------- app
 
-/// The [`GifSource`] the app installs over [`PluginManager`].
-pub struct GifSourceHandle(pub PluginManager);
+/// The [`GifSource`] the app installs over [`PluginManager`], plus the My
+/// GIFs tab over the user's folder (`gifs.folder`).
+pub struct GifSourceHandle {
+    manager: PluginManager,
+    /// A folder chosen from the picker, with the settings generation it was
+    /// written in: it stands for `gifs.folder` until the file watcher has
+    /// reloaded the settings.
+    chosen: Arc<Mutex<Option<(u64, String)>>>,
+}
+
+impl GifSourceHandle {
+    pub fn new(manager: PluginManager) -> Self {
+        Self {
+            manager,
+            chosen: Arc::default(),
+        }
+    }
+
+    /// `gifs.folder`, or the folder just chosen while the settings catch up.
+    fn folder(&self, settings: &Settings, cx: &App) -> Option<String> {
+        let generation = cx
+            .try_global::<SettingsStore>()
+            .map_or(0, SettingsStore::generation);
+        let chosen = self
+            .chosen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match chosen {
+            Some((at, folder)) if at == generation => Some(folder),
+            _ => settings
+                .gifs
+                .folder
+                .clone()
+                .filter(|f| !f.trim().is_empty()),
+        }
+    }
+}
+
+/// `folder` with a leading `~` read as the home folder.
+fn expand_home(folder: &str) -> PathBuf {
+    match folder.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => match dirs::home_dir() {
+            Some(home) => home.join(rest.trim_start_matches('/')),
+            None => PathBuf::from(folder),
+        },
+        _ => PathBuf::from(folder),
+    }
+}
 
 impl GifSource for GifSourceHandle {
     fn tabs(&self, cx: &App) -> Vec<GifTab> {
         let settings = current_settings(cx);
         let l = i18n::gpui::localizer(cx);
-        self.0
+        let mut providers = self
+            .manager
             .providers_cached(&settings.gifs, &settings.plugins)
             .into_iter()
-            .map(|p| GifTab {
-                id: p.id.into(),
-                title: p.title.into(),
-                description: l
-                    .format("components", p.description_key, None)
-                    .into_owned()
-                    .into(),
-                state: match p.state {
-                    ProviderState::Ready => GifTabState::Ready,
-                    ProviderState::NeedsSetup => GifTabState::NeedsSetup,
-                    ProviderState::NotInstalled => GifTabState::NotInstalled,
-                    ProviderState::Unavailable => GifTabState::Unavailable,
-                },
-                hosts: p.hosts.into_iter().map(SharedString::from).collect(),
-                key_url: p.key_url.map(SharedString::from),
+            .map(|p| {
+                let tab = GifTab {
+                    id: p.id.into(),
+                    title: p.title.into(),
+                    description: l
+                        .format("components", p.description_key, None)
+                        .into_owned()
+                        .into(),
+                    state: match p.state {
+                        ProviderState::Ready => GifTabState::Ready,
+                        ProviderState::NeedsSetup => GifTabState::NeedsSetup,
+                        ProviderState::NotInstalled => GifTabState::NotInstalled,
+                        ProviderState::Unavailable => GifTabState::Unavailable,
+                    },
+                    hosts: p.hosts.into_iter().map(SharedString::from).collect(),
+                    key_url: p.key_url.map(SharedString::from),
+                };
+                (tab.id.clone(), tab)
             })
-            .collect()
+            .collect::<HashMap<_, _>>();
+        let mut out = Vec::new();
+        for id in &settings.gifs.providers {
+            if id == MY_GIFS {
+                let ready = self.folder(&settings, cx).is_some();
+                out.push(GifTab {
+                    id: MY_GIFS.into(),
+                    title: l
+                        .format("components", "gif-my-gifs", None)
+                        .into_owned()
+                        .into(),
+                    description: SharedString::default(),
+                    state: if ready {
+                        GifTabState::Ready
+                    } else {
+                        GifTabState::NeedsFolder
+                    },
+                    hosts: Vec::new(),
+                    key_url: None,
+                });
+            } else if let Some(tab) = providers.remove(id.as_str()) {
+                out.push(tab);
+            }
+        }
+        out
+    }
+
+    fn choose_folder(&self, tab: &str, cx: &mut App) -> Task<Result<bool, GifError>> {
+        if tab != MY_GIFS {
+            return Task::ready(Ok(false));
+        }
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        let file = self.manager.state.config.settings_file.clone();
+        let chosen = self.chosen.clone();
+        cx.spawn(async move |cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return Ok(false);
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return Ok(false);
+            };
+            let folder = folder.to_string_lossy().into_owned();
+            let raw = serde_json::Value::String(folder.clone()).to_string();
+            settings::edit_file(&file, &["gifs", "folder"], &raw)
+                .map_err(|e| GifError::Failed(e.kind().to_string()))?;
+            let generation = cx.update(|cx| {
+                cx.try_global::<SettingsStore>()
+                    .map_or(0, SettingsStore::generation)
+            });
+            *chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some((generation, folder));
+            Ok(true)
+        })
     }
 
     fn refresh(&self, cx: &mut App) -> Task<()> {
-        let manager = self.0.clone();
+        let manager = self.manager.clone();
         let settings = current_settings(cx);
         let handle = crate::runtime::handle(cx);
         cx.spawn(async move |_| {
@@ -1753,8 +1862,24 @@ impl GifSource for GifSourceHandle {
         cursor: Option<SharedString>,
         cx: &mut App,
     ) -> Task<Result<GifPage, GifError>> {
-        let manager = self.0.clone();
         let settings = current_settings(cx);
+        if tab == MY_GIFS {
+            // Read when the tab opens or searches; nothing watches the folder.
+            let Some(folder) = self.folder(&settings, cx) else {
+                return Task::ready(Ok(GifPage::default()));
+            };
+            let dir = expand_home(&folder);
+            let query = query.unwrap_or_default();
+            return cx.background_executor().spawn(async move {
+                let items = list_folder(&dir, FOLDER_LIMIT)
+                    .map_err(|e| GifError::Failed(e.kind().to_string()))?;
+                Ok(GifPage {
+                    items: filter(items, &query),
+                    next: None,
+                })
+            });
+        }
+        let manager = self.manager.clone();
         let handle = crate::runtime::handle(cx);
         let (id, cursor) = (tab.to_owned(), cursor.map(String::from));
         cx.spawn(async move |_| {
@@ -1776,7 +1901,7 @@ impl GifSource for GifSourceHandle {
     }
 
     fn set_up(&self, tab: &str, api_key: String, cx: &mut App) -> Task<Result<(), GifError>> {
-        let manager = self.0.clone();
+        let manager = self.manager.clone();
         let handle = crate::runtime::handle(cx);
         let id = tab.to_owned();
         cx.spawn(async move |_| {
@@ -1788,7 +1913,7 @@ impl GifSource for GifSourceHandle {
     }
 
     fn install(&self, tab: &str, cx: &mut App) -> Task<Result<(), GifError>> {
-        let manager = self.0.clone();
+        let manager = self.manager.clone();
         let handle = crate::runtime::handle(cx);
         let id = tab.to_owned();
         cx.spawn(async move |_| {
@@ -1800,7 +1925,7 @@ impl GifSource for GifSourceHandle {
     }
 
     fn closed(&self, _cx: &mut App) {
-        self.0.closed();
+        self.manager.closed();
     }
 }
 
@@ -1890,7 +2015,7 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
         Arc::new(HttpTransport::new()),
     );
     cx.set_global(manager.clone());
-    cx.set_global(GifSources(Arc::new(GifSourceHandle(manager))));
+    cx.set_global(GifSources(Arc::new(GifSourceHandle::new(manager))));
 }
 
 #[cfg(test)]

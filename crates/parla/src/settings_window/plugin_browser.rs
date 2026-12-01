@@ -85,7 +85,11 @@ fn chip_label(chip: &Chip, l: &i18n::Localizer) -> String {
 /// The catalog as listings: installed versions from the manager (or a
 /// pinned GitHub previewer state), chips from the installed manifest, else
 /// the catalog's copy.
-fn listings(settings_file: &std::path::Path, l: &i18n::Localizer, cx: &gpui::App) -> Vec<Listing> {
+pub(super) fn listings(
+    settings_file: &std::path::Path,
+    l: &i18n::Localizer,
+    cx: &gpui::App,
+) -> Vec<Listing> {
     let manager = cx.try_global::<PluginManager>();
     let pinned = cx.try_global::<GithubExecState>();
     let packaged = cx.has_global::<PinnedCatalogPackaged>();
@@ -145,6 +149,32 @@ fn missing_programs(
             _ => resolver.resolve(id, program).is_none(),
         })
         .collect()
+}
+
+/// One capability chip (the browser's and the Plugins page's cards): the
+/// danger colours when it acts as the user.
+pub(super) fn capability_chip(chip: &Chip, l: &i18n::Localizer, cx: &gpui::App) -> gpui::Div {
+    let theme = cx.theme();
+    let colors = theme.colors();
+    let tokens = themes::parla_tokens(theme);
+    let (bg, fg) = if chip.writes() {
+        (tokens.danger_soft, theme.status().error)
+    } else {
+        (tokens.bg_sunken, colors.text_muted)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(metrics::SPACE_7)
+        .px(metrics::SPACE_3)
+        .rounded(metrics::RADIUS_2XS)
+        .bg(bg)
+        .text_color(fg)
+        .font_family(components::live_settings::code_font(cx))
+        .text_size(metrics::FONT_SIZE_2XS)
+        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+        .child(chip_label(chip, l))
 }
 
 impl SettingsView {
@@ -436,7 +466,6 @@ impl SettingsView {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
-        let code_font = components::live_settings::code_font(cx);
         let id = listing.id;
         let (icon, tile, ink) = match listing.kind {
             OfficialKind::Media => (IconName::Gif, colors.accent_soft, tokens.accent_soft_text),
@@ -507,26 +536,10 @@ impl SettingsView {
             )
             .into_any_element(),
         };
-        let chips = listing.chips.iter().map(|chip| {
-            let (bg, fg) = if chip.writes() {
-                (tokens.danger_soft, theme.status().error)
-            } else {
-                (tokens.bg_sunken, colors.text_muted)
-            };
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(metrics::SPACE_7)
-                .px(metrics::SPACE_3)
-                .rounded(metrics::RADIUS_2XS)
-                .bg(bg)
-                .text_color(fg)
-                .font_family(code_font.clone())
-                .text_size(metrics::FONT_SIZE_2XS)
-                .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                .child(chip_label(chip, l))
-        });
+        let chips = listing
+            .chips
+            .iter()
+            .map(|chip| capability_chip(chip, l, cx));
         div()
             .debug_selector(move || format!("plugin-browser-card-{id}"))
             .flex()

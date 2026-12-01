@@ -42,10 +42,10 @@
     "lock_after_minutes": 0 // close the store and show a lock screen after this many idle minutes; 0 is off
   },
   "gifs": {
-    "providers": ["giphy", "klipy"], // plugin ids, order = tab order
+    "providers": ["giphy", "klipy", "my-gifs"], // plugin ids and "my-gifs", order = tab order
     "rating": "pg-13",
     "send_as": "upload", // upload | link
-    "folder": null, // watched folder for My GIFs, e.g. "~/Pictures/GIFs"
+    "folder": null, // folder for My GIFs (read when the tab opens), e.g. "~/Pictures/GIFs"
     "autoplay_in_messages": "visible" // visible | hover | never
   },
   "calls": {

@@ -225,6 +225,16 @@ desarrollo), nunca en `settings.json`. La página indica los hosts con los que
 habla cada proveedor y enlaza a donde se obtiene una clave. **Desinstalar** borra
 el complemento, su clave y sus ajustes guardados.
 
+La tarjeta de cada plugin instalado muestra su versión y, cuando esta versión de
+Parla trae un paquete más nuevo, una etiqueta **Actualizar a x.y.z** que abre el
+diálogo de instalación. La tarjeta de un proveedor de GIF también indica lo que
+puede usar el plugin, como el explorador de plugins.
+
+Bajo los proveedores, **Orden de las pestañas** lista las pestañas del selector
+de GIF, Mis GIF incluida, con flechas que suben o bajan una; escribe
+`gifs.providers`. **Carpeta de Mis GIF** muestra la carpeta que lee la pestaña
+Mis GIF, con **Elegir…** y **Quitar**.
+
 **Instalar** en esta página abre el diálogo de instalación antes de instalar
 nada. Muestra el nombre, la versión y el origen del complemento, si se verificó
 su suma de verificación, una fila por permiso con su riesgo (Bajo, Medio o
@@ -232,13 +242,14 @@ Escribe), el límite de memoria y el `plugin.toml` del complemento, de solo
 lectura. **Instalar** en el diálogo (o Intro) lo instala con exactamente esos
 permisos; **Cancelar** (o Escape) borra el paquete descargado y no cambia nada.
 
-| Clave                              | Qué hace                                                                                  |
-| ---------------------------------- | ----------------------------------------------------------------------------------------- |
-| `gifs.providers`                   | Las pestañas de proveedores, en orden. Los ids que no son oficiales se omiten             |
-| `plugins.<id>.enabled`             | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados            |
-| `plugins.github-previewer.exec.gh` | Ruta absoluta a la CLI de GitHub local en lugar de detectarla                             |
-| `gifs.rating`                      | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                |
-| `gifs.send_as`                     | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección |
+| Clave                              | Qué hace                                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `gifs.providers`                   | Las pestañas del selector, en orden: ids de proveedores oficiales y `my-gifs`; el resto se omite |
+| `gifs.folder`                      | La carpeta que muestra la pestaña Mis GIF, por ejemplo `~/Pictures/GIFs`; `null` para ninguna    |
+| `plugins.<id>.enabled`             | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados                   |
+| `plugins.github-previewer.exec.gh` | Ruta absoluta a la CLI de GitHub local en lugar de detectarla                                    |
+| `gifs.rating`                      | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
+| `gifs.send_as`                     | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
 
 ## IA y MCP
 

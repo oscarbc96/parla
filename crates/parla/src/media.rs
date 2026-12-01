@@ -131,12 +131,28 @@ impl MediaFetcher for Fetcher {
                 }
                 Box::pin(fetch_web(self.web.clone(), u.to_string(), max_bytes))
             }
+            ImageRef::Local(p) => {
+                let path = std::path::PathBuf::from(p.as_ref());
+                Box::pin(async move { read_local(&path, max_bytes) })
+            }
         };
         match handle {
             Some(h) => spawn_aborting(&h, fut),
             None => fut,
         }
     }
+}
+
+/// The bytes of a file the user chose (a My GIFs tile), refused over
+/// `max_bytes`.
+fn read_local(path: &std::path::Path, max_bytes: u64) -> Result<Vec<u8>, MediaError> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| MediaError::Network(e.kind().to_string()))?
+        .len();
+    if len > max_bytes {
+        return Err(MediaError::TooLarge);
+    }
+    std::fs::read(path).map_err(|e| MediaError::Network(e.kind().to_string()))
 }
 
 /// Runs `fut` on the runtime behind `h`; dropping the returned future aborts

@@ -356,6 +356,17 @@ pub trait ComposerSource {
         _cx: &mut App,
     ) {
     }
+    /// Uploads the file at `path` (a My GIFs file the user owns; it is never
+    /// moved or deleted) at once as a message of its own. The draft's text and
+    /// attachments stay.
+    fn send_local_file(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _path: std::path::PathBuf,
+        _cx: &mut App,
+    ) {
+    }
     /// Sends the picked GIF as an uploaded file (`gifs.send_as = upload`);
     /// `send` is false when it goes into the draft instead. Returns whether the
     /// session took it: the default is false, and the composer sends the link.
@@ -2032,12 +2043,40 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     fn on_gif_picked(&mut self, item: GifItem, mode: GifPickMode, cx: &mut Context<Self>) {
         self.close_gif_picker(cx);
+        if let Some(path) = item.local.clone() {
+            self.pick_local_gif(path, mode, cx);
+            self.refocus = true;
+            cx.notify();
+            return;
+        }
         match mode {
             GifPickMode::Insert => self.insert_gif_link(&item, cx),
             GifPickMode::Send => self.send_gif(&item, cx),
         }
         self.refocus = true;
         cx.notify();
+    }
+
+    /// A GIF from the user's folder has no link: Insert attaches the file to
+    /// the draft, Send uploads only that file as a message of its own and
+    /// leaves the draft's text and attachments as they are.
+    fn pick_local_gif(
+        &mut self,
+        path: std::path::PathBuf,
+        mode: GifPickMode,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing.is_some() || self.session.read(cx).read_only() {
+            return;
+        }
+        match mode {
+            GifPickMode::Insert => self.attach_paths(vec![path], cx),
+            GifPickMode::Send => {
+                let (c, thread) = (self.conversation.clone(), self.thread_ts());
+                self.session
+                    .update(cx, |s, cx| s.send_local_file(c, thread, path, cx));
+            }
+        }
     }
 
     /// Puts the GIF's link into the draft at the caret, with a separating space

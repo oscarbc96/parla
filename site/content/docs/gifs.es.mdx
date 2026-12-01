@@ -47,7 +47,32 @@ configuración en su pestaña:
 La clave se guarda en el llavero del sistema, no en el archivo de ajustes de
 Parla ni en sus registros. La tarjeta indica los servidores con los que habla el
 proveedor. En Ajustes, `gifs.providers` elige qué proveedores ofrece el
-selector.
+selector y en qué orden.
+
+## Mis GIF
+
+La pestaña **Mis GIF** muestra archivos GIF de una carpeta de tu ordenador.
+Hasta que eliges una, muestra **Elegir una carpeta…**; la carpeta que eliges se
+guarda como `gifs.folder`, y puedes cambiarla o quitarla en **Ajustes,
+Plugins**. Cada vez que abres la pestaña, Parla lee los 200 GIF más recientes de
+esa carpeta (no de sus subcarpetas); no la vigila entre medias. El cuadro de
+búsqueda los filtra por nombre de archivo.
+
+- **Intro** sube el archivo seleccionado como un mensaje propio, por la subida
+  de archivos normal.
+- **Mayús-Intro** adjunta el archivo al borrador: un archivo de tu ordenador no
+  tiene enlace que insertar.
+
+Nada de esta pestaña va a un proveedor de GIF, y la clasificación de contenido
+no se le aplica.
+
+## Orden de las pestañas
+
+Las pestañas del selector siguen `gifs.providers`, que por defecto incluye
+`giphy`, `klipy` y `my-gifs`. **Ajustes, Plugins** muestra la lista en **Orden
+de las pestañas**, con flechas que suben o bajan una pestaña. Un proveedor que
+no está en la lista no tiene pestaña; añade `my-gifs` a una lista que hayas
+escrito tú para tener la pestaña Mis GIF.
 
 ## Qué se envía
 
