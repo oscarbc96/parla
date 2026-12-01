@@ -179,6 +179,19 @@ impl VideoStageModel {
         }
     }
 
+    /// The active speaker alone, for the mini call window: the first other
+    /// camera that speaks, else the first other camera; never the self view
+    /// or a shared screen. Empty when nobody else shows a camera.
+    pub fn speaker_only(&self) -> Self {
+        let others = || self.cameras.iter().filter(|t| !t.own);
+        let pick = others().find(|t| t.speaking).or_else(|| others().next());
+        Self {
+            cameras: pick.cloned().into_iter().collect(),
+            screen: None,
+            fill: true,
+        }
+    }
+
     /// The tiles that want frames: what [`layout`](Self::layout) paints.
     pub fn visible_ids(&self) -> Vec<SharedString> {
         let l = self.layout();

@@ -907,6 +907,22 @@ fn call_video_live() -> Scenario {
     s
 }
 
+/// The call window with Keep on top on, at its minimum size.
+fn call_window_on_top() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_window_on_top";
+    s
+}
+
+/// The mini call window: Bob Reyes speaking (no camera, so his initials),
+/// the call's title, Mute, the camera and Leave.
+fn call_mini_window() -> Scenario {
+    let mut s = call_window_screen();
+    s.name = "call_mini_window";
+    s.video = None;
+    s
+}
+
 /// The call window: a shared screen with no frame yet (its name in the large
 /// view) and the cameras as a strip above the call's controls.
 fn call_window_screen() -> Scenario {
@@ -4491,6 +4507,8 @@ pub fn all() -> Vec<Scenario> {
         call_video("call_video_screen", true),
         call_video_live(),
         call_window_screen(),
+        call_window_on_top(),
+        call_mini_window(),
         huddle_start(),
         channel_admin(
             "channel_create",

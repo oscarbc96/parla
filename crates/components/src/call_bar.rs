@@ -310,22 +310,200 @@ pub fn call_title(model: &CallBarModel, cx: &App) -> String {
 
 /// The call window's top strip: the call's title, centred, over the strip
 /// that drags the window (board CallWindows). The host makes it draggable.
-pub fn call_title_strip(title: SharedString, cx: &App) -> gpui::Div {
+/// `tools` (Keep on top, Mini window) sit at its right; the title stays
+/// centred while there is room and truncates before them.
+pub fn call_title_strip(
+    title: SharedString,
+    tools: Option<gpui::AnyElement>,
+    cx: &App,
+) -> gpui::Div {
     let colors = *cx.theme().colors();
-    div()
+    let strip = div()
         .debug_selector(|| "call-window-title".to_string())
         .flex()
         .flex_none()
         .items_center()
-        .justify_center()
         .w_full()
         .h(metrics::LAYOUT_MAC_TOP_INSET)
-        // Clear of the traffic lights on both sides, so the title stays centred.
-        .px(metrics::LAYOUT_TITLEBAR_LIGHTS)
         .text_size(metrics::FONT_SIZE_SM)
         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-        .text_color(colors.text)
-        .child(div().min_w_0().truncate().child(title))
+        .text_color(colors.text);
+    let text = div().min_w_0().truncate().child(title);
+    match tools {
+        // Clear of the traffic lights on both sides, so the title stays centred.
+        None => strip
+            .justify_center()
+            .px(metrics::LAYOUT_TITLEBAR_LIGHTS)
+            .child(text),
+        // Equal growing sides keep the title centred; the right one is never
+        // narrower than the tools, the left one than the traffic lights.
+        Some(tools) => strip
+            .child(
+                div()
+                    .flex_1()
+                    .flex_basis(gpui::relative(0.))
+                    .min_w(metrics::LAYOUT_TITLEBAR_LIGHTS),
+            )
+            .child(text)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .flex_basis(gpui::relative(0.))
+                    .justify_end()
+                    .child(tools),
+            ),
+    }
+}
+
+/// The bar's content for `m`: what [`CallBar`] paints, and what the mini
+/// call window reuses.
+pub fn call_bar_layout(m: &CallBarModel, cx: &App) -> CallBarLayout {
+    let l = i18n::Translate::localizer(cx);
+    let status = match m.phase {
+        CallBarPhase::Loading => t!(l, "call-bar-connecting").into_owned(),
+        CallBarPhase::Live => {
+            let mut speakers = m.people.iter().filter(|p| p.speaking);
+            match (speakers.next(), speakers.count()) {
+                (Some(p), 0) => t!(l, "call-bar-speaking", name = p.name.to_string()).into_owned(),
+                (Some(p), more) => t!(
+                    l,
+                    "call-bar-speaking-more",
+                    name = p.name.to_string(),
+                    count = more
+                )
+                .into_owned(),
+                (None, _) => t!(l, "call-bar-participants", count = m.participants).into_owned(),
+            }
+        }
+        CallBarPhase::Leaving => t!(l, "call-bar-leaving").into_owned(),
+    };
+    let mute = match m.mic {
+        MediaState::Unsupported => {
+            MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
+        }
+        MediaState::Muted => MuteControl::Button {
+            label: t!(l, "call-bar-unmute").into_owned(),
+            muted: true,
+        },
+        MediaState::Inactive | MediaState::Active => MuteControl::Button {
+            label: t!(l, "call-bar-mute").into_owned(),
+            muted: false,
+        },
+    };
+    let video_button = |c: &VideoControl, start: String, cancel: String, stop: String| {
+        let label = |text: &String| text.clone();
+        match c {
+            VideoControl::Unavailable => VideoButton {
+                label: String::new(),
+                on: false,
+                enabled: false,
+                note: None,
+                hidden: true,
+            },
+            VideoControl::Off => VideoButton {
+                label: label(&start),
+                on: false,
+                enabled: true,
+                note: None,
+                hidden: false,
+            },
+            // A press cancels the pending start.
+            VideoControl::Starting => VideoButton {
+                label: label(&cancel),
+                on: false,
+                enabled: true,
+                note: None,
+                hidden: false,
+            },
+            VideoControl::On => VideoButton {
+                label: label(&stop),
+                on: true,
+                enabled: true,
+                note: None,
+                hidden: false,
+            },
+            VideoControl::Refused(why) => VideoButton {
+                label: label(&start),
+                on: false,
+                enabled: true,
+                note: Some(why.to_string()),
+                hidden: false,
+            },
+        }
+    };
+    let video = m.video.as_ref().map(|v| VideoButtons {
+        camera: video_button(
+            &v.camera,
+            t!(l, "call-bar-camera-start").into_owned(),
+            t!(l, "call-bar-camera-cancel").into_owned(),
+            t!(l, "call-bar-camera-stop").into_owned(),
+        ),
+        screen: video_button(
+            &v.screen,
+            t!(l, "call-bar-screen-start").into_owned(),
+            t!(l, "call-bar-screen-cancel").into_owned(),
+            t!(l, "call-bar-screen-stop").into_owned(),
+        ),
+        latest: v.latest,
+    });
+    CallBarLayout {
+        title: call_title(m, cx),
+        elapsed: m
+            .started
+            .filter(|_| m.phase == CallBarPhase::Live)
+            .map(|start| elapsed_label(crate::now_secs(cx) - start)),
+        video,
+        status,
+        mute,
+        // With the video buttons the camera button shows whether it is
+        // on; the separate status text would only take its width.
+        camera_on: match (m.video.is_some(), m.camera) {
+            (true, _) | (false, MediaState::Unsupported) => None,
+            (false, s) => Some(s == MediaState::Active),
+        },
+        open_in_browser: m.load_slow || m.screen_share_unavailable,
+        controls: m.phase != CallBarPhase::Leaving,
+        show_window: m.show_window,
+        avatars: m
+            .people
+            .iter()
+            .take(MAX_CALL_AVATARS)
+            .map(|p| CallAvatar {
+                label: if p.muted {
+                    t!(l, "call-bar-person-muted", name = p.name.to_string()).into_owned()
+                } else {
+                    p.name.to_string()
+                },
+                name: p.name.clone(),
+                initials: initials(&p.name).into(),
+                speaking: p.speaking,
+                muted: p.muted,
+            })
+            .collect(),
+        more: m.people.len().saturating_sub(MAX_CALL_AVATARS),
+        devices: m.devices.as_ref().map(|d| {
+            let default = t!(l, "call-bar-device-default").into_owned();
+            let rows = |names: &[SharedString], chosen: &Option<SharedString>| {
+                std::iter::once(DeviceRow {
+                    label: default.clone(),
+                    device: None,
+                    selected: chosen.is_none(),
+                })
+                .chain(names.iter().map(|n| DeviceRow {
+                    label: n.to_string(),
+                    device: Some(n.clone()),
+                    selected: chosen.as_ref() == Some(n),
+                }))
+                .collect()
+            };
+            DeviceMenuView {
+                open: d.open,
+                inputs: rows(&d.inputs, &d.input),
+                outputs: rows(&d.outputs, &d.output),
+            }
+        }),
+    }
 }
 
 impl EventEmitter<CallBarEvent> for CallBar {}
@@ -396,156 +574,7 @@ impl CallBar {
     }
 
     pub fn layout(&self, cx: &App) -> CallBarLayout {
-        let l = i18n::Translate::localizer(cx);
-        let m = &self.model;
-        let status = match m.phase {
-            CallBarPhase::Loading => t!(l, "call-bar-connecting").into_owned(),
-            CallBarPhase::Live => {
-                let mut speakers = m.people.iter().filter(|p| p.speaking);
-                match (speakers.next(), speakers.count()) {
-                    (Some(p), 0) => {
-                        t!(l, "call-bar-speaking", name = p.name.to_string()).into_owned()
-                    }
-                    (Some(p), more) => t!(
-                        l,
-                        "call-bar-speaking-more",
-                        name = p.name.to_string(),
-                        count = more
-                    )
-                    .into_owned(),
-                    (None, _) => {
-                        t!(l, "call-bar-participants", count = m.participants).into_owned()
-                    }
-                }
-            }
-            CallBarPhase::Leaving => t!(l, "call-bar-leaving").into_owned(),
-        };
-        let mute = match m.mic {
-            MediaState::Unsupported => {
-                MuteControl::InCallWindow(t!(l, "call-bar-mute-in-window").into_owned())
-            }
-            MediaState::Muted => MuteControl::Button {
-                label: t!(l, "call-bar-unmute").into_owned(),
-                muted: true,
-            },
-            MediaState::Inactive | MediaState::Active => MuteControl::Button {
-                label: t!(l, "call-bar-mute").into_owned(),
-                muted: false,
-            },
-        };
-        let video_button = |c: &VideoControl, start: String, cancel: String, stop: String| {
-            let label = |text: &String| text.clone();
-            match c {
-                VideoControl::Unavailable => VideoButton {
-                    label: String::new(),
-                    on: false,
-                    enabled: false,
-                    note: None,
-                    hidden: true,
-                },
-                VideoControl::Off => VideoButton {
-                    label: label(&start),
-                    on: false,
-                    enabled: true,
-                    note: None,
-                    hidden: false,
-                },
-                // A press cancels the pending start.
-                VideoControl::Starting => VideoButton {
-                    label: label(&cancel),
-                    on: false,
-                    enabled: true,
-                    note: None,
-                    hidden: false,
-                },
-                VideoControl::On => VideoButton {
-                    label: label(&stop),
-                    on: true,
-                    enabled: true,
-                    note: None,
-                    hidden: false,
-                },
-                VideoControl::Refused(why) => VideoButton {
-                    label: label(&start),
-                    on: false,
-                    enabled: true,
-                    note: Some(why.to_string()),
-                    hidden: false,
-                },
-            }
-        };
-        let video = m.video.as_ref().map(|v| VideoButtons {
-            camera: video_button(
-                &v.camera,
-                t!(l, "call-bar-camera-start").into_owned(),
-                t!(l, "call-bar-camera-cancel").into_owned(),
-                t!(l, "call-bar-camera-stop").into_owned(),
-            ),
-            screen: video_button(
-                &v.screen,
-                t!(l, "call-bar-screen-start").into_owned(),
-                t!(l, "call-bar-screen-cancel").into_owned(),
-                t!(l, "call-bar-screen-stop").into_owned(),
-            ),
-            latest: v.latest,
-        });
-        CallBarLayout {
-            title: call_title(m, cx),
-            elapsed: m
-                .started
-                .filter(|_| m.phase == CallBarPhase::Live)
-                .map(|start| elapsed_label(crate::now_secs(cx) - start)),
-            video,
-            status,
-            mute,
-            // With the video buttons the camera button shows whether it is
-            // on; the separate status text would only take its width.
-            camera_on: match (m.video.is_some(), m.camera) {
-                (true, _) | (false, MediaState::Unsupported) => None,
-                (false, s) => Some(s == MediaState::Active),
-            },
-            open_in_browser: m.load_slow || m.screen_share_unavailable,
-            controls: m.phase != CallBarPhase::Leaving,
-            show_window: m.show_window,
-            avatars: m
-                .people
-                .iter()
-                .take(MAX_CALL_AVATARS)
-                .map(|p| CallAvatar {
-                    label: if p.muted {
-                        t!(l, "call-bar-person-muted", name = p.name.to_string()).into_owned()
-                    } else {
-                        p.name.to_string()
-                    },
-                    name: p.name.clone(),
-                    initials: initials(&p.name).into(),
-                    speaking: p.speaking,
-                    muted: p.muted,
-                })
-                .collect(),
-            more: m.people.len().saturating_sub(MAX_CALL_AVATARS),
-            devices: m.devices.as_ref().map(|d| {
-                let default = t!(l, "call-bar-device-default").into_owned();
-                let rows = |names: &[SharedString], chosen: &Option<SharedString>| {
-                    std::iter::once(DeviceRow {
-                        label: default.clone(),
-                        device: None,
-                        selected: chosen.is_none(),
-                    })
-                    .chain(names.iter().map(|n| DeviceRow {
-                        label: n.to_string(),
-                        device: Some(n.clone()),
-                        selected: chosen.as_ref() == Some(n),
-                    }))
-                    .collect()
-                };
-                DeviceMenuView {
-                    open: d.open,
-                    inputs: rows(&d.inputs, &d.input),
-                    outputs: rows(&d.outputs, &d.output),
-                }
-            }),
-        }
+        call_bar_layout(&self.model, cx)
     }
 
     pub fn toggle_devices(&mut self, cx: &mut Context<Self>) {

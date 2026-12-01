@@ -228,6 +228,8 @@ action-call-toggle-mute = Silencia o activa el micròfon
 action-call-leave = Surt del huddle
 action-call-show-window = Mostra la finestra de la trucada
 action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
+action-call-toggle-keep-on-top = Mantén o no la finestra de la trucada en primer pla
+action-call-show-mini-window = Mostra la finestra mini de la trucada
 
 ## Trucades
 ring-title = { $caller } et truca a un huddle

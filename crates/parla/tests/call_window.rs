@@ -440,3 +440,139 @@ async fn tiles_past_the_grid_are_not_shown_and_visible_frames_reach_images(
         "the visible tile's frame became an image"
     );
 }
+
+type LevelLog = Rc<std::cell::RefCell<Vec<(gpui::WindowId, bool)>>>;
+
+/// Records the window level requests instead of calling the platform.
+fn hook_levels(cx: &mut TestAppContext) -> LevelLog {
+    let log: LevelLog = Default::default();
+    let l = log.clone();
+    cx.update(|cx| {
+        cx.global::<CallManagerHandle>()
+            .0
+            .clone()
+            .update(cx, |m, _| {
+                m.set_window_level_hook(Some(Rc::new(move |id, on| l.borrow_mut().push((id, on)))))
+            })
+    });
+    log
+}
+
+fn manager(cx: &gpui::App) -> &CallManager {
+    cx.global::<CallManagerHandle>().0.read(cx)
+}
+
+#[gpui::test]
+async fn keep_on_top_asks_the_platform_to_float_the_call_window(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    let levels = hook_levels(cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+    let id = cx
+        .update(|cx| manager(cx).video_window())
+        .expect("the call window is open")
+        .window_id();
+    assert!(!cx.update(|cx| manager(cx).keep_on_top()));
+    assert!(levels.borrow().is_empty(), "a normal window by default");
+
+    cx.update(CallManager::toggle_keep_on_top);
+    cx.run_until_parked();
+    assert!(cx.update(|cx| manager(cx).keep_on_top()));
+    assert_eq!(levels.borrow().last(), Some(&(id, true)));
+
+    cx.update(CallManager::toggle_keep_on_top);
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| manager(cx).keep_on_top()));
+    assert_eq!(levels.borrow().last(), Some(&(id, false)));
+
+    // The choice lasts for the session: a reopened window floats at once.
+    cx.update(CallManager::toggle_keep_on_top);
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    cx.update(CallManager::toggle_video_window);
+    cx.run_until_parked();
+    let again = cx
+        .update(|cx| manager(cx).video_window())
+        .expect("the call window is open again")
+        .window_id();
+    assert_eq!(levels.borrow().last(), Some(&(again, true)));
+}
+
+#[gpui::test]
+async fn the_mini_window_replaces_the_call_window_and_expands_back(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    r.engine.say(CallEvent::VideoStreams(streams(&["a-ada"])));
+    cx.run_until_parked();
+    let levels = hook_levels(cx);
+    cx.update(CallManager::show_window);
+    cx.run_until_parked();
+
+    cx.update(CallManager::show_mini_window);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "the mini window alone");
+    assert!(!cx.update(|cx| window_open(cx)));
+    assert!(cx.update(|cx| manager(cx).mini_window_open()));
+    let mini = cx
+        .update(|cx| manager(cx).mini_window())
+        .expect("the mini window is open");
+    assert_eq!(
+        levels.borrow().last(),
+        Some(&(mini.window_id(), true)),
+        "the mini window is always on top"
+    );
+    // Its stage shows the speaker's camera only, and takes the frames.
+    let video = mini
+        .update(cx, |w, _, _| w.video().clone())
+        .expect("the mini window view");
+    assert_eq!(video.read_with(cx, |v, _| v.shown().len()), 1);
+    let ada = TileKey::new("a-ada", VideoKind::Camera);
+    assert!(r.engine.frames().put(&ada, frame(4)));
+    cx.run_until_parked();
+    assert_eq!(video.read_with(cx, |v, _| v.images()), 1);
+
+    // Expand: the mini window goes, the call window comes back.
+    let view = mini
+        .update(cx, |w, _, _| w.mini().clone())
+        .expect("the mini window view");
+    view.update(cx, |m, cx| m.expand(cx));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| windows(cx)), 1, "the call window alone");
+    assert!(cx.update(|cx| window_open(cx)));
+    assert!(!cx.update(|cx| manager(cx).mini_window_open()));
+    assert!(cx.update(|cx| manager(cx).mini_window()).is_none());
+}
+
+#[gpui::test]
+async fn the_mini_windows_controls_run_the_call_bar_events(cx: &mut TestAppContext) {
+    let r = setup(cx);
+    join(&r, cx);
+    cx.update(CallManager::show_mini_window);
+    cx.run_until_parked();
+    let mini = cx
+        .update(|cx| manager(cx).mini_window())
+        .expect("the mini window is open");
+    let view = mini
+        .update(cx, |w, _, _| w.mini().clone())
+        .expect("the mini window view");
+    let mic = |cx: &mut TestAppContext| cx.update(|cx| manager(cx).bar_model(cx).map(|m| m.mic));
+    let before = mic(cx);
+    view.update(cx, |m, cx| m.toggle_mute(cx));
+    cx.run_until_parked();
+    assert_ne!(mic(cx), before, "Mute toggles the microphone");
+    assert_eq!(
+        view.read_with(cx, |m, _| m.model().mic),
+        mic(cx).expect("in a call"),
+        "the mini window shows the new state"
+    );
+
+    view.update(cx, |m, cx| m.leave(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|cx| windows(cx)),
+        0,
+        "the mini window goes with the call"
+    );
+    assert!(!cx.update(|cx| manager(cx).mini_window_open()));
+}

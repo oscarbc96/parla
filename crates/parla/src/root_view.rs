@@ -5021,7 +5021,10 @@ impl RootView {
         let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
-                (m.bar_model(cx), m.video_window_open())
+                (
+                    m.bar_model(cx),
+                    m.video_place() != crate::call_manager::VideoPlace::Inline,
+                )
             }
             None => (None, false),
         };
@@ -5043,7 +5046,10 @@ impl RootView {
         let (model, window_open) = match cx.try_global::<CallManagerHandle>() {
             Some(h) => {
                 let m = h.0.read(cx);
-                (m.bar_model(cx), m.video_window_open())
+                (
+                    m.bar_model(cx),
+                    m.video_place() != crate::call_manager::VideoPlace::Inline,
+                )
             }
             None => (None, false),
         };

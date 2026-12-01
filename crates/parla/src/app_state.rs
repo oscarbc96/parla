@@ -361,6 +361,12 @@ fn register_actions(cx: &mut App) {
     cx.on_action(|_: &crate::actions::ToggleVideoWindow, cx| {
         crate::call_manager::CallManager::toggle_video_window(cx)
     });
+    cx.on_action(|_: &crate::actions::ToggleKeepOnTop, cx| {
+        crate::call_manager::CallManager::toggle_keep_on_top(cx)
+    });
+    cx.on_action(|_: &crate::actions::ShowMiniWindow, cx| {
+        crate::call_manager::CallManager::show_mini_window(cx)
+    });
 }
 
 /// Flips light/dark by editing `settings.json` in place so comments survive.

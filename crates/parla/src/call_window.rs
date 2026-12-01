@@ -2,7 +2,9 @@
 //! title ("#general huddle") centred in the top strip that drags it and the
 //! call's control row under the video (board CallWindows). The stage fills the
 //! window; when nobody shows a camera a muted line says so. Opened and raised from the call bar's Show
-//! window or `call::ToggleVideoWindow`; it closes with the call. The manager
+//! window or `call::ToggleVideoWindow`; it closes with the call. The top
+//! strip also holds Keep on top (the window floats above other apps) and Mini
+//! window (swaps it for the mini call window). The manager
 //! owns it (one per app) and the inline stage under the bar gives it the frame
 //! slots while it is open.
 
@@ -23,6 +25,8 @@ pub struct CallWindow {
     empty: bool,
     /// The call's title for the top strip; it changes only with the call.
     title: SharedString,
+    /// The header's Keep on top is on.
+    keep_on_top: bool,
     /// How many times the window has rendered (a test hook: a frame or a
     /// speaking update repaints the stage or the bar, not this shell).
     renders: usize,
@@ -48,6 +52,7 @@ impl CallWindow {
                 bar,
                 empty: true,
                 title: SharedString::default(),
+                keep_on_top: false,
                 renders: 0,
                 _bar: bar_sub,
                 _manager: manager,
@@ -78,8 +83,9 @@ impl CallWindow {
         };
         let m = handle.read(cx);
         let empty = m.video_stage_empty();
-        let mut changed = empty != self.empty;
+        let mut changed = empty != self.empty || m.keep_on_top() != self.keep_on_top;
         self.empty = empty;
+        self.keep_on_top = m.keep_on_top();
         if let Some(model) = m.call_window_model(cx) {
             let title = SharedString::from(components::call_title(&model, cx));
             if title != self.title {
@@ -139,7 +145,17 @@ impl Render for CallWindow {
         // On macOS the top strip is the window's titlebar: it shows the call's
         // title and drags the window. Elsewhere the native titlebar stays.
         let strip = cfg!(target_os = "macos").then(|| {
-            crate::titlebar::draggable(components::call_title_strip(self.title.clone(), cx))
+            let tools = components::call_window_tools(
+                self.keep_on_top,
+                |_, cx| CallManager::toggle_keep_on_top(cx),
+                |_, cx| CallManager::show_mini_window(cx),
+                cx,
+            );
+            crate::titlebar::draggable(components::call_title_strip(
+                self.title.clone(),
+                Some(tools.into_any_element()),
+                cx,
+            ))
         });
         let body = div()
             .flex()

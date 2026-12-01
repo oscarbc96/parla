@@ -48,6 +48,18 @@ grandes, en una fila bajo el vídeo. El vídeo nunca se muestra
 en los dos sitios a la vez. Esa ventana no tiene atajo predeterminado; puedes
 asignar `call::ToggleVideoWindow` en `keymap.json`.
 
+En macOS la franja del título de la ventana de la llamada tiene dos controles
+más. **Mantener en primer plano** mantiene la ventana de la llamada sobre las
+ventanas de otras apps mientras está activado; sigue activado el resto de la
+sesión, también en la siguiente llamada. **Ventana mini** cambia la ventana de
+la llamada por una ventana pequeña en la esquina inferior derecha de la pantalla
+que siempre queda encima: muestra a quien habla (su cámara, o sus iniciales si
+no tiene) con Silenciar, la cámara y Salir debajo. Puedes arrastrarla a
+cualquier sitio. Su botón **Volver a la ventana de la llamada** en la esquina la
+cierra y vuelve a abrir la ventana de la llamada. La ventana mini se cierra con
+la llamada. Los dos tienen acciones que puedes asignar: `call::ToggleKeepOnTop` y
+`call::ShowMiniWindow`.
+
 Compartir pantalla comparte toda la pantalla principal. Parla deja fuera sus
 propias ventanas, así que nunca aparecen en lo compartido.
 

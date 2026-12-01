@@ -846,3 +846,46 @@ fn header_join_hidden_while_in_this_call(cx: &mut TestAppContext) {
     let (b, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s, cid("C1"), cx));
     assert_eq!(vcx.update(|_, cx| b.read(cx).action(cx)), None);
 }
+
+#[gpui::test]
+fn the_mini_window_shows_the_speaker_and_emits_the_bars_events(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut m = model();
+    m.people = vec![person("Ada", false), person("Bob Reyes", true)];
+    m.video = Some(VideoControls {
+        camera: VideoControl::Off,
+        screen: VideoControl::Off,
+        latest: None,
+    });
+    let (mini, vcx) = cx.add_window_view(move |_, _| components::CallMini::new(m, None));
+    let l = mini.read_with(vcx, |v, cx| v.layout(cx));
+    assert_eq!(l.face.line, "Bob Reyes is speaking");
+    assert_eq!(l.face.initials, "BR");
+    assert!(l.face.speaking);
+    assert_eq!(l.mute, Some(("Mute".to_string(), false)));
+    assert_eq!(l.camera, Some(("Start video".to_string(), false)));
+    assert_eq!(l.title, "#general huddle");
+
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let e = events.clone();
+    vcx.update(|_, cx| {
+        cx.subscribe(&mini, move |_, ev: &CallBarEvent, _| {
+            e.lock().unwrap().push(ev.clone())
+        })
+        .detach()
+    });
+    vcx.run_until_parked();
+    for (sel, want) in [
+        ("call-mini-mute", CallBarEvent::ToggleMute),
+        ("call-mini-camera", CallBarEvent::ToggleCamera),
+        ("call-mini-expand", CallBarEvent::ShowWindow),
+        ("call-mini-leave", CallBarEvent::Leave),
+    ] {
+        let b = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("{sel} drawn"));
+        vcx.simulate_click(b.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(events.lock().unwrap().last(), Some(&want), "{sel}");
+    }
+}

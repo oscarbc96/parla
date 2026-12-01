@@ -228,6 +228,8 @@ action-call-toggle-mute = Silenciar o activar el micrófono
 action-call-leave = Salir del huddle
 action-call-show-window = Mostrar la ventana de la llamada
 action-call-toggle-video-window = Mostrar u ocultar la ventana de la llamada
+action-call-toggle-keep-on-top = Mantener o no la ventana de la llamada en primer plano
+action-call-show-mini-window = Mostrar la ventana mini de la llamada
 
 ## Llamadas
 ring-title = { $caller } te llama a un huddle

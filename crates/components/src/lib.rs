@@ -10,6 +10,7 @@ pub mod badge;
 pub mod bookmarks_bar;
 pub mod call_bar;
 pub mod call_card;
+pub mod call_mini;
 pub mod channel_admin;
 pub mod channel_details;
 pub mod clip;
@@ -103,9 +104,11 @@ pub use bookmarks_bar::{BookmarksBar, Chip};
 pub use call_bar::{
     CallAvatar, CallBar, CallBarEvent, CallBarLayout, CallBarModel, CallBarPhase, CallPerson,
     DeviceMenu, DeviceMenuView, DeviceRow, MediaState, MuteControl, VideoButton, VideoButtons,
-    VideoControl, VideoControls, VideoSide, call_title, call_title_strip, elapsed_label,
+    VideoControl, VideoControls, VideoSide, call_bar_layout, call_title, call_title_strip,
+    elapsed_label,
 };
 pub use call_card::{CallAction, CallNode};
+pub use call_mini::{CallMini, CallMiniLayout, MiniFace, call_window_tools};
 pub use channel_admin::{
     BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
     ConfirmDialog, ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview,
