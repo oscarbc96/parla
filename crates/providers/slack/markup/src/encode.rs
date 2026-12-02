@@ -26,7 +26,7 @@ fn token(i: &Inline) -> Option<String> {
         Inline::Broadcast(Broadcast::Here) => "<!here>".into(),
         Inline::Broadcast(Broadcast::Channel) => "<!channel>".into(),
         Inline::Broadcast(Broadcast::Everyone) => "<!everyone>".into(),
-        Inline::Emoji(e) => format!(":{}:", e.shortcode),
+        Inline::Emoji(e) => format!(":{}:", crate::emoji::slack_emoji_name(e)),
         _ => return None,
     })
 }
