@@ -46,7 +46,29 @@ cargo build --release -p parla --target "$target"
 # cargo-packager 0.11.8: the .deb carries /usr/bin/parla, the hicolor icons and
 # crates/parla/linux/parla.desktop; the AppImage is built from the same tree
 # (linuxdeploy, downloaded by the packager on first use).
-cargo packager -p parla --release --formats deb,appimage --target "$target" --out-dir "$out"
+# cargo-packager caches linuxdeploy's AppRun with mode 0744 and copies it into
+# the AppDir; appimagetool rejects an AppRun other users cannot run (v0.0.4's
+# Linux job). Make the cached copy world-executable, before packaging and, when
+# the first run downloaded it, before one retry.
+cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage
+open_apprun() {
+  found=0
+  for f in "$cache_dir"/AppRun-*; do
+    [ -f "$f" ] || continue
+    chmod a+rx "$f"
+    found=1
+  done
+  [ "$found" = 1 ]
+}
+pack() {
+  cargo packager -p parla --release --formats deb,appimage --target "$target" --out-dir "$out"
+}
+open_apprun || true
+if ! pack; then
+  open_apprun || exit 1
+  echo "retrying with the cached AppRun executable for everyone" >&2
+  pack
+fi
 
 # Stable asset names beside the macOS dmg.
 deb="$out/Parla-${version}-linux-${deb_arch}.deb"
