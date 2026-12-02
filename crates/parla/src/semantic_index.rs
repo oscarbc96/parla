@@ -19,7 +19,8 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{App, AppContext as _, Global, Task};
 use settings::{AiProvider, AiSettings, SettingsStore, WorkspaceKey};
-use store::{Store, StoreError, VectorIndex, VectorScope, VectorStats};
+use store::vectors::ROW_OVERHEAD_BYTES;
+use store::{PendingCursor, Store, StoreError, VectorIndex, VectorScope, VectorStats};
 
 use crate::ai_backend;
 use crate::secret_store::AppSecrets;
@@ -98,6 +99,11 @@ pub async fn run(
     let mut known = workspaces.clone();
     let mut dirty: VecDeque<WorkspaceKey> = workspaces.into_iter().collect();
     let mut last_first: Option<domain::MessageId> = None;
+    // Where each workspace's walk over its pending rows stands, and the
+    // progress shown while it runs (exact stats are read when a walk starts
+    // and when it ends, not after every batch).
+    let mut cursors: HashMap<WorkspaceKey, PendingCursor> = HashMap::new();
+    let mut progress: HashMap<WorkspaceKey, VectorStats> = HashMap::new();
     let send = |ws: &WorkspaceKey, stats: VectorStats, state: IndexState| {
         let _ = report.unbounded_send(Report {
             workspace: ws.clone(),
@@ -132,11 +138,16 @@ pub async fn run(
         loop {
             match wakes.try_recv() {
                 Ok(w) => {
+                    // Everything stored is gone: the same first row is not a stall.
+                    if matches!(w, Wake::Remove(_)) {
+                        last_first = None;
+                    }
                     apply(
                         w,
                         &mut known,
                         &mut paused,
                         &mut dirty,
+                        &mut cursors,
                         &send,
                         &stats,
                         &clear,
@@ -159,11 +170,16 @@ pub async fn run(
         let Some(at) = next else {
             match wakes.next().await {
                 Some(w) => {
+                    // Everything stored is gone: the same first row is not a stall.
+                    if matches!(w, Wake::Remove(_)) {
+                        last_first = None;
+                    }
                     apply(
                         w,
                         &mut known,
                         &mut paused,
                         &mut dirty,
+                        &mut cursors,
                         &send,
                         &stats,
                         &clear,
@@ -175,7 +191,12 @@ pub async fn run(
             continue;
         };
         let ws = dirty[at].clone();
-        let pending = match ix.index.vectors_pending(&ws, &ix.scope, ix.batch).await {
+        let after = cursors.get(&ws).cloned();
+        let pending = match ix
+            .index
+            .vectors_pending_after(&ws, &ix.scope, ix.batch, after.as_ref())
+            .await
+        {
             Ok(p) => p,
             Err(_) => {
                 // The store is closed (lean mode, a lock): the next wake.
@@ -184,21 +205,34 @@ pub async fn run(
                 continue;
             }
         };
+        if pending.is_empty() && after.is_some() {
+            // The walk reached the end: look once more from the newest
+            // before calling it done, in case a wake was missed.
+            cursors.remove(&ws);
+            continue;
+        }
         if pending.is_empty() {
             last_first = None;
+            progress.remove(&ws);
             dirty.remove(at);
             send(&ws, stats(ws.clone()).await, IndexState::Done);
             continue;
         }
-        // The same batch again means the store kept nothing: stop rather
-        // than embed it over and over.
+        // A walk from the newest that starts on the same unindexed message
+        // as the last one means the store kept nothing: stop rather than
+        // embed it over and over. (Within a walk the cursor moves on.)
         let first = pending.first().map(|p| p.id.clone());
-        if first.is_some() && first == last_first {
+        if after.is_none() && first.is_some() && first == last_first {
             dirty.remove(at);
+            cursors.remove(&ws);
+            progress.remove(&ws);
             let failed = IndexState::Failed(AiError::BadResponse);
             send(&ws, stats(ws.clone()).await, failed);
             last_first = None;
             continue;
+        }
+        if after.is_none() {
+            progress.insert(ws.clone(), stats(ws.clone()).await);
         }
         let texts: Vec<String> = pending
             .iter()
@@ -209,19 +243,35 @@ pub async fn run(
             Ok(_) => Vec::new(),
             Err(e) => {
                 dirty.remove(at);
+                cursors.remove(&ws);
+                progress.remove(&ws);
                 send(&ws, stats(ws.clone()).await, IndexState::Failed(e));
                 continue;
             }
         };
         if vectors.is_empty() {
             dirty.remove(at);
+            cursors.remove(&ws);
+            progress.remove(&ws);
             let failed = IndexState::Failed(AiError::BadResponse);
             send(&ws, stats(ws.clone()).await, failed);
             continue;
         }
+        let next = pending.last().map(|p| p.cursor.clone());
+        let added: u64 = pending
+            .iter()
+            .zip(&vectors)
+            .map(|(p, v)| {
+                (v.len() * 4 + p.id.conversation.0.len() + p.id.ts.0.len()) as u64
+                    + ROW_OVERHEAD_BYTES
+            })
+            .sum();
+        let count = pending.len();
         let rows = pending.into_iter().map(|p| p.id).zip(vectors).collect();
         if let Err(e) = ix.index.vectors_put(&ws, &ix.scope, rows).await {
             dirty.remove(at);
+            cursors.remove(&ws);
+            progress.remove(&ws);
             let state = match e {
                 StoreError::Closed => IndexState::Waiting,
                 _ => IndexState::Failed(AiError::BadResponse),
@@ -229,17 +279,27 @@ pub async fn run(
             send(&ws, VectorStats::default(), state);
             continue;
         }
-        last_first = first;
-        send(&ws, stats(ws.clone()).await, IndexState::Indexing);
+        if after.is_none() {
+            last_first = first;
+        }
+        if let Some(c) = next {
+            cursors.insert(ws.clone(), c);
+        }
+        let shown = progress.entry(ws.clone()).or_default();
+        shown.indexed = (shown.indexed + count).min(shown.total);
+        shown.bytes += added;
+        send(&ws, *shown, IndexState::Indexing);
         yield_now().await;
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn apply<S, F, C, G>(
     w: Wake,
     known: &mut Vec<WorkspaceKey>,
     paused: &mut HashSet<WorkspaceKey>,
     dirty: &mut VecDeque<WorkspaceKey>,
+    cursors: &mut HashMap<WorkspaceKey, PendingCursor>,
     send: &impl Fn(&WorkspaceKey, VectorStats, IndexState),
     stats: &S,
     clear: &C,
@@ -255,13 +315,18 @@ async fn apply<S, F, C, G>(
         }
     };
     match w {
-        Wake::Messages(ws) => mark(dirty, ws),
+        Wake::Messages(ws) => {
+            cursors.remove(&ws);
+            mark(dirty, ws);
+        }
         Wake::Resume(ws) => {
+            cursors.remove(&ws);
             paused.remove(&ws);
             send(&ws, stats(ws.clone()).await, IndexState::Waiting);
             mark(dirty, ws);
         }
         Wake::Remove(ws) => {
+            cursors.remove(&ws);
             paused.insert(ws.clone());
             dirty.retain(|d| d != &ws);
             clear(ws.clone()).await;
@@ -272,6 +337,7 @@ async fn apply<S, F, C, G>(
             send(&ws, stats(ws.clone()).await, IndexState::Paused);
         }
         Wake::Workspaces(list) => {
+            cursors.clear();
             for ws in &list {
                 if !known.contains(ws) {
                     mark(dirty, ws.clone());

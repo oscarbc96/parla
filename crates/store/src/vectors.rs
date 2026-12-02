@@ -41,6 +41,22 @@ impl VectorScope {
 pub struct PendingText {
     pub id: MessageId,
     pub text: Arc<str>,
+    /// Where this row sits in the window, to resume after it.
+    pub cursor: PendingCursor,
+}
+
+/// A position in the window, newest first: opaque to callers, produced by
+/// the store on each [`PendingText`] and handed back to
+/// [`VectorIndex::vectors_pending_after`] to continue after that row
+/// without revisiting the newer, already indexed ones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingCursor {
+    /// Sort key of the row (a store may leave it 0 when `ts` orders alone).
+    pub key: i64,
+    pub ts: Arc<str>,
+    /// Oldest row of the window when the walk began (`None`: the whole
+    /// store is inside it), so later batches need not find it again.
+    pub floor: Option<(i64, Arc<str>)>,
 }
 
 /// How far a workspace's index got.
@@ -76,6 +92,18 @@ pub trait VectorIndex: Send + Sync + 'static {
         ws: &WorkspaceKey,
         scope: &VectorScope,
         limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>> {
+        self.vectors_pending_after(ws, scope, limit, None)
+    }
+    /// Like [`Self::vectors_pending`], but only rows older than `after`
+    /// (the cursor of the last row of the previous batch). `None` starts at
+    /// the newest.
+    fn vectors_pending_after(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        limit: usize,
+        after: Option<&PendingCursor>,
     ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>>;
     /// Stores vectors of `scope.model`; vectors of any other model are
     /// dropped first, and vectors older than the window after. A message no

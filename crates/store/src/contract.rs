@@ -1699,6 +1699,43 @@ pub async fn vectors_model_change_rebuilds(s: &dyn Store, v: &dyn crate::VectorI
     assert_eq!(v.vectors_stats(&w, &b).await.unwrap().indexed, 1);
 }
 
+pub async fn vectors_pending_resumes_after_a_cursor(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let w = ws("a");
+    let sc = scope("m1", 4);
+    let rows = (1..=6)
+        .map(|n| msg("C1", &format!("{n}.000000"), &format!("m{n}")))
+        .collect();
+    put(s, &w, "C1", rows).await;
+    let first = v.vectors_pending_after(&w, &sc, 2, None).await.unwrap();
+    assert_eq!(pending_ts(&first), ["6.000000", "5.000000"]);
+    // Nothing stored yet: the cursor alone moves the batch past the newer rows.
+    let cur = first[1].cursor.clone();
+    let next = v
+        .vectors_pending_after(&w, &sc, 2, Some(&cur))
+        .await
+        .unwrap();
+    assert_eq!(pending_ts(&next), ["4.000000", "3.000000"]);
+    // The window is still the newest 4: the last batch holds nothing older.
+    let cur = next[1].cursor.clone();
+    let last = v
+        .vectors_pending_after(&w, &sc, 2, Some(&cur))
+        .await
+        .unwrap();
+    assert!(last.is_empty());
+    // Indexed rows are skipped, with or without a cursor.
+    v.vectors_put(&w, &sc, vec![(next[0].id.clone(), vec![1.0])])
+        .await
+        .unwrap();
+    let all = v.vectors_pending_after(&w, &sc, 10, None).await.unwrap();
+    assert_eq!(pending_ts(&all), ["6.000000", "5.000000", "3.000000"]);
+    let cur = first[0].cursor.clone();
+    let rest = v
+        .vectors_pending_after(&w, &sc, 10, Some(&cur))
+        .await
+        .unwrap();
+    assert_eq!(pending_ts(&rest), ["5.000000", "3.000000"]);
+}
+
 pub async fn vectors_cap_bounds_the_index(s: &dyn Store, v: &dyn crate::VectorIndex) {
     let w = ws("a");
     let sc = scope("m1", 2);

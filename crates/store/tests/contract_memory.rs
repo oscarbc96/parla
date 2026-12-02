@@ -68,6 +68,7 @@ macro_rules! vectors_case {
 
 vectors_case!(
     vectors_round_trip_newest_first,
+    vectors_pending_resumes_after_a_cursor,
     vectors_model_change_rebuilds,
     vectors_cap_bounds_the_index,
     vectors_follow_edits_and_deletes,

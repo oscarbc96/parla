@@ -790,20 +790,28 @@ impl Store for MemoryStore {
 }
 
 impl crate::VectorIndex for MemoryStore {
-    fn vectors_pending(
+    fn vectors_pending_after(
         &self,
         ws: &WorkspaceKey,
         scope: &crate::VectorScope,
         limit: usize,
+        after: Option<&crate::PendingCursor>,
     ) -> BoxFuture<'_, Result<Vec<crate::PendingText>, StoreError>> {
+        let after = after.map(|c| domain::MessageTs(c.ts.clone()));
         let r = self.peek(ws, |w| {
             w.vector_window(scope.cap)
                 .into_iter()
+                .filter(|m| after.as_ref().is_none_or(|a| m.id.ts < *a))
                 .filter(|m| !w.has_vector(&scope.model, m))
                 .take(limit)
                 .map(|m| crate::PendingText {
                     id: m.id.clone(),
                     text: m.plain.clone(),
+                    cursor: crate::PendingCursor {
+                        key: 0,
+                        ts: m.id.ts.0.clone(),
+                        floor: None,
+                    },
                 })
                 .collect()
         });
