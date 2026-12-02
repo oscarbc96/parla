@@ -121,7 +121,21 @@ if [ "$layout" = 1 ]; then
       echo "warning: Finder could not lay out the dmg window; using the plain window" >&2
     fi
     sync
-    hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
+    # A busy volume (Spotlight indexing it) can refuse the first eject: retry
+    # while it is still mounted, force last, and count a volume that is
+    # already gone as detached (v0.0.4's build failed on exactly that).
+    if ! hdiutil detach "$mnt" >/dev/null; then
+      tries=0
+      while [ -d "$mnt" ] && [ "$tries" -lt 4 ]; do
+        sleep 2
+        hdiutil detach "$mnt" >/dev/null && break
+        tries=$((tries + 1))
+      done
+      if [ -d "$mnt" ] && ! hdiutil detach -force "$mnt" >/dev/null && [ -d "$mnt" ]; then
+        echo "error: could not detach $mnt" >&2
+        exit 1
+      fi
+    fi
   else
     echo "warning: could not mount the dmg to lay it out; using the plain window" >&2
   fi
