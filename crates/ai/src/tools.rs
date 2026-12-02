@@ -50,8 +50,12 @@ pub enum TurnMessage {
 pub struct ToolChatRequest {
     pub model: String,
     pub messages: Vec<TurnMessage>,
-    /// Empty: the model may not call any tool this turn.
+    /// The tools the conversation uses. Providers that reject tool blocks in
+    /// a request without tool definitions need these even when `no_calls`.
     pub tools: Vec<ToolSpec>,
+    /// The model may not call a tool this turn (the answer turn after the
+    /// tool-call cap). `tools` still describes the earlier tool messages.
+    pub no_calls: bool,
 }
 
 /// What a streamed answer with tools carries.

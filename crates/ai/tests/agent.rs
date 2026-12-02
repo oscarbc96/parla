@@ -214,7 +214,7 @@ async fn citations_only_name_sources_the_tools_returned() {
 }
 
 #[tokio::test]
-async fn the_tool_call_cap_holds_and_the_last_turn_has_no_tools() {
+async fn the_tool_call_cap_holds_and_the_last_turn_forbids_calls() {
     let model = Scripted::new(vec![
         vec![call("1")],
         vec![call("2")],
@@ -234,7 +234,9 @@ async fn the_tool_call_cap_holds_and_the_last_turn_has_no_tools() {
             .any(|e| matches!(e, AgentEvent::ToolLimitReached))
     );
     let seen = model.seen.lock().unwrap();
-    assert!(seen.last().unwrap().tools.is_empty());
+    let last = seen.last().unwrap();
+    assert!(last.no_calls && !last.tools.is_empty());
+    assert!(seen[..seen.len() - 1].iter().all(|r| !r.no_calls));
     assert!(matches!(events.last(), Some(AgentEvent::Finished { .. })));
 }
 

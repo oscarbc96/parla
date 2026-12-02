@@ -388,6 +388,7 @@ async fn tool_use_streams_in_pieces_and_results_go_back_as_blocks() {
             },
         ],
         tools: vec![search_spec()],
+        no_calls: false,
     };
     let events: Vec<_> = c
         .chat_with_tools(request)
@@ -406,5 +407,105 @@ async fn tool_use_streams_in_pieces_and_results_go_back_as_blocks() {
                 arguments: serde_json::json!({ "query": "deploy" }),
             }),
         ]
+    );
+}
+
+/// Anthropic rejects `tool_use` / `tool_result` blocks in a request that
+/// defines no `tools`, so the turn after the tool-call cap keeps the tools and
+/// sets `tool_choice` to none.
+#[tokio::test]
+async fn the_capped_turn_keeps_the_tools_and_forbids_calls() {
+    use ai::agent::{AgentEvent, AgentLimits, AgentRequest, ToolOutput, ToolRunner, run};
+    use futures::FutureExt as _;
+
+    struct Tools;
+    impl ToolRunner for Tools {
+        fn specs(&self) -> Vec<ToolSpec> {
+            vec![search_spec()]
+        }
+        fn call(
+            &self,
+            _: &str,
+            _: serde_json::Value,
+            _: usize,
+        ) -> futures::future::BoxFuture<'_, ToolOutput> {
+            async {
+                ToolOutput {
+                    ok: true,
+                    text: "{}".into(),
+                    sources: Vec::new(),
+                }
+            }
+            .boxed()
+        }
+    }
+
+    let tool_turn = sse(&[
+        (
+            "content_block_start",
+            serde_json::json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"search","input":{}}}),
+        ),
+        (
+            "content_block_delta",
+            serde_json::json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"x\"}"}}),
+        ),
+        (
+            "content_block_stop",
+            serde_json::json!({"type":"content_block_stop","index":0}),
+        ),
+        ("message_stop", serde_json::json!({"type":"message_stop"})),
+    ]);
+    let answer = sse(&[
+        (
+            "content_block_start",
+            serde_json::json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+        ),
+        (
+            "content_block_delta",
+            serde_json::json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"From what I found."}}),
+        ),
+        ("message_stop", serde_json::json!({"type":"message_stop"})),
+    ]);
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(move |req: &wiremock::Request| {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            if !body.to_string().contains("tool_use") {
+                return sse_response(tool_turn.clone());
+            }
+            if body.get("tools").is_none() {
+                return ResponseTemplate::new(400);
+            }
+            if body["tool_choice"] != serde_json::json!({"type":"none"}) {
+                return ResponseTemplate::new(500);
+            }
+            sse_response(answer.clone())
+        })
+        .mount(&server)
+        .await;
+    let c = client(keyed(&server)).unwrap();
+    let mut events = Vec::new();
+    run(
+        c.as_ref(),
+        &Tools,
+        AgentRequest {
+            model: "claude-haiku-4-5".into(),
+            history: Vec::new(),
+            question: "broad question".into(),
+        },
+        &AgentLimits {
+            max_tool_calls: 1,
+            ..AgentLimits::default()
+        },
+        &mut |e| events.push(e),
+    )
+    .await;
+    assert!(
+        matches!(
+            events.last(),
+            Some(AgentEvent::Finished { answer, .. }) if answer == "From what I found."
+        ),
+        "{events:?}"
     );
 }

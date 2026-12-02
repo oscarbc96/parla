@@ -293,7 +293,7 @@ fn the_tool_call_cap_holds(cx: &mut TestAppContext) {
     let t = &s.turns[0];
     assert_eq!(t.trace.len(), 6);
     assert!(t.limit_reached);
-    assert!(a.script.seen().last().unwrap().tools.is_empty());
+    assert!(a.script.seen().last().unwrap().no_calls);
     assert_eq!(t.phase, AskPhase::Done);
 }
 
