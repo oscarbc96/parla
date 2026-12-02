@@ -101,9 +101,41 @@ fn classify(paths: &ConfigPaths, rel: &Path) -> Option<ChangedFile> {
     }
 }
 
+/// `settings.json` and `keymap.json` kept as symlinks into a dotfiles repo
+/// change under the link's target, outside the root, so the root watch never
+/// sees them (an in-app write goes through the link too). Watches each such
+/// target's folder (non-recursive, at most two) and returns the canonical
+/// target paths with what they mean. Targets inside the root are already seen.
+fn watch_link_targets(
+    watcher: &mut notify::RecommendedWatcher,
+    paths: &ConfigPaths,
+    canon_root: &Path,
+) -> Vec<(PathBuf, ChangedFile)> {
+    let mut out: Vec<(PathBuf, ChangedFile)> = Vec::new();
+    for (file, changed) in [
+        (&paths.settings, ChangedFile::Settings),
+        (&paths.keymap, ChangedFile::Keymap),
+    ] {
+        let is_link = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_symlink());
+        let Ok(target) = std::fs::canonicalize(file) else {
+            continue;
+        };
+        if !is_link || target.starts_with(canon_root) {
+            continue;
+        }
+        if let Some(dir) = target.parent()
+            && watcher.watch(dir, RecursiveMode::NonRecursive).is_ok()
+        {
+            out.push((target, changed));
+        }
+    }
+    out
+}
+
 /// Watch the config root (not individual files, so atomic renames are seen),
 /// debounced to 100 ms of quiet and at most 500 ms per batch. The root is
-/// created if missing.
+/// created if missing. A symlinked `settings.json` or `keymap.json` pointing
+/// outside the root is also watched at its target (resolved once, at start).
 pub fn watch(
     paths: &ConfigPaths,
     on_change: impl Fn(ChangedFile) + Send + 'static,
@@ -117,10 +149,14 @@ pub fn watch(
         let _ = tx.send(res);
     })?;
     watcher.watch(&paths.root, RecursiveMode::Recursive)?;
+    let linked = watch_link_targets(&mut watcher, paths, &canon);
     std::thread::Builder::new()
         .name("parla-settings-watch".into())
         .spawn(move || {
             let relevant = |p: &Path| {
+                if let Some((_, c)) = linked.iter().find(|(t, _)| t == p) {
+                    return Some(c.clone());
+                }
                 let rel = p
                     .strip_prefix(&canon)
                     .or_else(|_| p.strip_prefix(&cfg.root))

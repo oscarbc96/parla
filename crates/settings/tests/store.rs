@@ -160,6 +160,49 @@ fn watcher_reloads_after_atomic_rename() {
     assert!(recv_until(&rx, &ChangedFile::Settings));
 }
 
+#[cfg(unix)]
+#[test]
+fn watcher_sees_writes_to_symlinked_settings_and_keymap_outside_the_root() {
+    let (_d, paths) = setup();
+    paths.ensure_exists().unwrap();
+    let dots = TempDir::new().unwrap();
+    let dots_dir = fs::canonicalize(dots.path()).unwrap();
+    let cases = [
+        (&paths.settings, "settings.json", ChangedFile::Settings),
+        (&paths.keymap, "keymap.json", ChangedFile::Keymap),
+    ];
+    for (link, name, _) in &cases {
+        let target = dots_dir.join(name);
+        fs::write(&target, "{}").unwrap();
+        fs::remove_file(link).unwrap();
+        std::os::unix::fs::symlink(&target, link).unwrap();
+    }
+    let (tx, rx) = mpsc::channel();
+    let _h = watch(&paths, move |c| {
+        let _ = tx.send(c);
+    })
+    .unwrap();
+    // Let the setup events (links created just before the watch) settle.
+    std::thread::sleep(Duration::from_millis(600));
+    while rx.try_recv().is_ok() {}
+    for (_, name, file) in &cases {
+        let target = dots_dir.join(name);
+        // The in-app writer: temp file plus rename inside the target's folder.
+        edit_file_text(&target, "{\"ui_font_size\":20}");
+        assert!(recv_until(&rx, file), "{name}");
+        // An external edit of the dotfile in place.
+        fs::write(&target, "{\"ui_font_size\":21}").unwrap();
+        assert!(recv_until(&rx, file), "{name} in place");
+    }
+}
+
+#[cfg(unix)]
+fn edit_file_text(target: &std::path::Path, text: &str) {
+    let tmp = target.with_extension("json.tmp");
+    fs::write(&tmp, text).unwrap();
+    fs::rename(&tmp, target).unwrap();
+}
+
 #[test]
 fn watcher_reports_theme_file() {
     let (_d, paths) = setup();
