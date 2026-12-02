@@ -1110,17 +1110,23 @@ impl ChatProvider for FakeProvider {
     fn search_messages(
         &self,
         _q: &SearchQuery,
-        _cursor: Option<Arc<str>>,
+        cursor: Option<Arc<str>>,
         limit: u32,
     ) -> BoxFuture<'_, Result<Page<MessageHit>, ProviderError>> {
-        self.m3(self.caps.search, Op::SearchMessages, |g| Page {
-            items: g
-                .message_hits
-                .iter()
-                .take(limit as usize)
-                .cloned()
-                .collect(),
-            next: None,
+        // The cursor is the offset of the next hit, so tests can page.
+        let start: usize = cursor.and_then(|c| c.parse().ok()).unwrap_or(0);
+        self.m3(self.caps.search, Op::SearchMessages, move |g| {
+            let end = start.saturating_add(limit as usize);
+            Page {
+                items: g
+                    .message_hits
+                    .iter()
+                    .skip(start)
+                    .take(limit as usize)
+                    .cloned()
+                    .collect(),
+                next: (end < g.message_hits.len()).then(|| Arc::from(end.to_string())),
+            }
         })
     }
 
