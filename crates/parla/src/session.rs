@@ -1572,6 +1572,20 @@ impl WorkspaceSession {
     /// reaches the server. Answers that arrive after a newer search started
     /// are dropped.
     pub fn search(&mut self, scope: SearchScope, input: String, cx: &mut Context<Self>) {
+        self.search_sorted(scope, input, domain::SearchSort::Relevant, cx);
+    }
+
+    /// [`Self::search`] in the order `sort`: the device's index reads its
+    /// matches in that order and the provider is asked for it (its server
+    /// applies it only when its capabilities list it; the panel orders what
+    /// is loaded either way).
+    pub fn search_sorted(
+        &mut self,
+        scope: SearchScope,
+        input: String,
+        sort: domain::SearchSort,
+        cx: &mut Context<Self>,
+    ) {
         const LIMIT: usize = 50;
         self.search_seq += 1;
         let seq = self.search_seq;
@@ -1586,7 +1600,8 @@ impl WorkspaceSession {
             return;
         }
         let parsed = domain::parse_query(&input);
-        let (q, warnings) = domain::resolve_query(&parsed, &self.state);
+        let (mut q, warnings) = domain::resolve_query(&parsed, &self.state);
+        q.sort = sort;
         let text = if parsed.text.is_empty() {
             input.clone()
         } else {
@@ -3891,10 +3906,20 @@ impl SearchSource for WorkspaceSession {
         self.provider.web_url(id)
     }
 
-    fn search(&mut self, scope: SearchScope, query: String, cx: &mut App) {
+    fn search(
+        &mut self,
+        scope: SearchScope,
+        query: String,
+        sort: domain::SearchSort,
+        cx: &mut App,
+    ) {
         self.defer_to(cx, move |s, cx| {
-            WorkspaceSession::search(s, scope, query, cx)
+            WorkspaceSession::search_sorted(s, scope, query, sort, cx)
         });
+    }
+
+    fn server_sorts(&self) -> &[domain::SearchSort] {
+        self.provider.capabilities().search_sorts
     }
 
     fn search_results(&self) -> &SearchResults {

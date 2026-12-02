@@ -56,3 +56,13 @@ async fn has_only_search_is_not_sorted() {
         assert_ordered_by_index(&plan(q).await);
     }
 }
+
+#[tokio::test]
+async fn oldest_first_filter_search_is_not_sorted() {
+    let q = SearchQuery {
+        has: vec![Has::File],
+        sort: domain::SearchSort::Oldest,
+        ..Default::default()
+    };
+    assert_ordered_by_index(&plan(q).await);
+}

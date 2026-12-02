@@ -123,10 +123,10 @@ pub use call_mini::{
     call_window_tools, call_window_wide,
 };
 pub use channel_admin::{
-    BROWSE_DEBOUNCE, BrowseRow, BrowseRowText, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
-    ConfirmDialog, ConfirmEvent, CreateChannelDialog, CreateChannelEvent, DeletePreview,
-    EditChannelDialog, EditChannelEvent, EditField, InviteDialog, InviteEvent, InviteRow,
-    NameCheck,
+    BROWSE_DEBOUNCE, BrowseFilter, BrowseRow, BrowseRowText, BrowseSort, ChannelBrowser,
+    ChannelBrowserEvent, ChecklistRow, ConfirmDialog, ConfirmEvent, CreateChannelDialog,
+    CreateChannelEvent, DeletePreview, EditChannelDialog, EditChannelEvent, EditField,
+    InviteDialog, InviteEvent, InviteRow, NameCheck,
 };
 pub use channel_details::{
     ChannelDetailsEvent, ChannelDetailsPanel, ChannelDetailsSource, DetailsAbout, DetailsTab,

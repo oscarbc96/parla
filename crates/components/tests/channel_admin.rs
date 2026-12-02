@@ -6,8 +6,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use components::{
-    BrowseRow, ChannelBrowser, ChecklistRow, ConfirmDialog, ConfirmEvent, EditChannelDialog,
-    EditChannelEvent, EditField, InviteDialog, InviteEvent, InviteRow, NameCheck,
+    BrowseFilter, BrowseRow, BrowseSort, ChannelBrowser, ChannelBrowserEvent, ChecklistRow,
+    ConfirmDialog, ConfirmEvent, EditChannelDialog, EditChannelEvent, EditField, InviteDialog,
+    InviteEvent, InviteRow, NameCheck,
 };
 use domain::test_support::{cid, uid};
 use domain::{ChannelName, NameProblem};
@@ -425,4 +426,143 @@ fn confirm_waits_for_the_typed_name(cx: &mut TestAppContext) {
     let ok = vcx.debug_bounds("confirm-ok").unwrap();
     vcx.simulate_click(ok.center(), gpui::Modifiers::none());
     assert_eq!(*log.borrow(), [ConfirmEvent::Confirm]);
+}
+
+fn browse_row(id: &str, name: &str, members: Option<u32>, member: bool) -> BrowseRow {
+    BrowseRow {
+        id: cid(id),
+        name: name.to_string().into(),
+        private: false,
+        purpose: "".into(),
+        members,
+        is_member: member,
+    }
+}
+
+fn shown(b: &Entity<ChannelBrowser>, vcx: &mut VisualTestContext) -> Vec<String> {
+    b.read_with(vcx, |b, _| {
+        b.shown_rows().map(|r| r.name.to_string()).collect()
+    })
+}
+
+#[gpui::test]
+fn browser_filters_and_sorts_the_loaded_pages_and_more_keeps_them(cx: &mut TestAppContext) {
+    init(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| ChannelBrowser::new(cx));
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                browse_row("C1", "design", Some(4), false),
+                browse_row("C2", "general", Some(40), true),
+                browse_row("C3", "announce", None, false),
+            ],
+            true,
+            true,
+            cx,
+        )
+    });
+    assert_eq!(shown(&b, vcx), ["design", "general", "announce"]);
+    b.update(vcx, |b, cx| b.set_filter(BrowseFilter::NotJoined, cx));
+    assert_eq!(shown(&b, vcx), ["design", "announce"]);
+    b.update(vcx, |b, cx| b.set_sort(BrowseSort::Name, cx));
+    assert_eq!(shown(&b, vcx), ["announce", "design"]);
+    b.update(vcx, |b, cx| b.set_sort(BrowseSort::Members, cx));
+    assert_eq!(
+        shown(&b, vcx),
+        ["design", "announce"],
+        "unknown counts last"
+    );
+    // The next page goes through the same filter and order.
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                browse_row("C4", "big-room", Some(90), false),
+                browse_row("C5", "mine", Some(99), true),
+            ],
+            false,
+            false,
+            cx,
+        )
+    });
+    assert_eq!(shown(&b, vcx), ["big-room", "design", "announce"]);
+    b.update(vcx, |b, cx| b.set_filter(BrowseFilter::Joined, cx));
+    assert_eq!(shown(&b, vcx), ["mine", "general"]);
+    // A new query keeps the filter and the order.
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                browse_row("C6", "a", Some(1), true),
+                browse_row("C7", "b", Some(2), true),
+            ],
+            true,
+            false,
+            cx,
+        )
+    });
+    assert_eq!(shown(&b, vcx), ["b", "a"]);
+}
+
+#[gpui::test]
+fn browser_says_when_it_filters_only_the_loaded_pages(cx: &mut TestAppContext) {
+    init(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| ChannelBrowser::new(cx));
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![browse_row("C1", "design", Some(4), false)],
+            true,
+            true,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("browse-within-loaded").is_none(),
+        "the server's own order and every channel: nothing to say"
+    );
+    b.update(vcx, |b, cx| b.set_sort(BrowseSort::Name, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("browse-within-loaded").is_some());
+    b.update(vcx, |b, cx| b.set_page(vec![], false, false, cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("browse-within-loaded").is_none(),
+        "every page is loaded"
+    );
+}
+
+#[gpui::test]
+fn browser_chips_filter_and_join_acts_on_the_row_shown(cx: &mut TestAppContext) {
+    init(cx);
+    let (b, vcx) = cx.add_window_view(|_, cx| ChannelBrowser::new(cx));
+    let log = events::<ChannelBrowser, ChannelBrowserEvent>(&b, vcx);
+    b.update(vcx, |b, cx| {
+        b.set_page(
+            vec![
+                browse_row("C2", "general", Some(40), true),
+                browse_row("C1", "design", Some(4), false),
+            ],
+            true,
+            false,
+            cx,
+        )
+    });
+    vcx.run_until_parked();
+    let chip = vcx
+        .debug_bounds("browse-filter-not-joined")
+        .expect("the Not joined chip");
+    vcx.simulate_click(chip.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.filter()), BrowseFilter::NotJoined);
+    let join = vcx.debug_bounds("browse-join-0").expect("design's Join");
+    vcx.simulate_click(join.center(), gpui::Modifiers::none());
+    assert!(log.borrow().contains(&ChannelBrowserEvent::Join(cid("C1"))));
+    // The sort menu picks by click.
+    let sort = vcx.debug_bounds("browse-sort").expect("the sort button");
+    vcx.simulate_click(sort.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    let name = vcx.debug_bounds("browse-sort-name").expect("Name");
+    vcx.simulate_click(name.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(b.read_with(vcx, |b, _| b.sort()), BrowseSort::Name);
+    assert!(vcx.debug_bounds("browse-sort-list").is_none());
 }

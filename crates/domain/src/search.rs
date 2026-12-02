@@ -22,6 +22,20 @@ pub enum Has {
     Pin,
 }
 
+/// The order of message hits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SearchSort {
+    /// Best match first (the device's rank; the provider's own order).
+    #[default]
+    Relevant,
+    Newest,
+    Oldest,
+}
+
+impl SearchSort {
+    pub const ALL: [SearchSort; 3] = [SearchSort::Relevant, SearchSort::Newest, SearchSort::Oldest];
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SearchQuery {
     pub text: Arc<str>,
@@ -30,6 +44,10 @@ pub struct SearchQuery {
     pub before: Option<jiff::civil::Date>,
     pub after: Option<jiff::civil::Date>,
     pub has: Vec<Has>,
+    /// The order asked for. A provider applies it only when
+    /// [`crate::Capabilities::search_sorts`] lists it; else the app sorts
+    /// what it has loaded.
+    pub sort: SearchSort,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -11,6 +11,11 @@ until someone captures it with the `web-client-recon` skill and the fixtures are
   `files`, `people`, `channels`. Form fields: `module`, `query`, `count`,
   and `cursor` (omitted on the first page). Messages also send
   `highlight=true`, `sort=timestamp`, `sort_dir=desc`. Tier assumed T2.
+- Sort: the provider's `search_sorts` capability lists only newest first,
+  the order those fields ask for. No other `sort` or `sort_dir` value is
+  documented, so Parla sends the same fields for every order the user picks
+  (Most relevant, Oldest) and sorts the loaded hits itself, saying "Sorted
+  within loaded results" while more pages exist.
 - Messages response (shape seen once on a real account, then redacted into
   `messages_paged.json`): `ok`, `pagination: {total_count, page, per_page,
   page_count, first, last}`, `query`, `module`, `filters`, `items: [{iid, team,

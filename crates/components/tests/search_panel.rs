@@ -9,6 +9,7 @@ use components::{
     SearchSource, format_date_time, highlight_spans, query_filter, resolve_user_ids,
     results_count_label, results_label, with_filter, without_filter,
 };
+use domain::SearchSort;
 use domain::test_support::mid;
 use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
@@ -22,12 +23,20 @@ struct Src {
     link: bool,
     /// The provider searches on its server (scope tabs).
     remote: bool,
+    /// The sort of each search asked for, in order.
+    sorts: Vec<SearchSort>,
+    /// The orders the provider's server applies itself.
+    server_sorts: &'static [SearchSort],
 }
 
 impl SearchSource for Src {
-    fn search(&mut self, _: SearchScope, query: String, _: &mut App) {
+    fn search(&mut self, _: SearchScope, query: String, sort: SearchSort, _: &mut App) {
         self.results.query = query.clone().into();
         self.queries.push(query);
+        self.sorts.push(sort);
+    }
+    fn server_sorts(&self) -> &[SearchSort] {
+        self.server_sorts
     }
     fn search_results(&self) -> &SearchResults {
         &self.results
@@ -90,6 +99,8 @@ fn setup(cx: &mut TestAppContext) -> Setup<'_> {
         loads: vec![],
         link: false,
         remote: false,
+        sorts: vec![],
+        server_sorts: &[],
     });
     let s = src.clone();
     let (view, vcx) = cx.add_window_view(|_, cx| SearchPanel::new(s, cx));
@@ -533,4 +544,125 @@ fn highlight_folds_accents_like_the_index() {
     assert_eq!(highlight_spans(s, "cafe"), vec![3..8]);
     assert_eq!(highlight_spans(s, "jose"), vec![11..16]);
     assert_eq!(highlight_spans(s, "CAFÉ"), vec![3..8]);
+}
+
+/// Hits on the device (2, 5) and from the server (9, 1).
+fn mixed(src: &Entity<Src>, more: bool, vcx: &mut VisualTestContext) {
+    src.update(vcx, |s, cx| {
+        s.results = SearchResults {
+            query: "deploy".into(),
+            rows: vec![row("2.000001", "two"), row("5.000001", "five")],
+            remote: vec![row("9.000001", "nine"), row("1.000001", "one")],
+            more,
+            ..Default::default()
+        };
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+fn hit_texts(view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(vcx, |v, cx| {
+        v.hits(cx).iter().map(|h| h.snippet.to_string()).collect()
+    })
+}
+
+#[gpui::test]
+fn a_time_sort_merges_device_and_server_hits_and_searches_again(cx: &mut TestAppContext) {
+    let (src, view, vcx, events) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    vcx.executor().advance_clock(Duration::from_millis(300));
+    mixed(&src, false, vcx);
+    assert_eq!(view.read_with(vcx, |v, _| v.sort()), SearchSort::Relevant);
+    assert_eq!(hit_texts(&view, vcx), ["two", "five", "nine", "one"]);
+    view.update(vcx, |v, cx| v.set_sort(SearchSort::Newest, cx));
+    vcx.run_until_parked();
+    assert_eq!(hit_texts(&view, vcx), ["nine", "five", "two", "one"]);
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.sorts.last().copied()),
+        Some(SearchSort::Newest),
+        "the new order is asked of the source"
+    );
+    view.update(vcx, |v, cx| v.set_sort(SearchSort::Oldest, cx));
+    vcx.run_until_parked();
+    assert_eq!(hit_texts(&view, vcx), ["one", "two", "five", "nine"]);
+    // Enter opens the first hit in the order shown.
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        *events.borrow(),
+        [SearchPanelEvent::Open(mid("C1", "1.000001"))]
+    );
+}
+
+#[gpui::test]
+fn sorting_within_loaded_results_says_so(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    src.update(vcx, |s, _| {
+        s.remote = true;
+        s.server_sorts = &[SearchSort::Newest];
+    });
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    mixed(&src, true, vcx);
+    let note = "Sorted within loaded results";
+    let notes = |view: &Entity<SearchPanel<Src>>, vcx: &mut VisualTestContext| {
+        view.read_with(vcx, |v, cx| v.notes(cx))
+    };
+    view.update(vcx, |v, cx| v.set_sort(SearchSort::Oldest, cx));
+    assert!(
+        notes(&view, vcx).iter().any(|n| n == note),
+        "the server cannot sort oldest first"
+    );
+    view.update(vcx, |v, cx| v.set_sort(SearchSort::Newest, cx));
+    assert!(
+        !notes(&view, vcx).iter().any(|n| n == note),
+        "the server sorts newest first"
+    );
+    view.update(vcx, |v, cx| v.set_sort(SearchSort::Oldest, cx));
+    mixed(&src, false, vcx);
+    assert!(
+        !notes(&view, vcx).iter().any(|n| n == note),
+        "every hit is loaded: the order is exact"
+    );
+}
+
+#[gpui::test]
+fn the_sort_menu_opens_and_picks_with_clicks(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    mixed(&src, false, vcx);
+    let sort = vcx.debug_bounds("search-sort").expect("the sort button");
+    assert!(vcx.debug_bounds("search-sort-list").is_none());
+    vcx.simulate_click(sort.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("search-sort-list").is_some(),
+        "the menu opens"
+    );
+    let oldest = vcx.debug_bounds("search-sort-oldest").expect("Oldest");
+    vcx.simulate_click(oldest.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert_eq!(view.read_with(vcx, |v, _| v.sort()), SearchSort::Oldest);
+    assert!(
+        vcx.debug_bounds("search-sort-list").is_none(),
+        "a pick closes it"
+    );
+    // A second press on the button closes the open menu.
+    let sort = vcx.debug_bounds("search-sort").unwrap();
+    vcx.simulate_click(sort.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.simulate_click(sort.center(), gpui::Modifiers::none());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-sort-list").is_none());
+}
+
+#[gpui::test]
+fn people_and_conversations_have_no_sort(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx);
+    src.update(vcx, |s, _| s.remote = true);
+    view.update(vcx, |v, cx| v.set_query("deploy", cx));
+    mixed(&src, false, vcx);
+    assert!(vcx.debug_bounds("search-sort").is_some());
+    view.update(vcx, |v, cx| v.set_scope(SearchScope::People, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-sort").is_none());
 }

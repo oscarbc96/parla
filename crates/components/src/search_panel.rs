@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{ConversationId, Message, MessageId, UserId};
+use domain::{ConversationId, Message, MessageId, SearchSort, UserId};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, IntoElement,
     KeyDownEvent, Render, ScrollHandle, SharedString, StyledText, Subscription, Task, Window,
@@ -43,6 +43,11 @@ pub enum SearchScope {
 }
 
 impl SearchScope {
+    /// Whether its hits are messages, which a sort can order by time.
+    pub fn sortable(self) -> bool {
+        matches!(self, SearchScope::Messages | SearchScope::Files)
+    }
+
     pub const ALL: [SearchScope; 4] = [
         SearchScope::Messages,
         SearchScope::Files,
@@ -122,8 +127,14 @@ pub struct SearchResults {
 /// What the panel needs from the session, so `components` does not depend on `parla`.
 pub trait SearchSource {
     /// Starts a search; the answer shows up in [`Self::search_results`] and notifies.
-    /// A blank query clears the results and never reaches the server.
-    fn search(&mut self, scope: SearchScope, input: String, cx: &mut App);
+    /// A blank query clears the results and never reaches the server. `sort`
+    /// is the order the user picked; the panel orders what is loaded itself.
+    fn search(&mut self, scope: SearchScope, input: String, sort: SearchSort, cx: &mut App);
+    /// The orders the provider's server applies to message search; with any
+    /// other the panel says it sorted only the loaded hits.
+    fn server_sorts(&self) -> &[SearchSort] {
+        &[]
+    }
     /// Asks the server for the next page of the current search.
     fn more(&mut self, _cx: &mut App) {}
     fn search_results(&self) -> &SearchResults;
@@ -276,6 +287,55 @@ pub fn highlight_spans(snippet: &str, query: &str) -> Vec<Range<usize>> {
     out
 }
 
+/// The words of a sort in the sort menu.
+fn sort_label(sort: SearchSort, l: &Localizer) -> String {
+    match sort {
+        SearchSort::Relevant => t!(l, "search-sort-relevant").into_owned(),
+        SearchSort::Newest => t!(l, "search-sort-newest").into_owned(),
+        SearchSort::Oldest => t!(l, "search-sort-oldest").into_owned(),
+    }
+}
+
+/// The debug selector suffix of a sort's menu row.
+fn sort_key(sort: SearchSort) -> &'static str {
+    match sort {
+        SearchSort::Relevant => "relevant",
+        SearchSort::Newest => "newest",
+        SearchSort::Oldest => "oldest",
+    }
+}
+
+/// The hit at `at` of the device's rows followed by the server's.
+fn row_at(r: &SearchResults, at: usize) -> Option<&SearchRow> {
+    r.rows
+        .get(at)
+        .or_else(|| r.remote.get(at.checked_sub(r.rows.len())?))
+}
+
+/// The order hits are shown in, as indexes into the device's rows followed
+/// by the server's: as they came for [`SearchSort::Relevant`] (the device's
+/// rank, then the server's order), else every loaded hit by time. Hits
+/// without a message time keep their place after the timed ones.
+fn display_order(r: &SearchResults, sort: SearchSort) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..r.rows.len() + r.remote.len()).collect();
+    if sort == SearchSort::Relevant {
+        return order;
+    }
+    let time = |ix: usize| match &row_at(r, ix)?.target {
+        SearchTarget::Message(id) => Some(&id.ts),
+        _ => None,
+    };
+    // Stable: equal times keep the order they came in.
+    order.sort_by(|&a, &b| match (time(a), time(b)) {
+        (Some(a), Some(b)) if sort == SearchSort::Oldest => a.cmp(b),
+        (Some(a), Some(b)) => b.cmp(a),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    });
+    order
+}
+
 /// The filter row under the field (board Search): each button adds or
 /// removes one query filter of the local index's syntax.
 pub const FILTERS: [(&str, IconName); 4] = [
@@ -340,6 +400,13 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     preview_link: Option<String>,
     /// The user closed the context pane; it comes back for another hit.
     context_closed: bool,
+    /// The order picked in the sort menu.
+    sort: SearchSort,
+    /// The sort menu is open.
+    sort_open: bool,
+    /// The hits in the order shown (indexes into the device's rows, then
+    /// the server's), rebuilt when the results or the sort change.
+    order: Vec<usize>,
 }
 
 impl<S: SearchSource + 'static> EventEmitter<SearchPanelEvent> for SearchPanel<S> {}
@@ -347,6 +414,7 @@ impl<S: SearchSource + 'static> EventEmitter<SearchPanelEvent> for SearchPanel<S
 impl<S: SearchSource + 'static> SearchPanel<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |this, _, cx| {
+            this.reorder(cx);
             this.sync_selection(cx);
             this.refresh_preview(cx);
             cx.notify();
@@ -384,6 +452,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             context_width: Some(themes::metrics::LAYOUT_DETAIL_PANEL),
             preview_link: None,
             context_closed: false,
+            sort: SearchSort::default(),
+            sort_open: false,
+            order: Vec::new(),
         }
     }
 
@@ -418,15 +489,19 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         }
         self.scope = scope;
         self.selected = 0;
+        self.sort_open = false;
+        self.reorder(cx);
         self.refresh_preview(cx);
         self.schedule(cx);
         cx.notify();
     }
 
-    /// Hits in selection order: the device's first, then the server's.
+    /// Hits in selection order: the order shown (the sort applied to the
+    /// loaded hits).
     pub fn hits(&self, cx: &App) -> Vec<SearchRow> {
-        let r = self.session.read(cx).search_results();
-        r.rows.iter().chain(&r.remote).cloned().collect()
+        (0..self.hit_count(cx))
+            .filter_map(|ix| self.hit_at(ix, cx))
+            .collect()
     }
 
     fn hit_count(&self, cx: &App) -> usize {
@@ -437,7 +512,52 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// The hit at `ix` in selection order, without copying the others.
     fn hit_at(&self, ix: usize, cx: &App) -> Option<SearchRow> {
         let r = self.session.read(cx).search_results();
-        r.rows.iter().chain(&r.remote).nth(ix).cloned()
+        let at = self.order.get(ix).copied().unwrap_or(ix);
+        row_at(r, at).cloned()
+    }
+
+    /// The order picked in the sort menu.
+    pub fn sort(&self) -> SearchSort {
+        self.sort
+    }
+
+    /// Picks an order: the loaded hits are ordered at once and the search
+    /// runs again, so the device and the server can answer in that order.
+    pub fn set_sort(&mut self, sort: SearchSort, cx: &mut Context<Self>) {
+        self.sort_open = false;
+        if self.sort == sort {
+            cx.notify();
+            return;
+        }
+        self.sort = sort;
+        self.selected = 0;
+        self.reorder(cx);
+        self.refresh_preview(cx);
+        self.pending = None;
+        self.fire(cx);
+        cx.notify();
+    }
+
+    /// The sort menu's button: opens or closes the menu.
+    pub fn toggle_sort_menu(&mut self, cx: &mut Context<Self>) {
+        self.sort_open = !self.sort_open;
+        cx.notify();
+    }
+
+    /// The sort that applies to the current scope: people and
+    /// conversations keep their order.
+    fn effective_sort(&self) -> SearchSort {
+        if self.scope.sortable() {
+            self.sort
+        } else {
+            SearchSort::Relevant
+        }
+    }
+
+    /// Rebuilds the shown order (results or sort changed; never per frame).
+    fn reorder(&mut self, cx: &App) {
+        let r = self.session.read(cx).search_results();
+        self.order = display_order(r, self.effective_sort());
     }
 
     /// Notes shown under the field: offline, server failure, ignored filters.
@@ -453,6 +573,13 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         if !r.warnings.is_empty() {
             let names = r.warnings.join(", ");
             out.push(t!(l, "search-warning-unknown", names = names.as_str()).into_owned());
+        }
+        // The server has more and does not apply this order itself: only
+        // what is loaded is in order.
+        let sort = self.effective_sort();
+        let server = self.session.read(cx).server_sorts().contains(&sort);
+        if self.scope.sortable() && r.more && !server {
+            out.push(t!(l, "search-sort-within-loaded").into_owned());
         }
         out
     }
@@ -499,7 +626,9 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     fn fire(&mut self, cx: &mut Context<Self>) {
         let q = self.query.trim().to_string();
         let scope = self.scope;
-        self.session.update(cx, |s, cx| s.search(scope, q, cx));
+        let sort = self.effective_sort();
+        self.session
+            .update(cx, |s, cx| s.search(scope, q, sort, cx));
     }
 
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
@@ -516,7 +645,11 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     /// notes, the count line, then the hits (with a header before the server's).
     fn reveal_selected(&self, cx: &App) {
         let r = self.session.read(cx).search_results();
-        let header = usize::from(self.selected >= r.rows.len() && !r.remote.is_empty());
+        let header = usize::from(
+            self.effective_sort() == SearchSort::Relevant
+                && self.selected >= r.rows.len()
+                && !r.remote.is_empty(),
+        );
         let lead = self.notes(cx).len() + 1;
         self.scroll.scroll_to_item(lead + self.selected + header);
     }
@@ -714,8 +847,16 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         }
         if !blank {
             let local_len = results.rows.len();
-            for (ix, row) in results.rows.iter().chain(&results.remote).enumerate() {
-                if ix == local_len && !results.remote.is_empty() {
+            // By time the device's and the server's hits interleave: no header.
+            let by_source = self.effective_sort() == SearchSort::Relevant;
+            // Before the order catches up with new results, they show as they came.
+            let fresh = self.order.len() == total;
+            for ix in 0..total {
+                let at = if fresh { self.order[ix] } else { ix };
+                let Some(row) = row_at(results, at) else {
+                    continue;
+                };
+                if by_source && ix == local_len && !results.remote.is_empty() {
                     body = body.child(note(
                         &t!(cx, "search-from-provider", provider = provider.as_str()),
                         colors.text_muted,
@@ -1005,6 +1146,18 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                 },
             ));
         }
+        // The sort at the row's end (board Search: "Sort  Most relevant ⌄").
+        if self.scope.sortable() {
+            filters = filters
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_size(FONT_SIZE_XS)
+                        .text_color(tokens.text_subtle)
+                        .child(t!(cx, "search-sort").into_owned()),
+                )
+                .child(self.render_sort(window, cx));
+        }
         // Kept while a non-message hit is selected, so the width never jumps.
         let preview = self
             .context_width
@@ -1061,6 +1214,77 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
 }
 
 impl<S: SearchSource + 'static> SearchPanel<S> {
+    /// The sort button and, while open, its menu of orders.
+    fn render_sort(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        use themes::metrics as m;
+        let colors = *cx.theme().colors();
+        let l = i18n::gpui::localizer(cx);
+        let current = sort_label(self.sort, &l);
+        let aria = t!(l, "search-sort-label", sort = current.as_str()).into_owned();
+        let hover = colors.element_hover;
+        let trigger = div()
+            .id("search-sort")
+            .debug_selector(|| "search-sort".into())
+            .role(gpui::Role::Button)
+            .aria_label(aria)
+            .flex()
+            .items_center()
+            .gap(SPACE_3)
+            .h(m::LAYOUT_FILTER_BUTTON)
+            .px(SPACE_5)
+            .rounded(RADIUS_MD)
+            .border_1()
+            .border_color(if self.sort_open {
+                colors.border_focused
+            } else {
+                colors.border_strong
+            })
+            .bg(colors.surface_background)
+            .text_color(colors.text_muted)
+            .text_size(FONT_SIZE_SM)
+            .font_weight(FONT_WEIGHT_MEDIUM)
+            .cursor_pointer()
+            .hover(move |d| d.bg(hover))
+            .child(current)
+            .child(
+                Icon::new(IconName::ChevDown)
+                    .size(m::ICON_SIZE_SM)
+                    .color(colors.text_muted),
+            );
+        let trigger =
+            crate::controls::on_activate(trigger, cx, |this, _, cx| this.toggle_sort_menu(cx));
+        let options = self.sort_open.then(|| {
+            SearchSort::ALL
+                .into_iter()
+                .map(|sort| {
+                    let el = crate::settings_controls::select_option(
+                        format!("search-sort-{}", sort_key(sort)),
+                        sort_label(sort, &l),
+                        sort == self.sort,
+                        &colors,
+                    );
+                    crate::controls::on_activate(el, cx, move |this, _, cx| this.set_sort(sort, cx))
+                })
+                .collect()
+        });
+        let this = cx.entity();
+        crate::settings_controls::select_below(
+            "search-sort",
+            trigger,
+            m::LAYOUT_FILTER_BUTTON,
+            options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |p, cx| {
+                    p.sort_open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        )
+    }
+
     /// The "In context" pane beside the hits (board Search): the selected
     /// hit among its neighbours (dimmed), "Jump to message" and "Copy link".
     fn render_preview(

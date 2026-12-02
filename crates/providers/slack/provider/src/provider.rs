@@ -470,6 +470,9 @@ impl SlackProvider {
             read_state: true,
             search_messages: true,
             search_files: true,
+            // Message search always sends `sort=timestamp`, `sort_dir=desc`
+            // (search.md); no other order is documented.
+            search_sorts: &[domain::SearchSort::Newest],
             ..Capabilities::default()
         };
         let recorder = slack_api::recorder_from_env();

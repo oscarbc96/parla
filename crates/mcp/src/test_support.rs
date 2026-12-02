@@ -265,6 +265,7 @@ impl Backend for FakeBackend {
                     before: None,
                     after: None,
                     has: Vec::new(),
+                    sort: domain::SearchSort::Relevant,
                 };
                 let page = p.search_messages(&q, None, limit).await.map_err(prov_err)?;
                 calls = 1;

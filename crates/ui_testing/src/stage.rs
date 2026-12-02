@@ -1053,7 +1053,13 @@ impl Stage {
         let search = s.search.as_ref().map(|st| {
             let ss = session.clone();
             let panel = cx.new(|cx| SearchPanel::new(ss, cx));
-            panel.update(cx, |p, cx| p.set_query(st.query.clone(), cx));
+            panel.update(cx, |p, cx| {
+                p.set_query(st.query.clone(), cx);
+                p.set_sort(st.sort, cx);
+                if st.sort_open {
+                    p.toggle_sort_menu(cx);
+                }
+            });
             panel
         });
         if opts.picker {
@@ -1949,6 +1955,11 @@ fn admin_dialog(a: crate::scenario::AdminStage, cx: &mut App) -> (gpui::AnyView,
         AdminStage::Browse(rows) => {
             browser(cx, &move |d, cx| d.set_page(rows.clone(), true, true, cx))
         }
+        AdminStage::BrowseFiltered(rows, filter, sort) => browser(cx, &move |d, cx| {
+            d.set_page(rows.clone(), true, true, cx);
+            d.set_filter(filter, cx);
+            d.set_sort(sort, cx);
+        }),
         AdminStage::BrowseLoading => browser(cx, &|_, _| {}),
         AdminStage::BrowseEmpty => browser(cx, &|d, cx| d.set_page(Vec::new(), true, false, cx)),
         AdminStage::BrowseError(why) => {

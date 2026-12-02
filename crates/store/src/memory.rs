@@ -744,6 +744,9 @@ impl Store for MemoryStore {
                 })
                 .collect();
             hits.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
+            if q.sort == domain::SearchSort::Oldest {
+                hits.reverse();
+            }
             hits.into_iter()
                 .take(limit)
                 .map(|m| domain::MessageHit {

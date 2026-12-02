@@ -115,7 +115,7 @@ pub use scheduling::LATE_AFTER_SECS;
 pub use scheduling::{
     MAX_AHEAD_DAYS, ScheduleError, parse_preset, schedule_zone, state_schedule_zone, validate,
 };
-pub use search::{AroundPage, FileHit, Has, HitSource, MessageHit, Page, SearchQuery};
+pub use search::{AroundPage, FileHit, Has, HitSource, MessageHit, Page, SearchQuery, SearchSort};
 pub use search_query::{
     ParsedQuery, fold_diacritics, local_supported, merge_hits, parse_query, resolve_query,
 };

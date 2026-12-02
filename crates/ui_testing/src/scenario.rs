@@ -259,6 +259,12 @@ pub enum AdminStage {
     BrowseLoading,
     /// The browser with no channel for the search.
     BrowseEmpty,
+    /// The browser with these rows (more to load), a filter chip on and a sort.
+    BrowseFiltered(
+        Vec<components::BrowseRow>,
+        components::BrowseFilter,
+        components::BrowseSort,
+    ),
     /// The browser after the provider refused the page.
     BrowseError(&'static str),
     /// Edit the open channel: name, topic, description.
@@ -466,6 +472,10 @@ pub struct SearchStage {
     pub results: components::SearchResults,
     /// The provider searches on its server (scope tabs).
     pub remote: bool,
+    /// The order picked in the sort menu.
+    pub sort: domain::SearchSort,
+    /// The sort menu is open.
+    pub sort_open: bool,
 }
 
 /// The rail and header of a workspace scenario.
@@ -2465,7 +2475,7 @@ fn search_results() -> Scenario {
                 "C1",
                 &at(T0 + i * 60, 1),
                 if i % 2 == 0 { "u2" } else { "u3" },
-                &format!("Cache update {i}."),
+                &format!("Update {i}."),
             )
         })
         .collect();
@@ -2491,18 +2501,19 @@ fn search_results() -> Scenario {
                     &at(T0 + 2 * 3_600, 1),
                     "#general",
                     "Ben Okafor",
-                    "SQLite, it is already a dependency for the cache.",
+                    "SQLite for the cache.",
                 ),
             ],
             remote: vec![hit(
                 &at(T0 - DAY, 1),
                 "#general",
                 "Cy Lindqvist",
-                "Cache invalidation notes from last week.",
+                "Cache notes from last week.",
             )],
             warnings: vec!["from:@ghost".into()],
             ..Default::default()
         },
+        ..Default::default()
     });
     s
 }
@@ -2518,6 +2529,34 @@ fn search_preview() -> Scenario {
         st.results.rows.truncate(1);
         st.results.remote.clear();
         st.results.warnings.clear();
+    }
+    s
+}
+
+/// The sort menu open over the hits (board Search: Sort, Most relevant ⌄).
+fn search_sort_menu() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_sort_menu";
+    if let Some(st) = s.search.as_mut() {
+        st.results.warnings.clear();
+        // One hit keeps the image within its size budget.
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.sort_open = true;
+    }
+    s
+}
+
+/// Oldest first while the server has more: the device's and the server's
+/// hits mix by time, with no source header, and the panel says only the
+/// loaded hits are in order.
+fn search_sorted_oldest() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_sorted_oldest";
+    if let Some(st) = s.search.as_mut() {
+        st.results.warnings.clear();
+        st.results.more = true;
+        st.sort = domain::SearchSort::Oldest;
     }
     s
 }
@@ -3382,6 +3421,10 @@ fn channel_admin(name: &'static str, stage: AdminStage) -> Scenario {
 }
 
 fn browse_stage() -> AdminStage {
+    AdminStage::Browse(browse_rows())
+}
+
+fn browse_rows() -> Vec<components::BrowseRow> {
     let row =
         |id: &str, name: &str, private, purpose: &str, members, is_member| components::BrowseRow {
             id: ConversationId(Arc::from(id)),
@@ -3391,7 +3434,7 @@ fn browse_stage() -> AdminStage {
             members: Some(members),
             is_member,
         };
-    AdminStage::Browse(vec![
+    vec![
         row(
             "C20",
             "design-crit",
@@ -3417,7 +3460,17 @@ fn browse_stage() -> AdminStage {
             38,
             false,
         ),
-    ])
+    ]
+}
+
+/// Not joined, most members first, with more pages to load: the chips, the
+/// sort and the note that both apply to the loaded pages.
+fn browse_filtered_stage() -> AdminStage {
+    AdminStage::BrowseFiltered(
+        browse_rows(),
+        components::BrowseFilter::NotJoined,
+        components::BrowseSort::Members,
+    )
 }
 
 fn invite_stage() -> AdminStage {
@@ -5005,6 +5058,7 @@ pub fn all() -> Vec<Scenario> {
             },
         ),
         channel_admin("channel_browser_loading", AdminStage::BrowseLoading),
+        channel_admin("channel_browser_filtered", browse_filtered_stage()),
         channel_admin("channel_browser_empty", AdminStage::BrowseEmpty),
         channel_admin(
             "channel_browser_error",
@@ -5095,6 +5149,8 @@ pub fn all() -> Vec<Scenario> {
         search_results(),
         search_offline(),
         search_preview(),
+        search_sort_menu(),
+        search_sorted_oldest(),
     ]
     .into_iter()
     .chain(code_stages())

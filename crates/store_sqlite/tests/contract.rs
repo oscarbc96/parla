@@ -85,6 +85,7 @@ case!(
     search_filtered_by_author_conversation_and_dates,
     search_filtered_empty_text_lists_newest,
     search_filtered_has_file,
+    search_filtered_sorts_by_time,
     wipe_clears_local_schedules_and_recent_emoji,
     user_groups_replace_whole_set_per_workspace_and_wipe,
     conversation_files_newest_first,
