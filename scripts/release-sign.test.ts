@@ -487,6 +487,26 @@ describe("release dmg task", () => {
     expect(calls.find((l) => l.includes("dmg-layout.applescript"))).toEndWith(" Parla");
   });
 
+  test("dmg_survives_a_busy_volume_that_is_already_gone", () => {
+    // v0.0.4: "couldn't eject disk5 - Resource busy", then the forced detach
+    // found nothing to detach. A volume that is no longer mounted counts as
+    // detached, and the image is still converted and signed.
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const busy = hdiutilShim.replace(
+      'if [ "$1" = "attach" ]; then',
+      'if [ "$1" = "detach" ]; then\n  echo "hdiutil: couldn\'t eject \\"disk5\\" - Resource busy" >&2\n  exit 1\nfi\nif [ "$1" = "attach" ]; then',
+    );
+    const tools = fakeTools(dir, dmgTools({ hdiutil: busy, codesign: codesignShim({ entitlements }) }));
+    const out = run(["mise-tasks/release/dmg", "--", app, "1.2.3", "--adhoc"], {
+      env: dmgEnv(dir, tools),
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.some((l) => l.startsWith("hdiutil detach /Volumes/Parla"))).toBe(true);
+    expect(calls.some((l) => l.startsWith("hdiutil convert "))).toBe(true);
+  });
+
   test("dmg_falls_back_to_the_plain_window_when_the_background_fails", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
