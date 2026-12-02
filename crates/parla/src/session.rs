@@ -247,6 +247,11 @@ pub struct WorkspaceSession {
     search_found: Vec<domain::Conversation>,
     /// Channels whose join is on its way (the composer's Join waits).
     joining: HashSet<ConversationId>,
+    /// Conversations with a read-marker request on the wire, each with the
+    /// latest request that arrived meanwhile. Requests of one conversation go
+    /// out one at a time, so the last one emitted is the one the server ends
+    /// with. Entries leave when idle.
+    mark_read_inflight: HashMap<ConversationId, Option<domain::MessageTs>>,
     search_seq: u64,
     /// Messages around the search hit shown in context when its
     /// conversation is not held: one hit, a few messages.
@@ -463,6 +468,7 @@ impl WorkspaceSession {
             search_results: SearchResults::default(),
             search_found: Vec::new(),
             joining: HashSet::new(),
+            mark_read_inflight: HashMap::new(),
             search_seq: 0,
             search_context: std::collections::VecDeque::new(),
             search_context_pending: None,
@@ -2667,16 +2673,13 @@ impl WorkspaceSession {
                 );
             }
             Effect::MarkRead { conversation, ts } => {
-                let p = self.provider.clone();
-                self.run(
-                    cx,
-                    async move { p.mark_read(&conversation, &ts).await },
-                    |_, r, _| {
-                        if let Err(e) = r {
-                            crate::log::warn(&format!("mark read failed: {}", error_kind(&e)));
-                        }
-                    },
-                );
+                match self.mark_read_inflight.get_mut(&conversation) {
+                    Some(pending) => *pending = Some(ts),
+                    None => {
+                        self.mark_read_inflight.insert(conversation.clone(), None);
+                        self.send_mark_read(conversation, ts, cx);
+                    }
+                }
             }
             Effect::CallSend {
                 conversation,
@@ -2941,6 +2944,47 @@ impl WorkspaceSession {
                 result,
             },
             cx,
+        );
+    }
+
+    /// Sends one read-marker request; when it ends, sends the request that
+    /// queued behind it, if any, else frees the conversation.
+    fn send_mark_read(
+        &mut self,
+        conversation: ConversationId,
+        ts: domain::MessageTs,
+        cx: &mut Context<Self>,
+    ) {
+        let p = self.provider.clone();
+        let c = conversation.clone();
+        let next = move |s: &mut Self, cx: &mut Context<Self>| match s
+            .mark_read_inflight
+            .get_mut(&conversation)
+            .and_then(Option::take)
+        {
+            Some(ts) => s.send_mark_read(conversation, ts, cx),
+            None => {
+                s.mark_read_inflight.remove(&conversation);
+            }
+        };
+        let next = std::rc::Rc::new(std::cell::RefCell::new(Some(next)));
+        let lost = next.clone();
+        self.run_or(
+            cx,
+            async move { p.mark_read(&c, &ts).await },
+            move |s, r, cx| {
+                if let Err(e) = r {
+                    crate::log::warn(&format!("mark read failed: {}", error_kind(&e)));
+                }
+                if let Some(f) = next.borrow_mut().take() {
+                    f(s, cx);
+                }
+            },
+            move |s, cx| {
+                if let Some(f) = lost.borrow_mut().take() {
+                    f(s, cx);
+                }
+            },
         );
     }
 
