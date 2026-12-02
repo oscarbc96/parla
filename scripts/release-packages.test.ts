@@ -4,7 +4,7 @@
 // build happens), the packager config they rely on, and the release workflow
 // jobs that run them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -88,6 +88,36 @@ ${body}`,
 }
 
 describe("release:linux", () => {
+  test("makes the cached AppRun executable for everyone so appimagetool accepts it", () => {
+    // v0.0.4: cargo-packager cached AppRun as 0744 and appimagetool refused it.
+    const t = repoWithShims();
+    const home = join(t.repo, "..", "home");
+    const apprun = join(home, ".cache/.cargo-packager/AppImage/AppRun-x86_64");
+    const strict = `#!/bin/sh
+printf 'cargo' >> "$LOG"; for a in "$@"; do printf ' %s' "$a" >> "$LOG"; done; printf '\\n' >> "$LOG"
+if [ "$1" = "packager" ]; then
+  f="$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
+  if [ ! -f "$f" ]; then mkdir -p "\${f%/*}"; : > "$f"; chmod 744 "$f"; fi
+  case $(ls -l "$f" | cut -c1-10) in -rwxr-xr-x) ;; *) echo "AppRun has mode 0744" >&2; exit 1 ;; esac
+  out=; prev=; for a in "$@"; do [ "$prev" = "--out-dir" ] && out=$a; prev=$a; done
+  mkdir -p "$out"; : > "$out/parla_\${PARLA_RELEASE_VERSION}_amd64.deb"; : > "$out/parla_\${PARLA_RELEASE_VERSION}_x86_64.AppImage"
+fi
+exit 0
+`;
+    const bin = t.env.PATH.split(":")[0];
+    writeFileSync(join(bin, "cargo"), strict);
+    chmodSync(join(bin, "cargo"), 0o755);
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], {
+      ...t.env,
+      HOME: home,
+      XDG_CACHE_HOME: "",
+      LOG: join(t.repo, "..", "cargo.log"),
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(statSync(apprun).mode & 0o777).toBe(0o755);
+    expect(readFileSync(join(t.repo, "..", "cargo.log"), "utf8").match(/^cargo packager /gm)?.length).toBe(2);
+  });
+
   test("builds the x86_64 binary, packages deb and AppImage, and names them by version and arch", () => {
     const t = repoWithShims();
     const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
