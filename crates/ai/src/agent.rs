@@ -2,7 +2,7 @@
 //! tool call the model makes runs and its result goes back in the next
 //! turn, until the model answers in text. Bounded: at most
 //! [`AgentLimits::max_tool_calls`] calls per question (then a last turn
-//! without tools), each result cut to [`AgentLimits::max_result_chars`].
+//! forbidding calls), each result cut to [`AgentLimits::max_result_chars`].
 //! The caller bounds the whole run in time and cancels it by dropping the
 //! future.
 //!
@@ -170,7 +170,8 @@ pub async fn run(
             let req = ToolChatRequest {
                 model: request.model.clone(),
                 messages: messages.clone(),
-                tools: if offer { specs.clone() } else { Vec::new() },
+                tools: specs.clone(),
+                no_calls: !offer,
             };
             match client.chat_with_tools(req).await {
                 Ok(events) => native_turn(events, emit).await,

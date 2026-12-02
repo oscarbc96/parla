@@ -262,7 +262,7 @@ fn turns_json(turns: &[TurnMessage]) -> (String, Vec<Value>) {
     (system.join("\n\n"), messages)
 }
 
-fn body(model: &str, turns: &[TurnMessage], tools: &[ToolSpec]) -> Value {
+fn body(model: &str, turns: &[TurnMessage], tools: &[ToolSpec], no_calls: bool) -> Value {
     let (system, messages) = turns_json(turns);
     let mut body = json!({
         "model": model,
@@ -275,6 +275,9 @@ fn body(model: &str, turns: &[TurnMessage], tools: &[ToolSpec]) -> Value {
     }
     if !tools.is_empty() {
         body["tools"] = tools_json(tools);
+        if no_calls {
+            body["tool_choice"] = json!({ "type": "none" });
+        }
     }
     body
 }
@@ -285,11 +288,12 @@ impl Anthropic {
         model: &str,
         turns: &[TurnMessage],
         tools: &[ToolSpec],
+        no_calls: bool,
     ) -> Result<Events, AiError> {
         self.http.ready()?;
         let resp = http::send(
             self.http
-                .post("/messages", &body(model, turns, tools), false),
+                .post("/messages", &body(model, turns, tools, no_calls), false),
             Some(model),
         )
         .await?;
@@ -330,7 +334,7 @@ impl AiClient for Anthropic {
                     },
                 })
                 .collect();
-            let events = self.stream(&request.model, &turns, &[]).await?;
+            let events = self.stream(&request.model, &turns, &[], false).await?;
             let tokens: Tokens = Box::pin(futures::StreamExt::filter_map(events, |e| async {
                 match e {
                     Ok(ChatEvent::Token(t)) => Some(Ok(t)),
@@ -345,8 +349,13 @@ impl AiClient for Anthropic {
 
     fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
         async move {
-            self.stream(&request.model, &request.messages, &request.tools)
-                .await
+            self.stream(
+                &request.model,
+                &request.messages,
+                &request.tools,
+                request.no_calls,
+            )
+            .await
         }
         .boxed()
     }

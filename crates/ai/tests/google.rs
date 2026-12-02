@@ -202,6 +202,7 @@ async fn function_calls_round_trip() {
             description: "Search messages".into(),
             parameters: serde_json::json!({ "type": "object" }),
         }],
+        no_calls: false,
     };
     let events: Vec<_> = c
         .chat_with_tools(request)

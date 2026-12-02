@@ -219,7 +219,7 @@ fn turns_json(turns: &[TurnMessage]) -> (String, Vec<Value>) {
     (system.join("\n\n"), contents)
 }
 
-fn body(turns: &[TurnMessage], tools: &[ToolSpec]) -> Value {
+fn body(turns: &[TurnMessage], tools: &[ToolSpec], no_calls: bool) -> Value {
     let (system, contents) = turns_json(turns);
     let mut body = json!({ "contents": contents });
     if !system.is_empty() {
@@ -227,6 +227,9 @@ fn body(turns: &[TurnMessage], tools: &[ToolSpec]) -> Value {
     }
     if !tools.is_empty() {
         body["tools"] = tools_json(tools);
+        if no_calls {
+            body["toolConfig"] = json!({ "functionCallingConfig": { "mode": "NONE" } });
+        }
     }
     body
 }
@@ -237,12 +240,13 @@ impl Google {
         model: &str,
         turns: &[TurnMessage],
         tools: &[ToolSpec],
+        no_calls: bool,
     ) -> Result<Events, AiError> {
         self.http.ready()?;
         let name = model_path(model)?;
         let path = ["/models/", name, ":streamGenerateContent?alt=sse"].concat();
         let resp = http::send(
-            self.http.post(&path, &body(turns, tools), false),
+            self.http.post(&path, &body(turns, tools, no_calls), false),
             Some(model),
         )
         .await?;
@@ -285,7 +289,7 @@ impl AiClient for Google {
                     },
                 })
                 .collect();
-            let events = self.stream(&request.model, &turns, &[]).await?;
+            let events = self.stream(&request.model, &turns, &[], false).await?;
             let tokens: Tokens = Box::pin(futures::StreamExt::filter_map(events, |e| async {
                 match e {
                     Ok(ChatEvent::Token(t)) => Some(Ok(t)),
@@ -300,8 +304,13 @@ impl AiClient for Google {
 
     fn chat_with_tools(&self, request: ToolChatRequest) -> BoxFuture<'_, Result<Events, AiError>> {
         async move {
-            self.stream(&request.model, &request.messages, &request.tools)
-                .await
+            self.stream(
+                &request.model,
+                &request.messages,
+                &request.tools,
+                request.no_calls,
+            )
+            .await
         }
         .boxed()
     }

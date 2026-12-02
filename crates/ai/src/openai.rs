@@ -249,6 +249,9 @@ impl AiClient for OpenAi {
             });
             if !request.tools.is_empty() {
                 body["tools"] = tools_json(&request.tools);
+                if request.no_calls {
+                    body["tool_choice"] = "none".into();
+                }
             }
             let resp = http::send(
                 self.http.post("/chat/completions", &body, false),

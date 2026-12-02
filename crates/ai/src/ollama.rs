@@ -186,7 +186,8 @@ impl AiClient for Ollama {
                 "messages": messages,
                 "stream": true,
             });
-            if !request.tools.is_empty() {
+            // No tool_choice here: the last turn after the cap just omits the tools.
+            if !request.tools.is_empty() && !request.no_calls {
                 body["tools"] = tools_json(&request.tools);
             }
             let resp = http::send(

@@ -27,6 +27,7 @@ fn request(messages: Vec<TurnMessage>) -> ToolChatRequest {
         model: "m".into(),
         messages,
         tools: vec![search_spec()],
+        no_calls: false,
     }
 }
 
@@ -273,4 +274,29 @@ async fn openai_tool_call_with_broken_arguments_is_a_bad_response() {
         .collect()
         .await;
     assert_eq!(items, [Err(AiError::BadResponse)]);
+}
+
+#[tokio::test]
+async fn openai_forbids_calls_on_the_capped_turn_but_keeps_the_tools() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .and(body_partial_json(json!({ "tool_choice": "none" })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("content-type", "text/event-stream")
+                .set_body_string(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n",
+                ),
+        )
+        .mount(&server)
+        .await;
+    let c = client(config(Backend::OpenAiCompatible, &server.uri())).unwrap();
+    let mut r = request(vec![TurnMessage::User("q".into())]);
+    r.no_calls = true;
+    let got = events(c.as_ref(), r).await;
+    assert_eq!(got, [ChatEvent::Token("ok".into())]);
+    let seen = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&seen[0].body).unwrap();
+    assert!(body["tools"].is_array());
 }
