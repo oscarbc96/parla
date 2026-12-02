@@ -44,6 +44,14 @@ line ends (LF or CRLF), the indentation, the size, the lines and the language.
 `cmd-f` opens find inside the file; Escape closes find, and a second Escape
 closes the window.
 
+**Open in editor** opens a copy of the file in your own editor: the command in
+`composer.external_editor` (see [Settings](/parla/docs/settings/#composer)) when
+you have set one, otherwise your system's default app for that file type. The
+copy keeps the file's name, so the editor picks the language, and only you can
+read it. It is for reading: changes you make there are not saved back to the
+conversation. Parla deletes the copy when you close the code viewer, or at the
+next start if Parla quit first.
+
 Snippets show a preview of at most 400 lines or 64 KB. When the preview is only
 part of the file, the card says so, **Copy preview** copies only the visible
 lines, and **Download** saves the whole file.

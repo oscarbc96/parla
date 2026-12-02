@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use components::external_editor::{
-    DraftFile, Launch, SplitError, resolve, split_command, watch_file,
+    DraftFile, Launch, SplitError, resolve, safe_file_name, split_command, sweep_leftovers,
+    watch_file,
 };
 use futures::StreamExt as _;
 
@@ -179,4 +180,67 @@ fn the_watch_reports_saves_and_ends_when_dropped() {
     drop(watch);
     // Drain what arrived before the drop; then the stream ends.
     while let Some(()) = next(&mut rx) {}
+}
+
+#[test]
+fn a_viewed_copy_keeps_the_file_name_privately() {
+    let root = tempfile::tempdir().unwrap();
+    let copy = DraftFile::create_named(root.path(), "theme_loader.rs", "fn main() {}\n").unwrap();
+    let path = copy.path().to_path_buf();
+    assert_eq!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("theme_loader.rs"),
+        "the editor picks the language from the name"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fn main() {}\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+    }
+    drop(copy);
+    assert!(!path.exists());
+}
+
+#[test]
+fn file_names_from_a_conversation_are_made_safe() {
+    assert_eq!(safe_file_name("theme_loader.rs"), "theme_loader.rs");
+    assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
+    assert_eq!(safe_file_name(r"..\..\boot.ini"), "boot.ini");
+    assert_eq!(safe_file_name("a\u{0}b\nc.py"), "a_b_c.py");
+    for bad in ["", "..", ".", "/", "   "] {
+        assert_eq!(safe_file_name(bad), "snippet.txt", "{bad:?}");
+    }
+}
+
+#[test]
+fn leftovers_of_an_earlier_run_are_swept() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("editor");
+    let outside = root.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "keep").unwrap();
+    let a = DraftFile::create(&dir, "draft").unwrap();
+    let b = DraftFile::create_named(&dir, "notes.md", "view").unwrap();
+    // Kept on disk as if the app had crashed.
+    let (a_dir, b_dir) = (a.dir().to_path_buf(), b.dir().to_path_buf());
+    std::mem::forget(a);
+    std::mem::forget(b);
+    std::fs::write(dir.join("stray.txt"), "x").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
+    sweep_leftovers(&dir);
+    assert!(!a_dir.exists() && !b_dir.exists());
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "the folder is empty"
+    );
+    assert!(
+        outside.join("keep.txt").exists(),
+        "a link is removed, not followed"
+    );
+    sweep_leftovers(&root.path().join("missing"));
 }

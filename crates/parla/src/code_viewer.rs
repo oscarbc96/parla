@@ -1,6 +1,6 @@
 //! The code viewer window: a snippet or a code file from a conversation with line numbers,
-//! syntax colours, its language, Wrap, Line numbers, Copy, Download, Jump to
-//! message and find (Cmd+F; Enter in the find field or Cmd+G for the next
+//! syntax colours, its language, Wrap, Line numbers, Copy, Download, Open in
+//! editor, Jump to message and find (Cmd+F; Enter in the find field or Cmd+G for the next
 //! match, Shift with either for the previous). One window at a time, reused for
 //! the next file. Esc closes find, then the window; switching workspace,
 //! signing out and the idle lock close it too.
@@ -8,7 +8,8 @@
 //! The text comes from the provider's preview when that is the whole file, else
 //! the whole file is fetched once through the fetcher of the workspace that
 //! owns it (at most [`MAX_CODE_BYTES`]), decoded in place and kept only while
-//! the window is open; nothing is written to disk. Opening another file or
+//! the window is open; nothing is written to disk except the private copies
+//! "Open in editor" hands to the user's editor, deleted with the window. Opening another file or
 //! closing the window drops the fetch, which aborts its download. Only the
 //! lines on screen are laid out; each drawn line is built once and kept in a
 //! cache of [`LINE_CACHE_MAX`] lines, and labels are built when the state
@@ -175,6 +176,7 @@ struct Labels {
     numbers: SharedString,
     copy: SharedString,
     download: SharedString,
+    open_editor: SharedString,
     language: Option<SharedString>,
     /// Status bar details of the text: encoding, line ends, indentation.
     encoding: SharedString,
@@ -200,7 +202,12 @@ struct Controls {
     numbers: FocusHandle,
     copy: FocusHandle,
     download: FocusHandle,
+    editor: FocusHandle,
 }
+
+/// Copies handed to an editor that one viewer keeps; the oldest is deleted
+/// past this.
+const EDITOR_COPIES_MAX: usize = 8;
 
 pub struct CodeViewer {
     gallery: Gallery,
@@ -225,6 +232,9 @@ pub struct CodeViewer {
     task: Option<Task<()>>,
     cache: LineCache,
     labels: Labels,
+    /// Private copies opened in the user's editor ("Open in editor"), each
+    /// deleted with the viewer (or at the next start).
+    editor_copies: std::collections::VecDeque<components::external_editor::DraftFile>,
     _subs: Vec<Subscription>,
 }
 
@@ -267,6 +277,7 @@ impl CodeViewer {
             numbers: control(cx),
             copy: control(cx),
             download: control(cx),
+            editor: control(cx),
         };
         let mut v = Self {
             gallery,
@@ -294,6 +305,7 @@ impl CodeViewer {
             task: None,
             cache: LineCache::default(),
             labels: Labels::default(),
+            editor_copies: std::collections::VecDeque::new(),
             _subs: vec![on_input, on_settings, on_locale],
         };
         v.load(cx);
@@ -497,6 +509,38 @@ impl CodeViewer {
         {
             self.host.download(&f, cx);
         }
+    }
+
+    /// Opens a private copy of the text, named as the file, in the user's
+    /// editor (`composer.external_editor`) or the system's default app for
+    /// its type. A read-only hand-off: edits there do not come back.
+    pub fn open_in_editor(&mut self, cx: &mut Context<Self>) {
+        use components::external_editor::{DraftFile, EditorHost, open_for_viewing};
+        let Some(doc) = &self.doc else { return };
+        let name = self
+            .item()
+            .map(|it| it.file.name.to_string())
+            .unwrap_or_default();
+        let host = cx
+            .try_global::<EditorHost>()
+            .cloned()
+            .unwrap_or_else(EditorHost::system);
+        let copy = match DraftFile::create_named(&host.dir, &name, doc.text()) {
+            Ok(c) => c,
+            Err(e) => {
+                crate::log::error(&format!("code viewer: editor copy: {e}"));
+                return;
+            }
+        };
+        let setting = components::live_settings::external_editor(cx);
+        if let Err(e) = open_for_viewing(&host, &setting, copy.path(), cx) {
+            crate::log::error(&format!("code viewer: open in editor: {e}"));
+            return;
+        }
+        if self.editor_copies.len() >= EDITOR_COPIES_MAX {
+            self.editor_copies.pop_front();
+        }
+        self.editor_copies.push_back(copy);
     }
 
     fn jump(&mut self, cx: &mut Context<Self>) {
@@ -743,6 +787,7 @@ impl CodeViewer {
                 t!(l, "code-viewer-copy")
             }),
             download: s(t!(l, "code-viewer-download")),
+            open_editor: s(t!(l, "code-viewer-open-in-editor")),
             language: self
                 .doc
                 .as_ref()
@@ -1123,6 +1168,27 @@ impl Render for CodeViewer {
                     &tokens,
                     move |_, cx| this.update(cx, |v, cx| v.download(cx)),
                 ))
+            })
+            // A read-only copy in the user's editor (board: after Download).
+            .when(has_doc, |d| {
+                let this = this.clone();
+                d.child(
+                    tool_button(
+                        Tool {
+                            id: "code-viewer-open-in-editor",
+                            focus: &self.controls.editor,
+                            icon: Some(IconName::External),
+                            label: lb.open_editor.clone(),
+                            on: None,
+                        },
+                        &colors,
+                        &tokens,
+                        move |_, cx| this.update(cx, |v, cx| v.open_in_editor(cx)),
+                    )
+                    .tooltip(components::reactions::tooltip_lazy(|cx| {
+                        t!(cx, "code-viewer-open-in-editor-tip").into_owned()
+                    })),
+                )
             });
 
         // Body: the lines, or why there are none.

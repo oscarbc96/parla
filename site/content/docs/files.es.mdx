@@ -50,6 +50,14 @@ línea (LF o CRLF), la sangría, el tamaño, las líneas y el lenguaje. `cmd-f` 
 la búsqueda dentro del archivo; Escape cierra la búsqueda y un segundo Escape
 cierra la ventana.
 
+**Abrir en el editor** abre una copia del archivo en tu propio editor: el comando
+de `composer.external_editor` (consulta [Ajustes](/parla/es/docs/settings/#compositor))
+si has configurado uno, y si no la app predeterminada del sistema para ese tipo
+de archivo. La copia conserva el nombre del archivo, así el editor reconoce el
+lenguaje, y solo tú puedes leerla. Es para leer: los cambios que hagas allí no
+vuelven a la conversación. Parla borra la copia cuando cierras el visor de
+código, o en el siguiente inicio si Parla se cerró antes.
+
 Los fragmentos muestran una vista previa de como mucho 400 líneas o 64 KB. Cuando
 la vista previa es solo una parte del archivo, la tarjeta lo indica, **Copiar
 vista previa** copia solo las líneas visibles y **Descargar** guarda el archivo
