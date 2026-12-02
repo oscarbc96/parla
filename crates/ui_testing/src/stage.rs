@@ -1466,7 +1466,13 @@ impl Render for Stage {
                             ),
                             details: show_details.then(noop_toggle),
                             details_open: show_details,
-                            huddle: (show_details || direct).then(noop_toggle),
+                            // As in the app: the Huddle button wherever one
+                            // can be started (the bar above the timeline only
+                            // shows a live huddle).
+                            huddle: (show_details
+                                || direct
+                                || components::HuddleSource::can_start_huddle(s))
+                            .then(noop_toggle),
                             user: direct.then(|| -> components::rich_text::OpenUser {
                                 std::rc::Rc::new(|_, _, _| {})
                             }),

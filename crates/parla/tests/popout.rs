@@ -1226,3 +1226,71 @@ fn tiny_png() -> Vec<u8> {
     }
     out
 }
+
+/// Where no huddle runs, no "Start huddle" row sits above the timeline: the
+/// main window starts one from the header's Huddle button, and a pop-out (which
+/// has no conversation header) from the Huddle button in its top strip.
+#[gpui::test]
+async fn start_huddle_lives_in_the_header_not_a_bar(cx: &mut TestAppContext) {
+    let p = Arc::new(
+        domain::test_support::FakeProvider::new("w1", domain::test_support::uid("u1"))
+            .with_capabilities(domain::Capabilities {
+                huddles: true,
+                ..Default::default()
+            }),
+    );
+    p.add_conversation(domain::test_support::conv("C1", "general"));
+    p.add_member(domain::test_support::member("u1", "Me"));
+    let e = env_with(cx, "{}", vec![p]);
+    let dir = tempfile::tempdir().unwrap();
+    init(cx, &dir);
+    let w = workspaces(cx, &e);
+    cx.update(|cx| {
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let (view, cxv) = cx.add_window_view(|window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        RootView::with_workspaces(&e.registry, w, window, cx)
+    });
+    settle(cxv);
+    let session = view.read_with(cxv, |v, _| v.session().unwrap().clone());
+    e.providers[0].push_event(domain::ProviderEvent::Connected { reconnect: false });
+    session.update(cxv, |s, cx| s.open(cid("C1"), cx));
+    settle(cxv);
+    cxv.update(|window, _| window.refresh());
+    cxv.run_until_parked();
+    assert!(cxv.debug_bounds("header-huddle").is_some(), "header Huddle");
+    assert!(
+        cxv.debug_bounds("huddle-bar-idle").is_none(),
+        "no Start row"
+    );
+    assert!(
+        cxv.debug_bounds("huddle-start").is_none(),
+        "no Start button"
+    );
+
+    let ws = e.providers[0].workspace().clone();
+    let handle = cxv
+        .update(|_, cx| parla::popout::open(PopOutTarget::conversation(ws, cid("C1")), cx))
+        .expect("popout opens");
+    settle(cxv);
+    let mut pop = gpui::VisualTestContext::from_window(handle.into(), cxv);
+    pop.update(|window, _| window.refresh());
+    pop.run_until_parked();
+    assert!(
+        pop.debug_bounds("popout-huddle").is_some(),
+        "pop-out Huddle"
+    );
+    assert!(
+        pop.debug_bounds("huddle-bar-idle").is_none(),
+        "no Start row"
+    );
+    assert!(
+        pop.debug_bounds("huddle-start").is_none(),
+        "no Start button"
+    );
+}

@@ -1,5 +1,6 @@
 //! The huddle bar above the timeline: who is in the conversation's live
-//! huddle, how long ago it started, and Join. The duration label refreshes
+//! huddle, how long ago it started, and Join. Where no huddle runs it draws
+//! nothing; a huddle starts from the header's Huddle button. The duration label refreshes
 //! once a minute through one one-shot timer that exists only while the bar is
 //! painted with a live huddle (no polling, nothing while idle).
 
@@ -38,7 +39,7 @@ pub trait HuddleSource {
     }
 }
 
-/// What the bar's button does.
+/// What the conversation's Huddle button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HuddleAction {
     /// No huddle runs here.
@@ -85,9 +86,9 @@ pub struct HuddleBar<S: HuddleSource + 'static> {
     _sub: Subscription,
 }
 
-/// The button the huddle bar offers for `c`: Start where no huddle runs, Join
-/// where one does; none while the conversation's call is open here or the user
-/// is already in the huddle. The header's Huddle button uses the same check.
+/// The Huddle button for `c`: Start where no huddle runs, Join where one does;
+/// none while the conversation's call is open here or the user is already in
+/// the huddle. The header's Huddle button and the bar's Join use this check.
 pub fn huddle_action<S: HuddleSource>(s: &S, c: &ConversationId, cx: &App) -> Option<HuddleAction> {
     if s.in_call_here(c, cx) {
         return None;
@@ -99,6 +100,41 @@ pub fn huddle_action<S: HuddleSource>(s: &S, c: &ConversationId, cx: &App) -> Op
         }
         None => s.can_start_huddle().then_some(HuddleAction::Start),
     }
+}
+
+/// The compact Huddle button for a window without a conversation header (the
+/// conversation pop-out's top strip), in the header's direct-message style.
+pub fn start_button(
+    id: &'static str,
+    on: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = cx.theme().colors();
+    let hover = colors.element_hover;
+    let l = i18n::Translate::localizer(cx);
+    crate::controls::on_activate_app(
+        crate::controls::button_frame(id, crate::controls::ButtonKind::Secondary, true, colors)
+            .debug_selector(move || id.to_string())
+            .flex_none()
+            .items_center()
+            .gap(metrics::SPACE_3)
+            .h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .min_h(metrics::LAYOUT_TITLEBAR_BUTTON)
+            .px(metrics::SPACE_4)
+            .py(metrics::SPACE_0)
+            .rounded(metrics::RADIUS_SM)
+            .text_size(metrics::FONT_SIZE_XS)
+            .hover(move |d| d.bg(hover))
+            // A press on the button must not drag the window it sits in.
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+        on,
+    )
+    .child(
+        crate::icon::Icon::new(crate::icon::IconName::Headphones)
+            .size(metrics::ICON_SIZE_BASE)
+            .color(colors.text),
+    )
+    .child(t!(l, "header-huddle").into_owned())
 }
 
 impl<S: HuddleSource + 'static> HuddleBar<S> {
@@ -159,8 +195,8 @@ impl<S: HuddleSource + 'static> HuddleBar<S> {
         })
     }
 
-    /// The button the bar offers: Start where no huddle runs, Join where one
-    /// does; none while this conversation's call is open or the user is in it.
+    /// [`huddle_action`] for this conversation: Start where no huddle runs
+    /// (offered by the header, not the bar), Join where one does.
     pub fn action(&self, cx: &App) -> Option<HuddleAction> {
         huddle_action(self.session.read(cx), &self.conversation, cx)
     }
@@ -218,36 +254,10 @@ impl<S: HuddleSource + 'static> Render for HuddleBar<S> {
         let colors = theme.colors();
         let tokens = parla_tokens(&theme);
         let l = i18n::Translate::localizer(&**cx);
+        // No live huddle: nothing, not even an empty row. Starting one is
+        // the header's Huddle button (or the pop-out's, see [`start_button`]).
         let Some(v) = view else {
-            if self.action(cx) != Some(HuddleAction::Start) {
-                return div().into_any_element();
-            }
-            // No huddle runs: only the Start button, right aligned.
-            return div()
-                .debug_selector(|| "huddle-bar-idle".to_string())
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_end()
-                .w_full()
-                .px(metrics::SPACE_5)
-                .py(metrics::SPACE_2)
-                .text_size(metrics::FONT_SIZE_SM)
-                .border_b_1()
-                .border_color(tokens.border_subtle)
-                .child(
-                    crate::controls::button(
-                        "huddle-start",
-                        HuddleAction::Start.label(l),
-                        crate::controls::ButtonKind::Secondary,
-                        true,
-                        colors,
-                    )
-                    .debug_selector(|| "huddle-start".to_string())
-                    .hover(|s| s.bg(colors.element_hover))
-                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-                )
-                .into_any_element();
+            return div().into_any_element();
         };
         // Overlapping avatar stack: circles ringed in the bar's ground.
         let mut avatars = div().flex().items_center();
