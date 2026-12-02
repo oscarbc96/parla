@@ -11,6 +11,9 @@ pub(super) enum Tok<'a> {
     Mark { ch: char, open: bool, close: bool },
 }
 
+/// The shrug after its `¯\`.
+const SHRUG_TAIL: &str = "_(\u{30c4})_/\u{af}";
+
 fn is_special(b: u8) -> bool {
     matches!(b, b'`' | b'<' | b':' | b'*' | b'_' | b'~')
 }
@@ -32,6 +35,13 @@ pub(super) fn tokenize(line: &str) -> Vec<Tok<'_>> {
     while i < bytes.len() {
         if !is_special(bytes[i]) {
             i += 1;
+            continue;
+        }
+        // The shrug `¯\_(ツ)_/¯` is plain text: neither of its underscores may
+        // open or close an italic.
+        if bytes[i] == b'_' && line[..i].ends_with("\u{af}\\") && line[i..].starts_with(SHRUG_TAIL)
+        {
+            i += SHRUG_TAIL.len();
             continue;
         }
         let next_char = line[i + 1..].chars().next();
