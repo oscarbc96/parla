@@ -121,6 +121,18 @@ fn a_click_outside_closes_the_popover(cx: &mut TestAppContext) {
     assert_eq!(&*changes.borrow(), &[true, false]);
 }
 
+/// The trigger while the popover is open closes it, and opens it again on
+/// the next press.
+#[gpui::test]
+fn the_trigger_toggles_the_popover(cx: &mut TestAppContext) {
+    let (_, _, vcx) = popover(cx, gpui_base::Placement::Bottom);
+    for open in [true, false, true] {
+        click(vcx, "test-popover-trigger");
+        draw(vcx);
+        assert_eq!(vcx.debug_bounds("test-popover-content").is_some(), open);
+    }
+}
+
 #[gpui::test]
 fn a_popover_near_the_bottom_edge_flips_above_the_trigger(cx: &mut TestAppContext) {
     let (_, _, vcx) = popover(cx, gpui_base::Placement::Bottom);

@@ -343,9 +343,26 @@ struct AggregatePane {
 struct MenuPane {
     menu: Entity<components::NotifyMenu<WorkspaceSession>>,
     at: gpui::Point<gpui::Pixels>,
-    /// The header's title menu: its own button toggles it.
-    title: bool,
+    /// The button that opened it, when that button toggles it.
+    button: Option<MenuButton>,
     _sub: Subscription,
+}
+
+/// A button that toggles the shared menu: a press on it while its menu is
+/// open closes the menu instead of opening it again
+/// (`components::menu_toggle`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuButton {
+    /// The header's conversation title.
+    Title,
+    /// The header's bell (notification controls).
+    Notify,
+    /// The header's More.
+    More,
+    /// The sidebar's workspace name.
+    Workspace,
+    /// The titlebar's bell (pause notifications).
+    Pause,
 }
 
 struct SwitcherPane {
@@ -468,9 +485,9 @@ pub struct RootView {
     /// The open cross-workspace view (All unreads, mentions or scheduled).
     aggregate: Option<AggregatePane>,
     menu: Option<MenuPane>,
-    /// The press that is starting closed the title menu from outside: the
-    /// title button leaves it closed (`components::menu_toggle`).
-    title_menu_just_closed: components::menu_toggle::JustClosed,
+    /// The press that is starting closed the menu of a toggling button from
+    /// outside: that button leaves it closed (`components::menu_toggle`).
+    menu_just_closed: components::menu_toggle::JustClosed<MenuButton>,
     command_palette: Option<CommandPalettePane>,
     shortcuts_sheet: Option<ShortcutsSheetPane>,
     /// Focus of the window itself, so window-level keys (the quick switcher,
@@ -605,7 +622,7 @@ impl RootView {
             admin: None,
             aggregate: None,
             menu: None,
-            title_menu_just_closed: Default::default(),
+            menu_just_closed: Default::default(),
             command_palette: None,
             shortcuts_sheet: None,
             focus: cx.focus_handle(),
@@ -1057,7 +1074,14 @@ impl RootView {
                     }),
                     pause: Rc::new(move |_, window, cx| {
                         pause
-                            .update(cx, |this, cx| this.pause_notifications(window, cx))
+                            .update(cx, |this, cx| {
+                                this.press_menu_button(
+                                    MenuButton::Pause,
+                                    window,
+                                    cx,
+                                    |this, w, cx| this.pause_notifications(w, cx),
+                                )
+                            })
                             .ok();
                     }),
                     help: Rc::new(move |_, _, cx| cx.open_url(crate::menus::DOCS_URL)),
@@ -2019,7 +2043,10 @@ impl RootView {
                     this.open_switcher(components::SwitchScope::People, window, cx)
                 }
                 components::SidebarEvent::WorkspaceMenu { position } => {
-                    this.open_sidebar_workspace_menu(*position, window, cx)
+                    let at = *position;
+                    this.press_menu_button(MenuButton::Workspace, window, cx, |this, w, cx| {
+                        this.open_sidebar_workspace_menu(at, w, cx)
+                    })
                 }
             },
         );
@@ -4243,7 +4270,7 @@ impl RootView {
         self.menu = Some(MenuPane {
             menu,
             at,
-            title: false,
+            button: None,
             _sub: sub,
         });
         cx.notify();
@@ -4565,6 +4592,34 @@ impl RootView {
         );
     }
 
+    /// The shared menu is open and toggling button `b` opened it.
+    fn menu_opened_by(&self, b: MenuButton) -> bool {
+        self.menu.as_ref().is_some_and(|m| m.button == Some(b))
+    }
+
+    /// A press on toggling button `b`: `open` opens its menu, unless this
+    /// press has just closed that menu from outside.
+    fn press_menu_button(
+        &mut self,
+        b: MenuButton,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        open: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>),
+    ) {
+        if self.menu_just_closed.take(&b) {
+            return;
+        }
+        let before = self.menu.as_ref().map(|m| m.menu.entity_id());
+        open(self, window, cx);
+        if let Some(m) = self
+            .menu
+            .as_mut()
+            .filter(|m| Some(m.menu.entity_id()) != before)
+        {
+            m.button = Some(b);
+        }
+    }
+
     /// The header's title (the name and chevron): opens the title menu, or
     /// closes it when it is open, also when the press on the title has just
     /// closed it from outside.
@@ -4575,10 +4630,10 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.title_menu_just_closed.take(&()) {
+        if self.menu_just_closed.take(&MenuButton::Title) {
             return;
         }
-        if self.menu.as_ref().is_some_and(|m| m.title) {
+        if self.menu_opened_by(MenuButton::Title) {
             self.close_menu(window, cx);
             return;
         }
@@ -4727,7 +4782,7 @@ impl RootView {
         }
         self.open_menu(session, components::MenuKind::Row(c), extra, at, window, cx);
         if let Some(m) = self.menu.as_mut() {
-            m.title = true;
+            m.button = Some(MenuButton::Title);
             if direct {
                 m.menu.update(cx, |m, cx| m.hide_levels(cx));
             }
@@ -5514,7 +5569,7 @@ impl RootView {
                                 &chat.conversation,
                                 cx.entity().downgrade(),
                                 matches!(r.right, Some(RightPanel::Details(_))),
-                                self.menu.as_ref().is_some_and(|m| m.title),
+                                self.menu_opened_by(MenuButton::Title),
                                 cx,
                             );
                             actions.tab = if chat.files.is_some() {
@@ -6032,7 +6087,7 @@ impl Render for RootView {
             // Painted before the menu, so this runs before its press-outside:
             // a stale "just closed" never stops a later press on the title.
             .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                this.title_menu_just_closed.clear();
+                this.menu_just_closed.clear();
             }))
             .on_action(cx.listener(|this, _: &RebuildCache, _, cx| this.rebuild_cache(cx)))
             .on_action(
@@ -6200,8 +6255,8 @@ impl Render for RootView {
                             div()
                                 .debug_selector(|| "notify-menu-host".into())
                                 .on_mouse_down_out(cx.listener(|this, _, window, cx| {
-                                    if this.menu.as_ref().is_some_and(|m| m.title) {
-                                        this.title_menu_just_closed.closed(());
+                                    if let Some(b) = this.menu.as_ref().and_then(|m| m.button) {
+                                        this.menu_just_closed.closed(b);
                                     }
                                     this.close_menu(window, cx)
                                 }))
@@ -6488,14 +6543,18 @@ fn header_actions(
     let notify: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
         menu_root
             .update(cx, |this, cx| {
-                this.open_notify_controls(id.clone(), at, window, cx)
+                this.press_menu_button(MenuButton::Notify, window, cx, |this, w, cx| {
+                    this.open_notify_controls(id.clone(), at, w, cx)
+                })
             })
             .ok();
     });
     let more: components::NotifyMenuFn = std::rc::Rc::new(move |id, at, window, cx| {
         more_root
             .update(cx, |this, cx| {
-                this.open_conversation_actions(id.clone(), at, window, cx)
+                this.press_menu_button(MenuButton::More, window, cx, |this, w, cx| {
+                    this.open_conversation_actions(id.clone(), at, w, cx)
+                })
             })
             .ok();
     });

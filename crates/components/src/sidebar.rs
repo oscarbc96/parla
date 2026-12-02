@@ -867,6 +867,9 @@ pub struct Sidebar<S: SidebarSource + 'static> {
     /// The section menu: which custom section, where (window coordinates).
     /// `None` for the place: under the section's header (opened by keyboard).
     section_menu: Option<(u32, Option<gpui::Point<gpui::Pixels>>)>,
+    /// The press that is starting closed a section menu from outside: that
+    /// section's "…" leaves it closed (`crate::menu_toggle`).
+    section_menu_just_closed: crate::menu_toggle::JustClosed<u32>,
     /// The sidebar settings popover, where it opens (window coordinates).
     settings_at: Option<gpui::Point<gpui::Pixels>>,
     /// Keyboard focus of the open popover or menu (Escape closes it).
@@ -993,6 +996,7 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
             new_section: None,
             renaming: None,
             section_menu: None,
+            section_menu_just_closed: Default::default(),
             settings_at: None,
             overlay_focus: cx.focus_handle(),
             show_unreads: options.0,
@@ -1803,6 +1807,9 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                                     .on_click(cx.listener(
                                         move |this, ev: &gpui::ClickEvent, window, cx| {
                                             cx.stop_propagation();
+                                            if this.section_menu_just_closed.take(&id) {
+                                                return;
+                                            }
                                             this.open_section_menu(
                                                 id,
                                                 Some(ev.position()),
@@ -2563,6 +2570,11 @@ impl<S: SidebarSource + 'static> Render for Sidebar<S> {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            // Runs before a section menu's press-outside: a stale "just
+            // closed" never stops a later press on a "…".
+            .capture_any_mouse_down(
+                cx.listener(|this, _, _, _| this.section_menu_just_closed.clear()),
+            )
             .on_action(cx.listener(Self::select_next))
             .on_action(cx.listener(Self::select_prev))
             .on_action(cx.listener(Self::next_unread))
@@ -2740,9 +2752,12 @@ impl<S: SidebarSource + 'static> Sidebar<S> {
                         .text_color(colors.text)
                         .text_size(themes::metrics::FONT_SIZE_SM)
                         .shadow_md()
-                        .on_mouse_down_out(
-                            cx.listener(|this, _, window, cx| this.close_overlays(window, cx)),
-                        )
+                        .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                            if let Some((id, _)) = this.section_menu {
+                                this.section_menu_just_closed.closed(id);
+                            }
+                            this.close_overlays(window, cx)
+                        }))
                         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
                             if ev.keystroke.key == "escape" {
                                 this.close_overlays(window, cx);

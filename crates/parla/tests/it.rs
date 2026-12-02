@@ -42,6 +42,7 @@ mod mcp_host;
 mod mcp_status;
 mod media;
 mod media_viewer;
+mod menu_buttons;
 mod menus;
 mod multi_window;
 mod mute_timer;
