@@ -29,6 +29,7 @@ fn conv(id: &str, name: &str) -> Conversation {
         latest: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
         participants: Arc::from([]),
         member_ids: Arc::from([]),
         topic: Default::default(),

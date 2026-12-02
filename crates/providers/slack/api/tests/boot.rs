@@ -97,6 +97,17 @@ async fn counts_parse_unread_and_mentions() {
 }
 
 #[tokio::test]
+async fn counts_parse_thread_mentions_by_channel() {
+    let server = MockServer::start().await;
+    mount(&server, "/api/client.counts", "boot/counts.json").await;
+    let c = client(&server).counts().await.unwrap();
+    assert_eq!(c.threads.mention_count_by_channel.get("C0000002"), Some(&2));
+    assert_eq!(c.threads.mention_count_by_channel.get("D0000001"), Some(&1));
+    assert_eq!(c.threads.unread_count_by_channel.get("C0000002"), Some(&4));
+    assert_eq!(c.threads.mention_count, 3);
+}
+
+#[tokio::test]
 async fn counts_parse_captured_spike_fixture() {
     let server = MockServer::start().await;
     let v: serde_json::Value = serde_json::from_str(&fixture("spike/client.counts.json")).unwrap();
@@ -108,6 +119,9 @@ async fn counts_parse_captured_spike_fixture() {
     .await;
     let c = client(&server).counts().await.unwrap();
     assert!(!c.channels.is_empty());
+    // The capture's thread maps are empty: nothing has a thread mention.
+    assert!(c.threads.mention_count_by_channel.is_empty());
+    assert!(!c.threads.has_unreads);
 }
 
 async fn mount_raw(server: &MockServer, p: &str, b: String) {

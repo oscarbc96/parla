@@ -7,7 +7,7 @@
 
 use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
-use slack_api::{DndRaw, Message, User};
+use slack_api::{DndRaw, Message, ThreadCounts, User};
 
 use crate::huddle::HuddleEvent;
 
@@ -104,9 +104,11 @@ pub enum SlackEvent {
     },
     /// A message was saved or unsaved (`star_added`, `star_removed`; UNVERIFIED).
     SavedChanged,
-    /// `update_global_thread_state` (seen in the spike), or a `thread_subscribed` without
-    /// its subscription: the Threads view is stale.
+    /// A `thread_subscribed` without its subscription: the Threads view is stale.
     ThreadInboxChanged,
+    /// `update_global_thread_state` (captured): the whole unread thread state, per
+    /// conversation. Also makes the Threads view stale.
+    ThreadState(Box<ThreadCounts>),
     /// `thread_subscribed` (captured): the thread's subscription, `active` when the user
     /// follows it. Also makes the Threads view stale.
     ThreadSubscribed {
@@ -387,7 +389,9 @@ pub fn parse_frame(text: &str) -> Result<SlackEvent, FrameError> {
             },
             None => SlackEvent::ThreadInboxChanged,
         },
-        "update_global_thread_state" => SlackEvent::ThreadInboxChanged,
+        "update_global_thread_state" => {
+            SlackEvent::ThreadState(Box::new(ThreadCounts::deserialize(&v)?))
+        }
         "team_rename" => SlackEvent::TeamRename {
             name: str_of(&v, kind, "name")?,
         },

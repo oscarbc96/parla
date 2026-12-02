@@ -8,7 +8,7 @@ use domain::{
     DeliveryState, DndStatus, ImageRef, Member, Message, MessageId, MessageTs, NotifyLevel,
     ProviderError, ProviderEvent, ProviderExt, Reaction, RemoteUrl, Status, UserId,
 };
-use slack_api::{ApiError, ChannelCount, DndRaw, NotifyPrefsRaw, ProfileRaw, types};
+use slack_api::{ApiError, ChannelCount, DndRaw, NotifyPrefsRaw, ProfileRaw, ThreadCounts, types};
 use slack_realtime::event::{Presence, SlackEvent};
 
 use crate::ext::{SlackConversationExt, SlackMessageExt};
@@ -101,6 +101,7 @@ pub fn map_conversation(
         latest: count.and_then(|n| ts_opt(&n.latest)),
         unread: count.is_some_and(|n| n.has_unreads),
         mentions: count.map_or(0, |n| n.mention_count),
+        thread_mentions: 0,
         participants: if kind == ConversationKind::Group {
             mpdm_handles(&c.name.clone().unwrap_or_default())
         } else {
@@ -413,14 +414,32 @@ pub(crate) fn level_value(l: NotifyLevel) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn map_counts(c: &ChannelCount) -> ConversationCounts {
+pub(crate) fn map_counts(c: &ChannelCount, threads: &ThreadCounts) -> ConversationCounts {
     ConversationCounts {
         conversation: ConversationId(Arc::from(c.id.as_str())),
         latest: ts_opt(&c.latest),
         last_read: ts_opt(&c.last_read),
         unread: c.has_unreads,
         mentions: c.mention_count,
+        thread_mentions: thread_mentions_of(threads, &c.id),
     }
+}
+
+/// Unread thread mentions under `id`; none when the map leaves it out.
+pub(crate) fn thread_mentions_of(threads: &ThreadCounts, id: &str) -> u32 {
+    threads
+        .mention_count_by_channel
+        .get(id)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// The whole thread mention state, by conversation.
+fn thread_mentions_by(t: &ThreadCounts) -> std::collections::HashMap<ConversationId, u32> {
+    t.mention_count_by_channel
+        .iter()
+        .map(|(c, n)| (ConversationId(Arc::from(c.as_str())), *n))
+        .collect()
 }
 
 fn reaction_event(
@@ -553,6 +572,10 @@ pub fn map_events_as(e: SlackEvent, me: Option<&str>) -> Vec<ProviderEvent> {
         )],
         SlackEvent::SavedChanged => vec![ProviderEvent::SavedChanged],
         SlackEvent::ThreadInboxChanged => vec![ProviderEvent::ThreadInboxChanged],
+        SlackEvent::ThreadState(t) => vec![
+            ProviderEvent::ThreadMentionCounts(thread_mentions_by(&t)),
+            ProviderEvent::ThreadInboxChanged,
+        ],
         SlackEvent::ThreadSubscribed {
             channel,
             thread_ts,

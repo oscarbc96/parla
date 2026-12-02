@@ -13,6 +13,7 @@ fn counts(c: &str, latest: Option<&str>) -> ConversationCounts {
         last_read: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
     }
 }
 

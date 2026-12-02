@@ -18,6 +18,9 @@ pub struct ThreadWindow {
     /// Open viewers (main panel and pop-outs); the thread is dropped when the
     /// last one closes.
     pub viewers: u32,
+    /// Where this thread was last marked read while held: the replies up to
+    /// it have already left the conversation's thread mention count.
+    pub read_to: Option<MessageTs>,
 }
 
 pub(crate) fn root_id(conversation: &ConversationId, root: &MessageTs) -> MessageId {
@@ -42,6 +45,7 @@ pub(crate) fn entry<'a>(state: &'a mut WorkspaceState, root: &MessageId) -> &'a 
                 replies: MessageWindow::new(cap),
                 jump: None,
                 viewers: 0,
+                read_to: None,
             },
         );
     }
@@ -323,6 +327,7 @@ pub(crate) fn open_as(
         after: after.clone(),
     });
     if let Some(ts) = after {
+        crate::unread::thread_read(state, &root, &ts, fx);
         fx.push(Effect::MarkThreadRead {
             root: root.clone(),
             ts,
@@ -393,6 +398,7 @@ pub(crate) fn loaded(
     if let Some(ts) = after
         && before.as_ref() != Some(&ts)
     {
+        crate::unread::thread_read(state, &root, &ts, fx);
         fx.push(Effect::MarkThreadRead {
             root: root.clone(),
             ts,

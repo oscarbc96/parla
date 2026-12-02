@@ -462,14 +462,27 @@ fn thread_inbox_frames_from_capture() {
         SlackEvent::ThreadSubscribed { channel, thread_ts, active: true }
             if channel == "C0000005" && thread_ts == "1794526178.065219"
     ));
+    // The captured global thread state has nothing unread: every map is empty.
     let n = "ws-update_global_thread_state.json";
-    assert!(
-        matches!(
-            parse_frame(&frame(n)).unwrap(),
-            SlackEvent::ThreadInboxChanged
-        ),
-        "{n}"
-    );
+    match parse_frame(&frame(n)).unwrap() {
+        SlackEvent::ThreadState(t) => {
+            assert!(t.mention_count_by_channel.is_empty(), "{n}");
+            assert!(!t.has_unreads, "{n}");
+        }
+        other => panic!("{n}: {other:?}"),
+    }
+}
+
+#[test]
+fn global_thread_state_carries_mentions_by_channel() {
+    match parse_frame(&synthetic("update_global_thread_state")).unwrap() {
+        SlackEvent::ThreadState(t) => {
+            assert_eq!(t.mention_count_by_channel.get("C0000002"), Some(&2));
+            assert_eq!(t.mention_count_by_channel.get("D0000001"), Some(&1));
+            assert_eq!(t.unread_count_by_channel.get("C0000002"), Some(&4));
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

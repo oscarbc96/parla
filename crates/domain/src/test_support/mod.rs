@@ -76,6 +76,7 @@ pub fn conv(id: &str, name: &str) -> Conversation {
         latest: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
         participants: Arc::from([]),
         member_ids: Arc::from([]),
         topic: Default::default(),
@@ -1060,6 +1061,7 @@ impl ChatProvider for FakeProvider {
                         last_read: c.last_read.clone(),
                         unread: c.unread,
                         mentions: c.mentions,
+                        thread_mentions: c.thread_mentions,
                     })
                     .collect()
             })),

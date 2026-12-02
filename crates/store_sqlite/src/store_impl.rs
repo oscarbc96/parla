@@ -340,6 +340,7 @@ fn conversation_from_row(r: &Row, codec: &Codec) -> Result<Conversation, StoreEr
         latest: os(8)?.map(mts),
         unread: flag(9).map_err(db)?,
         mentions: r.get::<_, Option<u32>>(10).map_err(db)?.unwrap_or(0),
+        thread_mentions: r.get::<_, Option<u32>>(17).map_err(db)?.unwrap_or(0),
         participants: os(12)?
             .filter(|p| !p.is_empty())
             .map(|p| p.split('\n').map(Arc::<str>::from).collect())
@@ -405,8 +406,8 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                 .prepare_cached(
                     "INSERT INTO conversations (id, kind, name, peer, is_member, is_archived, \
                      is_muted, last_read, latest, unread, mentions, ext, participants, topic, \
-                     member_count, is_open, purpose) \
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) \
+                     member_count, is_open, purpose, thread_mentions) \
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18) \
                      ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, \
                      peer = excluded.peer, is_member = excluded.is_member, \
                      is_archived = excluded.is_archived, is_muted = excluded.is_muted, \
@@ -414,7 +415,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                      unread = excluded.unread, mentions = excluded.mentions, ext = excluded.ext, \
                      participants = excluded.participants, topic = excluded.topic, \
                      member_count = excluded.member_count, is_open = excluded.is_open, \
-                     purpose = excluded.purpose",
+                     purpose = excluded.purpose, thread_mentions = excluded.thread_mentions",
                 )
                 .map_err(db)?;
             for v in cs {
@@ -436,6 +437,7 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
                     v.member_count,
                     v.is_open,
                     &*v.purpose,
+                    v.thread_mentions,
                 ])
                 .map_err(db)?;
             }
@@ -718,7 +720,7 @@ impl Store for SqliteStore {
                 .prepare_cached(
                     "SELECT id, kind, name, peer, is_member, is_archived, is_muted, last_read, \
                      latest, unread, mentions, ext, participants, topic, member_count, is_open, \
-                     purpose FROM conversations ORDER BY id",
+                     purpose, thread_mentions FROM conversations ORDER BY id",
                 )
                 .map_err(db)?;
             let mut rows = st.query([]).map_err(db)?;

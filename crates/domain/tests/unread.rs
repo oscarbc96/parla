@@ -57,6 +57,7 @@ fn counts_loaded_sets_state() {
             last_read: Some(ts("5.000000")),
             unread: true,
             mentions: 2,
+            thread_mentions: 0,
         }]),
     );
     let c = &s.conversations[&cid("c1")];
@@ -304,6 +305,7 @@ fn a_stale_counts_snapshot_never_moves_the_markers_back() {
             last_read: Some(ts("3.000000")),
             unread: true,
             mentions: 4,
+            thread_mentions: 0,
         }]),
     );
     let c = &s.conversations[&cid("c1")];
@@ -404,6 +406,7 @@ fn unopened_with_three_mentions() -> WorkspaceState {
             last_read: Some(ts("2.000000")),
             unread: true,
             mentions: 3,
+            thread_mentions: 0,
         }]),
     );
     assert!(!s.windows.contains_key(&cid("c1")));
@@ -660,6 +663,7 @@ fn counts_for_an_unknown_conversation_look_it_up_and_apply_on_arrival() {
             last_read: Some(ts("5.000000")),
             unread: true,
             mentions: 2,
+            thread_mentions: 0,
         }]),
     );
     assert_eq!(lookups(&fx), 1);
@@ -748,4 +752,259 @@ fn muting_in_parla_recounts_the_mentions_already_held() {
     assert_eq!(s.totals().mentions, 0);
     local_mute(&mut s, "c1", false);
     assert_eq!(s.totals().mentions, 1);
+}
+
+fn counts(
+    c: &str,
+    last_read: &str,
+    latest: &str,
+    unread: bool,
+    mentions: u32,
+) -> ConversationCounts {
+    ConversationCounts {
+        conversation: cid(c),
+        latest: Some(ts(latest)),
+        last_read: Some(ts(last_read)),
+        unread,
+        mentions,
+        thread_mentions: 0,
+    }
+}
+
+fn thread_counts(pairs: &[(&str, u32)]) -> Input {
+    Input::Provider(ProviderEvent::ThreadMentionCounts(
+        pairs.iter().map(|(c, n)| (cid(c), *n)).collect(),
+    ))
+}
+
+#[test]
+fn counts_carry_thread_mentions_into_the_badge_and_totals() {
+    let mut s = state_with(vec![conv("c1", "g"), conv("c2", "h")]);
+    let mut k = counts("c1", "5.000000", "5.000000", false, 0);
+    k.thread_mentions = 2;
+    reduce(&mut s, Input::CountsLoaded(vec![k]));
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.thread_mentions, 2);
+    assert!(!c.unread, "a thread mention never makes the row unread");
+    assert_eq!(c.badge(), 2);
+    assert_eq!(s.totals().mentions, 2);
+    assert_eq!(s.totals().conversations, 0);
+}
+
+#[test]
+fn a_stale_snapshot_still_updates_thread_mentions() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(&mut s, msg("c1", "9.000000", "hi"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    let mut k = counts("c1", "3.000000", "5.000000", true, 4);
+    k.thread_mentions = 1;
+    reduce(&mut s, Input::CountsLoaded(vec![k]));
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.last_read, Some(ts("9.000000")), "the marker is kept");
+    assert_eq!(c.thread_mentions, 1);
+}
+
+#[test]
+fn reading_the_conversation_keeps_its_thread_mentions() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 1)]));
+    post(
+        &mut s,
+        mentioning(msg("c1", "9.000000", "hi"), Mention::User(uid("me"))),
+    );
+    reduce(
+        &mut s,
+        Input::MarkRead {
+            conversation: cid("c1"),
+            ts: ts("9.000000"),
+        },
+    );
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!((c.mentions, c.thread_mentions), (0, 1));
+}
+
+#[test]
+fn live_thread_mention_counts_replace_the_whole_state_and_persist() {
+    let mut s = state_with(vec![conv("c1", "g"), conv("c2", "h"), conv("c3", "k")]);
+    reduce(&mut s, thread_counts(&[("c1", 2), ("c2", 1)]));
+    assert_eq!(s.conversations[&cid("c1")].thread_mentions, 2);
+    assert_eq!(s.conversations[&cid("c2")].thread_mentions, 1);
+    let fx = reduce(&mut s, thread_counts(&[("c2", 3)]));
+    assert_eq!(
+        s.conversations[&cid("c1")].thread_mentions,
+        0,
+        "missing from the map: none left"
+    );
+    assert_eq!(s.conversations[&cid("c2")].thread_mentions, 3);
+    let stored: Vec<(String, u32)> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Persist(domain::PersistOp::Conversations(cs)) => Some(cs.clone()),
+            _ => None,
+        })
+        .flatten()
+        .map(|c| (c.id.0.to_string(), c.thread_mentions))
+        .collect();
+    let mut stored = stored;
+    stored.sort();
+    assert_eq!(
+        stored,
+        vec![("c1".to_string(), 0), ("c2".to_string(), 3)],
+        "only the changed rows are stored"
+    );
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Changed(domain::Changed::Conversations)))
+    );
+    let fx = reduce(&mut s, thread_counts(&[("c2", 3)]));
+    assert!(fx.is_empty(), "nothing changed, nothing to do: {fx:?}");
+}
+
+fn open_thread_with_mention(s: &mut WorkspaceState) {
+    let root = domain::test_support::mid("c1", "1.000000");
+    reduce(s, Input::OpenThread(root.clone()));
+    let mut r = mentioning(msg("c1", "2.000000", "ping"), Mention::User(uid("me")));
+    r.thread_root = Some(ts("1.000000"));
+    let mut plain = msg("c1", "3.000000", "later");
+    plain.thread_root = Some(ts("1.000000"));
+    reduce(
+        s,
+        Input::RepliesLoaded {
+            root,
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.000000", "root"), r, plain],
+                has_more: false,
+            },
+        },
+    );
+}
+
+#[test]
+fn reading_a_thread_with_a_mention_brings_the_thread_badge_down_once() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    open_thread_with_mention(&mut s);
+    assert_eq!(s.conversations[&cid("c1")].thread_mentions, 1);
+    // The provider's echo of the same read must not count it twice.
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ThreadReadMarker {
+            root: domain::test_support::mid("c1", "1.000000"),
+            ts: ts("3.000000"),
+        }),
+    );
+    assert_eq!(s.conversations[&cid("c1")].thread_mentions, 1);
+    // The provider's state wins on its next update.
+    reduce(&mut s, thread_counts(&[]));
+    assert_eq!(s.conversations[&cid("c1")].thread_mentions, 0);
+}
+
+/// The server moved the marker back (marked unread elsewhere, or a local mark
+/// that never reached it): with no mark of ours under way, its snapshot wins.
+#[test]
+fn a_snapshot_behind_the_local_marker_wins_when_no_mark_is_under_way() {
+    let mut c = conv("c1", "g");
+    c.last_read = Some(ts("9.000000"));
+    c.latest = Some(ts("9.000000"));
+    let mut s = state_with(vec![c]);
+    reduce(
+        &mut s,
+        Input::CountsLoaded(vec![counts("c1", "5.000000", "9.000000", true, 1)]),
+    );
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.last_read, Some(ts("5.000000")));
+    assert!(c.unread);
+    assert_eq!(c.mentions, 1);
+}
+
+#[test]
+fn a_snapshot_behind_a_mark_in_flight_is_ignored() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(&mut s, msg("c1", "9.000000", "hi"));
+    let fx = reduce(
+        &mut s,
+        Input::MarkRead {
+            conversation: cid("c1"),
+            ts: ts("9.000000"),
+        },
+    );
+    assert_eq!(mark_reads(&fx), vec!["9.000000"]);
+    reduce(
+        &mut s,
+        Input::CountsLoaded(vec![counts("c1", "5.000000", "9.000000", true, 1)]),
+    );
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.last_read, Some(ts("9.000000")));
+    assert!(!c.unread);
+}
+
+#[test]
+fn a_snapshot_behind_a_failed_mark_wins() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(&mut s, msg("c1", "9.000000", "hi"));
+    reduce(
+        &mut s,
+        Input::MarkRead {
+            conversation: cid("c1"),
+            ts: ts("9.000000"),
+        },
+    );
+    reduce(
+        &mut s,
+        Input::MarkReadSettled {
+            conversation: cid("c1"),
+            ok: false,
+        },
+    );
+    reduce(
+        &mut s,
+        Input::CountsLoaded(vec![counts("c1", "5.000000", "9.000000", true, 0)]),
+    );
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.last_read, Some(ts("5.000000")));
+    assert!(
+        c.unread,
+        "the server never took the mark: still unread there"
+    );
+}
+
+/// A snapshot asked for before a mark that then succeeded is older than it:
+/// it is ignored once; the next one is the server's state again.
+#[test]
+fn a_confirmed_mark_outlives_one_older_snapshot_only() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    post(&mut s, msg("c1", "9.000000", "hi"));
+    reduce(
+        &mut s,
+        Input::MarkRead {
+            conversation: cid("c1"),
+            ts: ts("9.000000"),
+        },
+    );
+    reduce(
+        &mut s,
+        Input::MarkReadSettled {
+            conversation: cid("c1"),
+            ok: true,
+        },
+    );
+    let stale = || Input::CountsLoaded(vec![counts("c1", "5.000000", "9.000000", true, 0)]);
+    reduce(&mut s, stale());
+    assert_eq!(s.conversations[&cid("c1")].last_read, Some(ts("9.000000")));
+    // Marked unread elsewhere later: the next snapshot says so.
+    reduce(&mut s, stale());
+    assert_eq!(s.conversations[&cid("c1")].last_read, Some(ts("5.000000")));
+}
+
+/// Replying in a thread can move the conversation's marker past its newest
+/// top-level message: that reads it.
+#[test]
+fn a_marker_past_latest_reads_the_conversation() {
+    let mut s = unopened_with_three_mentions();
+    read_elsewhere(&mut s, "12.000000");
+    let c = &s.conversations[&cid("c1")];
+    assert_eq!(c.last_read, Some(ts("12.000000")));
+    assert!(!c.unread);
+    assert_eq!(c.mentions, 0);
+    assert_eq!(s.totals(), domain::UnreadTotals::default());
 }

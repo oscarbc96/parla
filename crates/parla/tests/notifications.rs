@@ -279,6 +279,7 @@ async fn catch_up_never_notifies(cx: &mut TestAppContext) {
         last_read: None,
         unread: true,
         mentions: 50,
+        thread_mentions: 0,
     }]);
     f.provider
         .push(ProviderEvent::Connected { reconnect: true });

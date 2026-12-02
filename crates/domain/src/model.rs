@@ -38,6 +38,11 @@ pub struct Conversation {
     pub latest: Option<MessageTs>,
     pub unread: bool,
     pub mentions: u32,
+    /// Unread mentions in the threads under this conversation, as the provider
+    /// counts them. Kept apart from `mentions`: opening the conversation clears
+    /// `mentions`, while this stays until those threads are read. Adds to the
+    /// badge, never to `unread` (a thread reply does not make the row bold).
+    pub thread_mentions: u32,
     /// Handles of a group's participants (see [`Member::handle`]); empty for
     /// other kinds. The sidebar resolves them to display names.
     pub participants: Arc<[Arc<str>]>,
@@ -54,6 +59,13 @@ pub struct Conversation {
     /// known yet. Not persisted: the provider refills it.
     pub purpose: Arc<str>,
     pub ext: ProviderExt,
+}
+
+impl Conversation {
+    /// The number on the sidebar badge: mentions here and in its threads.
+    pub fn badge(&self) -> u32 {
+        self.mentions.saturating_add(self.thread_mentions)
+    }
 }
 
 /// The metadata of a conversation that can change under us; `None` leaves a
@@ -320,6 +332,9 @@ pub enum ProviderEvent {
     BookmarksChanged(ConversationId),
     SavedChanged,
     ThreadInboxChanged,
+    /// Unread thread mentions per conversation, the provider's whole current
+    /// state: a conversation missing from the map has none.
+    ThreadMentionCounts(std::collections::HashMap<ConversationId, u32>),
     /// The user now follows (or no longer follows) the thread under `root`.
     ThreadFollowChanged {
         root: MessageId,

@@ -711,6 +711,7 @@ async fn a_failed_catch_up_is_retried_from_where_it_started(cx: &mut TestAppCont
             last_read: None,
             unread: false,
             mentions: 0,
+            thread_mentions: 0,
         }]
     };
     provider.set_counts(counts("3.000000"));

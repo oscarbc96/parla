@@ -21,6 +21,24 @@ Response keys: `activity_v2`, `alerts`, `channel_badges`, `channels[]`, `ims[]`,
 `updated`, `history_invalid`), `threads`, `saved`, `file_channels`,
 `counts_last_fetched`, `ok`. Fixture: `client.counts.json`.
 
+`threads` (sent because of `thread_counts_by_channel=true`) is
+`{has_unreads, mention_count, mention_count_by_channel, unread_count_by_channel}`;
+the two maps go from conversation id to a count, and a conversation missing
+from a map has none. `channel_badges` has `thread_mentions` and
+`thread_unreads` totals. Parla reads `threads.mention_count_by_channel` into
+each conversation's thread mentions (`ConversationCounts::thread_mentions`),
+kept apart from its own `mention_count`: the official client still badges a
+channel for a thread mention after the channel itself is read, and a thread
+reply alone does not count as the channel's own unread. The captured maps are
+empty; the populated shape (id to integer) is UNVERIFIED (synthetic
+`boot/counts.json`). `unread_count_by_channel` is parsed but unused: whether the
+official client makes a row bold for unread thread replies is unverified, so
+Parla does not.
+
+A conversation's own `last_read` can be ahead of its `latest`: replying in a
+thread moves the marker to the reply (the capture's `D0000007`). Parla reads
+such a conversation as read.
+
 ### Other calls seen after boot
 
 `visits.list`, `visits.record`, `users.interactions.list`,

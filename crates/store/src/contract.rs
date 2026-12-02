@@ -1453,6 +1453,22 @@ pub async fn read_marker_at_latest_clears_stored_counts(s: &dyn Store) {
     }
 }
 
+/// Thread mentions survive a reload (the cached sidebar paints the badge),
+/// and a read marker at `latest` leaves them: reading the conversation does
+/// not read its threads.
+pub async fn thread_mentions_survive_a_reload_and_a_read_marker(s: &dyn Store) {
+    let w = ws("a");
+    let mut c = conv("C1", "C1");
+    c.latest = Some(ts("5.000000"));
+    c.thread_mentions = 2;
+    s.apply(&w, PersistOp::Conversations(vec![c]))
+        .await
+        .unwrap();
+    assert_eq!(s.conversations(&w).await.unwrap()[0].thread_mentions, 2);
+    mark(s, &w, "5.000000").await;
+    assert_eq!(s.conversations(&w).await.unwrap()[0].thread_mentions, 2);
+}
+
 /// A marker short of the stored `latest` leaves messages unread: the counts stay.
 pub async fn read_marker_below_latest_keeps_stored_counts(s: &dyn Store) {
     let w = ws("a");

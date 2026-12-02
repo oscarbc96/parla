@@ -3411,7 +3411,9 @@ impl WorkspaceSession {
     ) {
         let p = self.provider.clone();
         let c = conversation.clone();
-        let next = move |s: &mut Self, cx: &mut Context<Self>| match s
+        // Sends the mark queued meanwhile, or tells the reducer how the last
+        // one went: a failed mark lets the next counts snapshot win.
+        let next = move |s: &mut Self, ok: bool, cx: &mut Context<Self>| match s
             .mark_read_inflight
             .get_mut(&conversation)
             .and_then(Option::take)
@@ -3419,6 +3421,7 @@ impl WorkspaceSession {
             Some(ts) => s.send_mark_read(conversation, ts, cx),
             None => {
                 s.mark_read_inflight.remove(&conversation);
+                s.apply(Input::MarkReadSettled { conversation, ok }, cx);
             }
         };
         let next = std::rc::Rc::new(std::cell::RefCell::new(Some(next)));
@@ -3427,16 +3430,16 @@ impl WorkspaceSession {
             cx,
             async move { p.mark_read(&c, &ts).await },
             move |s, r, cx| {
-                if let Err(e) = r {
-                    crate::log::warn(&format!("mark read failed: {}", error_kind(&e)));
+                if let Err(e) = &r {
+                    crate::log::warn(&format!("mark read failed: {}", error_kind(e)));
                 }
                 if let Some(f) = next.borrow_mut().take() {
-                    f(s, cx);
+                    f(s, r.is_ok(), cx);
                 }
             },
             move |s, cx| {
                 if let Some(f) = lost.borrow_mut().take() {
-                    f(s, cx);
+                    f(s, false, cx);
                 }
             },
         );

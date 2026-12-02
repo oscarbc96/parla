@@ -29,6 +29,7 @@ fn conv(id: &str, kind: ConversationKind, name: &str) -> Conversation {
         latest: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
         participants: Arc::from([]),
         member_ids: Arc::from([]),
         topic: Default::default(),
@@ -1468,4 +1469,29 @@ fn the_footer_shows_the_connection(cx: &mut TestAppContext) {
         "{b:?} sits at the bottom"
     );
     let _ = view;
+}
+
+/// A mention in one of its threads badges the row like the official client,
+/// without making it bold (unread); reading the channel keeps that badge.
+#[test]
+fn thread_mentions_badge_the_row_without_making_it_unread() {
+    let mut c = conv("C1", ConversationKind::Channel, "general");
+    c.thread_mentions = 2;
+    let mut d = conv("D1", ConversationKind::Direct, "ann");
+    d.peer = Some(UserId(Arc::from("U9")));
+    d.thread_mentions = 1;
+    let rows = rows_for(&state(vec![c, d]), None);
+    let badge = |id: &str| {
+        rows.iter().find_map(|r| match r {
+            SidebarRow::Conversation {
+                id: i,
+                unread,
+                mentions,
+                ..
+            } if &*i.0 == id => Some((*unread, *mentions)),
+            _ => None,
+        })
+    };
+    assert_eq!(badge("C1"), Some((false, 2)));
+    assert_eq!(badge("D1"), Some((false, 1)));
 }

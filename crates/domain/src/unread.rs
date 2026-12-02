@@ -70,7 +70,7 @@ impl WorkspaceState {
             if !self.is_muted(c) && c.unread {
                 t.conversations += 1;
             }
-            t.mentions += c.mentions;
+            t.mentions += c.badge();
         }
         t
     }
@@ -117,12 +117,17 @@ pub(crate) fn counts_loaded(
     fx: &mut Vec<Effect>,
 ) {
     for k in all {
+        let marked_here = state.read_marks.contains_key(&k.conversation);
         if let Some(c) = state.conversations.get_mut(&k.conversation) {
-            // A snapshot older than a live post or a local mark-read must
-            // not move `latest` or `last_read` backwards.
+            // A snapshot older than a live post must not move `latest` back.
             c.latest = c.latest.take().max(k.latest);
-            if c.last_read > k.last_read {
-                // Already read further than the snapshot: its counts are stale.
+            // The provider keeps the thread badge apart from the marker.
+            c.thread_mentions = k.thread_mentions;
+            if marked_here && c.last_read != k.last_read {
+                // A mark of ours is on its way or newer than the snapshot:
+                // its marker and counts are stale. Otherwise the provider's
+                // state wins, even behind the local marker (marked unread
+                // elsewhere, or a mark that never reached it).
                 continue;
             }
             c.last_read = k.last_read;
@@ -133,6 +138,8 @@ pub(crate) fn counts_loaded(
             remember_unknown(state, &id, |p| p.counts = Some(k), fx);
         }
     }
+    // A confirmed mark has outlived the snapshot that may have predated it.
+    state.read_marks.retain(|_, confirmed| !*confirmed);
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
@@ -259,6 +266,7 @@ pub(crate) fn maybe_mark_read(
         conversation: c.clone(),
         ts: ts.clone(),
     }));
+    state.read_marks.insert(c.clone(), false);
     fx.push(Effect::MarkRead {
         conversation: c.clone(),
         ts,
@@ -430,6 +438,7 @@ pub(crate) fn mark_read(
         conversation: c.clone(),
         ts: ts.clone(),
     }));
+    state.read_marks.insert(c.clone(), false);
     fx.push(Effect::MarkRead {
         conversation: c,
         ts,
@@ -468,9 +477,98 @@ pub(crate) fn mark_unread(state: &mut WorkspaceState, id: MessageId, fx: &mut Ve
             conv.clone(),
         ])));
     }
+    state.read_marks.insert(c.clone(), false);
     fx.push(Effect::MarkRead {
         conversation: c,
         ts: prev,
     });
     fx.push(Effect::Changed(Changed::Conversations));
+}
+
+/// The last mark sent for `c` finished: a failed one leaves the provider's
+/// marker where it was, so its next snapshot wins.
+pub(crate) fn mark_settled(state: &mut WorkspaceState, c: ConversationId, ok: bool) {
+    if ok {
+        if let Some(confirmed) = state.read_marks.get_mut(&c) {
+            *confirmed = true;
+        }
+    } else {
+        state.read_marks.remove(&c);
+    }
+}
+
+/// The thread under `root` was read up to `ts`: the mentions of the user in
+/// its held replies, up to `ts` and not counted before, leave the
+/// conversation's thread badge. Only a held thread is known; the provider's
+/// next count is the truth either way.
+pub(crate) fn thread_read(
+    state: &mut WorkspaceState,
+    root: &MessageId,
+    ts: &MessageTs,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(me) = state.self_user.clone() else {
+        return;
+    };
+    let Some(conv) = state.conversations.get(&root.conversation) else {
+        return;
+    };
+    let muted = state.is_muted(conv);
+    let Some(t) = state.threads.get(root) else {
+        return;
+    };
+    let from = t.read_to.clone();
+    if from.as_ref().is_some_and(|f| f >= ts) {
+        return;
+    }
+    let read = t
+        .replies
+        .messages()
+        .iter()
+        .filter(|m| {
+            m.id.ts <= *ts
+                && from.as_ref().is_none_or(|f| m.id.ts > *f)
+                && m.author.is_some()
+                && m.author.as_ref() != Some(&me)
+                && m.state == DeliveryState::Delivered
+                && counts_as_mention(m, &me, conv, muted, &state.user_groups)
+        })
+        .count();
+    if let Some(t) = state.threads.get_mut(root) {
+        t.read_to = Some(ts.clone());
+    }
+    let Some(conv) = state.conversations.get_mut(&root.conversation) else {
+        return;
+    };
+    let n = u32::try_from(read).unwrap_or(u32::MAX);
+    if n == 0 || conv.thread_mentions == 0 {
+        return;
+    }
+    conv.thread_mentions = conv.thread_mentions.saturating_sub(n);
+    fx.push(Effect::Changed(Changed::Conversations));
+    fx.push(Effect::Persist(PersistOp::Conversations(vec![
+        conv.clone(),
+    ])));
+}
+
+/// The provider's whole thread mention state: every held conversation takes
+/// its count (none when missing), and the rows that changed are stored so the
+/// cached sidebar paints them.
+pub(crate) fn thread_mention_counts(
+    state: &mut WorkspaceState,
+    by: std::collections::HashMap<ConversationId, u32>,
+    fx: &mut Vec<Effect>,
+) {
+    let mut changed = Vec::new();
+    for c in state.conversations.values_mut() {
+        let n = by.get(&c.id).copied().unwrap_or(0);
+        if c.thread_mentions != n {
+            c.thread_mentions = n;
+            changed.push(c.clone());
+        }
+    }
+    if !changed.is_empty() {
+        fx.push(Effect::Changed(Changed::Conversations));
+        fx.push(Effect::Persist(PersistOp::Conversations(changed)));
+    }
 }

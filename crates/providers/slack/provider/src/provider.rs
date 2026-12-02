@@ -32,7 +32,7 @@ use crate::huddles::map_room;
 use crate::map::{
     group_dm_fallback_open, level_value, map_bookmark, map_conversation, map_counts, map_dnd,
     map_error, map_events_as, map_inbox, map_message_as, map_notify_prefs, map_pin, map_profile,
-    map_saved, map_user, ts_opt, user_id,
+    map_saved, map_user, thread_mentions_of, ts_opt, user_id,
 };
 
 /// Upper bound on `chat.scheduledMessages.list` pages fetched in all.
@@ -1137,6 +1137,7 @@ impl ChatProvider for SlackProvider {
                 .map(|c| {
                     let count = by_id.get(c.id.as_str()).copied();
                     let mut conv = map_conversation(c, count, &lookup);
+                    conv.thread_mentions = thread_mentions_of(&counts.threads, &c.id);
                     if let Some(open) = group_dm_fallback_open(c, count, now_secs) {
                         conv.is_open = open;
                     }
@@ -1853,7 +1854,7 @@ impl ChatProvider for SlackProvider {
                 .iter()
                 .chain(&c.mpims)
                 .chain(&c.ims)
-                .map(map_counts)
+                .map(|k| map_counts(k, &c.threads))
                 .collect())
         })
     }
