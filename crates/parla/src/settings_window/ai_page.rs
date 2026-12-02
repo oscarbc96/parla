@@ -422,6 +422,7 @@ impl SettingsView {
             this.update(cx, |v, cx| {
                 if saved {
                     input.update(cx, |t, cx| t.set_text("", cx));
+                    crate::semantic_index::restart(cx);
                 }
                 if let Some(ui) = v.ai.as_mut() {
                     ui.key_failed = !saved;
@@ -451,6 +452,9 @@ impl SettingsView {
                 None => false,
             };
             this.update(cx, |v, cx| {
+                if removed {
+                    crate::semantic_index::restart(cx);
+                }
                 if let Some(ui) = v.ai.as_mut() {
                     ui.key_failed = !removed;
                     if removed && ui.key_for.as_deref() == Some(name.as_str()) {

@@ -15,7 +15,7 @@ use ai::{
 use components::ask::{AskEvent, AskState};
 use components::index_progress::IndexRowState;
 use domain::test_support::{FakeProvider, cid, conv, member, mid, uid};
-use domain::{Message, PersistOp};
+use domain::{Message, PersistOp, SecretText};
 use futures::FutureExt as _;
 use futures::StreamExt as _;
 use futures::future::BoxFuture;
@@ -372,4 +372,34 @@ fn wanted_needs_every_switch() {
     assert_eq!(semantic_index::wanted(&s), None, "no consent");
     s.cloud_consent.push("google".into());
     assert_eq!(semantic_index::wanted(&s).as_deref(), Some("e"));
+}
+
+#[gpui::test]
+fn restarting_the_indexer_rebuilds_its_client_with_the_saved_key(cx: &mut TestAppContext) {
+    let cloud = r#"{ "ai": { "enabled": true, "provider": "openai", "model": "gpt-4.1-mini",
+        "cloud_consent": ["openai"],
+        "embeddings_model": "text-embedding-3-small", "semantic_search": true } }"#;
+    let mut t = open(cx, cloud, true);
+    assert!(t.indexer(|g| g.is_running()));
+    // From here on every client built records the key it was given.
+    let keys: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let model = t.model.clone();
+    let seen = keys.clone();
+    t.vcx.update(|_, cx| {
+        cx.set_global(AiClients::new(move |c| {
+            seen.lock()
+                .unwrap()
+                .push(c.api_key.as_ref().map(|k| k.to_string()));
+            Ok(Arc::new(model.clone()) as Arc<dyn AiClient>)
+        }));
+        let secrets = cx.global::<AppSecrets>().clone();
+        futures::executor::block_on(secrets.set("ai/openai", SecretText::new("sk-new"))).unwrap();
+        semantic_index::restart(cx);
+    });
+    t.settle("the rebuilt client", |_| !keys.lock().unwrap().is_empty());
+    assert_eq!(
+        keys.lock().unwrap().as_slice(),
+        [Some("sk-new".to_owned())],
+        "the restarted indexer reads the key saved after it started"
+    );
 }

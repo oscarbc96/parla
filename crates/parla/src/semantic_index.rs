@@ -452,6 +452,14 @@ pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
         .send(Wake::Workspaces(keys));
 }
 
+/// Restarts the indexer so it rebuilds its client with the key now saved.
+pub fn restart(cx: &mut App) {
+    if cx.has_global::<SemanticIndexer>() {
+        cx.global_mut::<SemanticIndexer>().running = None;
+    }
+    sync(cx);
+}
+
 /// Starts, restarts or stops the indexer to match the settings.
 pub fn sync(cx: &mut App) {
     let Some(s) = cx
