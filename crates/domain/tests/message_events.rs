@@ -135,6 +135,26 @@ fn message_updated_replaces_every_copy_and_keeps_flags() {
 }
 
 #[test]
+fn message_updated_without_client_msg_id_keeps_the_held_one() {
+    let mut s = state();
+    let mut first = msg("c1", "1.000000", "root");
+    first.client_msg_id = Some(domain::test_support::cmid("cm"));
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::MessageUpdated(first)),
+    );
+    let new = msg("c1", "1.000000", "edited");
+    reduce(&mut s, Input::Provider(ProviderEvent::MessageUpdated(new)));
+    let w = &s.windows[&cid("c1")].messages()[0];
+    assert_eq!(&*w.text, "edited");
+    assert_eq!(w.client_msg_id, Some(domain::test_support::cmid("cm")));
+    assert_eq!(
+        thread(&s).root.as_ref().unwrap().client_msg_id,
+        Some(domain::test_support::cmid("cm"))
+    );
+}
+
+#[test]
 fn thread_updated_sets_summary_on_held_roots() {
     let mut s = state();
     let fx = reduce(

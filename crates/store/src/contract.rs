@@ -135,6 +135,28 @@ pub async fn replace_message_updates_in_place(s: &dyn Store) {
     assert_eq!(got[0].files.len(), 1);
 }
 
+pub async fn replace_without_client_msg_id_keeps_the_stored_one(s: &dyn Store) {
+    let w = ws("a");
+    let mut a = msg("C1", "1.000000", "old");
+    a.client_msg_id = Some(cmid("cm"));
+    put(s, &w, "C1", vec![a]).await;
+    s.apply(&w, PersistOp::ReplaceMessage(msg("C1", "1.000000", "new")))
+        .await
+        .unwrap();
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(&*got[0].text, "new");
+    assert_eq!(got[0].client_msg_id, Some(cmid("cm")));
+    put(s, &w, "C1", vec![msg("C1", "1.000000", "newer")]).await;
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(&*got[0].text, "newer");
+    assert_eq!(got[0].client_msg_id, Some(cmid("cm")));
+    let mut b = msg("C1", "1.000000", "newest");
+    b.client_msg_id = Some(cmid("other"));
+    s.apply(&w, PersistOp::ReplaceMessage(b)).await.unwrap();
+    let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
+    assert_eq!(got[0].client_msg_id, Some(cmid("other")));
+}
+
 pub async fn reactions_replace_whole_set(s: &dyn Store) {
     let w = ws("a");
     put(s, &w, "C1", vec![msg("C1", "1.000000", "x")]).await;
