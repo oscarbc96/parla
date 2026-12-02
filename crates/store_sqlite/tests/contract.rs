@@ -69,6 +69,7 @@ case!(
     drafts_keep_the_latest_edit_time,
     drafts_treat_equal_thread_timestamps_as_one,
     sidebar_collapsed_round_trip_and_expand_deletes,
+    last_open_round_trip_replace_and_clear,
     search_finds_plain_text,
     edit_updates_search_text,
     message_lookup_by_ts,

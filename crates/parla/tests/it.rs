@@ -76,6 +76,7 @@ mod reminder_alerts;
 mod reminders_local;
 mod removal;
 mod remove_workspace;
+mod reopen_last;
 mod ringer;
 mod search;
 mod semantic_index;

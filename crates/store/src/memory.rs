@@ -23,6 +23,7 @@ struct Workspace {
     outbox: HashMap<ClientMsgId, OutboxItem>,
     drafts: HashMap<DraftKey, (ComposedText, i64)>,
     collapsed: std::collections::BTreeSet<String>,
+    last_open: Option<ConversationId>,
     schedules: BTreeMap<ScheduleId, LocalSchedule>,
     notify_prefs: HashMap<ConversationId, ConversationPrefs>,
     notify_extras: HashMap<ConversationId, domain::NotifyExtras>,
@@ -564,6 +565,23 @@ impl Store for MemoryStore {
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, ConversationPrefs>, StoreError>> {
         let r = self.peek(ws, |w| w.notify_prefs.clone());
+        async move { r }.boxed()
+    }
+
+    fn last_open(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<ConversationId>, StoreError>> {
+        let r = self.peek(ws, |w| w.last_open.clone());
+        async move { r }.boxed()
+    }
+
+    fn last_open_put(
+        &self,
+        ws: &WorkspaceKey,
+        conversation: Option<ConversationId>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.last_open = conversation);
         async move { r }.boxed()
     }
 

@@ -197,6 +197,18 @@ pub trait Store: Send + Sync + 'static {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, NotifyExtras>, StoreError>>;
+    /// The conversation the main window showed last (kept by Parla, so a
+    /// restart reopens it); `None` when none was.
+    fn last_open(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<ConversationId>, StoreError>>;
+    /// Remembers the main window's conversation (`None`: none is open).
+    fn last_open_put(
+        &self,
+        ws: &WorkspaceKey,
+        conversation: Option<ConversationId>,
+    ) -> BoxFuture<'_, Result<(), StoreError>>;
     /// The conversations the user starred.
     fn local_starred(
         &self,
