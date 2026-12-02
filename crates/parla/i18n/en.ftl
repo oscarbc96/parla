@@ -10,7 +10,7 @@
 # unused-ok: shortcuts-area-navigation shortcuts-area-messages shortcuts-area-composer shortcuts-area-calls shortcuts-area-app shortcuts-area-text
 # unused-ok: call-window-title call-window-title-empty
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
-# unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
+# unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-readout-title settings-readout-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
 # unused-ok: settings-ai-switch-title settings-ai-switch-desc settings-ai-semantic-title settings-ai-semantic-desc settings-ai-providers-title settings-ai-providers-desc settings-ai-connection-title settings-ai-connection-desc settings-ai-privacy-title settings-ai-privacy-desc settings-ai-provider-ollama settings-ai-provider-lmstudio settings-ai-provider-openai-compatible settings-ai-provider-anthropic settings-ai-provider-openai settings-ai-provider-google
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
 # unused-ok: settings-calls-preview-off settings-calls-preview-starting settings-calls-preview-denied settings-calls-preview-failed
@@ -780,6 +780,19 @@ settings-advanced-title = Advanced
 settings-advanced-subtitle = Memory, logs and recovery. The defaults keep Parla light; change them only if you need to.
 settings-memory-title = Memory
 settings-memory-desc = Upper bounds. Parla never grows past them.
+settings-readout-title = Right now
+settings-readout-desc = Live readout against the performance budgets, read once a second while this page is on screen.
+settings-readout-memory = Memory
+settings-readout-cpu = Idle CPU
+settings-readout-wakeups = Wakeups at idle
+settings-readout-frame = Scroll frame
+settings-readout-mb = { NUMBER($value) } / { NUMBER($limit) } MB
+settings-readout-pct = { NUMBER($value, minimumFractionDigits: 2) } / { NUMBER($limit, minimumFractionDigits: 2) }%
+settings-readout-per-min = { NUMBER($value) } / { NUMBER($limit) } per min
+settings-readout-ms-budget = { NUMBER($limit, minimumFractionDigits: 1) } ms budget
+settings-readout-measuring = Measuring…
+settings-readout-not-on-platform = Not on this platform
+settings-readout-over = Over budget
 settings-advanced-image-cache = Image cache
 settings-advanced-image-cache-help = Applies the next time Parla starts.
 settings-advanced-message-window = Messages kept in memory per conversation
