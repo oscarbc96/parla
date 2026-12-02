@@ -29,6 +29,46 @@ fn cap(scope: &VectorScope) -> i64 {
 const FLOOR: &str = "SELECT ts_key, ts FROM messages WHERE plain <> '' \
      ORDER BY ts_key DESC, ts DESC LIMIT 1 OFFSET ?1";
 
+/// The statements `vectors_put` runs on every batch (none may scan the
+/// table; the purge and trim run only on a model change or an overflow).
+const PUT_MODEL: &str = "SELECT model FROM embeddings_state";
+const PUT_COUNT: &str = "SELECT n FROM embeddings_state";
+const PUT_UPSERT: &str = "INSERT INTO embeddings \
+     (conversation_id, ts, ts_key, model, dim, vector) \
+     SELECT conversation_id, ts, ts_key, ?3, ?4, ?5 FROM messages \
+     WHERE conversation_id = ?1 AND ts = ?2 AND plain <> '' \
+     ON CONFLICT (conversation_id, ts) DO UPDATE SET \
+     ts_key = excluded.ts_key, model = excluded.model, dim = excluded.dim, \
+     vector = excluded.vector";
+
+impl SqliteStore {
+    /// `EXPLAIN QUERY PLAN` detail lines of the statements every
+    /// `vectors_put` batch runs.
+    #[cfg(feature = "test-support")]
+    pub fn explain_vectors_put(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Vec<String>, StoreError>> {
+        self.read(ws, |c, _| {
+            let mut out = Vec::new();
+            for sql in [PUT_MODEL, PUT_COUNT, PUT_UPSERT] {
+                let mut st = c
+                    .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .map_err(db)?;
+                let n = st.parameter_count();
+                let args = vec![rusqlite::types::Value::Null; n];
+                let rows = st
+                    .query_map(rusqlite::params_from_iter(args), |r| r.get::<_, String>(3))
+                    .map_err(db)?;
+                for r in rows {
+                    out.push(r.map_err(db)?);
+                }
+            }
+            Ok(out)
+        })
+    }
+}
+
 impl VectorIndex for SqliteStore {
     fn vectors_pending_after(
         &self,
@@ -119,17 +159,16 @@ impl VectorIndex for SqliteStore {
         let (model, cap) = (scope.model.clone(), cap(scope));
         self.write(ws, move |c, _| {
             // A model change: the old vectors cannot be compared with the new.
-            c.execute("DELETE FROM embeddings WHERE model <> ?1", [&model])
-                .map_err(db)?;
-            {
-                let mut st = c
-                    .prepare_cached(
-                        "INSERT OR REPLACE INTO embeddings \
-                         (conversation_id, ts, ts_key, model, dim, vector) \
-                         SELECT conversation_id, ts, ts_key, ?3, ?4, ?5 FROM messages \
-                         WHERE conversation_id = ?1 AND ts = ?2 AND plain <> ''",
-                    )
+            // Checked against the stored model, not by scanning the table.
+            let current: Option<String> = c.query_row(PUT_MODEL, [], |r| r.get(0)).map_err(db)?;
+            if current.as_deref() != Some(model.as_str()) {
+                c.execute("DELETE FROM embeddings WHERE model <> ?1", [&model])
                     .map_err(db)?;
+                c.execute("UPDATE embeddings_state SET model = ?1", [&model])
+                    .map_err(db)?;
+            }
+            {
+                let mut st = c.prepare_cached(PUT_UPSERT).map_err(db)?;
                 for (id, vector) in rows {
                     st.execute(params![
                         &*id.conversation.0,
@@ -144,9 +183,7 @@ impl VectorIndex for SqliteStore {
             // Older than the window: dropped, so the index stays bounded.
             // Only when the index outgrew the window: finding the window's
             // edge walks `cap` rows, too much to do after every batch.
-            let stored: i64 = c
-                .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
-                .map_err(db)?;
+            let stored: i64 = c.query_row(PUT_COUNT, [], |r| r.get(0)).map_err(db)?;
             if stored > cap {
                 c.execute(
                     "DELETE FROM embeddings WHERE ts_key < (SELECT ts_key FROM messages \
