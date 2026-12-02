@@ -182,6 +182,11 @@ impl Workspaces {
         }
     }
 
+    /// Whether `id` is a main window (not Settings, a pop-out or a call window).
+    pub fn is_main_window(&self, id: gpui::WindowId) -> bool {
+        self.window_index(id).is_some()
+    }
+
     /// The session main window `id` shows, once it has started.
     pub fn session_in(&self, id: gpui::WindowId) -> Option<Entity<WorkspaceSession>> {
         self.shown_in(id).and_then(|k| self.session(k))

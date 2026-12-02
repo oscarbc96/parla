@@ -59,6 +59,21 @@ fn windows_path(cx: &App) -> PathBuf {
     window_state::path_in(&data_dir(cx))
 }
 
+/// Whether window `window` is a pop-out of conversation `c` of workspace `ws`.
+pub fn shows_conversation(
+    window: gpui::WindowId,
+    ws: &WorkspaceKey,
+    c: &ConversationId,
+    cx: &App,
+) -> bool {
+    registry(cx).is_some_and(|r| {
+        r.entries.iter().any(|e| {
+            e.handle.window_id() == window
+                && matches!(&e.target, PopOutTarget::Conversation { ws: w, id } if w == ws && id == c)
+        })
+    })
+}
+
 /// Every open pop-out with its current bounds, in registry order.
 fn saved_windows(cx: &mut App) -> Vec<SavedWindow> {
     let entries = registry(cx).map(|r| r.entries.clone()).unwrap_or_default();
