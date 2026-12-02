@@ -2315,6 +2315,156 @@ fn settings_notifications() {
     }
 }
 
+/// The overrides table's rows, fixed (synthetic names); edits are dropped.
+struct FixedOverrides(Vec<parla::settings_window::OverrideRow>);
+
+impl parla::settings_window::OverridesSource for FixedOverrides {
+    fn rows(&self, _: &gpui::App) -> Vec<parla::settings_window::OverrideRow> {
+        self.0.clone()
+    }
+    fn set(
+        &self,
+        _: &parla::settings_window::OverrideRow,
+        _: domain::ConversationPrefs,
+        _: domain::NotifyExtras,
+        _: &mut gpui::App,
+    ) {
+    }
+}
+
+/// Three overrides in two workspaces, as on the SettingsNotifications board.
+fn sample_overrides() -> Vec<parla::settings_window::OverrideRow> {
+    use domain::{ConversationKind as K, ConversationPrefs, NotifyExtras, NotifyLevel as L};
+    let row = |ws: &str, ws_name: &str, id: &str, kind, name: &str, level, muted, sound_off| {
+        parla::settings_window::OverrideRow {
+            workspace: settings::WorkspaceKey::new("fake", ws),
+            workspace_name: ws_name.to_string().into(),
+            conversation: domain::ConversationId(id.into()),
+            kind,
+            name: name.to_string().into(),
+            prefs: ConversationPrefs { level, muted },
+            extras: NotifyExtras {
+                sound_off,
+                ..Default::default()
+            },
+        }
+    };
+    vec![
+        row(
+            "W1",
+            "Northwind Studio",
+            "C1",
+            K::Channel,
+            "eng-desktop",
+            L::All,
+            false,
+            false,
+        ),
+        row(
+            "W1",
+            "Northwind Studio",
+            "C2",
+            K::Channel,
+            "announcements",
+            L::Default,
+            true,
+            true,
+        ),
+        row(
+            "W2",
+            "Fieldwork",
+            "C3",
+            K::PrivateChannel,
+            "leadership",
+            L::Mentions,
+            false,
+            false,
+        ),
+    ]
+}
+
+/// Settings › Notifications scrolled down to the sound tiles and the
+/// per-conversation overrides (`rows`; none shows the empty state), with
+/// the first row's Notify menu open when `menu`.
+fn settings_overrides(name: &str, rows: Vec<parla::settings_window::OverrideRow>, menu: bool) {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let rows = rows.clone();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Notifications,
+                    )
+                    .with_notify_overrides(std::rc::Rc::new(FixedOverrides(rows)))
+                })
+            },
+        );
+        h.settle();
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_OVERRIDES_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        if menu {
+            h.app()
+                .update(|cx| w.update(cx, |v, _, cx| v.open_override_notify_menu(0, cx)))
+                .unwrap();
+            h.settle();
+        }
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(SUITE, name, &v, &img, Tolerance::default());
+    }
+}
+
+/// How far the overrides scenarios scroll Notifications: from the sound tiles
+/// to the end of the page.
+const SETTINGS_OVERRIDES_SCROLL: f32 = 380.0;
+
+/// The overrides table with three rows (the SettingsNotifications board).
+#[test]
+fn settings_notifications_overrides() {
+    settings_overrides(
+        "settings_notifications_overrides",
+        sample_overrides(),
+        false,
+    );
+}
+
+/// No conversation has its own level or sound: the table's empty state.
+#[test]
+fn settings_notifications_overrides_empty() {
+    settings_overrides("settings_notifications_overrides_empty", Vec::new(), false);
+}
+
+/// The first row's Notify pill open: the levels and Muted, floating.
+#[test]
+fn settings_notifications_override_menu() {
+    settings_overrides(
+        "settings_notifications_override_menu",
+        sample_overrides(),
+        true,
+    );
+}
+
 /// The theme editor over Appearance (the ThemeEditor board): the Sidebar
 /// group of a fork of the built-in theme with three tokens edited, so the
 /// header shows Unsaved and the count, the rows their changed dots and the

@@ -325,6 +325,8 @@
     "settings-nav": { "$value": "220px", "$description": "Width of the Settings navigation column." },
     "settings-label": { "$value": "200px", "$description": "Width of the section title column on a Settings page." },
     "settings-row-label-min": { "$value": "160px", "$description": "Least width of a Settings row's label before its control wraps below it, so long (translated) labels wrap by words, never by letters." },
+    "settings-notify-column": { "$value": "168px", "$description": "Width of the Notify column of the Settings per-conversation overrides table, room for its longest level." },
+    "settings-sound-name": { "$value": "80px", "$description": "Width of the sound name on a Settings sound tile, so the waveforms line up." },
     "settings-content-max": { "$value": "560px", "$description": "Maximum width of the controls column on a Settings page." },
     "settings-inset": { "$value": "10px", "$description": "Inset shared by Settings navigation items, the search field and the density card." },
     "segment-pad": { "$value": "3px", "$description": "Padding inside a segmented control frame." },

@@ -44,6 +44,7 @@ mod device_tests;
 mod gif_page;
 mod keymap_page;
 mod mcp_page;
+mod notify_overrides;
 mod plugin_browser;
 pub mod theme_editor;
 mod theme_editor_page;
@@ -59,6 +60,7 @@ pub use gif_page::{
 };
 pub use keymap_page::context_label;
 pub use mcp_page::{McpChange, McpWorkspaceField, mcp_client_config};
+pub use notify_overrides::{OverrideRow, OverridesSource};
 
 /// A page of the Settings window, in the order of the navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -632,6 +634,11 @@ pub struct SettingsView {
     pub(crate) device_open: Option<calls_page::DeviceSide>,
     /// The Notifications page's huddle ringtone select is open.
     ringtone_open: bool,
+    /// The overrides table's open pill menu, if any.
+    override_menu: Option<notify_overrides::OverrideMenu>,
+    /// Where the overrides table reads and writes; `None`: the running
+    /// sessions.
+    overrides: Option<Rc<dyn OverridesSource>>,
     /// The devices listed when a device select last opened.
     pub(crate) device_names: (Vec<String>, Vec<String>),
     /// The cameras listed when the camera select last opened.
@@ -753,6 +760,8 @@ impl SettingsView {
             code_font_open: false,
             device_open: None,
             ringtone_open: false,
+            override_menu: None,
+            overrides: None,
             device_names: (Vec::new(), Vec::new()),
             camera_names: Vec::new(),
             camera_preview: None,
@@ -2953,27 +2962,8 @@ impl SettingsView {
             }
         }));
 
-        let sound = self.wire(
-            switch(
-                "settings-sound",
-                m.sound_on,
-                &colors,
-                themes::parla_tokens(cx.theme()).switch_thumb,
-            ),
-            cx,
-            |v, _, cx| {
-                let on = v.settings(cx).notifications.sound == SOUND_OFF;
-                let value = if on { SOUND_ON } else { SOUND_OFF };
-                v.apply(NotificationsChange::Sound(value.into()), cx)
-            },
-        );
-        let sound_body = settings_row(
-            t!(l, "settings-sound-label").into_owned(),
-            None,
-            sound,
-            &colors,
-            subtle,
-        );
+        let sound_body = self.sound_tiles(l, cx);
+        let overrides_body = self.overrides_table(window, l, cx);
 
         let quiet = self.wire(
             switch(
@@ -3229,6 +3219,14 @@ impl SettingsView {
             ))
             .child(Self::section(
                 l,
+                "settings-overrides-title",
+                "settings-overrides-desc",
+                overrides_body,
+                false,
+                cx,
+            ))
+            .child(Self::section(
+                l,
                 "settings-huddles-title",
                 "settings-huddles-desc",
                 huddles_body,
@@ -3307,9 +3305,12 @@ impl SettingsView {
         self.session_subs = sessions
             .iter()
             .map(|s| {
-                cx.subscribe(s, |_, _, ev: &crate::session::SessionEvent, cx| {
+                cx.subscribe(s, |v, _, ev: &crate::session::SessionEvent, cx| {
                     use crate::session::SessionEvent as E;
-                    if matches!(ev, E::Session | E::Connection) {
+                    // A level or sound set from a conversation's bell shows in
+                    // the Notifications page's overrides table.
+                    let overrides = *ev == E::NotifyPrefs && v.page == Page::Notifications;
+                    if overrides || matches!(ev, E::Session | E::Connection) {
                         cx.notify();
                     }
                 })

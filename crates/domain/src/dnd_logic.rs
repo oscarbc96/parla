@@ -139,6 +139,53 @@ pub(crate) fn set_extras(
     }));
 }
 
+/// A conversation whose notifications differ from the defaults: its level,
+/// its mute flag or its sound. Settings, Notifications lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotifyOverride<'a> {
+    pub conversation: &'a ConversationId,
+    /// The level and mute flag in force (the provider's when it keeps them).
+    pub prefs: ConversationPrefs,
+    pub extras: NotifyExtras,
+}
+
+/// Every known conversation with a custom level, mute or sound, by name.
+/// Thread replies and a timed mute alone are not listed: the table edits
+/// the level and the sound.
+pub fn notify_overrides(state: &WorkspaceState) -> Vec<NotifyOverride<'_>> {
+    let mut rows: Vec<(&crate::model::Conversation, NotifyOverride<'_>)> = state
+        .conversations
+        .values()
+        .filter_map(|c| {
+            let prefs = state
+                .prefs_for(&c.id)
+                .copied()
+                .unwrap_or(ConversationPrefs {
+                    muted: c.is_muted,
+                    ..Default::default()
+                });
+            let extras = state
+                .local_notify_extras
+                .get(&c.id)
+                .copied()
+                .unwrap_or_default();
+            let custom = prefs.level != crate::people::NotifyLevel::Default
+                || prefs.muted
+                || extras.sound_off;
+            custom.then_some((
+                c,
+                NotifyOverride {
+                    conversation: &c.id,
+                    prefs,
+                    extras,
+                },
+            ))
+        })
+        .collect();
+    rows.sort_by_cached_key(|(c, _)| (c.name.to_lowercase(), c.id.clone()));
+    rows.into_iter().map(|(_, o)| o).collect()
+}
+
 /// The unix time of the earliest timed mute; the shell arms one timer for it.
 pub fn next_mute_deadline(state: &WorkspaceState) -> Option<i64> {
     state

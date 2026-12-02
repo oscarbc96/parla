@@ -51,6 +51,7 @@ mod mute_timer;
 mod nav_history;
 mod new_divider;
 mod notifications;
+mod notify_overrides;
 mod official_plugins;
 mod onboarding;
 mod open_huddle;

@@ -25,6 +25,7 @@ mod native_call;
 mod notify;
 mod notify_extras;
 mod notify_m3;
+mod notify_overrides;
 mod outbox;
 mod presence;
 mod profiles;

@@ -390,6 +390,8 @@ fn layout_matches_tokens() {
             ("settings-nav", LAYOUT_SETTINGS_NAV),
             ("settings-label", LAYOUT_SETTINGS_LABEL),
             ("settings-row-label-min", LAYOUT_SETTINGS_ROW_LABEL_MIN),
+            ("settings-notify-column", LAYOUT_SETTINGS_NOTIFY_COLUMN),
+            ("settings-sound-name", LAYOUT_SETTINGS_SOUND_NAME),
             ("settings-content-max", LAYOUT_SETTINGS_CONTENT_MAX),
             ("settings-inset", LAYOUT_SETTINGS_INSET),
             ("segment-pad", LAYOUT_SEGMENT_PAD),
