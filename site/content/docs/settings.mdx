@@ -395,6 +395,15 @@ focus. A window behind another app or on a second monitor stays awake; workspace
 go lean only while it is minimized, hidden, completely covered or the display is
 asleep.
 
+**Right now** compares Parla with its performance budgets: memory, idle CPU,
+wakeups at idle and the scroll frame budget. A bar turns red and shows a warning
+icon when a value is over its limit. Parla reads these about once a second, and
+only while the Advanced page is on screen: leave the page, hide or minimize the
+window, or close Settings and the readout stops. While it runs it adds about one
+wakeup a second of its own. Wakeups are not reported on Windows, and the scroll
+frame row shows the budget only, because Parla does not time its frames during
+normal use.
+
 **Logs and diagnostics** can open the logs folder or export one redacted text
 file with the version, operating system, settings, recent log lines and
 performance counters. Tokens, cookies, message text, addresses and workspace
