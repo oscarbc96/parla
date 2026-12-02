@@ -14,7 +14,10 @@ use domain::{
     Block, CallCard, CallKind, Capabilities, ConversationId, Huddle, HuddleId, Member,
     MessageWindow, RichText, UserId, WorkspaceState,
 };
-use gpui::{App, AppContext as _, Entity, TestAppContext};
+use gpui::{
+    App, AppContext as _, Entity, IntoElement, ParentElement as _, Styled as _, TestAppContext,
+    div, prelude::*,
+};
 use jiff::Timestamp;
 use settings::{SidebarSettings, WorkspaceKey};
 
@@ -80,6 +83,7 @@ fn sidebar_shows_huddle_count() {
 struct Src {
     state: WorkspaceState,
     joined: Vec<ConversationId>,
+    start_ok: bool,
 }
 
 impl HuddleSource for Src {
@@ -94,6 +98,9 @@ impl HuddleSource for Src {
     }
     fn join_huddle(&mut self, c: ConversationId, _: &mut App) {
         self.joined.push(c);
+    }
+    fn can_start_huddle(&self) -> bool {
+        self.start_ok
     }
 }
 
@@ -112,6 +119,7 @@ fn setup(cx: &mut TestAppContext, h: Option<Huddle>) -> Entity<Src> {
     cx.new(|_| Src {
         state,
         joined: vec![],
+        start_ok: false,
     })
 }
 
@@ -179,6 +187,67 @@ fn no_huddle_no_bar(cx: &mut TestAppContext) {
     let s = setup(cx, None);
     let (bar, vcx) = cx.add_window_view(move |_, cx| HuddleBar::new(s, cid("C1"), cx));
     assert!(vcx.update(|_, cx| bar.read(cx).view(cx)).is_none());
+}
+
+/// The bar above the timeline and a marker under it, to measure what the bar
+/// takes.
+struct Column(Entity<HuddleBar<Src>>);
+
+impl gpui::Render for Column {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(self.0.clone())
+            .child(
+                div()
+                    .debug_selector(|| "below-bar".into())
+                    .h(gpui::px(10.0)),
+            )
+    }
+}
+
+fn column(s: Entity<Src>, cx: &mut TestAppContext) -> &mut gpui::VisualTestContext {
+    let (_, vcx) = cx.add_window_view(move |_, cx| {
+        let bar = cx.new(|cx| HuddleBar::new(s, cid("C1"), cx));
+        Column(bar)
+    });
+    vcx.run_until_parked();
+    vcx
+}
+
+/// No huddle runs, even where one could be started: the bar draws nothing and
+/// takes no height (starting one is the header's Huddle button).
+#[gpui::test]
+fn idle_bar_draws_nothing_even_when_a_huddle_could_start(cx: &mut TestAppContext) {
+    let s = setup(cx, None);
+    s.update(cx, |s, _| s.start_ok = true);
+    let vcx = column(s, cx);
+    assert!(
+        vcx.debug_bounds("huddle-bar-idle").is_none(),
+        "no Start row"
+    );
+    assert!(
+        vcx.debug_bounds("huddle-start").is_none(),
+        "no Start button"
+    );
+    assert!(vcx.debug_bounds("huddle-bar").is_none());
+    let below = vcx.debug_bounds("below-bar").expect("marker");
+    assert_eq!(below.origin.y, gpui::px(0.0), "no height reserved");
+}
+
+/// A live huddle here: the awareness bar with Join, whatever Start would do.
+#[gpui::test]
+fn live_huddle_draws_the_awareness_bar_with_join(cx: &mut TestAppContext) {
+    let s = setup(cx, Some(huddle("C1", &["u2", "u3"], NOW - 12 * 60)));
+    s.update(cx, |s, _| s.start_ok = true);
+    let vcx = column(s, cx);
+    assert!(vcx.debug_bounds("huddle-bar").is_some(), "awareness bar");
+    assert!(vcx.debug_bounds("huddle-join").is_some(), "Join");
+    assert!(vcx.debug_bounds("huddle-start").is_none());
+    let below = vcx.debug_bounds("below-bar").expect("marker");
+    assert!(below.origin.y > gpui::px(0.0), "the bar takes its row");
 }
 
 #[gpui::test]

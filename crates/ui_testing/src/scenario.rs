@@ -431,7 +431,7 @@ pub struct Scenario {
     pub video: Option<components::VideoStageModel>,
     /// Screen sharing over the call window (with `call_window`).
     pub share: Option<ShareStage>,
-    /// The provider can start huddles: the bar offers Start where none runs.
+    /// The provider can start huddles: the header offers Huddle where none runs.
     pub start_huddle: bool,
     /// The realtime connection is down (unsent messages show "Queued").
     pub offline: bool,
@@ -1171,7 +1171,8 @@ fn call_window_huddle() -> Scenario {
     s
 }
 
-/// No huddle runs: the bar offers Start huddle.
+/// No huddle runs where one can start: no bar above the timeline, the
+/// header's Huddle button starts one.
 fn huddle_start() -> Scenario {
     let mut s = general("huddle_start", Vec::new());
     s.start_huddle = true;

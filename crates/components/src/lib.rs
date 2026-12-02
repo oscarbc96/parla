@@ -159,7 +159,10 @@ pub use header::{
     ConversationTab, HeaderActions, HeaderInfo, NotifyMenuFn, PinsFn, TabFn, ToggleFn,
     conversation_header, dm_presence, header_info, menu_anchor,
 };
-pub use huddle_bar::{BarView, HuddleAction, HuddleBar, HuddleSource, huddle_action};
+pub use huddle_bar::{
+    BarView, HuddleAction, HuddleBar, HuddleSource, huddle_action,
+    start_button as huddle_start_button,
+};
 pub use icon::{Icon, IconName};
 pub use links::{LinkAction, open_link};
 pub use message_actions::{MessageAction, actions_for};

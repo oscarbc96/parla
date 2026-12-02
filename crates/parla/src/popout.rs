@@ -594,8 +594,47 @@ impl Render for PopoutView {
                 .into_any_element(),
         };
         let content = match &self.kind {
-            PopoutKind::Conversation { .. } => {
-                crate::titlebar::column(div().size_full().child(body)).into_any_element()
+            PopoutKind::Conversation { conversation, .. } => {
+                // No conversation header here: the top strip carries the
+                // Huddle button where one can start (a live huddle shows the
+                // bar's Join instead).
+                let start = (components::huddle_action(self.session.read(cx), conversation, cx)
+                    == Some(components::HuddleAction::Start))
+                .then(|| {
+                    let (session, c) = (self.session.clone(), conversation.clone());
+                    components::huddle_start_button(
+                        "popout-huddle",
+                        move |_, cx| {
+                            let c = c.clone();
+                            session.update(cx, |s, cx| {
+                                components::HuddleSource::join_huddle(s, c, cx)
+                            });
+                        },
+                        cx,
+                    )
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .size_full()
+                    .child(
+                        crate::titlebar::strip()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .h_auto()
+                            .min_h(crate::titlebar::top_inset())
+                            .px(themes::metrics::SPACE_4)
+                            .children(start),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .child(div().size_full().child(body)),
+                    )
+                    .into_any_element()
             }
             PopoutKind::Thread { panel, .. } => {
                 let toggle_view = cx.entity().downgrade();
