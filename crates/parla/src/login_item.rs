@@ -239,6 +239,11 @@ impl LoginItems {
         ) else {
             return;
         };
+        // An unreadable settings.json leaves defaults in the store: they are
+        // not the user's choice, so the OS state stays as it is.
+        if store.last_error().is_some() {
+            return;
+        }
         let want = store.current().launch_at_login;
 
         // Never touch the item when the setting is off, except to disable it.

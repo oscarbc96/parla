@@ -328,11 +328,31 @@ fn bind_keymap(cx: &mut App, paths: &ConfigPaths) -> Vec<String> {
     let mut warnings = Vec::new();
     let default_path = std::path::Path::new("default keymap");
     let default = parse_keymap(default_path, DEFAULT_KEYMAP).unwrap_or_default();
-    let user_text = std::fs::read_to_string(&paths.keymap).unwrap_or_default();
-    let user: Vec<KeymapBlock> = match parse_keymap(&paths.keymap, &user_text) {
+    // Only a missing file is an empty keymap; any other read error keeps the
+    // last good bindings and warns, like a parse error.
+    let read = match std::fs::read_to_string(&paths.keymap) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+    };
+    let (user_text, parsed) = match read {
+        Ok(text) => {
+            let parsed = parse_keymap(&paths.keymap, &text).map_err(|e| e.to_string());
+            (text, parsed)
+        }
+        Err(e) => {
+            // Keep what is live: the shortcuts page edits that text.
+            let live = cx
+                .try_global::<crate::shortcuts::LiveKeymap>()
+                .map(|l| l.user.clone())
+                .unwrap_or_default();
+            (live, Err(format!("{}: {e}", paths.keymap.display())))
+        }
+    };
+    let user: Vec<KeymapBlock> = match parsed {
         Ok(blocks) => blocks,
         Err(e) => {
-            warnings.push(e.to_string());
+            warnings.push(e);
             // Keep the last good bindings while the file does not parse.
             cx.try_global::<LastGoodKeymap>()
                 .map(|g| g.0.clone())
