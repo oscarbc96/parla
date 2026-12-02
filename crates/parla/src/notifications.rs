@@ -453,6 +453,12 @@ impl Notifications {
         self
     }
 
+    /// Plays the notification sound once (the Settings sound tile's preview).
+    pub fn preview_sound(&self) {
+        let sound = self.0.sound.borrow().clone();
+        sound.play();
+    }
+
     /// Replaces the platform permission checker (tests use a fake).
     pub fn with_permissions(self, permissions: Rc<dyn PermissionChecker>) -> Self {
         *self.0.permissions.borrow_mut() = permissions;

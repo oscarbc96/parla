@@ -5,7 +5,7 @@
 # unused-ok: action-ai-ask
 # unused-ok: error-session-expired error-not-allowed error-rate-limited error-network error-detail error-unsupported error-too-large error-removal-running
 # unused-ok: message-edit-failed message-delete-failed shell-unknown-provider shell-bootstrap-timeout file-error-no-download file-error-download-failed file-error-needs-connection file-error-refused huddle-open-in call-fallback-browser call-fallback-app call-native-fallback-browser call-native-fallback-app call-native-no-mic call-native-failed call-helper-crashed call-switch-title call-switch-leave call-switch-stay
-# unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-tray-title settings-tray-desc settings-links-title settings-links-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
+# unused-ok: settings-language-title settings-language-desc settings-startup-title settings-startup-desc settings-dock-title settings-dock-desc settings-tray-title settings-tray-desc settings-links-title settings-links-desc settings-messages-title settings-messages-desc settings-updates-title settings-updates-desc settings-page-general settings-page-appearance settings-page-notifications settings-page-keymap settings-page-workspaces settings-page-privacy settings-page-calls settings-page-ai settings-page-plugins settings-page-mcp settings-page-advanced settings-theme-title settings-theme-desc settings-accent-title settings-accent-desc settings-composer-title settings-composer-desc settings-density-title settings-density-desc settings-sidebar-title settings-sidebar-desc settings-desktop-title settings-desktop-desc settings-keywords-title settings-keywords-desc settings-sound-title settings-sound-desc settings-overrides-title settings-overrides-desc settings-quiet-title settings-quiet-desc settings-huddles-title settings-huddles-desc settings-quiet-mon settings-quiet-tue settings-quiet-wed settings-quiet-thu settings-quiet-fri settings-quiet-sat settings-quiet-sun settings-typography-title settings-typography-desc
 # unused-ok: action-call-toggle-mute action-call-leave action-call-show-window action-call-toggle-video-window action-call-toggle-keep-on-top action-call-show-mini-window
 # unused-ok: shortcuts-area-navigation shortcuts-area-messages shortcuts-area-composer shortcuts-area-calls shortcuts-area-app shortcuts-area-text
 # unused-ok: call-window-title call-window-title-empty
@@ -545,7 +545,17 @@ settings-keywords-desc = Treat these words like a mention.
 settings-keywords-add = Add a keyword...
 settings-sound-title = Sound
 settings-sound-desc = Parla's own sound. Volume follows the system.
-settings-sound-label = Play a sound for notifications
+settings-overrides-title = Per conversation
+settings-overrides-desc = Overrides win over the defaults above.
+settings-overrides-conversation = Conversation
+settings-overrides-notify = Notify
+settings-overrides-sound = Sound
+settings-overrides-muted = Muted
+settings-overrides-remove = Remove override
+settings-overrides-empty = No conversation has its own level or sound. Set one from a conversation's notifications menu.
+settings-sound-subtle = Subtle
+settings-sound-none = None
+settings-sound-play = Play { $sound }
 settings-quiet-title = Quiet hours
 settings-quiet-desc = Pause notifications on a schedule. Mentions still badge.
 settings-quiet-from = From

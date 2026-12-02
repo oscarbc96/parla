@@ -522,6 +522,12 @@ pub const LAYOUT_SETTINGS_LABEL: Pixels = px(200.0);
 /// Token `layout.settings-row-label-min`.
 pub const LAYOUT_SETTINGS_ROW_LABEL_MIN: Pixels = px(160.0);
 
+/// Token `layout.settings-notify-column`.
+pub const LAYOUT_SETTINGS_NOTIFY_COLUMN: Pixels = px(168.0);
+
+/// Token `layout.settings-sound-name`.
+pub const LAYOUT_SETTINGS_SOUND_NAME: Pixels = px(80.0);
+
 /// Token `layout.settings-content-max`.
 pub const LAYOUT_SETTINGS_CONTENT_MAX: Pixels = px(560.0);
 

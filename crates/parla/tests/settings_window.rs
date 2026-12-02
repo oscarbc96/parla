@@ -582,7 +582,7 @@ fn notification_controls_write_their_keys(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (_view, vcx) = open_on(cx, &paths, Page::Notifications);
     click(vcx, "settings-desktop-all");
-    click(vcx, "settings-sound");
+    click(vcx, "settings-sound-none");
     click(vcx, "settings-huddle-ring");
     click(vcx, "settings-quiet");
     let s = stored(&paths);
@@ -696,8 +696,8 @@ fn a_quick_double_click_toggles_back_before_the_reload(cx: &mut TestAppContext) 
 fn the_quick_double_click_holds_on_every_page(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let (view, vcx) = open_on(cx, &paths, Page::Notifications);
-    click(vcx, "settings-sound");
-    click(vcx, "settings-sound");
+    click(vcx, "settings-sound-none");
+    click(vcx, "settings-sound-subtle");
     assert_eq!(stored(&paths).notifications.sound, "subtle");
     click(vcx, "settings-nav-appearance");
     click(vcx, "settings-sidebar-unreads");

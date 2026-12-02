@@ -18,6 +18,12 @@ use themes::{ThemeColors, metrics};
 use crate::controls::focus_style;
 use crate::text_input::TextInput;
 
+/// A bare control frame for a caller to style and wire: a tab stop with the
+/// focus ring and a `debug_selector` equal to its id.
+pub fn focus_target(id: impl Into<SharedString>, colors: &ThemeColors) -> Stateful<Div> {
+    focusable(&id.into(), colors)
+}
+
 /// A control frame that takes the keyboard focus and shows the ring.
 fn focusable(id: &SharedString, colors: &ThemeColors) -> Stateful<Div> {
     let selector = id.to_string();
@@ -372,6 +378,173 @@ pub fn select_trigger_with(
         )
 }
 
+/// The closed select of a table cell (the board's `.pill`): the value in
+/// small muted text and a chevron, 24 pt tall. `open` rings the border.
+pub fn pill_trigger(
+    id: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    open: bool,
+    colors: &ThemeColors,
+) -> Stateful<Div> {
+    let id = id.into();
+    focusable(&id, colors)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(metrics::SPACE_2)
+        .h(PILL_HEIGHT)
+        .px(metrics::SPACE_4)
+        .rounded(metrics::RADIUS_SM)
+        .border_1()
+        .border_color(if open {
+            colors.border_focused
+        } else {
+            colors.border
+        })
+        .bg(colors.surface_background)
+        .text_size(metrics::FONT_SIZE_XS)
+        .text_color(colors.text_muted)
+        .child(value.into())
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::ChevDown)
+                .size(metrics::FONT_SIZE_XS)
+                .color(colors.text_muted),
+        )
+}
+
+/// Height of a [`pill_trigger`].
+pub const PILL_HEIGHT: Pixels = metrics::SPACE_8;
+
+/// Bar heights of a sound tile's waveform: a decaying pluck, drawn from the
+/// spacing scale.
+const WAVE: [Pixels; 22] = [
+    metrics::SPACE_2,
+    metrics::SPACE_6,
+    metrics::SPACE_7,
+    metrics::SPACE_6,
+    metrics::SPACE_5,
+    metrics::SPACE_4,
+    metrics::SPACE_6,
+    metrics::SPACE_5,
+    metrics::SPACE_4,
+    metrics::SPACE_5,
+    metrics::SPACE_4,
+    metrics::SPACE_3,
+    metrics::SPACE_4,
+    metrics::SPACE_3,
+    metrics::SPACE_2,
+    metrics::SPACE_3,
+    metrics::SPACE_2,
+    metrics::SPACE_2,
+    metrics::SPACE_3,
+    metrics::SPACE_2,
+    metrics::SPACE_2,
+    metrics::SPACE_2,
+];
+
+/// A sound tile (the board's `.snd`): the sound's name and a waveform, which
+/// pick it, and an optional `play` button that previews it; a tile without
+/// one (None) has no waveform either. The picked tile has the accent ring.
+/// `select` carries the id; `play` is the caller's.
+pub fn sound_tile(
+    select: Stateful<Div>,
+    name: impl Into<SharedString>,
+    selected: bool,
+    play: Option<Stateful<Div>>,
+    colors: &ThemeColors,
+) -> Div {
+    let audible = play.is_some();
+    let wave = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap(metrics::SPACE_1)
+        .overflow_hidden()
+        .children(WAVE.iter().filter(|_| audible).map(|h| {
+            div()
+                .flex_none()
+                .w(metrics::SPACE_1)
+                .h(*h)
+                .rounded(metrics::SPACE_1)
+                .bg(colors.border_strong)
+        }));
+    div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap(metrics::SPACE_4)
+        .h(metrics::LAYOUT_SETTING_ROW)
+        .pr(metrics::SPACE_3)
+        .rounded(metrics::RADIUS_FLOATING)
+        .border_1()
+        .border_color(if selected {
+            colors.element_background
+        } else {
+            colors.border
+        })
+        .bg(colors.surface_background)
+        .when(selected, |d| {
+            // The radio cards' 1 px accent ring outside the border.
+            d.shadow(vec![gpui::BoxShadow {
+                color: colors.element_background,
+                offset: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                blur_radius: gpui::px(0.0),
+                spread_radius: gpui::px(1.0),
+                inset: false,
+            }])
+        })
+        .child(
+            select
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .pl(metrics::SPACE_5)
+                .rounded(metrics::RADIUS_FLOATING)
+                .text_size(metrics::FONT_SIZE_SM)
+                .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                .text_color(colors.text)
+                .child(
+                    div()
+                        .flex_none()
+                        .w(metrics::LAYOUT_SETTINGS_SOUND_NAME)
+                        .child(name.into()),
+                )
+                .child(wave),
+        )
+        .children(play)
+}
+
+/// A sound tile's play button: a round accent-soft button with the volume
+/// glyph. `label` names it ("Play Subtle").
+pub fn play_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    colors: &ThemeColors,
+    soft_text: gpui::Hsla,
+) -> Stateful<Div> {
+    let id = id.into();
+    focusable(&id, colors)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(metrics::LAYOUT_TITLEBAR_BUTTON)
+        .rounded(metrics::RADIUS_FULL)
+        .bg(colors.accent_soft)
+        .role(gpui::Role::Button)
+        .aria_label(label.into())
+        .child(
+            crate::icon::Icon::new(crate::icon::IconName::Volume)
+                .size(metrics::ICON_SIZE_SM)
+                .color(soft_text),
+        )
+}
+
 /// One row of an open select list; the current one carries a check mark.
 pub fn select_option(
     id: impl Into<SharedString>,
@@ -437,6 +610,31 @@ struct SelectState {
 pub fn select(
     id: impl Into<SharedString>,
     trigger: Stateful<Div>,
+    options: Option<Vec<Stateful<Div>>>,
+    colors: &ThemeColors,
+    on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    select_below(
+        id,
+        trigger,
+        metrics::LAYOUT_ROW_COZY,
+        options,
+        colors,
+        on_dismiss,
+        window,
+        cx,
+    )
+}
+
+/// [`select`] for a trigger `height` tall (a [`pill_trigger`]): the list
+/// hangs right under it.
+#[allow(clippy::too_many_arguments)]
+pub fn select_below(
+    id: impl Into<SharedString>,
+    trigger: Stateful<Div>,
+    height: Pixels,
     options: Option<Vec<Stateful<Div>>>,
     colors: &ThemeColors,
     on_dismiss: impl Fn(&mut Window, &mut App) + 'static,
@@ -565,7 +763,7 @@ pub fn select(
                 gpui::deferred(
                     gpui::anchored()
                         .anchor(gpui::Anchor::TopRight)
-                        .offset(gpui::point(gpui::px(0.), metrics::LAYOUT_ROW_COZY))
+                        .offset(gpui::point(gpui::px(0.), height))
                         .child(div().py(metrics::SPACE_1).occlude().child(list)),
                 )
                 .priority(1),
