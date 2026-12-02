@@ -110,8 +110,12 @@ enum Link {
     Parla(ParlaLink),
     /// An http(s) URL: a provider permalink or a web page.
     Web(Url),
-    /// `mailto:` and every other parseable scheme: opened outside.
+    /// `mailto:`: opened outside.
     External(String),
+    /// Any other scheme: a provider's own app link when a provider parses
+    /// it, otherwise nothing. Never handed to the OS, which may send a scheme
+    /// Parla handles straight back.
+    Scheme(Url),
     /// Nothing the app can open.
     Ignored,
 }
@@ -126,7 +130,7 @@ fn classify(url: &str) -> Link {
     match parsed.scheme() {
         "https" | "http" => Link::Web(parsed),
         "mailto" => Link::External(url.to_string()),
-        _ => Link::Ignored,
+        _ => Link::Scheme(parsed),
     }
 }
 
@@ -146,6 +150,10 @@ pub(crate) fn resolve_url_with(
             }
             ResolvedLink::OpenBrowser(url.to_string())
         }
+        Link::Scheme(parsed) => match workspaces.map(|w| resolve_permalink(&parsed, w, cx)) {
+            Some(PermalinkResolution::Resolved(jump)) => jump,
+            _ => ResolvedLink::Ignored,
+        },
         Link::External(url) => ResolvedLink::OpenBrowser(url),
         Link::Ignored => ResolvedLink::Ignored,
     }
@@ -232,7 +240,8 @@ fn resolve_permalink(
         let Some(parsed) = factory.parse_permalink(url) else {
             continue;
         };
-        let Some(ws) = match_workspace_hint(&parsed.workspace_hint, workspaces, cx) else {
+        let Some(ws) = match_workspace_hint(factory.id(), &parsed.workspace_hint, workspaces, cx)
+        else {
             unmatched = true;
             continue;
         };
@@ -286,12 +295,13 @@ pub fn should_queue_while_starting(url: &str, cx: &App) -> bool {
     match classify(url) {
         Link::Parla(ParlaLink::Open { url }) => unmatched(&url),
         Link::Parla(ParlaLink::Conversation { .. } | ParlaLink::Thread { .. }) => true,
-        Link::Web(parsed) => unmatched(&parsed),
+        Link::Web(parsed) | Link::Scheme(parsed) => unmatched(&parsed),
         Link::External(_) | Link::Ignored => false,
     }
 }
 
 fn match_workspace_hint(
+    provider: &settings::ProviderId,
     hint: &str,
     w: &crate::workspaces::Workspaces,
     cx: &App,
@@ -300,6 +310,10 @@ fn match_workspace_hint(
         let Some(session) = w.session(&account.key) else {
             continue;
         };
+        // A link in the provider's own scheme names the workspace by id.
+        if account.key.provider == *provider && account.key.id.0 == hint {
+            return Some(account.key.clone());
+        }
         let origin = session.read(cx).web_origin();
         let Some(origin) = origin else { continue };
         if origin_matches_hint(&origin, hint) {
@@ -328,20 +342,18 @@ pub fn handle_open_url(
 }
 
 /// The trimmed URL to intercept from a quick-switcher paste, when it is a lone
-/// `parla://`, `https://` or `http://` link and not text that merely contains a URL.
+/// `<scheme>://` link (`parla://`, `https://`, a provider's own app link) and
+/// not text that merely contains a URL.
 pub fn lone_pasted_link(text: &str) -> Option<&str> {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         return None;
     }
-    if trimmed.starts_with("parla://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("http://")
-    {
-        Some(trimmed)
-    } else {
-        None
-    }
+    let (scheme, _) = trimmed.split_once("://")?;
+    let mut chars = scheme.chars();
+    let starts_with_letter = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
+    (starts_with_letter && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .then_some(trimmed)
 }
 
 fn origin_matches_hint(origin: &str, hint: &str) -> bool {

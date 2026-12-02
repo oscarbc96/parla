@@ -22,7 +22,7 @@ pub use files::map_file;
 pub use map::{
     group_dm_fallback_open, map_conversation, map_events_as, map_message, map_message_as, map_user,
 };
-pub use permalink::parse_permalink;
+pub use permalink::{LINK_SCHEMES, parse_permalink};
 pub use provider::{ConnTune, SlackProvider, WsOptions};
 pub use search::{snippet, to_query};
 pub use sign_in::SlackSignIn;

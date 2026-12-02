@@ -89,6 +89,9 @@
   "tray": true, // menu-bar icon with workspace badges; closing the window keeps Parla running in it
   "dock_icon": "always", // macOS: always | with_window (hide the Dock icon while the window is closed) | never (menu bar only); the last two need tray
   "launch_at_login": false, // start Parla at login, hidden behind the menu-bar icon
+  "links": {
+    "open_in_parla": false // macOS app: send the providers' own app links to Parla; off gives them back
+  },
   "plugins": {
     "auto_update": false, // apply updates that ask for no new permissions at start
     "dev_paths": [] // folders loaded as dev plugins

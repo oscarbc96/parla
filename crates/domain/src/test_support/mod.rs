@@ -1899,6 +1899,7 @@ pub struct FakeFactory {
     accounts: Mutex<Option<Vec<AccountInfo>>>,
     removed: Mutex<Vec<WorkspaceKey>>,
     permalink: Option<PermalinkParser>,
+    link_schemes: &'static [&'static str],
 }
 
 type PermalinkParser = Arc<dyn Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync>;
@@ -1912,6 +1913,7 @@ impl Default for FakeFactory {
             accounts: Mutex::new(None),
             removed: Mutex::new(Vec::new()),
             permalink: None,
+            link_schemes: &[],
         }
     }
 }
@@ -1933,6 +1935,12 @@ impl FakeFactory {
         f: impl Fn(&url::Url) -> Option<crate::ParsedPermalink> + Send + Sync + 'static,
     ) -> Self {
         self.permalink = Some(Arc::new(f));
+        self
+    }
+
+    /// Claims `schemes` as the provider's own link schemes.
+    pub fn with_link_schemes(mut self, schemes: &'static [&'static str]) -> Self {
+        self.link_schemes = schemes;
         self
     }
 
@@ -2021,5 +2029,9 @@ impl ProviderFactory for FakeFactory {
 
     fn parse_permalink(&self, url: &url::Url) -> Option<crate::ParsedPermalink> {
         self.permalink.as_ref().and_then(|f| f(url))
+    }
+
+    fn link_schemes(&self) -> &'static [&'static str] {
+        self.link_schemes
     }
 }

@@ -116,7 +116,13 @@ fn quick_switcher_paste_intercepts_only_lone_links() {
         lone_pasted_link("https://example.test one https://example.test/two"),
         None
     );
+    // A provider's own scheme (copied from its app) is a link too.
+    assert_eq!(
+        lone_pasted_link("fakechat://channel?team=w1&id=C1"),
+        Some("fakechat://channel?team=w1&id=C1")
+    );
     assert_eq!(lone_pasted_link("not a url"), None);
+    assert_eq!(lone_pasted_link("note:remember"), None);
     assert_eq!(lone_pasted_link(""), None);
 }
 
@@ -170,6 +176,9 @@ impl ProviderFactory for LateFactory {
     }
     fn parse_permalink(&self, url: &url::Url) -> Option<ParsedPermalink> {
         self.inner.parse_permalink(url)
+    }
+    fn link_schemes(&self) -> &'static [&'static str] {
+        self.inner.link_schemes()
     }
 }
 
@@ -259,7 +268,24 @@ fn registry_for(p: Arc<FakeProvider>) -> ProviderRegistry {
     let signed_in = Arc::new(AtomicBool::new(true));
     let inner = FakeFactory::default()
         .with_provider(p.clone())
+        .with_link_schemes(&["fakechat"])
         .with_permalink_parser(|url| {
+            // The provider's own scheme names the workspace by id.
+            if url.scheme() == "fakechat" {
+                if url.host_str() != Some("channel") {
+                    return None;
+                }
+                let q = |key: &str| {
+                    url.query_pairs()
+                        .find_map(|(k, v)| (k == key).then(|| v.into_owned()))
+                };
+                return Some(ParsedPermalink {
+                    workspace_hint: Arc::from(q("team")?),
+                    conversation: ConversationId(Arc::from(q("id")?)),
+                    ts: None,
+                    thread: None,
+                });
+            }
             let host = url.host_str()?;
             if host != "acme.example.test" && host != "nomatch.example.test" {
                 return None;
@@ -330,6 +356,43 @@ async fn permalink_for_signed_in_workspace_jumps(cx: &mut TestAppContext) {
             "expected a jump target for the permalink message"
         );
     });
+}
+
+/// A link in the provider's own URL scheme (what the OS sends Parla once it
+/// handles the scheme) opens the conversation in the workspace it names.
+#[gpui::test]
+async fn provider_scheme_link_opens_the_conversation(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = provider();
+    p.add_conversation(conv("C2", "random"));
+    let registry = registry_for(p.clone());
+    let (view, cx) = cx.add_window_view(|window, cx| RootView::new(&registry, store(), window, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| assert!(v.session().is_some()));
+
+    view.update_in(cx, |v, window, cx| {
+        v.open_link_url("fakechat://channel?team=w1&id=C2".into(), window, cx);
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        assert_eq!(
+            v.shown_conversation(),
+            Some(&ConversationId(Arc::from("C2")))
+        );
+    });
+
+    // Another workspace, or a form that names no conversation, is not opened
+    // in the browser: the OS would hand the link straight back to Parla.
+    for url in [
+        "fakechat://channel?team=nobody&id=C2",
+        "fakechat://file?team=w1&id=F1",
+    ] {
+        let resolved = cx.update(|_, cx| resolve_url(url, cx));
+        assert_eq!(resolved, ResolvedLink::Ignored, "{url}");
+    }
+    // A scheme no provider claims stays ignored, as before.
+    let resolved = cx.update(|_, cx| resolve_url("otherchat://channel?team=w1&id=C2", cx));
+    assert_eq!(resolved, ResolvedLink::Ignored);
 }
 
 #[gpui::test]

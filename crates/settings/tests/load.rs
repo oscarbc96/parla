@@ -30,6 +30,23 @@ fn defaults_match_spec() {
     assert!(!s.launch_at_login);
     assert!(s.windows.restore);
     assert!(s.notifications.show_preview);
+    assert!(!s.links.open_in_parla, "the link handler is opt-in");
+}
+
+#[test]
+fn links_open_in_parla_round_trips() {
+    let u = user(r#"{"links":{"open_in_parla":true}}"#);
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert!(s.links.open_in_parla);
+    let text = serde_json::to_string(&s).unwrap();
+    let back = parse_layers(&[default_layer(), user(&text)]).unwrap();
+    assert!(back.links.open_in_parla);
+    let off = parse_layers(&[
+        default_layer(),
+        user(r#"{"links":{"open_in_parla":false}}"#),
+    ])
+    .unwrap();
+    assert!(!off.links.open_in_parla);
 }
 
 #[test]

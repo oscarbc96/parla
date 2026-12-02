@@ -29,16 +29,17 @@ per què i manté els últims paràmetres vàlids fins que ho arreglis.
 
 ## General
 
-| Control                                          | Què fa                                                                                   |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant         |
-| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat        |
-| Restaura les finestres de l'última sessió        | Reobre la finestra principal i les finestres emergents amb la seva última mida i posició |
-| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús              |
-| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà   |
-| Rellotge                                         | 24 o 12 hores als missatges                                                              |
-| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                |
-| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                   |
+| Control                                          | Què fa                                                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Idioma de la interfície                          | Sistema (mostra l'idioma en ús), anglès, espanyol o català. S'aplica a l'instant                    |
+| Obre Parla en iniciar la sessió                  | Inicia Parla en entrar. Amb la icona de la barra de menús activa, s'inicia amagat                   |
+| Restaura les finestres de l'última sessió        | Reobre la finestra principal i les finestres emergents amb la seva última mida i posició            |
+| Dock i barra de menús                            | macOS: tots dos, Dock només amb una finestra oberta, o només barra de menús                         |
+| Icona de la safata                               | Linux: mostra Parla a la safata del sistema; tancar la finestra la manté en marxa allà              |
+| Obre els enllaços de converses a Parla           | Desactivat per defecte. Envia a Parla els enllaços de l'app del teu servei de xat (vegeu més avall) |
+| Rellotge                                         | 24 o 12 hores als missatges                                                                         |
+| Imatges en línia                                 | Sempre, En fer clic o Mai                                                                           |
+| Comprova si hi ha actualitzacions automàticament | Consulta GitHub Releases com a màxim una vegada al dia                                              |
 
 **Comprova ara** executa una comprovació d'actualitzacions a l'instant. La línia
 del costat diu si tens la darrera versió i quan va comprovar Parla per última
@@ -48,6 +49,30 @@ La finestra Quant a mostra la versió, la compilació (commit, data i plataforma
 si estàs al dia i la llicència. **Comprova si hi ha actualitzacions** hi executa
 la mateixa comprovació, i **Copia la informació de versió** en copia els
 detalls.
+
+### Enllaços de converses
+
+**Obre els enllaços de converses a Parla** està desactivat per defecte. El que fa
+depèn de la plataforma:
+
+- **macOS** (Parla instal·lat com a app): en activar-lo, Parla demana a macOS que
+  li enviï els enllaços de la mateixa app del servei de xat, els que fan servir
+  altres apps i pàgines web per obrir la seva app d'escriptori. Per a Slack és
+  `slack://`, i Parla obre un enllaç `slack://channel?team=…&id=…` com aquella
+  conversa a l'espai de treball amb la sessió iniciada que coincideix. Parla
+  recorda quina app tenia aquests enllaços abans i li passa qualsevol enllaç que
+  Parla no pugui obrir, com un enllaç a un fitxer o a una app. En desactivar-lo,
+  els enllaços tornen a aquella app. Si abans no els tenia cap app, macOS no
+  permet esborrar l'elecció, així que continuen arribant a Parla fins que una
+  altra app els reclami. Si Parla s'executa des d'un binari solt (`cargo run`),
+  l'interruptor no està disponible.
+- **Linux**: no disponible. Registrar-se necessita una entrada d'escriptori per a
+  `xdg-mime`, i Parla encara no s'empaqueta amb cap.
+- **Windows**: no disponible de moment.
+
+Una app que no és un navegador no pot reclamar els enllaços web (`https://`),
+així que continuen obrint-se al navegador. Copia'n un i enganxa'l al selector
+ràpid (`cmd-k`, `ctrl-k` a Linux i Windows) per obrir-lo a Parla.
 
 ## Aparença
 

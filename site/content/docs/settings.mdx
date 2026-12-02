@@ -35,6 +35,7 @@ good settings until you fix the file.
 | Restore windows from last session | Reopens the main and pop-out windows at their last size and position             |
 | Dock and menu bar                 | macOS: both, Dock only while a window is open, or menu bar only                  |
 | Tray icon                         | Linux: shows Parla in the system tray; closing the window keeps it running there |
+| Open conversation links in Parla  | Off by default. Sends your chat service's app links to Parla (see below)         |
 | Clock                             | 24-hour or 12-hour in messages                                                   |
 | Inline images                     | Always, On click or Never                                                        |
 | Check for updates automatically   | Checks GitHub Releases at most once a day                                        |
@@ -45,6 +46,28 @@ you are on the latest version and when Parla last checked.
 The About window shows the version, the build (commit, date and platform),
 whether you are up to date and the licence. **Check for updates** there runs the
 same check, and **Copy version info** copies the details.
+
+### Conversation links
+
+**Open conversation links in Parla** is off by default. What it does depends on
+the platform:
+
+- **macOS** (Parla installed as an app): turning it on asks macOS to send the
+  chat service's own app links to Parla, the links other apps and web pages use
+  to open its desktop app. For Slack that is `slack://`, and Parla opens a
+  `slack://channel?team=…&id=…` link as that conversation in the matching
+  signed-in workspace. Parla remembers which app had those links before and
+  hands it any link Parla cannot open, such as a file or app link. Turning the
+  switch off gives the links back to that app. If no app had them before, macOS
+  has no way to clear the choice, so they keep coming to Parla until another app
+  claims them. Run from a bare binary (`cargo run`), the switch is unavailable.
+- **Linux**: unavailable. Registering needs a desktop entry for `xdg-mime`, and
+  Parla is not packaged with one yet.
+- **Windows**: unavailable for now.
+
+Web links (`https://`) cannot be claimed by an app that is not a browser, so
+they keep opening in your browser. Copy one and paste it into the quick switcher
+(`cmd-k`, `ctrl-k` on Linux and Windows) to open it in Parla.
 
 ## Appearance
 

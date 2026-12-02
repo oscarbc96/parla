@@ -31,6 +31,7 @@ pub mod fonts;
 pub mod huddles;
 pub mod idle_lock;
 pub mod instance;
+pub mod link_handler;
 pub mod links;
 pub mod local_schedules;
 pub mod log;

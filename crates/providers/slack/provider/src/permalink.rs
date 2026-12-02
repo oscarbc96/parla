@@ -3,10 +3,19 @@ use std::sync::Arc;
 use domain::{ConversationId, MessageTs, ParsedPermalink};
 use url::Url;
 
+/// The scheme Slack documents for deep links into its app
+/// (<https://docs.slack.dev/interactivity/deep-linking>).
+pub const LINK_SCHEMES: &[&str] = &["slack"];
+
 /// Parses a Slack web permalink into a neutral target.
 ///
 /// Shape: `https://<sub>.slack.com/archives/<C>/p<16 digits>[?thread_ts=..]`.
+/// Also parses the app deep link to a channel or conversation,
+/// `slack://channel?team=<T>&id=<C>`, whose workspace hint is the team id.
 pub fn parse_permalink(url: &Url) -> Option<ParsedPermalink> {
+    if LINK_SCHEMES.contains(&url.scheme()) {
+        return parse_app_link(url);
+    }
     if url.scheme() != "https" {
         return None;
     }
@@ -36,6 +45,23 @@ pub fn parse_permalink(url: &Url) -> Option<ParsedPermalink> {
         conversation: ConversationId(Arc::from(conversation)),
         ts: Some(MessageTs(Arc::from(ts))),
         thread: thread.map(|t| MessageTs(Arc::from(t))),
+    })
+}
+
+fn parse_app_link(url: &Url) -> Option<ParsedPermalink> {
+    if url.host_str() != Some("channel") {
+        return None;
+    }
+    let param = |key: &str| {
+        url.query_pairs()
+            .find_map(|(k, v)| (k == key).then(|| v.into_owned()))
+            .filter(|v| !v.is_empty())
+    };
+    Some(ParsedPermalink {
+        workspace_hint: Arc::from(param("team")?),
+        conversation: ConversationId(Arc::from(param("id")?)),
+        ts: None,
+        thread: None,
     })
 }
 

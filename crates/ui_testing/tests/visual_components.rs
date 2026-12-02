@@ -2829,6 +2829,11 @@ fn settings_general_linux_tray() {
                         parla::settings_window::Page::General,
                     )
                     .with_desktop_icon(parla::settings_window::DesktopIcon::Tray)
+                    .with_link_handler(
+                        parla::link_handler::LinkHandlerStatus::Unavailable(
+                            parla::link_handler::Unavailable::Linux,
+                        ),
+                    )
                 })
             },
         );
@@ -2836,6 +2841,79 @@ fn settings_general_linux_tray() {
         assert_matches(
             SUITE,
             "settings_general_linux_tray",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+/// The General page with "Open conversation links in Parla" on, where macOS
+/// lets Parla handle the providers' app links.
+#[test]
+fn settings_general_links_on() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(&paths.settings, r#"{ "links": { "open_in_parla": true } }"#).unwrap();
+        h.app()
+            .update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT.into(),
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::General,
+                    )
+                    .with_link_handler(parla::link_handler::LinkHandlerStatus::Available)
+                })
+            },
+        );
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_general_links_on",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
+/// The General page where Parla cannot be the link handler (Windows: no icon
+/// section): the switch is unavailable and says why. At the minimum size.
+#[test]
+fn settings_general_links_unavailable() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::General,
+                    )
+                    .with_desktop_icon(parla::settings_window::DesktopIcon::Hidden)
+                    .with_link_handler(
+                        parla::link_handler::LinkHandlerStatus::Unavailable(
+                            parla::link_handler::Unavailable::Windows,
+                        ),
+                    )
+                })
+            },
+        );
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_general_links_unavailable",
             &v,
             &img,
             Tolerance::default(),

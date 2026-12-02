@@ -179,6 +179,13 @@ fn main() {
             || AppCredentials::Dev(parla::providers::DevCredentials(dev_file.clone())),
         ));
         let registry = registry(rt.clone(), creds);
+        // The providers' own app-link schemes, for "Open conversation links in Parla".
+        let link_schemes = registry
+            .factories()
+            .iter()
+            .flat_map(|f| f.link_schemes().iter().map(|s| (*s).to_string()))
+            .collect();
+        parla::link_handler::LinkHandlers::install_real(cx, link_schemes);
         let cache_mb = cx.global::<SettingsStore>().current().storage.cache_mb;
         let store_dir = settings::paths::data_dir().join("store");
         // Shared with the idle lock, which empties its cache when it locks.

@@ -155,6 +155,8 @@ pub enum GeneralChange {
     UpdatesCheck(bool),
     /// The tray icon (the Linux General page's switch).
     Tray(bool),
+    /// "Open conversation links in Parla".
+    OpenLinks(bool),
 }
 
 /// What the General page offers for the app's icon outside the window.
@@ -193,6 +195,7 @@ impl GeneralChange {
             Self::InlineImages(_) => &["messages", "inline_images"],
             Self::UpdatesCheck(_) => &["updates", "check"],
             Self::Tray(_) => &["tray"],
+            Self::OpenLinks(_) => &["links", "open_in_parla"],
         }
     }
 
@@ -203,7 +206,8 @@ impl GeneralChange {
             Self::LaunchAtLogin(v)
             | Self::UpdatesCheck(v)
             | Self::RestoreWindows(v)
-            | Self::Tray(v) => serde_json::to_string(v),
+            | Self::Tray(v)
+            | Self::OpenLinks(v) => serde_json::to_string(v),
             Self::DockIcon(v) => serde_json::to_string(v),
             Self::Clock(v) => serde_json::to_string(v),
             Self::InlineImages(v) => serde_json::to_string(v),
@@ -229,6 +233,7 @@ pub struct GeneralModel {
     pub inline_images: InlineImages,
     pub updates_check: bool,
     pub tray: bool,
+    pub open_links: bool,
 }
 
 impl GeneralModel {
@@ -242,6 +247,7 @@ impl GeneralModel {
             inline_images: s.messages.inline_images,
             updates_check: s.updates.check,
             tray: s.tray,
+            open_links: s.links.open_in_parla,
         }
     }
 
@@ -669,6 +675,9 @@ pub struct SettingsView {
     plugin_browser: Option<plugin_browser::BrowserUi>,
     /// The General page's section for the icon outside the window.
     desktop_icon: DesktopIcon,
+    /// What the Links switch can do, pinned by the tests; `None` asks the
+    /// installed link handler.
+    link_handler: Option<crate::link_handler::LinkHandlerStatus>,
     /// The AI page's endpoint field, model list and connection state, made
     /// on first show.
     ai: Option<ai_page::AiUi>,
@@ -721,6 +730,13 @@ impl SettingsView {
         self.desktop_icon = desktop_icon;
         self
     }
+
+    /// Shows the Links switch as `status` says (the tests render another
+    /// platform's on any machine).
+    pub fn with_link_handler(mut self, status: crate::link_handler::LinkHandlerStatus) -> Self {
+        self.link_handler = Some(status);
+        self
+    }
 }
 
 impl SettingsView {
@@ -761,6 +777,7 @@ impl SettingsView {
             theme_editor: None,
             plugin_browser: None,
             desktop_icon: DesktopIcon::current(),
+            link_handler: None,
             ai: None,
         }
     }
@@ -1345,6 +1362,55 @@ impl SettingsView {
                 subtle,
             ));
 
+        // Links: the switch where Parla can be the handler, else why not.
+        let links_status = self
+            .link_handler
+            .unwrap_or_else(|| crate::link_handler::LinkHandlers::status(cx));
+        let thumb = themes::parla_tokens(cx.theme()).switch_thumb;
+        let links_row = match links_status {
+            crate::link_handler::LinkHandlerStatus::Available => settings_row(
+                t!(l, "settings-links-label").into_owned(),
+                Some(t!(l, "settings-links-help").into_owned().into()),
+                self.wire(
+                    switch("settings-open-links", m.open_links, &colors, thumb),
+                    cx,
+                    |v, _, cx| {
+                        let on = !v.settings(cx).links.open_in_parla;
+                        v.apply(GeneralChange::OpenLinks(on), cx)
+                    },
+                ),
+                &colors,
+                subtle,
+            ),
+            crate::link_handler::LinkHandlerStatus::Unavailable(why) => {
+                let reason = match why {
+                    crate::link_handler::Unavailable::NotBundled => {
+                        t!(l, "settings-links-unavailable-bundle")
+                    }
+                    crate::link_handler::Unavailable::Linux => {
+                        t!(l, "settings-links-unavailable-linux")
+                    }
+                    crate::link_handler::Unavailable::Windows => {
+                        t!(l, "settings-links-unavailable-windows")
+                    }
+                }
+                .into_owned();
+                settings_row(
+                    t!(l, "settings-links-label").into_owned(),
+                    Some(reason.into()),
+                    components::settings_controls::switch_unavailable(
+                        "settings-open-links",
+                        &colors,
+                        thumb,
+                        l,
+                    ),
+                    &colors,
+                    subtle,
+                )
+                .debug_selector(|| "settings-open-links-unavailable".into())
+            }
+        };
+
         let menu_strip = |cx: &mut Context<Self>, dots: usize, app: bool| {
             let mut strip = div()
                 .flex()
@@ -1653,6 +1719,12 @@ impl SettingsView {
             DesktopIcon::Hidden => {}
         }
         page.child(section(
+            "settings-links-title",
+            "settings-links-desc",
+            div().child(links_row),
+            false,
+        ))
+        .child(section(
             "settings-messages-title",
             "settings-messages-desc",
             messages_body,

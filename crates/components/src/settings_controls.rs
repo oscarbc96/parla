@@ -62,6 +62,21 @@ pub fn switch(
         .child(thumb)
 }
 
+/// A [`switch`] that cannot be turned on here: off, its track and thumb
+/// faded towards the background, out of the tab order and described as
+/// unavailable. Nothing is wired to it; the row says why.
+pub fn switch_unavailable(
+    id: impl Into<SharedString>,
+    colors: &ThemeColors,
+    thumb: gpui::Hsla,
+    l: &i18n::Localizer,
+) -> Stateful<Div> {
+    let mut faded = *colors;
+    faded.border_strong = themes::color::faded(colors.border_strong, colors.background, DISABLED);
+    let thumb = themes::color::faded(thumb, colors.background, DISABLED);
+    disabled(switch(id, false, &faded, thumb), l)
+}
+
 /// The sunken frame around the segments of a segmented control.
 pub fn segmented(segments: impl IntoIterator<Item = Stateful<Div>>, colors: &ThemeColors) -> Div {
     div()
