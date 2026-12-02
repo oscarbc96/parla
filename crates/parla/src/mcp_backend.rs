@@ -166,12 +166,15 @@ impl SessionIo {
             .unwrap_or_default();
         let complete = mcp::backend::thread_cache_complete(&cached, root, after.is_none(), limit);
         if complete || !remote {
+            // The root counts the replies: more than were returned means the
+            // cursor must lead to the rest.
+            let has_more = complete
+                && cached
+                    .first()
+                    .is_some_and(|r| r.reply_count as usize + 1 > cached.len());
             let messages = if after.is_none() { cached } else { Vec::new() };
             return Ok(Fetched {
-                value: HistoryPage {
-                    messages,
-                    has_more: false,
-                },
+                value: HistoryPage { messages, has_more },
                 provider_calls: 0,
             });
         }
