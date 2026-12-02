@@ -25,6 +25,10 @@ pub struct SlackMessageExt {
 #[serde(default)]
 pub struct SlackConversationExt {
     pub updated: Option<i64>,
+    /// Shared with another workspace or organisation (Slack Connect, Grid).
+    /// `Some` only when the payload carried a sharing flag; rows cached before
+    /// the flag existed decode to `None`.
+    pub shared: Option<bool>,
 }
 
 /// Wire version written before the JSON body; other versions decode to none.

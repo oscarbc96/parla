@@ -362,6 +362,11 @@ pub enum ProviderError {
 pub enum PersistOp {
     Conversations(Vec<Conversation>),
     Members(Vec<Member>),
+    /// Forgets a conversation the provider no longer lists: its row, messages
+    /// (and their search and embedding rows), gaps, drafts and local extras.
+    /// Unsent outbox and local schedule rows are not touched (the reducer
+    /// keeps a conversation that has any).
+    DeleteConversation(ConversationId),
     Messages {
         conversation: ConversationId,
         messages: Vec<Message>,

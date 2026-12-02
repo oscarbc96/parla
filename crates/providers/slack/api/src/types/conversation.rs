@@ -14,6 +14,11 @@ pub struct Conversation {
     pub is_private: bool,
     pub is_archived: bool,
     pub is_member: bool,
+    /// Shared with another workspace or organisation (Slack Connect, Grid).
+    /// `None`: the payload did not say.
+    pub is_shared: Option<bool>,
+    pub is_ext_shared: Option<bool>,
+    pub is_org_shared: Option<bool>,
     /// Direct and group conversations only: whether the user has it open in
     /// the sidebar. Absent means open (not verified against a capture).
     pub is_open: Option<bool>,
@@ -51,4 +56,24 @@ impl Paged for ConversationsPage {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ConversationInfo {
     pub channel: Conversation,
+}
+
+/// What `conversations.info` says about whether the user still has a channel.
+/// Unlike [`Conversation`], a missing `is_member` stays `None`: only an
+/// explicit `false` is an answer.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ConversationStatus {
+    pub is_member: Option<bool>,
+    pub is_archived: bool,
+    pub is_private: bool,
+    pub is_group: bool,
+    pub is_shared: bool,
+    pub is_ext_shared: bool,
+    pub is_org_shared: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct ConversationStatusInfo {
+    pub channel: ConversationStatus,
 }

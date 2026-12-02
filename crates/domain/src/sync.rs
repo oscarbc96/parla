@@ -75,6 +75,11 @@ impl FailedJobs {
             });
     }
 
+    /// Forgets a conversation that is gone.
+    pub fn forget(&mut self, conversation: &ConversationId) {
+        self.0.remove(conversation);
+    }
+
     pub fn after(&self, conversation: &ConversationId) -> Option<&MessageTs> {
         self.0.get(conversation).map(|f| &f.after)
     }

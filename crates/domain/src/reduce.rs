@@ -88,6 +88,10 @@ pub enum Input {
         result: Result<Message, ProviderError>,
     },
     OutboxLoaded(Vec<OutboxItem>),
+    /// The provider confirmed these cached channels are no longer the user's
+    /// (answer to `Effect::ConfirmGone`); they are dropped from the sidebar and
+    /// the store.
+    ConversationsGone(Vec<ConversationId>),
     Retry(ClientMsgId),
     /// The retry timer of `Effect::RetryOutbox` fired: send the next queued item.
     OutboxRetry,
@@ -408,6 +412,10 @@ pub enum Changed {
 #[derive(Clone, Debug)]
 pub enum Effect {
     Persist(PersistOp),
+    /// Ask the provider whether each cached channel is gone (the bootstrap
+    /// did not list it); answered with `Input::ConversationsGone`. Errors keep
+    /// the channel.
+    ConfirmGone(Vec<ConversationId>),
     FetchHistory {
         conversation: ConversationId,
         before: Option<MessageTs>,
@@ -518,8 +526,10 @@ pub enum Effect {
 pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
     let mut fx = Vec::new();
     collections::note_input(state, &input);
+    keep_nominated(state, &input);
     match input {
         Input::Bootstrapped(b) => bootstrapped(state, b, &mut fx),
+        Input::ConversationsGone(ids) => conversations_gone(state, ids, &mut fx),
         Input::CacheLoaded {
             conversations,
             members,
@@ -1049,6 +1059,7 @@ pub(crate) fn window<'a>(
 fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) {
     state.self_user = Some(b.self_user);
     state.name = b.workspace_name;
+    nominate_unlisted(state, &b.conversations, fx);
     for c in &b.conversations {
         state.conversations.insert(c.id.clone(), c.clone());
     }
@@ -1076,6 +1087,134 @@ fn bootstrapped(state: &mut WorkspaceState, b: Bootstrap, fx: &mut Vec<Effect>) 
     // User groups, for `@` completion and mentions of groups the user is in.
     if state.caps.user_groups {
         fx.push(Effect::FetchUserGroups);
+    }
+}
+
+/// The most cached channels one bootstrap asks the provider about.
+const MAX_GONE_CHECKS: usize = 32;
+
+/// A cached channel the bootstrap listing lacks is only a candidate: the
+/// listing may be partial (archived channels, shared or grid channels), so the
+/// shell asks the provider about each one (`Effect::ConfirmGone`) and answers
+/// with `Input::ConversationsGone` for the ones it confirms. Direct chats and
+/// groups are never candidates (a closed one is not listed), nor are archived
+/// channels or rows the user is not a member of. An empty listing is treated as
+/// a failed one.
+fn nominate_unlisted(
+    state: &mut WorkspaceState,
+    listed: &[crate::model::Conversation],
+    fx: &mut Vec<Effect>,
+) {
+    use crate::model::ConversationKind::{Channel, PrivateChannel};
+    let is_channel = |c: &crate::model::Conversation| matches!(c.kind, Channel | PrivateChannel);
+    if !state.caps.conversation_lookup || !listed.iter().any(is_channel) {
+        return;
+    }
+    state.gone_candidates.clear();
+    let ids: std::collections::HashSet<&ConversationId> = listed.iter().map(|c| &c.id).collect();
+    let mut candidates: Vec<&ConversationId> = state
+        .conversations
+        .values()
+        .filter(|c| is_channel(c) && c.is_member && !c.is_archived && !ids.contains(&c.id))
+        .map(|c| &c.id)
+        .collect();
+    // Channels asked about before (and kept) go last.
+    candidates.sort_by_key(|c| state.gone_asked.contains(*c));
+    let candidates: Vec<ConversationId> = candidates
+        .into_iter()
+        .take(MAX_GONE_CHECKS)
+        .cloned()
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    state.gone_candidates.extend(candidates.iter().cloned());
+    state.gone_asked.extend(candidates.iter().cloned());
+    fx.push(Effect::ConfirmGone(candidates));
+}
+
+/// Any sign the user still has a nominated channel withdraws the nomination:
+/// a live event for it, a membership or metadata change, a join or create
+/// result, a message sent to it.
+fn keep_nominated(state: &mut WorkspaceState, input: &Input) {
+    if state.gone_candidates.is_empty() {
+        return;
+    }
+    let mut touched: Vec<&ConversationId> = Vec::new();
+    match input {
+        Input::Provider(e) => match e {
+            ProviderEvent::MessagePosted(m) | ProviderEvent::MessageUpdated(m) => {
+                touched.push(&m.id.conversation)
+            }
+            ProviderEvent::MessageEdited { id, .. }
+            | ProviderEvent::MessageDeleted(id)
+            | ProviderEvent::ReactionChanged { id, .. }
+            | ProviderEvent::PinChanged { id, .. } => touched.push(&id.conversation),
+            ProviderEvent::ReadMarker { conversation, .. }
+            | ProviderEvent::ConversationMemberChanged { conversation, .. }
+            | ProviderEvent::BookmarksChanged(conversation) => touched.push(conversation),
+            ProviderEvent::ConversationMetaChanged(m) => touched.push(&m.id),
+            _ => {}
+        },
+        Input::CallFinished { call, result } => {
+            if let ProviderCall::Admin(a) = call {
+                touched.extend(a.conversation());
+            }
+            if let Ok(CallOutput::Conversation(c)) = result {
+                touched.push(&c.id);
+            }
+        }
+        Input::Send { conversation, .. } | Input::Open(conversation) => touched.push(conversation),
+        _ => {}
+    }
+    for c in touched {
+        state.gone_candidates.remove(c);
+    }
+}
+
+/// `Input::ConversationsGone`: the provider confirmed these channels are no
+/// longer the user's. A channel with an unsent message or a local scheduled
+/// send is kept, as is one the user has left since (it is handled as a leave).
+fn conversations_gone(state: &mut WorkspaceState, ids: Vec<ConversationId>, fx: &mut Vec<Effect>) {
+    let mut any = false;
+    for id in ids {
+        let held = state.conversations.get(&id).is_some_and(|c| c.is_member);
+        let nominated = state.gone_candidates.remove(&id);
+        if !nominated
+            || !held
+            || state.outbox.iter().any(|o| o.conversation == id)
+            || state.local_schedules.iter().any(|l| l.conversation == id)
+        {
+            continue;
+        }
+        any = true;
+        state.gone_asked.remove(&id);
+        state.conversations.remove(&id);
+        state.windows.remove(&id);
+        state.threads.retain(|k, _| k.conversation != id);
+        state.conversation_pending.remove(&id);
+        state.conversation_fetching.remove(&id);
+        state.notify_prefs.remove(&id);
+        state.local_notify_prefs.remove(&id);
+        state.local_notify_extras.remove(&id);
+        state.starred.remove(&id);
+        state.pins.remove(&id);
+        state.bookmarks.remove(&id);
+        state.huddles.remove(&id);
+        state.failed_catch_up.forget(&id);
+        if state.jump.as_ref().is_some_and(|j| j.conversation == id) {
+            state.jump = None;
+        }
+        if state.refetching.as_ref() == Some(&id) {
+            state.refetching = None;
+        }
+        if state.opened.as_ref() == Some(&id) {
+            state.opened = None;
+        }
+        fx.push(Effect::Persist(PersistOp::DeleteConversation(id)));
+    }
+    if any {
+        fx.push(Effect::Changed(Changed::Conversations));
     }
 }
 

@@ -37,6 +37,16 @@ Check before retrying.** A failed message stays in the timeline, also after a
 restart, with **Not sent.** and three actions: **Retry** queues it again,
 **Delete** discards it, and **Copy text** puts its text on the clipboard.
 
+## Channels you no longer have
+
+If you were removed from a private channel, or a channel was deleted, while Parla
+was closed, the cached copy would otherwise stay in the sidebar. After sign-in,
+Parla asks the service about each cached channel that the workspace list did not
+include. Only when the service says the channel is gone or you are not in it
+does Parla drop it, together with its cached messages and drafts. A channel with
+a message still waiting to send is kept, and so is any channel when the check
+fails or is unclear (for example offline).
+
 ## Drafts
 
 Parla saves the text in a composer as a draft for each conversation, and for

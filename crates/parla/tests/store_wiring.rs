@@ -128,6 +128,224 @@ async fn cold_start_paints_from_cache_before_bootstrap(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn a_channel_the_bootstrap_no_longer_lists_is_dropped_from_the_cache(
+    cx: &mut TestAppContext,
+) {
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps.clone()));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_conversation(conv("C2", "random"));
+    e.provider.add_member(member("u1", "Me"));
+    e.provider.add_message(msg("C2", "1.000000", "gone soon"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    s1.update(cx, |s, cx| s.open(cid("C2"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    drop(s1);
+    db.shutdown();
+    // Second launch: the user was removed from C2 while Parla was closed.
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| {
+            s.state().conversations.len() == 1 && s.state().conversations.contains_key(&cid("C1"))
+        })
+    });
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws()))
+            .map(|m| m.is_empty())
+            .unwrap_or(false)
+    });
+    let rows = block(db.search(&ws(), "gone", 10));
+    assert!(rows.map(|r| r.is_empty()).unwrap_or(true));
+}
+
+/// The second launch's bootstrap leaves C2 out although the provider still has
+/// it (a channel joined or created in the meantime, or a partial listing).
+#[gpui::test]
+async fn a_channel_the_provider_still_has_is_kept_when_the_listing_lacks_it(
+    cx: &mut TestAppContext,
+) {
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_conversation(conv("C2", "random"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    drop(s1);
+    db.shutdown();
+    e.provider.hide_from_bootstrap(cid("C2"));
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle(cx);
+    s2.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")))
+    });
+    let kept = block(db.conversations(&ws())).map(|v| v.len());
+    assert_eq!(kept.ok(), Some(2));
+}
+
+/// The outbox loads after the bootstrap, so the guard reads the store: a channel
+/// with an unsent message survives its confirmed removal.
+#[gpui::test]
+async fn a_gone_channel_with_an_unsent_message_is_kept(cx: &mut TestAppContext) {
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps.clone()));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_conversation(conv("C2", "random"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    e.provider
+        .fail_next(Op::Send, ProviderError::Network("offline".into()));
+    s1.update(cx, |s, cx| s.send(cid("C2"), "unsent".to_string(), cx));
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+    drop(s1);
+    db.shutdown();
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle(cx);
+    s2.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")))
+    });
+    assert_eq!(
+        block(db.conversations(&ws())).map(|v| v.len()).ok(),
+        Some(2)
+    );
+}
+
+/// Two neighbouring channels are removed together and one is open: the next
+/// conversation shown is one that survives, never the other removed one.
+#[gpui::test]
+async fn removing_two_adjacent_channels_never_opens_the_other_removed_one(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps.clone()));
+    for (i, n) in [("C1", "a"), ("C2", "b"), ("C3", "c"), ("C4", "d")] {
+        e.provider.add_conversation(conv(i, n));
+    }
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 4)
+    });
+    drop(s1);
+    db.shutdown();
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "a"));
+    e.provider.add_conversation(conv("C4", "d"));
+    e.provider.add_member(member("u1", "Me"));
+    e.provider.hold(Op::Bootstrap);
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.state().conversations.len() == 4)
+    });
+    s2.update(cx, |s, cx| s.open(cid("C2"), cx));
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    settle(cx);
+    s2.read_with(cx, |s, _| {
+        let sel = s.selected().cloned();
+        assert!(
+            sel.as_ref()
+                .is_some_and(|c| s.state().conversations.contains_key(c)),
+            "selected {sel:?}"
+        );
+    });
+}
+
+/// A saved draft (the channel's or one of its threads') is typed work the
+/// removal must not delete.
+#[gpui::test]
+async fn a_gone_channel_with_a_saved_draft_is_kept(cx: &mut TestAppContext) {
+    let mut e = env();
+    let caps = domain::Capabilities {
+        conversation_lookup: true,
+        ..Default::default()
+    };
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps.clone()));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_conversation(conv("C2", "random"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s1 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s1.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    let key = DraftKey {
+        conversation: cid("C2"),
+        thread: Some(domain::test_support::ts("5.000000")),
+    };
+    s1.update(cx, |s, cx| s.set_draft(key.clone(), "in a thread", cx));
+    settle_until(cx, |_| {
+        store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
+    });
+    drop(s1);
+    db.shutdown();
+    e.provider = Arc::new(FakeProvider::new("w1", uid("u1")).with_capabilities(caps));
+    e.provider.add_conversation(conv("C1", "general"));
+    e.provider.add_member(member("u1", "Me"));
+    let db = sqlite(&e);
+    let s2 = start(cx, &e, &db);
+    settle(cx);
+    s2.read_with(cx, |s, _| {
+        assert!(s.state().conversations.contains_key(&cid("C2")))
+    });
+    assert_eq!(
+        block(db.conversations(&ws())).map(|v| v.len()).ok(),
+        Some(2)
+    );
+}
+
+#[gpui::test]
 async fn reconnect_catches_up_without_duplicates(cx: &mut TestAppContext) {
     let e = env();
     let db = sqlite(&e);

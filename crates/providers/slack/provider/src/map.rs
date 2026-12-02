@@ -114,7 +114,13 @@ pub fn map_conversation(
         topic: Arc::from(c.topic.as_ref().map_or("", |t| t.value.as_str())),
         member_count: c.num_members,
         purpose: Arc::from(c.purpose.as_ref().map_or("", |t| t.value.as_str())),
-        ext: ProviderExt::new(SlackConversationExt { updated: c.updated }),
+        ext: ProviderExt::new(SlackConversationExt {
+            updated: c.updated,
+            shared: [c.is_shared, c.is_ext_shared, c.is_org_shared]
+                .into_iter()
+                .flatten()
+                .reduce(|a, b| a || b),
+        }),
     }
 }
 

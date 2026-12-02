@@ -145,6 +145,18 @@ impl Store for MemoryStore {
                     w.conversations.insert(c.id.clone(), c);
                 }
             }
+            PersistOp::DeleteConversation(c) => {
+                w.conversations.remove(&c);
+                w.messages.remove(&c);
+                w.gaps.remove(&c);
+                w.drafts.retain(|k, _| k.conversation != c);
+                w.notify_prefs.remove(&c);
+                w.notify_extras.remove(&c);
+                w.starred.remove(&c);
+                if let Some(v) = w.vectors.as_mut() {
+                    v.rows.retain(|id, _| id.conversation != c);
+                }
+            }
             PersistOp::Members(ms) => {
                 for m in ms {
                     w.members.insert(m.id.clone(), m);

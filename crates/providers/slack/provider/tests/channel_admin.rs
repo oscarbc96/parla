@@ -481,3 +481,85 @@ async fn channel_names_follow_the_workspace_rules() {
         Some(domain::NameProblem::Characters)
     );
 }
+
+async fn gone_answer(channel: &str, body: &str) -> Result<bool, ProviderError> {
+    gone_for(channel, body, Some(false)).await
+}
+
+/// `shared`: what the held row said (`None`: it did not say).
+async fn gone_for(channel: &str, body: &str, shared: Option<bool>) -> Result<bool, ProviderError> {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.info"))
+        .respond_with(json(body.to_string()))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let mut held = domain::test_support::conv(channel, channel);
+    held.ext = domain::ProviderExt::new(slack::SlackConversationExt {
+        shared,
+        ..Default::default()
+    });
+    p.conversation_gone(&held).await
+}
+
+#[tokio::test]
+async fn a_channel_that_is_not_found_or_not_joined_is_gone() {
+    let nf = r#"{"ok":false,"error":"channel_not_found"}"#;
+    assert_eq!(gone_answer("C1", nf).await, Ok(true));
+    let public = r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false}}"#;
+    assert_eq!(gone_answer("C1", public).await, Ok(true));
+}
+
+#[tokio::test]
+async fn a_channel_the_user_still_has_or_an_unclear_answer_is_kept() {
+    let member = r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":true}}"#;
+    assert_eq!(gone_answer("C1", member).await, Ok(false));
+    // A private channel that answers is readable only by its members.
+    let private = r#"{"ok":true,"channel":{"id":"G1","is_group":true,"is_private":true}}"#;
+    assert_eq!(gone_answer("G1", private).await, Ok(false));
+    let other = r#"{"ok":false,"error":"internal_error"}"#;
+    assert!(gone_answer("C1", other).await.is_err());
+}
+
+#[tokio::test]
+async fn only_an_explicit_not_a_member_counts_as_gone() {
+    // No `is_member` key at all: not proof of anything.
+    let missing = r#"{"ok":true,"channel":{"id":"C1","is_channel":true}}"#;
+    assert_eq!(gone_answer("C1", missing).await, Ok(false));
+    let explicit = r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false}}"#;
+    assert_eq!(gone_answer("C1", explicit).await, Ok(true));
+}
+
+#[tokio::test]
+async fn an_archived_channel_is_always_kept() {
+    let archived = r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false,"is_archived":true}}"#;
+    assert_eq!(gone_answer("C1", archived).await, Ok(false));
+    let nf = r#"{"ok":false,"error":"channel_not_found"}"#;
+    assert_eq!(gone_for("C1", nf, Some(false)).await, Ok(true));
+}
+
+#[tokio::test]
+async fn a_shared_channel_that_is_not_found_is_kept() {
+    let nf = r#"{"ok":false,"error":"channel_not_found"}"#;
+    assert_eq!(gone_for("C1", nf, Some(true)).await, Ok(false));
+    // An explicit answer from the server still counts, shared or not.
+    let explicit = r#"{"ok":true,"channel":{"id":"C1","is_channel":true,"is_member":false}}"#;
+    assert_eq!(gone_for("C1", explicit, Some(true)).await, Ok(true));
+}
+
+#[tokio::test]
+async fn a_channel_not_found_with_unknown_sharing_is_kept() {
+    let nf = r#"{"ok":false,"error":"channel_not_found"}"#;
+    assert_eq!(gone_for("C1", nf, None).await, Ok(false));
+}
+
+#[test]
+fn a_cached_row_from_before_the_shared_flag_decodes_to_unknown() {
+    use domain::{ExtCodec, ExtKind};
+    let mut bytes = vec![1u8];
+    bytes.extend_from_slice(br#"{"updated":5}"#);
+    let ext = slack::SlackCodec.decode(ExtKind::Conversation, &bytes);
+    let e = ext.get::<slack::SlackConversationExt>().expect("decoded");
+    assert_eq!(e.shared, None);
+}
