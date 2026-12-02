@@ -1226,6 +1226,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             message_events::thread_updated(state, root, reply_count, latest_reply, reply_users, fx)
         }
         ProviderEvent::FileDeleted(f) => message_events::file_deleted(state, f, fx),
+        ProviderEvent::FileChanged(f) => message_events::file_changed(state, f, fx),
         ProviderEvent::ThreadFollowChanged { root, followed } => {
             crate::thread_follow::provider_changed(state, root, followed, fx)
         }

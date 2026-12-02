@@ -194,3 +194,68 @@ fn file_deleted_tombstones_every_copy_and_persists() {
             .any(|e| matches!(e, Effect::Persist(PersistOp::FileDeleted(_))))
     );
 }
+
+#[test]
+fn file_changed_patches_the_file_and_keeps_reactions_and_replies() {
+    let mut s = state();
+    let root = mid("c1", "1.000000");
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ReactionChanged {
+            id: root.clone(),
+            emoji: domain::EmojiRef {
+                shortcode: Arc::from("+1"),
+                unicode: None,
+                skin_tone: None,
+            },
+            user: uid("u2"),
+            added: true,
+        }),
+    );
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::ThreadUpdated {
+            root: root.clone(),
+            reply_count: 3,
+            latest_reply: Some(ts("5.000000")),
+            reply_users: Arc::from([uid("u2")]),
+        }),
+    );
+    let mut fresh = file("F1");
+    fresh.name = Arc::from("renamed.png");
+    let fx = reduce(&mut s, Input::Provider(ProviderEvent::FileChanged(fresh)));
+    for m in [
+        &s.windows[&cid("c1")].messages()[0],
+        thread(&s).root.as_ref().unwrap(),
+    ] {
+        assert_eq!(&*m.files[0].name, "renamed.png");
+        assert_eq!(m.reactions.len(), 1);
+        assert_eq!(m.reply_count, 3);
+    }
+    assert_eq!(
+        &*thread(&s).replies.messages()[0].files[0].name,
+        "renamed.png"
+    );
+    assert!(has(&fx, &Changed::Timeline(cid("c1"))));
+    let persisted: Vec<_> = fx
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Persist(PersistOp::ReplaceMessage(m)) => Some(m),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(persisted.len(), 2, "root and reply, once each");
+    let r = persisted.iter().find(|m| m.id == root).unwrap();
+    assert_eq!(r.reactions.len(), 1);
+    assert_eq!(r.reply_count, 3);
+}
+
+#[test]
+fn file_changed_for_a_file_nobody_holds_persists_nothing() {
+    let mut s = state();
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::FileChanged(file("F9"))),
+    );
+    assert!(!fx.iter().any(|e| matches!(e, Effect::Persist(_))));
+}
