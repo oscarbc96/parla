@@ -212,3 +212,64 @@ fn emoji_skin_tone_round_trips() {
         assert!(found, "tone {tone} lost in {wire}: {parsed:?}");
     }
 }
+
+fn link_span(range: std::ops::Range<usize>, url: &str) -> ComposedSpan {
+    span(
+        range,
+        Inline::Link {
+            url: url.into(),
+            label: None,
+            style: Default::default(),
+        },
+    )
+}
+
+fn inlines(m: &str) -> Vec<Inline> {
+    let r = slack_markup::parse_mrkdwn(m);
+    r.blocks
+        .iter()
+        .flat_map(|b| match b {
+            domain::Block::Paragraph(v) => v.clone(),
+            _ => vec![],
+        })
+        .collect()
+}
+
+#[test]
+fn link_url_with_pipe_is_percent_encoded_and_parses_back_whole() {
+    let url = "https://grafana.example/explore?q=a|b";
+    let text = "the docs";
+    let t = ComposedText::new(text, vec![link_span(0..text.len(), url)]);
+    let m = SlackEncoder.encode(&t);
+    assert_eq!(m, "<https://grafana.example/explore?q=a%7Cb|the docs>");
+    let links: Vec<_> = inlines(&m)
+        .into_iter()
+        .filter_map(|i| match i {
+            Inline::Link { url, .. } => Some(url),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(links.len(), 1);
+    assert_eq!(&*links[0], "https://grafana.example/explore?q=a%7Cb");
+}
+
+#[test]
+fn bare_url_link_with_pipe_gets_no_label_part() {
+    let url = "https://grafana.example/explore?q=a|b";
+    let t = ComposedText::new(url, vec![link_span(0..url.len(), url)]);
+    assert_eq!(
+        SlackEncoder.encode(&t),
+        "<https://grafana.example/explore?q=a%7Cb>"
+    );
+}
+
+#[test]
+fn link_label_spanning_lines_stays_one_link() {
+    let text = "line1\nline2";
+    let t = ComposedText::new(text, vec![link_span(0..text.len(), "https://x.test")]);
+    let m = SlackEncoder.encode(&t);
+    assert_eq!(m, "<https://x.test|line1 line2>");
+    let all = inlines(&m);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(matches!(&all[0], Inline::Link { .. }));
+}
