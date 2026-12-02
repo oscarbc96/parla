@@ -131,6 +131,17 @@ async fn cold_start_paints_from_cache_before_bootstrap(cx: &mut TestAppContext) 
 async fn a_channel_the_bootstrap_no_longer_lists_is_dropped_from_the_cache(
     cx: &mut TestAppContext,
 ) {
+    // The second launch reopens C2, the conversation left open: its removal
+    // then picks the next sidebar row, which needs the catalogs.
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
     let mut e = env();
     let caps = domain::Capabilities {
         conversation_lookup: true,

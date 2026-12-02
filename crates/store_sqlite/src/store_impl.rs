@@ -1105,6 +1105,23 @@ impl Store for SqliteStore {
         self.read(ws, |c, _| crate::notify_prefs::load_notify_prefs(c))
     }
 
+    fn last_open(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Option<ConversationId>, StoreError>> {
+        self.read(ws, |c, _| crate::notify_prefs::load_last_open(c))
+    }
+
+    fn last_open_put(
+        &self,
+        ws: &WorkspaceKey,
+        conversation: Option<ConversationId>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.write(ws, move |c, _| {
+            crate::notify_prefs::put_last_open(c, conversation.as_ref())
+        })
+    }
+
     fn sidebar_collapsed(
         &self,
         ws: &WorkspaceKey,
@@ -1234,7 +1251,8 @@ impl Store for SqliteStore {
                  DELETE FROM gaps; DELETE FROM outbox; DELETE FROM drafts; \
                  DELETE FROM opened; DELETE FROM local_schedules; DELETE FROM recent_emoji; \
                  DELETE FROM local_notify_prefs; DELETE FROM local_notify_extras; DELETE FROM local_starred; \
-                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_reminders; \
+                 DELETE FROM local_sidebar_collapsed; DELETE FROM local_last_open; \
+                 DELETE FROM local_reminders; \
                  DELETE FROM user_groups;",
             )
             .map_err(db)

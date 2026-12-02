@@ -195,6 +195,14 @@ impl Store for CountingStore {
         self.read();
         self.inner.local_starred(ws)
     }
+    fn last_open(&self, ws: &WorkspaceKey) -> R<'_, Option<ConversationId>> {
+        self.read();
+        self.inner.last_open(ws)
+    }
+    fn last_open_put(&self, ws: &WorkspaceKey, conversation: Option<ConversationId>) -> R<'_, ()> {
+        self.write();
+        self.inner.last_open_put(ws, conversation)
+    }
     fn sidebar_collapsed(&self, ws: &WorkspaceKey) -> R<'_, std::collections::BTreeSet<String>> {
         self.read();
         self.inner.sidebar_collapsed(ws)

@@ -246,7 +246,10 @@ pub struct WorkspaceSession {
     /// Drafts deleted this session: a store load that answers later must not
     /// bring them back.
     pub(crate) drafts_deleted: HashSet<DraftKey>,
-    bootstrapped: bool,
+    /// The conversation the main window showed at the last quit, until it
+    /// opens (once the workspace knows it) or is dropped.
+    pub(crate) last_open: Option<ConversationId>,
+    pub(crate) bootstrapped: bool,
     /// How far the first sync got, for the first-run progress screen.
     sync_progress: components::onboarding::SyncProgress,
     /// Why the last bootstrap failed (not an expired session), for the window.
@@ -361,6 +364,7 @@ impl WorkspaceSession {
         this.load_local_notify_extras(cx);
         this.load_starred(cx);
         this.load_collapsed(cx);
+        this.load_last_open(cx);
         this.load_drafts(cx);
         this.load_local_reminders(cx);
         this.start_bootstrap(cx);
@@ -418,6 +422,7 @@ impl WorkspaceSession {
         self.load_local_notify_extras(cx);
         self.load_starred(cx);
         self.load_collapsed(cx);
+        self.load_last_open(cx);
         if reminders {
             self.load_local_reminders(cx);
         }
@@ -485,6 +490,7 @@ impl WorkspaceSession {
             drafts: HashMap::new(),
             collapsed: Default::default(),
             collapsed_touched: HashSet::new(),
+            last_open: None,
             drafts_deleted: HashSet::new(),
             bootstrapped: false,
             // An in-memory store is ready at once; the encrypted one when it opens.
@@ -575,6 +581,7 @@ impl WorkspaceSession {
                     b.members.iter().filter(|m| m.avatar.is_some()).count()
                 ));
                 s.apply(Input::Bootstrapped(b), cx);
+                s.reopen_last(cx);
                 s.load_outbox(cx);
                 s.load_local_schedules(cx);
                 s.sync(cx);
@@ -788,6 +795,7 @@ impl WorkspaceSession {
                 if !groups.is_empty() {
                     s.apply(Input::UserGroupsCached(groups), cx);
                 }
+                s.reopen_last(cx);
                 if bootstrap {
                     s.start_bootstrap(cx);
                 }
@@ -1921,7 +1929,9 @@ impl WorkspaceSession {
     }
 
     pub fn open(&mut self, c: ConversationId, cx: &mut Context<Self>) {
-        self.mark_opened(&c);
+        if self.mark_opened(&c) {
+            self.save_last_open(Some(c.clone()), cx);
+        }
         self.persist_opened(&c, cx);
         self.apply(Input::Open(c), cx);
         cx.notify();
@@ -2075,6 +2085,7 @@ impl WorkspaceSession {
     /// race the detached window the jump opens).
     pub fn open_at(&mut self, id: MessageId, cx: &mut Context<Self>) {
         if self.mark_opened(&id.conversation) {
+            self.save_last_open(Some(id.conversation.clone()), cx);
             self.persist_opened(&id.conversation, cx);
         }
         self.apply(Input::JumpTo(id), cx);
@@ -2589,6 +2600,7 @@ impl WorkspaceSession {
                 Some(n) => self.open(n, cx),
                 None => {
                     self.selected = None;
+                    self.save_last_open(None, cx);
                     self.sidebar_cache.borrow_mut().rows = None;
                     cx.notify();
                 }
@@ -5390,6 +5402,10 @@ pub(crate) enum StoreWrite {
         ws: settings::WorkspaceKey,
         op: OutboxOp,
     },
+    LastOpen {
+        ws: settings::WorkspaceKey,
+        conversation: Option<ConversationId>,
+    },
 }
 
 impl StoreWrite {
@@ -5424,6 +5440,13 @@ impl StoreWrite {
                     if r.await.is_err() {
                         crate::log::warn("sidebar section save failed");
                     }
+                }
+                .boxed()
+            }
+            StoreWrite::LastOpen { ws, conversation } => {
+                let r = st.last_open_put(&ws, conversation);
+                async move {
+                    let _ = r.await;
                 }
                 .boxed()
             }

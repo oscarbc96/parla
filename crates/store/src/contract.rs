@@ -573,6 +573,21 @@ pub async fn sidebar_collapsed_round_trip_and_expand_deletes(s: &dyn Store) {
     assert!(s.sidebar_collapsed(&ws("b")).await.unwrap().is_empty());
 }
 
+pub async fn last_open_round_trip_replace_and_clear(s: &dyn Store) {
+    let (a, b) = (ws("a"), ws("b"));
+    assert_eq!(s.last_open(&a).await.unwrap(), None);
+    s.last_open_put(&a, Some(cid("c1"))).await.unwrap();
+    s.last_open_put(&a, Some(cid("c2"))).await.unwrap();
+    s.last_open_put(&b, Some(cid("c9"))).await.unwrap();
+    assert_eq!(s.last_open(&a).await.unwrap(), Some(cid("c2")));
+    assert_eq!(s.last_open(&b).await.unwrap(), Some(cid("c9")));
+    s.last_open_put(&a, None).await.unwrap();
+    assert_eq!(s.last_open(&a).await.unwrap(), None);
+    assert_eq!(s.last_open(&b).await.unwrap(), Some(cid("c9")));
+    s.wipe(&b).await.unwrap();
+    assert_eq!(s.last_open(&b).await.unwrap(), None);
+}
+
 pub async fn wipe_removes_one_workspace_only(s: &dyn Store) {
     let a = ws("a");
     let b = ws("b");

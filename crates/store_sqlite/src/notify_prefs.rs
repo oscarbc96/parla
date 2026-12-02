@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use domain::ConversationId;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension as _, params};
 use store::StoreError;
 
 use crate::err::other as db;
@@ -140,6 +140,34 @@ pub(crate) fn put_collapsed(
     }
     .map_err(db)?;
     Ok(())
+}
+
+/// Remembers the main window's conversation; `None` forgets it.
+pub(crate) fn put_last_open(
+    c: &Connection,
+    conversation: Option<&ConversationId>,
+) -> Result<(), StoreError> {
+    match conversation {
+        Some(id) => c.execute(
+            "INSERT INTO local_last_open (id, conversation_id) VALUES (0, ?1) \
+             ON CONFLICT (id) DO UPDATE SET conversation_id = excluded.conversation_id",
+            [&*id.0],
+        ),
+        None => c.execute("DELETE FROM local_last_open", []),
+    }
+    .map_err(db)?;
+    Ok(())
+}
+
+pub(crate) fn load_last_open(c: &Connection) -> Result<Option<ConversationId>, StoreError> {
+    c.query_row(
+        "SELECT conversation_id FROM local_last_open WHERE id = 0",
+        [],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .map_err(db)
+    .map(|id| id.map(|id| ConversationId(id.into())))
 }
 
 pub(crate) fn load_collapsed(
