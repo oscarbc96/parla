@@ -161,7 +161,7 @@ async fn deleting_a_draft_removes_it_from_the_store(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let store = seeded_store().await;
     let (view, cx) = start(cx, store.clone()).await;
-    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    let session = session_of(&view, cx).await;
     for k in [key("C2", None), key("C2", Some("1.000000"))] {
         session.update(cx, |s, cx| DraftsSource::delete_draft(s, k, cx));
         cx.run_until_parked();
@@ -511,4 +511,79 @@ async fn deleting_a_draft_empties_the_popout_showing_it(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     assert_eq!(popout.read_with(cx, |c, cx| c.text(cx).to_string()), "");
+}
+
+/// Two saves of one draft, a body and then its deletion, must reach the store
+/// in that order even when the runtime's workers pick the tasks up out of
+/// order: a cleared draft must not come back after a restart.
+#[gpui::test]
+async fn a_cleared_draft_stays_cleared_when_saves_race(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        parla::runtime::init_runtime(cx);
+    });
+    let store = Arc::new(MemoryStore::default());
+    let (view, cx) = start(cx, store.clone()).await;
+    let session = session_of(&view, cx).await;
+    for i in 0..300 {
+        let k = key("C2", Some(&format!("{i}.000000")));
+        let (a, b) = session.update(cx, |s, cx| {
+            (
+                s.save_draft(k.clone(), ComposedText::plain("typing"), cx),
+                s.save_draft(k.clone(), ComposedText::plain(""), cx),
+            )
+        });
+        a.await;
+        b.await;
+        assert!(
+            store.drafts(&ws()).await.unwrap().is_empty(),
+            "draft {i} came back after it was cleared"
+        );
+    }
+}
+
+/// Folding a section and unfolding it again lands in that order.
+#[gpui::test]
+async fn a_section_toggled_twice_ends_where_the_user_left_it(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        parla::runtime::init_runtime(cx);
+    });
+    let store = Arc::new(MemoryStore::default());
+    let (view, cx) = start(cx, store.clone()).await;
+    let session = session_of(&view, cx).await;
+    for _ in 0..300 {
+        session.update(cx, |s, cx| {
+            s.toggle_section_now(SidebarSection::Channels, cx);
+            s.toggle_section_now(SidebarSection::Channels, cx);
+        });
+        // Two writers on a 2-worker runtime; give them time to land.
+        cx.executor()
+            .timer(std::time::Duration::from_millis(5))
+            .await;
+        assert!(
+            store.sidebar_collapsed(&ws()).await.unwrap().is_empty(),
+            "the section stayed folded in the store"
+        );
+    }
+}
+
+/// The session of a view started with the real runtime, which opens it off
+/// the test executor.
+async fn session_of(
+    view: &Entity<RootView>,
+    cx: &mut VisualTestContext,
+) -> Entity<parla::session::WorkspaceSession> {
+    for _ in 0..200 {
+        if let Some(s) = view.read_with(cx, |v, _| v.session().cloned()) {
+            return s;
+        }
+        cx.executor()
+            .timer(std::time::Duration::from_millis(10))
+            .await;
+        cx.run_until_parked();
+    }
+    panic!("the session did not open");
 }

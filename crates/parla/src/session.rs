@@ -193,6 +193,8 @@ pub struct WorkspaceSession {
     persist_tx: Option<
         futures::channel::mpsc::UnboundedSender<(settings::WorkspaceKey, domain::PersistOp)>,
     >,
+    /// The same for draft and sidebar fold writes (see `queue_write`).
+    writes_tx: Option<futures::channel::mpsc::UnboundedSender<StoreWrite>>,
     /// Conversations whose first history page failed to load (cleared by a
     /// retry or a page arriving); the timeline offers Retry for them.
     history_failed: HashSet<ConversationId>,
@@ -427,6 +429,7 @@ impl WorkspaceSession {
             opened_marker: None,
             loading_older: HashSet::new(),
             persist_tx: None,
+            writes_tx: None,
             history_failed: HashSet::new(),
             replies_failed: HashSet::new(),
             history_pending: HashSet::new(),
@@ -906,21 +909,54 @@ impl WorkspaceSession {
             self.sidebar_cache.borrow_mut().rows = None;
             cx.notify();
         }
-        let (st, ws) = (self.store.clone(), self.state.workspace.clone());
-        let handle = crate::runtime::handle(cx);
+        let (done, rx) = futures::channel::oneshot::channel();
+        self.queue_write(
+            StoreWrite::Draft {
+                ws: self.state.workspace.clone(),
+                key,
+                body,
+                edited,
+                done,
+            },
+            cx,
+        );
         cx.background_executor().spawn(async move {
-            let fut = async move {
-                if st.draft_put(&ws, key, body, edited).await.is_err() {
-                    crate::log::warn("draft save failed");
+            rx.await.ok();
+        })
+    }
+
+    /// Queues a draft or fold write. They go through a single task, in call
+    /// order, for the reason `persist` does: as separate tasks a cleared
+    /// draft or an older fold could reach the writer after the newer one.
+    pub(crate) fn queue_write(&mut self, w: StoreWrite, cx: &mut Context<Self>) {
+        if self.writes_tx.is_none() {
+            let (tx, rx) = futures::channel::mpsc::unbounded::<StoreWrite>();
+            let store = self.store.clone();
+            let work = async move {
+                use futures::StreamExt as _;
+                let mut rx = rx.fuse();
+                let mut inflight = futures::stream::FuturesUnordered::new();
+                // Calling the store here in receive order fixes the writer's
+                // order; the futures only wait for the results.
+                loop {
+                    futures::select_biased! {
+                        w = rx.select_next_some() => inflight.push(w.start(&*store)),
+                        () = inflight.select_next_some() => {}
+                        complete => break,
+                    }
                 }
             };
-            match handle {
+            match crate::runtime::handle(cx) {
                 Some(h) => {
-                    h.spawn(fut).await.ok();
+                    h.spawn(work);
                 }
-                None => fut.await,
+                None => cx.spawn(async move |_, _| work.await).detach(),
             }
-        })
+            self.writes_tx = Some(tx);
+        }
+        if let Some(tx) = &self.writes_tx {
+            let _ = tx.unbounded_send(w);
+        }
     }
 
     fn patch_sidebar_member(&mut self, m: &Member) {
@@ -4747,5 +4783,61 @@ mod client_id_tests {
         assert_eq!(p.get_version_num(), 4);
         assert_eq!(a, a.to_lowercase());
         assert_eq!(a.len(), 36);
+    }
+}
+
+/// A draft or sidebar fold write for `WorkspaceSession::queue_write`.
+pub(crate) enum StoreWrite {
+    Draft {
+        ws: settings::WorkspaceKey,
+        key: DraftKey,
+        body: Option<domain::ComposedText>,
+        edited: i64,
+        /// Signalled once the store answered (also on failure).
+        done: futures::channel::oneshot::Sender<()>,
+    },
+    Fold {
+        ws: settings::WorkspaceKey,
+        section: String,
+        collapsed: bool,
+    },
+}
+
+impl StoreWrite {
+    /// Calls the store now (which queues the write) and returns the wait for
+    /// its result.
+    fn start<'a>(self, st: &'a dyn Store) -> futures::future::BoxFuture<'a, ()> {
+        use futures::FutureExt as _;
+        match self {
+            StoreWrite::Draft {
+                ws,
+                key,
+                body,
+                edited,
+                done,
+            } => {
+                let r = st.draft_put(&ws, key, body, edited);
+                async move {
+                    if r.await.is_err() {
+                        crate::log::warn("draft save failed");
+                    }
+                    let _ = done.send(());
+                }
+                .boxed()
+            }
+            StoreWrite::Fold {
+                ws,
+                section,
+                collapsed,
+            } => {
+                let r = st.sidebar_collapsed_put(&ws, section, collapsed);
+                async move {
+                    if r.await.is_err() {
+                        crate::log::warn("sidebar section save failed");
+                    }
+                }
+                .boxed()
+            }
+        }
     }
 }

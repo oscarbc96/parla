@@ -6,7 +6,7 @@ use components::{DraftItem, DraftKind, DraftsSource, SidebarSection};
 use domain::{ConversationKind, DraftKey};
 use gpui::{App, Context};
 
-use crate::session::{SessionEvent, WorkspaceSession};
+use crate::session::{SessionEvent, StoreWrite, WorkspaceSession};
 
 impl WorkspaceSession {
     /// Reads the saved drafts (a store without a cache paint: the SQLite path
@@ -110,18 +110,14 @@ impl WorkspaceSession {
             self.invalidate_rows();
             cx.notify();
         }
-        let (st, ws) = (self.store_handle(), self.state.workspace.clone());
-        self.run(
+        let ws = self.state.workspace.clone();
+        self.queue_write(
+            StoreWrite::Fold {
+                ws,
+                section: section.key().to_string(),
+                collapsed: false,
+            },
             cx,
-            async move {
-                st.sidebar_collapsed_put(&ws, section.key().to_string(), false)
-                    .await
-            },
-            |_, r, _| {
-                if r.is_err() {
-                    crate::log::warn("sidebar section save failed");
-                }
-            },
         );
     }
 
@@ -139,18 +135,14 @@ impl WorkspaceSession {
         self.collapsed_touched.insert(section);
         self.invalidate_rows();
         cx.notify();
-        let (st, ws) = (self.store_handle(), self.state.workspace.clone());
-        self.run(
+        let ws = self.state.workspace.clone();
+        self.queue_write(
+            StoreWrite::Fold {
+                ws,
+                section: section.key().to_string(),
+                collapsed,
+            },
             cx,
-            async move {
-                st.sidebar_collapsed_put(&ws, section.key().to_string(), collapsed)
-                    .await
-            },
-            |_, r, _| {
-                if r.is_err() {
-                    crate::log::warn("sidebar section save failed");
-                }
-            },
         );
     }
 }
