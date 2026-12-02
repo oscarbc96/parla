@@ -35,6 +35,9 @@ pub enum Wake {
     /// Messages of the workspace were stored (or edited).
     Messages(WorkspaceKey),
     Pause(WorkspaceKey),
+    /// Remove index: pause the workspace and delete its vectors, in the
+    /// indexer's own task so a batch in flight is stored first, then cleared.
+    Remove(WorkspaceKey),
     Resume(WorkspaceKey),
     /// The signed-in workspaces now.
     Workspaces(Vec<WorkspaceKey>),
@@ -102,6 +105,14 @@ pub async fn run(
             state,
         });
     };
+    let clear = |ws: WorkspaceKey| {
+        let index = ix.index.clone();
+        async move {
+            if index.vectors_clear(&ws).await.is_err() {
+                crate::log::warn("semantic index removal failed");
+            }
+        }
+    };
     let stats = |ws: WorkspaceKey| {
         let index = ix.index.clone();
         let scope = ix.scope.clone();
@@ -121,7 +132,16 @@ pub async fn run(
         loop {
             match wakes.try_recv() {
                 Ok(w) => {
-                    apply(w, &mut known, &mut paused, &mut dirty, &send, &stats).await;
+                    apply(
+                        w,
+                        &mut known,
+                        &mut paused,
+                        &mut dirty,
+                        &send,
+                        &stats,
+                        &clear,
+                    )
+                    .await;
                 }
                 Err(futures::channel::mpsc::TryRecvError::Closed) => {
                     closed = true;
@@ -138,7 +158,18 @@ pub async fn run(
             .position(|ws| !paused.contains(ws) && known.contains(ws));
         let Some(at) = next else {
             match wakes.next().await {
-                Some(w) => apply(w, &mut known, &mut paused, &mut dirty, &send, &stats).await,
+                Some(w) => {
+                    apply(
+                        w,
+                        &mut known,
+                        &mut paused,
+                        &mut dirty,
+                        &send,
+                        &stats,
+                        &clear,
+                    )
+                    .await
+                }
                 None => return,
             }
             continue;
@@ -204,16 +235,19 @@ pub async fn run(
     }
 }
 
-async fn apply<S, F>(
+async fn apply<S, F, C, G>(
     w: Wake,
     known: &mut Vec<WorkspaceKey>,
     paused: &mut HashSet<WorkspaceKey>,
     dirty: &mut VecDeque<WorkspaceKey>,
     send: &impl Fn(&WorkspaceKey, VectorStats, IndexState),
     stats: &S,
+    clear: &C,
 ) where
     S: Fn(WorkspaceKey) -> F,
     F: std::future::Future<Output = VectorStats>,
+    C: Fn(WorkspaceKey) -> G,
+    G: std::future::Future<Output = ()>,
 {
     let mark = |dirty: &mut VecDeque<WorkspaceKey>, ws: WorkspaceKey| {
         if !dirty.contains(&ws) {
@@ -226,6 +260,12 @@ async fn apply<S, F>(
             paused.remove(&ws);
             send(&ws, stats(ws.clone()).await, IndexState::Waiting);
             mark(dirty, ws);
+        }
+        Wake::Remove(ws) => {
+            paused.insert(ws.clone());
+            dirty.retain(|d| d != &ws);
+            clear(ws.clone()).await;
+            send(&ws, stats(ws.clone()).await, IndexState::Paused);
         }
         Wake::Pause(ws) => {
             paused.insert(ws.clone());
@@ -669,6 +709,16 @@ pub fn ask_anyway(cx: &mut App) {
 /// Remove index: pauses the workspace (so it is not rebuilt at once) and
 /// deletes its vectors. Resume builds it again.
 pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
+    let running = cx.default_global::<SemanticIndexer>().is_running();
+    if running {
+        // The indexer clears in its own task, after any batch in flight.
+        let g = cx.default_global::<SemanticIndexer>();
+        g.paused.insert(ws.clone());
+        let wake = cx.default_global::<SemanticWake>().0.clone();
+        wake.send(Wake::Remove(ws.clone()));
+        cx.refresh_windows();
+        return;
+    }
     set_paused(ws, true, cx);
     let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
         return;

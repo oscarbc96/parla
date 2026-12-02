@@ -46,6 +46,11 @@ struct Model2 {
     steps: Arc<Mutex<VecDeque<Vec<ChatEvent>>>>,
     seen: Arc<Mutex<Vec<ToolChatRequest>>>,
     embed_fails: Arc<Mutex<bool>>,
+    /// Holds the next `embed` call until the sender fires or drops.
+    hold: Arc<Mutex<Option<futures::channel::oneshot::Receiver<()>>>>,
+    /// The held `embed` call started, and it returned.
+    embed_started: Arc<std::sync::atomic::AtomicBool>,
+    embed_returned: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn topic(text: &str) -> Vec<f32> {
@@ -70,7 +75,15 @@ impl AiClient for Model2 {
     }
     fn embed(&self, _: &str, inputs: Vec<String>) -> BoxFuture<'_, Result<Vec<Vec<f32>>, AiError>> {
         let fail = *self.embed_fails.lock().unwrap();
+        let gate = self.hold.lock().unwrap().take();
+        let started = self.embed_started.clone();
+        let returned = self.embed_returned.clone();
         async move {
+            if let Some(gate) = gate {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+                let _ = gate.await;
+                returned.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             if fail {
                 return Err(AiError::NotReachable);
             }
@@ -317,6 +330,45 @@ fn pause_from_the_card_and_remove_index(cx: &mut TestAppContext) {
         .unwrap();
         st.indexed == 0 && t.indexer(|g| g.is_paused(&w()))
     });
+}
+
+#[gpui::test]
+fn remove_index_during_an_embed_call_leaves_the_index_empty(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let mut t = open(cx, LOCAL, true);
+    t.settle("the failure", |t| t.state().indexing.is_some());
+    // The next embed call is held while Remove index runs.
+    *t.model.embed_fails.lock().unwrap() = false;
+    let (release, hold) = futures::channel::oneshot::channel();
+    *t.model.hold.lock().unwrap() = Some(hold);
+    t.emit(AskEvent::PauseIndexing(false));
+    let started = t.model.embed_started.clone();
+    t.settle("the embed call", |_| started.load(SeqCst));
+
+    t.vcx.update(|_, cx| semantic_index::remove_index(&w(), cx));
+    t.settle("the pause", |t| t.indexer(|g| g.is_paused(&w())));
+    t.vcx.run_until_parked();
+    release.send(()).unwrap();
+    let returned = t.model.embed_returned.clone();
+    t.settle("the embed call to return", |_| returned.load(SeqCst));
+    for _ in 0..50 {
+        t.vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+
+    let st = futures::executor::block_on(
+        t.store
+            .vectors_stats(&w(), &VectorScope::new("nomic-embed-text")),
+    )
+    .unwrap();
+    assert_eq!(st.indexed, 0, "the removed index was written to");
+    let row = t.indexer(|g| g.rows().into_iter().find(|r| r.workspace == w()).unwrap());
+    assert_eq!(row.stats.indexed, 0);
+    assert!(
+        !matches!(row.state, IndexState::Indexing),
+        "reported Indexing after the removal: {:?}",
+        row.state
+    );
 }
 
 #[gpui::test]
