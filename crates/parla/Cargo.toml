@@ -45,6 +45,9 @@ name = "perf"
 path = "tests/perf.rs"
 
 [build-dependencies]
+# The icon and version resource of parla.exe (windows/parla.rc); only called
+# for a Windows target. Already in the tree through gpui's Windows platform.
+embed-resource = "3.0.12"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
@@ -145,7 +148,12 @@ raw-window-handle = "0.6"
 [package.metadata.packager]
 product-name = "Parla"
 identifier = "com.justparla.parla"
-formats = ["app"]
+publisher = "Parla"
+description = "A fast, low-resource desktop chat client"
+homepage = "https://oscarbc96.github.io/parla/"
+# Every format the release ships; each task passes its own with --formats:
+# release:app (macOS), release:linux (deb, appimage), release:windows (nsis).
+formats = ["app", "deb", "appimage", "nsis"]
 # Every .icns slot from 16 to 1024 px, rendered from the SVG by
 # mise run assets:icons. The 1024 px render is named icon-512@2x.png: the
 # packager reads density from `@2x` and has no plain 1024 slot.
@@ -167,6 +175,33 @@ resources = [
   { src = "macos/ca.lproj", target = "ca.lproj" },
   { src = "../../target/release-assets/NOTICE", target = "NOTICE" },
 ]
+
+# Linux (.deb and AppImage, which reuses the .deb layout): the binary in
+# /usr/bin, the PNGs above as hicolor/<size>/apps/parla.png, and our own
+# desktop entry (no MimeType: Parla does not handle links on Linux yet).
+[package.metadata.packager.deb]
+desktop-template = "linux/parla.desktop"
+section = "net"
+priority = "optional"
+# The shared libraries GPUI, the webviews and audio load at run time.
+depends = [
+  "libgtk-3-0",
+  "libwebkit2gtk-4.1-0",
+  "libxkbcommon-x11-0",
+  "libvulkan1",
+  "libfontconfig1",
+  "libasound2t64 | libasound2",
+]
+
+# Windows: an NSIS installer for the current user (no admin prompt); the
+# packager ships the English and Spanish text, windows/Catalan.nsh ours.
+[package.metadata.packager.nsis]
+installer-icon = "../../assets/icons/app/icon.ico"
+installer-mode = "currentUser"
+languages = ["English", "Spanish", "Catalan"]
+# cargo-packager 0.11.8 spells this key in camelCase only (its kebab alias is
+# the singular custom-language-file).
+customLanguageFiles = { Catalan = "windows/Catalan.nsh" }
 
 [package.metadata.packager.macos]
 minimum-system-version = "14.0"

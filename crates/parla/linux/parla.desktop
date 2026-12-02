@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Parla
+GenericName=Chat Client
+GenericName[es]=Cliente de chat
+GenericName[ca]=Client de xat
+Comment=Read and answer your team chats in a fast native app
+Comment[es]=Lee y responde los chats de tu equipo en una app nativa y rápida
+Comment[ca]=Llegeix i respon els xats del teu equip en una app nativa i ràpida
+Exec=parla
+Icon=parla
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=chat;messages;workspace;
+StartupNotify=true

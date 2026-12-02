@@ -10,6 +10,9 @@
 //! index the catalog entries have no package and the app says the plugin is
 //! not available in this build.
 //!
+//! On Windows, compiles `windows/parla.rc` (the app icon and the version
+//! resource) into `parla.exe`.
+//!
 //! Also records the build the About window shows: the commit, its date and
 //! the target triple (`PARLA_BUILD_COMMIT`, `PARLA_BUILD_DATE`,
 //! `PARLA_BUILD_TARGET`).
@@ -28,9 +31,38 @@ fn main() {
             "cargo:rustc-link-arg-bin=parla=-Wl,-sectcreate,__TEXT,__info_plist,{dir}/macos/Info.plist"
         );
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_windows_resources();
+    }
     embed_official_packages();
     embed_official_manifests();
     build_info(Path::new(&dir));
+}
+
+/// The icon and version resource of `parla.exe` (`windows/parla.rc`). The
+/// version resource wants four numbers; a pre-release suffix is dropped.
+fn embed_windows_resources() {
+    println!("cargo:rerun-if-changed=windows/parla.rc");
+    println!("cargo:rerun-if-changed=../../assets/icons/app/icon.ico");
+    let version = std::env::var("CARGO_PKG_VERSION").expect("package version");
+    let number = |key: &str| {
+        std::env::var(key)
+            .ok()
+            .and_then(|v| v.parse::<u16>().ok())
+            .unwrap_or(0)
+    };
+    let comma = format!(
+        "PARLA_VERSION_COMMA={},{},{},0",
+        number("CARGO_PKG_VERSION_MAJOR"),
+        number("CARGO_PKG_VERSION_MINOR"),
+        number("CARGO_PKG_VERSION_PATCH")
+    );
+    let quoted = format!("PARLA_VERSION=\"{version}\"");
+    if let Err(e) = embed_resource::compile_for("windows/parla.rc", ["parla"], [comma, quoted])
+        .manifest_optional()
+    {
+        println!("cargo:warning=windows resources not embedded: {e}");
+    }
 }
 
 /// Embeds the catalog plugins' `plugin.toml` as metadata. The manifest is the

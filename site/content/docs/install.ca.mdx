@@ -1,10 +1,11 @@
 ---
 title: Instal·lació
-description: Instal·la una versió de Parla a macOS o compila'l des del codi font, i saps què esperar en el primer arrencament.
+description: Instal·la una versió de Parla a macOS, Linux o Windows, o compila'l des del codi font, i saps què esperar en el primer arrencament.
 ---
 
 Parla es distribueix com una compilació autosignada per a macOS a
-[GitHub Releases](https://github.com/oscarbc96/parla/releases), o el pots
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), amb paquets
+sense signar per a Linux i Windows ([Windows i Linux](#windows-i-linux)), o el pots
 compilar des del codi font a macOS 14 o posterior, en Apple silicon o Intel.
 
 ## Instal·lar una versió
@@ -116,9 +117,35 @@ Següent: [Inicia la sessió](/parla/ca/docs/sign-in/).
 
 ## Windows i Linux
 
-Parla té com a objectiu macOS, Windows i Linux en el codi i a CI. Les
-compilacions de macOS són a GitHub Releases; encara no hi ha instal·ladors per a
-Windows ni Linux, així que compila'ls des del codi font. Per ara, macOS és la
-plataforma amb suport. Les compilacions per a Windows i Linux poden funcionar,
-però algunes funcions depenen de macOS i les notificacions i la reproducció
-multimèdia poden ser diferents.
+Cada versió a [GitHub Releases](https://github.com/oscarbc96/parla/releases)
+també inclou paquets per a Linux i Windows en x86_64. No estan signats: encara
+no hi ha certificats per a ells. Comprova una baixada amb el `SHA256SUMS` de la
+mateixa versió (`sha256sum --check --ignore-missing SHA256SUMS` a Linux). Per
+ara, macOS és la plataforma amb suport; a Windows i Linux algunes funcions
+depenen de macOS i les notificacions i la reproducció multimèdia poden ser
+diferents.
+
+### Linux
+
+- Debian i Ubuntu: baixa `Parla-<versió>-linux-amd64.deb` i instal·la'l amb
+  `sudo apt install ./Parla-<versió>-linux-amd64.deb`. Afegeix Parla al menú
+  d'aplicacions (Internet > Missatgeria instantània) amb la seva icona.
+- Qualsevol altra distribució: baixa `Parla-<versió>-linux-x86_64.AppImage`,
+  fes-lo executable (`chmod +x`) i obre'l.
+
+La icona de la safata necessita un servidor d'icones d'estat: KDE Plasma, o
+GNOME amb l'extensió AppIndicator. Parla encara no obre enllaços de converses a
+Linux.
+
+### Windows
+
+Baixa `Parla-<versió>-windows-x64-setup.exe` i obre'l. Instal·la Parla només per
+al teu usuari, sense demanar permisos d'administrador, i l'afegeix al menú
+Inici. L'instal·lador no està signat, així que Windows SmartScreen avisa en la
+primera execució: fes clic a **Més informació** i després a **Executa igualment**.
+Desinstal·la'l des de Configuració > Aplicacions.
+
+Per compilar qualsevol dels dos des del codi font, segueix «Compilar des del codi
+font» en aquest sistema i executa
+`mise run release:linux` o `mise run release:windows`; els paquets queden a
+`target/release-assets`.

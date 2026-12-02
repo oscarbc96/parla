@@ -55,11 +55,23 @@ See the [docs](https://oscarbc96.github.io/parla/docs/) for the full tour.
 
 ## Status
 
-In early development. macOS builds (14 or later, Apple silicon and Intel, one
-universal dmg, self-signed) are on
-[GitHub Releases](https://github.com/oscarbc96/parla/releases). Windows and
-Linux: build from source with the
-[install guide](https://oscarbc96.github.io/parla/docs/install/).
+In early development.
+
+## Download
+
+Every release on
+[GitHub Releases](https://github.com/oscarbc96/parla/releases) has:
+
+- **macOS** 14 or later: one universal `.dmg` for Apple silicon and Intel,
+  self-signed.
+- **Linux** x86_64: a `.deb` for Debian and Ubuntu, and an `AppImage` for other
+  distributions. Not signed.
+- **Windows** x64: a `setup.exe` installer for your user. Not signed, so
+  SmartScreen warns on the first run.
+
+`SHA256SUMS` in each release lists the checksums. The
+[install guide](https://oscarbc96.github.io/parla/docs/install/) covers the
+first launch on each system and building from source.
 
 ## How sign-in works
 

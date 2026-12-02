@@ -1,0 +1,352 @@
+// Covers the Linux and Windows release packages: the release:linux and
+// release:windows tasks (run for real against shims of cargo, git and mise
+// that log their argv and write the files the task expects next, so no Rust
+// build happens), the packager config they rely on, and the release workflow
+// jobs that run them.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+setDefaultTimeout(60_000);
+
+const root = join(import.meta.dir, "..");
+const read = (path: string) => readFileSync(join(root, path), "utf8");
+
+function sh(value: string) {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function run(args: string[], env: Record<string, string | undefined>) {
+  const p = Bun.spawnSync(args, { cwd: root, stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } });
+  return {
+    code: p.exitCode,
+    stdout: new TextDecoder().decode(p.stdout),
+    stderr: new TextDecoder().decode(p.stderr),
+  };
+}
+
+/**
+ * A throwaway repo root (found through the git shim) with the committed icons
+ * and plugin index, and shims for git, cargo and mise. `cargo packager` writes
+ * the file names cargo-packager 0.11.8 gives each format.
+ */
+function repoWithShims(opts: { icons?: boolean; index?: boolean } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "parla-release-pkg-"));
+  const repo = join(dir, "repo");
+  const bin = join(dir, "bin");
+  const log = join(dir, "tools.log");
+  mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  if (opts.icons !== false) {
+    for (const px of ["16", "32", "64", "128", "256", "512", "512@2x"]) {
+      writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
+    }
+    writeFileSync(join(repo, "assets/icons/app/icon.ico"), "ico");
+  }
+  if (opts.index !== false) {
+    mkdirSync(join(repo, "target/plugins/packages"), { recursive: true });
+    writeFileSync(join(repo, "target/plugins/packages/index.json"), "[]");
+  }
+  const tools: Record<string, string> = {
+    git: `printf '%s\\n' ${sh(repo)}\n`,
+    mise: "exit 0\n",
+    cargo: `if [ "$1" = "packager" ]; then
+  out= formats= target= prev=
+  for a in "$@"; do
+    [ "$prev" = "--out-dir" ] && out=$a
+    [ "$prev" = "--formats" ] && formats=$a
+    [ "$prev" = "--target" ] && target=$a
+    prev=$a
+  done
+  case $target in x86_64-*) deb=amd64 img=x86_64 win=x64 ;; *) deb=arm64 img=aarch64 win=arm64 ;; esac
+  mkdir -p "$out"
+  case ",$formats," in *,deb,*) : > "$out/parla_\${PARLA_RELEASE_VERSION}_$deb.deb" ;; esac
+  case ",$formats," in *,appimage,*) : > "$out/parla_\${PARLA_RELEASE_VERSION}_$img.AppImage" ;; esac
+  case ",$formats," in *,nsis,*) : > "$out/parla_\${PARLA_RELEASE_VERSION}_$win-setup.exe" ;; esac
+fi
+exit 0
+`,
+  };
+  for (const [name, body] of Object.entries(tools)) {
+    const path = join(bin, name);
+    writeFileSync(
+      path,
+      `#!/bin/sh
+printf '%s' ${sh(name)} >> ${sh(log)}
+for a in "$@"; do printf ' %s' "$a" >> ${sh(log)}; done
+printf '\\n' >> ${sh(log)}
+${body}`,
+    );
+    chmodSync(path, 0o755);
+  }
+  return {
+    repo,
+    env: { PATH: `${bin}:${process.env.PATH ?? ""}`, PARLA_RELEASE_VERSION: "1.2.3" },
+    calls: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []),
+  };
+}
+
+describe("release:linux", () => {
+  test("builds the x86_64 binary, packages deb and AppImage, and names them by version and arch", () => {
+    const t = repoWithShims();
+    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    expect(out.code, out.stderr).toBe(0);
+    const calls = t.calls();
+    expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target x86_64-unknown-linux-gnu",
+    ]);
+    expect(calls.find((l) => l.startsWith("cargo packager "))).toBe(
+      "cargo packager -p parla --release --formats deb,appimage --target x86_64-unknown-linux-gnu " +
+        `--out-dir ${t.repo}/target/release-assets`,
+    );
+    const build = calls.findIndex((l) => l.startsWith("cargo build "));
+    const pack = calls.findIndex((l) => l.startsWith("cargo packager "));
+    expect(build).toBeLessThan(pack);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-amd64.deb"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage"))).toBe(true);
+    expect(calls.some((l) => l.startsWith("mise "))).toBe(false);
+  });
+
+  test("PARLA_LINUX_TARGET=aarch64 names the arm64 packages", () => {
+    const t = repoWithShims();
+    const out = run([join(root, "mise-tasks/release/linux")], {
+      ...t.env,
+      PARLA_LINUX_TARGET: "aarch64-unknown-linux-gnu",
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-arm64.deb"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-aarch64.AppImage"))).toBe(true);
+  });
+
+  test("rejects a target it has no package names for, before building", () => {
+    const t = repoWithShims();
+    const out = run([join(root, "mise-tasks/release/linux")], { ...t.env, PARLA_LINUX_TARGET: "riscv64gc-unknown-linux-gnu" });
+    expect(out.code).toBe(1);
+    expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
+  });
+
+  test("packs the official plugins first when no index was downloaded", () => {
+    const t = repoWithShims({ index: false });
+    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    expect(out.code, out.stderr).toBe(0);
+    const calls = t.calls();
+    const pack = calls.indexOf("mise run plugins:package");
+    expect(pack).toBeGreaterThanOrEqual(0);
+    expect(pack).toBeLessThan(calls.findIndex((l) => l.startsWith("cargo build ")));
+  });
+
+  test("renders the app icons when one is missing", () => {
+    const t = repoWithShims({ icons: false });
+    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    expect(out.code, out.stderr).toBe(0);
+    expect(t.calls()).toContain("cargo run -q -p parla --example app_icons");
+  });
+});
+
+describe("release:windows", () => {
+  test("builds the x64 binary, packages the NSIS installer and names it by version and arch", () => {
+    const t = repoWithShims();
+    const out = run([join(root, "mise-tasks/release/windows")], t.env);
+    expect(out.code, out.stderr).toBe(0);
+    const calls = t.calls();
+    expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target x86_64-pc-windows-msvc",
+    ]);
+    expect(calls.find((l) => l.startsWith("cargo packager "))).toBe(
+      `cargo packager -p parla --release --formats nsis --target x86_64-pc-windows-msvc --out-dir ${t.repo}/target/release-assets`,
+    );
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-x64-setup.exe"))).toBe(true);
+    expect(calls.some((l) => l.startsWith("cargo run "))).toBe(false);
+  });
+
+  test("renders the icons when icon.ico is missing (the installer and exe icon)", () => {
+    const t = repoWithShims({ icons: false });
+    const out = run([join(root, "mise-tasks/release/windows")], t.env);
+    expect(out.code, out.stderr).toBe(0);
+    const calls = t.calls();
+    const render = calls.indexOf("cargo run -q -p parla --example app_icons");
+    expect(render).toBeGreaterThanOrEqual(0);
+    expect(render).toBeLessThan(calls.findIndex((l) => l.startsWith("cargo build ")));
+  });
+});
+
+describe("packager formats", () => {
+  test("every format in the packager config is built by exactly one release task", () => {
+    const cargo = read("crates/parla/Cargo.toml");
+    const formats = JSON.parse(cargo.match(/^formats = (\[.*\])$/m)![1]) as string[];
+    const passed = ["app", "linux", "windows"].flatMap((task) =>
+      [...read(`mise-tasks/release/${task}`).matchAll(/cargo packager .*--formats ([a-z,]+)/g)].flatMap((m) =>
+        m[1].split(","),
+      ),
+    );
+    expect(passed.sort()).toEqual([...formats].sort());
+  });
+});
+
+describe("release workflow", () => {
+  const wf = read(".github/workflows/release-build.yml");
+  /** The text of one job, from its key to the next top-level job key. */
+  const job = (name: string) => {
+    const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`));
+    expect(m, `job ${name}`).not.toBeNull();
+    return m![1];
+  };
+
+  test("the linux job builds on Ubuntu with release:linux and uploads the packages and their SBOM", () => {
+    const j = job("linux");
+    expect(j).toContain("runs-on: ubuntu-");
+    expect(j).toContain("mise run release:linux");
+    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu");
+    expect(j).toContain("mise run release:sbom");
+    expect(j).toContain("name: release-linux");
+    expect(j).toContain("Parla-*-linux-amd64.deb");
+    expect(j).toContain("Parla-*-linux-x86_64.AppImage");
+    expect(j).toContain("Parla-*-x86_64-unknown-linux-gnu.cdx.json");
+    // The same plugin packages as the macOS build, which publishes them.
+    expect(j).toContain("needs: build");
+    expect(j).toContain("name: release-plugins");
+  });
+
+  test("the windows job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
+    const j = job("windows");
+    expect(j).toContain("runs-on: windows-");
+    expect(j).toContain("mise run release:windows");
+    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-pc-windows-msvc");
+    expect(j).toContain("mise run release:sbom");
+    expect(j).toContain("name: release-windows");
+    expect(j).toContain("Parla-*-windows-x64-setup.exe");
+    expect(j).toContain("Parla-*-x86_64-pc-windows-msvc.cdx.json");
+    expect(j).toContain("needs: build");
+  });
+
+  test("the macOS build hands the plugin index to the other platforms", () => {
+    expect(job("build")).toContain("target/plugins/packages/index.json");
+  });
+
+  /** The `run:` script of a step of `jobName`, dedented. */
+  const stepScript = (jobName: string, step: string) => {
+    const j = job(jobName);
+    const from = j.indexOf(`- name: ${step}\n`);
+    expect(from, `step ${step}`).toBeGreaterThanOrEqual(0);
+    const rest = j.slice(from);
+    const next = rest.indexOf("\n      - name: ", 1);
+    const body = next < 0 ? rest : rest.slice(0, next);
+    const run = body.slice(body.indexOf("run: |\n") + "run: |\n".length);
+    return run
+      .split("\n")
+      .map((l) => l.replace(/^ {10}/, ""))
+      .join("\n");
+  };
+
+  test("a Linux or Windows failure never blocks the macOS release", () => {
+    expect(job("linux")).toContain("continue-on-error: true");
+    expect(job("windows")).toContain("continue-on-error: true");
+    const p = job("publish");
+    expect(p).toMatch(/needs: \[sign, linux, windows\]/);
+    // Runs once the others finish, whatever their result, if macOS signed.
+    expect(p).toContain(
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success' }}",
+    );
+    for (const step of ["Download Linux packages", "Download Windows installer"]) {
+      const at = p.indexOf(`- name: ${step}`);
+      expect(p.slice(at, p.indexOf("uses:", at)), step).toContain("continue-on-error: true");
+    }
+    // The macOS dmg and SBOM are always checksummed and uploaded; the other
+    // platforms come only from the list of packages that exist.
+    for (const step of ["Generate checksums", "Upload release assets"]) {
+      const script = stepScript("publish", step);
+      expect(script, step).toContain('dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"');
+      expect(script, step).toMatch(/set -- "\$dmg" "\$sbom"/);
+      expect(script, step).toContain('done < "$RUNNER_TEMP/platform-assets"');
+      expect(script, step).not.toContain("linux-amd64.deb");
+    }
+    expect(p).toContain("subject-path: ${{ steps.platforms.outputs.subjects }}");
+  });
+
+  /** Runs the publish job's "Platform packages" step with `present` files. */
+  function platformStep(present: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), "parla-platforms-"));
+    mkdirSync(join(dir, "target/release-assets"), { recursive: true });
+    for (const f of present) writeFileSync(join(dir, "target/release-assets", f), "x");
+    const out = join(dir, "output");
+    const summary = join(dir, "summary");
+    const script = join(dir, "step.sh");
+    writeFileSync(script, stepScript("publish", "Platform packages"));
+    const p = Bun.spawnSync(["bash", "-eo", "pipefail", script], {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, VERSION: "1.2.3", RUNNER_TEMP: dir, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: summary },
+    });
+    expect(p.exitCode, new TextDecoder().decode(p.stderr)).toBe(0);
+    return {
+      assets: readFileSync(join(dir, "platform-assets"), "utf8").split("\n").filter(Boolean),
+      output: readFileSync(out, "utf8"),
+      summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+    };
+  }
+
+  const linuxFiles = [
+    "Parla-1.2.3-linux-amd64.deb",
+    "Parla-1.2.3-linux-x86_64.AppImage",
+    "Parla-1.2.3-x86_64-unknown-linux-gnu.cdx.json",
+  ];
+  const windowsFiles = ["Parla-1.2.3-windows-x64-setup.exe", "Parla-1.2.3-x86_64-pc-windows-msvc.cdx.json"];
+
+  test("with every package built, publish lists, attests and reports them all", () => {
+    const r = platformStep([...linuxFiles, ...windowsFiles]);
+    expect(r.assets).toEqual([...linuxFiles, ...windowsFiles].map((f) => `target/release-assets/${f}`));
+    expect(r.output).toBe(
+      "subjects<<EOF\n" +
+        "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
+        "target/release-assets/Parla-1.2.3-linux-amd64.deb\n" +
+        "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n" +
+        "target/release-assets/Parla-1.2.3-windows-x64-setup.exe\n" +
+        "EOF\n",
+    );
+    expect(r.summary).toBe("- linux: published\n- windows: published\n");
+  });
+
+  test("a failed platform is skipped and named in the summary; macOS is still attested", () => {
+    const r = platformStep(linuxFiles);
+    expect(r.assets).toEqual(linuxFiles.map((f) => `target/release-assets/${f}`));
+    expect(r.output).toContain("Parla-1.2.3-macos-universal.dmg");
+    expect(r.output).not.toContain("windows");
+    expect(r.summary).toContain("- linux: published");
+    expect(r.summary).toMatch(/- windows: skipped \(missing: .*windows-x64-setup\.exe/);
+  });
+
+  test("a platform missing one of its files is skipped whole", () => {
+    const r = platformStep([linuxFiles[0], ...windowsFiles]);
+    expect(r.assets.some((f) => f.includes("linux"))).toBe(false);
+    expect(r.summary).toMatch(/- linux: skipped \(missing: .*AppImage .*cdx\.json\)/);
+  });
+
+  test("with neither platform built, only macOS is published", () => {
+    const r = platformStep([]);
+    expect(r.assets).toEqual([]);
+    expect(r.output).toBe("subjects<<EOF\ntarget/release-assets/Parla-1.2.3-macos-universal.dmg\nEOF\n");
+    expect(r.summary).toContain("- linux: skipped");
+    expect(r.summary).toContain("- windows: skipped");
+  });
+
+  test("pull requests that touch the Linux or Windows packaging run it", () => {
+    const paths = wf.slice(wf.indexOf("pull_request:"), wf.indexOf("permissions:"));
+    expect(paths).toContain("crates/parla/linux/**");
+    expect(paths).toContain("crates/parla/windows/**");
+  });
+
+  test("the release notes say the Linux and Windows packages are not signed", () => {
+    const notes = wf.match(/^# [\s\S]*?\n(?=name:)/)![0];
+    expect(notes).toMatch(/Linux and Windows packages are not signed/);
+    for (const page of ["install.mdx", "install.es.mdx", "install.ca.mdx"]) {
+      const text = read(`site/content/docs/${page}`);
+      expect(text, page).toContain("Parla-");
+      expect(text, page).toMatch(/\.deb/);
+      expect(text, page).toMatch(/AppImage/);
+      expect(text, page).toMatch(/setup\.exe/);
+      expect(text, page).toMatch(/SmartScreen/);
+    }
+  });
+});

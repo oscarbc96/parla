@@ -1,10 +1,11 @@
 ---
 title: Instalación
-description: Instala una versión de Parla en macOS o compílalo desde el código fuente, y sabe qué esperar en el primer arranque.
+description: Instala una versión de Parla en macOS, Linux o Windows, o compílalo desde el código fuente, y sabe qué esperar en el primer arranque.
 ---
 
 Parla se distribuye como una compilación autofirmada para macOS en
-[GitHub Releases](https://github.com/oscarbc96/parla/releases), o puedes
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), junto a paquetes
+sin firmar para Linux y Windows ([Windows y Linux](#windows-y-linux)), o puedes
 compilarlo desde el código fuente en macOS 14 o posterior, en Apple silicon o
 Intel.
 
@@ -119,9 +120,36 @@ Siguiente: [Iniciar sesión](/parla/es/docs/sign-in/).
 
 ## Windows y Linux
 
-Parla tiene como objetivo macOS, Windows y Linux en el código y en CI. Las
-compilaciones de macOS están en GitHub Releases; todavía no hay instaladores para
-Windows ni Linux, así que compílalos desde el código fuente. Por ahora, macOS es
-la plataforma con soporte. Las compilaciones para Windows y Linux pueden
-funcionar, pero algunas funciones dependen de macOS y las notificaciones y la
+Cada versión en [GitHub Releases](https://github.com/oscarbc96/parla/releases)
+también incluye paquetes para Linux y Windows en x86_64. No están firmados:
+todavía no hay certificados para ellos. Comprueba una descarga con el
+`SHA256SUMS` de la misma versión (`sha256sum --check --ignore-missing
+SHA256SUMS` en Linux). Por ahora, macOS es la plataforma con soporte; en Windows
+y Linux algunas funciones dependen de macOS y las notificaciones y la
 reproducción multimedia pueden ser distintas.
+
+### Linux
+
+- Debian y Ubuntu: descarga `Parla-<versión>-linux-amd64.deb` e instálalo con
+  `sudo apt install ./Parla-<versión>-linux-amd64.deb`. Añade Parla al menú de
+  aplicaciones (Internet > Mensajería instantánea) con su icono.
+- Cualquier otra distribución: descarga
+  `Parla-<versión>-linux-x86_64.AppImage`, hazlo ejecutable (`chmod +x`) y
+  ábrelo.
+
+El icono de la bandeja necesita un servidor de iconos de estado: KDE Plasma, o
+GNOME con la extensión AppIndicator. Parla todavía no abre enlaces de
+conversaciones en Linux.
+
+### Windows
+
+Descarga `Parla-<versión>-windows-x64-setup.exe` y ábrelo. Instala Parla solo
+para tu usuario, sin pedir permisos de administrador, y lo añade al menú Inicio.
+El instalador no está firmado, así que Windows SmartScreen avisa en la primera
+ejecución: haz clic en **Más información** y luego en **Ejecutar de todas
+formas**. Desinstálalo desde Configuración > Aplicaciones.
+
+Para compilar cualquiera de los dos desde el código fuente, sigue «Compilar desde
+el código fuente» en ese sistema y ejecuta
+`mise run release:linux` o `mise run release:windows`; los paquetes quedan en
+`target/release-assets`.

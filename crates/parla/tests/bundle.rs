@@ -1,4 +1,5 @@
-//! Bundle metadata checks: neutral names, call usage strings.
+//! Bundle metadata checks: neutral names, call usage strings, and the Linux
+//! (desktop entry, hicolor icons) and Windows (.ico, installer) packages.
 
 use std::path::Path;
 
@@ -30,7 +31,7 @@ fn bundle_metadata_is_neutral() {
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect();
-    assert_eq!(formats, ["app"]);
+    assert_eq!(formats, ["app", "deb", "appimage", "nsis"]);
     let dump = toml::to_string(p).unwrap().to_lowercase();
     assert!(!dump.contains(&FORBIDDEN.to_lowercase()));
 }
@@ -286,4 +287,268 @@ fn dev_bundle_script_makes_a_bundle_with_an_identifier() {
     );
     assert!(app.join("Contents/Resources/AppIcon.icns").is_file());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn crate_dir() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The keys of the `[Desktop Entry]` group, in file order. Panics on what the
+/// desktop entry spec rejects: a key before the group header, a line that is
+/// neither a comment, a group header nor `Key=Value`, or a repeated key.
+fn desktop_entry(text: &str) -> Vec<(String, String)> {
+    let mut group = None;
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim_end();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            group = Some(name.to_string());
+            continue;
+        }
+        let (key, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("line {}: not Key=Value: {line}", n + 1));
+        let key = key.trim();
+        assert!(group.is_some(), "line {}: key before a group", n + 1);
+        assert!(
+            key.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || "[]_@.".contains(c)),
+            "line {}: bad key {key}",
+            n + 1
+        );
+        if group.as_deref() == Some("Desktop Entry") {
+            assert!(
+                !out.iter().any(|(k, _)| k == key),
+                "line {}: {key} repeated",
+                n + 1
+            );
+            out.push((key.to_string(), value.trim().to_string()));
+        }
+    }
+    assert_eq!(
+        text.lines()
+            .find(|l| !l.trim().is_empty() && !l.starts_with('#')),
+        Some("[Desktop Entry]")
+    );
+    out
+}
+
+fn get<'a>(entry: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    entry
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+/// The desktop entry the .deb and the AppImage install (the packager renders it
+/// as a template, so it must not use `{{`), valid per the freedesktop spec:
+/// `desktop-file-validate` is not on every machine, so the rules it would
+/// check for this file are spelled out here.
+#[test]
+fn linux_desktop_entry_is_valid() {
+    let m = manifest();
+    let p = packager(&m);
+    let template = p["deb"]["desktop-template"]
+        .as_str()
+        .expect("deb.desktop-template");
+    assert_eq!(template, "linux/parla.desktop");
+    let text = std::fs::read_to_string(crate_dir().join(template)).unwrap();
+    assert!(!text.contains("{{"), "a static entry, no template fields");
+    let entry = desktop_entry(&text);
+    assert_eq!(get(&entry, "Type"), Some("Application"));
+    assert_eq!(get(&entry, "Name"), Some("Parla"));
+    assert_eq!(get(&entry, "Exec"), Some("parla"));
+    assert_eq!(get(&entry, "Icon"), Some(parla::tray::LINUX_ICON_NAME));
+    assert_eq!(get(&entry, "Terminal"), Some("false"));
+    assert_eq!(get(&entry, "Categories"), Some("Network;InstantMessaging;"));
+    // Parla does not register as a link handler on Linux yet (link_handler.rs),
+    // so the entry claims no URL scheme.
+    assert_eq!(get(&entry, "MimeType"), None);
+    for locale in locale_codes().iter().filter(|c| *c != "en") {
+        assert!(
+            get(&entry, &format!("Comment[{locale}]")).is_some(),
+            "Comment[{locale}] missing"
+        );
+    }
+    assert!(get(&entry, "Comment").is_some());
+    let known = [
+        "Type",
+        "Name",
+        "GenericName",
+        "Comment",
+        "Exec",
+        "Icon",
+        "Terminal",
+        "Categories",
+        "Keywords",
+        "StartupNotify",
+    ];
+    for (key, _) in &entry {
+        let base = key.split('[').next().unwrap();
+        assert!(known.contains(&base), "unexpected key {key}");
+    }
+    assert!(!text.to_lowercase().contains(&FORBIDDEN.to_lowercase()));
+}
+
+/// The binary, the desktop entry's `Icon` and the tray's themed icon name are
+/// one name, so the hicolor icons the .deb installs are found for all three.
+#[test]
+fn linux_icon_name_is_the_binary_name() {
+    let m = manifest();
+    let bins = packager(&m)["binaries"].as_array().unwrap();
+    let main = bins
+        .iter()
+        .find(|b| b.get("main").and_then(|v| v.as_bool()) == Some(true))
+        .unwrap();
+    assert_eq!(main["path"].as_str(), Some(parla::tray::LINUX_ICON_NAME));
+}
+
+fn png_size(path: &Path) -> (u32, u32) {
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "{}", path.display());
+    let be = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
+    (be(16), be(20))
+}
+
+/// The .deb installs each packager PNG as `hicolor/<w>x<h>/apps/parla.png`:
+/// every size 16 to 512 is there, square and as large as its name says.
+#[test]
+fn hicolor_icons_exist_for_every_size() {
+    let m = manifest();
+    let icons: Vec<&str> = packager(&m)["icons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for px in [16u32, 32, 64, 128, 256, 512] {
+        let rel = format!("../../assets/icons/app/icon-{px}.png");
+        assert!(icons.contains(&rel.as_str()), "{rel} not packaged");
+        assert_eq!(png_size(&crate_dir().join(&rel)), (px, px), "{rel}");
+    }
+}
+
+/// The sizes the Windows icon carries: the small and large shell icons and the
+/// 256 px tile, each the committed PNG of that size, unchanged.
+const ICO_SIZES: [u32; 5] = [16, 32, 64, 128, 256];
+
+/// `assets/icons/app/icon.ico`: a valid ICO whose entries are exactly the
+/// committed PNGs (Windows Vista and later read PNG entries).
+#[test]
+fn windows_ico_holds_every_png_size() {
+    let root = crate_dir().join("../..");
+    let ico = std::fs::read(root.join("assets/icons/app/icon.ico")).expect("icon.ico");
+    let le16 = |i: usize| u16::from_le_bytes(ico[i..i + 2].try_into().unwrap());
+    let le32 = |i: usize| u32::from_le_bytes(ico[i..i + 4].try_into().unwrap()) as usize;
+    assert_eq!((le16(0), le16(2)), (0, 1), "ICO header");
+    let count = usize::from(le16(4));
+    assert_eq!(count, ICO_SIZES.len());
+    for (i, px) in ICO_SIZES.iter().enumerate() {
+        let e = 6 + i * 16;
+        let side = |b: u8| if b == 0 { 256 } else { u32::from(b) };
+        assert_eq!((side(ico[e]), side(ico[e + 1])), (*px, *px), "entry {i}");
+        assert_eq!(le16(e + 4), 1, "planes");
+        assert_eq!(le16(e + 6), 32, "bit depth");
+        let (len, at) = (le32(e + 8), le32(e + 12));
+        let png = std::fs::read(root.join(format!("assets/icons/app/icon-{px}.png"))).unwrap();
+        assert_eq!(
+            &ico[at..at + len],
+            png.as_slice(),
+            "entry {i} is icon-{px}.png"
+        );
+    }
+}
+
+/// The installer: NSIS (no WiX toolset needed), with the .ico as its icon,
+/// product metadata, and its own text in every app locale.
+#[test]
+fn windows_installer_config() {
+    let m = manifest();
+    let p = packager(&m);
+    assert_eq!(p["publisher"].as_str(), Some("Parla"));
+    assert!(p["description"].as_str().is_some_and(|d| !d.is_empty()));
+    assert!(
+        p["homepage"]
+            .as_str()
+            .is_some_and(|h| h.starts_with("https://"))
+    );
+    let nsis = p["nsis"]
+        .as_table()
+        .expect("[package.metadata.packager.nsis]");
+    assert_eq!(
+        nsis["installer-icon"].as_str(),
+        Some("../../assets/icons/app/icon.ico")
+    );
+    assert_eq!(nsis["installer-mode"].as_str(), Some("currentUser"));
+    let langs: Vec<&str> = nsis["languages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(langs, ["English", "Spanish", "Catalan"]);
+    // cargo-packager ships English and Spanish text; Catalan is ours.
+    let catalan = nsis["customLanguageFiles"]["Catalan"].as_str().unwrap();
+    let text = std::fs::read_to_string(crate_dir().join(catalan)).unwrap();
+    let keys: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("LangString "))
+        .map(|l| {
+            assert!(l.contains(" ${LANG_CATALAN} \""), "{l}");
+            l.split(' ').next().unwrap()
+        })
+        .collect();
+    for key in [
+        "addOrReinstall",
+        "alreadyInstalled",
+        "alreadyInstalledLong",
+        "appRunning",
+        "appRunningOkKill",
+        "chooseMaintenanceOption",
+        "choowHowToInstall",
+        "createDesktop",
+        "dontUninstall",
+        "dontUninstallDowngrade",
+        "failedToKillApp",
+        "installingWebview2",
+        "newerVersionInstalled",
+        "older",
+        "olderOrUnknownVersionInstalled",
+        "silentDowngrades",
+        "unableToUninstall",
+        "uninstallApp",
+        "uninstallBeforeInstalling",
+        "unknown",
+        "deleteAppData",
+    ] {
+        assert!(keys.contains(&key), "Catalan.nsh lacks {key}");
+    }
+}
+
+/// `parla.exe` carries the icon (Explorer, the taskbar and the installer's
+/// shortcuts read it from the binary) and its version resource.
+#[test]
+fn windows_resource_embeds_the_icon() {
+    let rc = std::fs::read_to_string(crate_dir().join("windows/parla.rc")).unwrap();
+    assert!(
+        rc.contains("ICON \"../../assets/icons/app/icon.ico\""),
+        "{rc}"
+    );
+    for key in [
+        "ProductName",
+        "FileDescription",
+        "CompanyName",
+        "FileVersion",
+        "ProductVersion",
+    ] {
+        assert!(rc.contains(&format!("VALUE \"{key}\"")), "{key} missing");
+    }
+    let build = std::fs::read_to_string(crate_dir().join("build.rs")).unwrap();
+    assert!(
+        build.contains("windows/parla.rc"),
+        "build.rs does not embed it"
+    );
 }

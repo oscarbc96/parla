@@ -1,11 +1,12 @@
 ---
 title: Install
-description: Install a Parla release on macOS, or build it from source, and know what to expect on first launch.
+description: Install a Parla release on macOS, Linux or Windows, or build it from source, and know what to expect on first launch.
 ---
 
 Parla ships as a self-signed macOS build on
-[GitHub Releases](https://github.com/oscarbc96/parla/releases), or you can build
-it from source on macOS 14 or later, on Apple silicon or Intel.
+[GitHub Releases](https://github.com/oscarbc96/parla/releases), with unsigned
+Linux and Windows packages beside it ([Windows and Linux](#windows-and-linux)),
+or you can build it from source on macOS 14 or later, on Apple silicon or Intel.
 
 ## Install a release
 
@@ -112,8 +113,31 @@ Next: [Sign in](/parla/docs/sign-in/).
 
 ## Windows and Linux
 
-Parla targets macOS, Windows and Linux in source and CI. macOS builds are on
-GitHub Releases; there are no Windows or Linux installers yet, so build those
-from source. macOS is the supported platform for now. Windows and Linux builds
-may work, but some features depend on macOS, and notifications and media
-playback can differ.
+Each release on [GitHub Releases](https://github.com/oscarbc96/parla/releases)
+also has Linux and Windows packages for x86_64. They are not signed: there are
+no certificates for them yet. Check a download against `SHA256SUMS` from the
+same release (`sha256sum --check --ignore-missing SHA256SUMS` on Linux).
+macOS is the supported platform for now; on Windows and Linux some features
+depend on macOS, and notifications and media playback can differ.
+
+### Linux
+
+- Debian and Ubuntu: download `Parla-<version>-linux-amd64.deb` and install it
+  with `sudo apt install ./Parla-<version>-linux-amd64.deb`. It adds Parla to
+  the app menu (Network > Instant Messaging) with its icon.
+- Any other distribution: download `Parla-<version>-linux-x86_64.AppImage`,
+  make it executable (`chmod +x`) and run it.
+
+The tray icon needs a status notifier host: KDE Plasma, or GNOME with the
+AppIndicator extension. Parla does not open conversation links on Linux yet.
+
+### Windows
+
+Download `Parla-<version>-windows-x64-setup.exe` and run it. It installs Parla
+for your user only, with no administrator prompt, and adds it to the Start menu.
+The installer is not signed, so Windows SmartScreen warns on the first run:
+click **More info**, then **Run anyway**. Uninstall it from Settings > Apps.
+
+To build either from source, follow [Build from source](#build-from-source) on
+that system and run `mise run release:linux` or `mise run release:windows`; the
+packages land in `target/release-assets`.

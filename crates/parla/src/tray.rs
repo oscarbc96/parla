@@ -304,6 +304,18 @@ pub fn argb32(rgba: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// `px` (straight RGBA) with `c` laid over it at `cover` (0 to 1). Pure.
+fn blend(px: &mut [u8], c: [u8; 4], cover: f32) {
+    let cover = cover * f32::from(c[3]) / 255.0;
+    if cover <= 0.0 {
+        return;
+    }
+    for i in 0..3 {
+        px[i] = (f32::from(c[i]) * cover + f32::from(px[i]) * (1.0 - cover)).round() as u8;
+    }
+    px[3] = (255.0 * cover + f32::from(px[3]) * (1.0 - cover)).round() as u8;
+}
+
 /// `rgba`, a `side`-square icon, with the unread dot in `dot` drawn over its
 /// top-right quarter (a quarter of the side across, antialiased). Pure.
 pub fn icon_with_dot(rgba: &[u8], side: u32, dot: [u8; 4]) -> Vec<u8> {
@@ -313,19 +325,108 @@ pub fn icon_with_dot(rgba: &[u8], side: u32, dot: [u8; 4]) -> Vec<u8> {
     for y in 0..side {
         for x in 0..side {
             let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
-            let cover = (r + 0.5 - d).clamp(0.0, 1.0) * f32::from(dot[3]) / 255.0;
-            if cover <= 0.0 {
-                continue;
-            }
             let i = ((y * side + x) * 4) as usize;
-            let Some(px) = out.get_mut(i..i + 4) else {
-                continue;
-            };
-            for c in 0..3 {
-                px[c] =
-                    (f32::from(dot[c]) * cover + f32::from(px[c]) * (1.0 - cover)).round() as u8;
+            if let Some(px) = out.get_mut(i..i + 4) {
+                blend(px, dot, (r + 0.5 - d).clamp(0.0, 1.0));
             }
-            px[3] = (255.0 * cover + f32::from(px[3]) * (1.0 - cover)).round() as u8;
+        }
+    }
+    out
+}
+
+/// The themed icon the Linux packages install (`hicolor/<size>/apps/parla.png`):
+/// the binary's name, which the desktop entry's `Icon` also names.
+pub const LINUX_ICON_NAME: &str = "parla";
+
+/// The icon name the Linux status notifier reports with `badge` mentions: the
+/// packaged themed icon while nothing needs you (the panel draws it at its own
+/// size), none with mentions so the host draws the pixmaps that carry the dot.
+/// A host that cannot find the name (a build run from source) draws the
+/// pixmaps too. Pure.
+pub fn sni_icon_name(badge: u32) -> &'static str {
+    if badge > 0 { "" } else { LINUX_ICON_NAME }
+}
+
+/// The text of the Windows tray badge: the count, `99+` above 99 (as the rail
+/// badge), nothing at 0. Pure.
+pub fn badge_text(count: u32) -> String {
+    match count {
+        0 => String::new(),
+        1..=99 => count.to_string(),
+        _ => format!("{}+", 99),
+    }
+}
+
+/// A 3 by 5 pixel font for the badge: one row per byte, the left pixel in bit 2.
+fn badge_glyph(c: char) -> Option<[u8; 5]> {
+    Some(match c {
+        '0' => [0b111, 0b101, 0b101, 0b101, 0b111],
+        '1' => [0b010, 0b110, 0b010, 0b010, 0b111],
+        '2' => [0b111, 0b001, 0b111, 0b100, 0b111],
+        '3' => [0b111, 0b001, 0b111, 0b001, 0b111],
+        '4' => [0b101, 0b101, 0b111, 0b001, 0b001],
+        '5' => [0b111, 0b100, 0b111, 0b001, 0b111],
+        '6' => [0b111, 0b100, 0b111, 0b101, 0b111],
+        '7' => [0b111, 0b001, 0b010, 0b010, 0b010],
+        '8' => [0b111, 0b101, 0b111, 0b101, 0b111],
+        '9' => [0b111, 0b101, 0b111, 0b001, 0b111],
+        '+' => [0b000, 0b010, 0b111, 0b010, 0b000],
+        _ => return None,
+    })
+}
+
+/// `rgba`, a `side`-square icon, with the numeric badge of `count` at its top
+/// right (board PlatformChrome, the Windows notification area: "12" in a pill
+/// over the icon): a pill in `bg` (antialiased) with the digits in `fg`, drawn
+/// on a pixel grid of `side / 16` so they stay crisp at the 16 px shell size
+/// and its 2x. Unchanged at 0. Pure.
+pub fn icon_with_count(rgba: &[u8], side: u32, count: u32, bg: [u8; 4], fg: [u8; 4]) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let glyphs: Vec<[u8; 5]> = badge_text(count).chars().filter_map(badge_glyph).collect();
+    let n = glyphs.len() as u32;
+    if n == 0 || side == 0 {
+        return out;
+    }
+    let s = (side / 16).max(1);
+    let text_w = n * 3 * s + (n - 1) * s;
+    let h = (7 * s).min(side);
+    let w = (text_w + 4 * s).max(h).min(side);
+    let x0 = side - w;
+    let r = h as f32 / 2.0;
+    let mut paint = |x: u32, y: u32, c: [u8; 4], cover: f32| {
+        let i = ((y * side + x) * 4) as usize;
+        if let Some(px) = out.get_mut(i..i + 4) {
+            blend(px, c, cover);
+        }
+    };
+    for y in 0..h {
+        for x in x0..side {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let cx = px.clamp(x0 as f32 + r, side as f32 - r);
+            let d = ((px - cx).powi(2) + (py - r).powi(2)).sqrt();
+            paint(x, y, bg, (r + 0.5 - d).clamp(0.0, 1.0));
+        }
+    }
+    let (tx, ty) = (
+        x0 + (w.saturating_sub(text_w)) / 2,
+        (h.saturating_sub(5 * s)) / 2,
+    );
+    for (i, rows) in glyphs.iter().enumerate() {
+        let gx = tx + i as u32 * 4 * s;
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..3u32 {
+                if bits & (0b100 >> col) == 0 {
+                    continue;
+                }
+                for dy in 0..s {
+                    for dx in 0..s {
+                        let (x, y) = (gx + col * s + dx, ty + row as u32 * s + dy);
+                        if x < side && y < side {
+                            paint(x, y, fg, 1.0);
+                        }
+                    }
+                }
+            }
         }
     }
     out
@@ -347,6 +448,8 @@ pub struct TrayView {
     /// Colour of the unread dot (RGBA), where the icon draws it itself: the
     /// theme's mention badge.
     pub dot: [u8; 4],
+    /// Colour of the count on the Windows badge (RGBA): the mention badge's text.
+    pub dot_text: [u8; 4],
     /// Mentions over all workspaces: the dot shows above 0, the title is it.
     pub badge: u32,
     pub tooltip: String,
@@ -708,10 +811,13 @@ fn build_view(cx: &App) -> TrayView {
         })
         .collect();
     let pause_items = pause_items(cx, &l);
-    // The rail's mention badge colour.
-    let dot = {
+    // The rail's mention badge colours.
+    let (dot, dot_text) = {
         use themes::ActiveTheme as _;
-        rgba_bytes(cx.theme().status().error)
+        (
+            rgba_bytes(cx.theme().status().error),
+            rgba_bytes(themes::parla_tokens(cx.theme()).danger_text),
+        )
     };
     TrayView {
         entries,
@@ -720,6 +826,7 @@ fn build_view(cx: &App) -> TrayView {
         keys: rows.into_iter().map(|r| r.0).collect(),
         swatches,
         dot,
+        dot_text,
         badge,
         tooltip: if badge > 0 {
             t!(l, "tray-tooltip-mentions", count = badge).into_owned()
@@ -787,14 +894,54 @@ mod system {
         tray_icon::menu::Icon::from_rgba(super::swatch_rgba(rgba), side, side).ok()
     }
 
-    fn decode(png: &[u8]) -> Option<Icon> {
+    /// Straight RGBA of a PNG, with its width and height.
+    fn decode_rgba(png: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
         let mut reader = png::Decoder::new(std::io::Cursor::new(png))
             .read_info()
             .ok()?;
         let mut buf = vec![0; reader.output_buffer_size()?];
         let info = reader.next_frame(&mut buf).ok()?;
         buf.truncate(info.buffer_size());
-        Icon::from_rgba(buf, info.width, info.height).ok()
+        (info.color_type == png::ColorType::Rgba).then_some((buf, info.width, info.height))
+    }
+
+    /// macOS: the template glyph, with the dot while something is unread; the
+    /// count is the status item's title.
+    #[cfg(target_os = "macos")]
+    fn glyph(view: &TrayView) -> Option<Icon> {
+        let (rgba, w, h) = decode_rgba(super::glyph_png(view.badge))?;
+        Icon::from_rgba(rgba, w, h).ok()
+    }
+
+    /// Windows: the notification area draws icons in colour and has no title,
+    /// so the app icon carries the count as a badge (board PlatformChrome).
+    /// 32 px: the 16 px shell icon at 2x.
+    #[cfg(target_os = "windows")]
+    fn glyph(view: &TrayView) -> Option<Icon> {
+        const APP_ICON: &[u8] = include_bytes!("../../../assets/icons/app/icon-32.png");
+        let (rgba, side, _) = decode_rgba(APP_ICON)?;
+        let rgba = super::icon_with_count(&rgba, side, view.badge, view.dot, view.dot_text);
+        Icon::from_rgba(rgba, side, side).ok()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn with_glyph(builder: TrayIconBuilder, glyph: Icon) -> TrayIconBuilder {
+        builder.with_icon_templated(glyph)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn with_glyph(builder: TrayIconBuilder, glyph: Icon) -> TrayIconBuilder {
+        builder.with_icon(glyph)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_glyph(tray: &TrayIcon, glyph: Icon) {
+        let _ = tray.set_icon_templated(Some(glyph));
+    }
+
+    #[cfg(target_os = "windows")]
+    fn set_glyph(tray: &TrayIcon, glyph: Icon) {
+        let _ = tray.set_icon(Some(glyph));
     }
 
     /// The real status item. Built on the first model, on the main thread.
@@ -859,13 +1006,12 @@ mod system {
     impl TrayPort for SystemPort {
         fn show(&self, view: &TrayView, _cx: &mut App) {
             let Some(menu) = Self::menu(view) else { return };
-            let Some(glyph) = decode(super::glyph_png(view.badge)) else {
+            let Some(glyph) = glyph(view) else {
                 return;
             };
             let mut slot = self.icon.borrow_mut();
             let Some(tray) = slot.as_ref() else {
-                match TrayIconBuilder::new()
-                    .with_icon_templated(glyph)
+                match with_glyph(TrayIconBuilder::new(), glyph)
                     .with_menu(Box::new(menu))
                     .with_tooltip(&view.tooltip)
                     .build()
@@ -881,7 +1027,7 @@ mod system {
                 }
                 return;
             };
-            let _ = tray.set_icon_templated(Some(glyph));
+            set_glyph(tray, glyph);
             tray.set_menu(Some(Box::new(menu)));
             let _ = tray.set_tooltip(Some(&view.tooltip));
             tray.set_title((view.badge > 0).then(|| view.badge.to_string()));
@@ -941,6 +1087,8 @@ mod sni {
         title: String,
         tooltip: String,
         icons: Vec<ksni::Icon>,
+        /// [`sni_icon_name`]: the packaged themed icon, or none.
+        icon_name: &'static str,
     }
 
     struct SniTray {
@@ -988,6 +1136,9 @@ mod sni {
         }
         fn title(&self) -> String {
             self.read(|c| c.title.clone())
+        }
+        fn icon_name(&self) -> String {
+            self.read(|c| c.icon_name.to_string())
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             self.read(|c| c.icons.clone())
@@ -1116,6 +1267,7 @@ mod sni {
                 title: view.tooltip.clone(),
                 tooltip: view.tooltip.clone(),
                 icons: self.pixmaps(view),
+                icon_name: super::sni_icon_name(view.badge),
             };
             let mut slot = self.slot.borrow_mut();
             match &mut *slot {
