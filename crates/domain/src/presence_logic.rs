@@ -54,7 +54,8 @@ pub(crate) fn open_direct(state: &WorkspaceState, user: UserId, fx: &mut Vec<Eff
 }
 
 /// The answer of `OpenDirect`: the conversation joins the list (shown, as the
-/// person just asked for it). A failure changes nothing here.
+/// person just asked for it, and theirs: they are in a direct message they
+/// opened, whatever the answer says). A failure changes nothing here.
 pub(crate) fn call_finished(
     state: &mut WorkspaceState,
     call: &ProviderCall,
@@ -66,6 +67,7 @@ pub(crate) fn call_finished(
     };
     let mut c = c.clone();
     c.is_open = true;
+    c.is_member = true;
     state.conversations.insert(c.id.clone(), c.clone());
     fx.push(Effect::Persist(PersistOp::Conversations(vec![c])));
     fx.push(Effect::Changed(Changed::Conversations));
