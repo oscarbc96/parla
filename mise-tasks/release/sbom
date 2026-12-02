@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Generate a CycloneDX SBOM for the parla package"
+#MISE description="Generate a CycloneDX SBOM for the parla package (PARLA_SBOM_TARGET: for that Rust target)"
 set -eu
 
 root=$(git rev-parse --show-toplevel)
@@ -12,7 +12,15 @@ if [ -z "$version" ] || [ "$version" = "null" ]; then
   exit 1
 fi
 
-out="$root/target/release-assets/Parla-${version}.cdx.json"
+# The default describes the host build (the macOS release); PARLA_SBOM_TARGET
+# names another Rust target and goes in the file name (the Linux and Windows
+# packages each publish their own).
+target=${PARLA_SBOM_TARGET:-}
+if [ -n "$target" ]; then
+  out="$root/target/release-assets/Parla-${version}-${target}.cdx.json"
+else
+  out="$root/target/release-assets/Parla-${version}.cdx.json"
+fi
 # cargo-cyclonedx 0.5.10 has no output-dir flag; override the filename and run
 # from the crate directory so it writes a single deterministic BOM we can move.
 base="Parla-${version}.cdx"
@@ -24,7 +32,11 @@ if ! cargo cyclonedx --help >/dev/null 2>&1; then
   exit 1
 fi
 
-(cd crates/parla && cargo cyclonedx --format json --override-filename "$base" >/dev/null)
+if [ -n "$target" ]; then
+  (cd crates/parla && cargo cyclonedx --format json --target "$target" --override-filename "$base" >/dev/null)
+else
+  (cd crates/parla && cargo cyclonedx --format json --override-filename "$base" >/dev/null)
+fi
 
 if [ ! -f "$bom" ]; then
   echo "could not find generated CycloneDX JSON at $bom" >&2

@@ -6710,6 +6710,7 @@ dependencies = [
  "components",
  "dirs 7.0.0",
  "domain",
+ "embed-resource",
  "futures",
  "gpui-fast",
  "gpui-fast-platform",

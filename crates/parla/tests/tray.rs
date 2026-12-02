@@ -14,8 +14,9 @@ use domain::test_support::msg;
 use gpui::{BorrowAppContext as _, QuitMode, SharedString, TestAppContext, VisualTestContext};
 use parla::tray::{
     MenuNode, SWATCH_CANVAS, Tray, TrayAction, TrayEntry, TrayKey, TrayPort, TrayView,
-    TrayWorkspace, action_for_id, argb32, dbusmenu_label, icon_with_dot, key_of, menu_nodes,
-    swatch_rgba, tray_menu_model, workspace_label,
+    TrayWorkspace, action_for_id, argb32, badge_text, dbusmenu_label, icon_with_count,
+    icon_with_dot, key_of, menu_nodes, sni_icon_name, swatch_rgba, tray_menu_model,
+    workspace_label,
 };
 use parla::workspaces::WorkspacesHandle;
 use settings::DockIcon;
@@ -168,6 +169,7 @@ fn view_of(ws: &[TrayWorkspace], unread: u32, paused: bool) -> TrayView {
         keys: Vec::new(),
         swatches: Vec::new(),
         dot: [200, 30, 60, 255],
+        dot_text: [255, 255, 255, 255],
         badge: 0,
         tooltip: "Parla".into(),
     }
@@ -252,6 +254,79 @@ fn the_unread_dot_sits_top_right() {
     assert_eq!(at(cx, cy), &dot, "dot centre");
     assert_eq!(at(2, side - 3), &[10, 20, 30, 255], "bottom left untouched");
     assert_eq!(at(side / 4, side * 3 / 4), &[10, 20, 30, 255]);
+}
+
+/// The Windows badge reads the count, capped so it fits the icon.
+#[test]
+fn badge_text_caps_at_99() {
+    assert_eq!(badge_text(0), "");
+    assert_eq!(badge_text(7), "7");
+    assert_eq!(badge_text(12), "12");
+    assert_eq!(badge_text(99), "99");
+    assert_eq!(badge_text(100), "99+");
+}
+
+/// The Windows notification-area icon with a numeric badge (board
+/// PlatformChrome: "12" in a pill over the icon's top right): the pill in the
+/// badge colour, the digits in the text colour, the rest untouched; no badge
+/// at 0.
+#[test]
+fn the_count_badge_sits_top_right() {
+    let side = 32u32;
+    let plain: Vec<u8> = [10, 20, 30, 255].repeat((side * side) as usize);
+    let (bg, fg) = ([200, 30, 60, 255], [255, 255, 255, 255]);
+    assert_eq!(icon_with_count(&plain, side, 0, bg, fg), plain);
+    let out = icon_with_count(&plain, side, 12, bg, fg);
+    assert_eq!(out.len(), plain.len());
+    let at = |o: &[u8], x: u32, y: u32| o[((y * side + x) * 4) as usize..][..4].to_vec();
+    assert_eq!(
+        at(&out, 2, side - 3),
+        vec![10, 20, 30, 255],
+        "bottom left untouched"
+    );
+    assert_eq!(at(&out, side / 2, side - 3), vec![10, 20, 30, 255]);
+    // The pill: its right end and its top-right area are badge or text pixels.
+    let painted = |o: &[u8], x: u32, y: u32| {
+        let p = at(o, x, y);
+        p == bg.to_vec() || p == fg.to_vec()
+    };
+    assert!(painted(&out, side - 3, 7), "pill reaches the right edge");
+    let count = |o: &[u8], c: [u8; 4]| {
+        (0..side)
+            .flat_map(|y| (0..side).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(o, x, y) == c.to_vec())
+            .count()
+    };
+    assert!(count(&out, fg) > 10, "digits drawn");
+    assert!(count(&out, bg) > count(&out, fg), "pill behind the digits");
+    // More digits, a wider pill.
+    let one = icon_with_count(&plain, side, 7, bg, fg);
+    let three = icon_with_count(&plain, side, 120, bg, fg);
+    let width = |o: &[u8]| {
+        (0..side)
+            .filter(|&x| (0..side).any(|y| painted(o, x, y)))
+            .count()
+    };
+    assert!(width(&one) < width(&out), "one digit narrower than two");
+    assert!(width(&out) < width(&three), "99+ wider than two digits");
+    assert!(width(&three) <= side as usize);
+    // Different counts draw different digits.
+    assert_ne!(icon_with_count(&plain, side, 11, bg, fg), out);
+    // Works at the 16 px shell size too.
+    let small: Vec<u8> = [0, 0, 0, 0].repeat(16 * 16);
+    let s = icon_with_count(&small, 16, 5, bg, fg);
+    assert!(s.chunks(4).any(|p| p == fg));
+}
+
+/// Linux: the status notifier names the themed icon the packages install
+/// (hicolor `parla.png`) while nothing is unread, so the panel draws it at its
+/// own size; with mentions it names none and the host draws the pixmaps that
+/// carry the dot.
+#[test]
+fn sni_names_the_packaged_icon_until_something_is_unread() {
+    assert_eq!(parla::tray::LINUX_ICON_NAME, "parla");
+    assert_eq!(sni_icon_name(0), "parla");
+    assert_eq!(sni_icon_name(3), "");
 }
 
 #[gpui::test]

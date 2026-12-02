@@ -2,7 +2,8 @@
 //! (`assets/brand/logo-dark.svg`, the packaged icon) to
 //! `assets/icons/app/icon-<px>.png`, and the light plate
 //! (`assets/brand/logo-light.svg`) to `assets/icons/app/light/icon-<px>.png`.
-//! Run it with `mise run assets:icons`.
+//! Then packs the dark PNGs up to 256 px into `assets/icons/app/icon.ico`, the
+//! Windows app and installer icon. Run it with `mise run assets:icons`.
 
 use std::path::Path;
 
@@ -26,6 +27,33 @@ const VARIANTS: [(&str, &str); 2] = [
     ("assets/brand/logo-light.svg", "assets/icons/app/light"),
 ];
 
+/// The sizes of the Windows icon: the shell's small and large icons and the
+/// 256 px tile (ICO stores 256 as 0 and nothing larger).
+const ICO_SIZES: [u32; 5] = [16, 32, 64, 128, 256];
+
+/// An ICO file of PNG entries (read by Windows Vista and later): the header,
+/// one directory entry per image, then the PNGs as they are.
+fn ico(pngs: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&(pngs.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * pngs.len();
+    for (px, png) in pngs {
+        let side = if *px >= 256 { 0 } else { *px as u8 };
+        out.extend_from_slice(&[side, side, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&32u16.to_le_bytes());
+        out.extend_from_slice(&(png.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += png.len();
+    }
+    for (_, png) in pngs {
+        out.extend_from_slice(png);
+    }
+    out
+}
+
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (svg_path, out_dir) in VARIANTS {
@@ -47,4 +75,17 @@ fn main() {
             println!("wrote {}", out.display());
         }
     }
+    let dir = root.join("assets/icons/app");
+    let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
+        .iter()
+        .map(|px| {
+            (
+                *px,
+                std::fs::read(dir.join(file_name(*px))).expect("read png"),
+            )
+        })
+        .collect();
+    let out = dir.join("icon.ico");
+    std::fs::write(&out, ico(&pngs)).expect("write ico");
+    println!("wrote {}", out.display());
 }
