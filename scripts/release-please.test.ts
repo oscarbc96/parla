@@ -30,6 +30,12 @@ describe("release-please config", () => {
     expect(config.draft).toBe(true);
     expect(config["force-tag-creation"]).toBe(true);
   });
+  test("before 1.0 every release is a patch: a feat bumps 0.0.x, a breaking change bumps 0.x.0", () => {
+    // Owner decision 2026-12-02: release everything as patch 0.0.X until the
+    // final release.
+    expect(config["bump-minor-pre-major"]).toBe(true);
+    expect(config["bump-patch-for-minor-pre-major"]).toBe(true);
+  });
   test("stable phase: no prerelease keys", () => {
     for (const k of ["prerelease", "versioning", "prerelease-type", "release-as"]) {
       expect(config[k]).toBeUndefined();
