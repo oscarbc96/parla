@@ -175,3 +175,40 @@ fn date_and_unknown_commands_survive_as_one_unit_each() {
     assert_eq!(t.spans.len(), 2);
     assert_eq!(SlackEncoder.encode(&t), m);
 }
+
+fn emoji_text(tone: Option<u8>) -> ComposedText {
+    let text = "go :wave: now";
+    ComposedText {
+        text: text.into(),
+        spans: vec![span(
+            3..9,
+            Inline::Emoji(EmojiRef {
+                shortcode: "wave".into(),
+                unicode: None,
+                skin_tone: tone,
+            }),
+        )],
+    }
+}
+
+#[test]
+fn encoder_writes_emoji_skin_tone() {
+    assert_eq!(
+        SlackEncoder.encode(&emoji_text(Some(3))),
+        "go :wave::skin-tone-4: now"
+    );
+    assert_eq!(SlackEncoder.encode(&emoji_text(None)), "go :wave: now");
+}
+
+#[test]
+fn emoji_skin_tone_round_trips() {
+    for tone in 1..=5u8 {
+        let wire = SlackEncoder.encode(&emoji_text(Some(tone)));
+        let parsed = slack_markup::parse_mrkdwn(&wire);
+        let found = parsed
+            .blocks
+            .iter()
+            .any(|b| format!("{b:?}").contains(&format!("skin_tone: Some({tone})")));
+        assert!(found, "tone {tone} lost in {wire}: {parsed:?}");
+    }
+}
