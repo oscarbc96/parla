@@ -1033,13 +1033,13 @@ impl WorkspaceSession {
         ops.extend(self.state.local_notify_prefs.iter().map(|(c, p)| {
             domain::PersistOp::LocalNotifyPrefsPut {
                 conversation: c.clone(),
-                prefs: p.clone(),
+                prefs: *p,
             }
         }));
         ops.extend(self.state.local_notify_extras.iter().map(|(c, x)| {
             domain::PersistOp::LocalNotifyExtrasPut {
                 conversation: c.clone(),
-                extras: x.clone(),
+                extras: *x,
             }
         }));
         for op in ops {
