@@ -38,6 +38,14 @@ pub fn send_key(cx: &App) -> settings::SendKey {
         .map_or(settings::SendKey::Enter, |s| s.current().send_key)
 }
 
+/// The "Open in editor" command (`composer.external_editor`); empty when no
+/// settings store is installed.
+pub fn external_editor(cx: &App) -> String {
+    cx.try_global::<SettingsStore>()
+        .map(|s| s.current().composer.external_editor.clone())
+        .unwrap_or_default()
+}
+
 /// The interface font, cached when settings change so a window root's render
 /// clones a `SharedString` (a refcount) and never a `String`.
 #[derive(Clone)]

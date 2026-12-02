@@ -33,6 +33,7 @@ pub mod dialog;
 pub mod dnd_menu;
 pub mod drafts_view;
 pub mod emoji_picker;
+pub mod external_editor;
 pub mod files;
 pub mod files_tab;
 pub mod format_toolbar;
@@ -136,8 +137,8 @@ pub use command_palette::{
 };
 pub use completion::{Completion, CompletionKind};
 pub use composer::{
-    Cancel, Composer, ComposerEvent, ComposerSource, EditLast, NewSnippet, Newline, Send,
-    ToggleBroadcast,
+    Cancel, Composer, ComposerEvent, ComposerSource, EditLast, NewSnippet, Newline, OpenInEditor,
+    Send, ToggleBroadcast,
 };
 pub use confirm_write::{
     ApproveWrite, ApproveWriteForSession, ConfirmWriteEvent, ConfirmWriteView, DeclineWrite,

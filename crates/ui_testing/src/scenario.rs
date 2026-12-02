@@ -62,6 +62,9 @@ pub struct Draft {
     pub presend: Vec<components::presend::PresendFinding>,
     /// Slash commands the installed plugins add (the menu lists them).
     pub plugin_slash: Vec<components::slash_menu::PluginSlash>,
+    /// The draft is out in this editor (pinned as `$VISUAL`; it never
+    /// runs): the "Editing in" banner shows over a read-only composer.
+    pub external_editor: Option<&'static str>,
 }
 
 /// How far the composer's clip recorder is staged.
@@ -2591,6 +2594,19 @@ fn composer_presend_check() -> Scenario {
     )
 }
 
+/// The draft is out in the user's editor ("Open in editor"): the banner
+/// with Done and Cancel over the read-only draft.
+fn composer_open_in_editor() -> Scenario {
+    composer(
+        "composer_open_in_editor",
+        Some(Draft {
+            text: "Release notes for *1.4*: faster search and a new theme editor.".into(),
+            external_editor: Some("zed"),
+            ..Default::default()
+        }),
+    )
+}
+
 /// Someone else typing in the open conversation: the line above the composer.
 fn composer_typing() -> Scenario {
     let mut s = composer("composer_typing", None);
@@ -4820,6 +4836,7 @@ pub fn all() -> Vec<Scenario> {
         ),
         composer_custom_emoji(),
         composer_presend_check(),
+        composer_open_in_editor(),
         composer_send_later("composer_send_later_menu", SendLaterStage::Menu, true),
         composer_send_later(
             "composer_send_later_custom",

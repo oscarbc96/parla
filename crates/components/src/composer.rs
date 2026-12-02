@@ -49,7 +49,8 @@ actions!(
         NumberedList,
         Link,
         SendLater,
-        GifPicker
+        GifPicker,
+        OpenInEditor
     ]
 );
 
@@ -63,6 +64,8 @@ enum Notice {
     PasteFailed(String),
     /// A paste over the snippet cap; it waits in `Composer::oversized`.
     PasteTooLarge,
+    /// "Open in editor" could not write the draft or start the editor.
+    EditorFailed(String),
 }
 
 impl Notice {
@@ -70,6 +73,7 @@ impl Notice {
         match self {
             Self::Refused(r) => refusals_text(r, l),
             Self::PasteFailed(e) => t!(l, "composer-paste-failed", error = e).into_owned(),
+            Self::EditorFailed(e) => t!(l, "composer-editor-failed", error = e).into_owned(),
             Self::PasteTooLarge => t!(
                 l,
                 "snippet-too-large",
@@ -119,6 +123,22 @@ struct LinkPrompt {
     /// Where the link goes: the selection when the prompt opened.
     range: std::ops::Range<usize>,
     invalid: bool,
+}
+
+/// The draft while it is out in the user's editor ("Open in editor").
+struct ExternalEdit {
+    /// Removed (with its folder) when the session ends.
+    file: crate::external_editor::DraftFile,
+    /// The draft as it was, for Cancel.
+    original: ComposedText,
+    /// The text the read-only composer shows meanwhile.
+    shown: SharedString,
+    /// The editor's program name; `None` for the system's default app.
+    name: Option<SharedString>,
+    /// Waits for the editor to exit, or takes the watched file's saves.
+    _task: gpui::Task<()>,
+    /// The default app's file watch (stops on drop).
+    _watch: Option<crate::external_editor::FileWatch>,
 }
 
 /// A long paste held back from the draft while the user chooses what to do with it.
@@ -582,6 +602,8 @@ pub struct Composer<S: ComposerSource + 'static> {
     recorder: recorder::RecorderUi,
     /// Pre-send checks running on the draft, or their findings on show.
     presend: Option<Presend>,
+    /// The draft is out in the user's editor: the composer is read-only.
+    external: Option<ExternalEdit>,
     _input_changed: Subscription,
     /// Tells the session about the user's own typing (never a restored draft).
     _input_typed: Subscription,
@@ -741,6 +763,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_text: JoinText::new(cx),
             recorder: recorder::RecorderUi::default(),
             presend: None,
+            external: None,
             _input_changed: sub,
             _input_typed: typed,
         }
@@ -1297,6 +1320,76 @@ impl<S: ComposerSource + 'static> Composer<S> {
         )
     }
 
+    /// The banner while the draft is out in an external editor: "Editing in
+    /// zed", Done and Cancel.
+    fn render_external(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let ext = self.external.as_ref()?;
+        let theme = cx.theme();
+        let colors = *theme.colors();
+        let tokens = themes::parla_tokens(theme);
+        let info = theme.status().info;
+        let line = match &ext.name {
+            Some(name) => t!(cx, "composer-editing-in", editor = name.to_string()).into_owned(),
+            None => t!(cx, "composer-editing-in-default").into_owned(),
+        };
+        let button = |id: &'static str, label: String, kind| {
+            crate::controls::button_small(id, label, kind, &colors)
+                .debug_selector(move || id.into())
+                .flex_none()
+        };
+        let done = crate::controls::on_activate(
+            button(
+                "composer-external-done",
+                t!(cx, "composer-editing-done").into_owned(),
+                crate::controls::ButtonKind::Primary,
+            ),
+            cx,
+            |this, _, cx| this.finish_external(true, cx),
+        );
+        let cancel = crate::controls::on_activate(
+            button(
+                "composer-external-cancel",
+                t!(cx, "composer-editing-cancel").into_owned(),
+                crate::controls::ButtonKind::Secondary,
+            ),
+            cx,
+            |this, _, cx| this.finish_external(false, cx),
+        );
+        Some(
+            div()
+                .id("composer-external-banner")
+                .debug_selector(|| "composer-external-banner".into())
+                .role(gpui::Role::Status)
+                .aria_label(line.clone())
+                .flex()
+                .items_center()
+                .gap(metrics::SPACE_4)
+                .mx_2()
+                .mt_1()
+                .px(metrics::SPACE_4)
+                .py(metrics::SPACE_2)
+                .rounded(metrics::RADIUS_MD)
+                .bg(tokens.info_soft)
+                .child(
+                    crate::icon::Icon::new(crate::icon::IconName::External)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(info),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text)
+                        .child(line),
+                )
+                .child(done)
+                .child(cancel)
+                .into_any_element(),
+        )
+    }
+
     fn render_typing(&self, cx: &App) -> Option<gpui::AnyElement> {
         let (text, names) = self.typing_line(cx)?;
         let label = text.clone();
@@ -1798,6 +1891,132 @@ impl<S: ComposerSource + 'static> Composer<S> {
         ran
     }
 
+    /// Opens the draft in the user's editor (the toolbar's "Open in editor"):
+    /// it is written to a private temp file, and the composer is read-only
+    /// until the editor exits, Done or Cancel. With no editor command it
+    /// opens in the default text app and each save comes back.
+    pub fn open_in_editor(&mut self, cx: &mut Context<Self>) {
+        use crate::external_editor::{DraftFile, EditorHost, Launch, resolve, watch_file};
+        if self.external.is_some() || self.session.read(cx).read_only() {
+            return;
+        }
+        let host = cx
+            .try_global::<EditorHost>()
+            .cloned()
+            .unwrap_or_else(EditorHost::system);
+        let launch = resolve(&crate::live_settings::external_editor(cx), &*host.var);
+        let original = self.composed(cx);
+        let file = match DraftFile::create(&host.dir, &original.text) {
+            Ok(f) => f,
+            Err(e) => return self.editor_failed(e.to_string(), cx),
+        };
+        let (task, watch) = match &launch {
+            Launch::Wait(argv) => {
+                let wait = match (host.spawn)(argv, file.path()) {
+                    Ok(w) => w,
+                    Err(e) => return self.editor_failed(e.to_string(), cx),
+                };
+                // The wait blocks on the editor process: its own thread, not
+                // the executor's, and nothing polls.
+                let (tx, rx) = futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    wait();
+                    let _ = tx.send(());
+                });
+                let task = cx.spawn(async move |this, cx| {
+                    if rx.await.is_ok() {
+                        let _ = this.update(cx, |c, cx| c.finish_external(true, cx));
+                    }
+                });
+                (task, None)
+            }
+            Launch::Watch => {
+                let (watch, mut saves) = match watch_file(file.path()) {
+                    Ok(w) => w,
+                    Err(e) => return self.editor_failed(e.to_string(), cx),
+                };
+                match &host.open {
+                    Some(open) => open(file.path()),
+                    None => cx.open_with_system(file.path()),
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    use futures::StreamExt as _;
+                    while saves.next().await.is_some() {
+                        if this.update(cx, |c, cx| c.reload_external(cx)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                (task, Some(watch))
+            }
+        };
+        // Menus over the draft close: it cannot change here meanwhile.
+        self.popup = None;
+        self.slash = None;
+        self.link = None;
+        self.send_later = None;
+        self.notice = None;
+        self.external = Some(ExternalEdit {
+            file,
+            shown: SharedString::from(original.text.to_string()),
+            original,
+            name: launch.editor_name().map(SharedString::from),
+            _task: task,
+            _watch: watch,
+        });
+        cx.notify();
+    }
+
+    fn editor_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::EditorFailed(error));
+        cx.notify();
+    }
+
+    /// The draft is out in an external editor (the composer is read-only).
+    pub fn external_editing(&self) -> bool {
+        self.external.is_some()
+    }
+
+    /// The external editor's program name; `None` for the default text app
+    /// or when no session is open.
+    pub fn external_editor_name(&self) -> Option<String> {
+        self.external.as_ref()?.name.as_ref().map(|n| n.to_string())
+    }
+
+    /// Takes a save of the watched file into the draft; the session stays.
+    fn reload_external(&mut self, cx: &mut Context<Self>) {
+        let Some(ext) = &self.external else { return };
+        let Ok(edited) = ext.file.read() else { return };
+        let text = crate::external_editor::returned_text(edited, &ext.original.text);
+        if text != self.input.read(cx).text() {
+            if let Some(ext) = &mut self.external {
+                ext.shown = SharedString::from(text.clone());
+            }
+            self.set_text(text, cx);
+        }
+    }
+
+    /// Ends the editor session: `apply` takes the file's text (Done, the
+    /// editor quitting, Send); otherwise the draft goes back to how it was
+    /// (Cancel). The temp file is removed either way.
+    pub fn finish_external(&mut self, apply: bool, cx: &mut Context<Self>) {
+        let Some(ext) = self.external.take() else {
+            return;
+        };
+        let edited = apply
+            .then(|| ext.file.read().ok())
+            .flatten()
+            .map(|t| crate::external_editor::returned_text(t, &ext.original.text));
+        match edited {
+            // Unchanged: keep the picked mentions and emoji as units.
+            Some(t) if *t != *ext.original.text => self.set_text(t, cx),
+            _ => self.set_composed(&ext.original, cx),
+        }
+        drop(ext);
+        self.refocus = true;
+        cx.notify();
+    }
+
     /// The text input, for hosts that need its selection or composition state.
     pub fn input(&self) -> &Entity<TextInput> {
         &self.input
@@ -1916,6 +2135,8 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.oversized = None;
             // A clip is recorded for the conversation it started in.
             self.discard_recorder(cx);
+            // The editor session belongs to the draft that was left.
+            self.external = None;
             cx.notify();
         }
     }
@@ -2428,6 +2649,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
         let s = self.session.read(cx);
         if s.read_only() || s.must_join(&self.conversation) {
             return;
+        }
+        // Sending ends an editor session with the file's latest text.
+        if self.external.is_some() {
+            self.finish_external(true, cx);
         }
         if let Some(st) = &self.send_later {
             if st.custom.is_some() {
@@ -2948,6 +3173,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
     }
 
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        if self.external.is_some() {
+            self.finish_external(false, cx);
+            return;
+        }
         if self.close_link(cx) || self.dismiss_popup(cx) {
             return;
         }
@@ -4651,7 +4880,16 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     .on_click(cx.listener(move |this, _, w, cx| this.format_action(f, w, cx))),
             );
         }
-        row
+        // The draft in the user's own editor (the `external` icon), a group
+        // of its own after the code group.
+        row.child(separator()).child(
+            button(
+                "composer-open-in-editor",
+                icon_glyph(IconName::External),
+                |cx| t!(cx, "composer-open-in-editor").into_owned(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.open_in_editor(cx))),
+        )
     }
 }
 
@@ -4756,6 +4994,8 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
         });
         let typing = self.render_typing(cx);
         let presend = self.render_presend(cx);
+        let external_banner = self.render_external(cx);
+        let external_text = self.external.as_ref().map(|e| e.shown.clone());
         let slash_menu = self.slash.as_ref().map(|m| self.render_slash_menu(m, cx));
         use crate::icon::IconName;
         let toolbar = self.render_toolbar(cx);
@@ -4841,6 +5081,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
             }))
             .on_action(cx.listener(Self::link_action))
             .on_action(cx.listener(Self::send_later_action))
+            .on_action(cx.listener(|this, _: &OpenInEditor, _, cx| this.open_in_editor(cx)))
             .relative()
             .w_full()
             .px(metrics::SPACE_7)
@@ -4892,6 +5133,7 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                                 }),
                         )
                     })
+                    .children(external_banner)
                     .children(snippet_offer)
                     .children(staged_row)
                     .child(
@@ -4901,7 +5143,20 @@ impl<S: ComposerSource + 'static> Render for Composer<S> {
                             .min_h(themes::metrics::LAYOUT_INPUT_MIN)
                             .px(INPUT_INSET_X)
                             .py_2()
-                            .child(self.input.clone()),
+                            // Read-only while the draft is out in an editor:
+                            // its text, not the input.
+                            .map(|d| match external_text {
+                                Some(t) => d.child(
+                                    div()
+                                        .debug_selector(|| "composer-external-text".into())
+                                        // Keeps the composer's focus (and its
+                                        // Send, Escape) with no text entry.
+                                        .track_focus(&self.input.read(cx).focus_handle(cx))
+                                        .text_color(colors.text_muted)
+                                        .child(t),
+                                ),
+                                None => d.child(self.input.clone()),
+                            }),
                     )
                     .child(
                         div()

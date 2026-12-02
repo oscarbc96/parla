@@ -216,6 +216,28 @@ Pulsa `escape` o abre una conversación para salir de la lista.
 Cuando otra persona está escribiendo, una línea sobre el compositor dice quién
 es. Tu propia escritura nunca se muestra.
 
+### Abrir en el editor
+
+El último botón de la fila sobre el compositor, **Abrir en el editor**, envía el
+borrador a tu propio editor de texto. Parla lo escribe, como el texto plano que
+ves con sus marcas de formato, en un archivo temporal privado que solo tú puedes
+leer, y abre ese archivo. Un aviso dice "Editando en" y el nombre del editor, y
+el compositor queda en solo lectura hasta que termines:
+
+- Con un comando de editor configurado (`composer.external_editor` en
+  [Ajustes](/parla/es/docs/settings/#compositor)), o un editor gráfico en
+  `$VISUAL` o `$EDITOR`, el texto editado vuelve cuando cierras el archivo en
+  el editor.
+- Sin ninguno de los dos, el archivo se abre en la app de texto predeterminada
+  del sistema. Cada vez que guardas, el compositor muestra el texto nuevo. Pulsa
+  **Listo** en el aviso, o envía, para terminar.
+
+**Listo** toma el texto del archivo en cualquier momento, y **Cancelar** o
+`escape` deja el borrador como estaba. Parla borra el archivo cuando termina la
+sesión. Las menciones y los emoji que elegiste vuelven como texto plano si
+cambias el borrador en el editor. La acción, `composer::OpenInEditor`, no tiene
+atajo predeterminado; puedes asignarle uno en `keymap.json`.
+
 ## Menciones, emoji y formato
 
 Escribe `@` para elegir a una persona o a un grupo de usuarios, o `@here`,

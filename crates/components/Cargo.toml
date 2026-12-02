@@ -41,6 +41,9 @@ lru = "0.19.0"
 unicode-segmentation = "1.13.3"
 futures.workspace = true
 dirs.workspace = true
+# Open in editor: watch the draft while the default text app has it.
+notify.workspace = true
+tempfile.workspace = true
 uuid = { version = "1", features = ["v4"] }
 image = { workspace = true, features = ["jpeg", "gif", "webp"] }
 

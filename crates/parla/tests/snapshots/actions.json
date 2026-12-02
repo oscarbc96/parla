@@ -643,6 +643,14 @@
     }
   },
   {
+    "action": "composer::OpenInEditor",
+    "defaults": {
+      "linux": [],
+      "macos": [],
+      "windows": []
+    }
+  },
+  {
     "action": "composer::Paste",
     "defaults": {
       "linux": [

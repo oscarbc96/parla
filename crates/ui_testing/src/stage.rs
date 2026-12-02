@@ -808,6 +808,10 @@ impl Stage {
             if let Some(stage) = d.clip {
                 stage_clip_recorder(&composer, stage, cx);
             }
+            if let Some(editor) = d.external_editor {
+                stage_external_editor(editor, cx);
+                composer.update(cx, |c, cx| c.open_in_editor(cx));
+            }
             if !d.presend.is_empty() {
                 let findings = d.presend.clone();
                 composer.update(cx, |c, cx| c.show_presend(findings, cx));
@@ -2166,5 +2170,29 @@ fn stage_clip_recorder(
                 c.recorder_input(RecorderInput::Finished(Err(RecorderFailure::Denied)), cx)
             }
         }
+    });
+}
+
+/// Pins "Open in editor" to `editor` as `$VISUAL` with a fake process that
+/// never starts anything and waits until the stage is gone.
+fn stage_external_editor(editor: &'static str, cx: &mut App) {
+    use components::external_editor::{EditorHost, Waiter};
+    use std::sync::{Mutex, mpsc};
+    let waiting: Arc<Mutex<Vec<mpsc::Sender<()>>>> = Arc::default();
+    cx.set_global(EditorHost {
+        spawn: Arc::new(move |_, _| {
+            let (tx, rx) = mpsc::channel::<()>();
+            waiting
+                .lock()
+                .map_err(|_| std::io::ErrorKind::Other)?
+                .push(tx);
+            let w: Waiter = Box::new(move || {
+                let _ = rx.recv();
+            });
+            Ok(w)
+        }),
+        open: Some(Arc::new(|_| {})),
+        var: Arc::new(move |k| (k == "VISUAL").then(|| editor.to_string())),
+        dir: std::env::temp_dir().join("parla-visual-editor"),
     });
 }

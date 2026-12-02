@@ -514,6 +514,7 @@ plain_tests!(
     composer_empty,
     composer_typing,
     composer_presend_check,
+    composer_open_in_editor,
     gif_picker_results,
     gif_picker_setup_card,
     gif_picker_install_card,

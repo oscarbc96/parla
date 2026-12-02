@@ -414,6 +414,25 @@ hosts are removed first. Read it before you attach it to a bug report.
 **Reset settings** writes the commented defaults back to `settings.json`. Your
 themes and `keymap.json` stay.
 
+## Composer
+
+`composer.external_editor` is the command **Open in editor** runs, with the
+draft's file added as its last argument. It has no control in the Settings
+window; set it in `settings.json`:
+
+```json
+{ "composer": { "external_editor": "zed --wait" } }
+```
+
+Use your editor's option that waits until the file is closed, such as
+`code --wait`, `zed --wait` or `subl -w`. Parla splits the command into words
+itself, with quotes grouping words (`"/Applications/My Editor.app/bin/ed"`),
+and runs it directly, never through a shell. Left empty (the default), Parla
+uses `$VISUAL` or `$EDITOR` when it names a graphical editor it knows, adding
+its wait option, and otherwise opens the draft in your system's default text
+app. A terminal editor such as `vim` cannot run without a terminal, so it is
+skipped.
+
 ## Files and layering
 
 Parla's configuration folder is:
