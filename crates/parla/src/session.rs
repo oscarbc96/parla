@@ -2020,7 +2020,12 @@ impl WorkspaceSession {
 
     /// The sidebar row after `c` (or before it, at the end): where the
     /// person goes when the open conversation goes away.
-    fn neighbour_of(&self, c: &ConversationId, cx: &App) -> Option<ConversationId> {
+    fn neighbour_of(
+        &self,
+        c: &ConversationId,
+        skip: &[ConversationId],
+        cx: &App,
+    ) -> Option<ConversationId> {
         self.ensure_rows(cx);
         let cache = self.sidebar_cache.borrow();
         let ids: &[ConversationId] = match &cache.rows {
@@ -2031,7 +2036,7 @@ impl WorkspaceSession {
         ids[at.min(ids.len())..]
             .iter()
             .chain(ids[..at.min(ids.len())].iter().rev())
-            .find(|i| *i != c)
+            .find(|i| *i != c && !skip.contains(i))
             .cloned()
     }
 
@@ -2458,11 +2463,20 @@ impl WorkspaceSession {
                     ),
                 result: Ok(_),
             } => Some(c.clone()),
+            Input::ConversationsGone(ids) => ids
+                .iter()
+                .find(|c| self.selected.as_ref() == Some(c))
+                .cloned(),
             _ => None,
         }
         .filter(|c| self.selected.as_ref() == Some(c))
         .map(|c| {
-            let next = self.neighbour_of(&c, cx);
+            // Channels removed in the same batch are never the next one shown.
+            let skip: &[ConversationId] = match &input {
+                Input::ConversationsGone(ids) => ids,
+                _ => &[],
+            };
+            let next = self.neighbour_of(&c, skip, cx);
             (c, next)
         });
         // One member's update patches the cached index; only a name or handle
@@ -2511,6 +2525,10 @@ impl WorkspaceSession {
             }
             _ => None,
         };
+        let confirmed_gone = match &input {
+            Input::ConversationsGone(ids) => ids.clone(),
+            _ => Vec::new(),
+        };
         let effects = reduce(&mut self.state, input);
         if let Some((id, result)) = finished
             && let Some(w) = self.send_waiters.remove(&id)
@@ -2536,9 +2554,21 @@ impl WorkspaceSession {
         self.member_patched = false;
         self.member_touch = None;
         self.live_post = None;
+        // Channels the provider confirmed gone and the reducer dropped: what
+        // was staged or drafted for them can never be sent.
+        let dropped: Vec<ConversationId> = confirmed_gone
+            .iter()
+            .filter(|c| !self.state.conversations.contains_key(*c))
+            .cloned()
+            .collect();
+        for c in &dropped {
+            self.prune_conversation(c, cx);
+            self.drafts.retain(|k, _| &k.conversation != c);
+        }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
             && self.selected.as_ref() == Some(&c)
+            && (!confirmed_gone.contains(&c) || !self.state.conversations.contains_key(&c))
         {
             match next {
                 Some(n) => self.open(n, cx),
@@ -2849,10 +2879,69 @@ impl WorkspaceSession {
         }
     }
 
+    /// Asks the provider, one channel at a time, whether each cached channel
+    /// the bootstrap did not list is really gone. A channel with an unsent
+    /// message or a local schedule in the store is never reported (the outbox
+    /// and schedules load after the bootstrap, so the store is the truth), and
+    /// any error or unreadable store keeps the channel.
+    /// A draft (the channel's or a thread's) or staged files: work a removal
+    /// must not delete.
+    fn holds_typed_work(&self, c: &ConversationId) -> bool {
+        self.drafts.keys().any(|k| &k.conversation == c) || self.has_staged_for(c)
+    }
+
+    fn confirm_gone(&mut self, ids: Vec<ConversationId>, cx: &mut Context<Self>) {
+        let (p, st, ws) = (
+            self.provider.clone(),
+            self.store_handle(),
+            self.state.workspace.clone(),
+        );
+        let held: Vec<domain::Conversation> = ids
+            .iter()
+            .filter(|id| !self.holds_typed_work(id))
+            .filter_map(|id| self.state.conversations.get(id).cloned())
+            .collect();
+        self.run(
+            cx,
+            async move {
+                let mut gone = Vec::new();
+                for c in held {
+                    if matches!(p.conversation_gone(&c).await, Ok(true)) {
+                        gone.push(c.id);
+                    }
+                }
+                if gone.is_empty() {
+                    return gone;
+                }
+                let (Ok(outbox), Ok(schedules), Ok(drafts)) = (
+                    st.outbox(&ws).await,
+                    st.local_schedules(&ws).await,
+                    st.drafts(&ws).await,
+                ) else {
+                    return Vec::new();
+                };
+                gone.retain(|c| {
+                    !outbox.iter().any(|o| &o.conversation == c)
+                        && !schedules.iter().any(|l| &l.conversation == c)
+                        && !drafts.iter().any(|(k, _, _)| &k.conversation == c)
+                });
+                gone
+            },
+            |s, mut gone, cx| {
+                // Typed or staged while the provider answered.
+                gone.retain(|c| !s.holds_typed_work(c));
+                if !gone.is_empty() {
+                    s.apply(Input::ConversationsGone(gone), cx);
+                }
+            },
+        );
+    }
+
     fn run_effect(&mut self, e: Effect, cx: &mut Context<Self>) {
         match e {
             Effect::Call(call) => self.run_call(call, cx),
             Effect::Load(load) => self.run_load(load, cx),
+            Effect::ConfirmGone(ids) => self.confirm_gone(ids, cx),
             Effect::Persist(op) => {
                 self.persist(op, cx);
                 self.check_store_usage(cx);

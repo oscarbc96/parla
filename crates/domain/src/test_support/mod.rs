@@ -339,6 +339,8 @@ struct Inner {
     channel_members: HashMap<ConversationId, Vec<UserId>>,
     /// Bootstraps that never answer (see [`FakeProvider::hang_bootstrap`]).
     hang_bootstrap: bool,
+    /// Conversations the bootstrap leaves out though the provider has them.
+    hidden_from_bootstrap: Vec<ConversationId>,
     self_user: Option<UserId>,
     name: Arc<str>,
     conversations: Vec<Conversation>,
@@ -531,6 +533,16 @@ impl FakeProvider {
     }
 
     /// Make every bootstrap call hang forever (a stalled connection).
+    /// The bootstrap stops listing `c` (the provider still has it).
+    pub fn hide_from_bootstrap(&self, c: ConversationId) {
+        self.lock().hidden_from_bootstrap.push(c);
+    }
+
+    /// `c` is gone for good: not listed, not found.
+    pub fn remove_conversation(&self, c: &ConversationId) {
+        self.lock().conversations.retain(|x| &x.id != c);
+    }
+
     pub fn hang_bootstrap(&self) {
         self.lock().hang_bootstrap = true;
     }
@@ -735,7 +747,12 @@ impl ChatProvider for FakeProvider {
             None => Ok(Bootstrap {
                 self_user: g.self_user.clone().expect("self user"),
                 workspace_name: g.name.clone(),
-                conversations: g.conversations.clone(),
+                conversations: g
+                    .conversations
+                    .iter()
+                    .filter(|c| !g.hidden_from_bootstrap.contains(&c.id))
+                    .cloned()
+                    .collect(),
                 members: g.members.clone(),
             }),
         };
@@ -1705,6 +1722,13 @@ impl ChatProvider for FakeProvider {
                 .ok_or_else(|| ProviderError::Other("not found".into()))
         });
         Box::pin(async move { r.await? })
+    }
+
+    fn conversation_gone(&self, c: &Conversation) -> BoxFuture<'_, Result<bool, ProviderError>> {
+        let id = c.id.clone();
+        self.m3(self.caps.conversation_lookup, Op::Conversation, move |g| {
+            !g.conversations.iter().any(|c| c.id == id && c.is_member)
+        })
     }
 
     fn pins(&self, c: &ConversationId) -> BoxFuture<'_, Result<Vec<Pin>, ProviderError>> {

@@ -2,7 +2,9 @@
 
 use futures::{Stream, StreamExt};
 
-use crate::types::conversation::{ConversationInfo, ConversationsPage};
+use crate::types::conversation::{
+    ConversationInfo, ConversationStatus, ConversationStatusInfo, ConversationsPage,
+};
 use crate::types::user::{BotInfo, UserInfo, UsersPage};
 use crate::types::{Bot, Conversation, HistoryPage, User};
 use crate::{ApiError, Priority, WebClient, method};
@@ -59,6 +61,19 @@ impl WebClient {
 
     pub async fn conversations_info(&self, channel: &str) -> Result<Conversation, ApiError> {
         let r: ConversationInfo = self
+            .call(
+                method::CONVERSATIONS_INFO,
+                &[("channel", channel)],
+                Priority::Visible,
+            )
+            .await?;
+        Ok(r.channel)
+    }
+
+    /// `conversations.info` read for membership only: a missing `is_member`
+    /// stays `None`.
+    pub async fn conversation_status(&self, channel: &str) -> Result<ConversationStatus, ApiError> {
+        let r: ConversationStatusInfo = self
             .call(
                 method::CONVERSATIONS_INFO,
                 &[("channel", channel)],

@@ -484,6 +484,23 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             )
             .map_err(db)?;
         }
+        PersistOp::DeleteConversation(conv) => {
+            // Messages go first: their delete triggers drop the search and
+            // embedding rows. The outbox and local schedules stay (the
+            // reducer keeps a conversation that has either).
+            for sql in [
+                "DELETE FROM messages WHERE conversation_id = ?1",
+                "DELETE FROM gaps WHERE conversation_id = ?1",
+                "DELETE FROM drafts WHERE conversation_id = ?1",
+                "DELETE FROM local_notify_prefs WHERE conversation_id = ?1",
+                "DELETE FROM local_notify_extras WHERE conversation_id = ?1",
+                "DELETE FROM local_starred WHERE conversation_id = ?1",
+                "DELETE FROM opened WHERE conversation_id = ?1",
+                "DELETE FROM conversations WHERE id = ?1",
+            ] {
+                c.execute(sql, params![&*conv.0]).map_err(db)?;
+            }
+        }
         PersistOp::DeleteMessage(id) => {
             c.execute(
                 "DELETE FROM messages WHERE conversation_id = ?1 AND ts = ?2",

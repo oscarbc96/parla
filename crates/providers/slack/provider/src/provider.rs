@@ -1439,6 +1439,33 @@ impl ChatProvider for SlackProvider {
         })
     }
 
+    /// `conversations.info`: an explicit `is_member: false` on a public
+    /// channel, or `channel_not_found` (a deleted channel, or a private one the
+    /// user was removed from). Kept: a missing `is_member`, an archived
+    /// channel, a private channel that answers, and a channel not known to be unshared
+    /// (Slack Connect, org) that is not found, whose visibility can differ.
+    fn conversation_gone(
+        &self,
+        c: &domain::Conversation,
+    ) -> BoxFuture<'_, Result<bool, ProviderError>> {
+        let id = c.id.0.to_string();
+        // Only a row known not to be shared trusts `channel_not_found`.
+        let unshared = c
+            .ext
+            .get::<crate::ext::SlackConversationExt>()
+            .is_some_and(|e| e.shared == Some(false));
+        Box::pin(async move {
+            match self.sh.client.conversation_status(&id).await {
+                Ok(raw) => Ok(raw.is_member == Some(false)
+                    && !raw.is_archived
+                    && !raw.is_private
+                    && !raw.is_group),
+                Err(ApiError::Slack { error, .. }) if error == "channel_not_found" => Ok(unshared),
+                Err(e) => Err(self.sh.fail(&e)),
+            }
+        })
+    }
+
     fn pins(&self, c: &ConversationId) -> BoxFuture<'_, Result<Vec<Pin>, ProviderError>> {
         let c = c.clone();
         Box::pin(async move {

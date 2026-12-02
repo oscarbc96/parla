@@ -324,6 +324,13 @@ pub trait ChatProvider: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Conversation, ProviderError>> {
         unsupported()
     }
+    /// Whether the signed-in user no longer has this channel: it was deleted
+    /// or the user is not in it any more (`Capabilities::conversation_lookup`).
+    /// Only a definite answer is `Ok(true)`; anything uncertain is `Ok(false)`
+    /// or an error, and the cached channel is kept.
+    fn conversation_gone(&self, _c: &Conversation) -> BoxFuture<'_, Result<bool, ProviderError>> {
+        unsupported()
+    }
     fn pins(&self, _c: &ConversationId) -> BoxFuture<'_, Result<Vec<Pin>, ProviderError>> {
         unsupported()
     }

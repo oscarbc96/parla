@@ -628,6 +628,12 @@ impl WorkspaceSession {
     }
 
     /// Drops everything staged for a conversation and its threads: it was left or archived.
+    /// Whether files are staged (or restored) for `c` or one of its threads.
+    pub(crate) fn has_staged_for(&self, c: &ConversationId) -> bool {
+        self.files.staged.iter().any(|s| &s.key.0 == c)
+            || self.files.restored.keys().any(|k| &k.0 == c)
+    }
+
     pub(crate) fn prune_conversation(&mut self, c: &ConversationId, cx: &mut Context<Self>) {
         if !self.files.staged.iter().any(|s| &s.key.0 == c) {
             self.files.restored.retain(|k, _| &k.0 != c);

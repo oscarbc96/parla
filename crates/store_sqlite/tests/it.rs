@@ -6,6 +6,7 @@
 mod app_db;
 mod app_plugins;
 mod contract;
+mod delete_conversation;
 mod enqueue_order;
 mod files_query;
 mod free_space;

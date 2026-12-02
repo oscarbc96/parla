@@ -54,6 +54,14 @@ pub struct WorkspaceState {
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
     /// Catch-up jobs that failed outright, folded into the next plan.
     pub failed_catch_up: crate::sync::FailedJobs,
+    /// Channels the last bootstrap did not list and the provider is being
+    /// asked about (at most `MAX_GONE_CHECKS`). Any sign the user still has
+    /// one (a live message, a membership change, a join) drops it from the
+    /// set, and a confirmed removal acts only on ids still in it.
+    pub(crate) gone_candidates: HashSet<ConversationId>,
+    /// Channels already asked about this session: asked last next time, so a
+    /// few kept ones cannot starve the rest.
+    pub(crate) gone_asked: HashSet<ConversationId>,
     pub custom_emoji: HashMap<Arc<str>, CustomEmoji>,
     /// The workspace's user groups (at most `MAX_USER_GROUPS`), for `@` completion
     /// and group mentions.
@@ -212,6 +220,8 @@ impl WorkspaceState {
             threads: HashMap::new(),
             thread_follow: Default::default(),
             failed_catch_up: Default::default(),
+            gone_candidates: HashSet::new(),
+            gone_asked: HashSet::new(),
             custom_emoji: HashMap::new(),
             user_groups: HashMap::new(),
             user_groups_fresh: false,

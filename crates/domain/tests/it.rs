@@ -28,6 +28,7 @@ mod notify_m3;
 mod outbox;
 mod presence;
 mod profiles;
+mod prune;
 mod reactions;
 mod reduce;
 mod remind_when;

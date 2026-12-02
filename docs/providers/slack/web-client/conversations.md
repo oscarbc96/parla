@@ -19,6 +19,32 @@ has no title: its name is `mpdm-<user>--<user>--...-<n>` made of user names
 (handles), which the mapper splits into the group's participants. The app shows
 the participants' display names once their members are loaded.
 
+## Detecting a removed channel
+
+`client.userBoot` has not been captured for this and may carry only a hint of
+the conversation list; archived channels, Slack Connect and Grid channels may
+be missing from it too. A cached member channel absent from the bootstrap is
+therefore only a candidate (public and private channels that are not archived;
+at most 32 per bootstrap). The core asks the provider about each one with
+`conversations.info` (`channel=<id>`) and drops it only on a definite answer:
+an explicit `is_member: false` on a public channel, or `channel_not_found`
+(deleted, or a private channel the user was removed from). Kept instead: a
+missing `is_member` key (it reads as false elsewhere, here it proves nothing),
+any archived channel, a private channel that answers (only members can read it,
+and `is_member` is not always sent), a shared channel (`is_shared`,
+`is_ext_shared` or `is_org_shared` on the cached row: Slack Connect and org
+channels) that is `channel_not_found`, since visibility there can differ per
+workspace, and any channel when the call fails (network, rate limit, other
+errors). A nomination is withdrawn when anything shows the user still has the
+channel while the call is in flight (a live message or event, a membership or
+metadata change, a join or create result, a message sent). The outbox and local
+schedules are read from the store before dropping, so a channel with an unsent
+message or a local schedule is kept. Channels asked about before go last in the
+next bootstrap, so the same 32 do not starve the rest. Direct and group
+conversations are never dropped this way (a closed one is not listed).
+Unverified against a capture; the answers in
+`crates/providers/slack/provider/tests/channel_admin.rs` are synthetic.
+
 ## Topic and member count
 
 The conversation header shows `topic.value` and `num_members` when the
