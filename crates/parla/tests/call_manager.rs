@@ -786,6 +786,107 @@ async fn huddle_end_closes_a_live_native_call(cx: &mut TestAppContext) {
     assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1);
 }
 
+fn end_huddle(r: &Rig) {
+    r.provider.push(ProviderEvent::HuddleEnded {
+        conversation: cid("C1"),
+        id: HuddleId(Arc::from("H-C1")),
+        ended: 0,
+    });
+}
+
+fn leave_huddle_calls(r: &Rig) -> usize {
+    r.provider
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_)))
+        .count()
+}
+
+#[gpui::test]
+async fn huddle_end_while_connecting_closes_the_native_call_without_fallback(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Loading);
+    end_huddle(&r);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none(), "the call is gone");
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1);
+    assert_eq!(r.fake.spawns(), 0, "no window fallback");
+    assert_eq!(cx.opened_url(), None, "no browser fallback");
+}
+
+#[gpui::test]
+async fn leaving_from_another_device_ends_a_native_call(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    // A stale list without this user does not end the call.
+    huddle(&r.provider, "C1", false);
+    cx.run_until_parked();
+    assert!(bar(cx).is_some());
+    // The user shows up, then vanishes: left from another device.
+    huddle(&r.provider, "C1", true);
+    cx.run_until_parked();
+    assert!(bar(cx).is_some());
+    huddle(&r.provider, "C1", false);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none(), "the call ended");
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1, "mic released");
+}
+
+#[gpui::test]
+async fn failure_after_media_tells_the_provider_the_user_left(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    e.say(CallEvent::Failed {
+        before_media: false,
+        reason: "dtls".into(),
+    });
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+    assert_eq!(leave_huddle_calls(&r), 1, "provider told the user left");
+}
+
+#[gpui::test]
+async fn a_native_call_for_a_huddle_not_yet_in_state_survives_until_it_ends(
+    cx: &mut TestAppContext,
+) {
+    let (r, e) = native_setup(cx, "native", true);
+    // Starting a huddle: the provider's event for it has not arrived.
+    end_huddle(&r);
+    cx.run_until_parked();
+    let calls = r
+        .session
+        .read_with(cx, |s, cx| s.settings(cx).calls.clone());
+    let provider: Arc<dyn domain::ChatProvider> = r.provider.clone();
+    let ws = provider.workspace().clone();
+    manager(cx).update(cx, |m, cx| m.join(&ws, cid("C1"), provider, &calls, cx));
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Loading);
+    // An unrelated change with the huddle still absent.
+    huddle(&r.provider, "C2", false);
+    cx.run_until_parked();
+    assert_eq!(
+        bar(cx).unwrap().phase,
+        CallBarPhase::Loading,
+        "still joining"
+    );
+    // The huddle shows up, then ends.
+    huddle(&r.provider, "C1", false);
+    cx.run_until_parked();
+    assert!(bar(cx).is_some());
+    end_huddle(&r);
+    cx.run_until_parked();
+    assert!(bar(cx).is_none());
+    assert_eq!(r.fake.spawns(), 0, "no window fallback");
+    assert_eq!(cx.opened_url(), None, "no browser fallback");
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1);
+}
+
 fn person(attendee: &str, user: &str) -> Participant {
     Participant {
         attendee_id: attendee.into(),

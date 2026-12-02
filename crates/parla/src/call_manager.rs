@@ -321,6 +321,12 @@ struct Native {
     calls: CallSettings,
     /// The routes left if native cannot join before media is up.
     rest: Vec<JoinRoute>,
+    /// This user showed up in the huddle's participants (so leaving it from
+    /// another device ends the call, but a stale list before joining does not).
+    seen_self: bool,
+    /// The huddle was in the workspace's state at some point during this call
+    /// (a huddle being started is not there yet, so absence alone is not an end).
+    seen_huddle: bool,
     phase: NativePhase,
     muted: bool,
     /// The attendees present (not dropped), as the call lists them.
@@ -728,6 +734,8 @@ impl CallManager {
             provider,
             calls,
             rest,
+            seen_self: false,
+            seen_huddle: false,
             phase: NativePhase::Connecting,
             muted,
             people: Vec::new(),
@@ -756,6 +764,12 @@ impl CallManager {
             id,
             _task: task,
         });
+        // Whether the huddle is already in the state: read once this update
+        // (run inside the session's) is over.
+        cx.spawn(async move |this, cx| {
+            this.update(cx, |m, cx| m.mark_huddle_seen(id, cx)).ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -892,8 +906,17 @@ impl CallManager {
                 if before_media {
                     self.native_fall_back("media-failed", cx);
                 } else {
-                    // Media was up: an error, no fallback.
-                    self.drop_native(cx);
+                    // Media was up: an error, no fallback. Tell the provider
+                    // the user left, best effort, unless the huddle is gone.
+                    let exists = self
+                        .native
+                        .as_ref()
+                        .is_some_and(|n| self.huddle_started(&n.key, cx).is_some());
+                    if exists {
+                        self.end_native(cx);
+                    } else {
+                        self.drop_native(cx);
+                    }
                     notice(&ws, LocalizedText::new("parla", "call-native-failed"), cx);
                 }
                 cx.notify();
@@ -1045,9 +1068,16 @@ impl CallManager {
         if let Some(n) = self.native.as_mut()
             && n.key.workspace == *ws
         {
+            let h = state.huddles.get(&n.key.conversation);
+            let me_in = h
+                .zip(state.self_user.as_ref())
+                .is_some_and(|(h, me)| h.participants.contains(me));
+            n.seen_self |= me_in;
+            n.seen_huddle |= h.is_some();
             cx.notify();
-            // The huddle ended while live.
-            if n.phase == NativePhase::Live && !state.huddles.contains_key(&n.key.conversation) {
+            // The huddle ended (in any phase, so no fallback to a huddle that
+            // is gone; one not seen yet is still being started), or this user left it from another device.
+            if (n.seen_huddle && h.is_none()) || (n.seen_self && !me_in) {
                 self.end_native(cx);
             }
             return;
@@ -1416,6 +1446,22 @@ impl CallManager {
             set(&mut devices, value);
             m.use_devices(devices, cx);
         });
+    }
+
+    /// Notes that native call `id`'s huddle is in the state now.
+    fn mark_huddle_seen(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(n) = self.native.as_ref().filter(|n| n.id == id) else {
+            return;
+        };
+        let seen = self.huddle_started(&n.key, cx).is_some();
+        if let Some(n) = self.native.as_mut() {
+            n.seen_huddle |= seen;
+        }
+    }
+
+    /// When the huddle started, `None` once it is gone.
+    fn huddle_started(&self, key: &CallKey, cx: &App) -> Option<i64> {
+        self.huddle_meta(key, cx).0
     }
 
     /// The conversation's name for the call bar.
