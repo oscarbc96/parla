@@ -90,7 +90,7 @@ ${body}`,
 describe("release:linux", () => {
   test("builds the x86_64 binary, packages deb and AppImage, and names them by version and arch", () => {
     const t = repoWithShims();
-    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
     expect(out.code, out.stderr).toBe(0);
     const calls = t.calls();
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
@@ -110,7 +110,7 @@ describe("release:linux", () => {
 
   test("PARLA_LINUX_TARGET=aarch64 names the arm64 packages", () => {
     const t = repoWithShims();
-    const out = run([join(root, "mise-tasks/release/linux")], {
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], {
       ...t.env,
       PARLA_LINUX_TARGET: "aarch64-unknown-linux-gnu",
     });
@@ -121,14 +121,14 @@ describe("release:linux", () => {
 
   test("rejects a target it has no package names for, before building", () => {
     const t = repoWithShims();
-    const out = run([join(root, "mise-tasks/release/linux")], { ...t.env, PARLA_LINUX_TARGET: "riscv64gc-unknown-linux-gnu" });
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], { ...t.env, PARLA_LINUX_TARGET: "riscv64gc-unknown-linux-gnu" });
     expect(out.code).toBe(1);
     expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
   test("packs the official plugins first when no index was downloaded", () => {
     const t = repoWithShims({ index: false });
-    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
     expect(out.code, out.stderr).toBe(0);
     const calls = t.calls();
     const pack = calls.indexOf("mise run plugins:package");
@@ -138,7 +138,7 @@ describe("release:linux", () => {
 
   test("renders the app icons when one is missing", () => {
     const t = repoWithShims({ icons: false });
-    const out = run([join(root, "mise-tasks/release/linux")], t.env);
+    const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
     expect(out.code, out.stderr).toBe(0);
     expect(t.calls()).toContain("cargo run -q -p parla --example app_icons");
   });
@@ -147,7 +147,7 @@ describe("release:linux", () => {
 describe("release:windows", () => {
   test("builds the x64 binary, packages the NSIS installer and names it by version and arch", () => {
     const t = repoWithShims();
-    const out = run([join(root, "mise-tasks/release/windows")], t.env);
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], t.env);
     expect(out.code, out.stderr).toBe(0);
     const calls = t.calls();
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
@@ -162,7 +162,7 @@ describe("release:windows", () => {
 
   test("renders the icons when icon.ico is missing (the installer and exe icon)", () => {
     const t = repoWithShims({ icons: false });
-    const out = run([join(root, "mise-tasks/release/windows")], t.env);
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], t.env);
     expect(out.code, out.stderr).toBe(0);
     const calls = t.calls();
     const render = calls.indexOf("cargo run -q -p parla --example app_icons");
@@ -175,12 +175,22 @@ describe("packager formats", () => {
   test("every format in the packager config is built by exactly one release task", () => {
     const cargo = read("crates/parla/Cargo.toml");
     const formats = JSON.parse(cargo.match(/^formats = (\[.*\])$/m)![1]) as string[];
-    const passed = ["app", "linux", "windows"].flatMap((task) =>
-      [...read(`mise-tasks/release/${task}`).matchAll(/cargo packager .*--formats ([a-z,]+)/g)].flatMap((m) =>
+    const passed = ["mise-tasks/release/app", "scripts/release/linux.sh", "scripts/release/windows.sh"].flatMap((task) =>
+      [...read(task).matchAll(/cargo packager .*--formats ([a-z,]+)/g)].flatMap((m) =>
         m[1].split(","),
       ),
     );
     expect(passed.sort()).toEqual([...formats].sort());
+  });
+});
+
+describe("platform release tasks", () => {
+  test("release:linux and release:windows run their scripts through sh (no executable bit needed)", () => {
+    const mise = read("mise.toml");
+    expect(mise).toContain('[tasks."release:linux"]');
+    expect(mise).toContain('run = "sh scripts/release/linux.sh"');
+    expect(mise).toContain('[tasks."release:windows"]');
+    expect(mise).toContain('run = "sh scripts/release/windows.sh"');
   });
 });
 

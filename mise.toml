@@ -331,3 +331,15 @@ run = [
 [tasks."bundle:run"]
 description = "Run the release bundle with logs in the terminal"
 run = "target/release/Parla.app/Contents/MacOS/parla"
+
+# Linux and Windows packaging scripts live outside mise-tasks/: a file task
+# must be executable, and API-made commits cannot set the executable bit.
+[tasks."release:linux"]
+description = "Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
+depends = ["release:notice"]
+run = "sh scripts/release/linux.sh"
+
+[tasks."release:windows"]
+description = "Build the Windows installer (NSIS setup .exe, x64) into target/release-assets"
+depends = ["release:notice"]
+run = "sh scripts/release/windows.sh"

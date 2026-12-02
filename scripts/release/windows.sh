@@ -1,6 +1,4 @@
 #!/bin/sh
-#MISE description="Build the Windows installer (NSIS setup .exe, x64) into target/release-assets"
-#MISE depends=["release:notice"]
 set -eu
 
 root=$(git rev-parse --show-toplevel)
