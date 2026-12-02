@@ -2,11 +2,11 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, ErrorCode, OpenFlags};
+use rusqlite::{Connection, OpenFlags};
 use store::StoreError;
 use zeroize::Zeroizing;
 
-use crate::err::other;
+use crate::err::open_error;
 use crate::key::Key;
 
 /// Create the file with owner-only permissions before SQLite does.
@@ -38,17 +38,14 @@ pub(crate) fn open_keyed(
     key: &Key,
     flags: OpenFlags,
 ) -> Result<Connection, StoreError> {
-    let conn = Connection::open_with_flags(path, flags).map_err(other)?;
+    let conn = Connection::open_with_flags(path, flags).map_err(open_error)?;
     let pragma = Zeroizing::new(format!("PRAGMA key = \"x'{}'\"", key.to_hex().as_str()));
-    conn.execute_batch(&pragma).map_err(other)?;
+    conn.execute_batch(&pragma).map_err(open_error)?;
     match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
         r.get::<_, i64>(0)
     }) {
         Ok(_) => Ok(conn),
-        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == ErrorCode::NotADatabase => {
-            Err(StoreError::Unreadable)
-        }
-        Err(e) => Err(other(e)),
+        Err(e) => Err(open_error(e)),
     }
 }
 
@@ -63,12 +60,12 @@ pub(crate) fn apply_writer_pragmas(conn: &Connection) -> Result<(), StoreError> 
          PRAGMA foreign_keys = ON;
          PRAGMA mmap_size = 0;",
     )
-    .map_err(other)
+    .map_err(open_error)
 }
 
 pub(crate) fn apply_reader_pragmas(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA mmap_size = 0; PRAGMA query_only = ON;")
-        .map_err(other)
+        .map_err(open_error)
 }
 
 pub(crate) fn set_cache_kib(conn: &Connection, kib: i64) {

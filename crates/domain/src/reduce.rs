@@ -611,7 +611,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             conversation,
             extras,
         } => dnd_logic::set_extras(state, conversation, extras, &mut fx),
-        Input::NotifyExtrasLoaded(all) => {
+        Input::NotifyExtrasLoaded(mut all) => {
+            // What this session holds is newer than the stored rows.
+            all.extend(state.local_notify_extras.clone());
             if state.local_notify_extras != all {
                 state.local_notify_extras = all;
                 fx.push(Effect::Changed(Changed::NotifyPrefs));
@@ -662,7 +664,8 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 fx.push(Effect::Changed(Changed::Conversations));
             }
         }
-        Input::LocalNotifyPrefsLoaded(all) => {
+        Input::LocalNotifyPrefsLoaded(mut all) => {
+            all.extend(state.local_notify_prefs.clone());
             if state.local_notify_prefs != all {
                 state.local_notify_prefs = all;
                 fx.push(Effect::Changed(Changed::NotifyPrefs));

@@ -199,11 +199,18 @@ impl McpHost {
                         Ok(()) => {
                             let cutoff = now_ms() - i64::from(retention_days) * DAY_MS;
                             let _ = a.audit_prune(cutoff).await;
-                            hop.run(|cx| set_audit_notice(cx, false));
+                            hop.run(|cx| set_audit_notice(cx, AuditNotice::None));
                         }
                         Err(e) => {
                             crate::log::warn(&format!("audit log unavailable: {e}"));
-                            hop.run(|cx| set_audit_notice(cx, true));
+                            // Only a wrong key or corrupt file may be rebuilt;
+                            // any other failure leaves the file and key alone.
+                            let kind = if matches!(e, store::StoreError::Unreadable) {
+                                AuditNotice::Unreadable
+                            } else {
+                                AuditNotice::Unavailable
+                            };
+                            hop.run(move |cx| set_audit_notice(cx, kind));
                         }
                     }
                 }
@@ -287,16 +294,37 @@ impl McpHost {
         let hop = h.hop.clone();
         h.rt.spawn(async move {
             let ok = db.rebuild_app().await.is_ok();
-            hop.run(move |cx| set_audit_notice(cx, !ok));
+            let kind = if ok {
+                AuditNotice::None
+            } else {
+                AuditNotice::Unreadable
+            };
+            hop.run(move |cx| set_audit_notice(cx, kind));
         });
     }
 }
 
-fn set_audit_notice(cx: &mut App, on: bool) {
+/// What the audit-log notice says.
+#[derive(Clone, Copy)]
+enum AuditNotice {
+    None,
+    /// Wrong key or corrupt file: "Rebuild audit log" is offered.
+    Unreadable,
+    /// Could not be opened for another reason: nothing is deleted.
+    Unavailable,
+}
+
+fn set_audit_notice(cx: &mut App, kind: AuditNotice) {
     let l = i18n::gpui::localizer(cx);
-    cx.global_mut::<ConfigBanner>().set_notice(
+    let b = cx.global_mut::<ConfigBanner>();
+    b.set_notice(
         "mcp-audit",
-        on.then(|| t!(l, "mcp-notice-audit").into_owned()),
+        matches!(kind, AuditNotice::Unreadable).then(|| t!(l, "mcp-notice-audit").into_owned()),
+    );
+    b.set_notice(
+        "mcp-audit-unavailable",
+        matches!(kind, AuditNotice::Unavailable)
+            .then(|| t!(l, "mcp-notice-audit-unavailable").into_owned()),
     );
 }
 

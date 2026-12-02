@@ -288,7 +288,21 @@ pub(crate) fn message_changed(
     }
 }
 
-pub(crate) fn local_loaded(state: &mut WorkspaceState, all: Vec<Reminder>, fx: &mut Vec<Effect>) {
+pub(crate) fn local_loaded(
+    state: &mut WorkspaceState,
+    mut all: Vec<Reminder>,
+    fx: &mut Vec<Effect>,
+) {
+    // A merge, not a replace: a store that failed to open and opened on a
+    // retry answers after the user changed reminders meanwhile. The session's
+    // copy wins for every id it holds (it may have moved on: completed,
+    // snoozed, fired); disk rows it does not know are added.
+    if let Some(mut held) = state.reminders.take() {
+        all.retain(|r| !held.iter().any(|h| h.id == r.id));
+        held.append(&mut all);
+        all = held;
+        all.sort_by(|a, b| (a.due.is_none(), a.due, &a.id).cmp(&(b.due.is_none(), b.due, &b.id)));
+    }
     state.reminders = Some(all);
     fx.push(Effect::Changed(Changed::Reminders));
 }

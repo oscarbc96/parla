@@ -114,6 +114,21 @@ impl KeySource for NoKeys {
     }
 }
 
+/// A keychain that refuses: an open error that is not `Unreadable`.
+struct DeniedKeys;
+
+impl KeySource for DeniedKeys {
+    fn get_or_create(&self, _: &DbId) -> BoxFuture<'_, Result<Key, StoreError>> {
+        Box::pin(async { Err(StoreError::Other("keychain: denied".into())) })
+    }
+    fn replace(&self, _: &DbId) -> BoxFuture<'_, Result<Key, StoreError>> {
+        Box::pin(async { Err(StoreError::Other("keychain: denied".into())) })
+    }
+    fn delete(&self, _: &DbId) -> BoxFuture<'_, Result<(), StoreError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 fn init(cx: &mut TestAppContext) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     cx.update(|cx| {
@@ -285,6 +300,36 @@ async fn unreadable_store_paints_the_rebuild_banner(cx: &mut TestAppContext) {
     assert_painted(cx, "store-banner");
     assert_painted(cx, "store-details");
     assert_painted(cx, "rebuild-cache");
+    db.shutdown();
+}
+
+#[gpui::test]
+async fn an_unavailable_store_paints_try_again_not_rebuild(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let db_dir = tempfile::tempdir().unwrap();
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: db_dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        Arc::new(DeniedKeys),
+    );
+    cx.update(|cx| cx.set_global(SqliteHandle(db.clone())));
+    let r = registry(true, None);
+    let (_view, cx) = cx.add_window_view(|window, cx| RootView::new(&r, store(), window, cx));
+    cx.executor().allow_parking();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        if cx.debug_bounds("store-banner").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_painted(cx, "store-banner");
+    assert_painted(cx, "retry-store");
+    assert!(cx.debug_bounds("rebuild-cache").is_none());
     db.shutdown();
 }
 

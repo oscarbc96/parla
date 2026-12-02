@@ -187,6 +187,43 @@ async fn unreadable_app_db_keeps_mcp_running_with_banner(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+async fn an_app_db_that_cannot_be_opened_for_another_reason_is_never_rebuilt(
+    cx: &mut TestAppContext,
+) {
+    let e = env(cx, &settings_json(false, ""));
+    // A directory where the file belongs: an I/O error, not a wrong key.
+    let app = e.data.join("store").join("app.db");
+    std::fs::create_dir_all(&app).unwrap();
+    let m = start_with(cx, e);
+    m.set_settings(cx, &settings_json(true, ""));
+    let r = m.call("list_workspaces", json!({})).await;
+    assert!(r.to_string().contains("fake/w1"), "MCP keeps running: {r}");
+    settle(cx);
+    cx.update(|cx| {
+        let b = cx.global::<ConfigBanner>();
+        assert!(
+            b.notices.iter().any(|(k, _)| *k == "mcp-audit-unavailable"),
+            "{:?}",
+            b.notices
+        );
+        assert!(!b.notices.iter().any(|(k, _)| *k == "mcp-audit"));
+    });
+    cx.update(parla::mcp_host::McpHost::rebuild_audit);
+    for _ in 0..6 {
+        settle(cx);
+    }
+    assert!(app.is_dir(), "nothing was deleted");
+    cx.update(|cx| {
+        assert!(
+            cx.global::<ConfigBanner>()
+                .notices
+                .iter()
+                .any(|(k, _)| *k == "mcp-audit-unavailable")
+        );
+    });
+}
+
+#[gpui::test]
 async fn off_by_default_binds_nothing_but_show(cx: &mut TestAppContext) {
     let m = start(cx, "{}");
     cx.update(|cx| assert!(!Instance::is_headless(cx)));

@@ -106,7 +106,7 @@ pub struct WorkspaceState {
     pub starred: std::collections::HashSet<ConversationId>,
     /// Ids the user starred or unstarred this session: they win over the
     /// stored set when it loads after them.
-    pub(crate) starred_touched: std::collections::HashSet<ConversationId>,
+    pub starred_touched: std::collections::HashSet<ConversationId>,
     /// Pinned messages per conversation, loaded on demand.
     pub pins: HashMap<ConversationId, Vec<Pin>>,
     /// Bookmarks per conversation, loaded on open.

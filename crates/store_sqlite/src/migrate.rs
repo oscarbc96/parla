@@ -47,7 +47,10 @@ pub(crate) fn migrate_app(conn: &mut Connection) -> Result<(), StoreError> {
 }
 
 fn migrate(conn: &mut Connection, set: &[&str]) -> Result<(), StoreError> {
-    let err = |e: rusqlite::Error| StoreError::Migration(e.to_string());
+    let err = |e: rusqlite::Error| match crate::err::open_error(e) {
+        StoreError::Other(m) => StoreError::Migration(m),
+        unreadable => unreadable,
+    };
     let current: usize = conn
         .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
         .map_err(err)? as usize;

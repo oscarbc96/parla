@@ -143,3 +143,47 @@ async fn provider_reminders_still_go_to_the_provider(cx: &mut TestAppContext) {
     // The grammar is the provider's; Parla only checks its shape.
     s.read_with(cx, |s, cx| assert!(s.when_ok("every other tuesday", cx)));
 }
+
+/// A load that answers after the user added a reminder keeps that reminder
+/// (a store that failed to open and was opened again meanwhile).
+#[test]
+fn a_load_keeps_reminders_added_before_it_arrived() {
+    use domain::{Bootstrap, Input, Reminder, WorkspaceState, reduce};
+    let mut s = WorkspaceState::new(settings::WorkspaceKey::new("fake", "w1"), 200);
+    reduce(
+        &mut s,
+        Input::Bootstrapped(Bootstrap {
+            self_user: uid("me"),
+            workspace_name: Arc::from("W"),
+            conversations: vec![],
+            members: vec![],
+        }),
+    );
+    reduce(
+        &mut s,
+        Input::AddLocalReminder {
+            id: ReminderId(Arc::from("mine")),
+            text: Arc::from("mine"),
+            due: 100,
+            recurring: false,
+            interval_secs: 0,
+            user: uid("me"),
+            link: None,
+        },
+    );
+    let stored = Reminder {
+        id: ReminderId(Arc::from("stored")),
+        text: Arc::from("stored"),
+        due: Some(50),
+        ..s.reminders.as_ref().unwrap()[0].clone()
+    };
+    reduce(&mut s, Input::LocalRemindersLoaded(vec![stored]));
+    let mut ids: Vec<_> = s
+        .reminders
+        .iter()
+        .flatten()
+        .map(|r| r.id.0.to_string())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["mine", "stored"]);
+}

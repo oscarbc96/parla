@@ -63,6 +63,7 @@ impl WorkspaceSession {
     ) {
         match r {
             Ok(all) => {
+                self.disk.schedules |= self.real_store();
                 self.apply(Input::LocalSchedulesLoaded(all), cx);
                 self.local_tick(cx);
             }

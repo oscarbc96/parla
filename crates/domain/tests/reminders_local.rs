@@ -652,3 +652,19 @@ fn a_reminder_about_a_message_keeps_no_label_text() {
         .unwrap();
     assert!(!p.about_message());
 }
+
+#[test]
+fn a_load_keeps_the_held_copy_when_an_id_clashes() {
+    let mut s = state();
+    reduce(&mut s, Input::LocalRemindersLoaded(vec![]));
+    add(&mut s, "a", 100);
+    let mut stale = s.reminders.as_ref().unwrap()[0].clone();
+    // The session moved on (completed); the disk row is the older copy.
+    reduce(&mut s, Input::CompleteReminder(id("a")));
+    assert!(s.reminders.as_ref().unwrap()[0].completed);
+    stale.completed = false;
+    reduce(&mut s, Input::LocalRemindersLoaded(vec![stale]));
+    let all = s.reminders.as_ref().unwrap();
+    assert_eq!(all.len(), 1);
+    assert!(all[0].completed, "memory wins over the older disk row");
+}
