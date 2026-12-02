@@ -8,20 +8,31 @@ pub fn text(l: &i18n::Localizer, display_name: &str) -> String {
     t!(l, "store-banner-unreadable", provider = display_name).into_owned()
 }
 
+/// Banner text for a cache that could not be opened this time but is not
+/// known to be damaged: nothing is lost and Try again reopens it.
+pub fn unavailable_text(l: &i18n::Localizer, display_name: &str) -> String {
+    t!(l, "store-banner-unavailable", provider = display_name).into_owned()
+}
+
 /// Where Details leads: the offline docs' "Rebuild a cache" section.
 pub const DETAILS_URL: &str = "https://oscarbc96.github.io/parla/docs/offline/#rebuild-a-cache";
 
 /// Renders the banner (board States): the surface ground, a shield in the
 /// danger colour, "Running without the cache" over what that means, and
-/// Details (the docs) and Rebuild cache.
+/// Details (the docs) and Rebuild cache, or, when the cache is only
+/// unavailable (nothing is damaged), Try again. `on_rebuild` is the button's
+/// click either way.
 pub fn store_banner(
     cx: &App,
     display_name: &str,
+    health: crate::session::StoreHealth,
+    busy: bool,
     on_rebuild: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     use themes::metrics;
     let colors = cx.theme().colors();
     let tokens = themes::parla_tokens(cx.theme());
+    let retry = health == crate::session::StoreHealth::Unavailable;
     div()
         .debug_selector(|| "store-banner".into())
         .flex()
@@ -58,7 +69,11 @@ pub fn store_banner(
                     div()
                         .text_size(metrics::FONT_SIZE_SM)
                         .text_color(colors.text_muted)
-                        .child(text(&i18n::gpui::localizer(cx), display_name)),
+                        .child(if health == crate::session::StoreHealth::Unavailable {
+                            unavailable_text(&i18n::gpui::localizer(cx), display_name)
+                        } else {
+                            text(&i18n::gpui::localizer(cx), display_name)
+                        }),
                 ),
         )
         .child(components::controls::on_activate_app(
@@ -75,14 +90,31 @@ pub fn store_banner(
         ))
         .child(
             components::controls::compact(components::controls::button(
-                "rebuild-cache",
-                t!(cx, "store-banner-rebuild").to_string(),
+                if retry {
+                    "retry-store"
+                } else {
+                    "rebuild-cache"
+                },
+                if retry && busy {
+                    t!(cx, "store-banner-retrying").to_string()
+                } else if retry {
+                    t!(cx, "store-banner-retry").to_string()
+                } else {
+                    t!(cx, "store-banner-rebuild").to_string()
+                },
                 components::controls::ButtonKind::Secondary,
-                true,
+                !busy,
                 colors,
             ))
             .flex_none()
-            .debug_selector(|| "rebuild-cache".into())
+            .debug_selector(move || {
+                if retry {
+                    "retry-store"
+                } else {
+                    "rebuild-cache"
+                }
+                .into()
+            })
             .on_click(on_rebuild),
         )
 }

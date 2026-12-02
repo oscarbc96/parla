@@ -5501,14 +5501,24 @@ impl RootView {
                         move |window, cx| this.update(cx, |t, cx| t.sign_in_again(window, cx))
                     }));
                 }
-                let (health, name) = {
+                let (health, name, busy) = {
                     let sess = r.session.read(cx);
-                    (sess.store_health(), sess.display_name().to_string())
+                    (
+                        sess.store_health(),
+                        sess.display_name().to_string(),
+                        sess.store_busy(),
+                    )
                 };
-                if health == StoreHealth::Unreadable {
+                if health != StoreHealth::Ok {
                     let session = r.session.clone();
-                    col = col.child(store_banner(cx, &name, move |_, _, cx| {
-                        session.update(cx, |s, cx| s.rebuild_cache(cx));
+                    col = col.child(store_banner(cx, &name, health, busy, move |_, _, cx| {
+                        session.update(cx, |s, cx| {
+                            if s.store_health() == StoreHealth::Unavailable {
+                                s.retry_store(cx);
+                            } else {
+                                s.rebuild_cache(cx);
+                            }
+                        });
                     }));
                 }
                 if crate::store_usage::StoreUsage::banner_visible(cx) {

@@ -123,7 +123,9 @@ impl WorkspaceSession {
             cx,
             async move { st.local_reminders(&ws).await },
             |s, r, cx| {
-                // An unreadable store still ends the loading state.
+                // An unreadable store still ends the loading state, but only
+                // a successful read counts as loaded.
+                s.disk.reminders |= r.is_ok() && s.real_store();
                 s.apply(Input::LocalRemindersLoaded(r.unwrap_or_default()), cx);
             },
         );

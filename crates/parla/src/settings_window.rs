@@ -3291,7 +3291,7 @@ fn clear_cache(cx: &mut App) {
     };
     let sessions: Vec<_> = w.read(cx).sessions().cloned().collect();
     for s in sessions {
-        s.update(cx, |s, cx| s.rebuild_cache(cx));
+        s.update(cx, |s, cx| s.clear_cache(cx));
     }
 }
 

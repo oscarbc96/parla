@@ -174,14 +174,14 @@ The top of the page lists every signed-in workspace with its state: connected,
 session expired or not connected. **Add workspace** opens the sign-in flow.
 **Sign in again** signs a workspace back in, and **Sign out** asks first.
 
-| Control              | What it does                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Cache limit          | Memory the local database may use                                                                                 |
-| Keep messages for    | Days of cached messages to keep                                                                                   |
-| Clear cache          | Deletes cached messages and drafts in every workspace; they load again from the service                           |
-| Lock store when idle | After 5, 15, 30 or 60 minutes without input, closes the encrypted store and covers the windows with a lock screen |
-| Crash reports        | Off, Ask every time, or Keep locally. Reports never leave your device                                             |
-| Export diagnostics   | Saves the same redacted logs and timings as Advanced, to read before sharing                                      |
+| Control              | What it does                                                                                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cache limit          | Memory the local database may use                                                                                                                                                   |
+| Keep messages for    | Days of cached messages to keep                                                                                                                                                     |
+| Clear cache          | Deletes cached messages and drafts in every workspace (also one whose cache cannot be opened); they load again from the service; messages you queued and have not sent yet are kept |
+| Lock store when idle | After 5, 15, 30 or 60 minutes without input, closes the encrypted store and covers the windows with a lock screen                                                                   |
+| Crash reports        | Off, Ask every time, or Keep locally. Reports never leave your device                                                                                                               |
+| Export diagnostics   | Saves the same redacted logs and timings as Advanced, to read before sharing                                                                                                        |
 
 **Delete...** in the danger zone opens **Remove all local data?**: it removes
 your workspaces, sign-ins, store keys and plugins, and your settings, keymap and

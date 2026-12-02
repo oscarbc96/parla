@@ -68,6 +68,12 @@ on this device cannot be recovered. Choose **Rebuild cache** to delete the
 unreadable file, create a new key and start over from the service. Parla never
 does this on its own.
 
+If the cache could not be opened for another reason (the keychain refused, the
+cache was written by a newer version of Parla, or the disk was busy), the banner
+says nothing was deleted and offers **Try again** instead. It reopens the same
+file with the same key. Parla never offers to rebuild a cache it could not open
+for those reasons.
+
 If your session has expired, a separate banner names the workspace and offers to
 sign in again. You can still read cached messages, but the composer is read-only
 and says **Sign in again to send messages** until you do.

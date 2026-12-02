@@ -23,7 +23,7 @@ use domain::{
 use futures::StreamExt as _;
 use gpui::{App, AppContext as _, Context, EventEmitter, Task, WeakEntity};
 use settings::SettingsStore;
-use store::{MemoryStore, Store};
+use store::{MemoryStore, Store, StoreError};
 use store_sqlite::SqliteStore;
 
 /// The error an MCP send resolves with while the workspace is offline.
@@ -139,6 +139,23 @@ pub enum StoreHealth {
     /// Wrong key or corrupt file: the session runs from memory and nothing on
     /// disk is touched until the user rebuilds.
     Unreadable,
+    /// The open failed for another reason (keychain refused, a newer schema
+    /// after a downgrade, disk or lock I/O): the file and key are untouched,
+    /// the session runs from memory and the user can try again. Never offered
+    /// a rebuild.
+    Unavailable,
+}
+
+impl StoreHealth {
+    /// The state an open error leaves the session in: only a wrong key or a
+    /// corrupt file is [`Unreadable`](Self::Unreadable).
+    pub fn after_open_error(e: &StoreError) -> Self {
+        if matches!(e, StoreError::Unreadable) {
+            Self::Unreadable
+        } else {
+            Self::Unavailable
+        }
+    }
 }
 
 impl From<Changed> for SessionEvent {
@@ -205,6 +222,9 @@ pub struct WorkspaceSession {
     replies_pending: HashSet<MessageId>,
     /// A store reopen (leaving lean mode) is in flight.
     reopening: bool,
+    /// Which kinds were read from an open store this session; for those,
+    /// memory is the newer copy when the store comes back.
+    pub(crate) disk: DiskLoaded,
     /// Stay lean when the reopen in flight lands.
     lean_again: bool,
     pub(crate) content: Arc<dyn ContentParser>,
@@ -367,20 +387,12 @@ impl WorkspaceSession {
                 Ok(()) => {
                     crate::log::info("cache store open ok");
                     s.note_sync(|p| p.store_ready = true, cx);
-                    s.load_cache(cx);
-                    s.load_recent_emoji(cx);
-                    s.load_local_notify_prefs(cx);
-                    s.load_local_notify_extras(cx);
-                    s.load_starred(cx);
-                    s.load_collapsed(cx);
-                    s.load_local_reminders(cx);
-                    s.prune_at_startup(cx);
-                    s.check_store_usage(cx);
+                    s.load_from_store(true, true, true, cx);
                 }
                 Err(e) => {
-                    crate::log::error(&format!("cache store unreadable: {e}"));
+                    crate::log::error(&format!("cache store not opened: {e}"));
                     s.store = Arc::new(MemoryStore::default());
-                    s.health = StoreHealth::Unreadable;
+                    s.health = StoreHealth::after_open_error(&e);
                     s.note_sync(|p| p.store_ready = true, cx);
                     s.load_local_reminders(cx);
                     cx.emit(SessionEvent::Store);
@@ -390,6 +402,27 @@ impl WorkspaceSession {
             },
         );
         this
+    }
+
+    /// Paints from the opened store and loads what lives only on disk.
+    fn load_from_store(
+        &mut self,
+        bootstrap: bool,
+        reminders: bool,
+        drafts: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_cache(bootstrap, drafts, cx);
+        self.load_recent_emoji(cx);
+        self.load_local_notify_prefs(cx);
+        self.load_local_notify_extras(cx);
+        self.load_starred(cx);
+        self.load_collapsed(cx);
+        if reminders {
+            self.load_local_reminders(cx);
+        }
+        self.prune_at_startup(cx);
+        self.check_store_usage(cx);
     }
 
     fn build(
@@ -440,6 +473,7 @@ impl WorkspaceSession {
             history_pending: HashSet::new(),
             replies_pending: HashSet::new(),
             reopening: false,
+            disk: DiskLoaded::default(),
             lean_again: false,
             content: Arc::new(PlainParser),
             encoder: Arc::new(domain::PlainEncoder),
@@ -639,7 +673,7 @@ impl WorkspaceSession {
                     if let Err(e) = r {
                         crate::log::error(&format!("cache store reopen failed: {e}"));
                         s.store = Arc::new(MemoryStore::default());
-                        s.health = StoreHealth::Unreadable;
+                        s.health = StoreHealth::after_open_error(&e);
                         cx.emit(SessionEvent::Store);
                     }
                     s.apply(Input::SetLean(false), cx);
@@ -696,9 +730,10 @@ impl WorkspaceSession {
 
     /// Paints the sidebar, the newest window of the most recently active
     /// conversation and the drafts from the store, then bootstraps.
-    fn load_cache(&self, cx: &mut Context<Self>) {
+    fn load_cache(&self, bootstrap: bool, drafts: bool, cx: &mut Context<Self>) {
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
         let window = self.state.window_capacity;
+        let want_drafts = drafts;
         self.run(
             cx,
             async move {
@@ -717,7 +752,7 @@ impl WorkspaceSession {
                     None => Vec::new(),
                 };
                 messages.reverse();
-                let drafts = st.drafts(&ws).await.unwrap_or_default();
+                let drafts = st.drafts(&ws).await.ok();
                 let groups = st.user_groups(&ws).await.unwrap_or_default();
                 (
                     conversations,
@@ -728,13 +763,18 @@ impl WorkspaceSession {
                     groups,
                 )
             },
-            |s, (conversations, members, conversation, messages, drafts, groups), cx| {
+            move |s, (conversations, members, conversation, messages, drafts, groups), cx| {
                 crate::log::info(&format!(
                     "cache painted: {} conversations, {} members",
                     conversations.len(),
                     members.len()
                 ));
-                s.merge_loaded_drafts(drafts);
+                if let Some(drafts) = drafts {
+                    s.disk.drafts |= s.real_store();
+                    if want_drafts {
+                        s.merge_loaded_drafts(drafts);
+                    }
+                }
                 s.sidebar_cache.borrow_mut().rows = None;
                 s.apply(
                     Input::CacheLoaded {
@@ -748,7 +788,9 @@ impl WorkspaceSession {
                 if !groups.is_empty() {
                     s.apply(Input::UserGroupsCached(groups), cx);
                 }
-                s.start_bootstrap(cx);
+                if bootstrap {
+                    s.start_bootstrap(cx);
+                }
             },
         );
     }
@@ -851,9 +893,26 @@ impl WorkspaceSession {
     /// `store::RebuildCache`: deletes the unreadable file, replaces the key and
     /// starts over from the provider. Only ever runs on the user's request.
     pub fn rebuild_cache(&mut self, cx: &mut Context<Self>) {
+        // A store that failed to open for a reason other than a wrong key or a
+        // corrupt file still holds the user's local-only data: this entry
+        // never deletes it ([`clear_cache`](Self::clear_cache) is the explicit way).
+        if self.health == StoreHealth::Unavailable {
+            return;
+        }
+        self.clear_cache(cx);
+    }
+
+    /// Settings "Clear cache": like [`rebuild_cache`](Self::rebuild_cache), and
+    /// also acts on an [`Unavailable`](StoreHealth::Unavailable) store, so a
+    /// cache that never opens has a way out the user chose.
+    pub fn clear_cache(&mut self, cx: &mut Context<Self>) {
         let Some(sqlite) = self.sqlite.clone() else {
             return;
         };
+        if self.reopening {
+            // A reopen is in flight and would land on the file being rebuilt.
+            return;
+        }
         let ws = self.state.workspace.clone();
         let reopened = sqlite.clone();
         self.run(
@@ -864,14 +923,276 @@ impl WorkspaceSession {
                     crate::log::error(&format!("cache rebuild failed: {e}"));
                 }
                 if r.is_ok() {
-                    s.store = Arc::new(reopened);
-                    s.health = StoreHealth::Ok;
                     s.drafts.clear();
+                    s.adopt_store(Arc::new(reopened), Stale::default(), cx);
+                    s.health = StoreHealth::Ok;
                     s.sidebar_cache.borrow_mut().rows = None;
                     cx.emit(SessionEvent::Store);
                     cx.notify();
                     s.start_bootstrap(cx);
                 }
+            },
+        );
+    }
+
+    /// Points the session at `new` after a rebuild or a retry. The writer
+    /// tasks hold the store they started with, so both senders are reset (the
+    /// next write starts a task on `new`), and what only memory holds (a
+    /// draft, a reminder, a star, an unsent message, a schedule, notification
+    /// settings) is written to it in order, ahead of any later write.
+    fn adopt_store(&mut self, new: Arc<dyn Store>, stale: Stale, cx: &mut Context<Self>) {
+        self.store = new;
+        self.persist_tx = None;
+        self.writes_tx = None;
+        let ws = self.state.workspace.clone();
+        // Rows memory dropped while the store was away go first, so nothing
+        // the user sent, fired, deleted or cleared comes back from disk.
+        for id in stale.outbox {
+            self.queue_write(
+                StoreWrite::Outbox {
+                    ws: ws.clone(),
+                    op: OutboxOp::Remove(id),
+                },
+                cx,
+            );
+        }
+        for key in stale.drafts {
+            let (done, _rx) = futures::channel::oneshot::channel();
+            self.queue_write(
+                StoreWrite::Draft {
+                    ws: ws.clone(),
+                    key,
+                    body: None,
+                    edited: 0,
+                    done,
+                },
+                cx,
+            );
+        }
+        for id in stale.schedules {
+            self.persist(domain::PersistOp::LocalScheduleRemove(id), cx);
+        }
+        for id in stale.reminders {
+            self.persist(domain::PersistOp::LocalReminderRemove(id), cx);
+        }
+        let drafts: Vec<_> = self
+            .drafts
+            .iter()
+            .map(|(k, (b, at))| (k.clone(), b.clone(), *at))
+            .collect();
+        for (key, body, edited) in drafts {
+            let (done, _rx) = futures::channel::oneshot::channel();
+            self.queue_write(
+                StoreWrite::Draft {
+                    ws: ws.clone(),
+                    key,
+                    body: Some(body),
+                    edited,
+                    done,
+                },
+                cx,
+            );
+        }
+        let mut ops = Vec::new();
+        if !self.provider.capabilities().reminders {
+            ops.extend(
+                self.state
+                    .reminders
+                    .iter()
+                    .flatten()
+                    .cloned()
+                    .map(domain::PersistOp::LocalReminderPut),
+            );
+        }
+        ops.extend(
+            self.state
+                .starred
+                .iter()
+                .map(|c| domain::PersistOp::LocalStarredPut {
+                    conversation: c.clone(),
+                    starred: true,
+                }),
+        );
+        ops.extend(
+            self.state
+                .starred_touched
+                .iter()
+                .filter(|c| !self.state.starred.contains(*c))
+                .map(|c| domain::PersistOp::LocalStarredPut {
+                    conversation: c.clone(),
+                    starred: false,
+                }),
+        );
+        ops.extend(
+            self.state
+                .local_schedules
+                .iter()
+                .cloned()
+                .map(domain::PersistOp::LocalSchedulePut),
+        );
+        ops.extend(self.state.local_notify_prefs.iter().map(|(c, p)| {
+            domain::PersistOp::LocalNotifyPrefsPut {
+                conversation: c.clone(),
+                prefs: *p,
+            }
+        }));
+        ops.extend(self.state.local_notify_extras.iter().map(|(c, x)| {
+            domain::PersistOp::LocalNotifyExtrasPut {
+                conversation: c.clone(),
+                extras: *x,
+            }
+        }));
+        for op in ops {
+            self.persist(op, cx);
+        }
+        let items: Vec<_> = self.state.outbox().to_vec();
+        for i in items {
+            self.queue_write(
+                StoreWrite::Outbox {
+                    ws: ws.clone(),
+                    op: OutboxOp::Put(i),
+                },
+                cx,
+            );
+        }
+    }
+
+    /// The rows of `disk` that memory has dropped since it loaded them.
+    fn stale_rows(&self, disk: DiskRows) -> Stale {
+        Stale {
+            outbox: disk
+                .outbox
+                .into_iter()
+                .flatten()
+                .filter(|i| !self.state.outbox().iter().any(|m| m.id == i.id))
+                .map(|i| i.id)
+                .collect(),
+            schedules: disk
+                .schedules
+                .into_iter()
+                .flatten()
+                .filter(|l| !self.state.local_schedules.iter().any(|m| m.id == l.id))
+                .map(|l| l.id)
+                .collect(),
+            reminders: disk
+                .reminders
+                .into_iter()
+                .flatten()
+                .filter(|r| !self.state.reminders.iter().flatten().any(|m| m.id == r.id))
+                .map(|r| r.id)
+                .collect(),
+            drafts: disk
+                .drafts
+                .into_iter()
+                .flatten()
+                .filter(|(k, _, _)| !self.drafts.contains_key(k))
+                .map(|(k, _, _)| k)
+                .collect(),
+        }
+    }
+
+    /// Whether the session's store is a real, open one (not the memory
+    /// stand-in of an unopened cache).
+    pub(crate) fn real_store(&self) -> bool {
+        self.health == StoreHealth::Ok && self.sqlite.is_some()
+    }
+
+    /// `store::RetryStore`: reopens an [`Unavailable`](StoreHealth::Unavailable)
+    /// store with the existing key and file. Nothing is deleted or replaced.
+    pub fn retry_store(&mut self, cx: &mut Context<Self>) {
+        if self.health != StoreHealth::Unavailable || self.reopening {
+            return;
+        }
+        let (Some(sqlite), Some(codec)) = (self.sqlite.clone(), self.codec.clone()) else {
+            return;
+        };
+        let ws = self.state.workspace.clone();
+        let (opened, again_ws) = (sqlite.clone(), ws.clone());
+        // Read before the session changes anything: memory is the newer copy
+        // when it already loaded these from an open store.
+        let loaded = self.disk;
+        let local_reminders = !self.provider.capabilities().reminders;
+        self.reopening = true;
+        self.lean_again = false;
+        // The banner shows Try again as busy.
+        cx.emit(SessionEvent::Store);
+        cx.notify();
+        self.run(
+            cx,
+            async move {
+                let r = sqlite.open(&ws, codec).await;
+                // A kind whose first read failed, or that fails now, is merged
+                // instead: an unread kind is never treated as empty.
+                let disk = if r.is_ok() {
+                    let st: Arc<dyn Store> = Arc::new(sqlite.clone());
+                    DiskRows {
+                        outbox: match loaded.outbox {
+                            true => st.outbox(&ws).await.ok(),
+                            false => None,
+                        },
+                        schedules: match loaded.schedules {
+                            true => st.local_schedules(&ws).await.ok(),
+                            false => None,
+                        },
+                        reminders: match loaded.reminders && local_reminders {
+                            true => st.local_reminders(&ws).await.ok(),
+                            false => None,
+                        },
+                        drafts: match loaded.drafts {
+                            true => st.drafts(&ws).await.ok(),
+                            false => None,
+                        },
+                    }
+                } else {
+                    DiskRows::default()
+                };
+                (r, disk)
+            },
+            move |s, (r, disk), cx| {
+                s.reopening = false;
+                if std::mem::take(&mut s.lean_again) {
+                    // Asked to go lean meanwhile: close what just opened and
+                    // stay as it was; the next wake offers Try again.
+                    if r.is_ok() {
+                        let db = opened.clone();
+                        s.run(cx, async move { db.close(&again_ws).await }, |_, _, _| {});
+                    }
+                    s.apply(Input::SetLean(true), cx);
+                    cx.notify();
+                    return;
+                }
+                match r {
+                    Ok(()) => {
+                        crate::log::info("cache store open ok after retry");
+                        let own = (
+                            disk.outbox.is_some(),
+                            disk.schedules.is_some(),
+                            // No local reminders at all (a provider keeps them):
+                            // nothing to merge either way.
+                            disk.reminders.is_some() || !local_reminders,
+                            disk.drafts.is_some(),
+                        );
+                        let stale = s.stale_rows(disk);
+                        s.adopt_store(Arc::new(opened), stale, cx);
+                        s.health = StoreHealth::Ok;
+                        // The first bootstrap already ran against memory.
+                        s.load_from_store(false, !own.2, !own.3, cx);
+                        if !own.0 {
+                            s.load_outbox(cx);
+                        }
+                        if !own.1 {
+                            // The first connection's read hit the memory stand-in.
+                            s.local_runner.loaded = false;
+                            s.load_local_schedules(cx);
+                        }
+                    }
+                    Err(e) => {
+                        crate::log::error(&format!("cache store retry failed: {e}"));
+                        s.health = StoreHealth::after_open_error(&e);
+                    }
+                }
+                cx.emit(SessionEvent::Store);
+                cx.notify();
             },
         );
     }
@@ -1101,6 +1422,8 @@ impl WorkspaceSession {
         let (st, ws) = (self.store.clone(), self.state.workspace.clone());
         self.run(cx, async move { st.outbox(&ws).await }, |s, r, cx| {
             if let Ok(items) = r {
+                // Only a real store counts: the memory stand-in answers empty.
+                s.disk.outbox |= s.real_store();
                 s.apply(Input::OutboxLoaded(items), cx);
             }
         });
@@ -2879,22 +3202,10 @@ impl WorkspaceSession {
                 );
             }
             Effect::Outbox(op) => {
-                let store = self.store.clone();
+                // One ordered writer: a Put(Sending) and the Remove after it
+                // must reach the store in that order.
                 let ws = self.state.workspace.clone();
-                self.run(
-                    cx,
-                    async move {
-                        match op {
-                            OutboxOp::Put(i) => store.outbox_put(&ws, i).await,
-                            OutboxOp::Remove(id) => store.outbox_remove(&ws, &id).await,
-                        }
-                    },
-                    |_, r, _| {
-                        if r.is_err() {
-                            crate::log::warn("outbox write failed");
-                        }
-                    },
-                );
+                self.queue_write(StoreWrite::Outbox { ws, op }, cx);
             }
             Effect::CallEdit { id, text } => {
                 let p = self.provider.clone();
@@ -4884,7 +5195,34 @@ mod client_id_tests {
     }
 }
 
-/// A draft or sidebar fold write for `WorkspaceSession::queue_write`.
+/// What a reopened store holds of the rows memory keeps the newer copy of.
+#[derive(Default)]
+struct DiskRows {
+    outbox: Option<Vec<domain::OutboxItem>>,
+    schedules: Option<Vec<domain::LocalSchedule>>,
+    reminders: Option<Vec<domain::Reminder>>,
+    drafts: Option<Vec<store::Draft>>,
+}
+
+/// The kinds of local rows read successfully from an open store.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct DiskLoaded {
+    pub(crate) outbox: bool,
+    pub(crate) schedules: bool,
+    pub(crate) reminders: bool,
+    pub(crate) drafts: bool,
+}
+
+/// Disk rows memory no longer has: they are deleted when the store is adopted.
+#[derive(Default)]
+struct Stale {
+    outbox: Vec<ClientMsgId>,
+    schedules: Vec<domain::ScheduleId>,
+    reminders: Vec<domain::ReminderId>,
+    drafts: Vec<DraftKey>,
+}
+
+/// A draft, sidebar fold or outbox write for `WorkspaceSession::queue_write`.
 pub(crate) enum StoreWrite {
     Draft {
         ws: settings::WorkspaceKey,
@@ -4898,6 +5236,10 @@ pub(crate) enum StoreWrite {
         ws: settings::WorkspaceKey,
         section: String,
         collapsed: bool,
+    },
+    Outbox {
+        ws: settings::WorkspaceKey,
+        op: OutboxOp,
     },
 }
 
@@ -4932,6 +5274,18 @@ impl StoreWrite {
                 async move {
                     if r.await.is_err() {
                         crate::log::warn("sidebar section save failed");
+                    }
+                }
+                .boxed()
+            }
+            StoreWrite::Outbox { ws, op } => {
+                let r = match op {
+                    OutboxOp::Put(i) => st.outbox_put(&ws, i),
+                    OutboxOp::Remove(id) => st.outbox_remove(&ws, &id),
+                };
+                async move {
+                    if r.await.is_err() {
+                        crate::log::warn("outbox write failed");
                     }
                 }
                 .boxed()

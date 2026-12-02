@@ -13,7 +13,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use parla::session::{StoreHealth, WorkspaceSession};
 use settings::WorkspaceKey;
 use store::Store as _;
-use store_sqlite::{KeySource, MemoryKeySource, SqliteConfig, SqliteStore};
+use store_sqlite::{DbId, Key, KeySource, MemoryKeySource, SqliteConfig, SqliteStore};
 
 struct Env {
     /// Every store started for this test, shut down when the test ends.
@@ -405,6 +405,246 @@ async fn rebuild_resets_key_and_file(cx: &mut TestAppContext) {
     s2.read_with(cx, |s, _| assert_eq!(s.store_health(), StoreHealth::Ok));
 }
 
+/// Key reads fail while `fail` is set (a keychain error or a denied prompt).
+#[derive(Default)]
+struct FlakyKeys {
+    inner: MemoryKeySource,
+    fail: std::sync::atomic::AtomicBool,
+    replaced: std::sync::atomic::AtomicBool,
+}
+
+impl KeySource for FlakyKeys {
+    fn get_or_create(
+        &self,
+        ws: &DbId,
+    ) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Err(store::StoreError::Other("keychain: denied".into())) });
+        }
+        self.inner.get_or_create(ws)
+    }
+    fn replace(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<Key, store::StoreError>> {
+        self.replaced
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.inner.replace(ws)
+    }
+    fn delete(&self, ws: &DbId) -> futures::future::BoxFuture<'_, Result<(), store::StoreError>> {
+        self.inner.delete(ws)
+    }
+}
+
+#[gpui::test]
+async fn an_open_error_that_is_not_unreadable_offers_retry_never_rebuild(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    // First launch writes real data under a working key.
+    let keys = Arc::new(FlakyKeys::default());
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: e.dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    drop(s);
+    cx.run_until_parked();
+    block(db.close(&ws())).unwrap();
+    db.shutdown();
+    let before = std::fs::read(db.path(&ws())).unwrap();
+    assert!(!before.is_empty());
+
+    // Second launch: the keychain refuses. The file is fine, only unavailable.
+    keys.fail.store(true, Ordering::SeqCst);
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: e.dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    // Rebuild is refused: the file and the key stay.
+    s.update(cx, |s, cx| s.rebuild_cache(cx));
+    settle(cx);
+    s.read_with(cx, |s, _| {
+        assert_eq!(s.store_health(), StoreHealth::Unavailable)
+    });
+    assert_eq!(std::fs::read(db.path(&ws())).unwrap(), before);
+    assert!(
+        !keys.replaced.load(Ordering::SeqCst),
+        "the key was replaced"
+    );
+
+    // Try again with the keychain back: same file, same key, store usable.
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    assert!(!keys.replaced.load(Ordering::SeqCst));
+    assert_eq!(std::fs::read(db.path(&ws())).unwrap().len(), before.len());
+    // A retry on a healthy session does nothing.
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle(cx);
+    s.read_with(cx, |s, _| assert_eq!(s.store_health(), StoreHealth::Ok));
+}
+
+fn flaky_db(e: &Env, keys: &Arc<FlakyKeys>) -> SqliteStore {
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: e.dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        keys.clone(),
+    );
+    e.stores.lock().unwrap().push(db.clone());
+    db
+}
+
+fn reminder_texts(s: &WorkspaceSession) -> Vec<String> {
+    let mut t: Vec<String> = s
+        .state()
+        .reminders
+        .iter()
+        .flatten()
+        .map(|r| r.text.to_string())
+        .collect();
+    t.sort();
+    t
+}
+
+#[gpui::test]
+async fn local_edits_made_while_unavailable_and_writes_after_retry_reach_the_disk(
+    cx: &mut TestAppContext,
+) {
+    use std::sync::atomic::Ordering;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    keys.fail.store(true, Ordering::SeqCst);
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().reminders.is_some())
+    });
+    let key = DraftKey {
+        conversation: cid("C1"),
+        thread: None,
+    };
+    // Local-only state, made while the cache cannot be opened.
+    s.update(cx, |s, cx| {
+        s.set_draft(key.clone(), "kept for later", cx);
+        s.set_starred(cid("C1"), true, cx);
+        s.add_reminder("while unavailable".into(), "in 20 minutes".into(), cx);
+    });
+    settle(cx);
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    // Writes after the retry go to the new store, not the dropped memory one.
+    s.update(cx, |s, cx| {
+        s.set_starred(cid("C2"), true, cx);
+        s.add_reminder("after retry".into(), "in 30 minutes".into(), cx);
+    });
+    settle(cx);
+    s.read_with(cx, |s, _| {
+        assert_eq!(
+            reminder_texts(s),
+            ["after retry", "while unavailable"],
+            "the retry keeps what was added meanwhile"
+        );
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.local_reminders(&ws()))).is_some_and(|r| r.len() == 2)
+            && store_read(block(db.local_starred(&ws()))).is_some_and(|r| r.len() == 2)
+            && store_read(block(db.drafts(&ws()))).is_some_and(|d| d.len() == 1)
+    });
+    drop(s);
+    db.shutdown();
+    // A fresh store reads it all back.
+    let db = flaky_db(&e, &keys);
+    let s2 = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s2.read_with(cx, |s, _| {
+            s.state().reminders.as_ref().is_some_and(|r| r.len() == 2)
+                && s.draft(&key).is_some()
+                && s.is_starred(&cid("C2"))
+        })
+    });
+    s2.read_with(cx, |s, _| {
+        assert!(s.is_starred(&cid("C1")));
+        assert_eq!(reminder_texts(s), ["after retry", "while unavailable"]);
+    });
+}
+
+#[gpui::test]
+async fn rebuild_sends_later_writes_to_the_rebuilt_store(cx: &mut TestAppContext) {
+    let e = env();
+    let before = make_unreadable(cx, &e).await;
+    let _ = before;
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unreadable)
+    });
+    // A write while unreadable starts the writer on the memory store.
+    s.update(cx, |s, cx| s.set_starred(cid("C1"), true, cx));
+    settle(cx);
+    s.update(cx, |s, cx| s.rebuild_cache(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    s.update(cx, |s, cx| s.set_starred(cid("C2"), true, cx));
+    settle_until(cx, |_| {
+        store_read(block(db.local_starred(&ws()))).is_some_and(|r| r.contains(&cid("C2")))
+    });
+}
+
+#[gpui::test]
+async fn a_lean_request_during_a_retry_is_kept(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    keys.fail.store(true, Ordering::SeqCst);
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| {
+        s.retry_store(cx);
+        assert!(s.store_busy());
+        s.set_lean(true, cx);
+    });
+    settle(cx);
+    s.read_with(cx, |s, _| {
+        assert!(s.is_lean(), "the lean request is not lost");
+        assert!(!s.store_busy());
+    });
+    // Lean means the store is closed again.
+    settle_until(cx, |_| {
+        matches!(block(db.latest_all(&ws())), Err(store::StoreError::Closed))
+    });
+}
+
 #[gpui::test]
 async fn store_writes_happen_off_main_thread(cx: &mut TestAppContext) {
     let e = env();
@@ -689,4 +929,250 @@ async fn reconnect_catch_up_starts_before_a_live_post_that_beats_the_counts(
                 .any(|m| m.id.ts == ts("2.000000"))
         })
     });
+}
+
+fn send_calls(e: &Env) -> usize {
+    e.provider
+        .calls()
+        .iter()
+        .filter(|c| matches!(c, Call::Send { .. }))
+        .count()
+}
+
+#[gpui::test]
+async fn outbox_writes_land_in_order_so_a_sent_message_leaves_no_row(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle(cx);
+    s.update(cx, |s, cx| {
+        s.open(cid("C1"), cx);
+        for i in 0..20 {
+            s.send(cid("C1"), format!("m{i}"), cx);
+        }
+    });
+    settle_until(cx, |_| send_calls(&e) >= 20);
+    settle(cx);
+    s.read_with(cx, |s, _| assert!(s.state().outbox().is_empty()));
+    // Put then Remove must reach the disk in that order for every message.
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.is_empty())
+    });
+}
+
+#[gpui::test]
+async fn a_message_sent_while_unavailable_is_not_sent_again_after_retry(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle(cx);
+    e.provider.hold(Op::Send);
+    s.update(cx, |s, cx| {
+        s.open(cid("C1"), cx);
+        s.send(cid("C1"), "once".to_string(), cx);
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+    // Lean mode closes the store; the reopen is refused, so it is Unavailable.
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    keys.fail.store(true, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    // The send completes while only memory can record it.
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle(cx);
+    assert_eq!(send_calls(&e), 1, "no second send");
+    s.read_with(cx, |s, _| {
+        assert!(s.state().outbox().is_empty(), "not brought back from disk");
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.is_empty())
+    });
+}
+
+#[gpui::test]
+async fn clear_cache_keeps_unsent_messages(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle(cx);
+    e.provider.hold(Op::Send);
+    s.update(cx, |s, cx| {
+        s.open(cid("C1"), cx);
+        s.send(cid("C1"), "unsent".to_string(), cx);
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+    s.update(cx, |s, cx| s.clear_cache(cx));
+    settle(cx);
+    settle_until(cx, |_| {
+        store_read(block(db.outbox(&ws()))).is_some_and(|o| o.len() == 1)
+    });
+    e.provider.release();
+}
+
+#[gpui::test]
+async fn clear_cache_during_a_retry_does_nothing(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    keys.fail.store(true, Ordering::SeqCst);
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| {
+        s.retry_store(cx);
+        s.clear_cache(cx);
+    });
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    assert!(
+        !keys.replaced.load(Ordering::SeqCst),
+        "the cache was not rebuilt under a retry"
+    );
+}
+
+#[gpui::test]
+async fn a_reminder_deleted_while_unavailable_stays_deleted_after_retry(cx: &mut TestAppContext) {
+    use components::RemindersSource;
+    use std::sync::atomic::Ordering;
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().reminders.is_some())
+    });
+    settle(cx);
+    s.update(cx, |s, cx| {
+        s.add_reminder("gone".into(), "in 20 minutes".into(), cx)
+    });
+    settle_until(cx, |_| {
+        store_read(block(db.local_reminders(&ws()))).is_some_and(|r| r.len() == 1)
+    });
+    // Outbox loads once the bootstrap answered, so memory is the newer copy.
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().outbox().is_empty())
+    });
+    settle(cx);
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    keys.fail.store(true, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    let id = s.read_with(cx, |s, _| {
+        s.state().reminders.as_ref().unwrap()[0].id.clone()
+    });
+    s.update(cx, |s, cx| RemindersSource::delete(s, id, cx));
+    settle(cx);
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle(cx);
+    s.read_with(cx, |s, _| assert!(reminder_texts(s).is_empty()));
+    settle_until(cx, |_| {
+        store_read(block(db.local_reminders(&ws()))).is_some_and(|r| r.is_empty())
+    });
+}
+
+#[gpui::test]
+async fn a_kind_that_failed_to_load_is_never_deleted_by_a_retry(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    let db = flaky_db(&e, &keys);
+    e.provider.hold(Op::Bootstrap);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().store_ready)
+    });
+    settle(cx);
+    let item = domain::LocalSchedule {
+        id: domain::ScheduleId(Arc::from("S1")),
+        conversation: cid("C1"),
+        thread: None,
+        text: Arc::from("later"),
+        files: vec![],
+        post_at: 4_000_000_000,
+        created_ms: 0,
+        state: domain::LocalScheduleState::Pending,
+    };
+    block(db.apply(&ws(), domain::PersistOp::LocalSchedulePut(item))).unwrap();
+    // The schedules read fails (the table is out of the way), the rest loads.
+    block(db.write(&ws(), |c, _| {
+        c.execute_batch("ALTER TABLE local_schedules RENAME TO local_schedules_away")
+            .map_err(|e| store::StoreError::Other(e.to_string()))
+    }))
+    .unwrap();
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().self_user.is_some())
+    });
+    settle(cx);
+    s.read_with(cx, |s, _| assert!(!s.local_schedules_loaded()));
+    block(db.write(&ws(), |c, _| {
+        c.execute_batch("ALTER TABLE local_schedules_away RENAME TO local_schedules")
+            .map_err(|e| store::StoreError::Other(e.to_string()))
+    }))
+    .unwrap();
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    keys.fail.store(true, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle(cx);
+    assert_eq!(
+        store_read(block(db.local_schedules(&ws()))).map(|r| r.len()),
+        Some(1),
+        "the unread schedules stay on disk"
+    );
+    s.read_with(cx, |s, _| assert_eq!(s.state().local_schedules.len(), 1));
 }

@@ -58,6 +58,15 @@ Parla shows a banner when a workspace's local cache is unreadable. Choose
 drafts saved on this device cannot be recovered. Parla never rebuilds a cache on
 its own.
 
+If the banner says the cache could not be opened just now and nothing was
+deleted, choose **Try again**. This happens when the keychain refuses access,
+the cache comes from a newer version of Parla (install that version first), or
+the disk could not be read. Try again reopens the same file with the same key,
+and whatever you queued or wrote meanwhile is saved into it. Nothing on disk is
+deleted. If it keeps failing, the only way out is **Clear cache** in Settings,
+Privacy & storage, which deletes the cache and the drafts saved on this device.
+Messages you queued and have not sent yet are kept.
+
 ## The disk is nearly full
 
 When less than 1 GiB is free, a **Local store is nearly full** banner appears,
