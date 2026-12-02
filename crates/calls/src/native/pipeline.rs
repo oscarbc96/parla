@@ -44,6 +44,9 @@ const MAX_FRAMES_PER_WAKE: usize = 4;
 pub enum PipelineError {
     #[error("audio device: {0}")]
     Device(String),
+    /// The system refused microphone access (macOS gives silence, not an error).
+    #[error("microphone access denied")]
+    Denied,
     #[error("codec: {0}")]
     Codec(String),
     #[error("media thread: {0}")]
@@ -81,6 +84,9 @@ pub type PacketOut = Box<dyn FnMut(EncodedFrame) + Send>;
 pub enum PipelineEvent {
     /// No microphone could be opened; the call runs receive-only.
     CaptureUnavailable(String),
+    /// The system refused microphone access; the call runs receive-only and
+    /// the person should allow it in System Settings.
+    CaptureDenied,
     /// The microphone stream failed while running (unplugged, device
     /// changed); the worker may reopen it.
     CaptureError(String),
@@ -537,6 +543,14 @@ struct Worker {
     shared: Arc<Shared>,
 }
 
+/// What a microphone that did not open is reported as.
+fn capture_event(e: &PipelineError) -> PipelineEvent {
+    match e {
+        PipelineError::Denied => PipelineEvent::CaptureDenied,
+        other => PipelineEvent::CaptureUnavailable(other.to_string()),
+    }
+}
+
 impl Worker {
     fn open(setup: Setup) -> Result<Self, PipelineError> {
         let Setup {
@@ -565,7 +579,7 @@ impl Worker {
             Err(e) => {
                 tracing::warn!("no microphone, receiving only: {e}");
                 shared.capture_unavailable.store(true, Ordering::Relaxed);
-                events(PipelineEvent::CaptureUnavailable(e.to_string()));
+                events(capture_event(&e));
                 None
             }
         };
@@ -683,7 +697,7 @@ impl Worker {
                 self.shared
                     .capture_unavailable
                     .store(true, Ordering::Relaxed);
-                (self.events)(PipelineEvent::CaptureUnavailable(e.to_string()));
+                (self.events)(capture_event(&e));
             }
         }
     }
@@ -991,6 +1005,19 @@ mod tests {
         assert_eq!(
             rig.events.recv_timeout(WAIT).unwrap(),
             PipelineEvent::CaptureUnavailable("audio device: no input device".into())
+        );
+        assert!(rig.pipeline.stats().capture_unavailable);
+        play_stream(&rig, &remote_packets(30));
+        assert_440hz(&rig);
+        rig.pipeline.stop();
+    }
+
+    #[test]
+    fn denied_microphone_is_reported_and_remote_audio_still_plays() {
+        let rig = rig_with(Box::new(|| Err(PipelineError::Denied)), None);
+        assert_eq!(
+            rig.events.recv_timeout(WAIT).unwrap(),
+            PipelineEvent::CaptureDenied
         );
         assert!(rig.pipeline.stats().capture_unavailable);
         play_stream(&rig, &remote_packets(30));

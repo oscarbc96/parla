@@ -755,6 +755,18 @@ async fn missing_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+async fn denied_microphone_is_a_notice_and_the_call_goes_on(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    e.say(CallEvent::CaptureDenied);
+    cx.run_until_parked();
+    assert_eq!(bar(cx).unwrap().phase, CallBarPhase::Live);
+    let notice = r.session.read_with(cx, |s, _| s.file_notice());
+    assert!(matches!(notice, Some(components::FileNotice::Error(_))));
+}
+
+#[gpui::test]
 async fn other_settings_and_capability_skip_native(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "window", true);
     join(&r.session, "C1", cx);
