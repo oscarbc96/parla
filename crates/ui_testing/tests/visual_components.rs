@@ -2866,8 +2866,8 @@ fn scroll_to_readout(
     );
 }
 
-/// The Advanced page with its defaults, the "Right now" readout within every
-/// budget and the danger zone.
+/// The Advanced page with its defaults, the "Right now" readout's live values
+/// and the danger zone.
 #[test]
 fn settings_advanced() {
     use parla::settings_window::{Reading, Readings};
@@ -2885,31 +2885,6 @@ fn settings_advanced() {
                 memory_mb: Reading::Value(42.0),
                 cpu_pct: Reading::Value(0.02),
                 wakeups_per_min: Reading::Value(18.0),
-            }),
-            scroll_to_readout,
-        );
-    }
-}
-
-/// The "Right now" readout with memory, idle CPU and wakeups over their
-/// budgets: red bars with a warning icon.
-#[test]
-fn settings_advanced_readout_over() {
-    use parla::settings_window::{Reading, Readings};
-    for v in Variant::defaults() {
-        // The minimum size keeps the PNG under the 200 KB baseline limit;
-        // the page scrolls the readout into view.
-        settings_capture_then(
-            &v,
-            "settings_advanced_readout_over",
-            false,
-            true,
-            parla::settings_window::Page::Advanced,
-            None,
-            pin_readout(Readings {
-                memory_mb: Reading::Value(96.0),
-                cpu_pct: Reading::Value(0.42),
-                wakeups_per_min: Reading::Value(150.0),
             }),
             scroll_to_readout,
         );

@@ -39,11 +39,11 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 mod accounts_page;
 mod advanced_page;
 mod ai_page;
-mod budget_readout;
 mod calls_page;
 mod device_tests;
 mod gif_page;
 mod keymap_page;
+mod live_readout;
 mod mcp_page;
 mod notify_overrides;
 mod plugin_browser;
@@ -53,10 +53,6 @@ mod theme_editor_page;
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use ai_page::{AiChange, AiStatus};
-pub use budget_readout::{
-    BudgetLimits, PinnedReadout, READOUT_INTERVAL, Reading, Readings, ReadoutRow, ReadoutSampler,
-    readings_between, readout_rows,
-};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::TestState;
 pub use gif_page::{
@@ -64,6 +60,10 @@ pub use gif_page::{
     github_exec_lines, github_exec_write_lines, github_pattern_lines, move_provider,
 };
 pub use keymap_page::context_label;
+pub use live_readout::{
+    PinnedReadout, READOUT_INTERVAL, Reading, Readings, ReadoutRow, ReadoutSampler,
+    readings_between, readout_rows,
+};
 pub use mcp_page::{McpChange, McpWorkspaceField, mcp_client_config};
 pub use notify_overrides::{OverrideRow, OverridesSource};
 
@@ -695,7 +695,7 @@ pub struct SettingsView {
     ai: Option<ai_page::AiUi>,
     /// The Advanced page's "Right now" readout; its timer exists only while
     /// the page is on screen.
-    readout: budget_readout::LiveReadout,
+    readout: live_readout::LiveReadout,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -3550,7 +3550,7 @@ impl Render for SettingsView {
             }
             Page::Plugins => self.plugins_page(window, &l, cx),
             Page::Ai => self.ai_page(window, &l, cx),
-            Page::Advanced => self.advanced_page(window, &l, cx),
+            Page::Advanced => self.advanced_page(&l, cx),
         };
         let header = self.header(window, &l, cx);
         let nav = self.nav(&l, cx);
