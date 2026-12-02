@@ -9,12 +9,14 @@ use jiff::civil::{Time, Weekday};
 use settings::{DesktopNotifications, NotificationSettings, QuietHours, WorkspaceKey};
 
 use crate::people::{ConversationPrefs, DndStatus, NotifyExtras, NotifyLevel};
+use crate::rich::{Block, Broadcast, ContextItem, Inline, RichText};
 use crate::unread::{direct_mention, mentions_self};
 use crate::{
     Conversation, ConversationId, ConversationKind, Message, MessageId, MessageTs, UserId,
 };
 
-const BODY_MAX_CHARS: usize = 200;
+/// Longest notification body, in characters, ellipsis included.
+pub const BODY_MAX_CHARS: usize = 200;
 
 pub struct NotifyContext<'a> {
     pub settings: &'a NotificationSettings,
@@ -40,6 +42,10 @@ pub struct NotifyContext<'a> {
     pub window_active: bool,
     /// The workspace's user groups, so a mention of one the user is in counts.
     pub user_groups: Option<&'a crate::user_groups::UserGroups>,
+    /// Builds the message as readable text ([`readable_text`] of its parsed
+    /// rich text); called only for a notification that shows its preview.
+    /// `None` falls back to the provider's plain text.
+    pub readable: Option<&'a dyn Fn() -> String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +64,173 @@ pub struct Notification {
     pub text: Arc<str>,
     /// Number of attached files (the body when `text` is empty).
     pub file_count: usize,
+    /// The first file's title (or name), for a files-only body; `None` when
+    /// the preview is hidden or there are no files.
+    pub file_name: Option<Arc<str>>,
     pub silent: bool,
+}
+
+/// The names a notification body resolves mentions through: the same member,
+/// conversation and user-group lookups the timeline uses.
+pub trait NotifyNames {
+    fn user(&self, id: &UserId) -> Option<Arc<str>>;
+    fn conversation(&self, id: &ConversationId) -> Option<Arc<str>>;
+    /// A user group's handle.
+    fn group(&self, id: &str) -> Option<Arc<str>>;
+}
+
+/// The message as one readable plain text, the way the timeline reads it:
+/// mentions by name (`unknown_user` for a member nobody knows, never an id),
+/// links by label, styles dropped, quotes and lists flattened to lines,
+/// whitespace collapsed. Cards (unfurls) count only when nothing else does.
+pub fn readable_text(rich: &RichText, names: &dyn NotifyNames, unknown_user: &str) -> String {
+    let r = Reader {
+        names,
+        unknown_user,
+    };
+    let mut lines = Vec::new();
+    for b in rich.blocks.iter().filter(|b| !matches!(b, Block::Card(_))) {
+        r.block(b, &mut lines);
+    }
+    if lines.iter().all(|l| l.trim().is_empty()) {
+        for b in rich.blocks.iter() {
+            r.block(b, &mut lines);
+        }
+    }
+    let mut out = String::new();
+    for line in lines.iter().flat_map(|l| l.split('\n')) {
+        let mut words = line.split_whitespace().peekable();
+        if words.peek().is_none() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        for (i, w) in words.enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            out.push_str(w);
+        }
+    }
+    out
+}
+
+/// `text` cut to [`BODY_MAX_CHARS`], ending with an ellipsis when cut.
+pub fn cut_body(text: &str) -> String {
+    if text.chars().count() <= BODY_MAX_CHARS {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(BODY_MAX_CHARS - 1).collect();
+    out.truncate(out.trim_end().len());
+    out.push('\u{2026}');
+    out
+}
+
+struct Reader<'a> {
+    names: &'a dyn NotifyNames,
+    unknown_user: &'a str,
+}
+
+impl Reader<'_> {
+    fn inlines(&self, items: &[Inline]) -> String {
+        let mut out = String::new();
+        for i in items {
+            match i {
+                Inline::Text { text, .. } | Inline::Code(text) => out.push_str(text),
+                Inline::Link { url, label, .. } => {
+                    out.push_str(label.as_deref().filter(|l| !l.is_empty()).unwrap_or(url))
+                }
+                Inline::User { id, label } => {
+                    out.push('@');
+                    match self.names.user(id) {
+                        Some(n) => out.push_str(&n),
+                        None => out.push_str(
+                            label
+                                .as_deref()
+                                .filter(|l| !l.is_empty())
+                                .unwrap_or(self.unknown_user),
+                        ),
+                    }
+                }
+                Inline::Conversation { id, label } => {
+                    out.push('#');
+                    match self.names.conversation(id).filter(|n| !n.is_empty()) {
+                        Some(n) => out.push_str(&n),
+                        None => out.push_str(label.as_deref().unwrap_or(&id.0)),
+                    }
+                }
+                Inline::Group { id, label } => {
+                    let handle = self.names.group(id).filter(|h| !h.is_empty());
+                    let l = handle.as_deref().or(label.as_deref()).unwrap_or(id);
+                    if !l.starts_with('@') {
+                        out.push('@');
+                    }
+                    out.push_str(l);
+                }
+                Inline::Broadcast(b) => out.push_str(match b {
+                    Broadcast::Here => "@here",
+                    Broadcast::Channel => "@channel",
+                    Broadcast::Everyone => "@everyone",
+                }),
+                Inline::Emoji(e) => match &e.unicode {
+                    Some(u) => out.push_str(u),
+                    None => {
+                        out.push(':');
+                        out.push_str(&e.shortcode);
+                        out.push(':');
+                    }
+                },
+                Inline::Date { fallback, .. } => out.push_str(fallback),
+                Inline::LineBreak => out.push('\n'),
+            }
+        }
+        out
+    }
+
+    fn block(&self, b: &Block, out: &mut Vec<String>) {
+        match b {
+            Block::Paragraph(i) | Block::Heading(i) => out.push(self.inlines(i)),
+            Block::Quote(bs) => bs.iter().for_each(|b| self.block(b, out)),
+            Block::Code { text, .. } => out.push(text.to_string()),
+            Block::List { items, .. } => items.iter().for_each(|i| out.push(self.inlines(i))),
+            // Calls and controls carry no message text of their own.
+            Block::Divider | Block::Actions(_) | Block::Call(_) => {}
+            Block::Image { alt, .. } => out.push(alt.to_string()),
+            Block::Context(items) => {
+                for i in items {
+                    match i {
+                        ContextItem::Text(t) => out.push(self.inlines(t)),
+                        ContextItem::Image { alt, .. } => out.push(alt.to_string()),
+                    }
+                }
+            }
+            Block::Section {
+                text,
+                fields,
+                accessory,
+            } => {
+                text.iter().for_each(|b| self.block(b, out));
+                fields.iter().for_each(|f| out.push(self.inlines(f)));
+                if let Some(a) = accessory {
+                    self.block(a, out);
+                }
+            }
+            Block::Table { rows, .. } => {
+                for r in rows {
+                    let cells: Vec<String> = r.iter().map(|c| self.inlines(c)).collect();
+                    out.push(cells.join(" "));
+                }
+            }
+            Block::Card(c) => {
+                if let Some(t) = &c.title {
+                    out.push(self.inlines(std::slice::from_ref(t)));
+                }
+                c.body.iter().for_each(|b| self.block(b, out));
+            }
+            Block::Unsupported { fallback } => out.push(fallback.to_string()),
+        }
+    }
 }
 
 fn parse_hm(s: &str) -> Option<Time> {
@@ -211,10 +383,18 @@ pub fn decide(
     // Preview off: sender and channel only, no text and no file count.
     let preview = s.show_preview;
     let text: Arc<str> = if preview {
-        Arc::from(plain.chars().take(BODY_MAX_CHARS).collect::<String>())
+        Arc::from(cut_body(
+            &ctx.readable.map_or_else(|| plain.to_string(), |r| r()),
+        ))
     } else {
         Arc::from("")
     };
+    let file_name = m.files.first().filter(|_| preview).map(|f| {
+        f.title
+            .clone()
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| f.name.clone())
+    });
     Some(Notification {
         workspace: ws.clone(),
         conversation: conv.id.clone(),
@@ -224,6 +404,7 @@ pub fn decide(
         channel,
         text,
         file_count: if preview { m.files.len() } else { 0 },
+        file_name,
         silent: s.sound == "none" || ctx.extras.is_some_and(|e| e.sound_off),
     })
 }

@@ -154,6 +154,7 @@ fn a_mention_of_my_group_notifies_on_mentions_only() {
         focused: None,
         window_active: false,
         user_groups: Some(&groups),
+        readable: None,
     };
     let ws = WorkspaceKey::new("fake", "w1");
     let c = conv("c1", "general");
@@ -218,6 +219,7 @@ fn notification_text_and_keywords_use_the_group_handle() {
         focused: None,
         window_active: false,
         user_groups: Some(&gs),
+        readable: None,
     };
     let mut m = mentioning(msg("c1", "1.1", "x"), Mention::Group("S2".into()));
     m.plain = "ship it @S2".into();

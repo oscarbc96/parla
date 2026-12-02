@@ -47,6 +47,7 @@ fn run(
         focused: None,
         window_active: false,
         user_groups: None,
+        readable: None,
     };
     decide(&ctx, &ws(), c, m, "Ann")
 }

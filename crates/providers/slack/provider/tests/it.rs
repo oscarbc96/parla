@@ -13,6 +13,7 @@ mod files;
 mod huddles;
 mod members;
 mod native_call_join;
+mod notify_text;
 mod people;
 mod permalink;
 mod presence_dm;

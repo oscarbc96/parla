@@ -101,6 +101,7 @@ impl WorkspaceSession {
                     r.text.clone()
                 },
                 file_count: 0,
+                file_name: None,
                 silent: settings.sound == "none",
             },
             cx,

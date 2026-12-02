@@ -173,15 +173,16 @@ pub fn title(n: &Notification, l: &i18n::Localizer) -> String {
     }
 }
 
-/// The notification body: the message text, or the number of files when the
-/// message carries only files.
+/// The notification body: the message text, or the file (its name, or how
+/// many) when the message carries only files.
 pub fn body(n: &Notification, l: &i18n::Localizer) -> String {
-    if n.text.is_empty() && n.file_count == 0 {
-        String::new()
-    } else if n.text.is_empty() {
-        t!(l, "notification-body-files", count = n.file_count).into_owned()
-    } else {
-        n.text.to_string()
+    if !n.text.is_empty() {
+        return n.text.to_string();
+    }
+    match (n.file_count, n.file_name.as_deref()) {
+        (0, _) => String::new(),
+        (1, Some(name)) => t!(l, "notification-body-file", name = name).into_owned(),
+        (count, _) => t!(l, "notification-body-files", count = count).into_owned(),
     }
 }
 
@@ -949,6 +950,7 @@ mod tests {
             channel: None,
             text: "b".into(),
             file_count: 0,
+            file_name: None,
             silent: false,
         }
     }
