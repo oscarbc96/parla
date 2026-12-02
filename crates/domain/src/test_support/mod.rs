@@ -339,6 +339,9 @@ struct Inner {
     channel_members: HashMap<ConversationId, Vec<UserId>>,
     /// Bootstraps that never answer (see [`FakeProvider::hang_bootstrap`]).
     hang_bootstrap: bool,
+    /// `open_direct` answers without membership (see
+    /// [`FakeProvider::open_direct_without_membership`]).
+    direct_not_member: bool,
     /// Conversations the bootstrap leaves out though the provider has them.
     hidden_from_bootstrap: Vec<ConversationId>,
     self_user: Option<UserId>,
@@ -545,6 +548,12 @@ impl FakeProvider {
 
     pub fn hang_bootstrap(&self) {
         self.lock().hang_bootstrap = true;
+    }
+
+    /// `open_direct` answers with `is_member` false, as a provider whose
+    /// open reply lacks the membership flag does.
+    pub fn open_direct_without_membership(&self) {
+        self.lock().direct_not_member = true;
     }
 
     /// Deliver `ev` to every live event stream; if none was ever created,
@@ -1358,13 +1367,17 @@ impl ChatProvider for FakeProvider {
                 .iter()
                 .find(|c| c.kind == ConversationKind::Direct && c.peer.as_ref() == Some(&user))
                 .cloned();
-            existing.unwrap_or_else(|| {
+            let mut c = existing.unwrap_or_else(|| {
                 let mut c = conv(&format!("dm-{}", user.0), "");
                 c.kind = ConversationKind::Direct;
                 c.peer = Some(user.clone());
                 g.conversations.push(c.clone());
                 c
-            })
+            });
+            if g.direct_not_member {
+                c.is_member = false;
+            }
+            c
         })
     }
 

@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use components::{
-    PickerDelegate as _, SearchPanelEvent, SearchScope, SearchSource as _, SwitchTarget,
+    PickerDelegate as _, SearchPanelEvent, SearchScope, SearchSource as _, SidebarSource as _,
+    SwitchTarget,
 };
 use domain::test_support::{Call, FakeFactory, FakeProvider, Op, cid, conv, member, uid};
 use domain::{AdminCall, Capabilities};
@@ -235,6 +236,52 @@ async fn a_person_from_the_switcher_opens_or_starts_the_direct_message(cx: &mut 
     assert_eq!(
         view.read_with(cx, |v, _| v.shown_conversation().cloned()),
         Some(cid("dm-u3"))
+    );
+}
+
+/// The switcher's targets for `query`.
+fn targets(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Vec<SwitchTarget> {
+    let picker = view.read_with(cx, |v, _| v.quick_switcher().cloned().expect("open"));
+    picker.read_with(cx, |p, _| {
+        p.delegate()
+            .matches()
+            .iter()
+            .map(|i| i.target.clone())
+            .collect()
+    })
+}
+
+/// Owner report: a person picked in the switcher was gone from it the
+/// second time, when the provider's answer to opening the direct message
+/// did not say the user is in it.
+#[gpui::test]
+async fn a_person_started_from_the_switcher_is_found_there_again(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = fake();
+    p.open_direct_without_membership();
+    let (view, cx) = start(cx, p.clone()).await;
+    switch(&view, cx, "Grace");
+    assert_eq!(targets(&view, cx), [SwitchTarget::Person(uid("u3"))]);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.shown_conversation().cloned()),
+        Some(cid("dm-u3"))
+    );
+    assert!(view.read_with(cx, |v, _| v.quick_switcher().is_none()));
+    switch(&view, cx, "Grace");
+    assert_eq!(
+        targets(&view, cx),
+        [SwitchTarget::Conversation(cid("dm-u3"))]
+    );
+    let s = session(&view, cx);
+    let rows = cx.update(|_, cx| s.read(cx).rows(cx));
+    assert!(
+        rows.iter().any(|r| matches!(
+            r,
+            components::SidebarRow::Conversation { id, .. } if *id == cid("dm-u3")
+        )),
+        "the direct message is in the sidebar"
     );
 }
 

@@ -106,6 +106,8 @@ fn opened_direct_message_joins_the_conversations() {
     let mut dm = conv("d9", "");
     dm.kind = ConversationKind::Direct;
     dm.peer = Some(uid("u2"));
+    // The user opened it, so they are in it, whatever the answer says.
+    dm.is_member = false;
     let id = dm.id.clone();
     let fx = reduce(
         &mut st,
@@ -115,7 +117,7 @@ fn opened_direct_message_joins_the_conversations() {
         },
     );
     let c = st.conversations.get(&id).expect("conversation inserted");
-    assert!(c.is_open && c.peer == Some(uid("u2")));
+    assert!(c.is_open && c.is_member && c.peer == Some(uid("u2")));
     assert!(
         fx.iter()
             .any(|e| matches!(e, Effect::Changed(Changed::Conversations)))

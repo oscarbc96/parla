@@ -1737,6 +1737,8 @@ impl ChatProvider for SlackProvider {
             c.kind = ConversationKind::Direct;
             c.peer = Some(user);
             c.is_open = true;
+            // The reply may lack `is_im`; the user is in their own DM.
+            c.is_member = true;
             self.sh.cache_conversation(&c);
             Ok(c)
         })

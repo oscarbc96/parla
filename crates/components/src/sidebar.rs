@@ -587,7 +587,12 @@ pub fn build_rows_sections(
         state
             .conversations
             .values()
-            .filter(|c| c.is_member && !c.is_archived)
+            // Direct messages are the user's own, joined or not.
+            .filter(|c| {
+                (c.is_member
+                    || matches!(c.kind, ConversationKind::Direct | ConversationKind::Group))
+                    && !c.is_archived
+            })
     };
     // Starred conversations leave their own section for "Starred" (the user's
     // own list, kept by Parla), listed by name.

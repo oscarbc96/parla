@@ -183,3 +183,22 @@ async fn opening_a_direct_message_maps_the_conversation() {
     assert_eq!(c.peer, Some(uid("U0000002")));
     assert!(c.is_open);
 }
+
+/// A reply without `is_im` still gives a direct message the user is in.
+#[tokio::test]
+async fn an_opened_direct_message_is_joined_without_the_im_flag() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.open"))
+        .respond_with(json(
+            r#"{"ok":true,"no_op":true,"already_open":true,"channel":{"id":"D0000009"}}"#
+                .to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let (p, _ws) = provider(&server).await;
+    let c = p.open_direct(&uid("U0000002")).await.unwrap();
+    assert_eq!(c.kind, ConversationKind::Direct);
+    assert_eq!(c.peer, Some(uid("U0000002")));
+    assert!(c.is_member);
+}

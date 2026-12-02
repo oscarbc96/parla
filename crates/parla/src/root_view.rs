@@ -5276,10 +5276,19 @@ impl RootView {
             };
             // Public channels the user is not in are listed too, to open and
             // join, when the provider can join them.
+            // Direct messages are the user's own even when not marked
+            // joined, so a person never vanishes behind theirs.
             let admin = session.can_admin();
+            let joined = |c: &domain::Conversation| {
+                c.is_member
+                    || matches!(
+                        c.kind,
+                        domain::ConversationKind::Direct | domain::ConversationKind::Group
+                    )
+            };
             for c in state.conversations.values().filter(|c| {
                 !c.is_archived
-                    && (c.is_member || (admin && c.kind == domain::ConversationKind::Channel))
+                    && (joined(c) || (admin && c.kind == domain::ConversationKind::Channel))
             }) {
                 let member = match c.kind {
                     domain::ConversationKind::Direct => {
@@ -5302,7 +5311,7 @@ impl RootView {
                     workspace_name: name.clone(),
                     unread: c.unread && !c.is_muted,
                     mentions: c.mentions,
-                    joined: c.is_member,
+                    joined: joined(c),
                     kind,
                     initials: member
                         .and_then(components::sidebar::best_name)
@@ -5325,7 +5334,7 @@ impl RootView {
             let with_dm: std::collections::HashSet<&domain::UserId> = state
                 .conversations
                 .values()
-                .filter(|c| c.kind == domain::ConversationKind::Direct)
+                .filter(|c| c.kind == domain::ConversationKind::Direct && !c.is_archived)
                 .filter_map(|c| c.peer.as_ref())
                 .collect();
             for m in state.members.values().filter(|m| {
