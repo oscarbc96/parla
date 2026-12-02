@@ -376,6 +376,35 @@ async fn a_failing_server_keeps_the_local_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn a_failed_show_more_keeps_the_button_and_the_next_try_appends(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = searching_provider();
+    // 25 hits: a page of 20, then 5.
+    p.set_search_hits(
+        (0..25)
+            .map(|i| remote_hit("C1", &format!("17000{i:05}.000000"), &format!("deploy {i}")))
+            .collect(),
+    );
+    let s = search_session(cx, &p, memory_with(vec![]).await);
+    let r = run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    assert!(r.more, "page one has a next page: {r:?}");
+    let first = r.remote.len();
+
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    s.update(cx, |s, cx| s.search_more(cx));
+    settle_app(cx, |cx| s.read_with(cx, |s, _| !s.search_results().pending));
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert!(r.more, "the button stays after a failed page: {r:?}");
+    assert_eq!(r.remote.len(), first);
+
+    s.update(cx, |s, cx| s.search_more(cx));
+    settle_app(cx, |cx| s.read_with(cx, |s, _| !s.search_results().pending));
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert_eq!(r.remote.len(), first + 5, "page two appended: {r:?}");
+    assert!(!r.more);
+}
+
+#[gpui::test]
 async fn empty_query_never_queries_the_server(cx: &mut TestAppContext) {
     let _dir = init(cx);
     let p = searching_provider();

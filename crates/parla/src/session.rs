@@ -1458,6 +1458,8 @@ impl WorkspaceSession {
         const PAGE: u32 = 20;
         let p = self.provider.clone();
         let ask = q.clone();
+        // A failed "more" request puts this cursor back so the button can retry.
+        let retry = cursor.clone();
         self.run(
             cx,
             async move { p.search_messages(&ask, cursor, PAGE).await },
@@ -1481,7 +1483,13 @@ impl WorkspaceSession {
                         s.search_results.more = page.next.is_some();
                         s.search_next = page.next.map(|c| (q, c));
                     }
-                    Err(_) => s.search_results.remote_error = true,
+                    Err(_) => {
+                        s.search_results.remote_error = true;
+                        if let Some(c) = retry {
+                            s.search_results.more = true;
+                            s.search_next = Some((q, c));
+                        }
+                    }
                 }
                 cx.notify();
             },
