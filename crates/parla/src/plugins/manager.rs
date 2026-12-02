@@ -1185,9 +1185,8 @@ impl PluginManager {
             Err(e) => {
                 let trapped = loaded.instance.trapped();
                 self.note_failure(id, &loaded.instance);
-                drop(guard);
                 if trapped {
-                    *slot.loaded.lock().await = None;
+                    *guard = None;
                 }
                 let mapped = map_error(id, e);
                 if trapped {
@@ -1893,7 +1892,7 @@ impl PluginManager {
             .installed(&id)
             .ok_or_else(|| "the plugin is not installed".to_owned())?;
         let mut guard = slot.loaded.lock().await;
-        self.prepare(Some(&installed), &id, plugins, &mut guard)
+        self.prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
         let result = plugin_host::renderer::render(
@@ -1913,9 +1912,10 @@ impl PluginManager {
             Err(e) => {
                 let trapped = loaded.instance.trapped();
                 self.note_failure(&id, &loaded.instance);
-                drop(guard);
+                // Cleared through the held guard: a concurrent call that
+                // rebuilt in between would lose its healthy instance.
                 if trapped {
-                    *slot.loaded.lock().await = None;
+                    *guard = None;
                     slot.crash();
                 }
                 Err(e.to_string())
@@ -1937,12 +1937,19 @@ impl PluginManager {
         else {
             return Ok(());
         };
+        // A panel left open after the plugin was disabled sends nothing in.
+        if !enabled(plugins, &id) {
+            return Ok(());
+        }
         let slot = self.slot(&id);
+        if slot.blocked() {
+            return Err(format!("the {id} plugin keeps crashing"));
+        }
         let Some(installed) = self.state.installed(&id) else {
             return Ok(());
         };
         let mut guard = slot.loaded.lock().await;
-        self.prepare(Some(&installed), &id, plugins, &mut guard)
+        self.prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
         let result =
@@ -1956,9 +1963,10 @@ impl PluginManager {
             Err(e) => {
                 let trapped = loaded.instance.trapped();
                 self.note_failure(&id, &loaded.instance);
-                drop(guard);
+                // Cleared through the held guard: a concurrent call that
+                // rebuilt in between would lose its healthy instance.
                 if trapped {
-                    *slot.loaded.lock().await = None;
+                    *guard = None;
                     slot.crash();
                 }
                 Err(e.to_string())
@@ -1980,13 +1988,16 @@ impl PluginManager {
             Result<T, plugin_host::guest::GuestError>,
         >,
     ) -> Result<T, String> {
+        if !enabled(plugins, id) {
+            return Err(format!("the {id} plugin is disabled"));
+        }
         let slot = self.slot(id);
         if slot.blocked() {
             return Err(format!("the {id} plugin keeps crashing"));
         }
         let installed = self.state.installed(id);
         let mut guard = slot.loaded.lock().await;
-        self.prepare(installed.as_ref(), id, plugins, &mut guard)
+        self.prepare(&slot, installed.as_ref(), id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
         match call(&self.state.engine, &mut loaded.instance).await {
@@ -1997,9 +2008,10 @@ impl PluginManager {
             Err(e) => {
                 let trapped = loaded.instance.trapped();
                 self.note_failure(id, &loaded.instance);
-                drop(guard);
+                // Cleared through the held guard: a concurrent call that
+                // rebuilt in between would lose its healthy instance.
                 if trapped {
-                    *slot.loaded.lock().await = None;
+                    *guard = None;
                     slot.crash();
                 }
                 Err(e.to_string())
@@ -2010,6 +2022,7 @@ impl PluginManager {
     /// Makes one instance if the slot has none, or after a settings change.
     async fn prepare(
         &self,
+        slot: &Slot,
         installed: Option<&InstalledPlugin>,
         id: &str,
         plugins: &PluginsSettings,
@@ -2025,11 +2038,15 @@ impl PluginManager {
             *guard = None;
         }
         if guard.is_none() {
-            *guard = Some(
-                self.build(id, installed, plugins)
-                    .await
-                    .map_err(|e| format!("{e:?}"))?,
-            );
+            // A build that fails (`activate` traps, the code does not load)
+            // counts as a crash, so the plugin is blocked like `load`'s.
+            match self.build(id, installed, plugins).await {
+                Ok(loaded) => *guard = Some(loaded),
+                Err(e) => {
+                    fail(slot, &e);
+                    return Err(format!("{e:?}"));
+                }
+            }
         }
         Ok(())
     }

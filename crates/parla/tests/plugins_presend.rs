@@ -419,3 +419,70 @@ fn a_reinstalled_plugin_is_not_blocked_by_the_old_crashes() {
     h.install_again(&rt, ACTIONS_MANIFEST, "test_guest_views");
     assert_eq!(copy_action(&rt, &h), Ok(()));
 }
+
+/// A view event from a panel that is still open after the plugin was
+/// disabled builds no instance: the guest does not run.
+#[test]
+fn a_view_event_of_a_disabled_plugin_builds_no_instance() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    let mut plugins = h.plugins();
+    plugins.entries.get_mut("views-test").unwrap().enabled = false;
+    let result = rt.block_on(h.manager.view_event(
+        &plugins,
+        "views-test:1",
+        plugin_view::ViewEvent::Click("anything".to_owned()),
+    ));
+    assert_eq!(result, Ok(()));
+    assert_eq!(h.manager.instance_count("views-test"), 0);
+    assert_eq!(copies(&h), 0);
+}
+
+/// A plugin whose `activate` fails is counted like a crash: after the limit
+/// every entry point refuses it without making another instance.
+#[test]
+fn a_plugin_whose_activate_fails_is_blocked_after_the_crash_limit() {
+    let rt = runtime();
+    let h = Harness::installed(&rt, ACTIONS_MANIFEST, "test_guest_views");
+    // The installed code no longer loads: every build fails.
+    let dir = h.paths.plugins_dir.join("views-test");
+    for entry in walk(&dir) {
+        if entry.file_name().is_some_and(|n| n == "plugin.wasm") {
+            std::fs::write(&entry, b"not a component").unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(h.paths.root.join("cache"));
+    let check = |h: &Harness| {
+        rt.block_on(
+            h.manager
+                .check_draft(&h.plugins(), "views-test", "any", "draft"),
+        )
+        .map(|_| ())
+    };
+    for _ in 0..3 {
+        let e = check(&h).unwrap_err();
+        assert!(!e.contains("keeps crashing"), "{e}");
+    }
+    let blocked = check(&h).unwrap_err();
+    assert!(blocked.contains("keeps crashing"), "{blocked}");
+    let view = rt.block_on(h.manager.view_event(
+        &h.plugins(),
+        "views-test:1",
+        plugin_view::ViewEvent::Click("x".to_owned()),
+    ));
+    assert!(view.unwrap_err().contains("keeps crashing"));
+    assert_eq!(h.manager.instance_count("views-test"), 0);
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
