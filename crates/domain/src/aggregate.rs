@@ -32,18 +32,18 @@ pub struct AggregateRow {
 
 fn rows<'a>(
     ws: impl IntoIterator<Item = WorkspaceRef<'a>>,
-    keep: impl Fn(&crate::model::Conversation) -> bool,
+    keep: impl Fn(&WorkspaceState, &crate::model::Conversation) -> bool,
 ) -> Vec<(AggregateRow, &'a WorkspaceState)> {
     let mut out = Vec::new();
     for w in ws {
-        for c in w.state.conversations.values().filter(|c| keep(c)) {
+        for c in w.state.conversations.values().filter(|c| keep(w.state, c)) {
             out.push((
                 AggregateRow {
                     workspace: w.key.clone(),
                     conversation: c.id.clone(),
                     name: c.name.clone(),
                     kind: c.kind,
-                    muted: c.is_muted,
+                    muted: w.state.is_muted(c),
                     unread: c.unread,
                     mentions: c.mentions,
                     latest: c.latest.clone(),
@@ -65,7 +65,7 @@ fn rows<'a>(
 /// Unread conversations (muted ones only with mentions): mentions first,
 /// then newest first.
 pub fn all_unreads<'a>(ws: impl IntoIterator<Item = WorkspaceRef<'a>>) -> Vec<AggregateRow> {
-    rows(ws, |c| c.unread && (!c.is_muted || c.mentions > 0))
+    rows(ws, |st, c| c.unread && (!st.is_muted(c) || c.mentions > 0))
         .into_iter()
         .map(|(r, _)| r)
         .collect()
@@ -76,7 +76,7 @@ pub fn all_unreads<'a>(ws: impl IntoIterator<Item = WorkspaceRef<'a>>) -> Vec<Ag
 pub fn all_mentions<'a>(
     ws: impl IntoIterator<Item = WorkspaceRef<'a>>,
 ) -> Vec<(AggregateRow, Vec<MessageId>)> {
-    rows(ws, |c| c.mentions > 0)
+    rows(ws, |_, c| c.mentions > 0)
         .into_iter()
         .map(|(r, st)| {
             let mut ids = Vec::new();
@@ -89,7 +89,7 @@ pub fn all_mentions<'a>(
                 for m in w.messages().iter().rev() {
                     if read.is_none_or(|t| m.id.ts > *t)
                         && m.author.as_ref() != Some(me)
-                        && counts_as_mention(m, me, conv, &st.user_groups)
+                        && counts_as_mention(m, me, conv, st.is_muted(conv), &st.user_groups)
                     {
                         ids.push(m.id.clone());
                     }
@@ -115,6 +115,7 @@ pub fn unread_previews<'a>(
         return Vec::new();
     };
     let read = conv.last_read.as_ref();
+    let muted = state.is_muted(conv);
     let mut out: Vec<&Message> = w
         .messages()
         .iter()
@@ -126,9 +127,9 @@ pub fn unread_previews<'a>(
         .filter(|m| match &state.self_user {
             Some(me) => {
                 m.author.as_ref() != Some(me)
-                    && (!conv.is_muted || counts_as_mention(m, me, conv, &state.user_groups))
+                    && (!muted || counts_as_mention(m, me, conv, muted, &state.user_groups))
             }
-            None => !conv.is_muted,
+            None => !muted,
         })
         .take(max)
         .collect();

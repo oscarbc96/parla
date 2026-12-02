@@ -56,6 +56,16 @@ pub(crate) fn end_snooze(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
     fx.push(Effect::Call(ProviderCall::EndSnooze));
 }
 
+/// A mute change moves what counts as a mention: count the held messages
+/// again so the badges follow.
+fn recount_mentions(state: &mut WorkspaceState, c: &ConversationId, fx: &mut Vec<Effect>) {
+    let before = state.conversations.get(c).map(|x| x.mentions);
+    crate::unread::recompute(state, c);
+    if before != state.conversations.get(c).map(|x| x.mentions) {
+        fx.push(Effect::Changed(Changed::Conversations));
+    }
+}
+
 /// Set a conversation's notification level, optimistic.
 pub(crate) fn set_prefs(
     state: &mut WorkspaceState,
@@ -72,6 +82,7 @@ pub(crate) fn set_prefs(
     if state.notify_prefs.get(&conversation) != Some(&prefs) {
         state.notify_prefs.insert(conversation.clone(), prefs);
         fx.push(Effect::Changed(Changed::NotifyPrefs));
+        recount_mentions(state, &conversation, fx);
     }
     fx.push(Effect::Call(ProviderCall::SetNotifyPrefs {
         conversation,
@@ -97,6 +108,7 @@ pub(crate) fn set_local_prefs(
         None => state.local_notify_prefs.remove(&conversation),
     };
     fx.push(Effect::Changed(Changed::NotifyPrefs));
+    recount_mentions(state, &conversation, fx);
     fx.push(Effect::Persist(crate::PersistOp::LocalNotifyPrefsPut {
         conversation,
         prefs,

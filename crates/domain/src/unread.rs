@@ -46,14 +46,16 @@ pub fn mentions_self(
         || mentions_my_group(&m.mentions, groups)
 }
 
-/// Mention rule for one incoming message (muted: direct mentions only).
+/// Mention rule for one incoming message (`muted`, from
+/// `WorkspaceState::is_muted`: direct mentions only).
 pub(crate) fn counts_as_mention(
     m: &Message,
     me: &UserId,
     conv: &Conversation,
+    muted: bool,
     groups: &UserGroups,
 ) -> bool {
-    if conv.is_muted {
+    if muted {
         direct_mention(m, me)
     } else {
         mentions_self(m, me, conv.kind, Some(groups))
@@ -65,7 +67,7 @@ impl WorkspaceState {
         let mut t = UnreadTotals::default();
         // Only conversations the user is in count (a previewed channel is not).
         for c in self.conversations.values().filter(|c| c.is_member) {
-            if !c.is_muted && c.unread {
+            if !self.is_muted(c) && c.unread {
                 t.conversations += 1;
             }
             t.mentions += c.mentions;
@@ -143,6 +145,10 @@ fn on_live_post(state: &mut WorkspaceState, m: &Message) {
     if m.author.as_ref() == Some(&me) {
         return;
     }
+    let Some(conv) = state.conversations.get(&m.id.conversation) else {
+        return;
+    };
+    let muted = state.is_muted(conv);
     let Some(conv) = state.conversations.get_mut(&m.id.conversation) else {
         return;
     };
@@ -150,7 +156,7 @@ fn on_live_post(state: &mut WorkspaceState, m: &Message) {
         return;
     }
     conv.unread = true;
-    if counts_as_mention(m, &me, conv, &state.user_groups) {
+    if counts_as_mention(m, &me, conv, muted, &state.user_groups) {
         conv.mentions += 1;
     }
 }
@@ -305,6 +311,9 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
     };
     let held = state.windows.get(c);
     let groups = &state.user_groups;
+    let Some(muted) = state.conversations.get(c).map(|conv| state.is_muted(conv)) else {
+        return;
+    };
     let Some(conv) = state.conversations.get_mut(c) else {
         return;
     };
@@ -326,7 +335,7 @@ pub(crate) fn recompute(state: &mut WorkspaceState, c: &ConversationId) {
             .filter(|m| {
                 m.id.ts > read
                     && m.author.as_ref() != Some(&me)
-                    && counts_as_mention(m, &me, conv, groups)
+                    && counts_as_mention(m, &me, conv, muted, groups)
             })
             .count() as u32,
         None => conv.mentions,
@@ -343,6 +352,13 @@ pub(crate) fn on_deleted(state: &mut WorkspaceState, id: &MessageId, fx: &mut Ve
     };
     let held = state.windows.get(&id.conversation);
     let groups = &state.user_groups;
+    let Some(muted) = state
+        .conversations
+        .get(&id.conversation)
+        .map(|conv| state.is_muted(conv))
+    else {
+        return;
+    };
     let Some(conv) = state.conversations.get_mut(&id.conversation) else {
         return;
     };
@@ -356,7 +372,7 @@ pub(crate) fn on_deleted(state: &mut WorkspaceState, id: &MessageId, fx: &mut Ve
         .is_some_and(|m| {
             read.as_ref().is_none_or(|r| m.id.ts > *r)
                 && m.author.as_ref() != Some(&me)
-                && counts_as_mention(m, &me, conv, groups)
+                && counts_as_mention(m, &me, conv, muted, groups)
         });
     if unread_mention {
         conv.mentions = conv.mentions.saturating_sub(1);

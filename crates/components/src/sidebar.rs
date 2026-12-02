@@ -422,7 +422,7 @@ pub fn conversation_label(
 /// The mute flag in force: the user's own (provider or Parla), else the conversation's.
 fn is_muted(state: &WorkspaceState, c: &Conversation) -> bool {
     // A timed mute shows the mark until its timer ends it.
-    state.prefs_for(&c.id).map_or(c.is_muted, |p| p.muted)
+    state.is_muted(c)
         || state
             .local_notify_extras
             .get(&c.id)
