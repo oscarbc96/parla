@@ -895,26 +895,56 @@ impl Store for SqliteStore {
         edited: i64,
     ) -> BoxFuture<'_, Result<(), StoreError>> {
         self.write(ws, move |c, _| {
-            let thread = key.thread.as_ref().map_or("", |t| &*t.0);
-            match body {
-                Some(b) if !b.text.trim().is_empty() => c.execute(
-                    "INSERT OR REPLACE INTO drafts \
-                     (conversation_id, thread_ts, body, spans, edited_at) VALUES (?1,?2,?3,?4,?5)",
-                    params![
-                        &*key.conversation.0,
-                        thread,
-                        &*b.text,
-                        domain::spans_to_json(&b.spans),
-                        edited
-                    ],
-                ),
-                _ => c.execute(
+            // Keyed by the canonical spelling; rows an older build stored under
+            // another spelling of the same timestamp go with it.
+            let thread = key.thread.as_ref().map_or_else(String::new, ts_text);
+            let stale: Vec<String> = {
+                let mut q = c
+                    .prepare_cached(
+                        "SELECT thread_ts FROM drafts WHERE conversation_id = ?1 AND thread_ts <> ''",
+                    )
+                    .map_err(db)?;
+                let rows = q
+                    .query_map(params![&*key.conversation.0], |r| r.get::<_, String>(0))
+                    .map_err(db)?;
+                let mut out = Vec::new();
+                for r in rows {
+                    let t = r.map_err(db)?;
+                    if t != thread && ts_text(&mts(t.clone())) == thread {
+                        out.push(t);
+                    }
+                }
+                out
+            };
+            for t in stale {
+                c.execute(
                     "DELETE FROM drafts WHERE conversation_id = ?1 AND thread_ts = ?2",
-                    params![&*key.conversation.0, thread],
-                ),
+                    params![&*key.conversation.0, t],
+                )
+                .map_err(db)?;
             }
-            .map(|_| ())
-            .map_err(db)
+            c.execute(
+                "DELETE FROM drafts WHERE conversation_id = ?1 AND thread_ts = ?2",
+                params![&*key.conversation.0, thread],
+            )
+            .map_err(db)?;
+            match body {
+                Some(b) if !b.text.trim().is_empty() => c
+                    .execute(
+                        "INSERT INTO drafts \
+                         (conversation_id, thread_ts, body, spans, edited_at) VALUES (?1,?2,?3,?4,?5)",
+                        params![
+                            &*key.conversation.0,
+                            thread,
+                            &*b.text,
+                            domain::spans_to_json(&b.spans),
+                            edited
+                        ],
+                    )
+                    .map(|_| ())
+                    .map_err(db),
+                _ => Ok(()),
+            }
         })
     }
 
