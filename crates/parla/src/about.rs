@@ -5,10 +5,14 @@ use std::path::PathBuf;
 use gpui::{App, Bounds, Context, IntoElement, Render, Window, div, prelude::*, size};
 use themes::ActiveTheme;
 
+pub const WEBSITE_URL: &str = "https://oscarbc96.github.io/parla/";
+pub const DOCS_URL: &str = "https://oscarbc96.github.io/parla/docs/";
+pub const SOURCE_URL: &str = "https://github.com/oscarbc96/parla";
+/// GitHub Releases, where release-please writes each version's notes.
+pub const RELEASES_URL: &str = "https://github.com/oscarbc96/parla/releases";
+pub const NOTICE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/NOTICE";
 pub const PRIVACY_URL: &str = "https://oscarbc96.github.io/parla/docs/privacy/";
 pub const TERMS_URL: &str = "https://oscarbc96.github.io/parla/docs/terms/";
-pub const SOURCE_URL: &str = "https://github.com/oscarbc96/parla";
-pub const NOTICE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/NOTICE";
 pub const SECURITY_URL: &str = "https://github.com/oscarbc96/parla/blob/main/SECURITY.md";
 pub const LICENCE_URL: &str = "https://github.com/oscarbc96/parla/blob/main/LICENSE";
 
@@ -56,8 +60,35 @@ pub struct Link {
     pub url: String,
 }
 
-/// The labelled links shown in the About window.
+/// The labelled links shown in the About window, in the board's order.
 pub fn about_links(l: &i18n::Localizer) -> Vec<Link> {
+    vec![
+        Link {
+            label: t!(l, "about-website").into_owned(),
+            url: WEBSITE_URL.to_string(),
+        },
+        Link {
+            label: t!(l, "about-docs").into_owned(),
+            url: DOCS_URL.to_string(),
+        },
+        Link {
+            label: t!(l, "about-source").into_owned(),
+            url: SOURCE_URL.to_string(),
+        },
+        Link {
+            label: t!(l, "about-release-notes").into_owned(),
+            url: RELEASES_URL.to_string(),
+        },
+        Link {
+            label: t!(l, "about-licences").into_owned(),
+            url: licences_url(),
+        },
+    ]
+}
+
+/// The quieter second row under [`about_links`]: privacy, terms and where
+/// to report a security issue.
+pub fn about_legal_links(l: &i18n::Localizer) -> Vec<Link> {
     vec![
         Link {
             label: t!(l, "about-privacy").into_owned(),
@@ -66,14 +97,6 @@ pub fn about_links(l: &i18n::Localizer) -> Vec<Link> {
         Link {
             label: t!(l, "about-terms").into_owned(),
             url: TERMS_URL.to_string(),
-        },
-        Link {
-            label: t!(l, "about-licences").into_owned(),
-            url: licences_url(),
-        },
-        Link {
-            label: t!(l, "about-source").into_owned(),
-            url: SOURCE_URL.to_string(),
         },
         Link {
             label: t!(l, "about-security").into_owned(),
@@ -97,7 +120,7 @@ pub fn about_text(
         l.format(c.namespace(), "unofficial-notice", None)
             .into_owned()
     }));
-    for link in about_links(l) {
+    for link in about_links(l).into_iter().chain(about_legal_links(l)) {
         lines.push(format!("{}: {}", link.label, link.url));
     }
     lines.join("\n")
@@ -153,6 +176,17 @@ fn link(
     url: String,
     colors: &themes::ThemeColors,
 ) -> gpui::Stateful<gpui::Div> {
+    link_coloured(id, label, url, colors, colors.text_accent)
+}
+
+/// [`link`] in `colour` (the quieter legal row uses the subtle text colour).
+fn link_coloured(
+    id: gpui::SharedString,
+    label: String,
+    url: String,
+    colors: &themes::ThemeColors,
+    colour: gpui::Hsla,
+) -> gpui::Stateful<gpui::Div> {
     use themes::metrics::{RADIUS_SM, SPACE_1};
     let colors = *colors;
     div()
@@ -162,7 +196,7 @@ fn link(
         .focusable()
         .rounded(RADIUS_SM)
         .px(SPACE_1)
-        .text_color(colors.text_accent)
+        .text_color(colour)
         .hover(|s| s.underline())
         .focus_visible(move |s| s.underline().shadow(components::controls::ring(&colors)))
         .child(label)
@@ -369,6 +403,25 @@ impl Render for About {
                 &colors,
             ));
         }
+        // Privacy, terms and security: a quieter row under the board's five.
+        let mut legal = div()
+            .debug_selector(|| "about-legal".into())
+            .flex()
+            .flex_wrap()
+            .justify_center()
+            .gap_x(SPACE_6)
+            .gap_y(SPACE_2)
+            .mt(SPACE_3)
+            .text_size(FONT_SIZE_XS);
+        for entry in about_legal_links(&l) {
+            legal = legal.child(link_coloured(
+                gpui::SharedString::from(format!("about-link-{}", entry.label)),
+                entry.label,
+                entry.url,
+                &colors,
+                tokens.text_subtle,
+            ));
+        }
 
         // The independence line: the provider's exact notice when one is
         // registered, else the neutral sentence the sign-in screen uses.
@@ -445,7 +498,8 @@ impl Render for About {
                             .child(check)
                             .child(copy),
                     )
-                    .child(links),
+                    .child(links)
+                    .child(legal),
             )
             .child(footer)
     }

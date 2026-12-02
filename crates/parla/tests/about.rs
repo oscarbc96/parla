@@ -10,27 +10,57 @@ fn localizer(code: &str) -> Localizer {
 }
 
 #[test]
-fn about_links_privacy_terms_licences_source_security() {
+fn about_links_website_docs_source_release_notes_and_licences() {
     let catalogs = [fake_catalog()];
-    let text = parla::about::about_text(&localizer("en"), &catalogs, "1.2.3");
-    assert!(text.contains("Privacy"), "{text}");
-    assert!(text.contains("Terms"), "{text}");
-    assert!(text.contains("Third-party licences"), "{text}");
-    assert!(text.contains("Source code"), "{text}");
-    assert!(text.contains("Report a security issue"), "{text}");
-    assert!(
-        text.contains("https://oscarbc96.github.io/parla/docs/privacy/"),
-        "{text}"
+    let l = localizer("en");
+    // Board About: these five, in this order, at the project's real addresses.
+    let links: Vec<(String, String)> = parla::about::about_links(&l)
+        .into_iter()
+        .map(|k| (k.label, k.url))
+        .collect();
+    let labels: Vec<&str> = links.iter().map(|(a, _)| a.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Website",
+            "Docs",
+            "Source code",
+            "Release notes",
+            "Third-party licences"
+        ]
     );
-    assert!(
-        text.contains("https://oscarbc96.github.io/parla/docs/terms/"),
-        "{text}"
+    assert_eq!(links[0].1, "https://oscarbc96.github.io/parla/");
+    assert_eq!(links[1].1, "https://oscarbc96.github.io/parla/docs/");
+    assert_eq!(links[2].1, "https://github.com/oscarbc96/parla");
+    assert_eq!(links[3].1, "https://github.com/oscarbc96/parla/releases");
+    assert_eq!(links[4].1, parla::about::licences_url());
+    // The quieter second row keeps privacy, terms and security.
+    let legal: Vec<(String, String)> = parla::about::about_legal_links(&l)
+        .into_iter()
+        .map(|k| (k.label, k.url))
+        .collect();
+    assert_eq!(
+        legal,
+        [
+            (
+                "Privacy".to_string(),
+                "https://oscarbc96.github.io/parla/docs/privacy/".to_string()
+            ),
+            (
+                "Terms".to_string(),
+                "https://oscarbc96.github.io/parla/docs/terms/".to_string()
+            ),
+            (
+                "Report a security issue".to_string(),
+                "https://github.com/oscarbc96/parla/blob/main/SECURITY.md".to_string()
+            ),
+        ]
     );
-    assert!(
-        text.contains("https://github.com/oscarbc96/parla"),
-        "{text}"
-    );
-    assert!(text.contains("SECURITY.md"), "{text}");
+    // The copied version info lists every link, both rows.
+    let text = parla::about::about_text(&l, &catalogs, "1.2.3");
+    for (label, url) in links.iter().chain(&legal) {
+        assert!(text.contains(&format!("{label}: {url}")), "{text}");
+    }
     assert!(
         text.contains("This is the fake provider used in tests."),
         "{text}"
@@ -96,6 +126,7 @@ fn the_about_card_has_build_updates_and_a_licence_link(cx: &mut gpui::TestAppCon
         "about-check",
         "about-copy",
         "about-signature",
+        "about-legal",
     ] {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel} is drawn");
     }

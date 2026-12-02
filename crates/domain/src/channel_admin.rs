@@ -367,6 +367,35 @@ pub(crate) fn conversation_loaded(
 /// the member count follow. A duplicate change changes nothing. A conversation
 /// not held is asked for, like any other live change (its count already
 /// includes the change).
+/// The provider's whole member list of `conversation`
+/// (`Load::ConversationMembers`): held as its members, each once in the
+/// provider's order, with the count to match. A conversation not held is
+/// ignored.
+pub(crate) fn members_listed(
+    state: &mut WorkspaceState,
+    conversation: &ConversationId,
+    members: &[UserId],
+    fx: &mut Vec<Effect>,
+) {
+    let Some(c) = state.conversations.get_mut(conversation) else {
+        return;
+    };
+    let mut seen = std::collections::HashSet::with_capacity(members.len());
+    let ids: Vec<UserId> = members
+        .iter()
+        .filter(|u| seen.insert(*u))
+        .cloned()
+        .collect();
+    let count = Some(u32::try_from(ids.len()).unwrap_or(u32::MAX));
+    if *c.member_ids == ids[..] && c.member_count == count {
+        return;
+    }
+    c.member_ids = ids.into();
+    c.member_count = count;
+    fx.push(Effect::Persist(PersistOp::Conversations(vec![c.clone()])));
+    fx.push(Effect::Changed(Changed::Conversations));
+}
+
 pub(crate) fn member_changed(
     state: &mut WorkspaceState,
     conversation: ConversationId,

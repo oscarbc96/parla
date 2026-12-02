@@ -112,6 +112,9 @@ pub enum Load {
     Conversation(ConversationId),
     /// Members by id, for authors the directory did not carry.
     Members(Vec<UserId>),
+    /// Everyone in a conversation (all pages), when the channel details'
+    /// Show all members asks for the list.
+    ConversationMembers(ConversationId),
 }
 
 #[derive(Clone, Debug)]
@@ -134,5 +137,10 @@ pub enum Loaded {
     Members {
         asked: Vec<UserId>,
         found: Vec<Member>,
+    },
+    /// A conversation's whole member list, in the provider's order.
+    ConversationMembers {
+        conversation: ConversationId,
+        members: Vec<UserId>,
     },
 }

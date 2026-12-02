@@ -60,6 +60,8 @@ pub struct Draft {
     pub clip: Option<ClipStage>,
     /// A plugin's pre-send check found these in the draft: the strip shows.
     pub presend: Vec<components::presend::PresendFinding>,
+    /// Slash commands the installed plugins add (the menu lists them).
+    pub plugin_slash: Vec<components::slash_menu::PluginSlash>,
 }
 
 /// How far the composer's clip recorder is staged.
@@ -2545,6 +2547,33 @@ fn composer(name: &'static str, draft: Option<Draft>) -> Scenario {
 
 /// A plugin's pre-send check found a misspelling: the strip above the
 /// composer with Fix, Send anyway and Edit (board PluginPanel).
+/// The slash menu with two plugins' commands under the built-in: each
+/// plugin row's badge names its plugin on the signal soft ground (board
+/// ComposerExtras `.src.plug`, "Plugin · notes").
+fn composer_slash_plugin() -> Scenario {
+    let plug = |name: &str, description: &str, plugin: &str| components::slash_menu::PluginSlash {
+        name: name.to_string().into(),
+        description: description.to_string().into(),
+        plugin: plugin.to_string().into(),
+    };
+    composer(
+        "composer_slash_plugin",
+        Some(Draft {
+            text: "/re".into(),
+            typed: true,
+            plugin_slash: vec![
+                plug("release", "Draft release notes from merged PRs", "notes"),
+                plug(
+                    "retro",
+                    "Collect what went well and what to change",
+                    "standup",
+                ),
+            ],
+            ..Default::default()
+        }),
+    )
+}
+
 fn composer_presend_check() -> Scenario {
     let text = "Tagging tomorow morning instead";
     composer(
@@ -4771,6 +4800,7 @@ pub fn all() -> Vec<Scenario> {
                 ..Default::default()
             }),
         ),
+        composer_slash_plugin(),
         composer(
             "composer_link_prompt",
             Some(Draft {
@@ -4834,6 +4864,14 @@ pub fn all() -> Vec<Scenario> {
         channel_details(
             "channel_details_recent",
             components::DetailsTab::Members,
+            true,
+        ),
+        // Recent authors only, with a provider that lists channel members:
+        // Add people and "Show all 42 members" (board ChannelDetails).
+        channel_details_with(
+            "channel_details_show_all",
+            components::DetailsTab::Members,
+            true,
             true,
         ),
         profile_pictures(),

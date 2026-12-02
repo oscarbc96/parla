@@ -563,3 +563,43 @@ fn a_previewed_channel_stays_out_of_the_unread_totals() {
     reduce(&mut st, Input::Provider(ProviderEvent::MessagePosted(m)));
     assert_eq!(st.totals(), before);
 }
+
+#[test]
+fn a_listed_member_list_becomes_the_channels_members_and_count() {
+    let mut st = state();
+    st.conversations.get_mut(&cid("c1")).unwrap().member_count = Some(40);
+    let fx = reduce(
+        &mut st,
+        Input::Loaded(Ok(Loaded::ConversationMembers {
+            conversation: cid("c1"),
+            members: vec![uid("u1"), uid("u2"), uid("u1"), uid("u3")],
+        })),
+    );
+    let c = &st.conversations[&cid("c1")];
+    // Held once each, in the provider's order; the count is the list's.
+    assert_eq!(c.member_ids.to_vec(), [uid("u1"), uid("u2"), uid("u3")]);
+    assert_eq!(c.member_count, Some(3));
+    assert!(changed(&fx));
+    assert!(fx.iter().any(
+        |e| matches!(e, Effect::Persist(PersistOp::Conversations(v)) if v[0].id == cid("c1"))
+    ));
+
+    // The same list again changes nothing; a conversation not held is ignored.
+    let fx = reduce(
+        &mut st,
+        Input::Loaded(Ok(Loaded::ConversationMembers {
+            conversation: cid("c1"),
+            members: vec![uid("u1"), uid("u2"), uid("u3")],
+        })),
+    );
+    assert!(!changed(&fx));
+    let fx = reduce(
+        &mut st,
+        Input::Loaded(Ok(Loaded::ConversationMembers {
+            conversation: cid("c9"),
+            members: vec![uid("u1")],
+        })),
+    );
+    assert!(!changed(&fx));
+    assert!(!st.conversations.contains_key(&cid("c9")));
+}

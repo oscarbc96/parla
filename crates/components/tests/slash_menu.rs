@@ -96,7 +96,18 @@ fn text(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> String {
 
 fn names(v: &Entity<Composer<Src>>, vcx: &mut VisualTestContext) -> Option<Vec<&'static str>> {
     v.read_with(vcx, |c, _| {
-        c.slash_items().map(|i| i.iter().map(|e| e.name).collect())
+        // Every row here is a built-in, so its name is one of these.
+        const BUILTIN: [&str; 7] = ["remind", "dnd", "status", "away", "active", "shrug", "gif"];
+        c.slash_items().map(|i| {
+            i.iter()
+                .map(|e| {
+                    *BUILTIN
+                        .iter()
+                        .find(|n| **n == &*e.name)
+                        .expect("a built-in")
+                })
+                .collect()
+        })
     })
 }
 
@@ -404,12 +415,77 @@ fn the_source_badge_names_where_a_command_comes_from(cx: &mut TestAppContext) {
         let labels = [
             SlashSource::Builtin.label(l),
             SlashSource::Workspace.label(l),
-            SlashSource::Plugin.label(l),
+            SlashSource::Plugin("Release notes".into()).label(l),
         ];
         assert_eq!(labels[0], "Built in");
         assert_eq!(labels[1], "Workspace");
-        assert_eq!(labels[2], "Plugin");
+        // Board ComposerExtras `.src.plug`: "Plugin · <plugin name>".
+        assert_eq!(labels[2], "Plugin \u{b7} Release notes");
     });
+}
+
+/// Commands the installed plugins add follow the built-ins, filtered by the
+/// typed name, each naming its plugin; one that shadows a built-in is left out.
+#[gpui::test]
+fn plugin_commands_follow_the_built_ins_and_name_their_plugin(cx: &mut TestAppContext) {
+    use components::slash_menu::{PluginSlash, PluginSlashCommands, SlashSource, entries};
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+        cx.set_global(PluginSlashCommands(
+            vec![
+                PluginSlash {
+                    name: "release".into(),
+                    description: "Draft release notes from merged PRs".into(),
+                    plugin: "Release notes".into(),
+                },
+                PluginSlash {
+                    name: "standup".into(),
+                    description: "Post yesterday, today, blockers".into(),
+                    plugin: "Standup".into(),
+                },
+                PluginSlash {
+                    name: "remind".into(),
+                    description: "Shadows the built-in".into(),
+                    plugin: "Copycat".into(),
+                },
+            ]
+            .into(),
+        ));
+    });
+    let names = |p: &str, cx: &mut TestAppContext| -> Vec<(String, SlashSource)> {
+        cx.update(|cx| entries(&all_caps(), p, cx))
+            .into_iter()
+            .map(|e| (e.name.to_string(), e.source))
+            .collect()
+    };
+    let re = names("re", cx);
+    assert_eq!(
+        re,
+        [
+            ("remind".to_string(), SlashSource::Builtin),
+            (
+                "release".to_string(),
+                SlashSource::Plugin("Release notes".into())
+            ),
+        ]
+    );
+    let all = names("", cx);
+    assert_eq!(
+        all.iter()
+            .filter(|(_, s)| *s != SlashSource::Builtin)
+            .count(),
+        2
+    );
+    let release = cx
+        .update(|cx| entries(&all_caps(), "rel", cx))
+        .into_iter()
+        .next()
+        .unwrap();
+    assert_eq!(
+        release.description.as_deref(),
+        Some("Draft release notes from merged PRs")
+    );
 }
 
 #[gpui::test]

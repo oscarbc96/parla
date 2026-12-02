@@ -170,10 +170,13 @@ media-viewer-pdf-note = Parla does not draw PDF pages. Open the file in your def
 ## About
 about-version = Parla { $version }
 about-licence = Licence: MPL-2.0
-about-privacy = Privacy
-about-terms = Terms
+about-website = Website
+about-docs = Docs
 about-licences = Third-party licences
 about-source = Source code
+about-release-notes = Release notes
+about-privacy = Privacy
+about-terms = Terms
 about-security = Report a security issue
 about-name = Parla
 about-tagline = A small, fast desktop chat client.

@@ -271,7 +271,7 @@ slash-header-matching = Coincide con “/{ $query }”
 slash-header-all = Comandos
 slash-source-builtin = Integrado
 slash-source-workspace = Espacio de trabajo
-slash-source-plugin = Plugin
+slash-source-plugin = Plugin · { $plugin }
 slash-hint-move = mover
 slash-hint-complete = completar
 slash-hint-run = ejecutar
@@ -1172,6 +1172,8 @@ details-members-no-match = Nadie coincide con esa búsqueda.
 details-members-more = { $count } más. Busca para encontrarlos.
 details-members-online = En línea · { $count }
 details-members-away = Ausentes · { $count }
+details-members-show-all = Mostrar todos los miembros
+details-members-show-all-count = Mostrar los { $count } miembros
 header-members-recent = { $members }. Los avatares muestran a quienes han escrito aquí hace poco.
 
 ## Snippets

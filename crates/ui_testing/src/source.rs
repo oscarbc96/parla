@@ -415,6 +415,11 @@ impl components::ChannelDetailsSource for ScenarioSession {
     fn details_conversation(&self) -> Option<&ConversationId> {
         self.selected.as_ref()
     }
+    /// As the app does: the provider lists the members of a channel when it
+    /// has channel admin.
+    fn details_can_list_members(&self) -> bool {
+        self.details_can_admin()
+    }
     /// As the app does: channel admin on a channel the user is in.
     fn details_can_admin(&self) -> bool {
         self.state.caps.channel_admin
