@@ -150,7 +150,7 @@ async fn migration_0004_applies_on_m2_database() {
         c.execute_batch(&format!("PRAGMA key = \"x'{}'\"", key.to_hex().as_str()))
             .unwrap();
         c.execute_batch(
-            "DROP TABLE local_schedules; DROP TABLE recent_emoji; DROP TABLE local_notify_prefs; DROP TABLE local_notify_extras; DROP TABLE local_starred; DROP TABLE local_sidebar_collapsed; DROP TABLE local_reminders; DROP TABLE user_groups; DROP TABLE opened; DROP TRIGGER embeddings_count_ai; DROP TRIGGER embeddings_count_ad; DROP TABLE embeddings_state; DROP TRIGGER embeddings_message_ad; DROP TRIGGER embeddings_message_au; DROP TABLE embeddings; DROP INDEX messages_author; DROP INDEX messages_files; DROP INDEX messages_ts; \
+            "DROP TABLE local_schedules; DROP TABLE recent_emoji; DROP TABLE local_notify_prefs; DROP TABLE local_notify_extras; DROP TABLE local_starred; DROP TABLE local_sidebar_collapsed; DROP TABLE local_reminders; DROP TABLE user_groups; DROP TABLE opened; DROP TRIGGER embeddings_count_ai; DROP TRIGGER embeddings_count_ad; DROP TABLE embeddings_state; DROP TRIGGER embeddings_message_ad; DROP TRIGGER embeddings_message_au; DROP TABLE embeddings; DROP TRIGGER message_files_ai; DROP TRIGGER message_files_au; DROP TRIGGER message_files_ad; DROP TABLE message_files; DROP INDEX messages_author; DROP INDEX messages_files; DROP INDEX messages_ts; \
              ALTER TABLE conversations DROP COLUMN topic; \
              ALTER TABLE conversations DROP COLUMN member_count; \
              ALTER TABLE conversations DROP COLUMN purpose; \
@@ -176,7 +176,7 @@ async fn migration_0004_applies_on_m2_database() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "25");
+    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "26");
 }
 
 /// Remove workspace takes the semantic index with it: the vectors live in

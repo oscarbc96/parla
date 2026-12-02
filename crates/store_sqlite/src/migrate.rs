@@ -30,6 +30,7 @@ const WORKSPACE: &[&str] = &[
     include_str!("../migrations/workspace/0023_messages_ts.sql"),
     include_str!("../migrations/workspace/0024_embeddings.sql"),
     include_str!("../migrations/workspace/0025_embeddings_state.sql"),
+    include_str!("../migrations/workspace/0026_message_files.sql"),
 ];
 
 const APP: &[&str] = &[
@@ -68,4 +69,43 @@ fn migrate(conn: &mut Connection, set: &[&str]) -> Result<(), StoreError> {
         tx.commit().map_err(err)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_files_backfills_existing_rows() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // A store as 0.x left it: version 25, messages holding files.
+        for (i, sql) in WORKSPACE.iter().take(25).enumerate() {
+            conn.execute_batch(sql).unwrap();
+            conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1))
+                .unwrap();
+        }
+        for (ts, files) in [
+            ("1.000001", Some(r#"[{"id":"F1"},{"id":"F2"}]"#)),
+            ("2.000001", Some(r#"[{"id":"F1"}]"#)),
+            ("3.000001", None),
+        ] {
+            conn.execute(
+                "INSERT INTO messages (conversation_id, ts, ts_key, text, plain, files) \
+                 VALUES ('C1', ?1, 0, '', '', ?2)",
+                rusqlite::params![ts, files.map(|f| f.as_bytes().to_vec())],
+            )
+            .unwrap();
+        }
+        migrate_workspace(&mut conn).unwrap();
+        let got: Vec<(String, String)> = conn
+            .prepare("SELECT file_id, ts FROM message_files ORDER BY file_id, ts")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let want = [("F1", "1.000001"), ("F1", "2.000001"), ("F2", "1.000001")]
+            .map(|(a, b)| (a.to_string(), b.to_string()));
+        assert_eq!(got, want);
+    }
 }

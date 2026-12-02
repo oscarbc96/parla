@@ -122,6 +122,14 @@ pub(crate) fn thread_sql() -> String {
     )
 }
 
+/// The messages holding one file (`?1`), found through `message_files`.
+pub(crate) fn file_holders_sql() -> String {
+    "SELECT m.conversation_id, m.ts, m.files FROM message_files f \
+     JOIN messages m ON m.conversation_id = f.conversation_id AND m.ts = f.ts \
+     WHERE f.file_id = ?1"
+        .into()
+}
+
 /// The Files tab query: one conversation's messages with files before
 /// `(?2, ?4)` in `(ts_key, ts)` order, newest first, thread replies included.
 /// Comparing the pair keeps messages that share a `ts_key` (unparsable ids
@@ -671,17 +679,11 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             }
         }
         PersistOp::FileDeleted(file) => {
-            // The blob is JSON, so a message holding the file contains its quoted id.
-            // That prefilter keeps the writer from decoding every message with files.
-            let needle = serde_json::to_vec(&*file.0).map_err(crate::err::other)?;
+            // `message_files` lists the messages holding the file by primary key, so
+            // an event for a file this account never saw costs one index probe.
             let hits: Vec<(String, String, Option<Vec<u8>>)> = {
-                let mut st = c
-                    .prepare_cached(
-                        "SELECT conversation_id, ts, files FROM messages \
-                         WHERE files IS NOT NULL AND instr(files, ?1) > 0",
-                    )
-                    .map_err(db)?;
-                st.query_map([needle], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                let mut st = c.prepare_cached(&file_holders_sql()).map_err(db)?;
+                st.query_map([&*file.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                     .map_err(db)?
                     .collect::<Result<_, _>>()
                     .map_err(db)?

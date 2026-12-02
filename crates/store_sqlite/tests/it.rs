@@ -8,6 +8,7 @@ mod app_plugins;
 mod contract;
 mod delete_conversation;
 mod enqueue_order;
+mod file_deleted;
 mod files_query;
 mod free_space;
 mod latest_query;
