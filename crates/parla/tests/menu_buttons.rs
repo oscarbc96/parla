@@ -88,6 +88,8 @@ async fn the_sidebar_workspace_name_toggles_its_menu(cx: &mut TestAppContext) {
     toggles(cx, "sidebar-workspace-name").await;
 }
 
+/// The titlebar is drawn only on macOS.
+#[cfg(target_os = "macos")]
 #[gpui::test]
 async fn the_titlebar_bell_toggles_its_menu(cx: &mut TestAppContext) {
     toggles(cx, "titlebar-pause").await;
