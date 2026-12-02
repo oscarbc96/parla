@@ -331,3 +331,76 @@ async fn read_marker_requests_of_one_conversation_go_out_one_at_a_time(cx: &mut 
     assert_eq!(c1.len(), before + 2, "{c1:?}");
     assert_eq!(c1.last().unwrap(), &ts("1.000000").just_before());
 }
+
+fn c1_counts(last_read: &str, unread: bool) -> Vec<domain::ConversationCounts> {
+    vec![domain::ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("2.000000")),
+        last_read: Some(ts(last_read)),
+        unread,
+        mentions: 0,
+        thread_mentions: 0,
+    }]
+}
+
+/// Opens C1 and looks at its bottom: Parla marks it read up to its newest.
+fn read_c1(s: &gpui::Entity<WorkspaceSession>, cx: &mut TestAppContext) {
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.focus(cid("C1"), true, true, cx));
+}
+
+fn c1_unread(s: &gpui::Entity<WorkspaceSession>, cx: &mut TestAppContext) -> (bool, String) {
+    s.read_with(cx, |s, _| {
+        let c = &s.state().conversations[&cid("C1")];
+        (
+            c.unread,
+            c.last_read
+                .as_ref()
+                .map(|t| t.0.to_string())
+                .unwrap_or_default(),
+        )
+    })
+}
+
+/// A read the provider refused never reached the server: the counts after the
+/// next reconnect win, as the official client shows them.
+#[gpui::test]
+async fn a_failed_mark_read_gives_way_to_the_next_counts(cx: &mut TestAppContext) {
+    use domain::ProviderError;
+    use domain::ProviderEvent;
+    use domain::test_support::Op;
+    let _dir = init(cx);
+    let p = provider();
+    p.set_counts(c1_counts("1.000000", true));
+    let s = cx.new(|cx| WorkspaceSession::new(p.clone(), store(), cx));
+    cx.run_until_parked();
+    p.fail_next(Op::MarkRead, ProviderError::Network("down".into()));
+    read_c1(&s, cx);
+    cx.run_until_parked();
+    assert_eq!(c1_unread(&s, cx), (false, "2.000000".into()));
+    p.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert_eq!(c1_unread(&s, cx), (true, "1.000000".into()));
+}
+
+/// A read that is still on its way keeps the conversation read against a
+/// snapshot that does not know it yet.
+#[gpui::test]
+async fn a_mark_read_on_its_way_outlives_an_older_snapshot(cx: &mut TestAppContext) {
+    use domain::ProviderEvent;
+    use domain::test_support::Op;
+    let _dir = init(cx);
+    let p = provider();
+    p.set_counts(c1_counts("1.000000", true));
+    let s = cx.new(|cx| WorkspaceSession::new(p.clone(), store(), cx));
+    cx.run_until_parked();
+    p.hold(Op::MarkRead);
+    read_c1(&s, cx);
+    cx.run_until_parked();
+    p.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    assert_eq!(c1_unread(&s, cx), (false, "2.000000".into()));
+    p.release();
+    cx.run_until_parked();
+}

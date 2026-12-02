@@ -137,6 +137,7 @@ fn read_marker_updates_conversation() {
         latest: None,
         unread: true,
         mentions: 0,
+        thread_mentions: 0,
         participants: Default::default(),
         member_ids: Default::default(),
         topic: Default::default(),

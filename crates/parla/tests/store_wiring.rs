@@ -364,6 +364,7 @@ async fn reconnect_catches_up_without_duplicates(cx: &mut TestAppContext) {
             last_read: None,
             unread: false,
             mentions: 0,
+            thread_mentions: 0,
         },
         ConversationCounts {
             conversation: cid("C2"),
@@ -371,6 +372,7 @@ async fn reconnect_catches_up_without_duplicates(cx: &mut TestAppContext) {
             last_read: None,
             unread: false,
             mentions: 0,
+            thread_mentions: 0,
         },
     ]);
     e.provider
@@ -426,6 +428,7 @@ async fn reconnect_records_gap_when_far_behind(cx: &mut TestAppContext) {
         last_read: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
     }]);
     e.provider
         .push(ProviderEvent::Connected { reconnect: true });
@@ -1125,6 +1128,7 @@ async fn reconnect_catch_up_starts_before_a_live_post_that_beats_the_counts(
         last_read: None,
         unread: false,
         mentions: 0,
+        thread_mentions: 0,
     }]);
     e.provider.hold(Op::Counts);
     e.provider

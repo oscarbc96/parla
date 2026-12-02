@@ -58,7 +58,7 @@ pub use signin::{
 pub use team::TeamInfo;
 pub use types::{
     AuthTest, Boot, BootSelf, BootTeam, Bot, BotProfile, ChannelCount, Conversation, Counts,
-    Edited, File, HistoryPage, Message, Profile, ReactionRaw, Thumb, User,
+    Edited, File, HistoryPage, Message, Profile, ReactionRaw, ThreadCounts, Thumb, User,
 };
 pub use usergroups::UserGroupRaw;
 pub use writes::PostedMessage;

@@ -467,7 +467,8 @@ fn row(
         label: SharedString::from(label.to_string()),
         kind: c.kind,
         unread: c.unread,
-        mentions: c.mentions,
+        // Thread mentions badge the row; they never make it unread (bold).
+        mentions: c.badge(),
         selected: selected == Some(&c.id),
         muted: is_muted(state, c),
         draft: drafts.contains(&c.id),
@@ -685,7 +686,7 @@ pub fn build_rows_sections(
         let mut rank = 0;
         dms.retain(|c| {
             rank += 1;
-            rank <= DIRECT_MESSAGES_SHOWN || c.unread || c.mentions > 0 || selected == Some(&c.id)
+            rank <= DIRECT_MESSAGES_SHOWN || c.unread || c.badge() > 0 || selected == Some(&c.id)
         });
     }
     let hidden_dms = total_dms - dms.len();
@@ -714,7 +715,7 @@ pub fn build_rows_sections(
     // A collapsed section keeps what still asks for attention: unread rows
     // and the conversation on screen.
     let keep = |c: &&Conversation| {
-        selected == Some(&c.id) || (c.unread && !is_muted(state, c)) || c.mentions > 0
+        selected == Some(&c.id) || (c.unread && !is_muted(state, c)) || c.badge() > 0
     };
     let section = |rows: &mut Vec<SidebarRow>,
                    s: SidebarSection,

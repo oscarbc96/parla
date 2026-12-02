@@ -82,7 +82,8 @@ fn counts(c1_latest: &str) -> String {
 {{"id":"C1","last_read":"{T0}","latest":"{c1_latest}","mention_count":2,"has_unreads":true}},
 {{"id":"C2","last_read":"{T0}","latest":"{T0}","mention_count":0,"has_unreads":false}},
 {{"id":"C3","last_read":"{T0}","latest":"{T0}","mention_count":0,"has_unreads":false}}],
-"mpims":[],"ims":[{{"id":"D1","last_read":"0000000000.000000","latest":"0000000000.000000","mention_count":0,"has_unreads":false}}]}}"#
+"mpims":[],"ims":[{{"id":"D1","last_read":"0000000000.000000","latest":"0000000000.000000","mention_count":0,"has_unreads":false}}],
+"threads":{{"has_unreads":true,"mention_count":3,"mention_count_by_channel":{{"C2":2,"D1":1}},"unread_count_by_channel":{{"C2":2,"D1":4}}}}}}"#
     )
 }
 
@@ -447,6 +448,47 @@ async fn bootstrap_combines_boot_counts_users() {
     let d1 = b.conversations.iter().find(|c| &*c.id.0 == "D1").unwrap();
     assert_eq!(&*d1.name, "Bob B");
     assert!(p.capabilities().threads && p.capabilities().edit && p.capabilities().delete);
+    // Thread mentions come per conversation, apart from its own mentions.
+    let thread = |id: &str| {
+        b.conversations
+            .iter()
+            .find(|c| &*c.id.0 == id)
+            .map(|c| (c.mentions, c.thread_mentions, c.unread))
+    };
+    assert_eq!(thread("C1"), Some((2, 0, true)));
+    assert_eq!(thread("C2"), Some((0, 2, false)));
+    assert_eq!(thread("D1"), Some((0, 1, false)));
+}
+
+#[tokio::test]
+async fn counts_carry_thread_mentions_per_conversation() {
+    let server = MockServer::start().await;
+    base_mocks(&server).await;
+    mount(&server, "client.counts", &counts("1700000005.000000")).await;
+    let ws_server = FakeServer::start(vec![]).await;
+    let p = SlackProvider::start_with(
+        creds(&server),
+        cfg(&server),
+        ws(Some(&ws_server)),
+        &tokio::runtime::Handle::current(),
+    );
+    let mut got: Vec<_> = p
+        .counts()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|k| (k.conversation.0.to_string(), k.mentions, k.thread_mentions))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("C1".into(), 2, 0),
+            ("C2".into(), 0, 2),
+            ("C3".into(), 0, 0),
+            ("D1".into(), 0, 1),
+        ]
+    );
 }
 
 #[tokio::test]

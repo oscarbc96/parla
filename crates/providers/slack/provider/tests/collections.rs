@@ -348,6 +348,19 @@ fn pin_and_saved_events_map() {
         map_events_as(slack_realtime::event::SlackEvent::ThreadInboxChanged, None).as_slice(),
         [ProviderEvent::ThreadInboxChanged]
     ));
+    // The global thread state carries every conversation's thread mentions
+    // and stales the Threads view.
+    match map_events_as(frame("update_global_thread_state"), None).as_slice() {
+        [
+            ProviderEvent::ThreadMentionCounts(by),
+            ProviderEvent::ThreadInboxChanged,
+        ] => {
+            let mut by: Vec<_> = by.iter().map(|(c, n)| (c.0.to_string(), *n)).collect();
+            by.sort();
+            assert_eq!(by, vec![("C0000002".into(), 2), ("D0000001".into(), 1)]);
+        }
+        other => panic!("{other:?}"),
+    }
     // A subscription change follows (or unfollows) the thread and stales the Threads view.
     let subscribed = map_events_as(
         slack_realtime::event::SlackEvent::ThreadSubscribed {

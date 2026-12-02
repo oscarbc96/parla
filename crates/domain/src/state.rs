@@ -177,6 +177,11 @@ pub struct WorkspaceState {
     pub(crate) focus: Option<Focus>,
     /// Conversations where "mark unread" suppresses automatic marking.
     pub(crate) unread_hold: HashSet<ConversationId>,
+    /// Conversations whose marker this session moved: `false` while the mark
+    /// is on its way, `true` once the provider took it. A counts snapshot does
+    /// not move their marker (it may predate the mark); a confirmed entry is
+    /// dropped by the next snapshot, a failed mark at once.
+    pub(crate) read_marks: HashMap<ConversationId, bool>,
     /// Newer-page fetches asked and not answered yet: the `after` of each.
     pub(crate) newer_inflight: HashMap<ConversationId, MessageTs>,
 }
@@ -279,6 +284,7 @@ impl WorkspaceState {
             settled: VecDeque::new(),
             focus: None,
             unread_hold: HashSet::new(),
+            read_marks: HashMap::new(),
             newer_inflight: HashMap::new(),
         }
     }

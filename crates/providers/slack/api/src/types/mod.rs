@@ -9,7 +9,7 @@ pub mod reaction;
 pub mod user;
 
 pub use auth::AuthTest;
-pub use boot::{Boot, BootSelf, BootTeam, ChannelCount, Counts};
+pub use boot::{Boot, BootSelf, BootTeam, ChannelCount, Counts, ThreadCounts};
 pub use conversation::Conversation;
 pub use file::{File, Thumb};
 pub use message::{BotProfile, Edited, HistoryPage, Message};

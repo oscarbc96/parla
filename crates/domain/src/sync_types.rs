@@ -8,6 +8,9 @@ pub struct ConversationCounts {
     pub last_read: Option<MessageTs>,
     pub unread: bool,
     pub mentions: u32,
+    /// Unread mentions in the conversation's threads (see
+    /// [`crate::Conversation::thread_mentions`]).
+    pub thread_mentions: u32,
 }
 
 /// Messages strictly between `after` and `before` are missing.

@@ -93,6 +93,7 @@ case!(
     unparsable_ts_messages_stay_distinct,
     read_marker_at_latest_clears_stored_counts,
     read_marker_below_latest_keeps_stored_counts,
+    thread_mentions_survive_a_reload_and_a_read_marker,
     mark_unread_survives_a_reload,
     live_post_unread_survives_a_reload,
     deleted_unread_mention_is_gone_after_a_reload,

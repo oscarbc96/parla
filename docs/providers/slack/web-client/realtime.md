@@ -152,7 +152,14 @@ the whole message, so reactions and replies that arrived later are kept.
 ### Pins, bookmarks, saved and Threads events (ws)
 
 `thread_subscribed` and `update_global_thread_state` were seen in the first captures and now mark the
-Threads view stale (`ThreadInboxChanged`); `thread_marked` also does. `thread_subscribed`
+Threads view stale (`ThreadInboxChanged`); `thread_marked` also does.
+`update_global_thread_state` (`ws-update_global_thread_state.json`) carries the whole thread
+state, the same fields as `client.counts`' `threads` at the top level (`has_unreads`,
+`mention_count`, `mention_count_by_channel`, `unread_count_by_channel`) plus `channel_badges`
+(`thread_mentions`, `thread_unreads`), `event_ts` and `timestamp`. Parla maps it to
+`ThreadMentionCounts` (every conversation's thread mentions; one missing from the map has none)
+before `ThreadInboxChanged`. The captured maps are empty; a populated frame is synthetic
+(`events/update_global_thread_state.json`, UNVERIFIED). `thread_subscribed`
 (`ws-thread_subscribed.json`: `subscription.{channel,thread_ts,active}`) also reports whether
 the user follows that thread (`ThreadFollowChanged`, `followed = active`; a missing `active`
 reads as followed). No unsubscribe frame has been captured. The rest is UNVERIFIED

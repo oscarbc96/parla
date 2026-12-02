@@ -154,6 +154,7 @@ async fn migration_0004_applies_on_m2_database() {
              ALTER TABLE conversations DROP COLUMN topic; \
              ALTER TABLE conversations DROP COLUMN member_count; \
              ALTER TABLE conversations DROP COLUMN purpose; \
+             ALTER TABLE conversations DROP COLUMN thread_mentions; \
              ALTER TABLE conversations DROP COLUMN is_open; DROP INDEX gaps_conversation; \
              ALTER TABLE drafts DROP COLUMN spans; ALTER TABLE drafts DROP COLUMN edited_at; \
              ALTER TABLE members DROP COLUMN title; ALTER TABLE members DROP COLUMN tz; ALTER TABLE members DROP COLUMN avatar; ALTER TABLE members DROP COLUMN avatar_lg; \
@@ -176,7 +177,7 @@ async fn migration_0004_applies_on_m2_database() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "26");
+    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "27");
 }
 
 /// Remove workspace takes the semantic index with it: the vectors live in

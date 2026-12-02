@@ -113,6 +113,12 @@ pub enum Input {
         conversation: ConversationId,
         ts: MessageTs,
     },
+    /// The last `Effect::MarkRead` sent for `conversation` finished; `ok` is
+    /// false when the provider refused it or could not be reached.
+    MarkReadSettled {
+        conversation: ConversationId,
+        ok: bool,
+    },
     OpenThread(MessageId),
     CloseThread(MessageId),
     /// Ascending, root first when it was requested without `after`.
@@ -886,6 +892,9 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         } => unread::focus(state, conversation, at_bottom, window_active, &mut fx),
         Input::MarkUnread(id) => unread::mark_unread(state, id, &mut fx),
         Input::MarkRead { conversation, ts } => unread::mark_read(state, conversation, ts, &mut fx),
+        Input::MarkReadSettled { conversation, ok } => {
+            unread::mark_settled(state, conversation, ok)
+        }
         Input::OpenThread(root) => threads::open(state, root, &mut fx),
         Input::SetThreadFollowed { root, follow } => {
             crate::thread_follow::set(state, root, follow, &mut fx)
@@ -1458,9 +1467,12 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
         ProviderEvent::ThreadFollowChanged { root, followed } => {
             crate::thread_follow::provider_changed(state, root, followed, fx)
         }
-        ProviderEvent::ThreadReadMarker { .. } | ProviderEvent::ThreadInboxChanged => {
+        ProviderEvent::ThreadReadMarker { root, ts } => {
+            unread::thread_read(state, &root, &ts, fx);
             collections::inbox_event(state, fx)
         }
+        ProviderEvent::ThreadInboxChanged => collections::inbox_event(state, fx),
+        ProviderEvent::ThreadMentionCounts(by) => unread::thread_mention_counts(state, by, fx),
         ProviderEvent::ProfileChanged(u) => profiles::changed(state, u, fx),
         ProviderEvent::HuddleUpdated(h) => huddles_logic::updated(state, h, fx),
         ProviderEvent::HuddleEnded {
