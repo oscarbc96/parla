@@ -250,10 +250,11 @@ funciona quan la IA està activada i hi ha un **Model d'embeddings** triat
   ha acabat, Pregunta mostra la targeta **S'estan indexant els teus espais de
   treball** amb una barra per espai de treball, **Pausa** i **Pregunta
   igualment**, que respon només amb les eines de paraules clau.
-- **A Pregunta**: quan tots els espais de treball estan indexats, el model
+- **A Pregunta**: quan cap espai de treball segueix indexant-se, el model
   també rep l'eina `semantic_search`. Processa la teva consulta amb el mateix
   model i retorna els missatges desats més propers, citats com els resultats
-  de les altres eines.
+  de les altres eines. Un espai de treball en pausa o amb error queda fora de
+  la cerca; els altres segueixen funcionant.
 - **Eliminar-lo**: **Elimina l'índex** a cada espai de treball, **Elimina
   l'espai de treball** (el seu magatzem s'esborra, índex inclòs) o **Esborra
   totes les dades** (s'esborren tots els índexs i es desactiva la cerca

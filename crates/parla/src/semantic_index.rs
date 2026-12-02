@@ -418,14 +418,30 @@ impl SemanticIndexer {
             .collect()
     }
 
-    /// Every workspace's index is complete (and indexing runs).
+    /// Indexing runs, no workspace is still waiting or indexing (each is
+    /// done, failed or paused), and at least one is done, so
+    /// `semantic_search` has something to search.
     pub fn complete(&self) -> bool {
         self.running.is_some()
-            && self.workspaces.iter().all(|(ws, _)| {
-                self.progress
-                    .get(ws)
-                    .is_some_and(|(_, st)| *st == IndexState::Done)
-            })
+            && self.workspaces.iter().all(|(ws, _)| self.settled(ws))
+            && self.workspaces.iter().any(|(ws, _)| self.is_done(ws))
+    }
+
+    fn is_done(&self, ws: &WorkspaceKey) -> bool {
+        self.progress
+            .get(ws)
+            .is_some_and(|(_, st)| *st == IndexState::Done)
+    }
+
+    /// Nothing more runs for `ws` until something changes: done, failed
+    /// (not retried until the next wake) or paused.
+    fn settled(&self, ws: &WorkspaceKey) -> bool {
+        self.progress.get(ws).is_some_and(|(_, st)| {
+            matches!(
+                st,
+                IndexState::Done | IndexState::Failed(_) | IndexState::Paused
+            )
+        })
     }
 
     pub fn ask_anyway(&self) -> bool {
@@ -608,15 +624,11 @@ fn start(
 }
 
 impl SemanticIndexer {
-    /// Whether every other workspace is done, so `r` completes the index.
+    /// Whether every other workspace is settled, so `r` completes the index.
     fn complete_after(&self, r: &Report) -> bool {
-        self.workspaces.iter().all(|(ws, _)| {
-            ws == &r.workspace
-                || self
-                    .progress
-                    .get(ws)
-                    .is_some_and(|(_, st)| *st == IndexState::Done)
-        })
+        self.workspaces
+            .iter()
+            .all(|(ws, _)| ws == &r.workspace || self.settled(ws))
     }
 }
 
@@ -743,7 +755,8 @@ pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
 /// The model, workspaces and store `semantic_search` searches.
 pub type SearchScope = (VectorScope, Vec<WorkspaceKey>, SemanticStore);
 
-/// The scope Ask's `semantic_search` searches, when the index is complete.
+/// The scope Ask's `semantic_search` searches, when the index is complete:
+/// the workspaces whose index is done (failed or paused ones are left out).
 pub fn search_scope(cx: &App) -> Option<SearchScope> {
     let g = cx.try_global::<SemanticIndexer>()?;
     let store = cx.try_global::<SemanticStore>()?.clone();
@@ -751,7 +764,12 @@ pub fn search_scope(cx: &App) -> Option<SearchScope> {
         return None;
     }
     let model = g.running.as_ref()?.key.model.clone();
-    let keys = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
+    let keys = g
+        .workspaces
+        .iter()
+        .filter(|(k, _)| g.is_done(k))
+        .map(|(k, _)| k.clone())
+        .collect();
     Some((VectorScope::new(model), keys, store))
 }
 

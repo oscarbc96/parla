@@ -455,3 +455,61 @@ fn restarting_the_indexer_rebuilds_its_client_with_the_saved_key(cx: &mut TestAp
         "the restarted indexer reads the key saved after it started"
     );
 }
+
+/// Pins two workspaces' states on a complete, running indexer and returns
+/// the scope's workspace keys (None when semantic search is off).
+fn scope_with(t: &mut T, a: IndexState, b: IndexState) -> Option<Vec<WorkspaceKey>> {
+    let row = |ws: WorkspaceKey, name: &str, state| semantic_index::WorkspaceIndex {
+        workspace: ws,
+        name: name.into(),
+        stats: store::VectorStats::default(),
+        state,
+    };
+    t.vcx.update(|_, cx| {
+        semantic_index::pin_rows(
+            vec![
+                row(w(), "Northwind", a),
+                row(WorkspaceKey::new("fake", "W2"), "Contoso", b),
+            ],
+            cx,
+        );
+        semantic_index::search_scope(cx).map(|(_, keys, _)| keys)
+    })
+}
+
+#[gpui::test]
+fn a_failed_workspace_does_not_switch_semantic_search_off_for_the_rest(cx: &mut TestAppContext) {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    let keys = scope_with(
+        &mut t,
+        IndexState::Done,
+        IndexState::Failed(AiError::BadResponse),
+    );
+    assert_eq!(keys, Some(vec![w()]));
+    assert!(t.indexer(|g| g.complete()));
+}
+
+#[gpui::test]
+fn a_paused_workspace_does_not_switch_semantic_search_off_for_the_rest(cx: &mut TestAppContext) {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    let keys = scope_with(&mut t, IndexState::Paused, IndexState::Done);
+    assert_eq!(keys, Some(vec![WorkspaceKey::new("fake", "W2")]));
+}
+
+#[gpui::test]
+fn semantic_search_stays_off_with_nothing_done_or_work_pending(cx: &mut TestAppContext) {
+    let mut t = open(cx, LOCAL, false);
+    t.settle("the index", |t| t.indexer(|g| g.complete()));
+    let failed = || IndexState::Failed(AiError::BadResponse);
+    assert_eq!(scope_with(&mut t, failed(), failed()), None);
+    assert_eq!(
+        scope_with(&mut t, IndexState::Done, IndexState::Indexing),
+        None
+    );
+    assert_eq!(
+        scope_with(&mut t, IndexState::Done, IndexState::Waiting),
+        None
+    );
+}

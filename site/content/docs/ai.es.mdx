@@ -251,10 +251,11 @@ funciona cuando la IA está activada y hay un **Modelo de embeddings** elegido
   no ha terminado, Preguntar muestra la tarjeta **Indexando tus espacios de
   trabajo** con una barra por espacio de trabajo, **Pausar** y **Preguntar
   igualmente**, que responde solo con las herramientas de palabras clave.
-- **En Preguntar**: cuando todos los espacios de trabajo están indexados, el
+- **En Preguntar**: cuando ningún espacio de trabajo sigue indexándose, el
   modelo también recibe la herramienta `semantic_search`. Procesa tu consulta
   con el mismo modelo y devuelve los mensajes guardados más cercanos, citados
-  como los resultados de las demás herramientas.
+  como los resultados de las demás herramientas. Un espacio de trabajo en pausa
+  o con error queda fuera de la búsqueda; los demás siguen funcionando.
 - **Eliminarlo**: **Eliminar índice** en cada espacio de trabajo, **Eliminar
   espacio de trabajo** (su almacén se borra, índice incluido) o **Borrar todos
   los datos** (se borran todos los índices y se desactiva la búsqueda
