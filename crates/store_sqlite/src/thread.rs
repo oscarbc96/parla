@@ -321,6 +321,49 @@ impl SqliteStore {
         self.explain(ws, crate::store_impl::files_sql())
     }
 
+    /// `EXPLAIN QUERY PLAN` detail lines of the `file_deleted` lookup.
+    #[cfg(feature = "test-support")]
+    pub fn explain_file_holders(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Vec<String>, StoreError>> {
+        let sql = format!(
+            "EXPLAIN QUERY PLAN {}",
+            crate::store_impl::file_holders_sql()
+        );
+        self.read(ws, move |c, _| {
+            let other = crate::err::other;
+            let mut st = c.prepare(&sql).map_err(other)?;
+            let rows = st
+                .query_map(["F1"], |r| r.get::<_, String>(3))
+                .map_err(other)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(other)
+        })
+    }
+
+    /// The `(conversation, ts)` rows `message_files` holds for `file`.
+    #[cfg(feature = "test-support")]
+    pub fn file_index_rows(
+        &self,
+        ws: &WorkspaceKey,
+        file: &str,
+    ) -> BoxFuture<'_, Result<Vec<(String, String)>, StoreError>> {
+        let file = file.to_string();
+        self.read(ws, move |c, _| {
+            let other = crate::err::other;
+            let mut st = c
+                .prepare(
+                    "SELECT conversation_id, ts FROM message_files WHERE file_id = ?1 \
+                     ORDER BY conversation_id, ts",
+                )
+                .map_err(other)?;
+            let rows = st
+                .query_map([file], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(other)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(other)
+        })
+    }
+
     /// `EXPLAIN QUERY PLAN` detail lines of the per-conversation latest query.
     #[cfg(feature = "test-support")]
     pub fn explain_latest(
