@@ -65,6 +65,7 @@ case!(
     outbox_round_trip_ordered,
     drafts_put_and_blank_deletes,
     drafts_keep_the_latest_edit_time,
+    drafts_treat_equal_thread_timestamps_as_one,
     sidebar_collapsed_round_trip_and_expand_deletes,
     search_finds_plain_text,
     edit_updates_search_text,

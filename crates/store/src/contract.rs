@@ -440,6 +440,33 @@ pub async fn drafts_keep_the_latest_edit_time(s: &dyn Store) {
     assert_eq!((got[0].1.text.as_ref(), got[0].2), ("ab", 20));
 }
 
+pub async fn drafts_treat_equal_thread_timestamps_as_one(s: &dyn Store) {
+    let w = ws("a");
+    let key = |t: &str| DraftKey {
+        conversation: cid("C1"),
+        thread: Some(ts(t)),
+    };
+    s.draft_put(&w, key("1.5"), Some(ComposedText::plain("a")), 10)
+        .await
+        .unwrap();
+    s.draft_put(&w, key("1.500000"), Some(ComposedText::plain("ab")), 20)
+        .await
+        .unwrap();
+    let got = s.drafts(&w).await.unwrap();
+    assert_eq!(got.len(), 1, "both spellings are one draft");
+    assert_eq!((got[0].1.text.as_ref(), got[0].2), ("ab", 20));
+    s.draft_put(&w, key("1.5"), None, 30).await.unwrap();
+    assert!(s.drafts(&w).await.unwrap().is_empty());
+    s.draft_put(&w, key("2.5"), Some(ComposedText::plain("c")), 40)
+        .await
+        .unwrap();
+    s.draft_put(&w, key("2.500000"), None, 50).await.unwrap();
+    assert!(
+        s.drafts(&w).await.unwrap().is_empty(),
+        "cleared under the other spelling"
+    );
+}
+
 pub async fn sidebar_collapsed_round_trip_and_expand_deletes(s: &dyn Store) {
     let w = ws("a");
     for (section, collapsed) in [("channels", true), ("starred", true), ("channels", true)] {

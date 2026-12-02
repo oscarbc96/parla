@@ -73,3 +73,25 @@ async fn unchanged_plain_does_not_touch_the_fts_index() {
     assert!(changed > 1, "a changed text re-indexes");
     assert_eq!(s.search(&w(), "bye", 10).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_draft_stored_under_a_raw_thread_spelling_is_cleared() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    let raw = |sql: &'static str| {
+        s.write(&w(), move |c, _| {
+            c.execute(sql, [])
+                .map(|_| ())
+                .map_err(|e| StoreError::Other(e.to_string()))
+        })
+    };
+    raw("INSERT INTO drafts (conversation_id, thread_ts, body, spans, edited_at) VALUES ('C1','1.5','old','[]',1)")
+        .await
+        .unwrap();
+    let key = domain::DraftKey {
+        conversation: cid("C1"),
+        thread: Some(domain::test_support::ts("1.500000")),
+    };
+    s.draft_put(&w(), key, None, 2).await.unwrap();
+    assert!(s.drafts(&w()).await.unwrap().is_empty());
+}
