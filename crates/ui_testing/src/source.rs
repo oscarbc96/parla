@@ -654,7 +654,7 @@ impl components::HuddleSource for ScenarioSession {
 }
 
 impl TimelineSource for ScenarioSession {
-    fn link_previews(&mut self, m: &Message, _cx: &mut App) -> Vec<LinkPreview> {
+    fn link_previews(&self, m: &Message, _cx: &App) -> Vec<LinkPreview> {
         self.previews
             .iter()
             .filter(|(ts, _)| ts == &m.id.ts)
