@@ -70,6 +70,12 @@ pub struct WorkspaceState {
     /// asked for, applied when it arrives (ids bounded by `conversation_fetching`,
     /// posts per id by `unread::MAX_PENDING_POSTS`).
     pub(crate) conversation_pending: HashMap<ConversationId, crate::unread::PendingUnread>,
+    /// The conversation opened last: what the user is looking at, refetched
+    /// after a reconnect so edits, reactions and deletes from the gap land.
+    pub opened: Option<ConversationId>,
+    /// The conversation whose newest page was refetched after a reconnect and
+    /// has not landed: rows that page lacks were deleted.
+    pub(crate) refetching: Option<ConversationId>,
     /// The row the timeline scrolls to and highlights once (a jump).
     pub jump: Option<MessageId>,
     /// From `performance.message_window` (default 200).
@@ -209,6 +215,8 @@ impl WorkspaceState {
             connection: Connection::Connecting,
             session: Session::Valid,
             lean: false,
+            opened: None,
+            refetching: None,
             jump: None,
             conversation_fetching: HashMap::new(),
             conversation_pending: HashMap::new(),

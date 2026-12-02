@@ -2032,7 +2032,8 @@ impl WorkspaceSession {
                     Err(e) => {
                         crate::log::warn(&format!("history load failed: {}", error_kind(&e)));
                         if first_page {
-                            s.history_failed.insert(c);
+                            s.history_failed.insert(c.clone());
+                            s.apply(Input::HistoryFailed(c), cx);
                             cx.notify();
                         }
                     }
