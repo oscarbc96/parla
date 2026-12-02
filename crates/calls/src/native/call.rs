@@ -162,6 +162,9 @@ pub enum CallEvent {
     ScreenShare(bool),
     /// No microphone could be opened; the call is receive-only.
     CaptureUnavailable(String),
+    /// The system refused microphone access; the call is receive-only until
+    /// the person allows it.
+    CaptureDenied,
     /// The microphone stream failed mid-call; the owner may reopen it.
     CaptureError(String),
     /// The speaker stream failed mid-call; the owner may reopen it.
@@ -881,6 +884,9 @@ impl Engine {
                                             let _ = events.try_send(match e {
                                                 PipelineEvent::CaptureUnavailable(m) => {
                                                     CallEvent::CaptureUnavailable(m)
+                                                }
+                                                PipelineEvent::CaptureDenied => {
+                                                    CallEvent::CaptureDenied
                                                 }
                                                 PipelineEvent::CaptureError(m) => {
                                                     CallEvent::CaptureError(m)

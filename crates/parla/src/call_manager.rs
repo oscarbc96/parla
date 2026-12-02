@@ -868,6 +868,14 @@ impl CallManager {
                 // Non-blocking: the call goes on, receive-only.
                 notice(&ws, LocalizedText::new("parla", "call-native-no-mic"), cx);
             }
+            CallEvent::CaptureDenied => {
+                // Non-blocking: the call goes on, listen-only.
+                notice(
+                    &ws,
+                    LocalizedText::new("parla", "call-native-mic-denied"),
+                    cx,
+                );
+            }
             CallEvent::CaptureError(reason) => {
                 // Reopen the microphone (unplugged, or the device changed
                 // under the stream); one that keeps failing is left closed.

@@ -216,6 +216,7 @@ call-fallback-app = No se pudo abrir la ventana de la llamada; se abrió en la a
 call-native-fallback-browser = No se pudo unir con audio nativo; se abrió en tu navegador
 call-native-fallback-app = No se pudo unir con audio nativo; se abrió en la app del proveedor
 call-native-no-mic = El micrófono no está disponible; puedes escuchar pero no hablar
+call-native-mic-denied = El micrófono está bloqueado; puedes escuchar pero no hablar. Permítelo en Ajustes del Sistema, Privacidad y seguridad, Micrófono, y vuelve a unirte.
 call-native-no-speaker = El altavoz no está disponible; revisa la salida de audio
 call-person-unknown = Alguien
 call-native-failed = La llamada terminó inesperadamente

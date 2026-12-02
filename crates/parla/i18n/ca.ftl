@@ -216,6 +216,7 @@ call-fallback-app = No s'ha pogut obrir la finestra de la trucada; s'ha obert a 
 call-native-fallback-browser = No s'ha pogut unir amb àudio natiu; s'ha obert al navegador
 call-native-fallback-app = No s'ha pogut unir amb àudio natiu; s'ha obert a l'app del proveïdor
 call-native-no-mic = El micròfon no està disponible; pots escoltar però no parlar
+call-native-mic-denied = El micròfon està bloquejat; pots escoltar però no parlar. Permet-lo a Configuració del Sistema, Privadesa i seguretat, Micròfon, i torna a unir-te.
 call-native-no-speaker = L'altaveu no està disponible; revisa la sortida d'àudio
 call-person-unknown = Algú
 call-native-failed = La trucada ha acabat inesperadament

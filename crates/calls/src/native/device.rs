@@ -12,6 +12,7 @@ use super::pipeline::{
 };
 use super::resample::Resampler;
 use super::ring::Ring;
+use crate::video::capture::Permission;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::Arc;
@@ -27,6 +28,36 @@ const SLIP_MARGIN_MS: usize = 20;
 const CALLBACK_BLOCK: usize = 4096;
 /// Device latency assumed while the backend reports none.
 const DEFAULT_LATENCY_MS: u32 = 20;
+
+/// Asks whether the microphone may be used (see [`microphone_access`]).
+pub(super) type PermitFn = Box<dyn Fn() -> Result<(), PipelineError> + Send>;
+
+/// Microphone access as macOS sees it: granted, asked now (blocking the
+/// media thread until the user answers) or refused. Without it macOS hands
+/// cpal silence and no error.
+fn microphone_access() -> Result<(), PipelineError> {
+    use crate::video::capture::{microphone_permission, request_microphone_permission};
+    permit_input(microphone_permission(), || {
+        futures::executor::block_on(request_microphone_permission())
+    })
+}
+
+/// The decision behind [`microphone_access`], with the system answers passed in.
+pub(super) fn permit_input(
+    state: Permission,
+    request: impl FnOnce() -> Permission,
+) -> Result<(), PipelineError> {
+    let answer = match state {
+        Permission::NotDetermined => request(),
+        known => known,
+    };
+    match answer {
+        Permission::Denied | Permission::Restricted => Err(PipelineError::Denied),
+        // Granted; or no capture framework (not macOS), or still unknown:
+        // open the device and let it report.
+        Permission::Granted | Permission::NotDetermined | Permission::Unsupported => Ok(()),
+    }
+}
 
 fn device_err(e: impl std::fmt::Display) -> PipelineError {
     PipelineError::Device(e.to_string())
@@ -107,7 +138,14 @@ impl CpalSource {
     /// Opens the input device called `name` (the system default for `None`
     /// or when it is not connected).
     pub fn factory_for(name: Option<String>) -> SourceFactory {
+        Self::factory_gated(name, Box::new(microphone_access))
+    }
+
+    /// As [`Self::factory_for`], with the permission check injected: the
+    /// input is never opened unless `permit` allows it.
+    pub(super) fn factory_gated(name: Option<String>, permit: PermitFn) -> SourceFactory {
         Box::new(move || {
+            permit()?;
             let device = pick_input(name.as_deref())?;
             let supported = device.default_input_config().map_err(device_err)?;
             Ok(Box::new(Self {
@@ -385,4 +423,33 @@ where
             None,
         )
         .map_err(device_err)
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    #[test]
+    fn denied_or_restricted_never_opens_the_input() {
+        for p in [Permission::Denied, Permission::Restricted] {
+            let factory = CpalSource::factory_gated(None, Box::new(move || permit_input(p, || p)));
+            assert!(matches!(factory(), Err(PipelineError::Denied)), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn not_determined_asks_and_follows_the_answer() {
+        assert!(matches!(
+            permit_input(Permission::NotDetermined, || Permission::Denied),
+            Err(PipelineError::Denied)
+        ));
+        assert!(permit_input(Permission::NotDetermined, || Permission::Granted).is_ok());
+    }
+
+    #[test]
+    fn granted_and_unsupported_do_not_ask() {
+        for p in [Permission::Granted, Permission::Unsupported] {
+            assert!(permit_input(p, || unreachable!("no prompt")).is_ok());
+        }
+    }
 }
