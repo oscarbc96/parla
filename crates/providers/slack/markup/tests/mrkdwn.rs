@@ -556,6 +556,19 @@ fn the_shrug_renders_literally_with_both_underscores() {
     );
 }
 
+#[test]
+fn the_shrug_does_not_close_an_italic_left_open_earlier() {
+    let src = "_hmm \u{af}\\_(\u{30c4})_/\u{af}";
+    assert_eq!(inlines(src), vec![t(src)]);
+    // `__init__` alone already reads as italic `_init`; the shrug after it stays whole.
+    let i = inlines("__init__ \u{af}\\_(\u{30c4})_/\u{af}");
+    assert!(
+        matches!(&i[1], Inline::Text { text, .. } if &**text == "_ \u{af}\\_(\u{30c4})_/\u{af}")
+    );
+    let i = inlines("_it_ \u{af}\\_(\u{30c4})_/\u{af}");
+    assert!(matches!(&i[0], Inline::Text { text, style, .. } if &**text == "it" && style.italic));
+}
+
 /// `ParsedText` gives the same views as the functions that parse the text themselves.
 #[test]
 fn parsed_text_matches_the_one_shot_functions() {
