@@ -176,6 +176,13 @@ impl WorkspaceState {
         }
     }
 
+    /// The mute flag in force for a conversation: the user's own (the
+    /// provider's, or Parla's without `caps.notify_prefs`), else the
+    /// conversation's. The one rule for counting mentions and unread.
+    pub fn is_muted(&self, c: &crate::model::Conversation) -> bool {
+        self.prefs_for(&c.id).map_or(c.is_muted, |p| p.muted)
+    }
+
     /// Unsent messages in send order.
     /// The client ids of the sends whose calls have not finished yet.
     pub fn outbox_inflight(&self) -> &[ClientMsgId] {

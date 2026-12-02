@@ -3,7 +3,7 @@ use std::sync::Arc;
 use domain::test_support::{cid, conv, msg, ts, uid};
 use domain::{
     Bootstrap, Broadcast, ConversationCounts, ConversationKind, Effect, HistoryPage, Input, Load,
-    Loaded, Mention, Message, ProviderEvent, WorkspaceState, reduce,
+    Loaded, Mention, Message, NotifyLevel, ProviderEvent, WorkspaceState, reduce,
 };
 use settings::WorkspaceKey;
 
@@ -670,4 +670,82 @@ fn counts_for_an_unknown_conversation_look_it_up_and_apply_on_arrival() {
     let c = &s.conversations[&cid("d8")];
     assert!(c.unread);
     assert_eq!(c.mentions, 2);
+}
+
+fn local_mute(s: &mut WorkspaceState, c: &str, muted: bool) {
+    reduce(
+        s,
+        Input::SetLocalNotifyPrefs {
+            conversation: cid(c),
+            prefs: domain::ConversationPrefs {
+                level: NotifyLevel::All,
+                muted,
+            },
+        },
+    );
+}
+
+#[test]
+fn a_parla_mute_stops_broadcast_mentions_counting() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    assert!(!s.caps.notify_prefs);
+    local_mute(&mut s, "c1", true);
+    post(
+        &mut s,
+        mentioning(
+            msg("c1", "5.000000", "a"),
+            Mention::Broadcast(Broadcast::Channel),
+        ),
+    );
+    assert_eq!(s.conversations[&cid("c1")].mentions, 0);
+    assert_eq!(s.totals().mentions, 0);
+    // A direct mention still counts.
+    post(
+        &mut s,
+        mentioning(msg("c1", "6.000000", "b"), Mention::User(uid("me"))),
+    );
+    assert_eq!(s.totals().mentions, 1);
+}
+
+#[test]
+fn unmuting_in_parla_a_provider_muted_conversation_counts_broadcasts() {
+    let mut c = conv("c1", "g");
+    c.is_muted = true;
+    let mut s = state_with(vec![c]);
+    local_mute(&mut s, "c1", false);
+    post(
+        &mut s,
+        mentioning(
+            msg("c1", "5.000000", "a"),
+            Mention::Broadcast(Broadcast::Channel),
+        ),
+    );
+    assert_eq!(s.conversations[&cid("c1")].mentions, 1);
+    assert_eq!(s.totals().mentions, 1);
+}
+
+#[test]
+fn a_parla_mute_does_not_count_the_conversation_as_unread_in_totals() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    local_mute(&mut s, "c1", true);
+    post(&mut s, msg("c1", "5.000000", "a"));
+    assert!(s.conversations[&cid("c1")].unread);
+    assert_eq!(s.totals().conversations, 0);
+}
+
+#[test]
+fn muting_in_parla_recounts_the_mentions_already_held() {
+    let mut s = open_but_unfocused();
+    post(
+        &mut s,
+        mentioning(
+            msg("c1", "5.000000", "a"),
+            Mention::Broadcast(Broadcast::Channel),
+        ),
+    );
+    assert_eq!(s.totals().mentions, 1);
+    local_mute(&mut s, "c1", true);
+    assert_eq!(s.totals().mentions, 0);
+    local_mute(&mut s, "c1", false);
+    assert_eq!(s.totals().mentions, 1);
 }
