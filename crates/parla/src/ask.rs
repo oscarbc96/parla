@@ -305,6 +305,10 @@ impl SemanticTool {
 }
 
 impl ai::agent::ToolRunner for AskTools {
+    fn prepare(&self) -> BoxFuture<'_, ()> {
+        self.local.refresh().boxed()
+    }
+
     fn can_write(&self) -> bool {
         self.local.can_write()
     }

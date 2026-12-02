@@ -54,6 +54,11 @@ pub struct ToolOutput {
 
 /// The tools the model may call.
 pub trait ToolRunner: Send + Sync {
+    /// Runs once before [`Self::specs`] and [`Self::can_write`], for what
+    /// they need that must not block a worker.
+    fn prepare(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
     fn specs(&self) -> Vec<ToolSpec>;
     /// Runs `name`; the messages in its result are labelled from `first_cite`.
     fn call(&self, name: &str, arguments: Value, first_cite: usize) -> BoxFuture<'_, ToolOutput>;
@@ -143,6 +148,7 @@ pub async fn run(
     limits: &AgentLimits,
     emit: &mut (dyn FnMut(AgentEvent) + Send),
 ) {
+    tools.prepare().await;
     let specs = tools.specs();
     let system = if tools.can_write() {
         format!("{SYSTEM} {WRITES}")

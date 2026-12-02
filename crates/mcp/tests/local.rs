@@ -262,6 +262,7 @@ mod writes {
             assert!(!reads.contains(&name.to_owned()), "{reads:?}");
         }
         let w = world();
+        w.tools.refresh().await;
         let all: Vec<String> = w.tools.tools().into_iter().map(|t| t.name).collect();
         for name in [
             "send_message",
@@ -277,6 +278,7 @@ mod writes {
     #[tokio::test]
     async fn no_write_tools_while_mcp_writes_are_off() {
         let w = world();
+        w.tools.refresh().await;
         w.settings.0.lock().unwrap().enabled = false;
         let names: Vec<String> = w.tools.tools().into_iter().map(|t| t.name).collect();
         assert!(!names.contains(&"send_message".to_owned()), "{names:?}");
@@ -389,4 +391,41 @@ mod writes {
         assert_eq!(results, [true, true, true, false]);
         assert_eq!(w.backend.sent().len(), 3);
     }
+}
+
+/// The backend's workspace list waits on the app's main thread; a read must
+/// not park a runtime worker on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_read_does_not_block_the_runtime_while_the_workspace_list_waits() {
+    use std::time::{Duration, Instant};
+
+    let p = provider("W1");
+    seeded(&p);
+    let (t, backend) = tools(p);
+    backend.set_sync_delay_ms(400);
+    let ticker = tokio::spawn(async {
+        let mut worst = Duration::ZERO;
+        let mut last = Instant::now();
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            worst = worst.max(last.elapsed());
+            last = Instant::now();
+        }
+        worst
+    });
+    let call = tokio::spawn(async move {
+        t.call(
+            "read_channel",
+            json!({ "workspace": "fake/W1", "conversation": "C1" }),
+            1,
+        )
+        .await
+    });
+    let out = call.await.unwrap();
+    assert!(out.ok, "{}", out.text);
+    let worst = ticker.await.unwrap();
+    assert!(
+        worst < Duration::from_millis(200),
+        "the worker was stuck for {worst:?}"
+    );
 }
