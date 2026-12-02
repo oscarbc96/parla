@@ -35,11 +35,12 @@ enum Call {
 }
 
 #[derive(Clone, Default)]
-struct FakeNotifier(Rc<RefCell<Vec<Call>>>);
+struct FakeNotifier(Rc<RefCell<Vec<Call>>>, Rc<RefCell<Option<Notification>>>);
 
 impl Notifier for FakeNotifier {
     fn show(&self, n: &Notification, _: &mut App) {
         self.0.borrow_mut().push(Call::Show(tag(n)));
+        *self.1.borrow_mut() = Some(n.clone());
     }
     fn show_session_expired(&self, n: &SessionExpiredNotice, _: &mut App) {
         self.0
@@ -66,6 +67,9 @@ impl Notifier for FakeNotifier {
 }
 
 impl FakeNotifier {
+    fn last_shown(&self) -> Notification {
+        self.1.borrow().clone().expect("a notification was shown")
+    }
     fn shows(&self) -> usize {
         self.0
             .borrow()
@@ -142,6 +146,101 @@ async fn live_mention_notifies_once(cx: &mut TestAppContext) {
     let f = setup(cx);
     post(&f, cx, msg("D1", "2.000000", "hello"));
     assert_eq!(f.fake.shows(), 1);
+}
+
+/// Parses every message into mentions, a labelled link and bold text, as a
+/// provider's markup parser would.
+struct MarkupParser;
+
+impl domain::ContentParser for MarkupParser {
+    fn parse(&self, _: &Message) -> domain::RichText {
+        use domain::{Inline, Style};
+        let bold = Style {
+            bold: true,
+            ..Style::default()
+        };
+        domain::RichText {
+            blocks: Arc::from(vec![
+                domain::Block::Paragraph(vec![
+                    Inline::Text {
+                        text: "hi ".into(),
+                        style: Style::default(),
+                    },
+                    Inline::User {
+                        id: uid("u2"),
+                        label: None,
+                    },
+                    Inline::Text {
+                        text: " and ".into(),
+                        style: Style::default(),
+                    },
+                    Inline::User {
+                        id: uid("u404"),
+                        label: None,
+                    },
+                    Inline::Text {
+                        text: ", see ".into(),
+                        style: Style::default(),
+                    },
+                    Inline::Link {
+                        url: "https://example.test/doc".into(),
+                        label: Some("the doc".into()),
+                        style: Style::default(),
+                    },
+                    Inline::Text {
+                        text: " now".into(),
+                        style: bold,
+                    },
+                ]),
+                domain::Block::Quote(vec![domain::Block::Paragraph(vec![Inline::Text {
+                    text: "quoted".into(),
+                    style: Style::default(),
+                }])]),
+            ]),
+        }
+    }
+}
+
+fn english(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        )
+    });
+}
+
+#[gpui::test]
+async fn the_body_reads_like_the_timeline_with_member_names(cx: &mut TestAppContext) {
+    english(cx);
+    let f = setup(cx);
+    f.session.update(cx, |s, _| {
+        s.set_content(Arc::new(MarkupParser), "Fake".into())
+    });
+    post(&f, cx, msg("D1", "2.000000", "raw <@u2> markup"));
+    let n = f.fake.last_shown();
+    assert_eq!(&*n.text, "hi @Other and @Unknown, see the doc now\nquoted");
+}
+
+#[gpui::test]
+async fn the_title_uses_the_best_known_name_never_the_id(cx: &mut TestAppContext) {
+    english(cx);
+    let f = setup(cx);
+    // Display name empty: the real name.
+    let mut m = member("u7", "");
+    m.real_name = "Real Name".into();
+    f.provider.push(ProviderEvent::MemberUpdated(m));
+    cx.run_until_parked();
+    let mut from_real = msg("D1", "2.000000", "x");
+    from_real.author = Some(uid("u7"));
+    post(&f, cx, from_real);
+    assert_eq!(&*f.fake.last_shown().author, "Real Name");
+    // An author the workspace does not know: the fallback label.
+    let mut stranger = msg("D1", "3.000000", "y");
+    stranger.author = Some(uid("u404"));
+    post(&f, cx, stranger);
+    assert_eq!(&*f.fake.last_shown().author, "Unknown");
 }
 
 /// A second workspace sharing the same `Notifications` global. The session is
@@ -319,6 +418,7 @@ fn sample(ws: &WorkspaceKey, c: &str, t: &str) -> Notification {
         channel: None,
         text: "b".into(),
         file_count: 0,
+        file_name: None,
         silent: false,
     }
 }
@@ -339,6 +439,7 @@ async fn click_opens_conversation_and_thread(cx: &mut TestAppContext) {
         channel: None,
         text: "".into(),
         file_count: 0,
+        file_name: None,
         silent: false,
     });
     let handled = cx.update(|cx| Notifications::handle_response(&t, cx));
@@ -442,6 +543,7 @@ fn notification(channel: Option<&str>, text: &str, file_count: usize) -> Notific
         channel: channel.map(Into::into),
         text: text.into(),
         file_count,
+        file_name: (file_count > 0).then(|| "plan.pdf".into()),
         ..sample(&WorkspaceKey::new("fake", "w1"), "C1", "1.000000")
     }
 }
@@ -486,19 +588,30 @@ fn notification_body_is_text_or_localised_file_count() {
     let text = notification(None, "hello", 0);
     assert_eq!(parla::notifications::body(&text, &localizer("ca")), "hello");
     let one = notification(None, "", 1);
-    assert_eq!(parla::notifications::body(&one, &localizer("en")), "1 file");
+    assert_eq!(
+        parla::notifications::body(&one, &localizer("en")),
+        "Sent a file: plan.pdf"
+    );
     assert_eq!(
         parla::notifications::body(&one, &localizer("es")),
-        "1 archivo"
+        "Envió un archivo: plan.pdf"
+    );
+    assert_eq!(
+        parla::notifications::body(&one, &localizer("ca")),
+        "Ha enviat un fitxer: plan.pdf"
     );
     let many = notification(None, "", 3);
     assert_eq!(
         parla::notifications::body(&many, &localizer("en")),
-        "3 files"
+        "Sent 3 files"
+    );
+    assert_eq!(
+        parla::notifications::body(&many, &localizer("es")),
+        "Envió 3 archivos"
     );
     assert_eq!(
         parla::notifications::body(&many, &localizer("ca")),
-        "3 fitxers"
+        "Ha enviat 3 fitxers"
     );
 }
 
@@ -798,6 +911,7 @@ async fn click_restores_the_dock_icon_hidden_with_the_window(cx: &mut TestAppCon
         channel: None,
         text: "".into(),
         file_count: 0,
+        file_name: None,
         silent: false,
     });
     assert!(cx.update(|cx| Notifications::handle_response(&t, cx)));
@@ -821,6 +935,7 @@ fn notif(conv: &str, ts_s: &str, thread: Option<&str>) -> Notification {
         channel: None,
         text: "hello".into(),
         file_count: 0,
+        file_name: None,
         silent: false,
     }
 }

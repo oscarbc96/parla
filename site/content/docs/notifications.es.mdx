@@ -111,8 +111,11 @@ reproduce una vez; nada suena por sí solo.
 ## Qué muestra una notificación
 
 Un mensaje directo muestra al remitente como título. Un mensaje de canal muestra
-"nombre en #canal". El cuerpo es el texto del mensaje, cortado a 200 caracteres,
-o el número de archivos cuando el mensaje solo tiene archivos.
+"nombre en #canal". El cuerpo es el texto del mensaje en texto plano, tal como se lee en la
+conversación: las menciones muestran nombres (`@Ann`, `#general`), los enlaces
+muestran su etiqueta y se quita el formato de negrita, cursiva, código y citas.
+Se corta a 200 caracteres con puntos suspensivos. Un mensaje con solo archivos
+muestra "Envió un archivo: nombre" (o cuántos archivos).
 
 Hay como mucho una notificación por conversación: una nueva sustituye a la
 anterior.

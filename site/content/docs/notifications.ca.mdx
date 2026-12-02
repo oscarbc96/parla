@@ -107,8 +107,11 @@ sona sol.
 ## Què mostra una notificació
 
 Un missatge directe mostra el remitent com a títol. Un missatge de canal mostra
-"nom a #canal". El cos és el text del missatge, tallat a 200 caràcters, o el
-nombre de fitxers quan el missatge només té fitxers.
+"nom a #canal". El cos és el text del missatge en text pla, tal com es llegeix a la
+conversa: les mencions mostren noms (`@Ann`, `#general`), els enllaços mostren
+la seva etiqueta i es treu el format de negreta, cursiva, codi i cites. Es talla
+a 200 caràcters amb punts suspensius. Un missatge només amb fitxers mostra "Ha
+enviat un fitxer: nom" (o quants fitxers).
 
 Hi ha com a màxim una notificació per conversa: una de nova substitueix
 l'anterior.

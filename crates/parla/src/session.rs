@@ -2729,12 +2729,20 @@ impl WorkspaceSession {
             return;
         };
         let settings = self.settings(cx).notifications.clone();
+        // The app always installs the localizer; a bare test harness may not.
+        let unknown = cx
+            .try_global::<i18n::gpui::I18n>()
+            .map(|l| t!(l, "notification-unknown-author").into_owned())
+            .unwrap_or_default();
+        // Named like the timeline names people: never a raw id.
         let author = m
             .author
             .as_ref()
             .and_then(|u| self.state.members.get(u))
-            .map(|a| a.display_name.to_string())
-            .unwrap_or_default();
+            .and_then(components::sidebar::best_name)
+            .map_or_else(|| unknown.to_string(), |n| n.to_string());
+        // Parsed only for a notification that shows its body.
+        let readable = || domain::notify::readable_text(&self.content.parse(m), self, &unknown);
         let (focused, window_active) = self.screen_focus(conversation, cx);
         let now_ts = components::now(cx);
         let local = now_ts.to_zoned_datetime(jiff::tz::TimeZone::system());
@@ -2774,6 +2782,7 @@ impl WorkspaceSession {
             focused: focused.as_ref(),
             window_active,
             user_groups: Some(&self.state.user_groups),
+            readable: Some(&readable),
         };
         if let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) {
             hub.show(n, cx);
@@ -5173,6 +5182,22 @@ enum GifFetchError {
     Network,
     TooLarge,
     Write,
+}
+
+/// The timeline's lookups, for a notification body's mentions.
+impl domain::notify::NotifyNames for WorkspaceSession {
+    fn user(&self, id: &domain::UserId) -> Option<Arc<str>> {
+        self.state
+            .members
+            .get(id)
+            .and_then(components::sidebar::best_name)
+    }
+    fn conversation(&self, id: &ConversationId) -> Option<Arc<str>> {
+        self.state.conversations.get(id).map(|c| c.name.clone())
+    }
+    fn group(&self, id: &str) -> Option<Arc<str>> {
+        self.state.user_groups.get(id).map(|g| g.handle.clone())
+    }
 }
 
 impl From<components::media::MediaError> for GifFetchError {

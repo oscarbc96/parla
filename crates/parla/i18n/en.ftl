@@ -198,11 +198,9 @@ about-made-by = Made by Parla contributors. Docs CC-BY-4.0.
 notification-action-reply = Reply
 notification-action-mark-read = Mark as read
 notification-title-channel = { $author } in #{ $channel }
-notification-body-files =
-    { $count ->
-        [one] { $count } file
-       *[other] { $count } files
-    }
+notification-unknown-author = Unknown
+notification-body-file = Sent a file: { $name }
+notification-body-files = Sent { $count } files
 notification-reminder-title = Reminder
 reminder-about-message = Follow up on this message
 session-expired-title = Sign in to { $workspace } again

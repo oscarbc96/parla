@@ -101,8 +101,11 @@ or **None**. The play button on a tile plays it once; nothing plays on its own.
 ## What a notification shows
 
 A direct message shows the sender as the title. A channel message shows "name in
-#channel". The body is the message text, cut at 200 characters, or the number of
-files for a message with only files.
+#channel". The body is the message text as plain text, the way the conversation reads it:
+mentions show names (`@Ann`, `#general`), links show their label, and bold,
+italic, code and quote formatting is dropped. It is cut at 200 characters with
+an ellipsis. A message with only files shows "Sent a file: name" (or how many
+files).
 
 There is at most one notification per conversation: a newer one replaces the
 older one.

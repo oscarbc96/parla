@@ -26,6 +26,7 @@ mod notify;
 mod notify_extras;
 mod notify_m3;
 mod notify_overrides;
+mod notify_text;
 mod outbox;
 mod presence;
 mod profiles;

@@ -181,11 +181,9 @@ about-made-by = Fet pels col·laboradors de Parla. Documentació CC-BY-4.0.
 notification-action-reply = Respon
 notification-action-mark-read = Marca com a llegit
 notification-title-channel = { $author } a #{ $channel }
-notification-body-files =
-    { $count ->
-        [one] { $count } fitxer
-       *[other] { $count } fitxers
-    }
+notification-unknown-author = Desconegut
+notification-body-file = Ha enviat un fitxer: { $name }
+notification-body-files = Ha enviat { $count } fitxers
 notification-reminder-title = Recordatori
 reminder-about-message = Fes el seguiment d'aquest missatge
 session-expired-title = Torna a iniciar la sessió a { $workspace }

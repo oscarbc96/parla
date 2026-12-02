@@ -359,6 +359,7 @@ fn missed(
             channel: None,
             text: Arc::from(text),
             file_count: 0,
+            file_name: None,
             silent: false,
         },
         cx,
