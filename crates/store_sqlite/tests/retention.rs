@@ -267,9 +267,13 @@ async fn prune_reads_and_deletes_by_index() {
     let s = start(d.path()).await;
     let plan = s.explain_prune(&w()).await.unwrap().join(" | ");
     assert!(
-        plan.contains("USING COVERING INDEX messages_ts"),
+        plan.contains(
+            "SEARCH messages USING COVERING INDEX messages_window \
+             (conversation_id=? AND ts_key>? AND ts_key<?)"
+        ),
         "plan: {plan}"
     );
+    assert!(!plan.contains("messages_ts"), "global walk: {plan}");
     assert!(
         plan.contains("SEARCH messages USING PRIMARY KEY (conversation_id=? AND ts=?)"),
         "plan: {plan}"
@@ -331,8 +335,43 @@ async fn prune_does_not_scan_recently_opened_conversations() {
            SELECT 'COLD', printf('%d.000001', 1000+i*7), (1000+i*7)*1000000, 'w', 'w' FROM n;",
     )
     .await;
-    let (deleted, chunks, scanned) = s.prune_stats(&w(), NOW, 30).await.unwrap();
+    let (deleted, chunks, scanned, _) = s.prune_stats(&w(), NOW, 30).await.unwrap();
     assert_eq!(deleted, 10);
     assert_eq!(n(&s, "messages").await, 3000);
-    assert_eq!((chunks, scanned), (1, 10), "chunks, rows scanned");
+    assert_eq!(chunks, 1);
+    assert!(scanned <= 20, "read {scanned} index entries");
+}
+
+/// A conversation opened yesterday keeps 5000 old rows. The walk must not read
+/// them, and no single job may read more than a chunk: the cold conversations
+/// around it are pruned over several jobs, the hot one stays whole.
+#[tokio::test]
+async fn prune_job_reads_stay_bounded_beside_a_hot_conversation() {
+    let d = tempfile::tempdir().unwrap();
+    let s = start(d.path()).await;
+    sql(
+        &s,
+        "INSERT INTO conversations (id, kind, name, last_opened_ms) VALUES \
+           ('C0',0,'a',NULL), ('C1',0,'b',NULL), ('C2',0,'c',NULL), \
+           ('C3',0,'d',NULL), ('C4',0,'e',NULL), ('C5',0,'f',NULL), \
+           ('C_HOT',0,'h',99*86400000); \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 5000) \
+           SELECT 'C_HOT', printf('%d.000001', 1000+i), (1000+i)*1000000, 'w', 'w' FROM n; \
+         INSERT INTO messages (conversation_id, ts, ts_key, text, plain) \
+           WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 500), \
+           c(k) AS (SELECT 0 UNION ALL SELECT k+1 FROM c WHERE k < 5) \
+           SELECT 'C' || k, printf('%d.000001', 1000+i), (1000+i)*1000000, 'w', 'w' \
+           FROM c, n;",
+    )
+    .await;
+    let (deleted, chunks, scanned, widest) = s.prune_stats(&w(), NOW, 30).await.unwrap();
+    assert_eq!(deleted, 3000);
+    assert_eq!(n(&s, "messages").await, 5000);
+    assert!(chunks >= 3, "chunks {chunks}");
+    assert!(widest <= 1000, "one job read {widest} index entries");
+    assert!(
+        scanned < 3100,
+        "read {scanned} entries; the hot rows were walked"
+    );
 }
