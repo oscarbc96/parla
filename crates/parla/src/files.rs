@@ -410,23 +410,33 @@ impl WorkspaceSession {
         text: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if self.state.connection != Connection::Online {
-            cleanup_temp(&[upload.path], &self.upload_temp_dir());
-            return self.file_error(
-                i18n::LocalizedText::new("parla", "file-error-needs-connection"),
-                cx,
-            );
-        }
+        // Offline, the clip is kept as a failed upload (Retry or Remove on its
+        // chip) with its caption; the recorder is already idle, so deleting it
+        // here would lose both.
+        let offline = self.state.connection != Connection::Online;
         self.files.next_id += 1;
         let batch = self.files.next_id;
         self.files.next_id += 1;
+        let state = if offline {
+            StagedState::Failed(
+                i18n::gpui::localizer(cx)
+                    .text(&i18n::LocalizedText::new(
+                        "parla",
+                        "file-error-needs-connection",
+                    ))
+                    .into_owned()
+                    .into(),
+            )
+        } else {
+            StagedState::Ready
+        };
         self.files.staged.push(Staged {
             key: (c, thread),
             id: self.files.next_id,
             upload,
             lines: 0,
             batch: Some(batch),
-            state: StagedState::Ready,
+            state,
         });
         self.files.batches.insert(
             batch,
@@ -436,7 +446,11 @@ impl WorkspaceSession {
                 attempt: 0,
             },
         );
-        self.start_batch(batch, cx);
+        if offline {
+            self.staged_changed(cx);
+        } else {
+            self.start_batch(batch, cx);
+        }
     }
 
     /// Attaches a snippet created from a long paste: its text is written to a temp file on
@@ -1149,5 +1163,93 @@ mod tests {
             assert_eq!(staged[0].name.as_ref(), "notes.txt");
             assert_eq!(staged[0].state, StagedState::Ready);
         });
+    }
+
+    /// Offline, a recorded clip is kept as a failed staged upload with its
+    /// caption; Retry once online sends it once, Remove deletes the file.
+    #[gpui::test]
+    async fn a_clip_sent_offline_is_kept_for_retry(cx: &mut TestAppContext) {
+        let (provider, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip-aaaa0000.m4a");
+        std::fs::write(&path, b"m4a").unwrap();
+        provider.push_event(ProviderEvent::Disconnected);
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(dir.path().to_path_buf());
+            s.adopt_upload(
+                cid("C1"),
+                None,
+                path.clone(),
+                "clip-aaaa0000.m4a".into(),
+                Adopt::SendAlone {
+                    text: Some("standup".into()),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(path.exists(), "the clip survives going offline");
+        let id = session.read_with(cx, |s, _| {
+            let staged = s.staged_files(&cid("C1"), None);
+            assert_eq!(staged.len(), 1);
+            assert!(matches!(staged[0].state, StagedState::Failed(_)));
+            assert_eq!(s.files.batches.len(), 1);
+            assert_eq!(
+                s.files.batches.values().next().unwrap().text.as_deref(),
+                Some("standup")
+            );
+            staged[0].id
+        });
+        let uploads = |p: &domain::test_support::FakeProvider| {
+            p.calls()
+                .into_iter()
+                .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert!(uploads(&provider).is_empty());
+        // Remove instead of retry: the file goes, nothing leaks.
+        session.update(cx, |s, cx| s.unstage_file(id, cx));
+        assert!(!path.exists());
+        assert!(session.read_with(cx, |s, _| s.files.batches.is_empty()));
+    }
+
+    #[gpui::test]
+    async fn a_clip_sent_offline_uploads_once_on_retry(cx: &mut TestAppContext) {
+        let (provider, session) = session(cx);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip-bbbb0000.m4a");
+        std::fs::write(&path, b"m4a").unwrap();
+        provider.push_event(ProviderEvent::Disconnected);
+        cx.run_until_parked();
+        session.update(cx, |s, cx| {
+            s.files.upload_dir = Some(dir.path().to_path_buf());
+            s.adopt_upload(
+                cid("C1"),
+                None,
+                path.clone(),
+                "clip-bbbb0000.m4a".into(),
+                Adopt::SendAlone {
+                    text: Some("standup".into()),
+                },
+                cx,
+            );
+        });
+        provider.push_event(ProviderEvent::Connected { reconnect: true });
+        cx.run_until_parked();
+        let id = session.read_with(cx, |s, _| s.staged_files(&cid("C1"), None)[0].id);
+        session.update(cx, |s, cx| s.retry_staged_file(id, cx));
+        cx.run_until_parked();
+        let uploads: Vec<_> = provider
+            .calls()
+            .into_iter()
+            .filter(|c| matches!(c, domain::test_support::Call::Upload { .. }))
+            .collect();
+        assert_eq!(uploads.len(), 1);
+        let domain::test_support::Call::Upload { text, .. } = &uploads[0] else {
+            unreachable!()
+        };
+        assert_eq!(text.as_deref(), Some("standup"));
+        assert!(!path.exists());
     }
 }
