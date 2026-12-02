@@ -460,6 +460,11 @@ fn run_sender(run: Run<'_>) {
             return;
         }
     };
+    // The open may have outlasted the stop (a permission prompt, a slow
+    // device): drop the source unstarted so the camera never lights up.
+    if stop.load(Ordering::Acquire) {
+        return;
+    }
     let settings = EncoderSettings {
         width,
         height,
@@ -475,6 +480,9 @@ fn run_sender(run: Run<'_>) {
     };
     if let Err(e) = encoder.set_bitrate_kbps(settings.bitrate_kbps) {
         out(SenderEvent::Failed(e));
+        return;
+    }
+    if stop.load(Ordering::Acquire) {
         return;
     }
     if let Err(e) = source.start(frame_tx) {
@@ -869,6 +877,69 @@ mod tests {
                 let _ = thread.join();
             }
         }
+    }
+
+    /// Records whether `start` ran and signals when it is dropped.
+    struct ProbeSource {
+        started: Arc<AtomicBool>,
+        dropped: mpsc::Sender<()>,
+    }
+
+    impl VideoSource for ProbeSource {
+        fn start(&mut self, _out: FrameTx) -> Result<(), VideoError> {
+            self.started.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    impl Drop for ProbeSource {
+        fn drop(&mut self) {
+            let _ = self.dropped.send(());
+        }
+    }
+
+    #[test]
+    fn a_sender_stopped_while_opening_never_starts_the_source() {
+        let started = Arc::new(AtomicBool::new(false));
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (dropped_tx, dropped_rx) = mpsc::channel::<()>();
+        let (tx, rx) = mpsc::sync_channel(64);
+        let opened_started = started.clone();
+        let sender = VideoSender::start(
+            VideoInput {
+                open: Box::new(move |_| {
+                    let _ = release_rx.recv();
+                    let source = ProbeSource {
+                        started: opened_started,
+                        dropped: dropped_tx,
+                    };
+                    Ok((Box::new(source), 64, 36))
+                }),
+                fps: 15,
+                kbps: 600,
+            },
+            Arc::new(FakeCodecs),
+            None,
+            Box::new(move |event| {
+                let _ = tx.try_send(event);
+            }),
+        )
+        .expect("sender starts");
+        // The open is blocked, so the stop gives up and detaches the thread.
+        assert!(!sender.stop_within(Duration::from_millis(50)));
+        release_tx.send(()).expect("open is waiting");
+        dropped_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("the opened source is dropped");
+        assert!(
+            !started.load(Ordering::SeqCst),
+            "the source must not start after a stop"
+        );
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|e| matches!(e, SenderEvent::Started { .. })),
+            "no Started event after a stop"
+        );
     }
 
     #[test]
