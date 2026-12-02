@@ -107,6 +107,61 @@ pub async fn thread_returns_root_then_replies_ascending(s: &dyn Store) {
     assert_eq!(tss(&got), ["1.000000", "2.000000"]);
 }
 
+/// A root, its replies, unrelated messages in the same conversation and the
+/// same ts in another one: exactly the root then its replies, in order, under
+/// the limit. A root that stores its own ts as `thread_ts` appears once.
+pub async fn thread_ignores_unrelated_messages_and_keeps_limit(s: &dyn Store) {
+    let w = ws("a");
+    let mut root = msg("C1", "10.000000", "root");
+    root.thread_root = Some(ts("10.000000"));
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            msg("C1", "9.000000", "before"),
+            reply("C1", "13.000000", "10.000000", "r3", false),
+            root,
+            reply("C1", "11.000000", "10.000000", "r1", true),
+            reply("C1", "12.000000", "10.000000", "r2", false),
+            msg("C1", "14.000000", "after"),
+            reply("C1", "15.000000", "14.000000", "other reply", false),
+        ],
+    )
+    .await;
+    put(
+        s,
+        &w,
+        "C2",
+        vec![
+            msg("C2", "10.000000", "same ts elsewhere"),
+            reply("C2", "11.500000", "10.000000", "reply elsewhere", false),
+        ],
+    )
+    .await;
+    let c1 = cid("C1");
+    let got = s.thread(&w, &c1, &ts("10.000000"), 10).await.unwrap();
+    assert_eq!(
+        tss(&got),
+        ["10.000000", "11.000000", "12.000000", "13.000000"]
+    );
+    let got = s.thread(&w, &c1, &ts("10.000000"), 3).await.unwrap();
+    assert_eq!(tss(&got), ["10.000000", "11.000000", "12.000000"]);
+    let got = s.thread(&w, &c1, &ts("14.000000"), 10).await.unwrap();
+    assert_eq!(tss(&got), ["14.000000", "15.000000"]);
+    assert!(
+        s.thread(&w, &c1, &ts("99.000000"), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let got = s
+        .thread(&w, &cid("C2"), &ts("10.000000"), 10)
+        .await
+        .unwrap();
+    assert_eq!(tss(&got), ["10.000000", "11.500000"]);
+}
+
 pub async fn replace_message_updates_in_place(s: &dyn Store) {
     let w = ws("a");
     put(s, &w, "C1", vec![msg("C1", "1.000000", "old")]).await;

@@ -303,6 +303,15 @@ impl SqliteStore {
         self.explain(ws, crate::store_impl::window_sql())
     }
 
+    /// `EXPLAIN QUERY PLAN` detail lines of the thread query.
+    #[cfg(feature = "test-support")]
+    pub fn explain_thread(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<Vec<String>, StoreError>> {
+        self.explain(ws, crate::store_impl::thread_sql())
+    }
+
     /// `EXPLAIN QUERY PLAN` detail lines of the Files tab query.
     #[cfg(feature = "test-support")]
     pub fn explain_files(

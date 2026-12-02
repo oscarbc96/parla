@@ -1023,6 +1023,31 @@ fn window_query_uses_the_window_index() {
 }
 
 #[test]
+fn thread_query_seeks_by_thread_index_and_primary_key() {
+    use store_sqlite::{MemoryKeySource, SqliteConfig, SqliteStore};
+    let dir = tempfile::tempdir().unwrap();
+    let db = SqliteStore::start(
+        SqliteConfig {
+            dir: dir.path().to_path_buf(),
+            cache_mb: 8,
+        },
+        Arc::new(MemoryKeySource::default()),
+    );
+    let ws = WorkspaceKey::new("fake", "perf");
+    futures::executor::block_on(db.open(&ws, Arc::new(domain::NoExtCodec))).unwrap();
+    let plan = futures::executor::block_on(db.explain_thread(&ws)).unwrap();
+    db.shutdown();
+    let joined = plan.join(" | ");
+    assert!(joined.contains("messages_thread"), "plan: {joined}");
+    assert!(joined.contains("PRIMARY KEY"), "plan: {joined}");
+    assert!(
+        !joined.contains("messages_window"),
+        "scans the conversation: {joined}"
+    );
+    assert!(!joined.contains("SCAN messages"), "full scan: {joined}");
+}
+
+#[test]
 fn latest_query_uses_the_window_index() {
     use store_sqlite::{MemoryKeySource, SqliteConfig, SqliteStore};
     let dir = tempfile::tempdir().unwrap();
