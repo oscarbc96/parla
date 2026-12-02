@@ -351,6 +351,8 @@ struct Inner {
     /// Every provider request, accepted or not (perf counters).
     requests: u64,
     errors: HashMap<Op, VecDeque<ProviderError>>,
+    /// Calls of an op to let through before its queued errors apply.
+    skip_errors: HashMap<Op, u32>,
     /// Ops whose answers wait for [`FakeProvider::release`].
     held: std::collections::HashSet<Op>,
     waiting: Vec<futures::channel::oneshot::Sender<()>>,
@@ -504,6 +506,14 @@ impl FakeProvider {
     /// Make the next call of `op` fail with `err` (queued FIFO, one per call).
     pub fn fail_next(&self, op: Op, err: ProviderError) {
         self.lock().errors.entry(op).or_default().push_back(err);
+    }
+
+    /// Let the next `n` calls of `op` through before queued errors apply
+    /// (a later page failing after earlier ones succeeded).
+    pub fn fail_after(&self, op: Op, n: u32, err: ProviderError) {
+        let mut g = self.lock();
+        g.skip_errors.insert(op, n);
+        g.errors.entry(op).or_default().push_back(err);
     }
 
     /// Hold the answers of `op` (a slow network) until [`release`](Self::release).
@@ -697,6 +707,10 @@ impl FakeProvider {
 
     fn take_error(g: &mut Inner, op: Op) -> Option<ProviderError> {
         g.requests += 1;
+        if let Some(n) = g.skip_errors.get_mut(&op).filter(|n| **n > 0) {
+            *n -= 1;
+            return None;
+        }
         g.errors.get_mut(&op)?.pop_front()
     }
 }

@@ -778,9 +778,12 @@ impl WorkspaceSession {
                     s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
                     return;
                 };
-                let jobs = sync::plan(&stored, &counts, |c| {
-                    s.state.conversations.get(c).is_some_and(|c| c.is_member)
-                });
+                let jobs = sync::plan_retrying(
+                    &stored,
+                    &counts,
+                    |c| s.state.conversations.get(c).is_some_and(|c| c.is_member),
+                    &s.state.failed_catch_up,
+                );
                 let planned = jobs.len();
                 s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
                 s.apply(Input::CountsLoaded(counts), cx);
@@ -788,6 +791,7 @@ impl WorkspaceSession {
                 let handle = crate::runtime::handle(cx);
                 cx.spawn(async move |this, cx| {
                     for job in jobs {
+                        let (conversation, after) = (job.conversation.clone(), job.after.clone());
                         let p = p.clone();
                         let fut = async move { sync::run(&*p, job).await };
                         let out = match &handle {
@@ -796,8 +800,15 @@ impl WorkspaceSession {
                         };
                         // Every job counts towards the first sync, a failed one too.
                         let alive = this.update(cx, |s, cx| {
-                            if let Some(Ok(r)) = out {
-                                s.apply(Input::CaughtUp(r), cx);
+                            match out {
+                                Some(Ok(r)) => s.apply(Input::CaughtUp(r), cx),
+                                _ => s.apply(
+                                    Input::CatchUpFailed {
+                                        conversation: conversation.clone(),
+                                        after: after.clone(),
+                                    },
+                                    cx,
+                                ),
                             }
                             s.note_sync(
                                 |p| {

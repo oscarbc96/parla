@@ -60,6 +60,11 @@ pub enum Input {
     Preview(crate::model::Conversation),
     /// A catch-up finished; never notifies.
     CaughtUp(CatchUpResult),
+    /// A catch-up job that started at `after` failed outright.
+    CatchUpFailed {
+        conversation: ConversationId,
+        after: crate::ids::MessageTs,
+    },
     /// A page requested by `Effect::FetchBetween` for a gap fill.
     GapPageLoaded {
         conversation: ConversationId,
@@ -665,7 +670,36 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::Open(c) => open(state, c, &mut fx),
         Input::Preview(c) => preview(state, c, &mut fx),
+        Input::CatchUpFailed {
+            conversation,
+            after,
+        } => {
+            state.failed_catch_up.fail(conversation.clone(), after);
+            // A newer channel-level message may be held already (a live post
+            // while the job was in flight, or a newer sync that succeeded):
+            // the hole under the oldest of them is recorded now.
+            let held = state.windows.get(&conversation).and_then(|w| {
+                let floor = state.failed_catch_up.after(&conversation)?;
+                w.messages()
+                    .iter()
+                    .filter(|m| {
+                        m.state == DeliveryState::Delivered
+                            && m.id.ts > *floor
+                            && (m.broadcast || m.thread_root.as_ref().is_none_or(|r| *r == m.id.ts))
+                    })
+                    .map(|m| m.id.ts.clone())
+                    .min()
+            });
+            if let Some(g) =
+                held.and_then(|ts| state.failed_catch_up.newer_stored(&conversation, &ts))
+            {
+                fx.push(Effect::Persist(PersistOp::AddGap(g)));
+            }
+        }
         Input::CaughtUp(r) => {
+            let (add, close) = state.failed_catch_up.caught_up(&r);
+            fx.extend(add.map(|g| Effect::Persist(PersistOp::AddGap(g))));
+            fx.extend(close.map(|g| Effect::Persist(PersistOp::CloseGap(g))));
             let c = r.conversation;
             if let Some(w) = state.windows.get_mut(&c).filter(|w| w.is_live()) {
                 if let Some(g) = r.gap.as_ref().filter(|_| !w.is_empty()) {
@@ -1182,6 +1216,9 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
                     fx.push(Effect::Changed(Changed::Conversations));
                 }
                 unread::live_post(state, &m, fx);
+                if let Some(g) = state.failed_catch_up.newer_stored(&c, &m.id.ts) {
+                    fx.push(Effect::Persist(PersistOp::AddGap(g)));
+                }
             }
             fx.push(Effect::MaybeNotify {
                 conversation: c.clone(),
