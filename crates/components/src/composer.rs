@@ -3646,12 +3646,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
                             .min_w_0()
                             .truncate()
                             .text_color(colors.text_muted)
-                            .child(slash_menu::description(cx.localizer(), e.name)),
+                            .child(match &e.description {
+                                Some(d) => d.to_string(),
+                                None => slash_menu::description(cx.localizer(), &e.name),
+                            }),
                     )
                     .child({
                         // A plugin's command is told apart on the signal soft
                         // ground with no frame (board `.src.plug`).
-                        let plugin = e.source == slash_menu::SlashSource::Plugin;
+                        let plugin = matches!(e.source, slash_menu::SlashSource::Plugin(_));
                         div()
                             .debug_selector(move || format!("slash-source-{i}"))
                             .flex_none()

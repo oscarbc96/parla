@@ -928,6 +928,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 Ok(Loaded::Conversation(c)) => {
                     crate::channel_admin::conversation_loaded(state, c.clone(), &mut fx)
                 }
+                Ok(Loaded::ConversationMembers {
+                    conversation,
+                    members,
+                }) => crate::channel_admin::members_listed(state, conversation, members, &mut fx),
                 // Forgotten, so the next change asks again.
                 Err((Load::Conversation(id), _)) => {
                     state.conversation_fetching.remove(id);

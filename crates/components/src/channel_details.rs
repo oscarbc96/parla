@@ -55,6 +55,14 @@ pub trait ChannelDetailsSource: NotifyControls {
     fn details_message(&mut self, _user: UserId, _cx: &mut App) {}
     /// The member menu's View profile: shows `user`'s profile.
     fn details_profile(&mut self, _user: UserId, _cx: &mut App) {}
+    /// Whether the provider can list everyone in the open conversation: the
+    /// Members tab then offers Show all members while it holds only part.
+    fn details_can_list_members(&self) -> bool {
+        false
+    }
+    /// Show all members: asks the provider for the open conversation's
+    /// whole member list (it arrives as a session change).
+    fn details_load_members(&mut self, _cx: &mut App) {}
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -303,6 +311,9 @@ pub struct ChannelDetailsPanel<S: ChannelDetailsSource + 'static> {
     member_menu_just_closed: crate::menu_toggle::JustClosed<UserId>,
     /// The open member menu's first row, focused when it opens.
     menu_focus: FocusHandle,
+    /// Show all members was pressed for the current conversation: the link
+    /// stays hidden while the list is on its way.
+    members_asked: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -348,6 +359,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             member_menu: None,
             member_menu_just_closed: Default::default(),
             menu_focus: cx.focus_handle(),
+            members_asked: false,
             _subs: vec![on_input, on_session],
         }
     }
@@ -361,6 +373,7 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             self.current = now;
             self.tab = DetailsTab::About;
             self.member_menu = None;
+            self.members_asked = false;
             if !self.query.is_empty() {
                 self.query.clear();
                 self.input.update(cx, |i, cx| i.set_text("", cx));
@@ -1169,7 +1182,14 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
                     .child(search)
                     .children(invite)
             });
-        if list.recent && list.total > 0 {
+        // Board "Show all 42 members": only part of the list is held (the
+        // recent authors, or fewer than the count) and the provider can list
+        // the rest. The link then replaces the "not available" note.
+        let count = self.conversation(cx).and_then(|(_, c)| c.member_count);
+        let partial = list.recent || count.is_some_and(|n| n as usize > list.total);
+        let show_all =
+            partial && !self.members_asked && self.session.read(cx).details_can_list_members();
+        if list.recent && list.total > 0 && !show_all {
             body = body.child(
                 div()
                     .debug_selector(|| "details-members-recent".into())
@@ -1254,6 +1274,36 @@ impl<S: ChannelDetailsSource + 'static> ChannelDetailsPanel<S> {
             }
         }
         body = body.child(col);
+        if show_all {
+            let label = match count {
+                Some(n) => t!(&l, "details-members-show-all-count", count = n),
+                None => t!(&l, "details-members-show-all"),
+            }
+            .into_owned();
+            body = body.child(
+                div().flex().child(crate::controls::on_activate(
+                    div()
+                        .id("details-members-show-all")
+                        .debug_selector(|| "details-members-show-all".into())
+                        .cursor_pointer()
+                        .px(themes::metrics::SPACE_4)
+                        .rounded(themes::metrics::RADIUS_XS)
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(&colors))
+                        .hover(|d| d.underline())
+                        .text_size(themes::metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_accent)
+                        .child(label),
+                    cx,
+                    |this, _, cx| {
+                        this.members_asked = true;
+                        this.session.update(cx, |s, cx| s.details_load_members(cx));
+                        cx.notify();
+                    },
+                )),
+            );
+        }
         if hidden > 0 {
             body = body.child(
                 div()

@@ -271,7 +271,7 @@ slash-header-matching = Coincideix amb “/{ $query }”
 slash-header-all = Ordres
 slash-source-builtin = Integrada
 slash-source-workspace = Espai de treball
-slash-source-plugin = Connector
+slash-source-plugin = Connector · { $plugin }
 slash-hint-move = moure
 slash-hint-complete = completar
 slash-hint-run = executar
@@ -1172,6 +1172,8 @@ details-members-no-match = Ningú coincideix amb aquesta cerca.
 details-members-more = { $count } més. Cerca per trobar-los.
 details-members-online = En línia · { $count }
 details-members-away = Absents · { $count }
+details-members-show-all = Mostra tots els membres
+details-members-show-all-count = Mostra els { $count } membres
 header-members-recent = { $members }. Els avatars mostren qui ha escrit aquí fa poc.
 
 ## Snippets

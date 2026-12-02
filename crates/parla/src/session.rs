@@ -4793,6 +4793,31 @@ impl components::ChannelDetailsSource for WorkspaceSession {
         components::TimelineSource::open_profile(self, user, cx)
     }
 
+    /// The provider lists a channel's members for the invite picker
+    /// (channel admin); the same list fills the Members tab.
+    fn details_can_list_members(&self) -> bool {
+        self.can_admin()
+            && self
+                .selected()
+                .and_then(|c| self.state.conversations.get(c))
+                .is_some_and(|c| {
+                    matches!(
+                        c.kind,
+                        domain::ConversationKind::Channel
+                            | domain::ConversationKind::PrivateChannel
+                    )
+                })
+    }
+
+    fn details_load_members(&mut self, cx: &mut App) {
+        let Some(c) = self.selected().cloned() else {
+            return;
+        };
+        self.defer_to(cx, move |s, cx| {
+            s.run_load(domain::Load::ConversationMembers(c), cx)
+        });
+    }
+
     fn details_content(&self) -> std::sync::Arc<dyn domain::ContentParser> {
         components::TimelineSource::content(self)
     }

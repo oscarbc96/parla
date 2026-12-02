@@ -275,7 +275,7 @@ slash-header-matching = Matching “/{ $query }”
 slash-header-all = Commands
 slash-source-builtin = Built in
 slash-source-workspace = Workspace
-slash-source-plugin = Plugin
+slash-source-plugin = Plugin · { $plugin }
 slash-hint-move = move
 slash-hint-complete = complete
 slash-hint-run = run
@@ -1176,6 +1176,8 @@ details-members-no-match = Nobody matches that search.
 details-members-more = { $count } more. Search to find them.
 details-members-online = Online · { $count }
 details-members-away = Away · { $count }
+details-members-show-all = Show all members
+details-members-show-all-count = Show all { $count } members
 header-members-recent = { $members }. The avatars show people who wrote here recently.
 
 ## Snippets

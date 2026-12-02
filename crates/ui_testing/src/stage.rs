@@ -746,6 +746,12 @@ impl Stage {
                 .windows
                 .get(&open)
                 .and_then(|w| w.messages().last().map(|m| m.id.clone()));
+            if !d.plugin_slash.is_empty() {
+                // Before the text, so the slash menu lists them as it opens.
+                cx.set_global(components::slash_menu::PluginSlashCommands(
+                    d.plugin_slash.clone().into(),
+                ));
+            }
             composer.update(cx, |c, cx| match (d.editing, last) {
                 // The main pane edits in the row (the chat pane's inline
                 // editor); the composer stays as it was.

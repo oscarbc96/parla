@@ -129,6 +129,14 @@ impl WorkspaceSession {
                         .members(&ids)
                         .await
                         .map(|found| Loaded::Members { asked: ids, found }),
+                    Load::ConversationMembers(c) => {
+                        p.conversation_members(&c).await.map(|members| {
+                            Loaded::ConversationMembers {
+                                conversation: c,
+                                members,
+                            }
+                        })
+                    }
                 }
             },
             move |s, result: Result<Loaded, ProviderError>, cx| {

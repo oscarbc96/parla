@@ -3,40 +3,74 @@
 //! Only commands whose capability the provider has are offered; anything else
 //! typed after a `/` is "not supported in Parla".
 
+use std::sync::Arc;
+
 use domain::Capabilities;
-use gpui::App;
+use gpui::{App, Global, SharedString};
 use i18n::Localizer;
 
 /// Where a slash command comes from, shown as the row's badge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SlashSource {
     /// Parla or the provider's own command.
     Builtin,
     /// A command the workspace defines.
     Workspace,
-    /// A command a plugin adds.
-    Plugin,
+    /// A command a plugin adds, with the plugin's display name (its manifest
+    /// `name`).
+    Plugin(SharedString),
 }
+
+/// A slash command an installed plugin adds (its manifest `[[slash]]`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginSlash {
+    /// Command name without the slash.
+    pub name: SharedString,
+    /// The manifest's one-line description.
+    pub description: SharedString,
+    /// The plugin's display name.
+    pub plugin: SharedString,
+}
+
+/// The slash commands of the installed plugins, set by the app; the menu
+/// lists them after the built-ins.
+#[derive(Clone, Debug, Default)]
+pub struct PluginSlashCommands(pub Arc<[PluginSlash]>);
+
+impl Global for PluginSlashCommands {}
 
 impl SlashSource {
     /// The badge text, in the active language.
-    pub fn label(self, l: &Localizer) -> String {
+    pub fn label(&self, l: &Localizer) -> String {
         match self {
             Self::Builtin => t!(l, "slash-source-builtin"),
             Self::Workspace => t!(l, "slash-source-workspace"),
-            Self::Plugin => t!(l, "slash-source-plugin"),
+            Self::Plugin(name) => t!(l, "slash-source-plugin", plugin = name.to_string()),
         }
         .into_owned()
     }
 }
 
 /// One row of the slash menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SlashEntry {
     /// Command name without the slash.
-    pub name: &'static str,
+    pub name: SharedString,
     /// Where the command comes from.
     pub source: SlashSource,
+    /// The row's description when the command brings its own (a plugin's);
+    /// `None` for a built-in, described by [`description`].
+    pub description: Option<SharedString>,
+}
+
+impl SlashEntry {
+    fn builtin(name: &'static str) -> Self {
+        Self {
+            name: name.into(),
+            source: SlashSource::Builtin,
+            description: None,
+        }
+    }
 }
 
 /// Every built-in command with the capability that enables it.
@@ -104,17 +138,31 @@ pub fn entries(caps: &Capabilities, prefix: &str, cx: &App) -> Vec<SlashEntry> {
     let mut out: Vec<SlashEntry> = COMMANDS
         .iter()
         .filter(|(n, on)| n.starts_with(&p) && on(caps))
-        .map(|(name, _)| SlashEntry {
-            name,
-            source: SlashSource::Builtin,
-        })
+        .map(|(name, _)| SlashEntry::builtin(name))
         .collect();
     // `/gif` is Parla's own picker, offered only when a GIF source is installed.
     if GIF.starts_with(&p) && crate::gif_picker::enabled(cx) {
-        out.push(SlashEntry {
-            name: GIF,
-            source: SlashSource::Builtin,
-        });
+        out.push(SlashEntry::builtin(GIF));
+    }
+    // Then the plugins' commands; one named like a built-in is left out.
+    if let Some(PluginSlashCommands(list)) = cx.try_global::<PluginSlashCommands>() {
+        let builtin = |n: &str| {
+            n.eq_ignore_ascii_case(GIF) || COMMANDS.iter().any(|(b, _)| n.eq_ignore_ascii_case(b))
+        };
+        out.extend(
+            list.iter()
+                .filter(|c| {
+                    c.name
+                        .get(..p.len())
+                        .is_some_and(|head| head.eq_ignore_ascii_case(&p))
+                        && !builtin(&c.name)
+                })
+                .map(|c| SlashEntry {
+                    name: c.name.clone(),
+                    source: SlashSource::Plugin(c.plugin.clone()),
+                    description: Some(c.description.clone()),
+                }),
+        );
     }
     out
 }

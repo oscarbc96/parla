@@ -19,6 +19,10 @@ struct Src {
     state: WorkspaceState,
     open: Option<ConversationId>,
     admin: bool,
+    /// The provider can list a channel's members.
+    list: bool,
+    /// Times the panel asked for the member list.
+    loads: usize,
 }
 
 impl NotifyControls for Src {}
@@ -32,6 +36,12 @@ impl ChannelDetailsSource for Src {
     }
     fn details_can_admin(&self) -> bool {
         self.admin
+    }
+    fn details_can_list_members(&self) -> bool {
+        self.list
+    }
+    fn details_load_members(&mut self, _cx: &mut gpui::App) {
+        self.loads += 1;
     }
 }
 
@@ -62,6 +72,8 @@ fn src() -> Src {
         state,
         open: Some(cid("G1")),
         admin: false,
+        list: false,
+        loads: 0,
     }
 }
 
@@ -577,4 +589,45 @@ fn clicking_the_open_menus_button_closes_it(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("details-member-menu").is_some());
     click(vcx, "details-member-more-u3");
     panel.read_with(vcx, |p, _| assert_eq!(p.member_menu(), Some(&uid("u3"))));
+}
+
+/// Board ChannelDetails "Show all 42 members": with only the recent authors
+/// held and a provider that can list the channel, the link asks for the whole
+/// list once; it is not offered without that or when the list is held.
+#[gpui::test]
+fn show_all_members_asks_for_the_whole_list_once(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut base = recent_src(&["u2", "u3"]);
+    base.list = true;
+    let s = cx.new(|_| base);
+    let s2 = s.clone();
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ChannelDetailsPanel::new(s2, cx));
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("details-members-show-all").is_some());
+    // The link stands in for the "full list is not available" note.
+    assert!(vcx.debug_bounds("details-members-recent").is_none());
+    click(vcx, "details-members-show-all");
+    assert_eq!(s.read_with(vcx, |s, _| s.loads), 1);
+    // Asked: the link goes while the answer is on its way.
+    assert!(vcx.debug_bounds("details-members-show-all").is_none());
+
+    // The provider cannot list members: no link.
+    let s = cx.new(|_| recent_src(&["u2", "u3"]));
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ChannelDetailsPanel::new(s, cx));
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("details-members-show-all").is_none());
+
+    // The whole list is held: no link.
+    let mut base = src();
+    base.list = true;
+    let s = cx.new(|_| base);
+    let (panel, vcx) = cx.add_window_view(move |_, cx| ChannelDetailsPanel::new(s, cx));
+    panel.update(vcx, |p, cx| p.set_tab(DetailsTab::Members, cx));
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("details-members-show-all").is_none());
 }

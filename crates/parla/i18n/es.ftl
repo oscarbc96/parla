@@ -153,10 +153,13 @@ media-viewer-pdf-note = Parla no dibuja las páginas de un PDF. Abre el archivo 
 ## Acerca de
 about-version = Parla { $version }
 about-licence = Licencia: MPL-2.0
-about-privacy = Privacidad
-about-terms = Condiciones
+about-website = Sitio web
+about-docs = Documentación
 about-licences = Licencias de terceros
 about-source = Código fuente
+about-release-notes = Notas de la versión
+about-privacy = Privacidad
+about-terms = Condiciones
 about-security = Informar de un problema de seguridad
 about-name = Parla
 about-tagline = Un cliente de chat de escritorio pequeño y rápido.

@@ -153,10 +153,13 @@ media-viewer-pdf-note = Parla no dibuixa les pàgines d'un PDF. Obre el fitxer a
 ## Quant a
 about-version = Parla { $version }
 about-licence = Llicència: MPL-2.0
-about-privacy = Privadesa
-about-terms = Condicions
+about-website = Lloc web
+about-docs = Documentació
 about-licences = Llicències de tercers
 about-source = Codi font
+about-release-notes = Notes de la versió
+about-privacy = Privadesa
+about-terms = Condicions
 about-security = Informar d'un problema de seguretat
 about-name = Parla
 about-tagline = Un client de xat d'escriptori petit i ràpid.
