@@ -631,6 +631,45 @@ async fn native_mute_and_leave_go_to_the_handle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn quit_leaves_a_native_call_and_tells_the_provider(cx: &mut TestAppContext) {
+    let (r, e) = native_setup(cx, "native", true);
+    join(&r.session, "C1", cx);
+    e.say(CallEvent::Live);
+    cx.run_until_parked();
+    let m = cx.update(|cx| cx.global::<CallManagerHandle>().0.clone());
+    let quit = m.update(cx, |m, cx| m.quit(cx));
+    quit.await;
+    cx.run_until_parked();
+    assert_eq!(e.0.leaves.load(Ordering::SeqCst), 1, "engine left");
+    assert!(
+        r.provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_))),
+        "provider told the user left"
+    );
+}
+
+#[gpui::test]
+async fn quit_tells_the_provider_a_window_call_ended(cx: &mut TestAppContext) {
+    let r = setup(cx, "window", true);
+    join(&r.session, "C1", cx);
+    r.fake.live();
+    cx.run_until_parked();
+    let m = cx.update(|cx| cx.global::<CallManagerHandle>().0.clone());
+    let quit = m.update(cx, |m, cx| m.quit(cx));
+    quit.await;
+    cx.run_until_parked();
+    assert_eq!(r.fake.kills(), 1);
+    assert!(
+        r.provider
+            .calls()
+            .iter()
+            .any(|c| matches!(c, domain::test_support::Call::LeaveHuddle(_)))
+    );
+}
+
+#[gpui::test]
 async fn native_left_event_ends_the_call(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "native", true);
     join(&r.session, "C1", cx);
