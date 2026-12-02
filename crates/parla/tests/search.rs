@@ -774,3 +774,50 @@ async fn in_narrow_windows_the_context_pane_gives_way_to_the_timeline(cx: &mut T
         "a wide window shows it"
     );
 }
+
+/// The picked order reaches the device's index: oldest first reads the
+/// oldest matches, newest first the newest. The provider's server orders
+/// come from its capabilities.
+#[gpui::test]
+async fn session_search_reads_the_device_in_the_picked_order(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    cx.executor().allow_parking();
+    let data = tempfile::tempdir().unwrap();
+    let (db, _guard) = cached_store(data.path()).await;
+    let newer = msg("C2", "1700000500.000000", "deploy again");
+    db.apply(
+        &ws(),
+        PersistOp::Messages {
+            conversation: cid("C2"),
+            messages: vec![newer],
+        },
+    )
+    .await
+    .unwrap();
+    let p = provider();
+    let s = cx.new(|cx| WorkspaceSession::new(p, Arc::new(db) as Arc<dyn Store>, cx));
+    cx.run_until_parked();
+    let first = |s: &gpui::Entity<WorkspaceSession>, cx: &mut TestAppContext| {
+        s.read_with(cx, |s, _| match s.search_results().rows.first() {
+            Some(r) => match &r.target {
+                SearchTarget::Message(id) => Some(id.ts.0.to_string()),
+                _ => None,
+            },
+            None => None,
+        })
+    };
+    for (sort, want) in [
+        (domain::SearchSort::Oldest, "1700000000.000000"),
+        (domain::SearchSort::Newest, "1700000500.000000"),
+    ] {
+        s.update(cx, |s, cx| {
+            s.search_sorted(SearchScope::Messages, "deploy".into(), sort, cx)
+        });
+        settle_app(cx, |cx| first(&s, cx).as_deref() == Some(want));
+        assert_eq!(s.read_with(cx, |s, _| s.search_results().rows.len()), 2);
+    }
+    assert!(
+        s.read_with(cx, |s, _| s.server_sorts().is_empty()),
+        "the fake provider's server orders nothing"
+    );
+}

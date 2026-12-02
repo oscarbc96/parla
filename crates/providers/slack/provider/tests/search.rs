@@ -67,6 +67,7 @@ fn query_escapes_names() {
         before: Some(jiff::civil::date(2026, 1, 2)),
         after: Some(jiff::civil::date(2025, 12, 31)),
         has: vec![Has::File, Has::Link, Has::Reaction, Has::Pin],
+        ..SearchQuery::default()
     };
     let s = to_query(&q, &names, &people);
     assert_eq!(
@@ -191,6 +192,12 @@ async fn provider_maps_hits_with_remote_source() {
         .await;
     let (p, _ws) = provider(&server).await;
     assert!(p.capabilities().search);
+    // Only `sort=timestamp`, `sort_dir=desc` is documented: the server
+    // applies newest first and nothing else.
+    assert_eq!(
+        p.capabilities().search_sorts,
+        &[domain::SearchSort::Newest][..]
+    );
 
     let q = SearchQuery {
         text: Arc::from("back"),

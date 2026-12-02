@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use domain::{Has, SearchQuery};
+use domain::{Has, SearchQuery, SearchSort};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row};
 use store::StoreError;
@@ -139,7 +139,9 @@ const PLAIN_COL: usize = 6;
 /// The filtered search statement and its arguments. Every row is the message
 /// columns of `store_impl` followed by the `bm25` rank (0 without text), so a
 /// hit and its message come from one read. Without text the newest messages
-/// come first, read in `messages_ts` order. Shared with the query-plan test.
+/// come first (the oldest for [`SearchSort::Oldest`]), read in `messages_ts`
+/// order; with text a time sort orders by time, else by rank. Shared with
+/// the query-plan test.
 pub(crate) fn filtered_sql(q: &SearchQuery, limit: usize) -> (String, Vec<Value>) {
     let fts = fts_query(&q.text);
     let mut args: Vec<Value> = Vec::new();
@@ -200,18 +202,29 @@ pub(crate) fn filtered_sql(q: &SearchQuery, limit: usize) -> (String, Vec<Value>
         format!("WHERE {}", wh.join(" AND "))
     };
     let cols = crate::store_impl::msg_cols("m");
+    // Oldest first reads the same index backwards: still no sort.
+    let dir = if q.sort == SearchSort::Oldest {
+        "ASC"
+    } else {
+        "DESC"
+    };
     let sql = if fts.is_some() {
+        let order = match q.sort {
+            SearchSort::Relevant => "r, m.ts_key DESC",
+            SearchSort::Newest => "m.ts_key DESC, r",
+            SearchSort::Oldest => "m.ts_key ASC, r",
+        };
         format!(
             "SELECT {cols}, bm25(messages_fts) AS r \
              FROM messages_fts \
              JOIN messages_fts_map f ON f.rowid = messages_fts.rowid \
              JOIN messages m ON m.conversation_id = f.conversation_id AND m.ts = f.ts \
-             {cond} ORDER BY r, m.ts_key DESC LIMIT {lim}"
+             {cond} ORDER BY {order} LIMIT {lim}"
         )
     } else {
         format!(
             "SELECT {cols}, 0.0 AS r FROM messages m \
-             {cond} ORDER BY m.ts_key DESC, m.ts DESC LIMIT {lim}"
+             {cond} ORDER BY m.ts_key {dir}, m.ts {dir} LIMIT {lim}"
         )
     };
     (sql, args)

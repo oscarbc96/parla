@@ -715,6 +715,102 @@ pub struct BrowseRowText {
     pub action_label: SharedString,
 }
 
+/// Which channels the browser shows (its chips). The provider pages by
+/// query only, so a filter applies to the pages loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowseFilter {
+    #[default]
+    All,
+    Joined,
+    NotJoined,
+}
+
+impl BrowseFilter {
+    pub const ALL: [BrowseFilter; 3] = [
+        BrowseFilter::All,
+        BrowseFilter::Joined,
+        BrowseFilter::NotJoined,
+    ];
+
+    fn keeps(self, r: &BrowseRow) -> bool {
+        match self {
+            BrowseFilter::All => true,
+            BrowseFilter::Joined => r.is_member,
+            BrowseFilter::NotJoined => !r.is_member,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            BrowseFilter::All => "all",
+            BrowseFilter::Joined => "joined",
+            BrowseFilter::NotJoined => "not-joined",
+        }
+    }
+
+    fn label(self, l: &Localizer) -> String {
+        match self {
+            BrowseFilter::All => t!(l, "channel-browse-filter-all").into_owned(),
+            BrowseFilter::Joined => t!(l, "channel-browse-filter-joined").into_owned(),
+            BrowseFilter::NotJoined => t!(l, "channel-browse-filter-not-joined").into_owned(),
+        }
+    }
+}
+
+/// The browser's order. The provider answers in its own recommended order
+/// only, so any other applies to the pages loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowseSort {
+    /// As the provider answered.
+    #[default]
+    Recommended,
+    Name,
+    /// Most members first; unknown counts last.
+    Members,
+}
+
+impl BrowseSort {
+    pub const ALL: [BrowseSort; 3] = [
+        BrowseSort::Recommended,
+        BrowseSort::Name,
+        BrowseSort::Members,
+    ];
+
+    fn key(self) -> &'static str {
+        match self {
+            BrowseSort::Recommended => "recommended",
+            BrowseSort::Name => "name",
+            BrowseSort::Members => "members",
+        }
+    }
+
+    fn label(self, l: &Localizer) -> String {
+        match self {
+            BrowseSort::Recommended => t!(l, "channel-browse-sort-recommended").into_owned(),
+            BrowseSort::Name => t!(l, "channel-browse-sort-name").into_owned(),
+            BrowseSort::Members => t!(l, "channel-browse-sort-members").into_owned(),
+        }
+    }
+}
+
+/// Indexes of the `rows` that `filter` keeps, in `sort` order.
+fn browse_order(rows: &[BrowseRow], filter: BrowseFilter, sort: BrowseSort) -> Vec<usize> {
+    let mut shown: Vec<usize> = (0..rows.len())
+        .filter(|&i| filter.keeps(&rows[i]))
+        .collect();
+    match sort {
+        BrowseSort::Recommended => {}
+        BrowseSort::Name => shown.sort_by(|&a, &b| {
+            rows[a]
+                .name
+                .to_lowercase()
+                .cmp(&rows[b].name.to_lowercase())
+        }),
+        BrowseSort::Members => shown.sort_by(|&a, &b| rows[b].members.cmp(&rows[a].members)),
+    }
+    shown
+}
+
 /// Wait after the last keystroke before the browser asks for a new page.
 pub const BROWSE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -748,6 +844,13 @@ pub struct ChannelBrowser {
     error: Option<String>,
     /// The channel a join is on its way for.
     joining: Option<ConversationId>,
+    filter: BrowseFilter,
+    sort: BrowseSort,
+    /// The sort menu is open.
+    sort_open: bool,
+    /// The rows shown, as indexes into `rows`: those `filter` keeps in
+    /// `sort` order, rebuilt when the rows, filter or sort change.
+    shown: Vec<usize>,
     _sub: Subscription,
 }
 
@@ -787,8 +890,56 @@ impl ChannelBrowser {
             has_more: false,
             error: None,
             joining: None,
+            filter: BrowseFilter::default(),
+            sort: BrowseSort::default(),
+            sort_open: false,
+            shown: Vec::new(),
             _sub: sub,
         }
+    }
+
+    pub fn filter(&self) -> BrowseFilter {
+        self.filter
+    }
+
+    pub fn sort(&self) -> BrowseSort {
+        self.sort
+    }
+
+    /// A filter chip: shows the loaded channels it keeps; later pages
+    /// ("Show more", a new query) go through it too.
+    pub fn set_filter(&mut self, filter: BrowseFilter, cx: &mut Context<Self>) {
+        self.filter = filter;
+        self.reshow();
+        cx.notify();
+    }
+
+    /// A pick in the sort menu: orders the loaded channels, later pages too.
+    pub fn set_sort(&mut self, sort: BrowseSort, cx: &mut Context<Self>) {
+        self.sort = sort;
+        self.sort_open = false;
+        self.reshow();
+        cx.notify();
+    }
+
+    fn toggle_sort_menu(&mut self, cx: &mut Context<Self>) {
+        self.sort_open = !self.sort_open;
+        cx.notify();
+    }
+
+    /// The rows shown, in the order shown.
+    pub fn shown_rows(&self) -> impl Iterator<Item = &BrowseRow> {
+        self.shown.iter().filter_map(|&i| self.rows.get(i))
+    }
+
+    /// Whether the filter or the order hides something of what the provider
+    /// has not sent yet, so the browser says it applies to the loaded pages.
+    pub fn within_loaded(&self) -> bool {
+        self.has_more && (self.filter != BrowseFilter::All || self.sort != BrowseSort::Recommended)
+    }
+
+    fn reshow(&mut self) {
+        self.shown = browse_order(&self.rows, self.filter, self.sort);
     }
 
     pub fn query(&self, cx: &App) -> String {
@@ -861,6 +1012,7 @@ impl ChannelBrowser {
         self.has_more = has_more;
         self.loading = false;
         self.relabel(cx);
+        self.reshow();
         self.error = None;
         cx.notify();
     }
@@ -877,8 +1029,11 @@ impl ChannelBrowser {
         self.error.as_deref()
     }
 
+    /// Join (or open) the `ix`th row shown.
     fn join(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(r) = self.rows.get(ix) else { return };
+        let Some(r) = self.shown.get(ix).and_then(|&i| self.rows.get(i)) else {
+            return;
+        };
         if r.is_member {
             cx.emit(ChannelBrowserEvent::Open(r.id.clone()));
         } else if self.joining.is_none() {
@@ -904,11 +1059,12 @@ impl ChannelBrowser {
 }
 
 impl Render for ChannelBrowser {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
         let l = i18n::gpui::localizer(cx);
+        let controls = self.render_controls(window, cx);
         let mut list = div()
             .id("browse-list")
             .debug_selector(|| "browse-list".into())
@@ -920,7 +1076,11 @@ impl Render for ChannelBrowser {
             // footer stays on screen.
             .min_h_0()
             .overflow_y_scroll();
-        for (ix, (r, text)) in self.rows.iter().zip(&self.texts).enumerate() {
+        let shown = self
+            .shown
+            .iter()
+            .filter_map(|&i| Some((self.rows.get(i)?, self.texts.get(i)?)));
+        for (ix, (r, text)) in shown.enumerate() {
             let busy = self.joining.as_ref() == Some(&r.id);
             let sel = if r.is_member {
                 format!("browse-open-{ix}")
@@ -1046,15 +1206,17 @@ impl Render for ChannelBrowser {
         // "6 results for “design”" once a search has rows.
         let query = self.query.read(cx).text().trim().to_string();
         let results =
-            (!query.is_empty() && !self.rows.is_empty() && self.error.is_none()).then(|| {
+            (!query.is_empty() && !self.shown.is_empty() && self.error.is_none()).then(|| {
                 t!(
                     l,
                     "channel-browse-results",
-                    count = self.rows.len(),
+                    count = self.shown.len(),
                     query = query.clone()
                 )
                 .into_owned()
             });
+        let within = (self.within_loaded() && self.error.is_none())
+            .then(|| t!(l, "channel-browse-within-loaded").into_owned());
         let status = if let Some(e) = &self.error {
             Some(hint(e.clone(), true, &theme))
         } else if self.loading && self.rows.is_empty() {
@@ -1066,6 +1228,12 @@ impl Render for ChannelBrowser {
         } else if self.rows.is_empty() {
             Some(hint(
                 t!(l, "channel-browse-empty").into_owned(),
+                false,
+                &theme,
+            ))
+        } else if self.shown.is_empty() {
+            Some(hint(
+                t!(l, "channel-browse-filtered-empty").into_owned(),
                 false,
                 &theme,
             ))
@@ -1125,12 +1293,20 @@ impl Render for ChannelBrowser {
                 )
                 .child(div().flex_1().min_w_0().child(self.query.clone())),
         )
+        .child(controls)
         .children(results.map(|r| {
             div()
                 .debug_selector(|| "browse-count".into())
                 .text_size(metrics::FONT_SIZE_XS)
                 .text_color(tokens.text_subtle)
                 .child(r)
+        }))
+        .children(within.map(|w| {
+            div()
+                .debug_selector(|| "browse-within-loaded".into())
+                .text_size(metrics::FONT_SIZE_XS)
+                .text_color(tokens.text_subtle)
+                .child(w)
         }))
         .children(status.map(|s| s.debug_selector(|| "browse-status".into())))
         .child(list)
@@ -1161,6 +1337,100 @@ impl Render for ChannelBrowser {
                     |d, _, cx| d.cancel(cx),
                 )),
         )
+    }
+}
+
+impl ChannelBrowser {
+    /// The filter chips and the sort (board CreateChannel's browser:
+    /// "All channels  Joined  Not joined ... Sort  Most members ⌄").
+    fn render_controls(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let colors = *theme.colors();
+        let tokens = parla_tokens(&theme);
+        let l = i18n::gpui::localizer(cx);
+        let mut row = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(metrics::SPACE_4);
+        for f in BrowseFilter::ALL {
+            let on = self.filter == f;
+            let fg = if on {
+                tokens.accent_soft_text
+            } else {
+                colors.text_muted
+            };
+            let chip = crate::settings_controls::chip(
+                format!("browse-filter-{}", f.key()),
+                f.label(&l),
+                on,
+                &colors,
+                tokens.accent_soft_text,
+            )
+            .gap(metrics::SPACE_2)
+            .role(gpui::Role::RadioButton)
+            .aria_selected(on)
+            .when(f == BrowseFilter::All, |d| {
+                // The board's All chip leads with the channel hash; the
+                // label is added first, so the row is reversed.
+                d.flex_row_reverse().child(
+                    crate::icon::Icon::new(crate::icon::IconName::Hash)
+                        .size(metrics::ICON_SIZE_SM)
+                        .color(fg),
+                )
+            });
+            row = row.child(crate::controls::on_activate(chip, cx, move |b, _, cx| {
+                b.set_filter(f, cx)
+            }));
+        }
+        let current = self.sort.label(&l);
+        let trigger = crate::settings_controls::pill_trigger(
+            "browse-sort",
+            current.clone(),
+            self.sort_open,
+            &colors,
+        )
+        .role(gpui::Role::Button)
+        .aria_label(t!(l, "channel-browse-sort-label", sort = current).into_owned());
+        let trigger = crate::controls::on_activate(trigger, cx, |b, _, cx| b.toggle_sort_menu(cx));
+        let options = self.sort_open.then(|| {
+            BrowseSort::ALL
+                .into_iter()
+                .map(|s| {
+                    let el = crate::settings_controls::select_option(
+                        format!("browse-sort-{}", s.key()),
+                        s.label(&l),
+                        s == self.sort,
+                        &colors,
+                    );
+                    crate::controls::on_activate(el, cx, move |b, _, cx| b.set_sort(s, cx))
+                })
+                .collect()
+        });
+        let this = cx.entity();
+        let select = crate::settings_controls::select_below(
+            "browse-sort",
+            trigger,
+            crate::settings_controls::PILL_HEIGHT,
+            options,
+            &colors,
+            move |_, cx| {
+                this.update(cx, |b, cx| {
+                    b.sort_open = false;
+                    cx.notify();
+                })
+            },
+            window,
+            cx,
+        );
+        row.child(div().flex_1())
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .child(t!(l, "channel-browse-sort").into_owned()),
+            )
+            .child(select)
     }
 }
 

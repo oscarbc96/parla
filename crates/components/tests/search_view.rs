@@ -16,7 +16,7 @@ struct Src {
 }
 
 impl SearchSource for Src {
-    fn search(&mut self, scope: SearchScope, input: String, _: &mut App) {
+    fn search(&mut self, scope: SearchScope, input: String, _: domain::SearchSort, _: &mut App) {
         self.calls.push((scope, input));
     }
     fn search_results(&self) -> &SearchResults {

@@ -118,6 +118,12 @@ first, last}` (live capture), so the next page is `page + 1` until
 settles (250 ms after the last key) and drops the page on its way when the
 text changes again.
 
+The browser's Joined / Not joined chips and its Name / Most members sort
+apply to the pages loaded: only `sort=recommended`, `exclude_my_channels=0` and
+`search_only_my_channels=false` were captured, so Parla does not send other
+values. A "Newest" sort is left out: the captured items carry a `timestamp`
+whose meaning is not known, and no `created`.
+
 Stars are one-way for now: Parla sends `stars.add` and `stars.remove` but
 does not read the stars back at start (no cheap list call captured), so a
 star set in another client does not show in Parla.

@@ -861,7 +861,14 @@ impl ThreadSource for ScenarioSession {
 }
 
 impl components::SearchSource for ScenarioSession {
-    fn search(&mut self, _scope: components::SearchScope, _input: String, _cx: &mut App) {}
+    fn search(
+        &mut self,
+        _scope: components::SearchScope,
+        _input: String,
+        _sort: domain::SearchSort,
+        _cx: &mut App,
+    ) {
+    }
     fn search_results(&self) -> &components::SearchResults {
         &self.search
     }

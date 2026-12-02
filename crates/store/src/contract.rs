@@ -1003,6 +1003,45 @@ pub async fn search_filtered_empty_text_lists_newest(s: &dyn Store) {
     assert_eq!(got[0].source, domain::HitSource::Local);
 }
 
+/// A newest or oldest sort orders the device's hits by time, with and
+/// without text, so the first page holds the newest (or oldest) matches.
+pub async fn search_filtered_sorts_by_time(s: &dyn Store) {
+    let w = ws("a");
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            by("u1", msg("C1", D2, "deploy two")),
+            by("u1", msg("C1", D1, "deploy deploy deploy one")),
+            by("u1", msg("C1", D3, "deploy three")),
+        ],
+    )
+    .await;
+    let days = |hits: Vec<domain::MessageHit>| {
+        hits.iter()
+            .map(|h| h.message.id.ts.0[..10].to_string())
+            .collect::<Vec<_>>()
+    };
+    for text in ["deploy", ""] {
+        let mut f = q();
+        f.text = Arc::from(text);
+        f.authors = vec![uid("u1")];
+        f.sort = domain::SearchSort::Newest;
+        assert_eq!(
+            days(s.search_filtered(&w, &f, 2).await.unwrap()),
+            ["1704300000", "1704200000"],
+            "newest, text {text:?}"
+        );
+        f.sort = domain::SearchSort::Oldest;
+        assert_eq!(
+            days(s.search_filtered(&w, &f, 2).await.unwrap()),
+            ["1704100000", "1704200000"],
+            "oldest, text {text:?}"
+        );
+    }
+}
+
 pub async fn search_filtered_has_file(s: &dyn Store) {
     let w = ws("a");
     let mut with_file = by("u1", msg("C1", D1, "see attached"));

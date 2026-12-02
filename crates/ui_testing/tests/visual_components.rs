@@ -581,6 +581,7 @@ plain_tests!(
     workspace_remove_confirm,
     delete_all_confirm,
     channel_browser_loading,
+    channel_browser_filtered,
     channel_browser_empty,
     channel_browser_error,
     channel_details_about_admin,
@@ -624,6 +625,8 @@ plain_tests!(
     search_results,
     search_offline,
     search_preview,
+    search_sort_menu,
+    search_sorted_oldest,
 );
 
 #[test]
