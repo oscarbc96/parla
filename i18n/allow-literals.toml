@@ -617,6 +617,11 @@ reason = "diagnostic detail of a preview render error; the timeline shows its lo
 
 [[allow]]
 path = "crates/parla/src/plugins/manager.rs"
+literal = "the {id} plugin is disabled"
+reason = "diagnostic detail of a plugin call refused for a disabled plugin; callers already skip disabled plugins, so it is never shown"
+
+[[allow]]
+path = "crates/parla/src/plugins/manager.rs"
 literal = "the plugin is not installed"
 reason = "diagnostic detail of a preview or view event error; the timeline shows its localized Failed state instead"
 
