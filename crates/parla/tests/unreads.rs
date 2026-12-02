@@ -289,3 +289,45 @@ async fn next_unread_opens_from_anywhere(cx: &mut TestAppContext) {
         Some(cid("C1"))
     );
 }
+
+#[gpui::test]
+async fn read_marker_requests_of_one_conversation_go_out_one_at_a_time(cx: &mut TestAppContext) {
+    use domain::test_support::Op;
+    let _dir = init(cx);
+    let p = provider();
+    p.add_message(msg("C1", "3.000000", "three"));
+    let s = cx.new(|cx| WorkspaceSession::new(p.clone(), store(), cx));
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    cx.run_until_parked();
+    let unread_at = |c: &str, t: &str| MessageId {
+        conversation: cid(c),
+        ts: ts(t),
+    };
+    let marks = |p: &FakeProvider, c: &str| -> Vec<_> {
+        p.calls()
+            .into_iter()
+            .filter_map(|k| match k {
+                Call::MarkRead { conversation, ts } if conversation == cid(c) => Some(ts),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = marks(&p, "C1").len();
+    p.hold(Op::MarkRead);
+    s.update(cx, |s, cx| s.mark_unread(unread_at("C1", "3.000000"), cx));
+    cx.run_until_parked();
+    s.update(cx, |s, cx| s.mark_unread(unread_at("C1", "2.000000"), cx));
+    s.update(cx, |s, cx| s.mark_unread(unread_at("C1", "1.000000"), cx));
+    cx.run_until_parked();
+    assert_eq!(marks(&p, "C1").len(), before + 1, "{:?}", p.calls());
+    // Another conversation is not blocked by the held one.
+    s.update(cx, |s, cx| s.mark_unread(unread_at("C2", "1.000000"), cx));
+    cx.run_until_parked();
+    assert_eq!(marks(&p, "C2").len(), 1);
+    p.release();
+    cx.run_until_parked();
+    let c1 = marks(&p, "C1");
+    assert_eq!(c1.len(), before + 2, "{c1:?}");
+    assert_eq!(c1.last().unwrap(), &ts("1.000000").just_before());
+}

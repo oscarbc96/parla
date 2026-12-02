@@ -856,7 +856,7 @@ impl ChatProvider for FakeProvider {
                 Ok(())
             }
         };
-        Box::pin(ready(r))
+        Self::answer(&mut g, Op::MarkRead, r)
     }
 
     fn history_between(
