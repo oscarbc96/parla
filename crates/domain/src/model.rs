@@ -277,6 +277,9 @@ pub enum ProviderEvent {
         ts: MessageTs,
     },
     FileDeleted(FileId),
+    /// A file changed (thumbnail ready, rename): replaces that file on every held
+    /// message carrying it and keeps the rest of the message.
+    FileChanged(FileRef),
     CustomEmojiChanged,
     DndChanged {
         user: UserId,

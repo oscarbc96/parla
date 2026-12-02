@@ -196,19 +196,23 @@ async fn messages_carry_files_and_file_change_refreshes() {
     let posted = posted.expect("message posted");
     assert_eq!(posted.files.len(), 1);
     assert!(posted.files[0].video.is_none());
-    let mut updated = None;
+    // Only the file travels: never a whole (possibly stale) message.
+    let mut changed = None;
     for _ in 0..30 {
-        if let ProviderEvent::MessageUpdated(m) = next(&mut ev).await {
-            updated = Some(m);
-            break;
+        match next(&mut ev).await {
+            ProviderEvent::FileChanged(f) => {
+                changed = Some(f);
+                break;
+            }
+            ProviderEvent::MessageUpdated(_) => {
+                panic!("a file change must not replace the message")
+            }
+            _ => {}
         }
     }
-    let updated = updated.expect("message updated");
-    assert_eq!(updated.id, posted.id);
-    let v = updated.files[0]
-        .video
-        .as_ref()
-        .expect("renditions after refresh");
+    let changed = changed.expect("file changed");
+    assert_eq!(changed.id, posted.files[0].id);
+    let v = changed.video.as_ref().expect("renditions after refresh");
     assert!(v.mp4_low.is_some());
 }
 

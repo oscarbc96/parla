@@ -182,7 +182,7 @@ impl Shared {
             .collect()
     }
 
-    /// `files.info` for a changed file, then a full `MessageUpdated` per message holding it.
+    /// `files.info` for a changed file, then one `FileChanged` event.
     async fn refresh_file(&self, file_id: &str) {
         let _one_at_a_time = self.files_read.lock().await;
         // Cleared before the read so a change that lands during it queues another.
@@ -200,21 +200,33 @@ impl Shared {
             }
         };
         let fresh = map_file(&info);
-        for mut m in self.messages_with_file(file_id) {
-            m.files = m
-                .files
-                .iter()
-                .map(|f| {
-                    if f.id == fresh.id {
-                        fresh.clone()
-                    } else {
-                        f.clone()
-                    }
-                })
-                .collect();
-            self.index_files(&m);
-            self.emit(ProviderEvent::MessageUpdated(m));
+        // Only the file travels: the remembered messages go stale (reactions,
+        // replies), so the domain patches its own held copies.
+        {
+            let mut q = self.file_msgs.lock().unwrap();
+            for m in q
+                .iter_mut()
+                .filter(|m| m.files.iter().any(|f| f.id == fresh.id))
+            {
+                m.files = m
+                    .files
+                    .iter()
+                    .map(|f| {
+                        if f.id == fresh.id {
+                            fresh.clone()
+                        } else {
+                            f.clone()
+                        }
+                    })
+                    .collect();
+            }
         }
+        self.emit(ProviderEvent::FileChanged(fresh));
+    }
+
+    /// Forgets a deleted message so a later file change cannot revive it.
+    fn forget_message(&self, id: &domain::MessageId) {
+        self.file_msgs.lock().unwrap().retain(|m| m.id != *id);
     }
 
     /// Pages `users.list`: the first [`USERS_BOOT_PAGES`] go to `head`, later
@@ -619,6 +631,10 @@ async fn pump(sh: Arc<Shared>, mut rx: mpsc::Receiver<ConnEvent>) {
                         ProviderEvent::MessageUpdated(m) => {
                             sh.index_files(&m);
                             sh.emit(ProviderEvent::MessageUpdated(m));
+                        }
+                        ProviderEvent::MessageDeleted(id) => {
+                            sh.forget_message(&id);
+                            sh.emit(ProviderEvent::MessageDeleted(id));
                         }
                         other => sh.emit(other),
                     }

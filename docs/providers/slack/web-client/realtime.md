@@ -118,6 +118,10 @@ ignored), `im_marked`/`group_marked`/`mpim_marked` (same shape as
 `crates/providers/slack/realtime/tests/fixtures/events/` are hand-written
 from the public event docs.
 
+`file_shared` and `file_change` for a file on a remembered message trigger one
+`files.info`; the provider emits only the refreshed file (`FileChanged`), never
+the whole message, so reactions and replies that arrived later are kept.
+
 ### People events (ws)
 
 `dnd_updated`, `dnd_updated_user` (`user`, `dnd_status`) and `pref_change`

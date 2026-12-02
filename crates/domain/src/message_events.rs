@@ -77,11 +77,11 @@ fn holds(m: &Message, file: &FileId) -> bool {
     m.files.iter().any(|f| f.id == *file && !f.tombstone)
 }
 
-/// Marks the file deleted on every held message that carries it.
-pub(crate) fn file_deleted(state: &mut WorkspaceState, file: FileId, fx: &mut Vec<Effect>) {
+/// Ids of the held messages for which `pred` holds, each once.
+fn held_ids(state: &WorkspaceState, pred: impl Fn(&Message) -> bool) -> Vec<MessageId> {
     let mut ids: Vec<MessageId> = Vec::new();
     let mut note = |m: &Message| {
-        if holds(m, &file) && !ids.contains(&m.id) {
+        if pred(m) && !ids.contains(&m.id) {
             ids.push(m.id.clone());
         }
     };
@@ -95,7 +95,12 @@ pub(crate) fn file_deleted(state: &mut WorkspaceState, file: FileId, fx: &mut Ve
         t.replies.messages().iter().for_each(&mut note);
     }
     state.referenced.values().for_each(&mut note);
-    for id in ids {
+    ids
+}
+
+/// Marks the file deleted on every held message that carries it.
+pub(crate) fn file_deleted(state: &mut WorkspaceState, file: FileId, fx: &mut Vec<Effect>) {
+    for id in held_ids(state, |m| holds(m, &file)) {
         threads::for_each_copy(state, &id, |m| {
             m.files = m
                 .files
@@ -113,4 +118,32 @@ pub(crate) fn file_deleted(state: &mut WorkspaceState, file: FileId, fx: &mut Ve
         .emit(&id, fx);
     }
     fx.push(Effect::Persist(PersistOp::FileDeleted(file)));
+}
+
+/// Replaces the file on every held message that carries it, keeping reactions,
+/// the thread summary and Parla's flags, and persists each patched message once.
+/// A message the domain does not hold is never written.
+pub(crate) fn file_changed(state: &mut WorkspaceState, file: FileRef, fx: &mut Vec<Effect>) {
+    for id in held_ids(state, |m| m.files.iter().any(|f| f.id == file.id)) {
+        let mut patched: Option<Message> = None;
+        threads::for_each_copy(state, &id, |m| {
+            m.files = m
+                .files
+                .iter()
+                .map(|f| {
+                    if f.id == file.id {
+                        file.clone()
+                    } else {
+                        f.clone()
+                    }
+                })
+                .collect();
+            patched = Some(m.clone());
+            true
+        })
+        .emit(&id, fx);
+        if let Some(m) = patched {
+            fx.push(Effect::Persist(PersistOp::ReplaceMessage(m)));
+        }
+    }
 }
