@@ -1006,3 +1006,99 @@ async fn a_silent_notification_plays_no_sound(cx: &mut TestAppContext) {
     });
     assert_eq!(*sound.0.borrow(), 0);
 }
+
+/// One window over the fake workspaces `w1..w3`, with a recording notifier.
+struct Windowed {
+    _env: support::Env,
+    _dir: tempfile::TempDir,
+    w: Entity<parla::workspaces::Workspaces>,
+    window: gpui::WindowHandle<parla::root_view::RootView>,
+    fake: FakeNotifier,
+}
+
+fn windowed(cx: &mut TestAppContext) -> Windowed {
+    use parla::workspaces::WorkspacesHandle;
+    let e = support::env(cx, "{}");
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeNotifier::default();
+    cx.update(|cx| Notifications::new(Rc::new(fake.clone())).install(cx));
+    let w = support::workspaces(cx, &e);
+    cx.update(|cx| {
+        i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        cx.set_global(parla::removal::AppDirs {
+            data: dir.path().join("data"),
+            cache: dir.path().join("cache"),
+        });
+        cx.set_global(WorkspacesHandle(w.clone()));
+    });
+    let registry = e.registry.clone();
+    let window = cx.add_window(move |window, cx| {
+        let w = cx.global::<WorkspacesHandle>().0.clone();
+        parla::root_view::RootView::with_workspaces_on(&registry, w, None, window, cx)
+    });
+    support::settle(cx);
+    // Parla is frontmost.
+    f_activate(cx, &window);
+    Windowed {
+        _env: e,
+        _dir: dir,
+        w,
+        window,
+        fake,
+    }
+}
+
+fn f_activate(cx: &mut TestAppContext, window: &gpui::WindowHandle<parla::root_view::RootView>) {
+    window.update(cx, |_, w, _| w.activate_window()).unwrap();
+    cx.run_until_parked();
+}
+
+fn live_post_to(f: &Windowed, cx: &mut TestAppContext, ws: &str, id: &str) {
+    let p = f
+        ._env
+        .providers
+        .iter()
+        .find(|p| p.workspace().id.0 == ws)
+        .unwrap()
+        .clone();
+    let mut m = msg("D1", "9.000000", id);
+    m.author = Some(uid("u2"));
+    p.push(ProviderEvent::MessagePosted(m));
+    support::settle(cx);
+}
+
+#[gpui::test]
+async fn a_post_in_a_conversation_of_a_workspace_not_shown_still_notifies(cx: &mut TestAppContext) {
+    let f = windowed(cx);
+    // D1 is open in w2, then the window switches to w1.
+    f.w.update(cx, |w, cx| {
+        w.activate_in(Some(f.window.window_id()), &support::key("w2"), cx)
+    });
+    support::settle(cx);
+    let s2 =
+        f.w.read_with(cx, |w, _| w.session(&support::key("w2")).unwrap());
+    s2.update(cx, |s, cx| s.open(cid("D1"), cx));
+    support::settle(cx);
+    f.w.update(cx, |w, cx| {
+        w.activate_in(Some(f.window.window_id()), &support::key("w1"), cx)
+    });
+    support::settle(cx);
+    live_post_to(&f, cx, "w2", "hello from w2");
+    assert_eq!(f.fake.shows(), 1);
+}
+
+#[gpui::test]
+async fn a_post_in_the_conversation_on_screen_stays_quiet(cx: &mut TestAppContext) {
+    let f = windowed(cx);
+    f.w.update(cx, |w, cx| {
+        w.activate_in(Some(f.window.window_id()), &support::key("w2"), cx)
+    });
+    support::settle(cx);
+    let s2 =
+        f.w.read_with(cx, |w, _| w.session(&support::key("w2")).unwrap());
+    s2.update(cx, |s, cx| s.open(cid("D1"), cx));
+    support::settle(cx);
+    assert!(cx.update(|cx| cx.active_window().is_some()));
+    live_post_to(&f, cx, "w2", "hello from w2");
+    assert_eq!(f.fake.shows(), 0);
+}

@@ -2281,6 +2281,26 @@ impl WorkspaceSession {
         .detach();
     }
 
+    /// The conversation the front window shows for this workspace, and
+    /// whether a Parla window is in front. A main window on another
+    /// workspace, Settings or the call window show none of ours.
+    fn screen_focus(&self, c: &ConversationId, cx: &App) -> (Option<ConversationId>, bool) {
+        let Some(active) = cx.active_window() else {
+            return (None, false);
+        };
+        let Some(w) = cx.try_global::<crate::workspaces::WorkspacesHandle>() else {
+            return (self.selected.clone(), true);
+        };
+        let (w, id) = (w.0.read(cx), active.window_id());
+        let ws = &self.state.workspace;
+        let shown = if w.is_main_window(id) {
+            w.shown_in(id) == Some(ws) && self.selected.as_ref() == Some(c)
+        } else {
+            crate::popout::shows_conversation(id, ws, c, cx)
+        };
+        (shown.then(|| c.clone()), true)
+    }
+
     /// Asks `domain::notify::decide` about a live post and shows the result.
     fn maybe_notify(&self, conversation: &ConversationId, message: &MessageId, cx: &mut App) {
         let Some(hub) = cx.try_global::<Notifications>().cloned() else {
@@ -2302,6 +2322,7 @@ impl WorkspaceSession {
             .and_then(|u| self.state.members.get(u))
             .map(|a| a.display_name.to_string())
             .unwrap_or_default();
+        let (focused, window_active) = self.screen_focus(conversation, cx);
         let now_ts = components::now(cx);
         let local = now_ts.to_zoned_datetime(jiff::tz::TimeZone::system());
         let ctx = NotifyContext {
@@ -2337,8 +2358,8 @@ impl WorkspaceSession {
                     ts: root.clone(),
                 })
             }),
-            focused: self.selected.as_ref(),
-            window_active: cx.active_window().is_some(),
+            focused: focused.as_ref(),
+            window_active,
             user_groups: Some(&self.state.user_groups),
         };
         if let Some(n) = decide(&ctx, &self.state.workspace, conv, m, &author) {
