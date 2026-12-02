@@ -39,6 +39,7 @@ use themes::{ActiveTheme as _, Appearance, ThemeKind, ThemeRegistry, metrics};
 mod accounts_page;
 mod advanced_page;
 mod ai_page;
+mod budget_readout;
 mod calls_page;
 mod device_tests;
 mod gif_page;
@@ -52,6 +53,10 @@ mod theme_editor_page;
 pub use accounts_page::{CACHE_MB_STEPS, PrivacyChange, RETENTION_STEPS, StorageChange};
 pub use advanced_page::{AdvancedChange, IMAGE_CACHE_STEPS, LEAN_STEPS, MESSAGE_WINDOW_STEPS};
 pub use ai_page::{AiChange, AiStatus};
+pub use budget_readout::{
+    BudgetLimits, PinnedReadout, READOUT_INTERVAL, Reading, Readings, ReadoutRow, ReadoutSampler,
+    readings_between, readout_rows,
+};
 pub use calls_page::{CallsChange, RINGTONE_CHIME, RINGTONE_NONE};
 pub use device_tests::TestState;
 pub use gif_page::{
@@ -688,6 +693,9 @@ pub struct SettingsView {
     /// The AI page's endpoint field, model list and connection state, made
     /// on first show.
     ai: Option<ai_page::AiUi>,
+    /// The Advanced page's "Right now" readout; its timer exists only while
+    /// the page is on screen.
+    readout: budget_readout::LiveReadout,
 }
 
 /// Whether the card of theme `name` is marked: in System mode both
@@ -788,6 +796,7 @@ impl SettingsView {
             desktop_icon: DesktopIcon::current(),
             link_handler: None,
             ai: None,
+            readout: Default::default(),
         }
     }
 
@@ -895,6 +904,9 @@ impl SettingsView {
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if page != Page::Calls {
             self.stop_device_tests(cx);
+        }
+        if page != Page::Advanced {
+            self.stop_readout();
         }
         self.page = page;
         if page == Page::Mcp {
@@ -3485,6 +3497,8 @@ impl Render for SettingsView {
         {
             self.lock_sub = Some(cx.observe(&h, |_, _, cx| cx.notify()));
         }
+        // The Advanced page's readout runs only while that page is on screen.
+        self.sync_readout(window, cx);
         if crate::idle_lock::is_locked(cx) {
             let focus = self
                 .lock_focus
@@ -3536,7 +3550,7 @@ impl Render for SettingsView {
             }
             Page::Plugins => self.plugins_page(window, &l, cx),
             Page::Ai => self.ai_page(window, &l, cx),
-            Page::Advanced => self.advanced_page(&l, cx),
+            Page::Advanced => self.advanced_page(window, &l, cx),
         };
         let header = self.header(window, &l, cx);
         let nav = self.nav(&l, cx);

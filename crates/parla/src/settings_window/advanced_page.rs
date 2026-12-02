@@ -1,14 +1,14 @@
 //! The Advanced page of the Settings window (the SettingsAdvanced board): the
 //! memory bounds (image cache, messages kept per conversation, lean mode
-//! delay) and a danger zone with Reset all settings and Delete local data,
-//! each behind a confirmation, and Logs and diagnostics: the log level, Open
+//! delay), the "Right now" budget readout (`budget_readout`), a danger zone
+//! with Reset all settings and Delete local data, each behind a confirmation, and Logs and diagnostics: the log level, Open
 //! logs folder and a redacted Export diagnostics. The message window, the
 //! lean delay and the log level apply at once; the image cache the next time
 //! Parla starts.
 
 use components::controls::{ButtonKind, button_small, on_activate_app, small_button_with_icon};
 use components::settings_controls::{segment, segmented, settings_row};
-use gpui::{Context, div, prelude::*};
+use gpui::{Context, Window, div, prelude::*};
 use settings::LogLevel;
 use themes::{ActiveTheme as _, metrics};
 
@@ -62,6 +62,7 @@ impl SettingChange for AdvancedChange {
 impl SettingsView {
     pub(super) fn advanced_page(
         &mut self,
+        window: &Window,
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
@@ -82,7 +83,7 @@ impl SettingsView {
             |s| s.performance.image_cache_mb,
             AdvancedChange::ImageCacheMb,
         );
-        let window = self.stepper_control(
+        let message_window = self.stepper_control(
             cx,
             "settings-message-window",
             p.message_window,
@@ -126,7 +127,7 @@ impl SettingsView {
             .child(settings_row(
                 t!(l, "settings-advanced-message-window").into_owned(),
                 None,
-                window,
+                message_window,
                 &colors,
                 subtle,
             ))
@@ -295,6 +296,14 @@ impl SettingsView {
                 "settings-memory-desc",
                 memory_body,
                 true,
+                cx,
+            ))
+            .child(Self::section(
+                l,
+                "settings-readout-title",
+                "settings-readout-desc",
+                self.readout_body(window, l, cx),
+                false,
                 cx,
             ))
             .child(Self::section(
