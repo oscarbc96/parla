@@ -55,11 +55,15 @@ impl ContentEncoder for SlackEncoder {
             let label = &text[s.range.clone()];
             let tok = match &s.inline {
                 Inline::Link { url, .. } if !url.is_empty() => {
+                    // The receiver splits at the first `|`, so one in the URL is
+                    // written percent-encoded.
+                    let enc = url.replace('|', "%7C");
                     let mut t = String::from("<");
-                    escape_into(&mut t, url);
-                    if label != &**url {
+                    escape_into(&mut t, &enc);
+                    if label != &**url && label != enc {
                         t.push('|');
-                        escape_into(&mut t, label);
+                        // A label cannot span lines: the block parser splits first.
+                        escape_into(&mut t, &label.replace(['\r', '\n'], " "));
                     }
                     t.push('>');
                     t
