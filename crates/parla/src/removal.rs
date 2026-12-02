@@ -85,14 +85,17 @@ pub fn remove_config(paths: &settings::ConfigPaths, settings: bool) -> io::Resul
     remove_dir_all_checked(&paths.workspaces_dir)
 }
 
-/// Removes `ai.cloud_consent` from the kept settings and, when they name a
-/// cloud provider, that provider with its endpoint and model: the AI page
-/// comes back on Ollama's defaults rather than a provider without its key.
+/// Removes `ai.cloud_consent` and `ai.semantic_search` from the kept
+/// settings and, when they name a cloud provider, that provider with its
+/// endpoint and model: the AI page comes back on Ollama's defaults rather
+/// than a provider without its key.
 fn withdraw_cloud_consent(file: &Path) -> io::Result<()> {
     let cloud = settings::layer_value(file, &["ai", "provider"])
         .and_then(|v| serde_json::from_value::<settings::AiProvider>(v).ok())
         .is_some_and(settings::AiProvider::is_cloud);
     settings::remove_key_in_file(file, &["ai", "cloud_consent"])?;
+    // Semantic search is off again: its indexes went with the data.
+    settings::remove_key_in_file(file, &["ai", "semantic_search"])?;
     if cloud {
         for key in ["provider", "endpoint", "model", "embeddings_model"] {
             settings::remove_key_in_file(file, &["ai", key])?;

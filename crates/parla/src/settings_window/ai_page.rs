@@ -21,7 +21,8 @@ use components::settings_controls::{
 };
 use components::text_input::{TextInput, TextInputEvent};
 use gpui::{
-    Context, Entity, Focusable as _, KeyDownEvent, Subscription, Task, Window, div, prelude::*,
+    Context, Entity, Focusable as _, KeyDownEvent, SharedString, Subscription, Task, Window, div,
+    prelude::*,
 };
 use settings::AiProvider;
 use themes::{ActiveTheme as _, metrics};
@@ -40,6 +41,7 @@ pub enum AiChange {
     Endpoint(String),
     Model(Option<String>),
     EmbeddingsModel(Option<String>),
+    SemanticSearch(bool),
     /// The cloud providers the user consented to (`["anthropic"]`).
     CloudConsent(Vec<String>),
 }
@@ -52,13 +54,14 @@ impl SettingChange for AiChange {
             Self::Endpoint(_) => &["ai", "endpoint"],
             Self::Model(_) => &["ai", "model"],
             Self::EmbeddingsModel(_) => &["ai", "embeddings_model"],
+            Self::SemanticSearch(_) => &["ai", "semantic_search"],
             Self::CloudConsent(_) => &["ai", "cloud_consent"],
         })
     }
 
     fn raw_json(&self) -> String {
         match self {
-            Self::Enabled(v) => json_text(v),
+            Self::Enabled(v) | Self::SemanticSearch(v) => json_text(v),
             Self::Provider(v) => json_text(v),
             Self::Endpoint(v) => json_text(v),
             Self::Model(v) | Self::EmbeddingsModel(v) => json_text(v),
@@ -113,6 +116,8 @@ pub(super) struct AiUi {
     /// The last Save or Remove failed.
     key_failed: bool,
     _key_task: Option<Task<()>>,
+    /// Redraws the index table as the indexer reports.
+    _index_sub: Subscription,
 }
 
 fn provider_icon(p: AiProvider) -> IconName {
@@ -168,7 +173,11 @@ impl SettingsView {
             });
             // Save turns on as soon as there is something to save.
             let key_sub = cx.subscribe(&key, |_, _, _: &TextInputEvent, cx| cx.notify());
+            let index_sub =
+                cx.observe_global::<crate::semantic_index::SemanticIndexer>(|_, cx| cx.notify());
+            crate::semantic_index::refresh_stats(cx);
             self.ai = Some(AiUi {
+                _index_sub: index_sub,
                 key,
                 _key_sub: key_sub,
                 key_for: None,
@@ -986,6 +995,17 @@ impl SettingsView {
             } else {
                 connection.opacity(0.6)
             })
+            .child({
+                let semantic = Self::section(
+                    l,
+                    "settings-ai-semantic-title",
+                    "settings-ai-semantic-desc",
+                    self.ai_semantic(&s, l, cx),
+                    false,
+                    cx,
+                );
+                if on { semantic } else { semantic.opacity(0.6) }
+            })
             .child(Self::section(
                 l,
                 "settings-ai-privacy-title",
@@ -1069,5 +1089,196 @@ impl SettingsView {
             window,
             cx,
         )
+    }
+}
+
+impl SettingsView {
+    /// Semantic search: the switch (usable with AI on, an embeddings model
+    /// and, for a cloud provider, its consent), what it sends, and the
+    /// per-workspace index table with Pause/Resume and Remove index.
+    fn ai_semantic(
+        &mut self,
+        s: &settings::AiSettings,
+        l: &i18n::Localizer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        use crate::semantic_index::{IndexState, SemanticIndexer};
+        let colors = *cx.theme().colors();
+        let tokens = themes::parla_tokens(cx.theme());
+        let subtle = tokens.text_subtle;
+        let usable = s.enabled
+            && offers_embeddings(s.provider)
+            && s.embeddings_model.as_deref().is_some_and(|m| !m.is_empty())
+            && s.has_consent(s.provider);
+        let toggle = switch(
+            "settings-ai-semantic",
+            s.semantic_search,
+            &colors,
+            tokens.switch_thumb,
+        )
+        .aria_label(t!(l, "settings-ai-semantic").into_owned());
+        let toggle = if usable || s.semantic_search {
+            self.wire(toggle, cx, |v, _, cx| {
+                let on = !v.settings(cx).ai.semantic_search;
+                v.apply(AiChange::SemanticSearch(on), cx);
+            })
+        } else {
+            disabled(toggle, l).opacity(0.5)
+        };
+        let help = if usable {
+            t!(l, "settings-ai-semantic-help", cap = store::VECTOR_CAP)
+        } else if !offers_embeddings(s.provider) {
+            t!(
+                l,
+                "settings-ai-semantic-no-api",
+                company = ai_backend::provider_name(l, s.provider)
+            )
+        } else {
+            t!(l, "settings-ai-semantic-needs")
+        };
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_4)
+            .child(settings_row(
+                t!(l, "settings-ai-semantic").into_owned(),
+                Some(help.into_owned().into()),
+                toggle,
+                &colors,
+                subtle,
+            ));
+        if s.provider.is_cloud() && offers_embeddings(s.provider) {
+            body = body.child(notice(
+                "settings-ai-semantic-cloud",
+                t!(
+                    l,
+                    "settings-ai-semantic-cloud",
+                    company = ai_backend::provider_name(l, s.provider),
+                    cap = store::VECTOR_CAP
+                )
+                .into_owned(),
+                tokens.warning_soft,
+                &colors,
+            ));
+        }
+        let rows = cx
+            .try_global::<SemanticIndexer>()
+            .map(|g| g.rows())
+            .unwrap_or_default();
+        let any_stored = rows.iter().any(|r| r.stats.bytes > 0);
+        if rows.is_empty() || !(s.semantic_search || any_stored) {
+            return body;
+        }
+        let mut table = div()
+            .debug_selector(|| "settings-ai-index".into())
+            .flex()
+            .flex_col();
+        let last = rows.len() - 1;
+        for (i, r) in rows.into_iter().enumerate() {
+            let percent = components::index_progress::percent(r.stats.indexed, r.stats.total);
+            let done = r.state == IndexState::Done || (r.stats.total > 0 && r.stats.complete());
+            let paused = r.state == IndexState::Paused;
+            let indexed_text = match &r.state {
+                IndexState::Failed(_) => t!(l, "settings-ai-index-failed").into_owned(),
+                _ => t!(
+                    l,
+                    "settings-ai-index-count",
+                    indexed = r.stats.indexed,
+                    total = r.stats.total,
+                    size = components::files::format_size(r.stats.bytes, l)
+                )
+                .into_owned(),
+            };
+            // Name and count over the bar; the buttons beside it, or
+            // under it when the page is narrow.
+            let progress = div()
+                .flex_1()
+                .min_w(metrics::LAYOUT_FIELD_SM)
+                .flex()
+                .flex_col()
+                .gap(metrics::SPACE_2)
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap(metrics::SPACE_4)
+                        .child(div().min_w_0().truncate().child(r.name.clone()))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(metrics::FONT_SIZE_XS)
+                                .text_color(if matches!(r.state, IndexState::Failed(_)) {
+                                    tokens.danger_text
+                                } else {
+                                    subtle
+                                })
+                                .child(indexed_text),
+                        ),
+                )
+                .child(components::index_progress::index_bar(
+                    f32::from(percent) / 100.0,
+                    done,
+                    cx,
+                ));
+            let ws = r.workspace.clone();
+            let pause_id = format!("settings-ai-index-pause-{i}");
+            let pause = compact(button(
+                SharedString::from(pause_id.clone()),
+                if paused {
+                    t!(l, "settings-ai-index-resume").into_owned()
+                } else {
+                    t!(l, "settings-ai-index-pause").into_owned()
+                },
+                ButtonKind::Secondary,
+                s.semantic_search,
+                &colors,
+            ))
+            .debug_selector(move || pause_id.clone());
+            let pause = if s.semantic_search {
+                self.wire(pause, cx, move |_, _, cx| {
+                    crate::semantic_index::set_paused(&ws, !paused, cx)
+                })
+            } else {
+                disabled(pause, l)
+            };
+            let ws = r.workspace.clone();
+            let remove_id = format!("settings-ai-index-remove-{i}");
+            let remove = self.wire(
+                compact(button(
+                    SharedString::from(remove_id.clone()),
+                    t!(l, "settings-ai-index-remove").into_owned(),
+                    ButtonKind::Secondary,
+                    true,
+                    &colors,
+                ))
+                .debug_selector(move || remove_id.clone()),
+                cx,
+                move |_, _, cx| crate::semantic_index::remove_index(&ws, cx),
+            );
+            let row_id = format!("settings-ai-index-row-{i}");
+            table = table.child(
+                div()
+                    .debug_selector(move || row_id.clone())
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(metrics::SPACE_4)
+                    .py(metrics::SPACE_4)
+                    .when(i != last, |d| {
+                        d.border_b_1().border_color(tokens.border_subtle)
+                    })
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .child(progress)
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .gap(metrics::SPACE_2)
+                            .child(pause)
+                            .child(remove),
+                    ),
+            );
+        }
+        body.child(table)
     }
 }

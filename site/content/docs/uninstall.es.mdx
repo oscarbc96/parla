@@ -49,8 +49,13 @@ atajos y tus temas** para borrarlos también; sin marcar, se quedan en la carpet
 de configuración. **Exportar ajustes antes** copia `settings.json`, `keymap.json`
 y la carpeta `themes` en una carpeta `parla-settings` donde elijas, y deja el
 diálogo abierto. **Eliminar y salir** borra todo lo enumerado y cierra Parla.
-Parla no guarda historial de chat de IA ni índice de embeddings, así que no hay
-nada de ese tipo que borrar.
+Parla no guarda historial de chat de IA. El índice de la
+[búsqueda semántica](/parla/es/docs/ai/), si la activaste, está
+dentro del almacén cifrado de cada espacio de trabajo (hasta 20.000 embeddings
+de mensajes por espacio de trabajo, unos 60 MB con un modelo de 768 números),
+así que se borra con los almacenes; Borrar todos los datos también desactiva la
+búsqueda semántica. Para borrar solo el índice, usa **Eliminar índice** en la
+página de IA.
 
 ## Elementos del llavero
 

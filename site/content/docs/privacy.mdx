@@ -32,7 +32,12 @@ Parla makes network requests only for features you use:
   agree in a one-time dialog for that provider: then the messages catch-up or
   Ask reads (text, author and conversation names) go to that provider's API
   (`api.anthropic.com`, `api.openai.com` or
-  `generativelanguage.googleapis.com`) when you use them, and nowhere else. Delete all data removes the keys and that consent. See
+  `generativelanguage.googleapis.com`) when you use them, and nowhere else.
+  Semantic search, off by default, keeps message embeddings in each
+  workspace's encrypted store on your device (the newest 20,000 messages per
+  workspace); with a cloud provider, building it sends the text of every
+  indexed message to that provider. Delete all data removes the keys, that
+  consent and every index. See
   [AI](/parla/docs/ai/).
 
 ## Local data

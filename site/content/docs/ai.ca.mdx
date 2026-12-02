@@ -221,6 +221,50 @@ falla, Preguntar mostra les mateixes targetes que la pàgina d'IA, amb
 **Paràmetres d'IA** i **Torna-ho a provar**. Un model o servidor sense crides a
 eines natives rep les eines descrites al missatge del sistema.
 
+## Cerca semàntica
+
+La **cerca semàntica** permet a Pregunta trobar missatges pel seu significat,
+no només per les paraules: una pregunta sobre «la versió que va sortir malament»
+troba «el desplegament va fallar i vam tornar enrere». Està desactivada per
+defecte. Activa-la a **Configuració › IA › Cerca semàntica**; l'interruptor
+funciona quan la IA està activada i hi ha un **Model d'embeddings** triat
+(Anthropic no té API d'embeddings, així que no s'hi pot fer servir).
+
+- **Què es desa**: per a cada espai de treball, un embedding (una llista de
+  números que fa el model d'embeddings) per missatge, dels 20.000 missatges amb
+  text més recents. Els més antics es descarten quan arriben missatges nous,
+  així que l'índex mai no passa d'aquí. És al magatzem xifrat del mateix espai
+  de treball, al costat dels missatges, amb el mateix xifratge. Amb un model de
+  768 números com `nomic-embed-text` són uns 60 MB per espai de treball
+  complet; un model de 1.536 números n'ocupa el doble. La taula de la pàgina
+  d'IA mostra la mida de cada espai de treball.
+- **Com es construeix**: només mentre l'interruptor està activat i Parla és
+  obert. Parla processa primer els missatges més recents, de 32 en 32, una
+  petició cada vegada, i després cada missatge nou quan arriba. Canviar el model
+  d'embeddings reconstrueix l'índex. Un missatge editat es torna a processar;
+  un d'esborrat surt de l'índex.
+- **Progrés i control**: la taula de la pàgina d'IA llista cada espai de treball
+  amb els missatges indexats del total, la mida al disc, **Pausa** (fins que
+  premis **Reprèn** o Parla es reiniciï) i **Elimina l'índex**, que esborra
+  l'índex d'aquell espai de treball i el posa en pausa. Mentre la indexació no
+  ha acabat, Pregunta mostra la targeta **S'estan indexant els teus espais de
+  treball** amb una barra per espai de treball, **Pausa** i **Pregunta
+  igualment**, que respon només amb les eines de paraules clau.
+- **A Pregunta**: quan tots els espais de treball estan indexats, el model
+  també rep l'eina `semantic_search`. Processa la teva consulta amb el mateix
+  model i retorna els missatges desats més propers, citats com els resultats
+  de les altres eines.
+- **Eliminar-lo**: **Elimina l'índex** a cada espai de treball, **Elimina
+  l'espai de treball** (el seu magatzem s'esborra, índex inclòs) o **Esborra
+  totes les dades** (s'esborren tots els índexs i es desactiva la cerca
+  semàntica). Desactivar l'interruptor atura la indexació i conserva l'índex
+  fins que l'eliminis.
+
+Amb un proveïdor al núvol (OpenAI o Google), construir l'índex envia el text de
+**cada missatge indexat**, fins a 20.000 per espai de treball, a aquella
+empresa, no només dels missatges sobre els quals preguntes. La pàgina ho diu
+sota l'interruptor, i cal el permís del proveïdor com per a tota la resta.
+
 ## Privadesa
 
 La IA està desactivada per defecte. Quan l'actives, Parla només envia text al
@@ -238,7 +282,9 @@ on i quan:
   els noms dels autors i de les converses, dins dels límits de dalt); a
   Pregunta, la teva pregunta, les preguntes i respostes anteriors de la mateixa
   conversa i el que retornen les eines de lectura de Parla (missatges, noms de
-  converses i de persones, missatges directes inclosos); i la clau d'API.
+  converses i de persones, missatges directes inclosos); amb la cerca
+  semàntica activada, el text de cada missatge indexat i de cada consulta de
+  `semantic_search`; i la clau d'API.
 - **On**: només a l'adreça del proveïdor triat a la taula de dalt
   (`api.anthropic.com`, `api.openai.com` o
   `generativelanguage.googleapis.com`), per HTTPS.
@@ -264,6 +310,7 @@ Els paràmetres es desen a `settings.json` sota `ai`:
 | `ai.endpoint`         | L'adreça del servidor, `http://localhost:11434` per defecte                               |
 | `ai.model`            | El model de xat, tal com l'anomena el servidor, o `null`                                  |
 | `ai.embeddings_model` | El model per a la cerca semàntica, o `null`                                               |
+| `ai.semantic_search`  | Desar un índex local per a la cerca semàntica a Pregunta, `false` per defecte             |
 | `ai.cloud_consent`    | Els proveïdors al núvol que has acceptat, com `["anthropic", "google"]`                   |
 
 La clau d'API no és un paràmetre: mai no s'escriu a `settings.json`.

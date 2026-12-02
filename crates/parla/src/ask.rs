@@ -184,9 +184,124 @@ impl AskHistory {
     }
 }
 
-/// The tools Ask offers: the MCP tools, in-process.
+/// The tools Ask offers: the MCP tools, in-process, and `semantic_search`
+/// while the semantic index is complete.
 struct AskTools {
     local: LocalTools,
+    semantic: Option<SemanticTool>,
+}
+
+/// What `semantic_search` searches with.
+pub struct SemanticTool {
+    pub client: Arc<dyn ai::AiClient>,
+    pub scope: store::VectorScope,
+    pub workspaces: Vec<WorkspaceKey>,
+    pub store: crate::semantic_index::SemanticStore,
+    pub backend: Arc<dyn Backend>,
+}
+
+impl SemanticTool {
+    /// Embeds the query, then the nearest stored messages over the
+    /// workspaces asked for, best first, labelled from `first_cite`.
+    pub async fn call(&self, arguments: Value, first_cite: usize) -> ToolOutput {
+        let fail = |text: String| ToolOutput {
+            ok: false,
+            text,
+            sources: Vec::new(),
+        };
+        let args = match ai::semantic::parse_args(arguments) {
+            Ok(a) => a,
+            Err(text) => return fail(text),
+        };
+        let targets: Vec<WorkspaceKey> = match &args.workspace {
+            Some(w) => match WorkspaceKey::from_str(w) {
+                Ok(k) if self.workspaces.contains(&k) => vec![k],
+                _ => return fail(ai::semantic::failure(ai::semantic::UNKNOWN_WORKSPACE)),
+            },
+            None => self.workspaces.clone(),
+        };
+        let query = match self.client.embed(&self.scope.model, vec![args.query]).await {
+            Ok(mut v) if v.len() == 1 => v.remove(0),
+            _ => return fail(ai::semantic::failure(ai::semantic::FAILED)),
+        };
+        let mut found = Vec::new();
+        for ws in targets {
+            let Ok(hits) = self
+                .store
+                .index
+                .vectors_nearest(&ws, &self.scope, query.clone(), args.limit)
+                .await
+            else {
+                continue;
+            };
+            found.extend(hits.into_iter().map(|h| (ws.clone(), h)));
+        }
+        found.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
+        found.truncate(args.limit);
+        let mut conversations: HashMap<WorkspaceKey, Vec<domain::Conversation>> = HashMap::new();
+        let mut members: HashMap<WorkspaceKey, Vec<domain::Member>> = HashMap::new();
+        let mut out = Vec::with_capacity(found.len());
+        for (ws, hit) in found {
+            let Ok(Some(m)) = self
+                .store
+                .store
+                .message(&ws, &hit.id.conversation, &hit.id.ts)
+                .await
+            else {
+                continue;
+            };
+            if !conversations.contains_key(&ws) {
+                let list = self.backend.conversations(&ws).await.unwrap_or_default();
+                conversations.insert(ws.clone(), list);
+            }
+            let place = conversations
+                .get(&ws)
+                .and_then(|l| l.iter().find(|c| c.id == m.id.conversation))
+                .map(display_name)
+                .unwrap_or_else(|| m.id.conversation.0.to_string());
+            if !members.contains_key(&ws) {
+                let list = self.store.store.members(&ws).await.unwrap_or_default();
+                members.insert(ws.clone(), list);
+            }
+            let author = match &m.author {
+                Some(u) => {
+                    let stored = members
+                        .get(&ws)
+                        .and_then(|l| l.iter().find(|x| x.id == *u).cloned());
+                    let found = match stored {
+                        Some(x) => Some(x),
+                        None => self.backend.member(&ws, u).await.ok().flatten(),
+                    };
+                    let name = match found {
+                        Some(x) if !x.display_name.is_empty() => x.display_name.to_string(),
+                        Some(x) if !x.real_name.is_empty() => x.real_name.to_string(),
+                        _ => u.0.to_string(),
+                    };
+                    Some(ai::semantic::SemanticAuthor {
+                        user: u.0.to_string(),
+                        untrusted_name: name,
+                    })
+                }
+                None => None,
+            };
+            out.push(ai::semantic::SemanticHit {
+                workspace: ws.to_string(),
+                conversation: m.id.conversation.0.to_string(),
+                untrusted_conversation_name: place,
+                ts: m.id.ts.0.to_string(),
+                thread_ts: m.thread_root.as_ref().map(|t| t.0.to_string()),
+                author,
+                untrusted_snippet: ai::semantic::snippet(&m.plain),
+                score: hit.score,
+            });
+        }
+        let (text, sources) = ai::semantic::render(&out, first_cite);
+        ToolOutput {
+            ok: true,
+            text,
+            sources,
+        }
+    }
 }
 
 impl ai::agent::ToolRunner for AskTools {
@@ -195,7 +310,8 @@ impl ai::agent::ToolRunner for AskTools {
     }
 
     fn specs(&self) -> Vec<ai::ToolSpec> {
-        self.local
+        let mut specs: Vec<ai::ToolSpec> = self
+            .local
             .tools()
             .into_iter()
             .map(|t| ai::ToolSpec {
@@ -203,12 +319,21 @@ impl ai::agent::ToolRunner for AskTools {
                 description: t.description,
                 parameters: t.input_schema,
             })
-            .collect()
+            .collect();
+        if self.semantic.is_some() {
+            specs.push(ai::semantic::spec());
+        }
+        specs
     }
 
     fn call(&self, name: &str, arguments: Value, first_cite: usize) -> BoxFuture<'_, ToolOutput> {
         let name = name.to_owned();
         async move {
+            if name == ai::semantic::TOOL
+                && let Some(sem) = &self.semantic
+            {
+                return sem.call(arguments, first_cite).await;
+            }
             let out = self.local.call(&name, arguments, first_cite).await;
             ToolOutput {
                 ok: out.ok,
@@ -327,6 +452,9 @@ impl AskRoot {
                 this.on_event(ev, window, cx)
             }),
             cx.observe_global::<SettingsStore>(|this, cx| this.refresh(cx)),
+            cx.observe_global::<crate::semantic_index::SemanticIndexer>(|this, cx| {
+                this.refresh(cx)
+            }),
         ];
         cx.default_global::<AskHistory>();
         let current = cx
@@ -373,6 +501,8 @@ impl AskRoot {
                 self.current = None;
                 self.refresh(cx);
             }
+            AskEvent::PauseIndexing(pause) => crate::semantic_index::set_all_paused(*pause, cx),
+            AskEvent::AskAnyway => crate::semantic_index::ask_anyway(cx),
             AskEvent::Select(id) => {
                 if self.running.is_none() {
                     self.current = Some(*id);
@@ -481,6 +611,9 @@ impl AskRoot {
             .or_else(|| crate::mcp_host::McpHost::ask_writes(cx));
         let lookup = ai_backend::key_name(&s)
             .and_then(|name| Some((cx.try_global::<AppSecrets>()?.clone(), name)));
+        // Offered only once the index is complete (Ask anyway answers
+        // with the keyword tools).
+        let semantic = crate::semantic_index::search_scope(cx);
         let handle = crate::runtime::handle(cx);
         let started = Instant::now();
         let task = cx.spawn(async move |this, cx| {
@@ -506,7 +639,7 @@ impl AskRoot {
             };
             let (client, backend) = client;
             let (tx, mut rx) = futures::channel::mpsc::unbounded::<Msg>();
-            let run = run_question(client, backend, limits, writes, request, tx);
+            let run = run_question(client, backend, limits, writes, request, semantic, tx);
             // Kept here: dropping this task (Stop, a new question, the
             // window closing) stops the run.
             let _guard: Box<dyn std::any::Any> = match handle {
@@ -715,6 +848,11 @@ impl AskRoot {
                     .collect()
             })
             .unwrap_or_default();
+        let indexing = if blocked.is_none() && self.running.is_none() {
+            indexing_card(s, &l, cx)
+        } else {
+            None
+        };
         AskState {
             model,
             turns,
@@ -722,6 +860,7 @@ impl AskRoot {
             selected: self.current,
             running: self.running.is_some(),
             blocked,
+            indexing,
         }
     }
 
@@ -810,6 +949,45 @@ impl AskRoot {
 
 type SharedStr = gpui::SharedString;
 
+/// The progress card while the semantic index is incomplete, unless Ask
+/// anyway was chosen.
+fn indexing_card(
+    s: &settings::AiSettings,
+    l: &i18n::Localizer,
+    cx: &App,
+) -> Option<components::index_progress::IndexProgress> {
+    use crate::semantic_index::IndexState;
+    use components::index_progress::{IndexProgress, IndexRow, IndexRowState, percent};
+    let g = cx.try_global::<crate::semantic_index::SemanticIndexer>()?;
+    if !g.is_running() || g.complete() || g.ask_anyway() {
+        return None;
+    }
+    let rows = g
+        .rows()
+        .into_iter()
+        .map(|r| {
+            let p = percent(r.stats.indexed, r.stats.total);
+            IndexRow {
+                name: r.name.into(),
+                state: match r.state {
+                    IndexState::Done => IndexRowState::Done,
+                    IndexState::Indexing => IndexRowState::Indexing(p),
+                    IndexState::Waiting => IndexRowState::Waiting,
+                    IndexState::Paused => IndexRowState::Paused(p),
+                    IndexState::Failed(_) => IndexRowState::Failed,
+                },
+                indexed: r.stats.indexed,
+            }
+        })
+        .collect();
+    Some(IndexProgress {
+        model: s.embeddings_model.clone().unwrap_or_default().into(),
+        company: ai_backend::company(l, s.provider).map(Into::into),
+        rows,
+        paused: g.all_paused(),
+    })
+}
+
 /// `#design · 09:12`: where the cited message is and when it was written
 /// (with the date when not today).
 fn source_label(
@@ -850,8 +1028,16 @@ async fn run_question(
     limits: Arc<Limits>,
     writes: Option<AskWrites>,
     request: AgentRequest,
+    semantic: Option<crate::semantic_index::SearchScope>,
     tx: futures::channel::mpsc::UnboundedSender<Msg>,
 ) {
+    let semantic = semantic.map(|(scope, workspaces, store)| SemanticTool {
+        client: client.clone(),
+        scope,
+        workspaces,
+        store,
+        backend: backend.clone(),
+    });
     let mut local = LocalTools::new(backend.clone(), limits);
     if let Some(w) = writes {
         if let Some(ready) = w.ready {
@@ -865,7 +1051,7 @@ async fn run_question(
             ..w.writes
         });
     }
-    let tools = AskTools { local };
+    let tools = AskTools { local, semantic };
     let mut finished = None;
     {
         let mut emit = |e: AgentEvent| {
@@ -917,25 +1103,32 @@ async fn names(backend: &dyn Backend, citations: &[Citation]) -> Vec<((String, S
             else {
                 continue;
             };
-            let name = match conv.kind {
-                ConversationKind::Channel | ConversationKind::PrivateChannel => {
-                    format!("#{}", conv.name)
-                }
-                ConversationKind::Direct | ConversationKind::Group => {
-                    if conv.name.is_empty() {
-                        conv.peer
-                            .as_ref()
-                            .map(|p| p.0.to_string())
-                            .unwrap_or_default()
-                    } else {
-                        conv.name.to_string()
-                    }
-                }
-            };
-            out.push(((ws.to_owned(), c.source.conversation.clone()), name));
+            out.push((
+                (ws.to_owned(), c.source.conversation.clone()),
+                display_name(conv),
+            ));
         }
     }
     out
+}
+
+/// `#name` for a channel, the name of a direct message or group.
+fn display_name(conv: &domain::Conversation) -> String {
+    match conv.kind {
+        ConversationKind::Channel | ConversationKind::PrivateChannel => {
+            format!("#{}", conv.name)
+        }
+        ConversationKind::Direct | ConversationKind::Group => {
+            if conv.name.is_empty() {
+                conv.peer
+                    .as_ref()
+                    .map(|p| p.0.to_string())
+                    .unwrap_or_default()
+            } else {
+                conv.name.to_string()
+            }
+        }
+    }
 }
 
 /// Ask's own rate limits: one budget for the app, apart from MCP

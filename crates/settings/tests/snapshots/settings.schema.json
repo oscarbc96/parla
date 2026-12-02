@@ -154,6 +154,7 @@
         "endpoint": "http://localhost:11434",
         "model": null,
         "embeddings_model": null,
+        "semantic_search": false,
         "cloud_consent": []
       }
     },
@@ -730,6 +731,11 @@
             "null"
           ],
           "default": null
+        },
+        "semantic_search": {
+          "description": "Semantic search for Ask: keep an index of message embeddings on this\ncomputer, made with `embeddings_model`. Off by default; with a cloud\nprovider it sends the text of every indexed message to that company.",
+          "type": "boolean",
+          "default": false
         },
         "cloud_consent": {
           "description": "The cloud providers the user agreed to send messages to (`\"anthropic\"`),\nonce each, in the consent dialog. Without its entry a cloud provider\ncannot be chosen or used. Delete all data removes it.",

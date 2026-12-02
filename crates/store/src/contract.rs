@@ -1594,3 +1594,215 @@ pub async fn deleted_unread_mention_is_gone_after_a_reload(s: &dyn Store) {
     assert_eq!(got[0].latest, mem.latest);
     assert_eq!(got[0].mentions, 0, "the deleted mention no longer counts");
 }
+
+// The semantic index (`VectorIndex`): every backend that keeps one runs these.
+
+fn scope(model: &str, cap: usize) -> crate::VectorScope {
+    crate::VectorScope {
+        model: model.into(),
+        cap,
+    }
+}
+
+fn pending_ts(p: &[crate::PendingText]) -> Vec<String> {
+    p.iter().map(|p| p.id.ts.0.to_string()).collect()
+}
+
+pub async fn vectors_round_trip_newest_first(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let w = ws("a");
+    let sc = scope("m1", 100);
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            msg("C1", "1.000000", "deploy failed on staging"),
+            msg("C1", "2.000000", ""),
+            msg("C1", "3.000000", "lunch at noon"),
+        ],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    assert_eq!(pending_ts(&p), ["3.000000", "1.000000"]);
+    assert_eq!(&*p[0].text, "lunch at noon");
+    let before = v.vectors_stats(&w, &sc).await.unwrap();
+    assert_eq!((before.indexed, before.total, before.bytes), (0, 2, 0));
+
+    v.vectors_put(
+        &w,
+        &sc,
+        vec![
+            (p[0].id.clone(), vec![0.0, 1.0, 0.0]),
+            (p[1].id.clone(), vec![1.0, 0.0, 0.0]),
+        ],
+    )
+    .await
+    .unwrap();
+    assert!(v.vectors_pending(&w, &sc, 10).await.unwrap().is_empty());
+    let after = v.vectors_stats(&w, &sc).await.unwrap();
+    assert_eq!((after.indexed, after.total), (2, 2));
+    assert!(after.complete());
+    assert!(after.bytes >= 2 * 12, "{after:?}");
+
+    let hits = v
+        .vectors_nearest(&w, &sc, vec![0.9, 0.1, 0.0], 5)
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].id.ts, ts("1.000000"));
+    assert!(hits[0].score > hits[1].score);
+    let one = v
+        .vectors_nearest(&w, &sc, vec![0.0, 1.0, 0.0], 1)
+        .await
+        .unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].id.ts, ts("3.000000"));
+    // Another workspace has its own index.
+    let other = v.vectors_stats(&ws("b"), &sc).await.unwrap();
+    assert_eq!(other.indexed, 0);
+}
+
+pub async fn vectors_model_change_rebuilds(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let w = ws("a");
+    put(
+        s,
+        &w,
+        "C1",
+        vec![msg("C1", "1.000000", "one"), msg("C1", "2.000000", "two")],
+    )
+    .await;
+    let a = scope("model-a", 100);
+    let b = scope("model-b", 100);
+    let p = v.vectors_pending(&w, &a, 10).await.unwrap();
+    v.vectors_put(
+        &w,
+        &a,
+        p.iter().map(|p| (p.id.clone(), vec![1.0, 0.0])).collect(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(v.vectors_stats(&w, &a).await.unwrap().indexed, 2);
+    // Another model's vectors do not count, and nothing of it is found.
+    assert_eq!(v.vectors_stats(&w, &b).await.unwrap().indexed, 0);
+    assert_eq!(v.vectors_pending(&w, &b, 10).await.unwrap().len(), 2);
+    assert!(
+        v.vectors_nearest(&w, &b, vec![1.0, 0.0], 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // The first write of the new model drops the old one's vectors.
+    v.vectors_put(&w, &b, vec![(p[0].id.clone(), vec![0.0, 1.0, 0.5])])
+        .await
+        .unwrap();
+    assert_eq!(v.vectors_stats(&w, &a).await.unwrap().indexed, 0);
+    assert_eq!(v.vectors_stats(&w, &b).await.unwrap().indexed, 1);
+}
+
+pub async fn vectors_cap_bounds_the_index(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let w = ws("a");
+    let sc = scope("m1", 2);
+    put(
+        s,
+        &w,
+        "C1",
+        vec![
+            msg("C1", "1.000000", "old"),
+            msg("C1", "2.000000", "middle"),
+            msg("C1", "3.000000", "new"),
+        ],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    assert_eq!(pending_ts(&p), ["3.000000", "2.000000"]);
+    v.vectors_put(
+        &w,
+        &sc,
+        p.iter().map(|p| (p.id.clone(), vec![1.0])).collect(),
+    )
+    .await
+    .unwrap();
+    let st = v.vectors_stats(&w, &sc).await.unwrap();
+    assert_eq!((st.indexed, st.total), (2, 2));
+    // A new message moves the window: it is pending, and once embedded the
+    // oldest vector goes.
+    put(s, &w, "C2", vec![msg("C2", "4.000000", "newest")]).await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    assert_eq!(pending_ts(&p), ["4.000000"]);
+    v.vectors_put(&w, &sc, vec![(p[0].id.clone(), vec![1.0])])
+        .await
+        .unwrap();
+    let st = v.vectors_stats(&w, &sc).await.unwrap();
+    assert_eq!((st.indexed, st.total), (2, 2));
+    let all = v.vectors_nearest(&w, &sc, vec![1.0], 10).await.unwrap();
+    let mut kept: Vec<String> = all.iter().map(|h| h.id.ts.0.to_string()).collect();
+    kept.sort();
+    assert_eq!(kept, ["3.000000", "4.000000"]);
+}
+
+pub async fn vectors_follow_edits_and_deletes(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let w = ws("a");
+    let sc = scope("m1", 100);
+    put(
+        s,
+        &w,
+        "C1",
+        vec![msg("C1", "1.000000", "one"), msg("C1", "2.000000", "two")],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    v.vectors_put(
+        &w,
+        &sc,
+        p.iter().map(|p| (p.id.clone(), vec![1.0])).collect(),
+    )
+    .await
+    .unwrap();
+    s.apply(
+        &w,
+        PersistOp::EditMessage {
+            id: domain::test_support::mid("C1", "1.000000"),
+            text: Arc::from("uno"),
+            plain: Arc::from("uno"),
+            edited: ts("5.000000"),
+        },
+    )
+    .await
+    .unwrap();
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    assert_eq!(pending_ts(&p), ["1.000000"]);
+    assert_eq!(&*p[0].text, "uno");
+    s.apply(
+        &w,
+        PersistOp::DeleteMessage(domain::test_support::mid("C1", "2.000000")),
+    )
+    .await
+    .unwrap();
+    let st = v.vectors_stats(&w, &sc).await.unwrap();
+    assert_eq!((st.indexed, st.total), (0, 1));
+    // A vector for a message no longer stored is not kept.
+    v.vectors_put(
+        &w,
+        &sc,
+        vec![(domain::test_support::mid("C1", "2.000000"), vec![1.0])],
+    )
+    .await
+    .unwrap();
+    assert_eq!(v.vectors_stats(&w, &sc).await.unwrap().indexed, 0);
+}
+
+pub async fn vectors_clear_removes_one_workspace(s: &dyn Store, v: &dyn crate::VectorIndex) {
+    let sc = scope("m1", 100);
+    for id in ["a", "b"] {
+        let w = ws(id);
+        put(s, &w, "C1", vec![msg("C1", "1.000000", "one")]).await;
+        let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+        v.vectors_put(&w, &sc, vec![(p[0].id.clone(), vec![1.0])])
+            .await
+            .unwrap();
+    }
+    v.vectors_clear(&ws("a")).await.unwrap();
+    let a = v.vectors_stats(&ws("a"), &sc).await.unwrap();
+    assert_eq!((a.indexed, a.total, a.bytes), (0, 1, 0));
+    assert_eq!(v.vectors_stats(&ws("b"), &sc).await.unwrap().indexed, 1);
+}

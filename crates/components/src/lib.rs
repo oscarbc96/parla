@@ -40,6 +40,7 @@ pub mod gif_picker;
 pub mod header;
 pub mod huddle_bar;
 pub mod icon;
+pub mod index_progress;
 pub mod inline_editor;
 pub mod keycap;
 pub(crate) mod keys;

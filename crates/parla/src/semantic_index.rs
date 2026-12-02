@@ -1,0 +1,713 @@
+//! Semantic search's index: while Settings › AI › Semantic search is on
+//! (AI on, an embeddings model chosen, a cloud provider only with its
+//! consent) and the app runs, the indexer embeds each workspace's stored
+//! messages, newest first, in batches of [`BATCH`] texts, one request at a
+//! time, and keeps the vectors in the workspace's encrypted store
+//! ([`store::VectorIndex`], bounded to the newest [`store::VECTOR_CAP`]
+//! messages). Event driven: once a workspace is done the indexer waits for
+//! a [`Wake`] (new messages persisted, Resume, the workspace list) and never
+//! polls. Pause holds a workspace between batches, until Resume or the next
+//! launch. Off, nothing runs and message arrival only reads one flag
+//! ([`WakeSlot::messages`]).
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use ai::{AiClient, AiError};
+use futures::StreamExt as _;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui::{App, AppContext as _, Global, Task};
+use settings::{AiProvider, AiSettings, SettingsStore, WorkspaceKey};
+use store::{Store, StoreError, VectorIndex, VectorScope, VectorStats};
+
+use crate::ai_backend;
+use crate::secret_store::AppSecrets;
+
+/// Texts per embeddings request.
+pub const BATCH: usize = 32;
+/// Longest text sent for one message, in characters.
+pub const MAX_TEXT_CHARS: usize = 2_000;
+
+/// Why the indexer should look again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// Messages of the workspace were stored (or edited).
+    Messages(WorkspaceKey),
+    Pause(WorkspaceKey),
+    Resume(WorkspaceKey),
+    /// The signed-in workspaces now.
+    Workspaces(Vec<WorkspaceKey>),
+}
+
+/// Where one workspace's index is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexState {
+    /// Another workspace goes first, or the store is not open.
+    Waiting,
+    Indexing,
+    Done,
+    Paused,
+    /// The embeddings server failed; tried again on the next wake.
+    Failed(AiError),
+}
+
+/// One workspace's progress, as the indexer reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    pub workspace: WorkspaceKey,
+    pub stats: VectorStats,
+    pub state: IndexState,
+}
+
+/// What the indexer works with.
+pub struct Indexer {
+    pub index: Arc<dyn VectorIndex>,
+    pub client: Arc<dyn AiClient>,
+    pub scope: VectorScope,
+    pub batch: usize,
+}
+
+/// Lets other tasks run between two batches.
+async fn yield_now() {
+    let mut yielded = false;
+    futures::future::poll_fn(|cx| {
+        if yielded {
+            std::task::Poll::Ready(())
+        } else {
+            yielded = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        }
+    })
+    .await
+}
+
+/// The indexer loop: works through `workspaces` one at a time until each is
+/// done, then waits for a wake. Ends when every [`Wake`] sender is gone.
+pub async fn run(
+    ix: Indexer,
+    workspaces: Vec<WorkspaceKey>,
+    mut paused: HashSet<WorkspaceKey>,
+    mut wakes: UnboundedReceiver<Wake>,
+    report: UnboundedSender<Report>,
+) {
+    let mut known = workspaces.clone();
+    let mut dirty: VecDeque<WorkspaceKey> = workspaces.into_iter().collect();
+    let mut last_first: Option<domain::MessageId> = None;
+    let send = |ws: &WorkspaceKey, stats: VectorStats, state: IndexState| {
+        let _ = report.unbounded_send(Report {
+            workspace: ws.clone(),
+            stats,
+            state,
+        });
+    };
+    let stats = |ws: WorkspaceKey| {
+        let index = ix.index.clone();
+        let scope = ix.scope.clone();
+        async move { index.vectors_stats(&ws, &scope).await.unwrap_or_default() }
+    };
+    for ws in &known {
+        let state = if paused.contains(ws) {
+            IndexState::Paused
+        } else {
+            IndexState::Waiting
+        };
+        send(ws, stats(ws.clone()).await, state);
+    }
+    loop {
+        // Take every wake that arrived, without waiting.
+        let mut closed = false;
+        loop {
+            match wakes.try_recv() {
+                Ok(w) => {
+                    apply(w, &mut known, &mut paused, &mut dirty, &send, &stats).await;
+                }
+                Err(futures::channel::mpsc::TryRecvError::Closed) => {
+                    closed = true;
+                    break;
+                }
+                Err(futures::channel::mpsc::TryRecvError::Empty) => break,
+            }
+        }
+        if closed {
+            return;
+        }
+        let next = dirty
+            .iter()
+            .position(|ws| !paused.contains(ws) && known.contains(ws));
+        let Some(at) = next else {
+            match wakes.next().await {
+                Some(w) => apply(w, &mut known, &mut paused, &mut dirty, &send, &stats).await,
+                None => return,
+            }
+            continue;
+        };
+        let ws = dirty[at].clone();
+        let pending = match ix.index.vectors_pending(&ws, &ix.scope, ix.batch).await {
+            Ok(p) => p,
+            Err(_) => {
+                // The store is closed (lean mode, a lock): the next wake.
+                dirty.remove(at);
+                send(&ws, VectorStats::default(), IndexState::Waiting);
+                continue;
+            }
+        };
+        if pending.is_empty() {
+            last_first = None;
+            dirty.remove(at);
+            send(&ws, stats(ws.clone()).await, IndexState::Done);
+            continue;
+        }
+        // The same batch again means the store kept nothing: stop rather
+        // than embed it over and over.
+        let first = pending.first().map(|p| p.id.clone());
+        if first.is_some() && first == last_first {
+            dirty.remove(at);
+            let failed = IndexState::Failed(AiError::BadResponse);
+            send(&ws, stats(ws.clone()).await, failed);
+            last_first = None;
+            continue;
+        }
+        let texts: Vec<String> = pending
+            .iter()
+            .map(|p| p.text.chars().take(MAX_TEXT_CHARS).collect())
+            .collect();
+        let vectors = match ix.client.embed(&ix.scope.model, texts).await {
+            Ok(v) if v.len() == pending.len() => v,
+            Ok(_) => Vec::new(),
+            Err(e) => {
+                dirty.remove(at);
+                send(&ws, stats(ws.clone()).await, IndexState::Failed(e));
+                continue;
+            }
+        };
+        if vectors.is_empty() {
+            dirty.remove(at);
+            let failed = IndexState::Failed(AiError::BadResponse);
+            send(&ws, stats(ws.clone()).await, failed);
+            continue;
+        }
+        let rows = pending.into_iter().map(|p| p.id).zip(vectors).collect();
+        if let Err(e) = ix.index.vectors_put(&ws, &ix.scope, rows).await {
+            dirty.remove(at);
+            let state = match e {
+                StoreError::Closed => IndexState::Waiting,
+                _ => IndexState::Failed(AiError::BadResponse),
+            };
+            send(&ws, VectorStats::default(), state);
+            continue;
+        }
+        last_first = first;
+        send(&ws, stats(ws.clone()).await, IndexState::Indexing);
+        yield_now().await;
+    }
+}
+
+async fn apply<S, F>(
+    w: Wake,
+    known: &mut Vec<WorkspaceKey>,
+    paused: &mut HashSet<WorkspaceKey>,
+    dirty: &mut VecDeque<WorkspaceKey>,
+    send: &impl Fn(&WorkspaceKey, VectorStats, IndexState),
+    stats: &S,
+) where
+    S: Fn(WorkspaceKey) -> F,
+    F: std::future::Future<Output = VectorStats>,
+{
+    let mark = |dirty: &mut VecDeque<WorkspaceKey>, ws: WorkspaceKey| {
+        if !dirty.contains(&ws) {
+            dirty.push_back(ws);
+        }
+    };
+    match w {
+        Wake::Messages(ws) => mark(dirty, ws),
+        Wake::Resume(ws) => {
+            paused.remove(&ws);
+            send(&ws, stats(ws.clone()).await, IndexState::Waiting);
+            mark(dirty, ws);
+        }
+        Wake::Pause(ws) => {
+            paused.insert(ws.clone());
+            send(&ws, stats(ws.clone()).await, IndexState::Paused);
+        }
+        Wake::Workspaces(list) => {
+            for ws in &list {
+                if !known.contains(ws) {
+                    mark(dirty, ws.clone());
+                }
+            }
+            *known = list;
+        }
+    }
+}
+
+/// Where stored messages report themselves to the indexer. Off (the
+/// default, and whenever indexing is off) [`Self::messages`] reads one
+/// flag and returns.
+#[derive(Default)]
+pub struct WakeSlot {
+    on: AtomicBool,
+    tx: Mutex<Option<UnboundedSender<Wake>>>,
+}
+
+impl WakeSlot {
+    /// Whether the indexer listens (indexing on).
+    pub fn is_on(&self) -> bool {
+        self.on.load(Ordering::Relaxed)
+    }
+
+    /// Messages of `ws` were stored.
+    pub fn messages(&self, ws: &WorkspaceKey) {
+        if !self.on.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(tx) = self.tx.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = tx.unbounded_send(Wake::Messages(ws.clone()));
+        }
+    }
+
+    pub fn connect(&self, tx: UnboundedSender<Wake>) {
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        self.on.store(true, Ordering::Relaxed);
+    }
+
+    pub fn disconnect(&self) {
+        self.on.store(false, Ordering::Relaxed);
+        self.tx.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    fn send(&self, w: Wake) {
+        if let Some(tx) = self.tx.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = tx.unbounded_send(w);
+        }
+    }
+}
+
+/// The app's wake slot; sessions take a clone when they start persisting.
+#[derive(Clone, Default)]
+pub struct SemanticWake(pub Arc<WakeSlot>);
+
+impl Global for SemanticWake {}
+
+/// The store the index lives in: the app's SQLite store, or a test's.
+#[derive(Clone)]
+pub struct SemanticStore {
+    pub index: Arc<dyn VectorIndex>,
+    pub store: Arc<dyn Store>,
+}
+
+impl Global for SemanticStore {}
+
+/// Whether `s` allows indexing, and with which model: AI and Semantic
+/// search on, an embeddings model chosen, a provider with an embeddings API
+/// (not Anthropic), and a cloud provider's consent given.
+pub fn wanted(s: &AiSettings) -> Option<String> {
+    let model = s.embeddings_model.clone().filter(|m| !m.is_empty())?;
+    (s.enabled
+        && s.semantic_search
+        && s.provider != AiProvider::Anthropic
+        && s.has_consent(s.provider))
+    .then_some(model)
+}
+
+/// What a running indexer was started for; a change restarts it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RunKey {
+    provider: AiProvider,
+    endpoint: String,
+    model: String,
+}
+
+struct Running {
+    key: RunKey,
+    _task: Task<()>,
+}
+
+/// One workspace as the settings table and the Ask card show it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceIndex {
+    pub workspace: WorkspaceKey,
+    pub name: String,
+    pub stats: VectorStats,
+    pub state: IndexState,
+}
+
+/// The app's indexer: its progress per workspace and its controls.
+#[derive(Default)]
+pub struct SemanticIndexer {
+    /// Signed-in workspaces and their names, in the app's order.
+    workspaces: Vec<(WorkspaceKey, String)>,
+    progress: HashMap<WorkspaceKey, (VectorStats, IndexState)>,
+    /// Paused this session (Pause, Remove index).
+    paused: HashSet<WorkspaceKey>,
+    running: Option<Running>,
+    /// Ask anyway was chosen: Ask answers with the keyword tools until the
+    /// index is complete.
+    ask_anyway: bool,
+    _subs: Vec<gpui::Subscription>,
+}
+
+impl Global for SemanticIndexer {}
+
+impl SemanticIndexer {
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// Every workspace, with its progress.
+    pub fn rows(&self) -> Vec<WorkspaceIndex> {
+        self.workspaces
+            .iter()
+            .map(|(ws, name)| {
+                let (stats, state) = self.progress.get(ws).cloned().unwrap_or((
+                    VectorStats::default(),
+                    if self.paused.contains(ws) {
+                        IndexState::Paused
+                    } else {
+                        IndexState::Waiting
+                    },
+                ));
+                WorkspaceIndex {
+                    workspace: ws.clone(),
+                    name: name.clone(),
+                    stats,
+                    state,
+                }
+            })
+            .collect()
+    }
+
+    /// Every workspace's index is complete (and indexing runs).
+    pub fn complete(&self) -> bool {
+        self.running.is_some()
+            && self.workspaces.iter().all(|(ws, _)| {
+                self.progress
+                    .get(ws)
+                    .is_some_and(|(_, st)| *st == IndexState::Done)
+            })
+    }
+
+    pub fn ask_anyway(&self) -> bool {
+        self.ask_anyway
+    }
+
+    pub fn is_paused(&self, ws: &WorkspaceKey) -> bool {
+        self.paused.contains(ws)
+    }
+
+    /// Every unfinished workspace is paused.
+    pub fn all_paused(&self) -> bool {
+        let rows = self.rows();
+        rows.iter().any(|r| r.state == IndexState::Paused)
+            && rows
+                .iter()
+                .all(|r| r.state == IndexState::Paused || r.state == IndexState::Done)
+    }
+}
+
+/// Starts following the settings and the workspaces. Indexing starts only
+/// once the settings allow it and [`SemanticStore`] is set.
+pub fn install(cx: &mut App) {
+    cx.default_global::<SemanticWake>();
+    cx.default_global::<SemanticIndexer>();
+    let mut subs = vec![cx.observe_global::<SettingsStore>(sync)];
+    if let Some(h) = cx
+        .try_global::<crate::workspaces::WorkspacesHandle>()
+        .map(|h| h.0.clone())
+    {
+        subs.push(cx.observe(&h, |w, cx| {
+            let list = w
+                .read(cx)
+                .accounts()
+                .iter()
+                .map(|a| (a.key.clone(), a.name.to_string()))
+                .collect();
+            set_workspaces(list, cx);
+        }));
+        let list = h
+            .read(cx)
+            .accounts()
+            .iter()
+            .map(|a| (a.key.clone(), a.name.to_string()))
+            .collect();
+        set_workspaces(list, cx);
+    }
+    cx.global_mut::<SemanticIndexer>()._subs = subs;
+    sync(cx);
+}
+
+/// The signed-in workspaces changed (sign in, Remove workspace).
+pub fn set_workspaces(list: Vec<(WorkspaceKey, String)>, cx: &mut App) {
+    let g = cx.default_global::<SemanticIndexer>();
+    if g.workspaces == list {
+        return;
+    }
+    let keys: Vec<WorkspaceKey> = list.iter().map(|(k, _)| k.clone()).collect();
+    g.progress.retain(|k, _| keys.contains(k));
+    g.paused.retain(|k| keys.contains(k));
+    g.workspaces = list;
+    cx.default_global::<SemanticWake>()
+        .0
+        .send(Wake::Workspaces(keys));
+}
+
+/// Starts, restarts or stops the indexer to match the settings.
+pub fn sync(cx: &mut App) {
+    let Some(s) = cx
+        .try_global::<SettingsStore>()
+        .map(|s| s.current().ai.clone())
+    else {
+        return;
+    };
+    let want = wanted(&s).map(|model| RunKey {
+        provider: s.provider,
+        endpoint: ai_backend::endpoint(&s).to_owned(),
+        model,
+    });
+    let store = cx.try_global::<SemanticStore>().cloned();
+    let current = cx
+        .try_global::<SemanticIndexer>()
+        .and_then(|g| g.running.as_ref().map(|r| r.key.clone()));
+    let want = want.filter(|_| store.is_some());
+    if want == current {
+        return;
+    }
+    let wake = cx.default_global::<SemanticWake>().0.clone();
+    wake.disconnect();
+    let g = cx.default_global::<SemanticIndexer>();
+    g.running = None;
+    g.progress.clear();
+    g.ask_anyway = false;
+    let (Some(key), Some(store)) = (want, store) else {
+        refresh_stats(cx);
+        return;
+    };
+    let (tx, rx) = unbounded();
+    wake.connect(tx);
+    let task = start(key.clone(), s, store, rx, cx);
+    cx.global_mut::<SemanticIndexer>().running = Some(Running { key, _task: task });
+}
+
+/// Stops a Tokio task when dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn start(
+    key: RunKey,
+    s: AiSettings,
+    store: SemanticStore,
+    wakes: UnboundedReceiver<Wake>,
+    cx: &mut App,
+) -> Task<()> {
+    let g = cx.global::<SemanticIndexer>();
+    let workspaces: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
+    let paused = g.paused.clone();
+    let lookup = ai_backend::key_name(&s)
+        .and_then(|name| Some((cx.try_global::<AppSecrets>()?.clone(), name)));
+    let handle = crate::runtime::handle(cx);
+    cx.spawn(async move |cx| {
+        let secret = match lookup {
+            Some((secrets, name)) => secrets.get(&name).await.ok().flatten(),
+            None => None,
+        };
+        let made = cx.update(|cx| ai_backend::client(&s, secret.as_ref(), cx));
+        drop(secret);
+        let client = match made {
+            Ok(c) => c,
+            Err(e) => {
+                cx.update(|cx| {
+                    let g = cx.global_mut::<SemanticIndexer>();
+                    for ws in &workspaces {
+                        g.progress.insert(
+                            ws.clone(),
+                            (VectorStats::default(), IndexState::Failed(e.clone())),
+                        );
+                    }
+                });
+                return;
+            }
+        };
+        let (rtx, mut rrx) = unbounded::<Report>();
+        let ix = Indexer {
+            index: store.index.clone(),
+            client,
+            scope: VectorScope::new(key.model.clone()),
+            batch: BATCH,
+        };
+        let work = run(ix, workspaces, paused, wakes, rtx);
+        // Kept here: dropping this task (the switch off, a model change)
+        // stops the indexer.
+        let _guard: Box<dyn std::any::Any> = match handle {
+            Some(h) => Box::new(AbortOnDrop(h.spawn(work))),
+            None => Box::new(cx.background_spawn(work)),
+        };
+        while let Some(r) = rrx.next().await {
+            cx.update(|cx| {
+                let g = cx.global_mut::<SemanticIndexer>();
+                if r.state == IndexState::Done && g.complete_after(&r) {
+                    g.ask_anyway = false;
+                }
+                g.progress.insert(r.workspace, (r.stats, r.state));
+            });
+        }
+    })
+}
+
+impl SemanticIndexer {
+    /// Whether every other workspace is done, so `r` completes the index.
+    fn complete_after(&self, r: &Report) -> bool {
+        self.workspaces.iter().all(|(ws, _)| {
+            ws == &r.workspace
+                || self
+                    .progress
+                    .get(ws)
+                    .is_some_and(|(_, st)| *st == IndexState::Done)
+        })
+    }
+}
+
+/// Reads every workspace's index size while the indexer is not running, so
+/// the settings table shows what is stored.
+pub fn refresh_stats(cx: &mut App) {
+    let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
+        return;
+    };
+    let Some(model) = cx
+        .try_global::<SettingsStore>()
+        .and_then(|s| s.current().ai.embeddings_model.clone())
+    else {
+        return;
+    };
+    let Some(g) = cx.try_global::<SemanticIndexer>() else {
+        return;
+    };
+    if g.running.is_some() {
+        return;
+    }
+    let workspaces: Vec<WorkspaceKey> = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
+    let scope = VectorScope::new(model);
+    cx.spawn(async move |cx| {
+        for ws in workspaces {
+            let Ok(stats) = store.index.vectors_stats(&ws, &scope).await else {
+                continue;
+            };
+            cx.update(|cx| {
+                let g = cx.global_mut::<SemanticIndexer>();
+                if g.running.is_none() {
+                    let state = if g.paused.contains(&ws) {
+                        IndexState::Paused
+                    } else {
+                        IndexState::Waiting
+                    };
+                    g.progress.insert(ws, (stats, state));
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Pause (true) or Resume (false) one workspace.
+pub fn set_paused(ws: &WorkspaceKey, pause: bool, cx: &mut App) {
+    let g = cx.default_global::<SemanticIndexer>();
+    if pause {
+        g.paused.insert(ws.clone());
+    } else {
+        g.paused.remove(ws);
+    }
+    if let Some((_, state)) = g.progress.get_mut(ws)
+        && g.running.is_none()
+    {
+        *state = if pause {
+            IndexState::Paused
+        } else {
+            IndexState::Waiting
+        };
+    }
+    let wake = cx.default_global::<SemanticWake>().0.clone();
+    wake.send(if pause {
+        Wake::Pause(ws.clone())
+    } else {
+        Wake::Resume(ws.clone())
+    });
+    cx.refresh_windows();
+}
+
+/// Pause or Resume every workspace (the Ask card's button).
+pub fn set_all_paused(pause: bool, cx: &mut App) {
+    let keys: Vec<WorkspaceKey> = cx
+        .default_global::<SemanticIndexer>()
+        .workspaces
+        .iter()
+        .map(|(k, _)| k.clone())
+        .collect();
+    for ws in keys {
+        set_paused(&ws, pause, cx);
+    }
+}
+
+/// Ask anyway: answer with the keyword tools until the index is complete.
+pub fn ask_anyway(cx: &mut App) {
+    cx.default_global::<SemanticIndexer>().ask_anyway = true;
+    cx.refresh_windows();
+}
+
+/// Remove index: pauses the workspace (so it is not rebuilt at once) and
+/// deletes its vectors. Resume builds it again.
+pub fn remove_index(ws: &WorkspaceKey, cx: &mut App) {
+    set_paused(ws, true, cx);
+    let Some(store) = cx.try_global::<SemanticStore>().cloned() else {
+        return;
+    };
+    let ws = ws.clone();
+    cx.spawn(async move |cx| {
+        if store.index.vectors_clear(&ws).await.is_err() {
+            crate::log::warn("semantic index removal failed");
+        }
+        cx.update(|cx| {
+            let g = cx.global_mut::<SemanticIndexer>();
+            if let Some((stats, _)) = g.progress.get_mut(&ws) {
+                stats.indexed = 0;
+                stats.bytes = 0;
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// The model, workspaces and store `semantic_search` searches.
+pub type SearchScope = (VectorScope, Vec<WorkspaceKey>, SemanticStore);
+
+/// The scope Ask's `semantic_search` searches, when the index is complete.
+pub fn search_scope(cx: &App) -> Option<SearchScope> {
+    let g = cx.try_global::<SemanticIndexer>()?;
+    let store = cx.try_global::<SemanticStore>()?.clone();
+    if !g.complete() {
+        return None;
+    }
+    let model = g.running.as_ref()?.key.model.clone();
+    let keys = g.workspaces.iter().map(|(k, _)| k.clone()).collect();
+    Some((VectorScope::new(model), keys, store))
+}
+
+/// Shows `rows` as the indexer's progress without running it (the visual
+/// scenarios pin what the table draws).
+#[doc(hidden)]
+pub fn pin_rows(rows: Vec<WorkspaceIndex>, cx: &mut App) {
+    let g = cx.default_global::<SemanticIndexer>();
+    g.workspaces = rows
+        .iter()
+        .map(|r| (r.workspace.clone(), r.name.clone()))
+        .collect();
+    g.progress = rows
+        .into_iter()
+        .map(|r| (r.workspace, (r.stats, r.state)))
+        .collect();
+}

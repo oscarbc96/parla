@@ -214,10 +214,17 @@ fn main() {
             async move { ex.spawn(async move { s.shutdown() }).await }
         })
         .detach();
+        let sqlite_index = sqlite.clone();
         let store: Arc<dyn Store> = Arc::new(sqlite);
+        let store_for_index = store.clone();
         parla::store_banner::warn_if_unencrypted_later(cx, parla::store_banner::disk_encrypted);
         let workspaces = cx.new(|cx| Workspaces::new(&registry, store, cx));
         cx.set_global(WorkspacesHandle(workspaces.clone()));
+        cx.set_global(parla::semantic_index::SemanticStore {
+            index: Arc::new(sqlite_index),
+            store: store_for_index,
+        });
+        parla::semantic_index::install(cx);
         let idle_lock = parla::idle_lock::install(
             cx,
             workspaces.clone(),

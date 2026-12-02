@@ -48,8 +48,13 @@ credencials i les claus dels magatzems, i els connectors i les seves dades. Marc
 marcar, es queden a la carpeta de configuració. **Exporta la configuració abans**
 copia `settings.json`, `keymap.json` i la carpeta `themes` a una carpeta
 `parla-settings` on triïs, i deixa el diàleg obert. **Elimina i surt** esborra tot
-el que s'ha enumerat i tanca Parla. Parla no desa cap historial de xat d'IA ni
-índex d'embeddings, així que no hi ha res d'aquest tipus per esborrar.
+el que s'ha enumerat i tanca Parla. Parla no desa cap historial de xat d'IA.
+L'índex de la [cerca semàntica](/parla/ca/docs/ai/), si la vas
+activar, és dins del magatzem xifrat de cada espai de treball (fins a 20.000
+embeddings de missatges per espai de treball, uns 60 MB amb un model de 768
+números), així que s'esborra amb els magatzems; Esborra totes les dades també
+desactiva la cerca semàntica. Per esborrar només l'índex, fes servir **Elimina
+l'índex** a la pàgina d'IA.
 
 ## Elements del clauer
 

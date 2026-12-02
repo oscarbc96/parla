@@ -36,7 +36,13 @@ Parla hace peticiones de red solo para las funciones que usas:
   vez para ese proveedor: entonces los mensajes que leen la puesta al día o
   Preguntar (texto, nombres de autores y de conversaciones) van a la API de ese
   proveedor (`api.anthropic.com`, `api.openai.com` o
-  `generativelanguage.googleapis.com`) cuando las usas, y a ningún otro sitio. Eliminar todos los datos borra las claves y ese permiso. Consulta
+  `generativelanguage.googleapis.com`) cuando las usas, y a ningún otro sitio.
+  La búsqueda semántica, desactivada por defecto, guarda embeddings de los
+  mensajes en el almacén cifrado de cada espacio de trabajo en tu dispositivo
+  (los 20.000 mensajes más recientes por espacio de trabajo); con un proveedor
+  en la nube, construirla envía el texto de cada mensaje indexado a ese
+  proveedor. Eliminar todos los datos borra las claves, ese permiso y todos
+  los índices. Consulta
   [IA](/parla/es/docs/ai/).
 
 ## Datos locales

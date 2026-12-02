@@ -75,6 +75,7 @@
     "endpoint": "http://localhost:11434", // the server URL; an OpenAI-compatible key lives in the keychain, never here
     "model": null, // the chat model, as the server names it, e.g. "llama3.1"
     "embeddings_model": null, // the model for semantic search, e.g. "nomic-embed-text"
+    "semantic_search": false, // keep a local index of message embeddings for Ask (Settings › AI); with a cloud provider it sends every indexed message
     "cloud_consent": [] // cloud providers you agreed to send messages to, e.g. ["anthropic"]; set in Settings › AI
   },
   "log": {

@@ -687,3 +687,88 @@ fn cloud_keys_are_named_by_provider() {
         assert_eq!(parla::ai_backend::config(&s).backend, backend);
     }
 }
+
+#[test]
+fn the_semantic_search_change_names_its_key() {
+    let c = AiChange::SemanticSearch(true);
+    assert_eq!(
+        (c.path().join("."), c.raw_json()),
+        ("ai.semantic_search".into(), "true".into())
+    );
+}
+
+#[gpui::test]
+fn semantic_search_needs_an_embeddings_model(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(r#"{"ai":{"enabled":true,"model":"llama3.1:latest"}}"#),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    click(vcx, "settings-ai-semantic");
+    reload(vcx);
+    assert!(!live(vcx).ai.semantic_search, "no embeddings model: off");
+}
+
+#[gpui::test]
+fn semantic_search_turns_on_and_the_table_pauses_and_removes(cx: &mut TestAppContext) {
+    use parla::semantic_index::{self, IndexState, SemanticIndexer, WorkspaceIndex};
+    let fake = Fake::new(Ok(vec!["llama3.1:latest"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"model":"llama3.1:latest","embeddings_model":"nomic-embed-text"}}"#,
+        ),
+        &fake,
+    );
+    let ws = settings::WorkspaceKey::new("fake", "W1");
+    cx.update(|cx| {
+        semantic_index::pin_rows(
+            vec![WorkspaceIndex {
+                workspace: ws.clone(),
+                name: "Northwind".into(),
+                stats: store::VectorStats {
+                    indexed: 0,
+                    total: 40,
+                    bytes: 0,
+                },
+                state: IndexState::Indexing,
+            }],
+            cx,
+        )
+    });
+    let (_view, vcx) = open(cx, &paths);
+    assert!(
+        !drawn(vcx, "settings-ai-index"),
+        "no table while off and empty"
+    );
+    click(vcx, "settings-ai-semantic");
+    reload(vcx);
+    assert!(live(vcx).ai.semantic_search);
+    assert!(drawn(vcx, "settings-ai-index-row-0"));
+    click(vcx, "settings-ai-index-pause-0");
+    assert!(vcx.update(|_, cx| cx.global::<SemanticIndexer>().is_paused(&ws)));
+    click(vcx, "settings-ai-index-pause-0");
+    assert!(!vcx.update(|_, cx| cx.global::<SemanticIndexer>().is_paused(&ws)));
+    click(vcx, "settings-ai-index-remove-0");
+    assert!(
+        vcx.update(|_, cx| cx.global::<SemanticIndexer>().is_paused(&ws)),
+        "Remove index pauses the workspace"
+    );
+}
+
+#[gpui::test]
+fn a_cloud_provider_says_every_indexed_message_is_sent(cx: &mut TestAppContext) {
+    let fake = Fake::new(Ok(vec!["gpt-4.1-mini"]));
+    let (_dir, paths) = setup(
+        cx,
+        Some(
+            r#"{"ai":{"enabled":true,"provider":"openai","cloud_consent":["openai"],
+                "model":"gpt-4.1-mini","embeddings_model":"text-embedding-3-small"}}"#,
+        ),
+        &fake,
+    );
+    let (_view, vcx) = open(cx, &paths);
+    assert!(drawn(vcx, "settings-ai-semantic-cloud"));
+}
