@@ -44,7 +44,7 @@ async fn record_writes_ws_frames() {
     );
     let mut seen = 0;
     // Connected, Hello and Message: every inbound frame is recorded before its event is
-    // emitted, so after this the two receive files exist and the ping is numbered 3.
+    // emitted, so after this the two receive files exist; the early ping is numbered 1 and this one 4.
     while seen < 3 {
         if let Some(ConnEvent::Event(_)) | Some(ConnEvent::Connected { .. }) = rx.recv().await {
             seen += 1;
@@ -52,7 +52,7 @@ async fn record_writes_ws_frames() {
     }
     h.send(Outgoing::Ping { id: 7 });
     // The ping is recorded before it is written, so receipt means it is on disk.
-    server.wait_received(1).await;
+    server.wait_received(2).await;
     h.shutdown();
 
     let names: Vec<String> = std::fs::read_dir(dir.path())
@@ -60,15 +60,15 @@ async fn record_writes_ws_frames() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     assert!(
-        names.iter().any(|n| n.starts_with("ws-0001-hello")),
+        names.iter().any(|n| n.starts_with("ws-0002-hello")),
         "{names:?}"
     );
     assert!(
-        names.iter().any(|n| n.starts_with("ws-0002-message")),
+        names.iter().any(|n| n.starts_with("ws-0003-message")),
         "{names:?}"
     );
     assert!(
-        names.iter().any(|n| n.starts_with("ws-0003-ping")),
+        names.iter().any(|n| n.starts_with("ws-0004-ping")),
         "{names:?}"
     );
     for n in &names {

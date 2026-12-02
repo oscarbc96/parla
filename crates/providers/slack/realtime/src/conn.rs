@@ -416,7 +416,17 @@ async fn session(
     let mut announced = false;
     let mut first_frame = false;
     let mut last_rx = Instant::now();
-    let mut ping_sent: Option<Instant> = None;
+    // A resumed connection gets no `hello` and a quiet workspace sends nothing, so
+    // without this the first frame would wait for the silence ping (60 s plus a
+    // round trip) and the app would stay offline. One ping right away makes the
+    // pong the first frame; `pong_timeout` still catches a dead socket.
+    let early_id = cx.next_id.fetch_add(1, Ordering::Relaxed);
+    let early = Outgoing::Ping { id: early_id }.to_frame();
+    cx.record(redact::record::Direction::Send, &early);
+    if ws.send(Message::text(early)).await.is_err() {
+        return Err(End::Lost("write failed".to_string()));
+    }
+    let mut ping_sent: Option<Instant> = Some(Instant::now());
     loop {
         let (deadline, awaiting) = match ping_sent {
             Some(t) => (t + cx.cfg.pong_timeout, true),
@@ -477,8 +487,13 @@ async fn session(
                             *reconnect = true;
                         }
                         let Some(ev) = ev else { continue };
+                        // A pong proves the session answers, so it counts even as the
+                        // first frame (a dead session ignores pings).
                         if first_frame {
                             first_frame = false;
+                            if matches!(ev, SlackEvent::Pong { .. }) {
+                                cx.delivered = true;
+                            }
                         } else if announced && !matches!(ev, SlackEvent::ReconnectUrl { .. }) {
                             cx.delivered = true;
                         }
