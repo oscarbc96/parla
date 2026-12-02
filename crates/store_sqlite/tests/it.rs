@@ -20,3 +20,4 @@ mod rows;
 mod search;
 mod search_plan;
 mod topic;
+mod vectors_plan;

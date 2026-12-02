@@ -29,6 +29,7 @@ const WORKSPACE: &[&str] = &[
     include_str!("../migrations/workspace/0022_opened.sql"),
     include_str!("../migrations/workspace/0023_messages_ts.sql"),
     include_str!("../migrations/workspace/0024_embeddings.sql"),
+    include_str!("../migrations/workspace/0025_embeddings_state.sql"),
 ];
 
 const APP: &[&str] = &[

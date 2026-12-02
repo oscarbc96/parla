@@ -1892,6 +1892,76 @@ pub async fn vectors_cap_bounds_the_index(s: &dyn Store, v: &dyn crate::VectorIn
     assert_eq!(kept, ["3.000000", "4.000000"]);
 }
 
+pub async fn vectors_cap_holds_after_deletes_reputs_and_clear(
+    s: &dyn Store,
+    v: &dyn crate::VectorIndex,
+) {
+    let w = ws("a");
+    let sc = scope("m1", 2);
+    put(
+        s,
+        &w,
+        "C1",
+        vec![msg("C1", "1.000000", "a"), msg("C1", "2.000000", "b")],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    let rows = || {
+        p.iter()
+            .map(|p| (p.id.clone(), vec![1.0]))
+            .collect::<Vec<_>>()
+    };
+    // Writing the same vectors again replaces them: still two.
+    v.vectors_put(&w, &sc, rows()).await.unwrap();
+    v.vectors_put(&w, &sc, rows()).await.unwrap();
+    assert_eq!(v.vectors_stats(&w, &sc).await.unwrap().indexed, 2);
+    // A deleted message drops its vector; new messages move the window.
+    s.apply(
+        &w,
+        PersistOp::DeleteMessage(domain::test_support::mid("C1", "2.000000")),
+    )
+    .await
+    .unwrap();
+    put(
+        s,
+        &w,
+        "C1",
+        vec![msg("C1", "3.000000", "c"), msg("C1", "4.000000", "d")],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    v.vectors_put(
+        &w,
+        &sc,
+        p.iter().map(|p| (p.id.clone(), vec![1.0])).collect(),
+    )
+    .await
+    .unwrap();
+    let all = v.vectors_nearest(&w, &sc, vec![1.0], 10).await.unwrap();
+    let mut kept: Vec<String> = all.iter().map(|h| h.id.ts.0.to_string()).collect();
+    kept.sort();
+    assert_eq!(kept, ["3.000000", "4.000000"]);
+    // After a clear the count starts again from zero.
+    v.vectors_clear(&w).await.unwrap();
+    put(
+        s,
+        &w,
+        "C1",
+        vec![msg("C1", "5.000000", "e"), msg("C1", "6.000000", "f")],
+    )
+    .await;
+    let p = v.vectors_pending(&w, &sc, 10).await.unwrap();
+    v.vectors_put(
+        &w,
+        &sc,
+        p.iter().map(|p| (p.id.clone(), vec![1.0])).collect(),
+    )
+    .await
+    .unwrap();
+    let all = v.vectors_nearest(&w, &sc, vec![1.0], 10).await.unwrap();
+    assert_eq!(all.len(), 2);
+}
+
 pub async fn vectors_follow_edits_and_deletes(s: &dyn Store, v: &dyn crate::VectorIndex) {
     let w = ws("a");
     let sc = scope("m1", 100);

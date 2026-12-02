@@ -113,6 +113,7 @@ vectors_case!(
     vectors_pending_resumes_after_a_cursor,
     vectors_model_change_rebuilds,
     vectors_cap_bounds_the_index,
+    vectors_cap_holds_after_deletes_reputs_and_clear,
     vectors_follow_edits_and_deletes,
     vectors_clear_removes_one_workspace,
 );
