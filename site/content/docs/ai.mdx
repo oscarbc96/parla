@@ -232,9 +232,10 @@ is chosen (Anthropic has no embeddings API, so it cannot be used there).
   workspace's index and pauses it. While indexing is unfinished, Ask shows the
   **Indexing your workspaces** card with a bar per workspace, **Pause** and
   **Ask anyway**, which answers with the keyword tools only.
-- **In Ask**: once every workspace is indexed, the model also gets the
+- **In Ask**: once no workspace is still indexing, the model also gets the
   `semantic_search` tool. It embeds your query with the same model and returns
-  the closest stored messages, cited like the other tools' results.
+  the closest stored messages, cited like the other tools' results. A workspace
+  that is paused or failed is left out of the search; the others still work.
 - **Removing it**: **Remove index** per workspace, **Remove workspace** (its
   store goes, index included) or **Delete all data** (every index goes, and
   semantic search is turned off). Turning the switch off stops indexing and
