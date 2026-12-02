@@ -1,6 +1,4 @@
 #!/bin/sh
-#MISE description="Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
-#MISE depends=["release:notice"]
 set -eu
 
 root=$(git rev-parse --show-toplevel)
