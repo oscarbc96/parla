@@ -246,6 +246,7 @@ pub fn handle_change(cx: &mut App, file: ChangedFile) {
                 crate::tray::Tray::settings_changed(cx);
                 crate::mcp_host::McpHost::sync(cx);
                 crate::login_item::LoginItems::apply(cx);
+                crate::link_handler::LinkHandlers::apply(cx);
                 crate::updates::settings_changed(cx);
                 let warnings = themes::apply(cx, &settings)
                     .map(|w| w.to_string())

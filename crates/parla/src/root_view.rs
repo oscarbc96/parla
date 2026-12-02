@@ -3642,6 +3642,10 @@ impl RootView {
             crate::links::ResolvedLink::Ignored => {
                 if queue_while_starting {
                     self.workspaces.update(cx, |w, cx| w.queue_link(url, cx));
+                } else {
+                    // A provider app link Parla cannot open goes back to the
+                    // app that had the scheme before Parla took it.
+                    crate::link_handler::LinkHandlers::forward_unhandled(&url, cx);
                 }
             }
         }

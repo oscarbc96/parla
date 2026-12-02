@@ -30,16 +30,17 @@ página dice por qué y mantiene los últimos ajustes válidos hasta que lo arre
 
 ## General
 
-| Control                                | Qué hace                                                                                    |
-| -------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Idioma de la interfaz                  | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante        |
-| Abrir Parla al iniciar sesión          | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto          |
-| Restaurar ventanas de la última sesión | Reabre la ventana principal y las ventanas emergentes con su último tamaño y posición       |
-| Dock y barra de menús                  | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                      |
-| Icono de la bandeja                    | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí |
-| Reloj                                  | 24 o 12 horas en los mensajes                                                               |
-| Imágenes en línea                      | Siempre, Al hacer clic o Nunca                                                              |
-| Buscar actualizaciones automáticamente | Comprueba GitHub Releases como mucho una vez al día                                         |
+| Control                                  | Qué hace                                                                                        |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Idioma de la interfaz                    | Sistema (muestra el idioma en uso), inglés, español o catalán. Se aplica al instante            |
+| Abrir Parla al iniciar sesión            | Inicia Parla al entrar. Con el icono de la barra de menús activo, se inicia oculto              |
+| Restaurar ventanas de la última sesión   | Reabre la ventana principal y las ventanas emergentes con su último tamaño y posición           |
+| Dock y barra de menús                    | macOS: ambos, Dock solo con una ventana abierta, o solo barra de menús                          |
+| Icono de la bandeja                      | Linux: muestra Parla en la bandeja del sistema; cerrar la ventana la mantiene en marcha ahí     |
+| Abrir enlaces de conversaciones en Parla | Desactivado por defecto. Envía a Parla los enlaces de la app de tu servicio de chat (ver abajo) |
+| Reloj                                    | 24 o 12 horas en los mensajes                                                                   |
+| Imágenes en línea                        | Siempre, Al hacer clic o Nunca                                                                  |
+| Buscar actualizaciones automáticamente   | Comprueba GitHub Releases como mucho una vez al día                                             |
 
 **Comprobar ahora** ejecuta una comprobación de actualizaciones al instante. La
 línea de al lado dice si tienes la última versión y cuándo comprobó Parla por
@@ -49,6 +50,30 @@ La ventana Acerca de muestra la versión, la compilación (commit, fecha y
 plataforma), si estás al día y la licencia. **Buscar actualizaciones** ejecuta
 allí la misma comprobación, y **Copiar información de versión** copia los
 detalles.
+
+### Enlaces de conversaciones
+
+**Abrir enlaces de conversaciones en Parla** está desactivado por defecto. Lo que
+hace depende de la plataforma:
+
+- **macOS** (Parla instalado como app): al activarlo, Parla pide a macOS que le
+  envíe los enlaces de la propia app del servicio de chat, los que usan otras
+  apps y páginas web para abrir su app de escritorio. Para Slack es `slack://`, y
+  Parla abre un enlace `slack://channel?team=…&id=…` como esa conversación en el
+  espacio de trabajo con sesión iniciada que coincide. Parla recuerda qué app
+  tenía esos enlaces antes y le pasa cualquier enlace que Parla no pueda abrir,
+  como un enlace a un archivo o a una app. Al desactivarlo, los enlaces vuelven a
+  esa app. Si antes no los tenía ninguna app, macOS no permite borrar la
+  elección, así que siguen llegando a Parla hasta que otra app los reclame. Si
+  Parla se ejecuta desde un binario suelto (`cargo run`), el interruptor no está
+  disponible.
+- **Linux**: no disponible. Registrarse necesita una entrada de escritorio para
+  `xdg-mime`, y Parla aún no se empaqueta con una.
+- **Windows**: no disponible por ahora.
+
+Una app que no es un navegador no puede reclamar los enlaces web (`https://`),
+así que siguen abriéndose en el navegador. Copia uno y pégalo en el selector
+rápido (`cmd-k`, `ctrl-k` en Linux y Windows) para abrirlo en Parla.
 
 ## Apariencia
 

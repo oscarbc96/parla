@@ -191,6 +191,12 @@
       "type": "boolean",
       "default": false
     },
+    "links": {
+      "$ref": "#/$defs/LinkSettings",
+      "default": {
+        "open_in_parla": false
+      }
+    },
     "plugins": {
       "$ref": "#/$defs/PluginsSettings",
       "default": {
@@ -866,6 +872,17 @@
           "const": "never"
         }
       ]
+    },
+    "LinkSettings": {
+      "description": "Links from outside Parla.",
+      "type": "object",
+      "properties": {
+        "open_in_parla": {
+          "description": "Ask the OS to send the providers' own link schemes (links into their\napps) to Parla, which opens them as conversations. Off by default;\nturning it off gives the scheme back to the app that had it.",
+          "type": "boolean",
+          "default": false
+        }
+      }
     },
     "PluginsSettings": {
       "description": "Plugin preferences. `app.db` holds the\ninstall state; this is only what the user prefers. Plugin ids are\n`[a-z0-9-]`, so they never collide with `auto_update` or `dev_paths`.",

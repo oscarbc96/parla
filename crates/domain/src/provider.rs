@@ -30,8 +30,9 @@ use crate::sync_types::ConversationCounts;
 /// A provider permalink resolved to a neutral conversation target.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedPermalink {
-    /// Provider-defined hint used to match the signed-in workspace (for
-    /// example the workspace host or domain).
+    /// Provider-defined hint used to match the signed-in workspace: the
+    /// workspace's web host or origin, or the workspace id itself (a link in
+    /// the provider's own URL scheme names the workspace by id).
     pub workspace_hint: Arc<str>,
     pub conversation: ConversationId,
     pub ts: Option<MessageTs>,
@@ -560,5 +561,11 @@ pub trait ProviderFactory: Send + Sync {
     /// this provider does not own the URL.
     fn parse_permalink(&self, _url: &Url) -> Option<ParsedPermalink> {
         None
+    }
+    /// URL schemes the provider documents for links into its own app (not
+    /// `http`/`https`), which [`parse_permalink`](Self::parse_permalink)
+    /// understands. The shell can ask the OS to send them to Parla.
+    fn link_schemes(&self) -> &'static [&'static str] {
+        &[]
     }
 }

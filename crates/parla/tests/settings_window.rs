@@ -115,6 +115,46 @@ fn every_change_names_its_key_and_json_value() {
         c(GeneralChange::UpdatesCheck(false)),
         ("updates.check".into(), "false".into())
     );
+    assert_eq!(
+        c(GeneralChange::OpenLinks(true)),
+        ("links.open_in_parla".into(), "true".into())
+    );
+}
+
+/// The Links switch writes `links.open_in_parla` where the OS lets Parla
+/// handle a provider's link scheme.
+#[gpui::test]
+fn links_switch_writes_its_key_when_available(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx);
+    std::fs::write(&paths.settings, "{}").unwrap();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::General)
+            .with_link_handler(parla::link_handler::LinkHandlerStatus::Available)
+    });
+    vcx.run_until_parked();
+    click(vcx, "settings-open-links");
+    assert!(stored(&paths).links.open_in_parla);
+}
+
+/// Where Parla cannot be the handler the switch says why and does nothing.
+#[gpui::test]
+fn links_switch_unavailable_shows_why_and_writes_nothing(cx: &mut TestAppContext) {
+    use parla::link_handler::{LinkHandlerStatus, Unavailable};
+    let (_dir, paths) = setup(cx);
+    std::fs::write(&paths.settings, "{}").unwrap();
+    let path = paths.settings.clone();
+    let (_view, vcx) = cx.add_window_view(move |_, _| {
+        parla::settings_window::view_on(path, "1.2.3".into(), Page::General)
+            .with_link_handler(LinkHandlerStatus::Unavailable(Unavailable::Linux))
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("settings-open-links-unavailable")
+            .is_some()
+    );
+    click(vcx, "settings-open-links");
+    assert!(!stored(&paths).links.open_in_parla);
 }
 
 #[gpui::test]

@@ -32,6 +32,7 @@ mod high_contrast;
 mod idle_lock;
 mod instance;
 mod join_from_search;
+mod link_handler;
 mod link_preview_urls;
 mod links;
 mod local_schedules;

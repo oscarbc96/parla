@@ -81,6 +81,70 @@ pub fn open_notification_settings() {
     NSWorkspace::sharedWorkspace().openURL(&url);
 }
 
+/// The main bundle's identifier, when Parla runs from an app bundle.
+pub fn bundle_identifier() -> Option<String> {
+    objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .map(|id| id.to_string())
+}
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    // Deprecated in favour of an NSWorkspace call that asks the user first,
+    // but still the one that sets a custom scheme's handler quietly when the
+    // user flips the switch. CFStringRef arguments: NSString is toll-free
+    // bridged.
+    fn LSCopyDefaultHandlerForURLScheme(scheme: *const std::ffi::c_void) -> *mut NSString;
+    fn LSSetDefaultHandlerForURLScheme(
+        scheme: *const std::ffi::c_void,
+        handler: *const std::ffi::c_void,
+    ) -> i32;
+}
+
+/// Launch Services: the default app of a URL scheme, by bundle id.
+pub struct MacSchemeHandlers;
+
+impl crate::link_handler::SchemeHandlers for MacSchemeHandlers {
+    fn handler(&self, scheme: &str) -> anyhow::Result<Option<String>> {
+        let scheme = NSString::from_str(scheme);
+        // SAFETY: a valid CFString in; the result follows the Copy rule (+1),
+        // so `from_raw` takes that reference over.
+        let id = unsafe {
+            objc2::rc::Retained::from_raw(LSCopyDefaultHandlerForURLScheme(
+                objc2::rc::Retained::as_ptr(&scheme).cast(),
+            ))
+        };
+        Ok(id.map(|id| id.to_string()))
+    }
+
+    fn set_handler(&self, scheme: &str, app: &str) -> anyhow::Result<()> {
+        let scheme = NSString::from_str(scheme);
+        let app = NSString::from_str(app);
+        // SAFETY: two valid CFStrings that outlive the call.
+        let status = unsafe {
+            LSSetDefaultHandlerForURLScheme(
+                objc2::rc::Retained::as_ptr(&scheme).cast(),
+                objc2::rc::Retained::as_ptr(&app).cast(),
+            )
+        };
+        anyhow::ensure!(status == 0, "ls_set_default_handler_{status}");
+        Ok(())
+    }
+
+    fn open_with(&self, url: &str, app: &str) -> anyhow::Result<()> {
+        let mut child = std::process::Command::new("/usr/bin/open")
+            .arg("-b")
+            .arg(app)
+            .arg(url)
+            .spawn()?;
+        // Reaped off the main thread; `open` returns once the app has the URL.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use objc2_user_notifications::UNAuthorizationStatus;

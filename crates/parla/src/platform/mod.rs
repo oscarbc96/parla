@@ -13,6 +13,15 @@ pub fn is_bundled() -> bool {
     true
 }
 
+/// The main bundle's identifier (macOS, from an app bundle only).
+#[cfg(target_os = "macos")]
+pub fn bundle_identifier() -> Option<String> {
+    macos::bundle_identifier()
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::MacSchemeHandlers;
+
 /// What macOS says about Parla's notification permission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationPermission {

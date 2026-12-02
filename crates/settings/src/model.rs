@@ -791,6 +791,16 @@ impl Default for WindowSettings {
     }
 }
 
+/// Links from outside Parla.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LinkSettings {
+    /// Ask the OS to send the providers' own link schemes (links into their
+    /// apps) to Parla, which opens them as conversations. Off by default;
+    /// turning it off gives the scheme back to the app that had it.
+    pub open_in_parla: bool,
+}
+
 /// Plugin preferences. `app.db` holds the
 /// install state; this is only what the user prefers. Plugin ids are
 /// `[a-z0-9-]`, so they never collide with `auto_update` or `dev_paths`.
@@ -938,6 +948,7 @@ pub struct Settings {
     /// Register Parla as a login item. A login launch starts hidden, behind the
     /// menu-bar icon, with no window open.
     pub launch_at_login: bool,
+    pub links: LinkSettings,
     pub plugins: PluginsSettings,
     /// Accent colour as `#rrggbb`, meaningful in a workspace settings file:
     /// the workspace rail and header use it, nothing else.
@@ -973,6 +984,7 @@ impl Default for Settings {
             tray: true,
             dock_icon: DockIcon::Always,
             launch_at_login: false,
+            links: LinkSettings::default(),
             plugins: PluginsSettings::default(),
             accent: None,
         }

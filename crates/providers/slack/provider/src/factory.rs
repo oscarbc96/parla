@@ -195,6 +195,10 @@ impl ProviderFactory for SlackFactory {
     fn parse_permalink(&self, url: &Url) -> Option<ParsedPermalink> {
         crate::permalink::parse_permalink(url)
     }
+
+    fn link_schemes(&self) -> &'static [&'static str] {
+        crate::permalink::LINK_SCHEMES
+    }
 }
 
 /// Re-reads `team.info` and stores the workspace name, icon and organisation
