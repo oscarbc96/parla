@@ -410,6 +410,9 @@ struct Ctx {
     seen_self: bool,
 }
 
+/// The longest quit waits for the call to be left.
+const QUIT_LEAVE_GRACE: std::time::Duration = std::time::Duration::from_millis(150);
+
 pub struct CallManager {
     controller: Option<Entity<CallController>>,
     window_ok: bool,
@@ -519,11 +522,8 @@ impl CallManager {
         });
         cx.set_global(CallManagerHandle(mgr.clone()));
         let quit = mgr.clone();
-        cx.on_app_quit(move |cx| {
-            quit.update(cx, |m, _| m.shutdown());
-            async {}
-        })
-        .detach();
+        cx.on_app_quit(move |cx| quit.update(cx, |m, cx| m.quit(cx)))
+            .detach();
         mgr
     }
 
@@ -540,7 +540,58 @@ impl CallManager {
     /// App quit: drops the controller, which closes the helper's stdin and
     /// kills it, so no helper outlives Parla.
     pub fn shutdown(&mut self) {
-        self.current = None;
+        if let Some(h) = self.teardown().0 {
+            std::thread::spawn(move || h.leave());
+        }
+    }
+
+    /// App quit: tears down like `shutdown`, then leaves the call for real.
+    /// The returned task runs the engine's leave off the main thread and tells
+    /// the provider the user left; it ends after `QUIT_LEAVE_GRACE` at most, so
+    /// quit is never held longer than GPUI's own shutdown timeout.
+    pub fn quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let (handle, provider_leave) = self.teardown();
+        let rt = self.rt.clone();
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |_, _| {
+            let engine = async {
+                if let Some(h) = handle {
+                    bg.spawn(async move { h.leave() }).await;
+                }
+            };
+            let provider = async {
+                if let Some((p, conv)) = provider_leave {
+                    let fut = async move { p.leave_huddle(&conv).await };
+                    match rt {
+                        Some(rt) => {
+                            rt.spawn(fut).await.ok();
+                        }
+                        None => {
+                            fut.await.ok();
+                        }
+                    }
+                }
+            };
+            let both = futures::future::join(engine, provider);
+            let limit = bg.timer(QUIT_LEAVE_GRACE);
+            futures::pin_mut!(both, limit);
+            futures::future::select(both, limit).await;
+        })
+    }
+
+    /// Drops every call object; returns the native handle still to leave and
+    /// the provider leave this call owes.
+    #[allow(clippy::type_complexity)]
+    fn teardown(
+        &mut self,
+    ) -> (
+        Option<Box<dyn NativeHandle>>,
+        Option<(Arc<dyn ChatProvider>, ConversationId)>,
+    ) {
+        let window = self
+            .current
+            .take()
+            .map(|c| (c.provider, c.key.conversation));
         self.incoming = None;
         self.then = None;
         self.controller = None;
@@ -548,10 +599,13 @@ impl CallManager {
         self.video_window_open = false;
         self.mini_window = None;
         self.mini_window_open = false;
+        let native = self.native.take();
+        let leave = native
+            .as_ref()
+            .map(|n| (n.provider.clone(), n.key.conversation.clone()))
+            .or(window);
         // Leaving blocks for up to two seconds: never on the main thread.
-        if let Some(h) = self.native.take().and_then(|n| n.handle) {
-            std::thread::spawn(move || h.leave());
-        }
+        (native.and_then(|n| n.handle), leave)
     }
 
     /// A call is being set up or running.
