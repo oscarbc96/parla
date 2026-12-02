@@ -296,3 +296,22 @@ async fn stars_add_and_remove_name_the_channel() {
     c.star_channel("C0000020", true).await.unwrap();
     c.star_channel("C0000020", false).await.unwrap();
 }
+
+#[tokio::test]
+async fn members_stop_on_a_repeated_cursor() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/conversations.members"))
+        .respond_with(json(
+            r#"{"ok":true,"members":["U0000001"],"response_metadata":{"next_cursor":"same"}}"#
+                .to_string(),
+        ))
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    let m = tokio::time::timeout(Duration::from_secs(5), c.channel_members("C0000020"))
+        .await
+        .expect("channel_members must stop on a repeated cursor")
+        .unwrap();
+    assert_eq!(m, ["U0000001"]);
+}
