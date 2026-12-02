@@ -999,6 +999,8 @@ impl gpui::Render for StoreStrip {
             .child(parla::store_banner::store_banner(
                 cx,
                 "Example Workspace",
+                parla::session::StoreHealth::Unreadable,
+                false,
                 |_, _, _| {},
             ))
     }
