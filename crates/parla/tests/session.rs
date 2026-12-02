@@ -691,3 +691,60 @@ async fn a_failed_bootstrap_leaves_the_connection_online(cx: &mut TestAppContext
         assert_eq!(s.state().connection, domain::Connection::Online);
     });
 }
+
+/// A catch-up job that fails outright is remembered: live posts that land
+/// before the next catch-up move the stored latest past the hole, and the next
+/// catch-up still starts from where the failed one did.
+#[gpui::test]
+async fn a_failed_catch_up_is_retried_from_where_it_started(cx: &mut TestAppContext) {
+    use domain::test_support::{Call, ts};
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    for t in ["1.000000", "2.000000", "3.000000"] {
+        provider.add_message(msg("C1", t, "x"));
+    }
+    let counts = |latest: &str| {
+        vec![domain::ConversationCounts {
+            conversation: cid("C1"),
+            latest: Some(ts(latest)),
+            last_read: None,
+            unread: false,
+            mentions: 0,
+        }]
+    };
+    provider.set_counts(counts("3.000000"));
+    provider.fail_next(Op::HistoryBetween, ProviderError::Network("down".into()));
+    let store = Arc::new(MemoryStore::default());
+    let ws = provider.workspace().clone();
+    let put = |t: &str| {
+        futures::executor::block_on(store.apply(
+            &ws,
+            domain::PersistOp::Messages {
+                conversation: cid("C1"),
+                messages: vec![msg("C1", t, "x")],
+            },
+        ))
+        .unwrap();
+    };
+    put("1.000000");
+    let p: Arc<dyn ChatProvider> = provider.clone();
+    let st: Arc<dyn Store> = store.clone();
+    let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
+    cx.run_until_parked();
+    // A live post moves the stored latest past the hole.
+    put("9.000000");
+    provider.set_counts(counts("9.000000"));
+    provider.push_event(ProviderEvent::Connected { reconnect: true });
+    cx.run_until_parked();
+    let afters: Vec<_> = provider
+        .calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::HistoryBetween { after, .. } => Some(after.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(afters, vec![ts("1.000000")]);
+    drop(session);
+}

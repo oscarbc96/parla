@@ -27,6 +27,8 @@ pub struct CatchUp {
 #[derive(Clone, Debug)]
 pub struct CatchUpResult {
     pub conversation: ConversationId,
+    /// Where the job started (its [`CatchUp::after`]).
+    pub after: MessageTs,
     /// Ascending by ts.
     pub messages: Vec<Message>,
     pub gap: Option<Gap>,
@@ -39,11 +41,95 @@ pub fn plan(
     remote: &[ConversationCounts],
     member_of: impl Fn(&ConversationId) -> bool,
 ) -> Vec<CatchUp> {
+    plan_retrying(stored, remote, member_of, &FailedJobs::default())
+}
+
+/// Catch-up jobs that failed outright, per conversation (at most one entry
+/// each, so bounded by the number of conversations). Live posts may move the
+/// stored latest past the hole before the next try, so [`plan_retrying`]
+/// starts from the older of the two, and the hole is recorded as a [`Gap`]
+/// once something newer is stored so a restart does not lose it.
+#[derive(Clone, Debug, Default)]
+pub struct FailedJobs(HashMap<ConversationId, Failed>);
+
+#[derive(Clone, Debug)]
+struct Failed {
+    after: MessageTs,
+    /// The upper end of the hole once it was recorded as a gap.
+    recorded: Option<MessageTs>,
+}
+
+impl FailedJobs {
+    /// A job that started at `after` failed; the older start is kept.
+    pub fn fail(&mut self, conversation: ConversationId, after: MessageTs) {
+        self.0
+            .entry(conversation)
+            .and_modify(|f| {
+                if after < f.after {
+                    f.after = after.clone();
+                }
+            })
+            .or_insert(Failed {
+                after,
+                recorded: None,
+            });
+    }
+
+    pub fn after(&self, conversation: &ConversationId) -> Option<&MessageTs> {
+        self.0.get(conversation).map(|f| &f.after)
+    }
+
+    /// A newer message at `ts` was stored: the hole under it, to record once.
+    pub fn newer_stored(&mut self, conversation: &ConversationId, ts: &MessageTs) -> Option<Gap> {
+        let f = self.0.get_mut(conversation)?;
+        if f.recorded.is_some() || *ts <= f.after {
+            return None;
+        }
+        f.recorded = Some(ts.clone());
+        Some(Gap {
+            conversation: conversation.clone(),
+            after: f.after.clone(),
+            before: ts.clone(),
+        })
+    }
+
+    /// A job finished. One that started at or before the remembered start
+    /// covers the hole: the entry goes, and the recorded gap closes when the
+    /// job left no gap of its own. A job that started later covers nothing
+    /// under it: the entry stays and its hole is recorded. Returns
+    /// `(gap to add, gap to close)`.
+    pub fn caught_up(&mut self, r: &CatchUpResult) -> (Option<Gap>, Option<Gap>) {
+        let Some(f) = self.0.get(&r.conversation) else {
+            return (None, None);
+        };
+        if r.after <= f.after {
+            let f = self.0.remove(&r.conversation).expect("present");
+            let close = f.recorded.filter(|_| r.gap.is_none()).map(|before| Gap {
+                conversation: r.conversation.clone(),
+                after: f.after,
+                before,
+            });
+            return (None, close);
+        }
+        (self.newer_stored(&r.conversation, &r.after), None)
+    }
+}
+
+/// [`plan`] folding in jobs that failed before: the older of the stored
+/// latest and a failed job's start begins the job. Conversations with nothing
+/// stored are skipped, as in [`plan`].
+pub fn plan_retrying(
+    stored: &HashMap<ConversationId, MessageTs>,
+    remote: &[ConversationCounts],
+    member_of: impl Fn(&ConversationId) -> bool,
+    failed: &FailedJobs,
+) -> Vec<CatchUp> {
     remote
         .iter()
         .filter(|c| member_of(&c.conversation))
         .filter_map(|c| {
-            let after = stored.get(&c.conversation)?;
+            let s = stored.get(&c.conversation)?;
+            let after = failed.after(&c.conversation).map_or(s, |f| s.min(f));
             let latest = c.latest.as_ref()?;
             (latest > after).then(|| CatchUp {
                 conversation: c.conversation.clone(),
@@ -54,7 +140,9 @@ pub fn plan(
 }
 
 /// Pages newest first until the provider has no more or the bound is hit;
-/// what remains below the oldest received message becomes the gap.
+/// what remains below the oldest received message becomes the gap. A page
+/// failing after others succeeded keeps them and leaves the same gap; only a
+/// failing first page is an error.
 pub async fn run(
     provider: &dyn ChatProvider,
     job: CatchUp,
@@ -63,14 +151,24 @@ pub async fn run(
     let mut before: Option<MessageTs> = None;
     let mut gap = None;
     for _ in 0..CATCH_UP_MAX_PAGES {
-        let page = provider
+        let page = match provider
             .history_between(
                 &job.conversation,
                 job.after.clone(),
                 before.clone(),
                 CATCH_UP_PAGE,
             )
-            .await?;
+            .await
+        {
+            Ok(p) => p,
+            // Keep the pages fetched; what lies under the oldest one is a hole.
+            // Auth errors say more than a hole does: they surface.
+            Err(e @ (ProviderError::SessionExpired | ProviderError::NotAllowed(_))) => {
+                return Err(e);
+            }
+            Err(_) if before.is_some() => break,
+            Err(e) => return Err(e),
+        };
         let oldest = page.messages.iter().map(|m| m.id.ts.clone()).min();
         messages.extend(page.messages);
         match oldest {
@@ -92,6 +190,7 @@ pub async fn run(
     messages.dedup_by(|a, b| a.id.ts == b.id.ts);
     Ok(CatchUpResult {
         conversation: job.conversation,
+        after: job.after,
         messages,
         gap,
     })

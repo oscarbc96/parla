@@ -52,6 +52,8 @@ pub struct WorkspaceState {
     /// Follow state per thread root, as the user or the provider last set it
     /// (at most `MAX_THREAD_FOLLOW`); see `thread_followed`.
     pub(crate) thread_follow: crate::thread_follow::FollowStates,
+    /// Catch-up jobs that failed outright, folded into the next plan.
+    pub failed_catch_up: crate::sync::FailedJobs,
     pub custom_emoji: HashMap<Arc<str>, CustomEmoji>,
     /// The workspace's user groups (at most `MAX_USER_GROUPS`), for `@` completion
     /// and group mentions.
@@ -209,6 +211,7 @@ impl WorkspaceState {
             windows: HashMap::new(),
             threads: HashMap::new(),
             thread_follow: Default::default(),
+            failed_catch_up: Default::default(),
             custom_emoji: HashMap::new(),
             user_groups: HashMap::new(),
             user_groups_fresh: false,

@@ -138,6 +138,7 @@ fn caught_up_merges_with_live_without_duplicates() {
         &mut st,
         Input::CaughtUp(CatchUpResult {
             conversation: cid("c1"),
+            after: ts("1.000000"),
             messages: vec![
                 msg("c1", "3.000000", "x"),
                 msg("c1", "4.000000", "x"),
@@ -180,6 +181,7 @@ fn caught_up_with_a_gap_replaces_the_old_window() {
         &mut st,
         Input::CaughtUp(CatchUpResult {
             conversation: cid("c1"),
+            after: ts("2.000000"),
             messages: vec![msg("c1", "8.000000", "new"), msg("c1", "9.000000", "new")],
             gap: Some(Gap {
                 conversation: cid("c1"),
@@ -488,4 +490,249 @@ fn store_page_does_not_join_from_inside_a_gap() {
         })
     );
     assert!(page.is_empty());
+}
+
+#[test]
+fn later_page_failing_keeps_earlier_pages_and_records_the_gap() {
+    let f = fake(400);
+    f.fail_after(
+        domain::test_support::Op::HistoryBetween,
+        2,
+        ProviderError::Network("down".into()),
+    );
+    let job = CatchUp {
+        conversation: cid("c1"),
+        after: ts("1.000000"),
+    };
+    let r = block_on(sync::run(&f, job)).unwrap();
+    assert_eq!(r.messages.len(), 200);
+    assert_eq!(r.messages[0].id.ts, ts("201.000000"));
+    let gap = r.gap.unwrap();
+    assert_eq!(gap.after, ts("1.000000"));
+    assert_eq!(gap.before, ts("201.000000"));
+}
+
+#[test]
+fn first_page_failing_is_an_error() {
+    let f = fake(40);
+    f.fail_next(
+        domain::test_support::Op::HistoryBetween,
+        ProviderError::Network("down".into()),
+    );
+    let job = CatchUp {
+        conversation: cid("c1"),
+        after: ts("1.000000"),
+    };
+    assert!(block_on(sync::run(&f, job)).is_err());
+}
+
+fn failed(v: &[(&str, &str)]) -> sync::FailedJobs {
+    let mut f = sync::FailedJobs::default();
+    for (c, t) in v {
+        f.fail(cid(c), ts(t));
+    }
+    f
+}
+
+#[test]
+fn plan_starts_from_a_remembered_failed_job_older_than_stored() {
+    // Live posts moved the stored latest to 20 past the hole after 5.
+    let st = stored(&[("a", "20.000000"), ("b", "20.000000")]);
+    let remote = [
+        counts("a", Some("30.000000")),
+        counts("b", Some("20.000000")),
+    ];
+    let f = failed(&[("a", "5.000000"), ("b", "5.000000")]);
+    let jobs = sync::plan_retrying(&st, &remote, |_| true, &f);
+    assert_eq!(
+        jobs,
+        vec![
+            CatchUp {
+                conversation: cid("a"),
+                after: ts("5.000000")
+            },
+            CatchUp {
+                conversation: cid("b"),
+                after: ts("5.000000")
+            },
+        ]
+    );
+}
+
+#[test]
+fn plan_ignores_a_remembered_job_newer_than_stored() {
+    let st = stored(&[("a", "5.000000")]);
+    let remote = [counts("a", Some("30.000000"))];
+    let f = failed(&[("a", "20.000000")]);
+    let jobs = sync::plan_retrying(&st, &remote, |_| true, &f);
+    assert_eq!(jobs[0].after, ts("5.000000"));
+}
+
+#[test]
+fn plan_skips_a_failed_conversation_with_nothing_stored() {
+    let st = stored(&[]);
+    let remote = [counts("a", Some("30.000000"))];
+    let f = failed(&[("a", "5.000000")]);
+    assert!(sync::plan_retrying(&st, &remote, |_| true, &f).is_empty());
+}
+
+fn caught(after: &str, gap: Option<Gap>) -> Input {
+    Input::CaughtUp(CatchUpResult {
+        conversation: cid("c1"),
+        after: ts(after),
+        messages: vec![msg("c1", "40.000000", "x")],
+        gap,
+    })
+}
+
+fn added(fx: &[Effect]) -> Vec<Gap> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Persist(PersistOp::AddGap(g)) => Some(g.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hole(after: &str, before: &str) -> Gap {
+    Gap {
+        conversation: cid("c1"),
+        after: ts(after),
+        before: ts(before),
+    }
+}
+
+#[test]
+fn a_newer_job_success_does_not_clear_an_older_failure() {
+    let mut st = state_with_window();
+    reduce(
+        &mut st,
+        Input::CatchUpFailed {
+            conversation: cid("c1"),
+            after: ts("5.000000"),
+        },
+    );
+    // An overlapping sync's job that started at 20 succeeds.
+    let fx = reduce(&mut st, caught("20.000000", None));
+    assert_eq!(st.failed_catch_up.after(&cid("c1")), Some(&ts("5.000000")));
+    // The hole under it is recorded so a restart does not lose it.
+    assert_eq!(added(&fx), vec![hole("5.000000", "20.000000")]);
+    // The retry from 5 clears it and closes the recorded hole.
+    let fx = reduce(&mut st, caught("5.000000", None));
+    assert_eq!(st.failed_catch_up.after(&cid("c1")), None);
+    assert_eq!(closed(&fx), hole("5.000000", "20.000000"));
+    // A third sync plans from the stored latest, not the old `after`.
+    let jobs = sync::plan_retrying(
+        &stored(&[("c1", "40.000000")]),
+        &[counts("c1", Some("50.000000"))],
+        |_| true,
+        &st.failed_catch_up,
+    );
+    assert_eq!(jobs[0].after, ts("40.000000"));
+}
+
+#[test]
+fn a_live_post_after_a_failed_job_records_the_hole_once() {
+    let mut st = state_with_window();
+    reduce(
+        &mut st,
+        Input::CatchUpFailed {
+            conversation: cid("c1"),
+            after: ts("5.000000"),
+        },
+    );
+    let post = |t: &str| Input::Provider(ProviderEvent::MessagePosted(msg("c1", t, "x")));
+    let fx = reduce(&mut st, post("9.000000"));
+    assert_eq!(added(&fx), vec![hole("5.000000", "9.000000")]);
+    let fx = reduce(&mut st, post("10.000000"));
+    assert!(added(&fx).is_empty());
+    // The in-memory retry is kept until a job covers it.
+    assert_eq!(st.failed_catch_up.after(&cid("c1")), Some(&ts("5.000000")));
+}
+
+#[test]
+fn a_later_page_session_error_is_not_swallowed() {
+    let f = fake(400);
+    f.fail_after(
+        domain::test_support::Op::HistoryBetween,
+        1,
+        ProviderError::SessionExpired,
+    );
+    let job = CatchUp {
+        conversation: cid("c1"),
+        after: ts("1.000000"),
+    };
+    assert!(matches!(
+        block_on(sync::run(&f, job)),
+        Err(ProviderError::SessionExpired)
+    ));
+}
+
+fn failed_input(after: &str) -> Input {
+    Input::CatchUpFailed {
+        conversation: cid("c1"),
+        after: ts(after),
+    }
+}
+
+#[test]
+fn a_failure_landing_after_a_newer_message_is_held_records_the_hole() {
+    let mut st = state_with_window();
+    for t in ["9.000000", "12.000000"] {
+        reduce(
+            &mut st,
+            Input::Provider(ProviderEvent::MessagePosted(msg("c1", t, "x"))),
+        );
+    }
+    let fx = reduce(&mut st, failed_input("5.000000"));
+    assert_eq!(added(&fx), vec![hole("5.000000", "9.000000")]);
+    // Recorded once: a later post adds nothing.
+    let fx = reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "13.000000", "x"))),
+    );
+    assert!(added(&fx).is_empty());
+}
+
+#[test]
+fn a_failure_with_nothing_newer_held_records_nothing() {
+    let mut st = state_with_window();
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "3.000000", "x"))),
+    );
+    let fx = reduce(&mut st, failed_input("5.000000"));
+    assert!(added(&fx).is_empty());
+}
+
+#[test]
+fn a_gapless_retry_closes_the_recorded_gap() {
+    let mut st = state_with_window();
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "9.000000", "x"))),
+    );
+    reduce(&mut st, failed_input("5.000000"));
+    let fx = reduce(&mut st, caught("5.000000", None));
+    assert_eq!(closed(&fx), hole("5.000000", "9.000000"));
+    assert_eq!(st.failed_catch_up.after(&cid("c1")), None);
+}
+
+#[test]
+fn a_retry_hitting_its_page_limit_keeps_the_recorded_gap() {
+    let mut st = state_with_window();
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::MessagePosted(msg("c1", "9.000000", "x"))),
+    );
+    reduce(&mut st, failed_input("5.000000"));
+    let fx = reduce(
+        &mut st,
+        caught("5.000000", Some(hole("5.000000", "30.000000"))),
+    );
+    assert!(
+        !fx.iter()
+            .any(|e| matches!(e, Effect::Persist(PersistOp::CloseGap(_))))
+    );
+    assert_eq!(added(&fx), vec![hole("5.000000", "30.000000")]);
 }
