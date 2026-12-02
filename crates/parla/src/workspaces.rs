@@ -192,6 +192,15 @@ impl Workspaces {
         self.shown_in(id).and_then(|k| self.session(k))
     }
 
+    /// The main windows, front first, with the workspace each shows.
+    pub fn main_window_order(
+        &self,
+    ) -> impl Iterator<Item = (gpui::WindowId, Option<&WorkspaceKey>)> {
+        self.windows
+            .iter()
+            .map(|w| (w.handle.window_id(), w.workspace.as_ref()))
+    }
+
     /// The main window in front.
     pub fn front_window(&self) -> Option<gpui::AnyWindowHandle> {
         self.windows.first().map(|w| w.handle)

@@ -1,12 +1,15 @@
-//! Persisted pop-out windows: saved on open/close and restored after the main
-//! window at launch. Window bounds are restored when known.
+//! Persisted windows: every main window (its workspace, size, position and
+//! display) and the pop-outs, saved as they change and restored at launch
+//! (`windows.restore`). Window bounds are restored when known.
 
 use std::path::{Path, PathBuf};
 
 use domain::{ConversationId, MessageTs};
-use gpui::{Bounds, Pixels};
+use gpui::{AppContext as _, Bounds, Pixels};
 use serde::{Deserialize, Serialize};
 use settings::WorkspaceKey;
+
+use crate::workspaces::WorkspacesHandle;
 
 /// What a pop-out window shows. Only conversations and threads for now; more
 /// targets can be added without breaking stored files.
@@ -168,32 +171,122 @@ pub struct MainWindow {
     pub display: Option<String>,
 }
 
+/// A main window to reopen: the workspace it showed (`None` in a file from a
+/// version that saved one window only) and where it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedMain {
+    pub workspace: Option<WorkspaceKey>,
+    pub window: MainWindow,
+}
+
+/// `main_window.json`. The top-level `bounds` and `display` are the window in
+/// front, so versions that know one window only still read it; `windows`
+/// lists every main window, front first.
 #[derive(Serialize, Deserialize)]
 struct MainFile {
     #[serde(default, with = "bounds_serde")]
     bounds: Option<Bounds<Pixels>>,
     #[serde(default)]
     display: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    windows: Vec<MainEntry>,
 }
 
-/// The saved main window; `None` when missing or unreadable.
-pub fn load_main(path: &Path) -> Option<MainWindow> {
-    let bytes = std::fs::read(path).ok()?;
-    let f = serde_json::from_slice::<MainFile>(&bytes).ok()?;
-    Some(MainWindow {
-        bounds: f.bounds?,
-        display: f.display,
-    })
+#[derive(Serialize, Deserialize)]
+struct MainEntry {
+    #[serde(default, with = "opt_ws_key")]
+    workspace: Option<WorkspaceKey>,
+    #[serde(default, with = "bounds_serde")]
+    bounds: Option<Bounds<Pixels>>,
+    #[serde(default)]
+    display: Option<String>,
 }
 
-/// Writes the main window atomically (temp file then rename).
-pub fn save_main(path: &Path, window: &MainWindow) -> std::io::Result<()> {
+mod opt_ws_key {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use settings::WorkspaceKey;
+
+    pub fn serialize<S: Serializer>(k: &Option<WorkspaceKey>, s: S) -> Result<S::Ok, S::Error> {
+        k.as_ref().map(|k| k.to_string()).serialize(s)
+    }
+
+    /// An unreadable key reads as none: the window still reopens.
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<WorkspaceKey>, D::Error> {
+        let text = Option::<String>::deserialize(d)?;
+        Ok(text.and_then(|t| t.parse().ok()))
+    }
+}
+
+/// The saved main windows, front first; empty when missing or unreadable. A
+/// file from a version that saved one window gives that window, with no
+/// workspace.
+pub fn load_mains(path: &Path) -> Vec<SavedMain> {
+    let Some(f) = std::fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<MainFile>(&b).ok())
+    else {
+        return Vec::new();
+    };
+    if f.windows.is_empty() {
+        return f
+            .bounds
+            .map(|bounds| SavedMain {
+                workspace: None,
+                window: MainWindow {
+                    bounds,
+                    display: f.display,
+                },
+            })
+            .into_iter()
+            .collect();
+    }
+    f.windows
+        .into_iter()
+        .filter_map(|e| {
+            Some(SavedMain {
+                workspace: e.workspace,
+                window: MainWindow {
+                    bounds: e.bounds?,
+                    display: e.display,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Writes the main windows (front first) atomically (temp file then rename).
+pub fn save_mains(path: &Path, windows: &[SavedMain]) -> std::io::Result<()> {
+    let front = windows.first().map(|w| &w.window);
     let bytes = serde_json::to_vec(&MainFile {
-        bounds: Some(window.bounds),
-        display: window.display.clone(),
+        bounds: front.map(|w| w.bounds),
+        display: front.and_then(|w| w.display.clone()),
+        windows: windows
+            .iter()
+            .map(|w| MainEntry {
+                workspace: w.workspace.clone(),
+                bounds: Some(w.window.bounds),
+                display: w.window.display.clone(),
+            })
+            .collect(),
     })
     .map_err(std::io::Error::other)?;
     settings::write_atomic(path, &bytes)
+}
+
+/// The saved main window in front; `None` when missing or unreadable.
+pub fn load_main(path: &Path) -> Option<MainWindow> {
+    load_mains(path).into_iter().next().map(|m| m.window)
+}
+
+/// Writes one main window atomically (temp file then rename).
+pub fn save_main(path: &Path, window: &MainWindow) -> std::io::Result<()> {
+    save_mains(
+        path,
+        &[SavedMain {
+            workspace: None,
+            window: window.clone(),
+        }],
+    )
 }
 
 /// A display as the restore sees it.
@@ -266,55 +359,199 @@ pub fn clamp_to_display(
 /// only by a change, so an idle window has none.
 const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Saves the window's bounds and display to `path` once it has stopped moving
-/// or resizing, and at once when the window is released or the app quits. It
-/// lasts as long as the view `cx` belongs to.
-pub fn track_main<T: 'static>(path: PathBuf, window: &mut gpui::Window, cx: &mut gpui::Context<T>) {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    // The latest unsaved state; `None` once written.
-    let dirty = Rc::new(RefCell::new(None::<MainWindow>));
-    let pending = Rc::new(RefCell::new(None::<gpui::Task<()>>));
-    let flush = {
-        let (dirty, path) = (dirty.clone(), path.clone());
-        move || {
-            if let Some(w) = dirty.borrow_mut().take()
-                && let Err(e) = save_main(&path, &w)
-            {
-                crate::log::error(&format!("saving the window position failed: {e}"));
-            }
-        }
-    };
-    {
-        let flush = flush.clone();
-        cx.on_app_quit(move |_, _| {
-            flush();
+/// Every tracked main window, front first, written together to one file.
+struct MainTracker {
+    path: PathBuf,
+    windows: Vec<Tracked>,
+    /// The app is quitting: the windows it closes stay in the file.
+    quitting: bool,
+    /// The write waiting for the window to rest; dropping it cancels it.
+    pending: Option<gpui::Task<()>>,
+    /// Follows workspace switches and the front order.
+    workspaces: Option<gpui::Subscription>,
+}
+
+struct Tracked {
+    id: gpui::WindowId,
+    workspace: Option<WorkspaceKey>,
+    window: Option<MainWindow>,
+    /// Closed as the last main window: kept, so the next one reopens like it.
+    closed: bool,
+}
+
+struct MainTrackerHandle(gpui::Entity<MainTracker>);
+
+impl gpui::Global for MainTrackerHandle {}
+
+impl MainTracker {
+    fn new(path: PathBuf, cx: &mut gpui::Context<Self>) -> Self {
+        cx.on_app_quit(|this, cx| {
+            // The quit closes every window next: they all stay in the file.
+            this.sync(cx);
+            this.write();
+            this.quitting = true;
             std::future::ready(())
         })
         .detach();
+        Self {
+            path,
+            windows: Vec::new(),
+            quitting: false,
+            pending: None,
+            workspaces: None,
+        }
     }
+
+    /// Takes the workspace each window shows and the front order from the
+    /// workspace manager. True when either changed.
+    fn sync(&mut self, cx: &gpui::App) -> bool {
+        let Some(h) = cx.try_global::<WorkspacesHandle>() else {
+            return false;
+        };
+        let mut changed = false;
+        let mut next = 0;
+        for (id, ws) in h.0.read(cx).main_window_order() {
+            let Some(i) = self.windows.iter().position(|t| t.id == id) else {
+                continue;
+            };
+            if self.windows[i].workspace.as_ref() != ws {
+                self.windows[i].workspace = ws.cloned();
+                changed = true;
+            }
+            if i != next {
+                let t = self.windows.remove(i);
+                self.windows.insert(next, t);
+                changed = true;
+            }
+            next += 1;
+        }
+        changed
+    }
+
+    fn watch_workspaces(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.workspaces.is_some() {
+            return;
+        }
+        let Some(w) = cx.try_global::<WorkspacesHandle>().map(|h| h.0.clone()) else {
+            return;
+        };
+        self.workspaces = Some(cx.observe(&w, |this, _, cx| {
+            if this.sync(cx) {
+                this.save_later(cx);
+            }
+        }));
+    }
+
+    fn add(&mut self, id: gpui::WindowId, now: Option<MainWindow>, cx: &mut gpui::Context<Self>) {
+        // A new main window replaces one kept after it closed.
+        self.windows.retain(|t| !t.closed && t.id != id);
+        self.windows.insert(
+            0,
+            Tracked {
+                id,
+                workspace: None,
+                window: now,
+                closed: false,
+            },
+        );
+        self.watch_workspaces(cx);
+        self.sync(cx);
+    }
+
+    fn moved(&mut self, id: gpui::WindowId, now: MainWindow, cx: &mut gpui::Context<Self>) {
+        if let Some(t) = self.windows.iter_mut().find(|t| t.id == id) {
+            t.window = Some(now);
+        }
+        self.sync(cx);
+        self.save_later(cx);
+    }
+
+    /// Main window `id` closed. Closing one of several drops it; the last one
+    /// stays so the next main window reopens where it was.
+    fn closed(&mut self, id: gpui::WindowId) {
+        if self.quitting {
+            return;
+        }
+        self.windows.retain(|t| !t.closed);
+        if self.windows.iter().any(|t| t.id != id) {
+            self.windows.retain(|t| t.id != id);
+        } else if let Some(t) = self.windows.iter_mut().find(|t| t.id == id) {
+            t.closed = true;
+        }
+        self.write();
+    }
+
+    fn save_later(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.quitting {
+            return;
+        }
+        self.pending = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_AFTER).await;
+            this.update(cx, |this, _| this.write()).ok();
+        }));
+    }
+
+    fn write(&mut self) {
+        self.pending = None;
+        let list: Vec<SavedMain> = self
+            .windows
+            .iter()
+            .filter_map(|t| {
+                Some(SavedMain {
+                    workspace: t.workspace.clone(),
+                    window: t.window.clone()?,
+                })
+            })
+            .collect();
+        if list.is_empty() {
+            return;
+        }
+        if let Err(e) = save_mains(&self.path, &list) {
+            crate::log::error(&format!("saving the window position failed: {e}"));
+        }
+    }
+}
+
+/// The window's windowed bounds and display; `None` while maximised or full
+/// screen (the last windowed bounds are kept).
+fn windowed(window: &gpui::Window, cx: &gpui::App) -> Option<MainWindow> {
+    let gpui::WindowBounds::Windowed(bounds) = window.window_bounds() else {
+        return None;
+    };
+    let display = window
+        .display(cx)
+        .and_then(|d| d.uuid().ok())
+        .map(|u| u.to_string());
+    Some(MainWindow { bounds, display })
+}
+
+/// Saves every main window tracked this way (its bounds, display and the
+/// workspace it shows, front first) to `path` once a window has stopped
+/// moving or resizing, at once when one closes, and when the app quits. It
+/// lasts as long as the view `cx` belongs to.
+pub fn track_main<T: 'static>(path: PathBuf, window: &mut gpui::Window, cx: &mut gpui::Context<T>) {
+    let tracker = match cx.try_global::<MainTrackerHandle>() {
+        Some(h) => h.0.clone(),
+        None => {
+            let t = cx.new(|cx| MainTracker::new(path, cx));
+            cx.set_global(MainTrackerHandle(t.clone()));
+            t
+        }
+    };
+    let id = window.window_handle().window_id();
+    let now = windowed(window, cx);
+    tracker.update(cx, |t, cx| t.add(id, now, cx));
     {
-        let flush = flush.clone();
-        cx.on_release(move |_, _| flush()).detach();
+        let tracker = tracker.clone();
+        cx.on_release(move |_, cx| tracker.update(cx, |t, _| t.closed(id)))
+            .detach();
     }
     cx.observe_window_bounds(window, move |_, window, cx| {
-        let bounds = match window.window_bounds() {
-            gpui::WindowBounds::Windowed(b) => b,
-            // Maximised or full screen: keep the last windowed bounds.
-            _ => return,
+        // Maximised or full screen: keep the last windowed bounds.
+        let Some(now) = windowed(window, cx) else {
+            return;
         };
-        let display = window
-            .display(cx)
-            .and_then(|d| d.uuid().ok())
-            .map(|u| u.to_string());
-        *dirty.borrow_mut() = Some(MainWindow { bounds, display });
-        let flush = flush.clone();
-        let task = cx.spawn(async move |_, cx| {
-            cx.background_executor().timer(SAVE_AFTER).await;
-            flush();
-        });
-        // Replacing the task drops (cancels) the previous one.
-        *pending.borrow_mut() = Some(task);
+        tracker.update(cx, |t, cx| t.moved(id, now, cx));
     })
     .detach();
 }

@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{App, Bounds, WindowHandle, prelude::*, size};
+use gpui::{App, WindowHandle, prelude::*};
 use gpui_platform::application;
 use parla::providers::{AppCredentials, CachingCredentials, KeychainCredentials, registry};
 use parla::root_view::{RootView, SqliteHandle};
@@ -250,9 +250,11 @@ fn main() {
         parla::idle_lock::watch_power(&idle_lock, cx);
         let window = shared_window.clone();
         let show_impl = {
-            let (registry, workspaces, window) =
-                (registry.clone(), workspaces.clone(), window.clone());
+            let (workspaces, window) = (workspaces.clone(), window.clone());
             let dock_pending = Cell::new(headless || hidden);
+            // The first show reopens every main window left open; later
+            // ones (the tray, the dock) open the one in front.
+            let restore_all = Cell::new(true);
             move |cx: &mut App| {
                 if dock_pending.replace(false) {
                     // The shim or login launch hid the icon: bring it back as
@@ -271,72 +273,8 @@ fn main() {
                     cx.activate(true);
                     return;
                 }
-                let state_path = parla::window_state::main_path_in(&settings::paths::data_dir());
-                let restore = cx
-                    .try_global::<settings::SettingsStore>()
-                    .is_none_or(|s| s.current().windows.restore);
-                let min = size(
-                    themes::metrics::LAYOUT_WINDOW_MIN_WIDTH,
-                    themes::metrics::LAYOUT_WINDOW_MIN_HEIGHT,
-                );
-                // Bounds are relative to a display: reopen on the one the
-                // window was saved on (else the primary) and clamp to it only.
-                let platform_displays = cx.displays();
-                let displays: Vec<parla::window_state::DisplayInfo> = platform_displays
-                    .iter()
-                    .map(|d| parla::window_state::DisplayInfo {
-                        uuid: d.uuid().ok().map(|u| u.to_string()),
-                        visible: d.visible_bounds(),
-                    })
-                    .collect();
-                let primary = cx
-                    .primary_display()
-                    .and_then(|p| platform_displays.iter().position(|d| d.id() == p.id()))
-                    .unwrap_or(0);
-                let restored = restore
-                    .then(|| parla::window_state::load_main(&state_path))
-                    .flatten()
-                    .and_then(|w| {
-                        let (i, d) = parla::window_state::restore_display(
-                            w.display.as_deref(),
-                            &displays,
-                            primary,
-                        )?;
-                        let b = parla::window_state::clamp_to_display(w.bounds, d.visible, min)?;
-                        Some((b, platform_displays[i].id()))
-                    });
-                let (bounds, display) = match restored {
-                    Some((b, id)) => (b, Some(id)),
-                    None => (
-                        Bounds::centered(
-                            None,
-                            size(
-                                themes::metrics::LAYOUT_WINDOW_WIDTH,
-                                themes::metrics::LAYOUT_WINDOW_HEIGHT,
-                            ),
-                            cx,
-                        ),
-                        None,
-                    ),
-                };
-                let (registry, workspaces) = (registry.clone(), workspaces.clone());
-                let opened = cx
-                    .open_window(
-                        parla::window_options::main_on(bounds, display),
-                        |window, cx| {
-                            cx.new(|cx| {
-                                let view =
-                                    RootView::with_workspaces(&registry, workspaces, window, cx);
-                                if restore {
-                                    parla::window_state::track_main(state_path, window, cx);
-                                }
-                                view
-                            })
-                        },
-                    )
-                    .inspect_err(|e| parla::log::error(&format!("failed to open window: {e}")))
-                    .ok();
-                let Some(opened) = opened else {
+                let Some(opened) = parla::main_window::open_saved(restore_all.replace(false), cx)
+                else {
                     return;
                 };
                 *window.borrow_mut() = Some(opened);
