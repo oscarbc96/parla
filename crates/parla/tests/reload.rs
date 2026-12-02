@@ -192,6 +192,33 @@ async fn broken_keymap_keeps_the_last_good_bindings(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn unreadable_keymap_keeps_the_last_good_bindings(cx: &mut TestAppContext) {
+    let (_dir, paths) = setup(cx, "{}");
+    let key = if cfg!(target_os = "macos") {
+        "cmd-j"
+    } else {
+        "ctrl-j"
+    };
+    let good =
+        format!(r#"[{{ "context": "Composer", "bindings": {{ "{key}": "composer::Send" }} }}]"#);
+    std::fs::write(&paths.keymap, good).unwrap();
+    cx.update(|cx| handle_change(cx, ChangedFile::Keymap));
+    assert_eq!(
+        composer_binding(cx, key, false).as_deref(),
+        Some("composer::Send")
+    );
+    // Invalid UTF-8 cannot be read as text: it is not an empty keymap.
+    std::fs::write(&paths.keymap, [0xffu8, 0xfe]).unwrap();
+    cx.update(|cx| handle_change(cx, ChangedFile::Keymap));
+    assert_eq!(
+        composer_binding(cx, key, false).as_deref(),
+        Some("composer::Send")
+    );
+    let warnings = cx.update(|cx| cx.global::<ConfigBanner>().warnings.clone());
+    assert!(!warnings.is_empty(), "{warnings:?}");
+}
+
+#[gpui::test]
 async fn reload_keeps_the_disk_notice(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx, "{}");
     cx.update(|cx| parla::store_banner::warn_if_unencrypted_later(cx, || Some(false)));

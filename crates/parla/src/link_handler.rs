@@ -185,6 +185,11 @@ impl LinkHandlers {
         if this.status != LinkHandlerStatus::Available {
             return;
         }
+        // An unreadable settings.json leaves defaults in the store: they are
+        // not the user's choice, so the OS state stays as it is.
+        if store.last_error().is_some() {
+            return;
+        }
         let want = store.current().links.open_in_parla;
         let mut previous = read_previous(&this.state);
         let before = previous.clone();

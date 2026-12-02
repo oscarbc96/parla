@@ -170,3 +170,28 @@ async fn status_without_install_follows_the_platform(cx: &mut TestAppContext) {
         assert_eq!(status, LinkHandlerStatus::Unavailable(Unavailable::Windows));
     }
 }
+
+#[gpui::test]
+async fn broken_settings_leave_the_os_handler_alone(cx: &mut TestAppContext) {
+    let os = Rc::new(FakeSchemeHandlers::with(SCHEME, Some(OWN)));
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("link-handlers.json");
+    std::fs::write(&state, format!(r#"{{ "{SCHEME}": "{OTHER}" }}"#)).unwrap();
+    let paths = ConfigPaths::at(dir.path());
+    std::fs::write(&paths.settings, r#"{ "links": { "open_in_parla": true,,"#).unwrap();
+    let p = paths.clone();
+    cx.update(|cx| init_without_watcher(cx, p));
+    install(cx, &state, os.clone());
+    assert!(os.sets().is_empty(), "{:?}", os.sets());
+    assert_eq!(os.handler_of(SCHEME).as_deref(), Some(OWN));
+
+    // Fixing the file applies the setting again: off gives the scheme back.
+    std::fs::write(
+        &paths.settings,
+        r#"{ "links": { "open_in_parla": false } }"#,
+    )
+    .unwrap();
+    cx.update(|cx| handle_change(cx, ChangedFile::Settings));
+    cx.run_until_parked();
+    assert_eq!(os.handler_of(SCHEME).as_deref(), Some(OTHER));
+}

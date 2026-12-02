@@ -178,3 +178,13 @@ async fn login_item_setting_off_never_rewrites(cx: &mut TestAppContext) {
     );
     assert_eq!(item.sets(), vec![false]);
 }
+
+#[gpui::test]
+async fn broken_settings_leave_the_login_item_alone(cx: &mut TestAppContext) {
+    let (env, item) = setup(cx, r#"{ "launch_at_login": true,,"#, true);
+    assert!(item.sets().is_empty(), "{:?}", item.sets());
+
+    // Fixing the file applies the setting again.
+    rewrite(cx, &env, r#"{ "launch_at_login": false }"#);
+    assert_eq!(item.sets(), vec![false]);
+}
