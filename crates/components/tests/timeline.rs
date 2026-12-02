@@ -362,6 +362,25 @@ fn scroll_to_top_loads_older_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn older_request_is_retried_after_a_scroll_when_the_window_did_not_change(cx: &mut TestAppContext) {
+    // The fetch ends without changing the window (a failure, an empty page).
+    let (src, _view, vcx) = setup(cx, n_msgs(100), true, all_caps());
+    scroll_to_top(vcx);
+    assert_eq!(src.read_with(vcx, |s, _| s.loads.len()), 1);
+    // Staying at the top never asks again by itself.
+    vcx.run_until_parked();
+    wheel(vcx, 0.0);
+    vcx.run_until_parked();
+    assert_eq!(src.read_with(vcx, |s, _| s.loads.len()), 1, "no storm");
+    // Scrolling away and back to the top retries once.
+    wheel(vcx, -600.0);
+    wheel(vcx, -600.0);
+    vcx.run_until_parked();
+    scroll_to_top(vcx);
+    assert_eq!(src.read_with(vcx, |s, _| s.loads.len()), 2, "retry");
+}
+
+#[gpui::test]
 fn no_load_when_no_more_history(cx: &mut TestAppContext) {
     let (src, _view, vcx) = setup(cx, n_msgs(100), false, all_caps());
     scroll_to_top(vcx);

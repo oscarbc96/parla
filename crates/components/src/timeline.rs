@@ -589,6 +589,10 @@ pub struct Timeline<S: TimelineSource + 'static> {
     selected: Option<MessageId>,
     pending_delete: Option<MessageId>,
     requested_older: Option<MessageId>,
+    /// The view left the top since the last older-page request.
+    older_retry: bool,
+    /// The scroll reached the top since the view last left it.
+    older_top_seen: bool,
     rendered: usize,
     cache: RenderCache,
     /// Summary rows of the drawn thread roots (bounded, see [`SummaryCache`]).
@@ -732,12 +736,25 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         let view = cx.entity().downgrade();
         list.set_scroll_handler(move |ev, _, cx| {
             let top = ev.visible_range.start == 0 && ev.count > 0;
+            let away = ev.visible_range.start > 0;
             let view = view.clone();
             // Deferred: the handler can run inside an update of the view itself.
             cx.defer(move |cx| {
                 view.update(cx, |t, cx| {
                     if top {
+                        // Reached by scrolling: a retry is allowed if the
+                        // view was scrolled away since the last request.
+                        let retry = std::mem::take(&mut t.older_retry);
+                        if retry {
+                            t.requested_older = None;
+                        }
                         t.maybe_load_older(cx);
+                        t.older_top_seen = true;
+                    } else if away && std::mem::take(&mut t.older_top_seen) {
+                        // A request that ended without moving the window
+                        // (failed, empty) is asked again only after the
+                        // user scrolls away from the top and back.
+                        t.older_retry = true;
                     }
                     t.report_focus(cx);
                 })
@@ -762,6 +779,8 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             selected: None,
             pending_delete: None,
             requested_older: None,
+            older_retry: false,
+            older_top_seen: false,
             rendered: 0,
             cache: RenderCache::new(),
             summaries: SummaryCache::new(),
@@ -2196,6 +2215,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             return;
         }
         self.requested_older = Some(oldest);
+        self.older_retry = false;
         let c = self.conversation.clone();
         self.session.update(cx, |s, cx| s.load_older(c, cx));
     }
