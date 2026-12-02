@@ -558,6 +558,55 @@ async fn native_join_is_connecting_then_live_and_muted_on_join(cx: &mut TestAppC
     assert_eq!(bar(cx).unwrap().mic, components::MediaState::Active);
 }
 
+/// Joins natively with `mute_on_join`, presses Mute while the join is still in
+/// flight, then lets the join land.
+fn mute_while_connecting(cx: &mut TestAppContext, mute_on_join: bool) -> FakeEngine {
+    let (dir, _fake) = init_calls(
+        cx,
+        &format!(r#""join_with": "native", "mute_on_join": {mute_on_join}"#),
+        true,
+    );
+    let engine = FakeEngine::default();
+    let en = engine.clone();
+    cx.update(|cx| cx.global::<CallManagerHandle>().0.clone())
+        .update(cx, |m, _| m.set_native_engine(Some(Arc::new(en))));
+    let (provider, session) = session(cx, "w1", native_caps());
+    huddle(&provider, "C1", false);
+    cx.run_until_parked();
+    provider.hold(Op::NativeCallJoin);
+    join(&session, "C1", cx);
+    assert_eq!(engine.0.joins.load(Ordering::SeqCst), 0, "still connecting");
+    cx.update(CallManager::toggle_mute);
+    cx.run_until_parked();
+    provider.release();
+    cx.run_until_parked();
+    assert_eq!(engine.0.joins.load(Ordering::SeqCst), 1);
+    std::mem::forget(dir);
+    engine
+}
+
+#[gpui::test]
+async fn muting_while_connecting_keeps_the_mic_muted_when_the_join_lands(cx: &mut TestAppContext) {
+    let e = mute_while_connecting(cx, false);
+    assert_eq!(
+        e.0.mutes.lock().unwrap().last(),
+        Some(&true),
+        "engine muted"
+    );
+    assert_eq!(bar(cx).unwrap().mic, components::MediaState::Muted);
+}
+
+#[gpui::test]
+async fn unmuting_while_connecting_keeps_the_mic_live_when_the_join_lands(cx: &mut TestAppContext) {
+    let e = mute_while_connecting(cx, true);
+    assert_eq!(
+        e.0.mutes.lock().unwrap().last(),
+        Some(&false),
+        "engine live"
+    );
+    assert_eq!(bar(cx).unwrap().mic, components::MediaState::Active);
+}
+
 #[gpui::test]
 async fn native_mute_and_leave_go_to_the_handle(cx: &mut TestAppContext) {
     let (r, e) = native_setup(cx, "native", true);

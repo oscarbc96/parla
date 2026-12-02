@@ -668,13 +668,14 @@ impl CallManager {
             }
         });
         let devices = CallDevices::from_settings(&calls);
+        let muted = calls.mute_on_join;
         self.native = Some(Native {
             key,
             provider,
             calls,
             rest,
             phase: NativePhase::Connecting,
-            muted: false,
+            muted,
             people: Vec::new(),
             speaking: Vec::new(),
             sharing: false,
@@ -724,8 +725,8 @@ impl CallManager {
         let (handle, events) = engine.join(join, &devices);
         let watch = self.watch_devices(id, engine.as_ref(), cx);
         let n = self.native.as_mut()?;
-        handle.mute(n.calls.mute_on_join);
-        n.muted = n.calls.mute_on_join;
+        // Mute may have been toggled while connecting; that choice stands.
+        handle.mute(n.muted);
         n.video_ok = handle.video();
         n.video_cap = video_cap;
         n.content_cap = content_cap;
