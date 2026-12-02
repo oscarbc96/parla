@@ -278,3 +278,53 @@ fn page_away_from_stored_history_records_the_hole() {
     block_on(io.page(&cid("C1"), Some(ts("56.000000")), 5, true)).unwrap();
     assert_eq!(gaps(), [gap("3.000000", "51.000000")]);
 }
+
+/// A thread with more replies than the cache holds must not read as
+/// complete: 60 of 300 replies cached, a page of 50 says more follow, and the
+/// cursor path serves the next replies.
+#[test]
+fn thread_page_from_a_partial_cache_reports_more_and_pages_on() {
+    use domain::PersistOp;
+    use domain::test_support::{FakeProvider, ts, uid};
+    use futures::executor::block_on;
+    use parla::mcp_backend::SessionIo;
+    use store::MemoryStore;
+
+    let reply = |n: u32| {
+        let mut m = msg("C1", &format!("{}.000000", n + 1), "r");
+        m.thread_root = Some(ts("1.000000"));
+        m
+    };
+    let mut root = msg("C1", "1.000000", "root");
+    root.reply_count = 300;
+    let p = FakeProvider::new("w1", uid("me"));
+    p.add_conversation(conv("C1", "general"));
+    p.add_message(root.clone());
+    for n in 1..=300 {
+        p.add_message(reply(n));
+    }
+    let io = SessionIo {
+        workspace: key("w1"),
+        provider: Arc::new(p),
+        store: Arc::new(MemoryStore::default()),
+    };
+    let mut cached = vec![root];
+    cached.extend((1..60).map(reply));
+    block_on(io.store.apply(
+        &io.workspace,
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: cached,
+        },
+    ))
+    .unwrap();
+
+    let first = block_on(io.thread_page(&cid("C1"), &ts("1.000000"), None, 50, true)).unwrap();
+    assert_eq!(first.value.messages.len(), 50);
+    assert!(first.value.has_more, "250 replies are still unread");
+    let last = first.value.messages.last().unwrap().id.ts.clone();
+    let next = block_on(io.thread_page(&cid("C1"), &ts("1.000000"), Some(last.clone()), 50, true))
+        .unwrap();
+    assert_eq!(next.value.messages.len(), 50);
+    assert!(next.value.messages[0].id.ts > last);
+}

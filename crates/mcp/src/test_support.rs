@@ -195,10 +195,13 @@ impl Backend for FakeBackend {
                     .map_err(store_err)?;
                 let complete = crate::backend::thread_cache_complete(&cached, &root, true, limit);
                 if complete {
+                    let has_more = cached
+                        .first()
+                        .is_some_and(|r| r.reply_count as usize + 1 > cached.len());
                     return Ok(Fetched {
                         value: HistoryPage {
                             messages: cached,
-                            has_more: false,
+                            has_more,
                         },
                         provider_calls: 0,
                     });
