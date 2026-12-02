@@ -259,6 +259,43 @@ impl MessageWindow {
         }
     }
 
+    /// A page wholly below the held confirmed rows: an older one.
+    pub(crate) fn is_older_page(&self, page: &[Message]) -> bool {
+        self.msgs
+            .front()
+            .filter(|f| !local(f))
+            .is_some_and(|f| page.iter().all(|m| m.id.ts < f.id.ts))
+    }
+
+    /// The confirmed top-level rows a refetched newest page should hold but
+    /// does not (deleted remotely): those from the page's oldest row (all
+    /// below when the page ends the history) up to its newest. Rows newer
+    /// than the page (a post landed meanwhile) and unsent rows stay, and so
+    /// do all rows of a detached window or for an empty page. Rows hold no
+    /// ephemeral kind, so none needs skipping.
+    pub(crate) fn missing_from(&self, page: &[Message], has_more: bool) -> Vec<MessageId> {
+        let (Some(lo), Some(hi)) = (
+            page.iter().map(|m| &m.id.ts).min(),
+            page.iter().map(|m| &m.id.ts).max(),
+        ) else {
+            return Vec::new();
+        };
+        if self.has_more_after {
+            return Vec::new();
+        }
+        self.msgs
+            .iter()
+            .filter(|m| {
+                !local(m)
+                    && m.thread_root.is_none()
+                    && (!has_more || m.id.ts >= *lo)
+                    && m.id.ts <= *hi
+                    && !page.iter().any(|p| p.id == m.id)
+            })
+            .map(|m| m.id.clone())
+            .collect()
+    }
+
     fn insert_evicting(&mut self, m: Message, newest: bool) {
         if let Some(c) = &m.client_msg_id
             && let Some(old) = self.find_client(c)

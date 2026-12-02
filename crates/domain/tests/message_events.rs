@@ -259,3 +259,237 @@ fn file_changed_for_a_file_nobody_holds_persists_nothing() {
     );
     assert!(!fx.iter().any(|e| matches!(e, Effect::Persist(_))));
 }
+
+fn page(c: &str, msgs: Vec<Message>) -> Input {
+    Input::HistoryLoaded {
+        conversation: cid(c),
+        page: HistoryPage {
+            messages: msgs,
+            has_more: false,
+        },
+    }
+}
+
+fn texts(s: &WorkspaceState, c: &str) -> Vec<String> {
+    s.windows[&cid(c)]
+        .messages()
+        .iter()
+        .map(|m| m.text.to_string())
+        .collect()
+}
+
+#[test]
+fn reconnect_refetches_the_open_channel_and_drops_what_was_deleted() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    s.conversations.insert(cid("c2"), conv("c2", "random"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "M"),
+                msg("c1", "2.000000", "N"),
+                msg("c1", "3.000000", "O"),
+            ],
+        ),
+    );
+    // A window nobody looks at is not refetched.
+    reduce(&mut s, Input::Open(cid("c2")));
+    reduce(&mut s, Input::Open(cid("c1")));
+    reduce(&mut s, page("c2", vec![msg("c2", "1.000000", "other")]));
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    let fetches: Vec<_> = fx
+        .iter()
+        .filter(|e| matches!(e, Effect::FetchHistory { .. }))
+        .collect();
+    assert_eq!(fetches.len(), 1, "{fx:?}");
+    assert!(matches!(
+        fetches[0],
+        Effect::FetchHistory { conversation, before: None } if *conversation == cid("c1")
+    ));
+
+    let fx = reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "M edited"),
+                msg("c1", "3.000000", "O"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["M edited", "O"]);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "2.000000")
+    )));
+}
+
+#[test]
+fn a_page_keeps_unsent_rows_and_rows_outside_its_span() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "old"),
+                msg("c1", "5.000000", "a"),
+                msg("c1", "6.000000", "b"),
+            ],
+        ),
+    );
+    reduce(
+        &mut s,
+        Input::Send {
+            conversation: cid("c1"),
+            text: Arc::from("unsent"),
+            thread: None,
+            id: domain::test_support::cmid("x"),
+            now: ts("9.000000"),
+            now_ms: 9000,
+        },
+    );
+    reduce(&mut s, page("c1", vec![msg("c1", "6.000000", "b")]));
+    assert_eq!(texts(&s, "c1"), vec!["old", "a", "b", "unsent"]);
+}
+
+fn refetching(texts_ts: &[&str]) -> WorkspaceState {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    s.conversations.insert(cid("c1"), conv("c1", "general"));
+    reduce(&mut s, Input::Open(cid("c1")));
+    let all: Vec<Message> = texts_ts.iter().map(|t| msg("c1", t, t)).collect();
+    reduce(&mut s, page("c1", all));
+    let fx = reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    assert!(fx.iter().any(|e| matches!(e, Effect::FetchHistory { .. })));
+    s
+}
+
+#[test]
+fn a_confirmed_row_newer_than_the_refetched_page_survives() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    // A send delivered while the page was in flight.
+    post(&mut s, msg("c1", "4.000000", "fresh"));
+    let fx = reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "1.000000"),
+                msg("c1", "3.000000", "3.000000"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1"), vec!["1.000000", "3.000000", "fresh"]);
+    assert!(!fx.iter().any(|e| matches!(
+        e,
+        Effect::Persist(PersistOp::DeleteMessage(id)) if *id == mid("c1", "4.000000")
+    )));
+}
+
+fn post(s: &mut WorkspaceState, m: Message) {
+    reduce(s, Input::Provider(ProviderEvent::MessagePosted(m)));
+}
+
+#[test]
+fn an_older_page_landing_first_leaves_the_refetch_to_prune() {
+    let mut s = refetching(&["5.000000", "6.000000", "7.000000"]);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![msg("c1", "1.000000", "1.000000")],
+                has_more: true,
+            },
+        },
+    );
+    assert_eq!(s.windows[&cid("c1")].messages().len(), 4);
+    reduce(
+        &mut s,
+        Input::HistoryLoaded {
+            conversation: cid("c1"),
+            page: HistoryPage {
+                messages: vec![
+                    msg("c1", "5.000000", "5.000000"),
+                    msg("c1", "7.000000", "7.000000"),
+                ],
+                has_more: true,
+            },
+        },
+    );
+    assert_eq!(texts(&s, "c1"), vec!["1.000000", "5.000000", "7.000000"]);
+}
+
+#[test]
+fn a_failed_refetch_does_not_prune_a_later_page() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    reduce(&mut s, Input::HistoryFailed(cid("c1")));
+    reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "1.000000"),
+                msg("c1", "3.000000", "3.000000"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1").len(), 3);
+}
+
+#[test]
+fn a_disconnect_drops_a_pending_refetch() {
+    let mut s = refetching(&["1.000000", "2.000000", "3.000000"]);
+    reduce(&mut s, Input::Provider(ProviderEvent::Disconnected));
+    reduce(
+        &mut s,
+        page(
+            "c1",
+            vec![
+                msg("c1", "1.000000", "1.000000"),
+                msg("c1", "3.000000", "3.000000"),
+            ],
+        ),
+    );
+    assert_eq!(texts(&s, "c1").len(), 3);
+}
+
+#[test]
+fn a_pruned_unread_message_clears_its_count() {
+    let mut s = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 200);
+    s.self_user = Some(uid("me"));
+    let mut d = conv("d1", "ann");
+    d.kind = domain::ConversationKind::Direct;
+    s.conversations.insert(cid("d1"), d);
+    reduce(&mut s, Input::Open(cid("d1")));
+    reduce(&mut s, page("d1", vec![msg("d1", "1.000000", "a")]));
+    post(&mut s, msg("d1", "2.000000", "b"));
+    post(&mut s, msg("d1", "3.000000", "c"));
+    let before = s.conversations[&cid("d1")].mentions;
+    assert!(before >= 2);
+    reduce(
+        &mut s,
+        Input::Provider(ProviderEvent::Connected { reconnect: true }),
+    );
+    reduce(
+        &mut s,
+        page(
+            "d1",
+            vec![msg("d1", "1.000000", "a"), msg("d1", "3.000000", "c")],
+        ),
+    );
+    assert_eq!(s.conversations[&cid("d1")].mentions, before - 1);
+}

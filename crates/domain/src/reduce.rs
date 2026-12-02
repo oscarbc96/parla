@@ -51,6 +51,8 @@ pub enum Input {
         page: HistoryPage,
     },
     Open(ConversationId),
+    /// The first history page of a conversation failed to load.
+    HistoryFailed(ConversationId),
     /// A conversation found by a search or browse, to show before the user
     /// joins it: held as a non-member when the list lacks it. Preview itself
     /// persists nothing; a later meta change (`apply_meta`) may store the
@@ -542,6 +544,17 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
         }
         Input::Provider(e) => provider(state, e, &mut fx),
         Input::HistoryLoaded { conversation, page } => {
+            // The reconnect refetch's answer is the newest page; an older page
+            // that lands first (load more) leaves the flag for it.
+            if state.refetching.as_ref() == Some(&conversation)
+                && let Some(w) = state.windows.get(&conversation)
+                && !w.is_older_page(&page.messages)
+            {
+                state.refetching = None;
+                for id in w.missing_from(&page.messages, page.has_more) {
+                    forget_deleted(state, id, &mut fx);
+                }
+            }
             let w = window(state, &conversation);
             w.mark_loaded();
             let before = w.has_more_before();
@@ -554,6 +567,11 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
                 messages: page.messages,
             }));
             fx.push(Effect::Changed(Changed::Timeline(conversation)));
+        }
+        Input::HistoryFailed(c) => {
+            if state.refetching.as_ref() == Some(&c) {
+                state.refetching = None;
+            }
         }
         Input::SetLean(on) => crate::lean::set_lean(state, on, &mut fx),
         Input::JumpTo(id) => crate::jump::jump_to(state, id, &mut fx),
@@ -1035,7 +1053,27 @@ fn preview(state: &mut WorkspaceState, mut c: crate::model::Conversation, fx: &m
     fx.push(Effect::Changed(Changed::Conversations));
 }
 
+/// After a reconnect: fetches the newest page of the conversation opened
+/// last again, so edits, reactions and deletes from the offline gap land
+/// (the catch-up only sees newer posts). One fetch; a window not loaded yet
+/// already has its first page owed.
+fn refetch_opened(state: &mut WorkspaceState, fx: &mut Vec<Effect>) {
+    let Some(c) = &state.opened else { return };
+    if state
+        .windows
+        .get(c)
+        .is_some_and(|w| w.is_loaded() && w.is_live())
+    {
+        state.refetching = Some(c.clone());
+        fx.push(Effect::FetchHistory {
+            conversation: c.clone(),
+            before: None,
+        });
+    }
+}
+
 fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
+    state.opened = Some(c.clone());
     collections::on_open(state, &c, fx);
     profiles::on_open_direct(state, &c, fx);
     let latest = state.conversations.get(&c).and_then(|x| x.latest.clone());
@@ -1058,6 +1096,37 @@ fn open(state: &mut WorkspaceState, c: ConversationId, fx: &mut Vec<Effect>) {
     }
 }
 
+/// A message gone for good (deleted live, or found missing from a refetched
+/// page): reminders, unread counts, every held copy, collections and the
+/// store all forget it.
+fn forget_deleted(state: &mut WorkspaceState, id: MessageId, fx: &mut Vec<Effect>) {
+    reminders_logic::message_changed(state, &id, None, fx);
+    unread::on_deleted(state, &id, fx);
+    if state
+        .windows
+        .get_mut(&id.conversation)
+        .is_some_and(|w| w.remove(&id))
+    {
+        fx.push(Effect::Changed(Changed::Timeline(id.conversation.clone())));
+    }
+    // Open thread panels hold their own copies of replies and root.
+    for (root, t) in state.threads.iter_mut() {
+        if root.conversation != id.conversation {
+            continue;
+        }
+        let mut changed = t.replies.remove(&id);
+        if t.root.as_ref().is_some_and(|m| m.id == id) {
+            t.root = None;
+            changed = true;
+        }
+        if changed {
+            fx.push(Effect::Changed(Changed::Thread(root.clone())));
+        }
+    }
+    collections::forget(state, &id);
+    fx.push(Effect::Persist(PersistOp::DeleteMessage(id)));
+}
+
 fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) {
     match e {
         ProviderEvent::Connected { reconnect } => {
@@ -1067,9 +1136,11 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             outbox_logic::flush(state, fx);
             if reconnect {
                 threads::refetch_open(state, fx);
+                refetch_opened(state, fx);
             }
         }
         ProviderEvent::Disconnected => {
+            state.refetching = None;
             state.connection = Connection::Offline;
             fx.push(Effect::Changed(Changed::Connection));
             crate::typing::clear(state, fx);
@@ -1130,33 +1201,7 @@ fn provider(state: &mut WorkspaceState, e: ProviderEvent, fx: &mut Vec<Effect>) 
             reminders_logic::message_changed(state, &id, Some(&plain), fx);
             message_events::edited(state, id, text, plain, edited, fx)
         }
-        ProviderEvent::MessageDeleted(id) => {
-            reminders_logic::message_changed(state, &id, None, fx);
-            unread::on_deleted(state, &id, fx);
-            if state
-                .windows
-                .get_mut(&id.conversation)
-                .is_some_and(|w| w.remove(&id))
-            {
-                fx.push(Effect::Changed(Changed::Timeline(id.conversation.clone())));
-            }
-            // Open thread panels hold their own copies of replies and root.
-            for (root, t) in state.threads.iter_mut() {
-                if root.conversation != id.conversation {
-                    continue;
-                }
-                let mut changed = t.replies.remove(&id);
-                if t.root.as_ref().is_some_and(|m| m.id == id) {
-                    t.root = None;
-                    changed = true;
-                }
-                if changed {
-                    fx.push(Effect::Changed(Changed::Thread(root.clone())));
-                }
-            }
-            collections::forget(state, &id);
-            fx.push(Effect::Persist(PersistOp::DeleteMessage(id)));
-        }
+        ProviderEvent::MessageDeleted(id) => forget_deleted(state, id, fx),
         ProviderEvent::ReactionChanged {
             id,
             emoji,
