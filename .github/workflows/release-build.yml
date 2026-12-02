@@ -154,6 +154,10 @@ jobs:
       # The release tasks are POSIX sh scripts; run mise file tasks with Git
       # for Windows' bash instead of cmd.
       MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS: bash
+      # The vendored OpenSSL (openssl-src) must be configured with a native
+      # Perl: Git for Windows' Perl lacks core modules (v0.0.4's build failed
+      # in Params/Check.pm). Strawberry Perl ships on the Windows images.
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

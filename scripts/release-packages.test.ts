@@ -194,6 +194,17 @@ describe("platform release tasks", () => {
   });
 });
 
+describe("windows build environment", () => {
+  test("the Windows job configures the vendored OpenSSL with Strawberry Perl", () => {
+    // v0.0.4: openssl-src ran Git for Windows' Perl and failed in Params/Check.pm.
+    const wf = read(".github/workflows/release-build.yml");
+    const win = wf.slice(wf.indexOf("\n  windows:\n"));
+    expect(win.slice(0, win.indexOf("\n    steps:"))).toContain(
+      "OPENSSL_SRC_PERL: C:\\Strawberry\\perl\\bin\\perl.exe",
+    );
+  });
+});
+
 describe("release workflow", () => {
   const wf = read(".github/workflows/release-build.yml");
   /** The text of one job, from its key to the next top-level job key. */
