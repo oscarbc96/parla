@@ -17,7 +17,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use serde_json::{Map, Value, json};
-use settings::{McpSettings, McpWorkspaceSettings};
+use settings::{McpSettings, McpWorkspaceSettings, WorkspaceKey};
 
 use crate::{
     audit::Auditor,
@@ -129,20 +129,37 @@ impl SettingsSource for AskWriteScope {
     }
 }
 
+/// The signed-in workspaces as of the last [`LocalTools::refresh`]. The
+/// backend learns them by waiting on the app's main thread, so they are read
+/// once per call, off the async workers, and the sync settings read below
+/// only copies this.
+#[derive(Default)]
+struct Roster(std::sync::Mutex<Arc<Vec<WorkspaceKey>>>);
+
+impl Roster {
+    fn keys(&self) -> Arc<Vec<WorkspaceKey>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn set(&self, keys: Vec<WorkspaceKey>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(keys);
+    }
+}
+
 /// Every workspace the backend has, readable with DMs, never writable.
 struct AskScope {
-    backend: Arc<dyn Backend>,
+    roster: Arc<Roster>,
 }
 
 impl SettingsSource for AskScope {
     fn mcp(&self) -> Arc<McpSettings> {
         let workspaces: BTreeMap<String, McpWorkspaceSettings> = self
-            .backend
-            .workspaces()
-            .into_iter()
-            .map(|w| {
+            .roster
+            .keys()
+            .iter()
+            .map(|key| {
                 (
-                    w.key.to_string(),
+                    key.to_string(),
                     McpWorkspaceSettings {
                         enabled: true,
                         allow_writes: false,
@@ -170,6 +187,7 @@ pub struct LocalTools {
     server: ParlaServer,
     writes: Option<Writes>,
     backend: Arc<dyn Backend>,
+    roster: Arc<Roster>,
     _forget: Arc<Forget>,
 }
 
@@ -198,8 +216,9 @@ impl Drop for Forget {
 impl LocalTools {
     /// `limits` is Ask's own budget (one per app), apart from MCP clients'.
     pub fn new(backend: Arc<dyn Backend>, limits: Arc<Limits>) -> Self {
+        let roster = Arc::new(Roster::default());
         let settings: Arc<dyn SettingsSource> = Arc::new(AskScope {
-            backend: backend.clone(),
+            roster: roster.clone(),
         });
         let auditor = Auditor::off(settings.clone());
         let server = ParlaServer::new(
@@ -218,6 +237,7 @@ impl LocalTools {
             server,
             writes: None,
             backend,
+            roster,
             _forget: Arc::new(forget),
         }
     }
@@ -248,17 +268,28 @@ impl LocalTools {
         self
     }
 
+    /// Reads the signed-in workspaces off the async workers (the backend
+    /// waits on the app's main thread for them). Every call does this first;
+    /// [`Self::tools`] and [`Self::can_write`] use what it read last, so
+    /// call it before them.
+    pub async fn refresh(&self) {
+        let backend = self.backend.clone();
+        if let Ok(list) = tokio::task::spawn_blocking(move || backend.workspaces()).await {
+            self.roster.set(list.into_iter().map(|w| w.key).collect());
+        }
+    }
+
     /// Whether a write could run now: write access, and MCP writes allowed
-    /// in at least one signed-in workspace.
+    /// in at least one signed-in workspace (as of the last [`Self::refresh`]).
     pub fn can_write(&self) -> bool {
         let Some(w) = &self.writes else {
             return false;
         };
         let policy = Policy::from_source(&*w.settings);
-        self.backend
-            .workspaces()
+        self.roster
+            .keys()
             .iter()
-            .any(|ws| policy.write(&ws.key).is_ok())
+            .any(|key| policy.write(key).is_ok())
     }
 
     /// The tools to offer the model now: the reads, and the writes when
@@ -281,6 +312,7 @@ impl LocalTools {
             _ => return failure("arguments must be a JSON object", is_write_tool(name)),
         };
         let write = is_write_tool(name);
+        self.refresh().await;
         let result = match (&self.writes, write) {
             (_, false) => {
                 self.server
