@@ -149,12 +149,23 @@ fn previews_signature(previews: &[LinkPreview]) -> u64 {
     h.finish()
 }
 
+/// Work a source hands the timeline to run after the frame is drawn.
+pub type AfterFrame = Box<dyn FnOnce(&mut App)>;
+
 pub trait TimelineSource {
     /// The link previews of `m`: what the source has now. It starts loading
     /// the rest and notifies when one changes; the timeline asks again when
     /// the row is drawn (rows are drawn only while visible). Never polled.
-    fn link_previews(&mut self, _m: &Message, _cx: &mut App) -> Vec<LinkPreview> {
+    /// It only reads: drawing must not write the session, or every view
+    /// that reads it is built again on every frame. Work it wants done
+    /// (starting a render) is handed out by [`Self::link_preview_starter`].
+    fn link_previews(&self, _m: &Message, _cx: &App) -> Vec<LinkPreview> {
         Vec::new()
+    }
+    /// The work `link_previews` queued, to run after the frame is drawn.
+    /// `None` when there is none.
+    fn link_preview_starter(&self, _cx: &App) -> Option<AfterFrame> {
+        None
     }
     /// The user did something in the preview card `view`.
     fn link_preview_event(
@@ -678,6 +689,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     /// loaded window that have previews are kept ([`Self::sync`] drops the
     /// rest), and per message only the views the source still returns.
     previews: HashMap<MessageId, PreviewRow>,
+    /// Whether the source's queued work is already waiting for the end of
+    /// the frame: the rows of one frame hand it over once.
+    start_pending: Rc<std::cell::Cell<bool>>,
 }
 
 /// Background of a message that mentions the user; the selected surface wins.
@@ -825,6 +839,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             show_avatars: crate::live_settings::display(cx).is_none_or(|d| d.show_avatars),
             channel_intro: ChannelIntroActions::default(),
             previews: HashMap::new(),
+            start_pending: Rc::default(),
         };
         this.sync(cx);
         this.arm_status_wake(cx);
@@ -2711,16 +2726,28 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, Vec<SharedString>)> {
-        // The source takes `&mut self`, so the message cannot stay borrowed
-        // from it: its fields are shared, the copy is a few counters.
-        let m = self
-            .session
-            .read(cx)
-            .window(&self.conversation)?
-            .messages()
-            .get(ix)?
-            .clone();
-        let previews = self.session.update(cx, |s, cx| s.link_previews(&m, cx));
+        // A read of the session: a write while drawing would rebuild every
+        // view that reads it.
+        let (id, previews, starter) = {
+            let session = self.session.read(cx);
+            let m = session.window(&self.conversation)?.messages().get(ix)?;
+            let previews = session.link_previews(m, cx);
+            let starter = if self.start_pending.get() {
+                None
+            } else {
+                session.link_preview_starter(cx)
+            };
+            (m.id.clone(), previews, starter)
+        };
+        if let Some(start) = starter {
+            // After the frame, not inside it.
+            self.start_pending.set(true);
+            let pending = self.start_pending.clone();
+            cx.defer(move |cx| {
+                pending.set(false);
+                start(cx);
+            });
+        }
         let remeasure = |window: &mut Window, cx: &mut Context<Self>| {
             cx.on_next_frame(window, |this, _, cx| {
                 this.remeasure_all();
@@ -2729,13 +2756,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
         };
         if previews.is_empty() {
             // The cards this row had are gone: its state goes too.
-            if self.previews.remove(&m.id).is_some() {
+            if self.previews.remove(&id).is_some() {
                 remeasure(window, cx);
             }
             return None;
         }
         let sig = previews_signature(&previews);
-        let row = self.previews.entry(m.id.clone()).or_default();
+        let row = self.previews.entry(id.clone()).or_default();
         if row.sig != sig {
             row.sig = sig;
             remeasure(window, cx);
@@ -2780,7 +2807,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                         cx.entity().downgrade(),
                         p.url.clone(),
                         tree.clone(),
-                        m.id.clone(),
+                        id.clone(),
                     );
                     let open: crate::plugin_view::OnOpenCode = Rc::new(move |_, cx| {
                         let Some(code) = crate::plugin_view::preview_code(&url, &tree) else {

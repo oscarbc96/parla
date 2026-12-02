@@ -573,7 +573,15 @@ struct Src {
     caps: Capabilities,
     /// What `link_previews` answers, by message ts.
     previews: Vec<(String, LinkPreview)>,
-    asked: Vec<String>,
+    asked: std::cell::RefCell<Vec<String>>,
+    /// Work `link_previews` queued, as the app's service does: what
+    /// `link_preview_starter` hands out, until it runs.
+    queued: Rc<std::cell::Cell<bool>>,
+    /// How often the queued work ran.
+    started: Rc<std::cell::Cell<usize>>,
+    /// The timeline the queued work reads when it runs: reading an entity
+    /// that is being drawn panics, so it ran after the draw or the test fails.
+    timeline: Rc<RefCell<Option<Entity<Timeline<Src>>>>>,
     events: Vec<(String, ViewEvent)>,
     /// The workspace's own link card on the message with a link, by the URL
     /// its title links to.
@@ -627,13 +635,30 @@ impl TimelineSource for Src {
     fn content(&self) -> Arc<dyn domain::ContentParser> {
         Arc::new(CardParser(self.link_card))
     }
-    fn link_previews(&mut self, m: &Message, _: &mut App) -> Vec<LinkPreview> {
-        self.asked.push(m.id.ts.0.to_string());
+    fn link_previews(&self, m: &Message, _: &App) -> Vec<LinkPreview> {
+        self.asked.borrow_mut().push(m.id.ts.0.to_string());
+        if m.text.contains("https://") {
+            self.queued.set(true);
+        }
         self.previews
             .iter()
             .filter(|(ts, _)| *ts == *m.id.ts.0)
             .map(|(_, p)| p.clone())
             .collect()
+    }
+    fn link_preview_starter(&self, _: &App) -> Option<components::timeline::AfterFrame> {
+        if !self.queued.get() {
+            return None;
+        }
+        let (queued, started) = (self.queued.clone(), self.started.clone());
+        let timeline = self.timeline.clone();
+        Some(Box::new(move |cx| {
+            queued.set(false);
+            if let Some(t) = timeline.borrow().as_ref() {
+                let _ = t.read(cx);
+            }
+            started.set(started.get() + 1);
+        }))
     }
     fn link_preview_event(&mut self, view: &plugin_view::ViewId, event: ViewEvent, _: &mut App) {
         self.events.push((view.clone(), event));
@@ -761,7 +786,10 @@ fn timeline_with_card<'a>(
             .into_iter()
             .map(|(ts, p)| (ts.to_string(), p))
             .collect(),
-        asked: Vec::new(),
+        asked: Default::default(),
+        queued: Default::default(),
+        started: Default::default(),
+        timeline: Default::default(),
         events: Vec::new(),
         link_card,
         opened: Vec::new(),
@@ -791,8 +819,8 @@ fn the_timeline_asks_for_previews_of_visible_messages_and_forwards_a_click(
         )],
     );
     src.read_with(vcx, |s, _| {
-        assert!(s.asked.iter().any(|ts| ts == "1000.000001"));
-        assert!(s.asked.iter().any(|ts| ts == "2000.000001"));
+        assert!(s.asked.borrow().iter().any(|ts| ts == "1000.000001"));
+        assert!(s.asked.borrow().iter().any(|ts| ts == "2000.000001"));
     });
     // The card sits under its message, inside the row, with the link and the
     // plugin's tag in its frame.
@@ -1269,4 +1297,127 @@ fn plugin_message_actions_join_the_plugin_group_and_run_by_index(cx: &mut TestAp
         assert_eq!(s.ran, [("2000.000001".to_string(), 1)]);
         assert!(s.issues.is_empty());
     });
+}
+
+/// A view that reads the session while it renders, as the composer and the
+/// thread panel do, and counts its renders.
+struct Reader {
+    src: Entity<Src>,
+    renders: usize,
+}
+
+impl Render for Reader {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders += 1;
+        let _ = self.src.read(cx).me.clone();
+        div().h_4().w_4()
+    }
+}
+
+/// A timeline and a reader of its session side by side.
+struct Side {
+    reader: Entity<Reader>,
+    timeline: Entity<Timeline<Src>>,
+}
+
+impl Render for Side {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(self.reader.clone())
+            .child(div().flex_1().child(self.timeline.clone()))
+    }
+}
+
+#[gpui::test]
+fn drawing_the_timeline_does_not_write_the_session(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
+    state.members.insert(uid("u2"), member("u2", "Bob"));
+    let mut m = msg(
+        "C1",
+        "2000.000001",
+        "see https://example.com/acme/app/pull/385",
+    );
+    m.author = Some(uid("u2"));
+    reduce(
+        &mut state,
+        Input::HistoryLoaded {
+            conversation: cid("C1"),
+            page: HistoryPage {
+                messages: vec![m],
+                has_more: false,
+            },
+        },
+    );
+    let src = cx.new(|_| Src {
+        state,
+        me: uid("u1"),
+        caps: Capabilities::default(),
+        previews: vec![(
+            "2000.000001".to_string(),
+            preview("view-1", LinkPreviewState::Ready(card_tree())),
+        )],
+        asked: Default::default(),
+        queued: Default::default(),
+        started: Default::default(),
+        timeline: Default::default(),
+        events: Vec::new(),
+        link_card: None,
+        opened: Vec::new(),
+        offer: None,
+        requested: Vec::new(),
+        issue: None,
+        issues: Vec::new(),
+        plugin_actions: Vec::new(),
+        ran: Vec::new(),
+    });
+    let source = src.clone();
+    let (side, vcx) = cx.add_window_view(move |_, cx| {
+        let reader = cx.new(|_| Reader {
+            src: source.clone(),
+            renders: 0,
+        });
+        let timeline = cx.new(|cx| Timeline::new(source, cid("C1"), Clock::H24, cx));
+        Side { reader, timeline }
+    });
+    vcx.run_until_parked();
+    let (reader, timeline) = side.read_with(vcx, |s, _| (s.reader.clone(), s.timeline.clone()));
+    let before = reader.read_with(vcx, |r, _| r.renders);
+    for _ in 0..5 {
+        timeline.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+    }
+    assert!(vcx.debug_bounds("link-preview-view-1").is_some());
+    assert_eq!(
+        reader.read_with(vcx, |r, _| r.renders),
+        before,
+        "repainting the timeline wrote the session and rebuilt a view that reads it"
+    );
+}
+
+#[gpui::test]
+fn work_queued_by_a_draw_is_started_once_after_the_frame(cx: &mut TestAppContext) {
+    let (src, view, vcx) = timeline(
+        cx,
+        vec![("2000.000001", preview("view-1", LinkPreviewState::Loading))],
+    );
+    // The probe reads the timeline when the work runs: inline in the draw
+    // that would panic.
+    src.update(vcx, |s, _| *s.timeline.borrow_mut() = Some(view.clone()));
+    let (started, asked) = src.read_with(vcx, |s, _| (s.started.get(), s.asked.borrow().len()));
+    assert!(started >= 1, "the first draw's queued fetch was started");
+    view.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    // Another draw asked for the rows again, and the queued fetch was
+    // started after it, at most once for each draw (each draw asks twice).
+    let (now, asked_now) = src.read_with(vcx, |s, _| (s.started.get(), s.asked.borrow().len()));
+    assert!(now > started, "the queued fetch was started");
+    assert!(now - started <= (asked_now - asked) / 2);
+    assert!(!src.read_with(vcx, |s, _| s.queued.get()));
 }

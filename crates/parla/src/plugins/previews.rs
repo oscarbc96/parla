@@ -248,6 +248,23 @@ struct Inner {
     observer: Option<EventObserver>,
     /// See [`LinkPreviews::delivered`].
     delivered: u64,
+    /// Renders asked for while a frame was drawn, started after it by
+    /// [`LinkPreviews::start_queued`]. Their keys are in `inflight` already,
+    /// so a row drawn again before then queues nothing; at most one per URL
+    /// and plugin, the number of visible rows at most.
+    queued: Vec<Queued>,
+    /// Set by a draw that found no renderer and the installed set unread:
+    /// the settings to read it with, taken by [`LinkPreviews::start_queued`].
+    refresh_wanted: Option<(PluginManager, PluginsSettings)>,
+}
+
+/// A render asked for during a draw.
+struct Queued {
+    id: String,
+    url: SharedString,
+    view: ViewId,
+    conversation: ConversationId,
+    this: WeakEntity<WorkspaceSession>,
 }
 
 type EventObserver = Arc<dyn Fn(&ViewId, &ViewEvent) + Send + Sync>;
@@ -288,9 +305,10 @@ impl LinkPreviews {
         self.lock().urls.0.len()
     }
 
-    /// The previews of `m` to draw now, in link order, at most three.
-    /// Renders are started here; their answers notify the conversation, and
-    /// the next draw asks again while the row is visible.
+    /// The previews of `m` to draw now, in link order, at most three, and
+    /// the renders started for them. See [`Self::read`] and
+    /// [`Self::start_queued`]; the timeline calls them apart, so a draw
+    /// writes nothing.
     #[allow(clippy::too_many_arguments)]
     pub fn collect(
         &self,
@@ -301,6 +319,27 @@ impl LinkPreviews {
         conversation: ConversationId,
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
+    ) -> Vec<LinkPreview> {
+        let out = self.read(manager, plugins, m, parser, conversation, this, cx);
+        self.start_queued(cx);
+        out
+    }
+
+    /// The previews of `m` to draw now, in link order, at most three. Pure
+    /// for the app: it changes no entity and starts nothing. A render that
+    /// is due is queued (once per URL) for [`Self::start_queued`] after the
+    /// frame; its answer notifies the conversation, and the next draw asks
+    /// again while the row is visible.
+    #[allow(clippy::too_many_arguments)]
+    pub fn read(
+        &self,
+        manager: &PluginManager,
+        plugins: &PluginsSettings,
+        m: &Message,
+        parser: &dyn ContentParser,
+        conversation: ConversationId,
+        this: WeakEntity<WorkspaceSession>,
+        _cx: &App,
     ) -> Vec<LinkPreview> {
         let urls = self.urls(m, parser);
         if urls.is_empty() {
@@ -314,13 +353,13 @@ impl LinkPreviews {
                 continue;
             };
             let (id, plugin) = (id.clone(), plugin_label(id, manifest));
-            let (state, view, expired, links) = {
+            let (state, view, links) = {
                 let mut inner = self.lock();
                 let cache = inner.plugins.entry(id.clone()).or_default();
                 let links = cache.links(manifest);
-                if let Some(entry) = cache.get(url) {
+                let (state, view, expired) = if let Some(entry) = cache.get(url) {
                     let expired = Instant::now() >= entry.expires;
-                    (entry.state.clone(), entry.view.clone(), expired, links)
+                    (entry.state.clone(), entry.view.clone(), expired)
                 } else {
                     let view = cache.view(&id);
                     let entry = Entry {
@@ -330,19 +369,19 @@ impl LinkPreviews {
                         session: Some(this.clone()),
                     };
                     cache.put(url, entry);
-                    (State::Loading, view, true, links)
+                    (State::Loading, view, true)
+                };
+                if expired && inner.inflight.insert((id.clone(), url.to_string())) {
+                    inner.queued.push(Queued {
+                        id: id.clone(),
+                        url: url.clone(),
+                        view: view.clone(),
+                        conversation: conversation.clone(),
+                        this: this.clone(),
+                    });
                 }
+                (state, view, links)
             };
-            if expired {
-                self.start(
-                    id,
-                    url.clone(),
-                    view.clone(),
-                    conversation.clone(),
-                    this.clone(),
-                    cx,
-                );
-            }
             out.push(LinkPreview {
                 view,
                 url: url.clone(),
@@ -351,12 +390,39 @@ impl LinkPreviews {
                 state: state.public(),
             });
         }
-        if out.is_empty() && !self.lock().refreshed {
-            // No installed renderer yet: load the installed set once. The
-            // next frame sees the manifests without polling.
-            self.lock().refreshed = true;
-            let manager = manager.clone();
-            let settings = plugins.clone();
+        if out.is_empty() {
+            let mut inner = self.lock();
+            if !inner.refreshed {
+                // No installed renderer yet: the installed set is loaded
+                // once, after the frame. The next frame sees the manifests
+                // without polling.
+                inner.refreshed = true;
+                inner.refresh_wanted = Some((manager.clone(), plugins.clone()));
+            }
+        }
+        out
+    }
+
+    /// Whether a draw queued work for [`Self::start_queued`].
+    pub fn has_queued(&self) -> bool {
+        let inner = self.lock();
+        !inner.queued.is_empty() || inner.refresh_wanted.is_some()
+    }
+
+    /// Starts the renders and the installed-set read that draws queued, off
+    /// the UI thread. Called after the frame, never while drawing.
+    pub fn start_queued(&self, cx: &mut App) {
+        let (queued, refresh) = {
+            let mut inner = self.lock();
+            (
+                std::mem::take(&mut inner.queued),
+                inner.refresh_wanted.take(),
+            )
+        };
+        for q in queued {
+            self.start(q.id, q.url, q.view, q.conversation, q.this, cx);
+        }
+        if let Some((manager, settings)) = refresh {
             let handle = crate::runtime::handle(cx);
             cx.spawn(async move |_| {
                 // A failed refresh is logged there; the next draw asks again.
@@ -364,7 +430,6 @@ impl LinkPreviews {
             })
             .detach();
         }
-        out
     }
 
     /// The name of the previewer that would draw a link of `m` that shows no
@@ -457,7 +522,7 @@ impl LinkPreviews {
         self.event(manager, plugins, &view, event, this, cx);
     }
 
-    /// Starts one render unless that URL is already being rendered.
+    /// Starts one queued render (its key is in `inflight`).
     fn start(
         &self,
         id: String,
@@ -467,10 +532,8 @@ impl LinkPreviews {
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
     ) {
+        // The key went into `inflight` when the render was queued.
         let key = (id.clone(), url.to_string());
-        if !self.lock().inflight.insert(key.clone()) {
-            return;
-        }
         let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
             self.lock().inflight.remove(&key);
             return;
@@ -547,6 +610,7 @@ impl LinkPreviews {
         let sessions = {
             let mut inner = self.lock();
             inner.inflight.retain(|(plugin, _)| plugin != id);
+            inner.queued.retain(|q| q.id != id);
             inner.refresh_counts.remove(id);
             let Some(cache) = inner.plugins.remove(id) else {
                 return;
@@ -954,6 +1018,27 @@ mod tests {
         assert_eq!(cache.entries.len(), MAX_PER_PLUGIN);
         assert!(cache.get("https://example.test/0").is_none());
         assert!(cache.get("https://example.test/9").is_some());
+    }
+
+    #[gpui::test]
+    fn forgetting_a_plugin_drops_its_queued_renders(cx: &mut gpui::TestAppContext) {
+        let service = LinkPreviews::default();
+        let queued = |id: &str| Queued {
+            id: id.to_owned(),
+            url: "https://example.test/a".into(),
+            view: super::super::ui::next_view_id(id),
+            conversation: domain::test_support::cid("C1"),
+            this: WeakEntity::new_invalid(),
+        };
+        {
+            let mut inner = service.lock();
+            inner.queued.push(queued("gone"));
+            inner.queued.push(queued("kept"));
+        }
+        cx.update(|cx| service.forget_plugin("gone", cx));
+        let inner = service.lock();
+        assert_eq!(inner.queued.len(), 1);
+        assert_eq!(inner.queued[0].id, "kept");
     }
 
     /// GPUI's executor has no Tokio reactor and is the UI thread: every

@@ -3933,14 +3933,12 @@ impl WorkspaceSession {
 }
 
 impl TimelineSource for WorkspaceSession {
-    fn link_previews(
-        &mut self,
-        m: &Message,
-        cx: &mut App,
-    ) -> Vec<components::timeline::LinkPreview> {
-        // Asked per visible row on every frame: a message without links
-        // (most of them) answers from the service's cache and stops here,
-        // before the manager or the settings are touched.
+    fn link_previews(&self, m: &Message, cx: &App) -> Vec<components::timeline::LinkPreview> {
+        // Asked per visible row on every frame, so it only reads: a render
+        // that is due is queued, and `link_preview_starter` starts it after
+        // the frame. A message without links (most of them) answers from
+        // the service's cache and stops here, before the manager or the
+        // settings are touched.
         let Some(service) = cx
             .try_global::<crate::plugins::previews::LinkPreviews>()
             .cloned()
@@ -3957,7 +3955,7 @@ impl TimelineSource for WorkspaceSession {
             return Vec::new();
         };
         let settings = self.settings(cx);
-        service.collect(
+        service.read(
             &manager,
             &settings.plugins,
             m,
@@ -3966,6 +3964,15 @@ impl TimelineSource for WorkspaceSession {
             self.this.clone(),
             cx,
         )
+    }
+
+    fn link_preview_starter(&self, cx: &App) -> Option<components::timeline::AfterFrame> {
+        let service = cx.try_global::<crate::plugins::previews::LinkPreviews>()?;
+        if !service.has_queued() {
+            return None;
+        }
+        let service = service.clone();
+        Some(Box::new(move |cx| service.start_queued(cx)))
     }
 
     fn link_preview_event(
