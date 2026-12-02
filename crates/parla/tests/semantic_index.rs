@@ -17,7 +17,10 @@ use futures::channel::mpsc;
 use futures::future::BoxFuture;
 use parla::semantic_index::{self, IndexState, Indexer, Report, Wake, WakeSlot};
 use settings::WorkspaceKey;
-use store::{MemoryStore, Store as _, VectorIndex as _, VectorScope};
+use store::{
+    MemoryStore, PendingCursor, PendingText, Store as _, StoreError, VectorHit, VectorIndex,
+    VectorScope, VectorStats,
+};
 
 fn w() -> WorkspaceKey {
     WorkspaceKey::new("fake", "W1")
@@ -30,11 +33,20 @@ fn ts(n: usize) -> String {
 /// Embeds each text as `[len, 1]`; records every call's texts. With
 /// `pause_on_first`, the first call asks to pause (as a click would while
 /// the batch is in flight). `fail` makes every call fail.
+type WakeOnFirst = (mpsc::UnboundedSender<Wake>, Wake);
+
 #[derive(Clone, Default)]
 struct Embedder {
     calls: Arc<Mutex<Vec<Vec<String>>>>,
     pause_on_first: Arc<Mutex<Option<mpsc::UnboundedSender<Wake>>>>,
     fail: Arc<Mutex<Option<AiError>>>,
+    /// Sent with the first call (a Remove landing mid-batch).
+    wake_on_first: Arc<Mutex<Option<WakeOnFirst>>>,
+    /// Awaited by the second call before it answers (an edit landing while
+    /// the second batch is in flight).
+    on_second: Arc<Mutex<Option<BoxFuture<'static, ()>>>>,
+    /// A runaway loop fails after this many calls instead of hanging.
+    max_calls: Option<usize>,
 }
 
 impl Embedder {
@@ -55,8 +67,25 @@ impl AiClient for Embedder {
         if let Some(tx) = self.pause_on_first.lock().unwrap().take() {
             tx.unbounded_send(Wake::Pause(w())).unwrap();
         }
-        let fail = self.fail.lock().unwrap().clone();
+        if let Some((tx, wake)) = self.wake_on_first.lock().unwrap().take() {
+            tx.unbounded_send(wake).unwrap();
+        }
+        let mut fail = self.fail.lock().unwrap().clone();
+        if self
+            .max_calls
+            .is_some_and(|m| self.calls.lock().unwrap().len() > m)
+        {
+            fail = Some(AiError::NotReachable);
+        }
+        let on_second = if self.calls.lock().unwrap().len() == 2 {
+            self.on_second.lock().unwrap().take()
+        } else {
+            None
+        };
         async move {
+            if let Some(hook) = on_second {
+                hook.await;
+            }
             match fail {
                 Some(e) => Err(e),
                 None => Ok(inputs.iter().map(|t| vec![t.len() as f32, 1.0]).collect()),
@@ -265,4 +294,138 @@ fn the_wake_slot_sends_nothing_while_indexing_is_off() {
     slot.disconnect();
     slot.messages(&w());
     assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Closed));
+}
+
+/// A store that says it kept the vectors and keeps nothing.
+struct Forgetful(Arc<MemoryStore>);
+
+impl VectorIndex for Forgetful {
+    fn vectors_pending_after(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        limit: usize,
+        after: Option<&PendingCursor>,
+    ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>> {
+        self.0.vectors_pending_after(ws, scope, limit, after)
+    }
+    fn vectors_put(
+        &self,
+        _: &WorkspaceKey,
+        _: &VectorScope,
+        _: Vec<(domain::MessageId, Vec<f32>)>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        async { Ok(()) }.boxed()
+    }
+    fn vectors_stats(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+    ) -> BoxFuture<'_, Result<VectorStats, StoreError>> {
+        self.0.vectors_stats(ws, scope)
+    }
+    fn vectors_nearest(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &VectorScope,
+        query: Vec<f32>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<VectorHit>, StoreError>> {
+        self.0.vectors_nearest(ws, scope, query, limit)
+    }
+    fn vectors_clear(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        self.0.vectors_clear(ws)
+    }
+}
+
+#[test]
+fn a_store_that_keeps_nothing_ends_failed_instead_of_looping() {
+    let embed = Embedder {
+        max_calls: Some(10),
+        ..Embedder::default()
+    };
+    futures::executor::block_on(async move {
+        let store = Arc::new(MemoryStore::default());
+        fill(&store, 0, 40).await;
+        let (tx, rx) = mpsc::unbounded();
+        let (rtx, mut rrx) = mpsc::unbounded();
+        let ix = Indexer {
+            index: Arc::new(Forgetful(store)),
+            client: Arc::new(embed.clone()),
+            scope: VectorScope::new("embed-model"),
+            batch: 32,
+        };
+        let indexer = semantic_index::run(ix, vec![w()], HashSet::new(), rx, rtx);
+        let driver = async {
+            let failed = loop {
+                let r = rrx.next().await.expect("indexer ended");
+                if matches!(r.state, IndexState::Failed(_)) {
+                    break r;
+                }
+            };
+            // The guard, not the call bound, ended it.
+            assert_eq!(failed.state, IndexState::Failed(AiError::BadResponse));
+            assert!(
+                embed.calls().len() <= 4,
+                "{} embed calls",
+                embed.calls().len()
+            );
+            drop(tx);
+        };
+        futures::join!(indexer, driver);
+    });
+}
+
+#[test]
+fn remove_mid_walk_then_resume_indexes_from_the_newest_again() {
+    let embed = Embedder::default();
+    run_with(70, true, embed, |mut r| async move {
+        // Remove lands while the first batch is in flight.
+        *r.embed.wake_on_first.lock().unwrap() = Some((r.tx.clone(), Wake::Remove(w())));
+        r.tx.unbounded_send(Wake::Resume(w())).unwrap();
+        r.until(|s| *s == IndexState::Waiting).await;
+        r.until(|s| *s == IndexState::Paused).await;
+        let first = r.embed.calls()[0].clone();
+        r.tx.unbounded_send(Wake::Resume(w())).unwrap();
+        let done = r.until(|s| *s == IndexState::Done).await;
+        assert_eq!(done.stats.indexed, 70);
+        let calls = r.embed.calls();
+        assert_eq!(calls[1], first, "the walk starts at the newest again");
+        assert_eq!(calls.len(), 1 + 3, "70 messages in batches of 32");
+        drop(r.tx);
+    });
+}
+
+#[test]
+fn an_edit_of_the_newest_mid_walk_does_not_look_like_a_stall() {
+    let embed = Embedder::default();
+    run_with(70, false, embed, |mut r| async move {
+        // While batch 2 is in flight the newest message is edited: its vector
+        // goes (as the store's edit path does) and a Messages wake arrives.
+        let (store, tx) = (r.store.clone(), r.tx.clone());
+        *r.embed.on_second.lock().unwrap() = Some(
+            async move {
+                store
+                    .apply(
+                        &w(),
+                        PersistOp::EditMessage {
+                            id: domain::test_support::mid("C1", &ts(69)),
+                            text: Arc::from("edited"),
+                            plain: Arc::from("edited"),
+                            edited: domain::test_support::ts("1800000000.000000"),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                tx.unbounded_send(Wake::Messages(w())).unwrap();
+            }
+            .boxed(),
+        );
+        let report = r
+            .until(|s| matches!(s, IndexState::Done | IndexState::Failed(_)))
+            .await;
+        assert_eq!(report.state, IndexState::Done);
+        assert_eq!(report.stats.indexed, 70);
+        drop(r.tx);
+    });
 }

@@ -4,48 +4,105 @@
 
 use domain::MessageId;
 use futures::future::BoxFuture;
-use rusqlite::params;
+use std::sync::Arc;
+
+use rusqlite::{OptionalExtension, params};
 use settings::WorkspaceKey;
 use store::vectors::{ROW_OVERHEAD_BYTES, decode_vector, encode_vector, keep_best};
-use store::{PendingText, StoreError, VectorHit, VectorIndex, VectorScope, VectorStats, cosine};
+use store::{
+    PendingCursor, PendingText, StoreError, VectorHit, VectorIndex, VectorScope, VectorStats,
+    cosine,
+};
 
 use crate::err::other as db;
 use crate::store_impl::ts_text;
 use crate::thread::SqliteStore;
 
-/// The window: the newest `?1` messages with text.
-const WINDOW: &str = "SELECT conversation_id, ts, ts_key, plain FROM messages \
-     WHERE plain <> '' ORDER BY ts_key DESC, ts DESC LIMIT ?1";
-
 fn cap(scope: &VectorScope) -> i64 {
     i64::try_from(scope.cap).unwrap_or(i64::MAX)
 }
 
+/// The window is the newest `cap` messages with text, `ORDER BY ts_key DESC,
+/// ts DESC`. Its oldest row (the floor) is found once, when a walk starts;
+/// each batch then reads only rows between the cursor and the floor, so the
+/// indexed rows already passed are never probed again.
+const FLOOR: &str = "SELECT ts_key, ts FROM messages WHERE plain <> '' \
+     ORDER BY ts_key DESC, ts DESC LIMIT 1 OFFSET ?1";
+
 impl VectorIndex for SqliteStore {
-    fn vectors_pending(
+    fn vectors_pending_after(
         &self,
         ws: &WorkspaceKey,
         scope: &VectorScope,
         limit: usize,
+        after: Option<&PendingCursor>,
     ) -> BoxFuture<'_, Result<Vec<PendingText>, StoreError>> {
         let (model, cap) = (scope.model.clone(), cap(scope));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let after = after.cloned();
         self.read(ws, move |c, _| {
-            let sql = format!(
-                "SELECT w.conversation_id, w.ts, w.plain FROM ({WINDOW}) w \
-                 WHERE NOT EXISTS (SELECT 1 FROM embeddings e WHERE \
-                 e.conversation_id = w.conversation_id AND e.ts = w.ts AND e.model = ?2) \
-                 ORDER BY w.ts_key DESC, w.ts DESC LIMIT ?3"
+            let (below, floor) = match &after {
+                Some(a) => (Some((a.key, a.ts.clone())), a.floor.clone()),
+                None => {
+                    let floor = c
+                        .query_row(FLOOR, [cap.saturating_sub(1)], |r| {
+                            Ok((
+                                r.get::<_, i64>(0)?,
+                                Arc::<str>::from(r.get::<_, String>(1)?),
+                            ))
+                        })
+                        .optional()
+                        .map_err(db)?;
+                    (None, floor)
+                }
+            };
+            let mut sql = String::from(
+                "SELECT conversation_id, ts, ts_key, plain FROM messages WHERE plain <> ''",
             );
+            let mut args: Vec<rusqlite::types::Value> = Vec::new();
+            if let Some((k, t)) = &below {
+                args.push((*k).into());
+                args.push(t.to_string().into());
+                sql.push_str(&format!(
+                    " AND (ts_key, ts) < (?{}, ?{})",
+                    args.len() - 1,
+                    args.len()
+                ));
+            }
+            if let Some((k, t)) = &floor {
+                args.push((*k).into());
+                args.push(t.to_string().into());
+                sql.push_str(&format!(
+                    " AND (ts_key, ts) >= (?{}, ?{})",
+                    args.len() - 1,
+                    args.len()
+                ));
+            }
+            args.push(model.into());
+            let m = args.len();
+            args.push(limit.into());
+            let l = args.len();
+            sql.push_str(&format!(
+                " AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE \
+                 e.conversation_id = messages.conversation_id AND e.ts = messages.ts \
+                 AND e.model = ?{m}) ORDER BY ts_key DESC, ts DESC LIMIT ?{l}"
+            ));
             let mut st = c.prepare_cached(&sql).map_err(db)?;
             let rows = st
-                .query_map(params![cap, model, limit], |r| {
+                .query_map(rusqlite::params_from_iter(args), |r| {
+                    let ts: String = r.get(1)?;
+                    let ts: Arc<str> = ts.into();
                     Ok(PendingText {
                         id: MessageId {
                             conversation: domain::ConversationId(r.get::<_, String>(0)?.into()),
-                            ts: domain::MessageTs(r.get::<_, String>(1)?.into()),
+                            ts: domain::MessageTs(ts.clone()),
                         },
-                        text: r.get::<_, String>(2)?.into(),
+                        text: r.get::<_, String>(3)?.into(),
+                        cursor: PendingCursor {
+                            key: r.get(2)?,
+                            ts,
+                            floor: floor.clone(),
+                        },
                     })
                 })
                 .map_err(db)?;
@@ -85,12 +142,19 @@ impl VectorIndex for SqliteStore {
                 }
             }
             // Older than the window: dropped, so the index stays bounded.
-            c.execute(
-                "DELETE FROM embeddings WHERE ts_key < (SELECT ts_key FROM messages \
-                 WHERE plain <> '' ORDER BY ts_key DESC, ts DESC LIMIT 1 OFFSET ?1)",
-                [cap.saturating_sub(1)],
-            )
-            .map_err(db)?;
+            // Only when the index outgrew the window: finding the window's
+            // edge walks `cap` rows, too much to do after every batch.
+            let stored: i64 = c
+                .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
+                .map_err(db)?;
+            if stored > cap {
+                c.execute(
+                    "DELETE FROM embeddings WHERE ts_key < (SELECT ts_key FROM messages \
+                     WHERE plain <> '' ORDER BY ts_key DESC, ts DESC LIMIT 1 OFFSET ?1)",
+                    [cap.saturating_sub(1)],
+                )
+                .map_err(db)?;
+            }
             Ok(())
         })
     }

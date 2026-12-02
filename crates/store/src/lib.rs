@@ -26,7 +26,8 @@ pub use app::{
 };
 pub use memory::{MemoryStore, WriteFault};
 pub use vectors::{
-    PendingText, VECTOR_CAP, VectorHit, VectorIndex, VectorScope, VectorStats, cosine,
+    PendingCursor, PendingText, VECTOR_CAP, VectorHit, VectorIndex, VectorScope, VectorStats,
+    cosine,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
