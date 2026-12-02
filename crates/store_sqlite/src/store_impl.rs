@@ -103,6 +103,25 @@ pub(crate) fn window_sql() -> String {
     )
 }
 
+/// The thread query: the root and its replies in `(ts_key, ts)` order. Two
+/// index seeks instead of `ts = ?2 OR thread_ts = ?2`, which made SQLite scan
+/// the whole conversation through `messages_window`: the replies by
+/// `messages_thread` (forced, as the planner otherwise takes a primary key
+/// range over the conversation), the root by the primary key. A root that stores its own
+/// ts as `thread_ts` is already in the first seek, so the second skips it.
+/// Shared with the query-plan test.
+pub(crate) fn thread_sql() -> String {
+    format!(
+        "SELECT {MSG_COLS} FROM (\
+           SELECT {MSG_COLS}, ts_key FROM messages INDEXED BY messages_thread \
+           WHERE conversation_id = ?1 AND thread_ts = ?2 \
+           UNION ALL \
+           SELECT {MSG_COLS}, ts_key FROM messages WHERE conversation_id = ?1 AND ts = ?2 \
+             AND (thread_ts IS NULL OR thread_ts <> ?2)) \
+         ORDER BY ts_key ASC, ts ASC LIMIT ?3"
+    )
+}
+
 /// The Files tab query: one conversation's messages with files before
 /// `(?2, ?4)` in `(ts_key, ts)` order, newest first, thread replies included.
 /// Comparing the pair keeps messages that share a `ts_key` (unparsable ids
@@ -755,10 +774,7 @@ impl Store for SqliteStore {
         limit: usize,
     ) -> BoxFuture<'_, Result<Vec<Message>, StoreError>> {
         let (conv, root_ts) = (c.0.to_string(), ts_text(root));
-        let sql = format!(
-            "SELECT {MSG_COLS} FROM messages WHERE conversation_id = ?1 \
-             AND (ts = ?2 OR thread_ts = ?2) ORDER BY ts_key ASC, ts ASC LIMIT ?3"
-        );
+        let sql = thread_sql();
         self.read(ws, move |c, codec| {
             query_messages(c, codec, &sql, params![conv, root_ts, limit as i64])
         })
