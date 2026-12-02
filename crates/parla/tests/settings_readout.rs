@@ -1,6 +1,7 @@
-//! The Advanced page's "Right now" budget readout: it samples the process
-//! about once a second only while the page is on screen, and stops (no timer
-//! left) when the page is left, the window is hidden or Settings closes.
+//! The Advanced page's "Right now" readout: this machine's live values,
+//! sampled about once a second only while the page is on screen; it stops
+//! (no timer left) when the page is left, the window is hidden or Settings
+//! closes.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,8 +11,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowVisibility};
 use i18n::LocalePref;
 use parla::process_stats::Sample;
 use parla::settings_window::{
-    BudgetLimits, Page, Reading, Readings, ReadoutSampler, SettingsView, readings_between,
-    readout_rows,
+    Page, Reading, Readings, ReadoutSampler, SettingsView, readings_between, readout_rows,
 };
 use settings::{ConfigPaths, SettingsStore};
 
@@ -178,19 +178,6 @@ fn closing_settings_stops_the_readout(cx: &mut TestAppContext) {
     );
 }
 
-fn limits() -> BudgetLimits {
-    BudgetLimits::from_budget()
-}
-
-#[test]
-fn the_limits_come_from_the_perf_budget_file() {
-    let l = limits();
-    assert_eq!(l.memory_mb, 60.0);
-    assert_eq!(l.cpu_pct, 0.1);
-    assert_eq!(l.wakeups_per_min, 90.0, "1.5 wakeups/s");
-    assert_eq!(l.frame_ms, 8.3, "the p99 scroll frame");
-}
-
 #[test]
 fn rates_come_from_the_change_between_two_samples() {
     let a = Sample {
@@ -216,15 +203,15 @@ fn rates_come_from_the_change_between_two_samples() {
 }
 
 #[gpui::test]
-fn rows_format_values_against_the_budget(cx: &mut TestAppContext) {
+fn rows_show_only_the_live_values(cx: &mut TestAppContext) {
     let _ = setup(cx);
     let l = cx.update(|cx| i18n::gpui::localizer(cx));
-    let ok = Readings {
+    let live = Readings {
         memory_mb: Reading::Value(41.6),
         cpu_pct: Reading::Value(0.04),
         wakeups_per_min: Reading::Value(12.0),
     };
-    let rows = readout_rows(&ok, &limits(), &l);
+    let rows = readout_rows(&live, &l);
     let text: Vec<(&str, &str)> = rows
         .iter()
         .map(|r| (r.label.as_str(), r.value.as_str()))
@@ -232,37 +219,32 @@ fn rows_format_values_against_the_budget(cx: &mut TestAppContext) {
     assert_eq!(
         text,
         [
-            ("Memory", "42 / 60 MB"),
-            ("Idle CPU", "0.04 / 0.10%"),
-            ("Wakeups at idle", "12 / 90 per min"),
-            ("Scroll frame", "8.3 ms budget"),
-        ]
+            ("Memory", "42 MB"),
+            ("CPU", "0.04%"),
+            ("Wakeups", "12 per min")
+        ],
+        "three rows, values only: no limit and no scroll frame row"
     );
-    assert!(rows.iter().all(|r| !r.over), "every value within budget");
-    assert!((rows[0].fraction - 41.6 / 60.0).abs() < 1e-4);
-    assert_eq!(rows[3].fraction, 0.0, "the frame row shows the budget only");
+    assert!(rows.iter().all(|r| r.numeric));
 
-    let over = Readings {
+    // A high value is shown as it is: there is nothing to be over.
+    let high = Readings {
         memory_mb: Reading::Value(150.0),
         cpu_pct: Reading::Value(2.5),
         wakeups_per_min: Reading::Value(300.0),
     };
-    let rows = readout_rows(&over, &limits(), &l);
-    assert!(
-        rows[..3].iter().all(|r| r.over),
-        "every measured value over"
-    );
-    assert!(rows[..3].iter().all(|r| r.fraction == 1.0), "a full bar");
-    assert!(!rows[3].over);
-    assert_eq!(rows[0].value, "150 / 60 MB");
+    let rows = readout_rows(&high, &l);
+    assert_eq!(rows[0].value, "150 MB");
+    assert_eq!(rows[1].value, "2.50%");
+    assert_eq!(rows[2].value, "300 per min");
 
     let pending = Readings {
         memory_mb: Reading::Measuring,
         cpu_pct: Reading::Measuring,
         wakeups_per_min: Reading::NotOnPlatform,
     };
-    let rows = readout_rows(&pending, &limits(), &l);
+    let rows = readout_rows(&pending, &l);
     assert_eq!(rows[1].value, "Measuring…");
     assert_eq!(rows[2].value, "Not on this platform");
-    assert!(rows.iter().all(|r| !r.over && r.fraction == 0.0));
+    assert!(rows.iter().all(|r| !r.numeric));
 }

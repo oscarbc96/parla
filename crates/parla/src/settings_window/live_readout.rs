@@ -1,18 +1,16 @@
 //! The Advanced page's "Right now" readout (the SettingsAdvanced board):
-//! memory, idle CPU, wakeups at idle and the scroll frame budget, each
-//! against its limit in the perf budget file.
+//! this machine's live memory, CPU and wakeups, as they are. Nothing is
+//! compared with the perf budgets: those come from one reference machine and
+//! build, so they mean nothing on a user's machine.
 //!
 //! It reads the process about once a second, and only while the Advanced
 //! page is shown in a visible window: leaving the page, hiding the window or
-//! closing Settings drops the timer, so it costs nothing off screen. The app
-//! does not time its frames outside the perf harness, so the scroll frame row
-//! shows the budget only.
+//! closing Settings drops the timer, so it costs nothing off screen.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use components::icon::{Icon, IconName};
-use gpui::{Context, Global, Task, Window, div, prelude::*, relative};
+use gpui::{Context, Global, Task, Window, div, prelude::*};
 use themes::{ActiveTheme as _, metrics};
 
 use super::{Page, SettingsView};
@@ -20,55 +18,6 @@ use crate::process_stats::{self, Sample};
 
 /// How often the readout reads the process while it is shown.
 pub const READOUT_INTERVAL: Duration = Duration::from_secs(1);
-
-/// The narrowest window that fits a row on one line: the nav, the section
-/// label, the page padding, the label and value columns and a usable bar.
-fn one_line_min_window() -> gpui::Pixels {
-    metrics::LAYOUT_SETTINGS_NAV
-        + metrics::LAYOUT_SETTINGS_LABEL
-        + metrics::SPACE_9 * 2.0
-        + metrics::LAYOUT_FIELD_XS
-        + metrics::LAYOUT_FIELD_SM
-        + metrics::LAYOUT_FIELD_MD
-}
-
-const BUDGET: &str = include_str!("../../tests/perf_budget.toml");
-
-/// The limits the readout compares against, from the perf budget file.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BudgetLimits {
-    /// `idle.mem_mb`.
-    pub memory_mb: f64,
-    /// `idle.cpu_pct`, % of one core.
-    pub cpu_pct: f64,
-    /// `idle.wakeups_per_s`, shown per minute.
-    pub wakeups_per_min: f64,
-    /// `scroll.frame_p99_ms`.
-    pub frame_ms: f64,
-}
-
-impl BudgetLimits {
-    /// Reads the `[limits]` of the perf budget file built into the app.
-    pub fn from_budget() -> Self {
-        Self {
-            memory_mb: limit("idle.mem_mb"),
-            cpu_pct: limit("idle.cpu_pct"),
-            wakeups_per_min: limit("idle.wakeups_per_s") * 60.0,
-            frame_ms: limit("scroll.frame_p99_ms"),
-        }
-    }
-}
-
-/// One `"<key>" = <number>` line of the budget file (0 when missing, which
-/// the perf tests rule out).
-fn limit(key: &str) -> f64 {
-    BUDGET
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .find(|(k, _)| k.trim().trim_matches('"') == key)
-        .and_then(|(_, v)| v.trim().parse().ok())
-        .unwrap_or(0.0)
-}
 
 /// One value of the readout.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,49 +74,33 @@ pub fn readings_between(
     }
 }
 
-/// One drawn row: its label, the value text, how full its bar is (0 to 1)
-/// and whether the value is over its limit.
+/// One drawn row: its label and the value text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadoutRow {
     pub label: String,
     pub value: String,
-    pub fraction: f32,
-    pub over: bool,
     /// The value is a number (drawn in the mono face), not a status.
     pub numeric: bool,
 }
 
-/// The four rows of the readout: Memory, Idle CPU, Wakeups at idle and the
-/// scroll frame budget.
-pub fn readout_rows(r: &Readings, limits: &BudgetLimits, l: &i18n::Localizer) -> [ReadoutRow; 4] {
+/// The three rows of the readout: Memory, CPU and Wakeups, live values only.
+pub fn readout_rows(r: &Readings, l: &i18n::Localizer) -> [ReadoutRow; 3] {
     let round = |v: f64, digits: i32| {
         let f = 10f64.powi(digits);
         (v * f).round() / f
     };
-    let row = |label: String, reading: Reading, limit: f64, text: &dyn Fn(f64) -> String| {
-        let numeric = matches!(reading, Reading::Value(_));
-        let (value, fraction, over) = match reading {
-            Reading::Value(v) => (
-                text(v),
-                if limit > 0.0 {
-                    (v / limit).clamp(0.0, 1.0) as f32
-                } else {
-                    0.0
-                },
-                v > limit,
-            ),
-            Reading::Measuring => (t!(l, "settings-readout-measuring").into_owned(), 0.0, false),
+    let row = |label: String, reading: Reading, text: &dyn Fn(f64) -> String| {
+        let (value, numeric) = match reading {
+            Reading::Value(v) => (text(v), true),
+            Reading::Measuring => (t!(l, "settings-readout-measuring").into_owned(), false),
             Reading::NotOnPlatform => (
                 t!(l, "settings-readout-not-on-platform").into_owned(),
-                0.0,
                 false,
             ),
         };
         ReadoutRow {
             label,
             value,
-            fraction,
-            over,
             numeric,
         }
     };
@@ -175,57 +108,18 @@ pub fn readout_rows(r: &Readings, limits: &BudgetLimits, l: &i18n::Localizer) ->
         row(
             t!(l, "settings-readout-memory").into_owned(),
             r.memory_mb,
-            limits.memory_mb,
-            &|v| {
-                t!(
-                    l,
-                    "settings-readout-mb",
-                    value = round(v, 0),
-                    limit = round(limits.memory_mb, 0)
-                )
-                .into_owned()
-            },
+            &|v| t!(l, "settings-readout-mb", value = round(v, 0)).into_owned(),
         ),
         row(
             t!(l, "settings-readout-cpu").into_owned(),
             r.cpu_pct,
-            limits.cpu_pct,
-            &|v| {
-                t!(
-                    l,
-                    "settings-readout-pct",
-                    value = round(v, 2),
-                    limit = round(limits.cpu_pct, 2)
-                )
-                .into_owned()
-            },
+            &|v| t!(l, "settings-readout-pct", value = round(v, 2)).into_owned(),
         ),
         row(
             t!(l, "settings-readout-wakeups").into_owned(),
             r.wakeups_per_min,
-            limits.wakeups_per_min,
-            &|v| {
-                t!(
-                    l,
-                    "settings-readout-per-min",
-                    value = round(v, 0),
-                    limit = round(limits.wakeups_per_min, 0)
-                )
-                .into_owned()
-            },
+            &|v| t!(l, "settings-readout-per-min", value = round(v, 0)).into_owned(),
         ),
-        ReadoutRow {
-            label: t!(l, "settings-readout-frame").into_owned(),
-            value: t!(
-                l,
-                "settings-readout-ms-budget",
-                limit = round(limits.frame_ms, 1)
-            )
-            .into_owned(),
-            fraction: 0.0,
-            over: false,
-            numeric: true,
-        },
     ]
 }
 
@@ -335,24 +229,18 @@ impl SettingsView {
         }));
     }
 
-    /// The "Right now" section body: one row per budget.
-    /// Rows lay out as the board's one line (label, bar, value) when the
-    /// window is wide enough, else stacked.
+    /// The "Right now" section body: one row per live value, the label on
+    /// the left and the value on the right.
     pub(super) fn readout_body(
         &self,
-        window: &Window,
         l: &i18n::Localizer,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let stacked = window.viewport_size().width < one_line_min_window();
         let colors = *cx.theme().colors();
-        let tokens = themes::parla_tokens(cx.theme());
-        let status = *cx.theme().status();
         let readings = cx
             .try_global::<PinnedReadout>()
             .map_or(self.readout.readings, |p| p.0);
-        let rows = readout_rows(&readings, &BudgetLimits::from_budget(), l);
-        let over_label = t!(l, "settings-readout-over").into_owned();
+        let rows = readout_rows(&readings, l);
         div()
             .id("settings-readout")
             .debug_selector(|| "settings-readout".into())
@@ -368,93 +256,36 @@ impl SettingsView {
             .border_color(colors.border)
             .bg(colors.surface_background)
             .children(rows.into_iter().enumerate().map(|(i, row)| {
-                let (fill, text) = if row.over {
-                    (status.error, status.error)
-                } else {
-                    (status.success, colors.text)
-                };
-                let aria = if row.over {
-                    [row.label.as_str(), row.value.as_str(), over_label.as_str()].join(", ")
-                } else {
-                    [row.label.as_str(), row.value.as_str()].join(", ")
-                };
+                let aria = [row.label.as_str(), row.value.as_str()].join(", ");
                 let label = div()
+                    .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .when(!stacked, |d| d.flex_none().w(metrics::LAYOUT_FIELD_XS))
                     .text_color(colors.text_muted)
                     .child(row.label);
-                let bar = div()
-                    .h(metrics::SPACE_4)
-                    .rounded(metrics::RADIUS_XS)
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(tokens.bg_sunken)
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(row.fraction))
-                            .rounded(metrics::RADIUS_XS)
-                            .bg(fill),
-                    );
                 let value = div()
-                    .flex()
-                    .items_center()
-                    .gap(metrics::SPACE_2)
                     .flex_none()
-                    .when(!stacked, |d| d.w(metrics::LAYOUT_FIELD_SM))
+                    .whitespace_nowrap()
                     .when(row.numeric, |d| d.font_family("JetBrains Mono"))
-                    .text_color(if row.numeric { text } else { colors.text_muted })
-                    .when(row.over, |d| {
-                        d.child(
-                            Icon::new(IconName::Alert)
-                                .size(metrics::ICON_SIZE_SM)
-                                .color(status.error),
-                        )
+                    .text_color(if row.numeric {
+                        colors.text
+                    } else {
+                        colors.text_muted
                     })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(row.value),
-                    );
-                let row_el = div()
+                    .child(row.value);
+                div()
                     .id(("settings-readout-row", i))
                     .text_size(metrics::FONT_SIZE_XS)
-                    .aria_label(aria);
-                if stacked {
-                    // A narrow window: label and value on one line, the bar
-                    // below at full width.
-                    row_el
-                        .flex()
-                        .flex_col()
-                        .gap(metrics::SPACE_2)
-                        .py(metrics::SPACE_2)
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(metrics::SPACE_5)
-                                .child(label)
-                                .child(value),
-                        )
-                        .child(bar)
-                } else {
-                    row_el
-                        .flex()
-                        .items_center()
-                        .gap(metrics::SPACE_5)
-                        .h(metrics::LAYOUT_ROW_COMPACT)
-                        .child(label)
-                        .child(bar.flex_1().min_w_0())
-                        .child(value)
-                }
+                    .aria_label(aria)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(metrics::SPACE_5)
+                    .h(metrics::LAYOUT_ROW_COMPACT)
+                    .child(label)
+                    .child(value)
             }))
     }
 }

@@ -239,7 +239,7 @@ glob = "crates/parla/src/settings_window/advanced_page.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/budget_readout.rs"
+glob = "crates/parla/src/settings_window/live_readout.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
