@@ -67,6 +67,7 @@ pub(crate) fn thread_updated(
         root,
         reply_count,
         latest_reply,
+        reply_users,
     }));
 }
 

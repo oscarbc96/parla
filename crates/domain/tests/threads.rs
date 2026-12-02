@@ -97,6 +97,25 @@ fn root_summary_updates_on_reply() {
 }
 
 #[test]
+fn a_live_reply_from_a_new_user_persists_every_reply_author() {
+    let mut s = state(true);
+    open(&mut s);
+    let mut a = reply_msg("2.000000", false);
+    a.author = Some(uid("u3"));
+    post(&mut s, a);
+    let mut b = reply_msg("3.000000", false);
+    b.author = Some(uid("u4"));
+    let fx = post(&mut s, b);
+    let users = fx.iter().find_map(|e| match e {
+        Effect::Persist(domain::PersistOp::ThreadSummary { reply_users, .. }) => {
+            Some(reply_users.to_vec())
+        }
+        _ => None,
+    });
+    assert_eq!(users, Some(vec![uid("u3"), uid("u4")]));
+}
+
+#[test]
 fn open_thread_fetches_and_marks_read() {
     let mut s = state(true);
     let fx = open(&mut s);

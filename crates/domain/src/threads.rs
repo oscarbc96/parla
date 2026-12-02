@@ -243,30 +243,34 @@ pub(crate) fn deliver_reply(
     let mut in_channel = false;
     if let Some(root) = state.windows.get_mut(&c).and_then(|w| w.get_mut(&tid)) {
         bump(root, m);
-        summary = Some((root.reply_count, root.latest_reply.clone()));
+        summary = Some((
+            root.reply_count,
+            root.latest_reply.clone(),
+            root.reply_users.clone(),
+        ));
         in_channel = true;
     }
     if let Some(root) = state.threads.get_mut(&tid).and_then(|t| t.root.as_mut()) {
         // Keep the thread's copy in step when the channel copy is absent.
         if summary.is_none() {
             bump(root, m);
-            summary = Some((root.reply_count, root.latest_reply.clone()));
-        } else if let Some((n, l)) = &summary {
+            summary = Some((
+                root.reply_count,
+                root.latest_reply.clone(),
+                root.reply_users.clone(),
+            ));
+        } else if let Some((n, l, u)) = &summary {
             root.reply_count = *n;
             root.latest_reply = l.clone();
-            root.reply_users = state
-                .windows
-                .get(&c)
-                .and_then(|w| w.messages().iter().find(|x| x.id == tid))
-                .map(|x| x.reply_users.clone())
-                .unwrap_or_else(|| root.reply_users.clone());
+            root.reply_users = u.clone();
         }
     }
-    if let Some((reply_count, latest_reply)) = summary {
+    if let Some((reply_count, latest_reply, reply_users)) = summary {
         fx.push(Effect::Persist(PersistOp::ThreadSummary {
             root: tid.clone(),
             reply_count,
             latest_reply,
+            reply_users,
         }));
     }
     if in_channel {
