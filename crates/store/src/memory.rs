@@ -209,6 +209,7 @@ impl Store for MemoryStore {
                 root,
                 reply_count,
                 latest_reply,
+                reply_users,
             } => {
                 if let Some(m) = w
                     .messages
@@ -217,6 +218,7 @@ impl Store for MemoryStore {
                 {
                     m.reply_count = reply_count;
                     m.latest_reply = latest_reply;
+                    m.reply_users = reply_users;
                 }
             }
             PersistOp::Page {

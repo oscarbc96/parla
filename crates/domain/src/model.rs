@@ -383,6 +383,7 @@ pub enum PersistOp {
         root: MessageId,
         reply_count: u32,
         latest_reply: Option<MessageTs>,
+        reply_users: Arc<[UserId]>,
     },
     /// A page fetched away from stored history (a jump, a page read for an
     /// agent). The store keeps its messages and records the holes between

@@ -182,6 +182,10 @@ pub async fn thread_summary_updates_root(s: &dyn Store) {
             root: domain::test_support::mid("C1", "1.000000"),
             reply_count: 4,
             latest_reply: Some(ts("9.000000")),
+            reply_users: std::sync::Arc::from([
+                domain::test_support::uid("u2"),
+                domain::test_support::uid("u3"),
+            ]),
         },
     )
     .await
@@ -189,6 +193,13 @@ pub async fn thread_summary_updates_root(s: &dyn Store) {
     let got = s.messages_before(&w, &cid("C1"), None, 10).await.unwrap();
     assert_eq!(got[0].reply_count, 4);
     assert_eq!(got[0].latest_reply, Some(ts("9.000000")));
+    assert_eq!(
+        &*got[0].reply_users,
+        &[
+            domain::test_support::uid("u2"),
+            domain::test_support::uid("u3")
+        ]
+    );
 }
 
 pub async fn gaps_add_and_close_split(s: &dyn Store) {

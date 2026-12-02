@@ -511,15 +511,17 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
             root,
             reply_count,
             latest_reply,
+            reply_users,
         } => {
             c.execute(
-                "UPDATE messages SET reply_count = ?3, latest_reply = ?4 \
+                "UPDATE messages SET reply_count = ?3, latest_reply = ?4, reply_users = ?5 \
                  WHERE conversation_id = ?1 AND ts = ?2",
                 params![
                     &*root.conversation.0,
                     ts_text(&root.ts),
                     reply_count,
-                    ts_opt(&latest_reply)
+                    ts_opt(&latest_reply),
+                    rows::encode_users(&reply_users)?
                 ],
             )
             .map_err(db)?;
