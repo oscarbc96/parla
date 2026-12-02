@@ -138,8 +138,9 @@ pub async fn run(
         loop {
             match wakes.try_recv() {
                 Ok(w) => {
-                    // Everything stored is gone: the same first row is not a stall.
-                    if matches!(w, Wake::Remove(_)) {
+                    // A wake that restarts the walk (vectors removed, messages
+                    // stored or edited): the same first row is not a stall.
+                    if !matches!(w, Wake::Pause(_)) {
                         last_first = None;
                     }
                     apply(
@@ -170,8 +171,9 @@ pub async fn run(
         let Some(at) = next else {
             match wakes.next().await {
                 Some(w) => {
-                    // Everything stored is gone: the same first row is not a stall.
-                    if matches!(w, Wake::Remove(_)) {
+                    // A wake that restarts the walk (vectors removed, messages
+                    // stored or edited): the same first row is not a stall.
+                    if !matches!(w, Wake::Pause(_)) {
                         last_first = None;
                     }
                     apply(

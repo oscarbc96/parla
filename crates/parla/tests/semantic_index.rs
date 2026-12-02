@@ -42,6 +42,9 @@ struct Embedder {
     fail: Arc<Mutex<Option<AiError>>>,
     /// Sent with the first call (a Remove landing mid-batch).
     wake_on_first: Arc<Mutex<Option<WakeOnFirst>>>,
+    /// Awaited by the second call before it answers (an edit landing while
+    /// the second batch is in flight).
+    on_second: Arc<Mutex<Option<BoxFuture<'static, ()>>>>,
     /// A runaway loop fails after this many calls instead of hanging.
     max_calls: Option<usize>,
 }
@@ -74,7 +77,15 @@ impl AiClient for Embedder {
         {
             fail = Some(AiError::NotReachable);
         }
+        let on_second = if self.calls.lock().unwrap().len() == 2 {
+            self.on_second.lock().unwrap().take()
+        } else {
+            None
+        };
         async move {
+            if let Some(hook) = on_second {
+                hook.await;
+            }
             match fail {
                 Some(e) => Err(e),
                 None => Ok(inputs.iter().map(|t| vec![t.len() as f32, 1.0]).collect()),
@@ -381,6 +392,40 @@ fn remove_mid_walk_then_resume_indexes_from_the_newest_again() {
         let calls = r.embed.calls();
         assert_eq!(calls[1], first, "the walk starts at the newest again");
         assert_eq!(calls.len(), 1 + 3, "70 messages in batches of 32");
+        drop(r.tx);
+    });
+}
+
+#[test]
+fn an_edit_of_the_newest_mid_walk_does_not_look_like_a_stall() {
+    let embed = Embedder::default();
+    run_with(70, false, embed, |mut r| async move {
+        // While batch 2 is in flight the newest message is edited: its vector
+        // goes (as the store's edit path does) and a Messages wake arrives.
+        let (store, tx) = (r.store.clone(), r.tx.clone());
+        *r.embed.on_second.lock().unwrap() = Some(
+            async move {
+                store
+                    .apply(
+                        &w(),
+                        PersistOp::EditMessage {
+                            id: domain::test_support::mid("C1", &ts(69)),
+                            text: Arc::from("edited"),
+                            plain: Arc::from("edited"),
+                            edited: domain::test_support::ts("1800000000.000000"),
+                        },
+                    )
+                    .await
+                    .unwrap();
+                tx.unbounded_send(Wake::Messages(w())).unwrap();
+            }
+            .boxed(),
+        );
+        let report = r
+            .until(|s| matches!(s, IndexState::Done | IndexState::Failed(_)))
+            .await;
+        assert_eq!(report.state, IndexState::Done);
+        assert_eq!(report.stats.indexed, 70);
         drop(r.tx);
     });
 }
