@@ -308,6 +308,27 @@ fn list_keys_do_not_reach_the_list_from_the_popover(cx: &mut TestAppContext) {
     );
 }
 
+/// A section's "…" while its menu is open closes the menu; the next press
+/// opens it again.
+#[gpui::test]
+fn the_section_more_button_toggles_its_menu(cx: &mut TestAppContext) {
+    let (_src, view, vcx) = setup(cx, vec![focus(1, "Focus", &["C2"])]);
+    vcx.update(|w, cx| view.update(cx, |v, cx| v.set_organising(true, w, cx)));
+    redraw(vcx);
+    let more = vcx.debug_bounds("sidebar-section-more-1").unwrap();
+    // The menu opens at the press, so each press lands where it does not
+    // cover: the button's lower right, then its upper left.
+    let (low, high) = (
+        more.bottom_right() - gpui::point(gpui::px(3.), gpui::px(3.)),
+        more.origin + gpui::point(gpui::px(3.), gpui::px(3.)),
+    );
+    for (at, open) in [(low, Some(1)), (high, None), (low, Some(1))] {
+        vcx.simulate_click(at, Modifiers::none());
+        redraw(vcx);
+        assert_eq!(view.read_with(vcx, |v, _| v.section_menu()), open);
+    }
+}
+
 #[gpui::test]
 fn the_keyboard_opens_the_section_menu_and_picks_an_entry(cx: &mut TestAppContext) {
     let (src, view, vcx) = setup(cx, vec![focus(1, "Focus", &["C2"])]);

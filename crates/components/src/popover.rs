@@ -273,6 +273,11 @@ impl RenderOnce for Popover {
             .on_mouse_down_out({
                 let state = state.clone();
                 move |_, window, cx| {
+                    // A press on the trigger toggles it closed itself; closing
+                    // here too would make that toggle open it again.
+                    if trigger_bounds.contains(&window.mouse_position()) {
+                        return;
+                    }
                     state.update(cx, |state, cx| state.dismiss(window, cx));
                     cx.notify(parent_view);
                 }

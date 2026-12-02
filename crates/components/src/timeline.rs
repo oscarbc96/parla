@@ -629,6 +629,9 @@ pub struct Timeline<S: TimelineSource + 'static> {
     activation: Option<gpui::Subscription>,
     /// Message whose context menu is open.
     menu: Option<MessageId>,
+    /// The press that is starting closed that menu from outside: its More
+    /// leaves it closed (`crate::menu_toggle`).
+    menu_just_closed: crate::menu_toggle::JustClosed<MessageId>,
     /// A menu or picker closed because its message left the window: the next
     /// render takes the focus back.
     refocus: bool,
@@ -784,6 +787,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             window_active: true,
             activation: None,
             menu: None,
+            menu_just_closed: Default::default(),
             refocus: false,
             remind_menu: None,
             remind_first: cx.focus_handle().tab_stop(true),
@@ -2484,8 +2488,13 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 crate::controls::IconButtonSize::Large,
                 colors,
                 move |_, cx| {
-                    this.update(cx, |t, cx| t.open_menu(target.clone(), cx))
-                        .ok();
+                    this.update(cx, |t, cx| {
+                        // This press closed the menu from outside: leave it closed.
+                        if !t.menu_just_closed.take(&target) {
+                            t.open_menu(target.clone(), cx)
+                        }
+                    })
+                    .ok();
                     cx.stop_propagation();
                 },
             )
@@ -2624,7 +2633,12 @@ impl<S: TimelineSource + 'static> Timeline<S> {
             .debug_selector(|| "message-actions".into())
             .role(gpui::Role::Menu)
             .aria_label(t!(cx, "message-actions").into_owned())
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_menu(window, cx)))
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                if let Some(id) = this.menu.clone() {
+                    this.menu_just_closed.closed(id);
+                }
+                this.close_menu(window, cx)
+            }))
             .occlude()
             .w(themes::metrics::LAYOUT_POPOVER_MD)
             .p(themes::metrics::SPACE_3)
@@ -4108,6 +4122,9 @@ impl<S: TimelineSource + 'static> Render for Timeline<S> {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus)
+            // Runs before the menu's press-outside: a stale "just closed"
+            // never stops a later press on More.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.menu_just_closed.clear()))
             .on_action(cx.listener(Self::open_actions))
             .on_action(cx.listener(Self::edit_message))
             .on_action(cx.listener(Self::delete_message))

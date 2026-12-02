@@ -816,6 +816,46 @@ fn hovering_a_row_shows_the_toolbar_and_more_opens_the_menu(cx: &mut TestAppCont
     }
 }
 
+/// More while its menu is open closes the menu; the next press opens it
+/// again. The first of several rows in a tall window, so the menu hangs
+/// below the bar and More stays pressable.
+#[gpui::test]
+fn more_toggles_the_actions_menu(cx: &mut TestAppContext) {
+    let ts: Vec<&'static str> = (10..40)
+        .map(|i| &*format!("20000{i}.000001").leak())
+        .collect();
+    let ms = ts.iter().map(|t| m(t, "u1")).collect();
+    let (_src, _view, vcx) = setup(cx, ms, false, every_capability());
+    vcx.simulate_resize(gpui::size(px(900.), px(1400.)));
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    // A row with room for the menu under it.
+    let row = ts
+        .iter()
+        .filter_map(|t| vcx.debug_bounds(format!("timeline-row-{t}").leak()))
+        .find(|b| b.top() < px(800.))
+        .expect("a row high in the window");
+    vcx.simulate_mouse_move(row.center(), None, gpui::Modifiers::none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    let more = vcx.debug_bounds("message-more").expect("More is drawn");
+    for open in [true, false, true] {
+        vcx.simulate_click(more.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(
+            vcx.debug_bounds("message-actions").is_some(),
+            open,
+            "More leaves the menu open: {open}"
+        );
+        if let Some(menu) = vcx.debug_bounds("message-actions") {
+            assert!(
+                !menu.contains(&more.center()),
+                "the press lands on More, not on the menu"
+            );
+        }
+    }
+}
+
 /// Escape closes the menu without running anything.
 #[gpui::test]
 fn escape_closes_the_actions_menu(cx: &mut TestAppContext) {
