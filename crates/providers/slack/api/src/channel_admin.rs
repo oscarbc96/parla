@@ -3,10 +3,11 @@
 //! docs/providers/slack/web-client/conversations.md "Channel admin"). All run
 //! at `Priority::User` and are never retried blindly (`call_write`).
 
+use futures::StreamExt;
 use serde::Deserialize;
 
 use crate::types::Conversation;
-use crate::{ApiError, Priority, WebClient, method};
+use crate::{ApiError, Paged, Priority, WebClient, method};
 
 #[derive(Deserialize)]
 struct ChannelResp {
@@ -22,6 +23,12 @@ struct Done {}
 struct MembersResp {
     members: Vec<String>,
     response_metadata: Option<crate::ResponseMetadata>,
+}
+
+impl Paged for MembersResp {
+    fn next_cursor(&self) -> Option<&str> {
+        self.response_metadata.as_ref()?.next_cursor.as_deref()
+    }
 }
 
 impl WebClient {
@@ -137,26 +144,25 @@ impl WebClient {
     /// `conversations.members`, every page (public Web API shape; not
     /// captured).
     pub async fn channel_members(&self, channel: &str) -> Result<Vec<String>, ApiError> {
+        let params = vec![
+            ("channel".to_string(), channel.to_string()),
+            ("limit".to_string(), "1000".to_string()),
+        ];
+        let mut pages = std::pin::pin!(self.pages::<MembersResp>(
+            method::CONVERSATIONS_MEMBERS,
+            params,
+            Priority::User
+        ));
         let mut out = Vec::new();
-        let mut cursor: Option<String> = None;
-        loop {
-            let mut params = vec![("channel", channel), ("limit", "1000")];
-            if let Some(c) = cursor.as_deref() {
-                params.push(("cursor", c));
-            }
-            let r: MembersResp = self
-                .call(method::CONVERSATIONS_MEMBERS, &params, Priority::User)
-                .await?;
-            out.extend(r.members);
-            match r
-                .response_metadata
-                .and_then(|m| m.next_cursor)
-                .filter(|c| !c.is_empty())
-            {
-                Some(c) => cursor = Some(c),
-                None => return Ok(out),
+        let mut seen = std::collections::HashSet::new();
+        while let Some(page) = pages.next().await {
+            for id in page?.members {
+                if seen.insert(id.clone()) {
+                    out.push(id);
+                }
             }
         }
+        Ok(out)
     }
 
     async fn channel_write(

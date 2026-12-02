@@ -51,14 +51,22 @@ impl WebClient {
         .await
     }
 
+    /// `message_not_found` counts as success, always: the goal "message gone"
+    /// holds either way, and a retry after a lost reply (timeout, 5xx) sees
+    /// exactly that error for a delete that worked.
     pub async fn delete_message(&self, channel: &str, ts: &str) -> Result<(), ApiError> {
-        self.call_ok(
-            method::CHAT_DELETE,
-            &[("channel", channel), ("ts", ts)],
-            Priority::User,
-            Retry::Idempotent,
-        )
-        .await
+        let r = self
+            .call_ok(
+                method::CHAT_DELETE,
+                &[("channel", channel), ("ts", ts)],
+                Priority::User,
+                Retry::Idempotent,
+            )
+            .await;
+        match r {
+            Err(ApiError::Slack { error, .. }) if error == "message_not_found" => Ok(()),
+            other => other,
+        }
     }
 
     /// `conversations.mark`: moves the read cursor to `ts`.

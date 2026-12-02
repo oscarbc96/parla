@@ -154,3 +154,35 @@ async fn delete_and_mark_ok() {
         .unwrap();
     c.mark_read("C0000001", "1700000100.000200").await.unwrap();
 }
+
+#[tokio::test]
+async fn delete_retried_after_a_lost_reply_is_success() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.delete"))
+        .respond_with(ResponseTemplate::new(502))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/chat.delete"))
+        .respond_with(json(
+            r#"{"ok":false,"error":"message_not_found"}"#.to_string(),
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let mut cfg = ClientConfig::for_workspace(&Url::parse(&server.uri()).unwrap());
+    cfg.timeout = Duration::from_secs(5);
+    cfg.retry_base_delay = Duration::from_millis(1);
+    let c = WebClient::new(
+        cfg,
+        XoxcToken::parse("xoxc-1-2-3-abcdef").unwrap(),
+        SessionCookie::parse("xoxd-secretcookie%2Fvalue").unwrap(),
+    )
+    .unwrap();
+    c.delete_message("C0000001", "1700000100.000200")
+        .await
+        .unwrap();
+}
