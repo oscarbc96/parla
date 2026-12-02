@@ -2172,7 +2172,20 @@ impl WorkspaceSession {
         if let Some((id, result)) = finished
             && let Some(w) = self.send_waiters.remove(&id)
         {
-            let _ = w.send(result);
+            // A network or rate-limit failure puts the item back in the
+            // outbox to be sent again: the caller is told it is queued, not
+            // failed, or it would send the message a second time.
+            let still_queued = result.is_err()
+                && self
+                    .state
+                    .outbox()
+                    .iter()
+                    .any(|i| i.id == id && !matches!(i.state, domain::OutboxState::Failed(_)));
+            let _ = w.send(if still_queued {
+                Err(ProviderError::Network(QUEUED_OFFLINE.into()))
+            } else {
+                result
+            });
         }
         for e in effects {
             self.run_effect(e, cx);

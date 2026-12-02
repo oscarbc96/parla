@@ -73,6 +73,11 @@ pub(crate) fn enqueue(
     now_ms: i64,
     fx: &mut Vec<Effect>,
 ) {
+    // A replayed id (an agent retrying with the same idempotency key) must
+    // not put a second item in the outbox: the first one is still going.
+    if state.outbox.iter().any(|i| i.id == item.id) {
+        return;
+    }
     // The store orders the outbox by `created_ms` alone (ids are random): a
     // send that ties with a queued one goes after it.
     let id = item.id.clone();

@@ -694,3 +694,12 @@ fn a_burst_of_five_sends_settles_in_about_one_round_trip() {
         "the last send settled at {last} ms: {sent_at:?}"
     );
 }
+
+#[test]
+fn enqueueing_the_same_id_twice_keeps_one_item() {
+    let mut s = state(true);
+    send(&mut s, "a", 1);
+    let fx = send(&mut s, "a", 2);
+    assert_eq!(s.outbox().len(), 1, "one item per id");
+    assert!(calls(&fx).is_empty(), "no second send");
+}
