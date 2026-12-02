@@ -42,6 +42,7 @@ impl Notifier for Shown {
 
 struct Rig {
     ws: WorkspaceKey,
+    provider: Arc<FakeProvider>,
     store: Arc<MemoryStore>,
     clock: Arc<Clock>,
     shown: Shown,
@@ -107,12 +108,13 @@ async fn start_with(
             cx.set_global(settings::SettingsStore::load(paths));
         }
     });
-    let p: Arc<dyn ChatProvider> = provider;
+    let p: Arc<dyn ChatProvider> = provider.clone();
     let st: Arc<dyn Store> = store.clone();
     let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
     cx.run_until_parked();
     Rig {
         ws,
+        provider,
         store,
         clock,
         shown,
@@ -299,4 +301,43 @@ async fn a_reminder_alert_hides_its_text_when_the_preview_is_off(cx: &mut TestAp
     cx.executor().advance_clock(Duration::from_secs(50));
     cx.run_until_parked();
     assert_eq!(*r.shown.0.borrow(), [""], "alert shown, with no text");
+}
+
+#[gpui::test]
+async fn a_snooze_ending_before_the_next_scheduled_start_wakes_at_its_end(cx: &mut TestAppContext) {
+    // Schedule starts in 8 h, but a 1 h snooze is active: wake at the snooze end.
+    let r = start(
+        cx,
+        Arc::default(),
+        clock(1_000),
+        vec![rem("a", 1_000 + 1_800)],
+    )
+    .await;
+    r.provider.push(domain::ProviderEvent::DndChanged {
+        user: uid("u1"),
+        status: domain::DndStatus {
+            enabled: true,
+            next_start: Some(1_000 + 8 * 3_600),
+            next_end: Some(1_000 + 16 * 3_600),
+            snooze_until: Some(1_000 + 3_600),
+        },
+    });
+    cx.run_until_parked();
+    let pause =
+        |r: &Rig, cx: &mut TestAppContext| r.session.read_with(cx, |s, _| s.pause_armed_at());
+    assert_eq!(pause(&r, cx), Some(1_000 + 3_600));
+    // The reminder due inside the snooze is held, then fires when it ends.
+    r.clock.0.store(1_000 + 1_800, Ordering::SeqCst);
+    cx.executor().advance_clock(Duration::from_secs(1_800));
+    cx.run_until_parked();
+    assert!(r.shown.0.borrow().is_empty(), "held by the snooze");
+    r.clock.0.store(1_000 + 3_600, Ordering::SeqCst);
+    cx.executor().advance_clock(Duration::from_secs(1_800));
+    cx.run_until_parked();
+    assert_eq!(*r.shown.0.borrow(), ["text a"]);
+    assert_eq!(
+        pause(&r, cx),
+        Some(1_000 + 8 * 3_600),
+        "re-armed for the schedule start"
+    );
 }
