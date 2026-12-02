@@ -157,6 +157,42 @@ async fn agent_send_offline_is_queued_and_reported(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn agent_send_rate_limited_is_queued_not_failed_and_sent_once(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    m.env.providers[0].fail_next(
+        domain::test_support::Op::Send,
+        domain::ProviderError::RateLimited,
+    );
+    let r = m
+        .call(
+            "send_message",
+            json!({ "workspace": "fake/w1", "conversation": "D1", "text": "limited once" }),
+        )
+        .await;
+    assert!(
+        r.to_string().contains("queued"),
+        "told it is queued, not failed: {r}"
+    );
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .unwrap()
+                .read(cx)
+                .state()
+                .outbox()
+                .is_empty()
+        })
+    });
+    let sent = m.env.providers[0]
+        .calls()
+        .into_iter()
+        .filter(|c| format!("{c:?}").contains("limited once"))
+        .count();
+    assert_eq!(sent, 1, "one provider send");
+}
+
+#[gpui::test]
 async fn page_reads_store_then_provider_and_persists(cx: &mut TestAppContext) {
     let m = start(cx, &settings_json(true, ""));
     let s = m.w.read_with(cx, |w, _| w.session(&key("w1")).unwrap());
