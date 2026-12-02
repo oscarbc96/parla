@@ -7,13 +7,23 @@ Session websocket of the web client. The connection recipe is under
 ### Connection (ws)
 
 Kind: ws. `wss://wss-primary.slack.com/?token=...&sync_desync=1&slack_client=desktop&start_args=...&no_query_on_subscribe=1&flannel=3&lazy_channels=1&gateway_server=<TEAM_ID>-1&batch_presence_aware=1`
-(plus a leading `frt=` on reconnect). No `hello` after a reconnect; no
-`permessage-deflate`. Handshake headers: unconfirmed (probe).
+(plus a leading `frt=` on reconnect). Recon saw no `hello` after a reconnect (a
+resumed connection on a quiet workspace can send nothing at all); Parla does not
+depend on it either way, see "ping / pong". No `permessage-deflate`. Handshake headers: unconfirmed (probe).
 
 ### ping / pong (ws)
 
 Sent `{"id":N,"type":"ping"}`; received `{"reply_to":N,"type":"pong"}`.
 Fixtures: `ws-send-ping.json`, `ws-pong.json`.
+
+Parla sends one ping right after the handshake, before any frame arrives, and waits
+for the normal pong timeout. Without it, a connection that gets no `hello` and no
+traffic would deliver no first frame until the 60 s silence ping, and the app would
+show offline (banner, unsent messages held, no catch-up) for up to 70 s. The pong
+(or any earlier frame) is the first frame, so the connection counts as connected
+within one round trip; no pong in time is the usual `pong timeout` drop. After
+that Parla pings only after 60 s of silence. A pong counts as delivered data for the
+dead-session check below, since a dead session does not answer pings.
 
 ### reconnect_url (ws)
 
@@ -31,7 +41,7 @@ only after a connection stayed up for 30 s, so a server that sends `hello` and
 hangs up each time keeps backing off.
 
 A resumed connection that sends `hello` (and a new `reconnect_url`) but then
-delivers nothing, so it dies by pong timeout (about 71 s: 60 s of silence plus a
+delivers nothing and answers no ping, so it dies by pong timeout (about 71 s: 60 s of silence plus a
 10 s pong wait), is a dead session; resuming it again lands in the same place.
 Parla discards the resume URL, reconnects fresh through the connect URL fetch
 after the normal backoff, and does not restart the backoff for that connection.

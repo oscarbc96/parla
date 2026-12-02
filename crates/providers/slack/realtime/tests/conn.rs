@@ -279,7 +279,36 @@ async fn session_ended_close_means_auth_expired() {
 // runtime idles on real socket I/O, which fired timers before the server answered.
 
 #[tokio::test]
+async fn quiet_resumed_connection_is_connected_without_waiting_for_silence() {
+    // A resumed socket gets no `hello`; on a quiet workspace nothing else arrives
+    // either. The early ping makes its pong the first frame, far inside the 60 s
+    // silence window (real time here: only the 1 s bound is checked).
+    let server = FakeServer::start(vec![Script {
+        steps: vec![],
+        reply_pong: true,
+    }])
+    .await;
+    let urls = FakeUrls::new(Ok(server.url()));
+    let c = cfg();
+    assert_eq!(c.silence_before_ping, Duration::from_secs(60));
+    let (h, mut rx) = spawn(c, urls, &tokio::runtime::Handle::current());
+    let ev = tokio::time::timeout(Duration::from_secs(1), rx.recv())
+        .await
+        .expect("Connected within 1 s of the handshake")
+        .expect("channel open");
+    assert!(
+        matches!(ev, ConnEvent::Connected { reconnect: false }),
+        "{ev:?}"
+    );
+    let got = server.wait_received(1).await;
+    assert!(got[0].contains(r#""type":"ping""#), "{got:?}");
+    h.shutdown();
+}
+
+#[tokio::test]
 async fn ping_only_after_silence() {
+    // One ping right after the handshake (see the quiet-resume test), then only
+    // after a silence window.
     let server = FakeServer::start(vec![Script {
         steps: vec![hello()],
         reply_pong: true,
@@ -288,7 +317,6 @@ async fn ping_only_after_silence() {
     let urls = FakeUrls::new(Ok(server.url()));
     let mut c = cfg();
     c.silence_before_ping = Duration::from_millis(300);
-    let started = std::time::Instant::now();
     let (h, mut rx) = spawn(c, urls, &tokio::runtime::Handle::current());
     assert!(matches!(next(&mut rx).await, ConnEvent::Connected { .. }));
     assert!(matches!(
@@ -299,13 +327,18 @@ async fn ping_only_after_silence() {
         next(&mut rx).await,
         ConnEvent::Event(SlackEvent::Pong { .. })
     ));
+    let after_first = std::time::Instant::now();
+    assert!(matches!(
+        next(&mut rx).await,
+        ConnEvent::Event(SlackEvent::Pong { .. })
+    ));
     // Load can only delay the ping, never advance it: a lower bound is deterministic.
     assert!(
-        started.elapsed() >= Duration::from_millis(300),
-        "no ping before the silence window"
+        after_first.elapsed() >= Duration::from_millis(250),
+        "no second ping before the silence window"
     );
-    let got = server.wait_received(1).await;
-    assert!(got[0].contains(r#""type":"ping""#));
+    let got = server.wait_received(2).await;
+    assert!(got.iter().all(|f| f.contains(r#""type":"ping""#)));
     h.shutdown();
 }
 
@@ -349,9 +382,9 @@ async fn keepalives_scale_with_silence_not_workspaces() {
             .iter()
             .filter(|f| f.contains(r#""type":"ping""#))
             .count();
-        assert!(pings >= 1, "socket {i} pinged after silence");
+        assert!(pings >= 2, "socket {i} pinged after silence");
         assert!(
-            pings <= windows,
+            pings <= windows + 1,
             "socket {i}: {pings} pings in {windows} silence windows"
         );
     }
@@ -417,8 +450,9 @@ async fn send_writes_frames_and_uses_shared_ids() {
         channel: "C1".into(),
         thread_ts: None,
     });
-    let got = server.wait_received(1).await;
-    assert!(got[0].contains(r#""type":"user_typing""#));
+    // The first client frame is the early ping.
+    let got = server.wait_received(2).await;
+    assert!(got[1].contains(r#""type":"user_typing""#));
     assert!(h.next_id() > id);
     h.shutdown();
 }
