@@ -157,6 +157,15 @@ fn main() {
         cx.background_executor()
             .spawn(async { components::upload::sweep_orphans(&components::upload::uploads_dir()) })
             .detach();
+        // Copies opened in an editor ("Open in editor") live only while their
+        // session or viewer does: any still here were left by an earlier run.
+        cx.background_executor()
+            .spawn(async {
+                components::external_editor::sweep_leftovers(
+                    &components::external_editor::editor_dir(),
+                )
+            })
+            .detach();
         let rt = parla::runtime::init_runtime(cx);
         // The perf fixture never touches the keychain, even in a release build.
         #[cfg(feature = "fixture")]

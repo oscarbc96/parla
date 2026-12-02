@@ -171,6 +171,12 @@ pub struct DraftFile {
 impl DraftFile {
     /// Writes `text` to a new private file under `parent` (created if missing).
     pub fn create(parent: &Path, text: &str) -> io::Result<Self> {
+        Self::create_named(parent, "draft.txt", text)
+    }
+
+    /// Like [`Self::create`], with the file called `name` (made safe with
+    /// [`safe_file_name`]) so an editor picks the language from it.
+    pub fn create_named(parent: &Path, name: &str, text: &str) -> io::Result<Self> {
         std::fs::create_dir_all(parent)?;
         let mut builder = tempfile::Builder::new();
         builder.prefix("draft-");
@@ -178,7 +184,7 @@ impl DraftFile {
         #[cfg(unix)]
         builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
         let dir = builder.tempdir_in(parent)?;
-        let path = dir.path().join("draft.txt");
+        let path = dir.path().join(safe_file_name(name));
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -200,6 +206,65 @@ impl DraftFile {
     pub fn read(&self) -> io::Result<String> {
         std::fs::read_to_string(&self.path)
     }
+}
+
+/// The last part of `name` (a file name from a conversation) with control
+/// characters replaced, never a path, `.` or `..`; `snippet.txt` when
+/// nothing usable is left.
+pub fn safe_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last
+        .chars()
+        .map(|c| if c.is_control() { '_' } else { c })
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return "snippet.txt".into();
+    }
+    trimmed.to_string()
+}
+
+/// Empties `dir` (the editor copies of an earlier run), best effort: folders
+/// are removed with what is in them, links as links, never followed. Run
+/// once at app start, before any session can make a copy.
+pub fn sweep_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        let _ = if kind.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
+/// Opens `file` to read it in the user's editor (the code viewer's "Open in
+/// editor"): the `setting` command when one is set, else the system's
+/// default app for its type. Nothing comes back from the editor.
+pub fn open_for_viewing(
+    host: &EditorHost,
+    setting: &str,
+    file: &Path,
+    cx: &mut gpui::App,
+) -> io::Result<()> {
+    match split_command(setting) {
+        Ok(argv) => {
+            let wait = (host.spawn)(&argv, file)?;
+            // Reaps the editor process when it exits; nothing waits on it.
+            std::thread::spawn(wait);
+        }
+        Err(_) => match &host.open {
+            Some(open) => open(file),
+            None => cx.open_with_system(file),
+        },
+    }
+    Ok(())
 }
 
 /// Watches one draft file; dropping it stops the watch and ends its stream.

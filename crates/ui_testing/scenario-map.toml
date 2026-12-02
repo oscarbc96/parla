@@ -20,7 +20,7 @@ scenarios = ["composer_presend_check"]
 
 [[map]]
 glob = "crates/components/src/external_editor.rs"
-scenarios = ["composer_open_in_editor"]
+scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa"]
 
 [[map]]
 glob = "crates/components/src/text_input/**"

@@ -536,3 +536,104 @@ fn the_status_bar_names_encoding_line_ends_and_indentation(cx: &mut TestAppConte
         assert!(vcx.debug_bounds(sel).is_some(), "{sel} drawn");
     }
 }
+
+/// What a fake editor host saw: spawned argv and files, default-app opens.
+#[derive(Default)]
+struct EditorSeen {
+    spawns: Vec<(Vec<String>, std::path::PathBuf)>,
+    opened: Vec<std::path::PathBuf>,
+}
+
+fn editor_host(
+    cx: &mut TestAppContext,
+    root: &std::path::Path,
+) -> Arc<std::sync::Mutex<EditorSeen>> {
+    use components::external_editor::{EditorHost, Waiter};
+    let seen: Arc<std::sync::Mutex<EditorSeen>> = Arc::default();
+    let (s1, s2) = (seen.clone(), seen.clone());
+    let host = EditorHost {
+        spawn: Arc::new(move |argv: &[String], file: &std::path::Path| {
+            s1.lock()
+                .unwrap()
+                .spawns
+                .push((argv.to_vec(), file.to_path_buf()));
+            let w: Waiter = Box::new(|| {});
+            Ok(w)
+        }),
+        open: Some(Arc::new(move |file: &std::path::Path| {
+            s2.lock().unwrap().opened.push(file.to_path_buf());
+        })),
+        var: Arc::new(|_| Some("code".into())),
+        dir: root.to_path_buf(),
+    };
+    cx.update(|cx| cx.set_global(host));
+    seen
+}
+
+/// Installs a settings store whose file holds `json`.
+fn settings_with(cx: &mut TestAppContext, json: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = settings::ConfigPaths::at(dir.path().join("cfg"));
+    std::fs::create_dir_all(&paths.root).unwrap();
+    std::fs::write(&paths.settings, json).unwrap();
+    std::mem::forget(dir);
+    cx.update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
+}
+
+/// Open in editor with no editor command: a private copy, named as the file,
+/// goes to the system's default app (never `$VISUAL`); closing the viewer
+/// deletes it.
+#[gpui::test]
+fn open_in_editor_hands_a_named_copy_to_the_default_app(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let seen = editor_host(cx, root.path());
+    let text = "fn load() {}\n";
+    let (w, _) = open_with(
+        cx,
+        code_file(Some(text), text.len() as u64),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-open-in-editor");
+    let file = {
+        let seen = seen.lock().unwrap();
+        assert!(seen.spawns.is_empty(), "no editor command is set");
+        seen.opened[0].clone()
+    };
+    assert!(file.starts_with(root.path()));
+    assert_eq!(
+        file.file_name().and_then(|n| n.to_str()),
+        Some("theme_loader.rs")
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    w.update(cx, |_, window, _| window.remove_window()).unwrap();
+    cx.run_until_parked();
+    assert!(!file.exists(), "closing the viewer deletes the copy");
+}
+
+#[gpui::test]
+fn open_in_editor_runs_the_editor_command(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    settings_with(cx, r#"{"composer":{"external_editor":"zed --wait"}}"#);
+    let seen = editor_host(cx, root.path());
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-open-in-editor");
+    let seen = seen.lock().unwrap();
+    assert!(seen.opened.is_empty());
+    let (argv, file) = &seen.spawns[0];
+    assert_eq!(argv, &["zed", "--wait"], "split without a shell");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "a\n");
+}
