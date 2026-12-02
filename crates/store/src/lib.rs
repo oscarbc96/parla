@@ -7,6 +7,7 @@ pub mod app_contract;
 #[cfg(feature = "test-support")]
 pub mod contract;
 mod memory;
+pub mod vectors;
 
 use std::collections::HashMap;
 
@@ -24,6 +25,9 @@ pub use app::{
     WriteDecision, kv_check,
 };
 pub use memory::{MemoryStore, WriteFault};
+pub use vectors::{
+    PendingText, VECTOR_CAP, VectorHit, VectorIndex, VectorScope, VectorStats, cosine,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {

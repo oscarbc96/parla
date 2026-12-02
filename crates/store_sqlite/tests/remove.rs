@@ -150,7 +150,7 @@ async fn migration_0004_applies_on_m2_database() {
         c.execute_batch(&format!("PRAGMA key = \"x'{}'\"", key.to_hex().as_str()))
             .unwrap();
         c.execute_batch(
-            "DROP TABLE local_schedules; DROP TABLE recent_emoji; DROP TABLE local_notify_prefs; DROP TABLE local_notify_extras; DROP TABLE local_starred; DROP TABLE local_sidebar_collapsed; DROP TABLE local_reminders; DROP TABLE user_groups; DROP TABLE opened; DROP INDEX messages_author; DROP INDEX messages_files; DROP INDEX messages_ts; \
+            "DROP TABLE local_schedules; DROP TABLE recent_emoji; DROP TABLE local_notify_prefs; DROP TABLE local_notify_extras; DROP TABLE local_starred; DROP TABLE local_sidebar_collapsed; DROP TABLE local_reminders; DROP TABLE user_groups; DROP TABLE opened; DROP TRIGGER embeddings_message_ad; DROP TRIGGER embeddings_message_au; DROP TABLE embeddings; DROP INDEX messages_author; DROP INDEX messages_files; DROP INDEX messages_ts; \
              ALTER TABLE conversations DROP COLUMN topic; \
              ALTER TABLE conversations DROP COLUMN member_count; \
              ALTER TABLE conversations DROP COLUMN purpose; \
@@ -176,5 +176,36 @@ async fn migration_0004_applies_on_m2_database() {
         .await
         .unwrap();
     assert_eq!(n, 0);
-    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "23");
+    assert_eq!(s.pragma(&w, "user_version").await.unwrap(), "24");
+}
+
+/// Remove workspace takes the semantic index with it: the vectors live in
+/// the workspace's own database file.
+#[tokio::test]
+async fn remove_takes_the_semantic_index_with_it() {
+    use store::{Store as _, VectorIndex as _, VectorScope};
+    let d = tempfile::tempdir().unwrap();
+    let (s, _) = start(d.path());
+    let w = ws("W1");
+    s.open(&w, Arc::new(NoExtCodec)).await.unwrap();
+    s.apply(
+        &w,
+        domain::PersistOp::Messages {
+            conversation: domain::test_support::cid("C1"),
+            messages: vec![domain::test_support::msg("C1", "1.000000", "hello")],
+        },
+    )
+    .await
+    .unwrap();
+    let scope = VectorScope::new("m");
+    let p = s.vectors_pending(&w, &scope, 10).await.unwrap();
+    s.vectors_put(&w, &scope, vec![(p[0].id.clone(), vec![1.0, 2.0])])
+        .await
+        .unwrap();
+    assert_eq!(s.vectors_stats(&w, &scope).await.unwrap().indexed, 1);
+    s.remove(&w).await.unwrap();
+    assert!(!s.path(&w).exists());
+    s.open(&w, Arc::new(NoExtCodec)).await.unwrap();
+    let st = s.vectors_stats(&w, &scope).await.unwrap();
+    assert_eq!((st.indexed, st.bytes), (0, 0));
 }

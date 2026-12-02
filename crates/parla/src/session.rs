@@ -2371,6 +2371,11 @@ impl WorkspaceSession {
             let (tx, rx) =
                 futures::channel::mpsc::unbounded::<(settings::WorkspaceKey, domain::PersistOp)>();
             let store = self.store.clone();
+            // The semantic indexer hears about stored messages; while it is
+            // off this costs one flag read per write.
+            let wake = cx
+                .try_global::<crate::semantic_index::SemanticWake>()
+                .map(|w| w.0.clone());
             let work = async move {
                 use futures::StreamExt as _;
                 let mut rx = rx.fuse();
@@ -2385,7 +2390,28 @@ impl WorkspaceSession {
                 // wait for the results, and the writer keeps batching.
                 loop {
                     futures::select_biased! {
-                        m = rx.select_next_some() => inflight.push(store.apply(&m.0, m.1)),
+                        m = rx.select_next_some() => {
+                            let texts = matches!(
+                                m.1,
+                                domain::PersistOp::Messages { .. }
+                                    | domain::PersistOp::Page { .. }
+                                    | domain::PersistOp::ReplaceMessage(_)
+                                    | domain::PersistOp::EditMessage { .. }
+                            );
+                            // Off: one flag read, no clone, no allocation.
+                            let wake = wake
+                                .as_ref()
+                                .filter(|w| texts && w.is_on())
+                                .map(|w| (w.clone(), m.0.clone()));
+                            let applied = store.apply(&m.0, m.1);
+                            inflight.push(async move {
+                                let r = applied.await;
+                                if let (Ok(()), Some((w, ws))) = (&r, wake) {
+                                    w.messages(&ws);
+                                }
+                                r
+                            });
+                        }
                         r = inflight.select_next_some() => failed(r),
                         complete => break,
                     }

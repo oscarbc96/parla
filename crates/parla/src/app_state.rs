@@ -73,6 +73,9 @@ fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     sync_explicit_themes(cx, &paths);
     themes::init(cx, store.current());
     cx.set_global(store);
+    // Semantic search's wake slot, off until indexing starts: stored
+    // messages read one flag.
+    cx.default_global::<crate::semantic_index::SemanticWake>();
     components::live_settings::init_ui_font(cx);
     // Real clock and live motion unless a harness installed its own first.
     if !cx.has_global::<components::NowGlobal>() {

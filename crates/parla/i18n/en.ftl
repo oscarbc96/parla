@@ -11,7 +11,7 @@
 # unused-ok: call-window-title call-window-title-empty
 # unused-ok: action-app-hide action-app-hide-others action-app-show-all action-app-minimize action-app-zoom action-app-close-window action-app-bring-all-to-front action-app-open-docs action-app-open-keyboard-shortcuts action-app-report-issue
 # unused-ok: settings-open-logs-label settings-open-logs-help settings-mcp-audit settings-mcp-audit-help settings-accounts-list-title settings-accounts-list-desc settings-calls-ringing-title settings-calls-ringing-desc settings-calls-join-title settings-calls-join-desc settings-danger-title settings-danger-desc settings-mcp-server-title settings-mcp-server-desc settings-mcp-connect-title settings-mcp-connect-desc settings-mcp-workspaces-title settings-mcp-workspaces-desc settings-mcp-tools-desc settings-mcp-audit-title settings-mcp-audit-desc settings-mcp-ws-enabled settings-mcp-ws-writes settings-mcp-ws-confirm settings-memory-title settings-memory-desc settings-logs-title settings-logs-desc settings-store-title settings-store-desc settings-privacy-title settings-privacy-desc
-# unused-ok: settings-ai-switch-title settings-ai-switch-desc settings-ai-providers-title settings-ai-providers-desc settings-ai-connection-title settings-ai-connection-desc settings-ai-privacy-title settings-ai-privacy-desc settings-ai-provider-ollama settings-ai-provider-lmstudio settings-ai-provider-openai-compatible settings-ai-provider-anthropic settings-ai-provider-openai settings-ai-provider-google
+# unused-ok: settings-ai-switch-title settings-ai-switch-desc settings-ai-semantic-title settings-ai-semantic-desc settings-ai-providers-title settings-ai-providers-desc settings-ai-connection-title settings-ai-connection-desc settings-ai-privacy-title settings-ai-privacy-desc settings-ai-provider-ollama settings-ai-provider-lmstudio settings-ai-provider-openai-compatible settings-ai-provider-anthropic settings-ai-provider-openai settings-ai-provider-google
 # unused-ok: settings-calls-devices-title settings-calls-devices-desc call-native-no-speaker
 # unused-ok: settings-calls-preview-off settings-calls-preview-starting settings-calls-preview-denied settings-calls-preview-failed
 # unused-ok: action-composer-gif-picker gif-upload-failed settings-gif-providers-title settings-gif-providers-desc settings-gif-send-title settings-gif-send-desc settings-plugin-renderer-heading settings-plugin-renderer-desc settings-plugin-exec-saved settings-plugins-local-heading settings-plugins-local-desc
@@ -609,6 +609,18 @@ settings-ai-status-connected = { $count ->
     [one] Connected · 1 model
    *[other] Connected · { $count } models
 }
+settings-ai-semantic-title = Semantic search
+settings-ai-semantic-desc = Lets Ask find messages by meaning. The index stays on this computer, in the encrypted store.
+settings-ai-semantic = Semantic search
+settings-ai-semantic-help = Keeps the embeddings of each workspace's newest { $cap } messages in the encrypted local store, while Parla runs. Remove it here or with Delete all data.
+settings-ai-semantic-needs = Turn AI on and choose an embeddings model first.
+settings-ai-semantic-no-api = { $company } has no embeddings API: choose another provider for semantic search.
+settings-ai-semantic-cloud = Indexing sends the text of every indexed message (up to { $cap } per workspace) to { $company }, not only the ones you ask about.
+settings-ai-index-count = { $indexed } / { $total } · { $size }
+settings-ai-index-failed = Failed
+settings-ai-index-pause = Pause
+settings-ai-index-resume = Resume
+settings-ai-index-remove = Remove index
 settings-ai-privacy-title = Privacy
 settings-ai-privacy-desc = What leaves this computer.
 settings-ai-local-note = Parla sends messages only to the provider above, and only when you use an AI feature. A server on this computer keeps everything on it.

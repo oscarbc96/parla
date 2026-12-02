@@ -16,6 +16,7 @@ mod schedules;
 mod search;
 mod store_impl;
 mod thread;
+mod vectors;
 
 pub use free_space::{FREE_SPACE_CHECK_MS, FreeSpace, SystemFreeSpace};
 pub use key::{CachingKeySource, DbId, Key, KeySource, MemoryKeySource};

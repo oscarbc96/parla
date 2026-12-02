@@ -31,6 +31,39 @@ struct Workspace {
     /// `(emoji, used_ms)`, unordered.
     emoji: HashMap<Arc<str>, (EmojiRef, i64)>,
     user_groups: Vec<domain::UserGroup>,
+    vectors: Option<MemVectors>,
+}
+
+/// The semantic index of one workspace: the model and, per message, the
+/// text it was made from (an edit makes it stale) and the vector.
+struct MemVectors {
+    model: String,
+    rows: HashMap<domain::MessageId, (Arc<str>, Vec<f32>)>,
+}
+
+impl Workspace {
+    /// The newest `cap` messages with text, newest first.
+    fn vector_window(&self, cap: usize) -> Vec<&Message> {
+        let mut all: Vec<&Message> = self
+            .messages
+            .values()
+            .flat_map(|m| m.values())
+            .filter(|m| !m.plain.is_empty())
+            .collect();
+        all.sort_by(|a, b| b.id.ts.cmp(&a.id.ts));
+        all.truncate(cap);
+        all
+    }
+
+    /// Whether `m` has a current vector of `model`.
+    fn has_vector(&self, model: &str, m: &Message) -> bool {
+        self.vectors.as_ref().is_some_and(|v| {
+            v.model == model
+                && v.rows
+                    .get(&m.id)
+                    .is_some_and(|(plain, _)| *plain == m.plain)
+        })
+    }
 }
 
 fn add_gap(v: &mut Vec<Gap>, g: Gap) {
@@ -752,6 +785,128 @@ impl Store for MemoryStore {
             .map(|mut g| {
                 g.remove(ws);
             });
+        async move { r }.boxed()
+    }
+}
+
+impl crate::VectorIndex for MemoryStore {
+    fn vectors_pending(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &crate::VectorScope,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<crate::PendingText>, StoreError>> {
+        let r = self.peek(ws, |w| {
+            w.vector_window(scope.cap)
+                .into_iter()
+                .filter(|m| !w.has_vector(&scope.model, m))
+                .take(limit)
+                .map(|m| crate::PendingText {
+                    id: m.id.clone(),
+                    text: m.plain.clone(),
+                })
+                .collect()
+        });
+        async move { r }.boxed()
+    }
+
+    fn vectors_put(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &crate::VectorScope,
+        rows: Vec<(domain::MessageId, Vec<f32>)>,
+    ) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| {
+            let plains: HashMap<domain::MessageId, Arc<str>> = rows
+                .iter()
+                .filter_map(|(id, _)| {
+                    let m = w.messages.get(&id.conversation)?.get(&id.ts)?;
+                    Some((id.clone(), m.plain.clone()))
+                })
+                .collect();
+            let window: std::collections::HashSet<domain::MessageId> = w
+                .vector_window(scope.cap)
+                .into_iter()
+                .map(|m| m.id.clone())
+                .collect();
+            let v = w.vectors.get_or_insert_with(|| MemVectors {
+                model: scope.model.clone(),
+                rows: HashMap::new(),
+            });
+            if v.model != scope.model {
+                v.model = scope.model.clone();
+                v.rows.clear();
+            }
+            for (id, vector) in rows {
+                if let Some(plain) = plains.get(&id) {
+                    v.rows.insert(id, (plain.clone(), vector));
+                }
+            }
+            v.rows.retain(|id, _| window.contains(id));
+        });
+        async move { r }.boxed()
+    }
+
+    fn vectors_stats(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &crate::VectorScope,
+    ) -> BoxFuture<'_, Result<crate::VectorStats, StoreError>> {
+        let r = self.peek(ws, |w| {
+            let window = w.vector_window(scope.cap);
+            let total = window.len();
+            let (mut indexed, mut bytes) = (0usize, 0u64);
+            if let Some(v) = w.vectors.as_ref().filter(|v| v.model == scope.model) {
+                for m in window.iter().filter(|m| w.has_vector(&scope.model, m)) {
+                    indexed += 1;
+                    let len = v.rows.get(&m.id).map_or(0, |(_, vector)| vector.len());
+                    bytes += (len * 4) as u64
+                        + (m.id.conversation.0.len() + m.id.ts.0.len() + v.model.len()) as u64
+                        + crate::vectors::ROW_OVERHEAD_BYTES;
+                }
+            }
+            crate::VectorStats {
+                indexed,
+                total,
+                bytes,
+            }
+        });
+        async move { r }.boxed()
+    }
+
+    fn vectors_nearest(
+        &self,
+        ws: &WorkspaceKey,
+        scope: &crate::VectorScope,
+        query: Vec<f32>,
+        limit: usize,
+    ) -> BoxFuture<'_, Result<Vec<crate::VectorHit>, StoreError>> {
+        let r = self.peek(ws, |w| {
+            let mut best = Vec::new();
+            if let Some(v) = w.vectors.as_ref().filter(|v| v.model == scope.model) {
+                for (id, (plain, vector)) in &v.rows {
+                    let current = w
+                        .messages
+                        .get(&id.conversation)
+                        .and_then(|m| m.get(&id.ts))
+                        .is_some_and(|m| m.plain == *plain);
+                    if !current {
+                        continue;
+                    }
+                    let hit = crate::VectorHit {
+                        id: id.clone(),
+                        score: crate::cosine(&query, vector),
+                    };
+                    crate::vectors::keep_best(&mut best, hit, limit);
+                }
+            }
+            best
+        });
+        async move { r }.boxed()
+    }
+
+    fn vectors_clear(&self, ws: &WorkspaceKey) -> BoxFuture<'_, Result<(), StoreError>> {
+        let r = self.with(ws, |w| w.vectors = None);
         async move { r }.boxed()
     }
 }

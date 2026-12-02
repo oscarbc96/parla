@@ -206,6 +206,45 @@ same cards as the AI page, with **AI settings** and **Retry**. A model or
 server without native tool calling gets the tools described in the prompt
 instead.
 
+## Semantic search
+
+**Semantic search** lets Ask find messages by meaning, not only by their
+words: a question about "the release going wrong" finds "the deploy failed and
+we rolled back". It is off by default. Turn it on under **Settings › AI ›
+Semantic search**; the switch works once AI is on and an **Embeddings model**
+is chosen (Anthropic has no embeddings API, so it cannot be used there).
+
+- **What is stored**: for each workspace, one embedding (a list of numbers made
+  by the embeddings model) per message, for the newest 20,000 messages with
+  text. Older ones are dropped as new messages arrive, so the index never grows
+  past that. It sits in the workspace's own encrypted store, next to the
+  messages, with the same encryption. With a 768-number model such as
+  `nomic-embed-text` that is about 60 MB per full workspace; a 1,536-number
+  model takes about twice as much. The table on the AI page shows each
+  workspace's size.
+- **How it is built**: only while the switch is on and Parla is running. Parla
+  embeds the newest messages first, 32 at a time, one request at a time, then
+  each new message as it arrives. Changing the embeddings model rebuilds the
+  index. An edited message is embedded again; a deleted one leaves the index.
+- **Progress and control**: the table on the AI page lists each workspace with
+  the messages indexed of its total, the size on disk, **Pause** (until you
+  press **Resume** or Parla restarts) and **Remove index**, which deletes that
+  workspace's index and pauses it. While indexing is unfinished, Ask shows the
+  **Indexing your workspaces** card with a bar per workspace, **Pause** and
+  **Ask anyway**, which answers with the keyword tools only.
+- **In Ask**: once every workspace is indexed, the model also gets the
+  `semantic_search` tool. It embeds your query with the same model and returns
+  the closest stored messages, cited like the other tools' results.
+- **Removing it**: **Remove index** per workspace, **Remove workspace** (its
+  store goes, index included) or **Delete all data** (every index goes, and
+  semantic search is turned off). Turning the switch off stops indexing and
+  keeps the index until you remove it.
+
+With a cloud provider (OpenAI or Google), building the index sends the text of
+**every indexed message**, up to 20,000 per workspace, to that company, not
+only the messages you ask about. The page says so under the switch, and it
+needs the provider's consent like everything else.
+
 ## Privacy
 
 AI is off by default. When you turn it on, Parla sends text only to the
@@ -222,7 +261,8 @@ where and when:
   names and conversation names, within the limits above); for Ask, your
   question, earlier questions and answers of the same conversation, and what
   Parla's read tools return (messages, conversation and people names, direct
-  messages included); and the API key.
+  messages included); with semantic search on, the text of every indexed
+  message and of each `semantic_search` query; and the API key.
 - **Where**: only to the chosen provider's address in the table above
   (`api.anthropic.com`, `api.openai.com` or
   `generativelanguage.googleapis.com`), over HTTPS.
@@ -246,6 +286,7 @@ The settings are saved in `settings.json` under `ai`:
 | `ai.endpoint`         | The server address, `http://localhost:11434` by default                                |
 | `ai.model`            | The chat model, as the server names it, or `null`                                      |
 | `ai.embeddings_model` | The model for semantic search, or `null`                                               |
+| `ai.semantic_search`  | Keep a local index for semantic search in Ask, `false` by default                      |
 | `ai.cloud_consent`    | The cloud providers you agreed to, such as `["anthropic", "google"]`                   |
 
 The API key is not a setting: it is never written to `settings.json`.

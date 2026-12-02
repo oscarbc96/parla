@@ -125,6 +125,9 @@ pub struct AskState {
     pub running: bool,
     /// AI is off or not set up: shown instead of the question box.
     pub blocked: Option<AiProblem>,
+    /// Semantic search is still indexing: the progress card is shown
+    /// instead of the question box until Ask anyway.
+    pub indexing: Option<crate::index_progress::IndexProgress>,
 }
 
 /// What the user did.
@@ -146,6 +149,10 @@ pub enum AskEvent {
     NewChat,
     /// Show an earlier conversation.
     Select(u64),
+    /// Pause (true) or resume (false) indexing.
+    PauseIndexing(bool),
+    /// Answer with the keyword tools while indexing goes on.
+    AskAnyway,
 }
 
 pub struct AskView {
@@ -234,7 +241,7 @@ impl AskView {
 
     /// Sends the question in the box, if any, and clears it.
     pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.state.running || self.state.blocked.is_some() {
+        if self.state.running || self.state.blocked.is_some() || self.state.indexing.is_some() {
             return;
         }
         let text = self.input.read(cx).text().trim().to_owned();
@@ -855,6 +862,20 @@ impl Render for AskView {
                     },
                     cx,
                 ))
+        } else if let Some(p) = &self.state.indexing {
+            let weak = cx.entity().downgrade();
+            div()
+                .id("ask-body")
+                .flex_1()
+                .min_h_0()
+                .p(metrics::SPACE_9)
+                .child(crate::index_progress::index_progress_card(
+                    "ask-indexing",
+                    p,
+                    std::rc::Rc::new(emit_app(&weak, AskEvent::PauseIndexing(!p.paused))),
+                    std::rc::Rc::new(emit_app(&weak, AskEvent::AskAnyway)),
+                    cx,
+                ))
         } else if self.state.turns.is_empty() {
             div()
                 .id("ask-body")
@@ -913,9 +934,10 @@ impl Render for AskView {
             .h_full()
             .child(header)
             .child(body)
-            .when(self.state.blocked.is_none(), |d| {
-                d.child(self.composer(&colors, cx))
-            });
+            .when(
+                self.state.blocked.is_none() && self.state.indexing.is_none(),
+                |d| d.child(self.composer(&colors, cx)),
+            );
 
         div()
             .key_context(KEY_CONTEXT)

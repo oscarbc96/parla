@@ -615,6 +615,10 @@ pub struct AiSettings {
     pub model: Option<String>,
     /// The model that embeds text for semantic search; `None` until chosen.
     pub embeddings_model: Option<String>,
+    /// Semantic search for Ask: keep an index of message embeddings on this
+    /// computer, made with `embeddings_model`. Off by default; with a cloud
+    /// provider it sends the text of every indexed message to that company.
+    pub semantic_search: bool,
     /// The cloud providers the user agreed to send messages to (`"anthropic"`),
     /// once each, in the consent dialog. Without its entry a cloud provider
     /// cannot be chosen or used. Delete all data removes it.
@@ -651,6 +655,7 @@ impl Default for AiSettings {
             endpoint: AiProvider::Ollama.default_endpoint().into(),
             model: None,
             embeddings_model: None,
+            semantic_search: false,
             cloud_consent: Vec::new(),
         }
     }

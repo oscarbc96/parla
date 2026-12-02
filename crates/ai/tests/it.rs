@@ -9,4 +9,5 @@ mod google;
 mod ollama;
 mod openai;
 mod openai_cloud;
+mod semantic;
 mod tools;

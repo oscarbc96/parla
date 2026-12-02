@@ -262,3 +262,22 @@ async fn removing_a_workspace_while_it_starts_keeps_it_removed(cx: &mut TestAppC
         assert!(w.session(&key("w1")).is_none(), "late start dropped");
     });
 }
+
+#[gpui::test]
+async fn delete_all_turns_semantic_search_off(cx: &mut TestAppContext) {
+    let e = env(
+        cx,
+        r#"{ "ai": { "enabled": true, "provider": "ollama", "embeddings_model": "nomic-embed-text",
+            "semantic_search": true } }"#,
+    );
+    let w = workspaces(cx, &e);
+    let task = w.update(cx, |w, cx| w.delete_all_with(false, cx));
+    task.await.unwrap();
+
+    let text = std::fs::read_to_string(e.config.join("settings.json")).unwrap();
+    assert!(!text.contains("semantic_search"), "{text}");
+    assert!(
+        text.contains("nomic-embed-text"),
+        "a local model stays: {text}"
+    );
+}

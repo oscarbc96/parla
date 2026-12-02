@@ -475,6 +475,58 @@ async fn allocations_per_live_event_within_budget(cx: &mut TestAppContext) {
     );
 }
 
+/// Semantic search off (the default): live messages read one flag on their
+/// way to the store and nothing more: no wake is queued, no extra store
+/// read or write happens, and the allocations stay those of the budget
+/// above. On, each stored batch wakes the indexer.
+#[gpui::test]
+async fn indexing_off_costs_message_arrival_nothing(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let p = Arc::new(perf_workspace(1));
+    let st = CountingStore::new(false);
+    let s = session(cx, &p, &st);
+    p.push_event(ProviderEvent::Connected { reconnect: false });
+    s.update(cx, |s, cx| s.open(cid(&conversation_id(0)), cx));
+    cx.run_until_parked();
+    let slot = cx.update(|cx| cx.global::<parla::semantic_index::SemanticWake>().0.clone());
+    assert!(!slot.is_on(), "off by default");
+
+    const N: u64 = 10_000;
+    let events: Vec<ProviderEvent> = (0..N).map(|n| posted(&conversation_id(0), n)).collect();
+    let (reads, writes) = (st.reads(), st.writes());
+    let before = allocations();
+    for ev in events {
+        p.push_event(ev);
+    }
+    cx.run_until_parked();
+    let per_event = (allocations() - before) / N;
+    let off_reads = st.reads() - reads;
+    let off_writes = st.writes() - writes;
+    println!(
+        "semantic.off measured: {per_event} allocations/event, {off_reads} reads, {off_writes} writes for {N} events"
+    );
+    assert!(per_event <= ceiling("alloc_per_event"));
+
+    // On: the same arrivals wake the indexer; off they queued nothing.
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    slot.connect(tx);
+    let (reads, writes) = (st.reads(), st.writes());
+    for n in N..2 * N {
+        p.push_event(posted(&conversation_id(0), n));
+    }
+    cx.run_until_parked();
+    let mut wakes = 0;
+    while rx.try_recv().is_ok() {
+        wakes += 1;
+    }
+    assert!(wakes > 0, "stored messages wake the indexer when on");
+    // The wake itself costs no store access: no more reads or writes than
+    // off (the first batch off also stored a read marker).
+    assert!(st.reads() - reads <= off_reads);
+    assert!(st.writes() - writes <= off_writes);
+    slot.disconnect();
+}
+
 /// A local message search is one store read: the hits come back with their
 /// messages, not one `message()` read per hit on the shared reader threads.
 #[gpui::test]

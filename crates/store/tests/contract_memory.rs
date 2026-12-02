@@ -55,3 +55,21 @@ case!(
     live_post_unread_survives_a_reload,
     deleted_unread_mention_is_gone_after_a_reload,
 );
+
+macro_rules! vectors_case {
+    ($($name:ident),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            let s = MemoryStore::default();
+            block_on(contract::$name(&s, &s));
+        }
+    )*};
+}
+
+vectors_case!(
+    vectors_round_trip_newest_first,
+    vectors_model_change_rebuilds,
+    vectors_cap_bounds_the_index,
+    vectors_follow_edits_and_deletes,
+    vectors_clear_removes_one_workspace,
+);

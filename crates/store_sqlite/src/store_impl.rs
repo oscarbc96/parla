@@ -46,7 +46,7 @@ fn t(s: &Option<MessageTs>) -> Option<&str> {
 
 /// The canonical text a timestamp is stored under, so spellings that compare
 /// equal (`1.5` and `1.500000`) are one row in a table keyed by text.
-fn ts_text(ts: &MessageTs) -> String {
+pub(crate) fn ts_text(ts: &MessageTs) -> String {
     ts.normalized().0.to_string()
 }
 

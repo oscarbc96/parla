@@ -1648,3 +1648,19 @@ catch-up-all-thread-replies = { $count ->
     [one] 1 resposta nova
    *[other] { $count } respostes noves
 } · { $workspace }
+
+# Search index progress card (Ask, while semantic search indexes)
+index-card-title = S'estan indexant els teus espais de treball
+index-card-body-local = Les respostes poden ser incompletes fins que acabi la indexació. S'executa en local amb { $model }.
+index-card-body-cloud = Les respostes poden ser incompletes fins que acabi la indexació. El text dels missatges va a { $company } per indexar-lo amb { $model }.
+index-done = { $count ->
+    [one] Fet · 1 missatge
+   *[other] Fet · { $count } missatges
+}
+index-percent = { $percent } %
+index-waiting = En espera
+index-paused = En pausa · { $percent } %
+index-failed = Error: el model d'embeddings no ha respost
+index-pause = Pausa
+index-resume = Reprèn
+index-ask-anyway = Pregunta igualment

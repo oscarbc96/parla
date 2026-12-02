@@ -3892,6 +3892,109 @@ fn settings_ai_on() {
     }
 }
 
+/// How far [`settings_ai_semantic`] scrolls the AI page.
+const SETTINGS_AI_SEMANTIC_SCROLL: f32 = 900.0;
+
+/// Settings › AI › Semantic search on (board SettingsAI, Embeddings): the
+/// switch and the per-workspace index table, one workspace done, one
+/// indexing, one paused. The progress is pinned; nothing runs.
+#[test]
+fn settings_ai_semantic() {
+    use parla::semantic_index::{IndexState, WorkspaceIndex};
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = settings::ConfigPaths::at(dir.path());
+        std::fs::write(
+            &paths.settings,
+            r#"{ "ai": { "enabled": true, "model": "llama3.1:latest",
+                "embeddings_model": "nomic-embed-text:latest", "semantic_search": true } }"#,
+        )
+        .unwrap();
+        h.app().update(|cx| {
+            cx.set_global(settings::SettingsStore::load(paths));
+            cx.set_global(parla::ai_backend::AiClients::new(|_| {
+                Ok(std::sync::Arc::new(TwoModels) as std::sync::Arc<dyn ai::AiClient>)
+            }));
+            let row = |id: &str, name: &str, indexed, total, bytes, state| WorkspaceIndex {
+                workspace: settings::WorkspaceKey::new("fake", id),
+                name: name.into(),
+                stats: store::VectorStats {
+                    indexed,
+                    total,
+                    bytes,
+                },
+                state,
+            };
+            parla::semantic_index::pin_rows(
+                vec![
+                    row(
+                        "W1",
+                        "Northwind Studio",
+                        20000,
+                        20000,
+                        62_400_000,
+                        IndexState::Done,
+                    ),
+                    row(
+                        "W2",
+                        "Fieldwork",
+                        7440,
+                        12000,
+                        23_200_000,
+                        IndexState::Indexing,
+                    ),
+                    row("W3", "Open Source Club", 0, 3100, 0, IndexState::Paused),
+                ],
+                cx,
+            );
+        });
+        let w = h.open_sized(
+            // The minimum size keeps the PNG under the 200 KB limit.
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH.into(),
+            themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_HEIGHT.into(),
+            move |_, app| {
+                app.new(|_| {
+                    parla::settings_window::view_on(
+                        std::path::PathBuf::from("/example/parla/settings.json"),
+                        "0.4.0".into(),
+                        parla::settings_window::Page::Ai,
+                    )
+                })
+            },
+        );
+        h.settle();
+        h.app()
+            .update_window(w.into(), |_, window, cx| {
+                let size = window.bounds().size;
+                window.dispatch_event(
+                    gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(size.width * 0.6, size.height * 0.5),
+                        delta: gpui::ScrollDelta::Pixels(gpui::point(
+                            gpui::px(0.0),
+                            gpui::px(-SETTINGS_AI_SEMANTIC_SCROLL),
+                        )),
+                        modifiers: gpui::Modifiers::none(),
+                        touch_phase: gpui::TouchPhase::Moved,
+                        source: gpui::ScrollSource::Pointer,
+                    }),
+                    cx,
+                );
+            })
+            .unwrap();
+        h.settle();
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "settings_ai_semantic",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+        drop(dir);
+    }
+}
+
 /// Settings › AI on an OpenAI-compatible server: the API key field, empty
 /// (`saved` false) or with a key saved for this server. The keychain is an
 /// in-memory one, so nothing on the machine decides what the golden shows.
@@ -4431,6 +4534,7 @@ fn ask_state() -> components::ask::AskState {
         selected: Some(3),
         running: false,
         blocked: None,
+        indexing: None,
     }
 }
 
@@ -4453,6 +4557,40 @@ fn ask_capture(name: &str, state: components::ask::AskState) {
 #[test]
 fn ask_answer() {
     ask_capture("ask_answer", ask_state());
+}
+
+/// Ask while semantic search indexes (board ErrorStates f, "Search index
+/// building"): the progress card with a bar per workspace, Pause and Ask
+/// anyway in place of the question box.
+#[test]
+fn ask_indexing() {
+    use components::index_progress::*;
+    let mut s = ask_state();
+    s.turns.clear();
+    s.selected = None;
+    s.indexing = Some(IndexProgress {
+        model: "nomic-embed-text".into(),
+        company: None,
+        rows: vec![
+            IndexRow {
+                name: "Northwind Studio".into(),
+                state: IndexRowState::Done,
+                indexed: 20000,
+            },
+            IndexRow {
+                name: "Fieldwork".into(),
+                state: IndexRowState::Indexing(62),
+                indexed: 7440,
+            },
+            IndexRow {
+                name: "Open Source Club".into(),
+                state: IndexRowState::Waiting,
+                indexed: 0,
+            },
+        ],
+        paused: false,
+    });
+    ask_capture("ask_indexing", s);
 }
 
 /// Ask when the model server is not reachable: the AI provider error card

@@ -28,6 +28,7 @@ mod google;
 mod http;
 mod ollama;
 mod openai;
+pub mod semantic;
 mod tools;
 
 pub use tools::{ChatEvent, Events, ToolCall, ToolChatRequest, ToolSpec, TurnMessage};

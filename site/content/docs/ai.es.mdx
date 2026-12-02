@@ -222,6 +222,50 @@ falla, Preguntar muestra las mismas tarjetas que la página de IA, con **Ajustes
 de IA** y **Reintentar**. Un modelo o servidor sin llamadas a herramientas
 nativas recibe las herramientas descritas en el mensaje del sistema.
 
+## Búsqueda semántica
+
+La **búsqueda semántica** permite a Preguntar encontrar mensajes por su
+significado, no solo por sus palabras: una pregunta sobre «la versión que salió
+mal» encuentra «el despliegue falló y volvimos atrás». Está desactivada por
+defecto. Actívala en **Ajustes › IA › Búsqueda semántica**; el interruptor
+funciona cuando la IA está activada y hay un **Modelo de embeddings** elegido
+(Anthropic no tiene API de embeddings, así que no se puede usar con él).
+
+- **Qué se guarda**: para cada espacio de trabajo, un embedding (una lista de
+  números que hace el modelo de embeddings) por mensaje, de los 20.000 mensajes
+  con texto más recientes. Los más antiguos se descartan cuando llegan mensajes
+  nuevos, así que el índice nunca pasa de ahí. Está en el almacén cifrado del
+  propio espacio de trabajo, junto a los mensajes, con el mismo cifrado. Con un
+  modelo de 768 números como `nomic-embed-text` son unos 60 MB por espacio de
+  trabajo completo; un modelo de 1.536 números ocupa el doble. La tabla de la
+  página de IA muestra el tamaño de cada espacio de trabajo.
+- **Cómo se construye**: solo mientras el interruptor está activado y Parla
+  está abierto. Parla procesa primero los mensajes más recientes, de 32 en 32,
+  una petición cada vez, y después cada mensaje nuevo cuando llega. Cambiar el
+  modelo de embeddings reconstruye el índice. Un mensaje editado se procesa de
+  nuevo; uno borrado sale del índice.
+- **Progreso y control**: la tabla de la página de IA lista cada espacio de
+  trabajo con los mensajes indexados de su total, el tamaño en disco, **Pausar**
+  (hasta que pulses **Reanudar** o Parla se reinicie) y **Eliminar índice**, que
+  borra el índice de ese espacio de trabajo y lo pausa. Mientras la indexación
+  no ha terminado, Preguntar muestra la tarjeta **Indexando tus espacios de
+  trabajo** con una barra por espacio de trabajo, **Pausar** y **Preguntar
+  igualmente**, que responde solo con las herramientas de palabras clave.
+- **En Preguntar**: cuando todos los espacios de trabajo están indexados, el
+  modelo también recibe la herramienta `semantic_search`. Procesa tu consulta
+  con el mismo modelo y devuelve los mensajes guardados más cercanos, citados
+  como los resultados de las demás herramientas.
+- **Eliminarlo**: **Eliminar índice** en cada espacio de trabajo, **Eliminar
+  espacio de trabajo** (su almacén se borra, índice incluido) o **Borrar todos
+  los datos** (se borran todos los índices y se desactiva la búsqueda
+  semántica). Desactivar el interruptor detiene la indexación y conserva el
+  índice hasta que lo elimines.
+
+Con un proveedor en la nube (OpenAI o Google), construir el índice envía el
+texto de **cada mensaje indexado**, hasta 20.000 por espacio de trabajo, a esa
+empresa, no solo de los mensajes sobre los que preguntas. La página lo indica
+bajo el interruptor, y requiere el permiso del proveedor como todo lo demás.
+
 ## Privacidad
 
 La IA está desactivada por defecto. Cuando la activas, Parla solo envía texto al
@@ -240,7 +284,8 @@ envía, adónde y cuándo:
   arriba); en Preguntar, tu pregunta, las preguntas y respuestas anteriores de
   la misma conversación y lo que devuelven las herramientas de lectura de Parla
   (mensajes, nombres de conversaciones y de personas, mensajes directos
-  incluidos); y la clave de API.
+  incluidos); con la búsqueda semántica activada, el texto de cada mensaje
+  indexado y de cada consulta de `semantic_search`; y la clave de API.
 - **Adónde**: solo a la dirección del proveedor elegido en la tabla de arriba
   (`api.anthropic.com`, `api.openai.com` o
   `generativelanguage.googleapis.com`), por HTTPS.
@@ -266,6 +311,7 @@ Los ajustes se guardan en `settings.json` bajo `ai`:
 | `ai.endpoint`         | La dirección del servidor, `http://localhost:11434` por defecto                           |
 | `ai.model`            | El modelo de chat, como lo llama el servidor, o `null`                                    |
 | `ai.embeddings_model` | El modelo para la búsqueda semántica, o `null`                                            |
+| `ai.semantic_search`  | Guardar un índice local para la búsqueda semántica en Preguntar, `false` por defecto      |
 | `ai.cloud_consent`    | Los proveedores en la nube que aceptaste, como `["anthropic", "google"]`                  |
 
 La clave de API no es un ajuste: nunca se escribe en `settings.json`.

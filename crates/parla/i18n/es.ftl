@@ -592,6 +592,18 @@ settings-ai-status-connected = { $count ->
     [one] Conectado · 1 modelo
    *[other] Conectado · { $count } modelos
 }
+settings-ai-semantic-title = Búsqueda semántica
+settings-ai-semantic-desc = Permite a Preguntar encontrar mensajes por su significado. El índice se queda en este ordenador, en el almacén cifrado.
+settings-ai-semantic = Búsqueda semántica
+settings-ai-semantic-help = Guarda los embeddings de los { $cap } mensajes más recientes de cada espacio de trabajo en el almacén local cifrado, mientras Parla está abierto. Elimínalo aquí o con Borrar todos los datos.
+settings-ai-semantic-needs = Activa la IA y elige antes un modelo de embeddings.
+settings-ai-semantic-no-api = { $company } no tiene API de embeddings: elige otro proveedor para la búsqueda semántica.
+settings-ai-semantic-cloud = La indexación envía el texto de cada mensaje indexado (hasta { $cap } por espacio de trabajo) a { $company }, no solo de los que preguntas.
+settings-ai-index-count = { $indexed } / { $total } · { $size }
+settings-ai-index-failed = Error
+settings-ai-index-pause = Pausar
+settings-ai-index-resume = Reanudar
+settings-ai-index-remove = Eliminar índice
 settings-ai-privacy-title = Privacidad
 settings-ai-privacy-desc = Qué sale de este ordenador.
 settings-ai-local-note = Parla solo envía mensajes al proveedor de arriba, y solo cuando usas una función de IA. Un servidor en este ordenador lo mantiene todo en él.

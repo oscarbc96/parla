@@ -45,8 +45,12 @@ encrypted stores, credentials and store keys, and plugins and their storage. Tic
 stay in the configuration folder. **Export settings first** copies
 `settings.json`, `keymap.json` and the `themes` folder into a `parla-settings`
 folder where you choose, and keeps the dialog open. **Remove and quit** deletes
-everything listed and quits Parla. Parla keeps no AI chat history or embeddings
-index, so there is nothing of that kind to remove.
+everything listed and quits Parla. Parla keeps no AI chat history. The
+[semantic search](/parla/docs/ai/#semantic-search) index, when you turned it on,
+lives inside each workspace's encrypted store (up to 20,000 messages' embeddings
+per workspace, about 60 MB with a 768-number model), so it goes with the stores;
+Delete all data also turns semantic search off. To remove only the index, use
+**Remove index** on the AI page.
 
 ## Keychain items
 

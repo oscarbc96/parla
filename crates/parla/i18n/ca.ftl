@@ -592,6 +592,18 @@ settings-ai-status-connected = { $count ->
     [one] Connectat · 1 model
    *[other] Connectat · { $count } models
 }
+settings-ai-semantic-title = Cerca semàntica
+settings-ai-semantic-desc = Permet a Pregunta trobar missatges pel seu significat. L'índex es queda en aquest ordinador, al magatzem xifrat.
+settings-ai-semantic = Cerca semàntica
+settings-ai-semantic-help = Desa els embeddings dels { $cap } missatges més recents de cada espai de treball al magatzem local xifrat, mentre Parla és obert. Elimina'l aquí o amb Esborra totes les dades.
+settings-ai-semantic-needs = Activa la IA i tria abans un model d'embeddings.
+settings-ai-semantic-no-api = { $company } no té API d'embeddings: tria un altre proveïdor per a la cerca semàntica.
+settings-ai-semantic-cloud = La indexació envia el text de cada missatge indexat (fins a { $cap } per espai de treball) a { $company }, no només dels que preguntes.
+settings-ai-index-count = { $indexed } / { $total } · { $size }
+settings-ai-index-failed = Error
+settings-ai-index-pause = Pausa
+settings-ai-index-resume = Reprèn
+settings-ai-index-remove = Elimina l'índex
 settings-ai-privacy-title = Privadesa
 settings-ai-privacy-desc = Què surt d'aquest ordinador.
 settings-ai-local-note = Parla només envia missatges al proveïdor de dalt, i només quan fas servir una funció d'IA. Un servidor en aquest ordinador ho manté tot en ell.
