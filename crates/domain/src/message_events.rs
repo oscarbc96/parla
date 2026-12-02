@@ -39,7 +39,9 @@ pub(crate) fn updated(state: &mut WorkspaceState, new: Message, fx: &mut Vec<Eff
     let id = new.id.clone();
     threads::for_each_copy(state, &id, |m| {
         let (pinned, saved) = (m.pinned, m.saved);
+        let client_msg_id = m.client_msg_id.take();
         *m = new.clone();
+        m.client_msg_id = new.client_msg_id.clone().or(client_msg_id);
         m.pinned = pinned;
         m.saved = saved;
         true

@@ -156,7 +156,7 @@ impl Store for MemoryStore {
             } => {
                 let map = w.messages.entry(conversation).or_default();
                 for m in messages {
-                    map.insert(m.id.ts.clone(), m);
+                    upsert(map, m);
                 }
             }
             PersistOp::EditMessage {
@@ -191,10 +191,7 @@ impl Store for MemoryStore {
                 }
             }
             PersistOp::ReplaceMessage(m) => {
-                w.messages
-                    .entry(m.id.conversation.clone())
-                    .or_default()
-                    .insert(m.id.ts.clone(), m);
+                upsert(w.messages.entry(m.id.conversation.clone()).or_default(), m);
             }
             PersistOp::Reactions { id, reactions } => {
                 if let Some(m) = w
@@ -244,7 +241,7 @@ impl Store for MemoryStore {
                     sync::page_gaps(&conversation, &o, &n, more_before, &above, &near)
                 });
                 for m in messages {
-                    map.insert(m.id.ts.clone(), m);
+                    upsert(map, m);
                 }
                 if let Some(plan) = plan {
                     let v = w.gaps.entry(conversation).or_default();
@@ -909,4 +906,13 @@ impl crate::VectorIndex for MemoryStore {
         let r = self.with(ws, |w| w.vectors = None);
         async move { r }.boxed()
     }
+}
+
+/// Insert a message; one arriving without a client id keeps the stored one,
+/// as the SQLite upsert's `COALESCE` does.
+fn upsert(map: &mut BTreeMap<MessageTs, Message>, mut m: Message) {
+    if m.client_msg_id.is_none() {
+        m.client_msg_id = map.get(&m.id.ts).and_then(|o| o.client_msg_id.clone());
+    }
+    map.insert(m.id.ts.clone(), m);
 }

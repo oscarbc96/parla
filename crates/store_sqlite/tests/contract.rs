@@ -53,6 +53,7 @@ case!(
     channel_window_hides_unbroadcast_replies,
     thread_returns_root_then_replies_ascending,
     replace_message_updates_in_place,
+    replace_without_client_msg_id_keeps_the_stored_one,
     reactions_replace_whole_set,
     thread_summary_updates_root,
     gaps_add_and_close_split,
