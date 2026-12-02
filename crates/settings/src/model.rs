@@ -791,6 +791,18 @@ impl Default for WindowSettings {
     }
 }
 
+/// Composer preferences.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ComposerSettings {
+    /// The command "Open in editor" runs, with the draft's file as its last
+    /// argument, for example `zed --wait`, `code --wait` or `subl -w`. It is
+    /// split into words (quotes group them) and never run through a shell.
+    /// Empty: a GUI editor in `$VISUAL` or `$EDITOR`, else the system's
+    /// default text app.
+    pub external_editor: String,
+}
+
 /// Links from outside Parla.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -923,6 +935,7 @@ pub struct Settings {
     pub accent_preset: AccentPreset,
     /// Composer send key.
     pub send_key: SendKey,
+    pub composer: ComposerSettings,
     pub sidebar: SidebarSettings,
     pub messages: MessageSettings,
     pub notifications: NotificationSettings,
@@ -967,6 +980,7 @@ impl Default for Settings {
             density: Density::Compact,
             accent_preset: AccentPreset::Brand,
             send_key: SendKey::Enter,
+            composer: ComposerSettings::default(),
             sidebar: SidebarSettings::default(),
             messages: MessageSettings::default(),
             notifications: NotificationSettings::default(),

@@ -193,6 +193,28 @@ newest first. Press `escape` or open a conversation to leave the list.
 When someone else is typing, a line above the composer says who. Your own typing
 never shows.
 
+### Open in editor
+
+The last button in the row above the composer, **Open in editor**, sends the
+draft to your own text editor. Parla writes it, as the plain text you see with
+its formatting markers, to a private temporary file only you can read, then
+opens that file. A banner reads "Editing in" and the editor's name, and the
+composer is read-only until you are done:
+
+- With an editor command set (`composer.external_editor` in
+  [Settings](/parla/docs/settings/#composer)), or a graphical editor in
+  `$VISUAL` or `$EDITOR`, the edited text comes back when you close the file
+  in the editor.
+- With neither, the file opens in your system's default text app. Each time
+  you save, the composer shows the new text. Press **Done** in the banner, or
+  send, to finish.
+
+**Done** takes the file's text at any time, and **Cancel** or `escape` keeps
+the draft as it was. Parla deletes the file when the session ends. Mentions and
+emoji you picked come back as plain text when you change the draft in the
+editor. The action, `composer::OpenInEditor`, has no default shortcut; you can
+bind one in `keymap.json`.
+
 ## Mentions, emoji and formatting
 
 Type `@` to pick a person or user group, or `@here`, `@channel` or `@everyone`

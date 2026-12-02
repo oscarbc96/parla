@@ -212,6 +212,28 @@ una conversa per sortir de la llista.
 Quan una altra persona està escrivint, una línia sobre el compositor diu qui és.
 La teva pròpia escriptura no es mostra mai.
 
+### Obre a l'editor
+
+L'últim botó de la fila sobre el compositor, **Obre a l'editor**, envia
+l'esborrany al teu propi editor de text. Parla l'escriu, com el text pla que
+veus amb les seves marques de format, en un fitxer temporal privat que només tu
+pots llegir, i obre aquest fitxer. Un avís diu "S'està editant a" i el nom de
+l'editor, i el compositor queda només de lectura fins que acabis:
+
+- Amb una ordre d'editor configurada (`composer.external_editor` a
+  [Paràmetres](/parla/ca/docs/settings/#compositor)), o un editor gràfic a
+  `$VISUAL` o `$EDITOR`, el text editat torna quan tanques el fitxer a
+  l'editor.
+- Sense cap dels dos, el fitxer s'obre a l'app de text predeterminada del
+  sistema. Cada cop que deses, el compositor mostra el text nou. Prem **Fet** a
+  l'avís, o envia, per acabar.
+
+**Fet** pren el text del fitxer en qualsevol moment, i **Cancel·la** o `escape`
+deixa l'esborrany com estava. Parla esborra el fitxer quan acaba la sessió. Les
+mencions i els emoji que vas triar tornen com a text pla si canvies l'esborrany
+a l'editor. L'acció, `composer::OpenInEditor`, no té drecera predeterminada; en
+pots assignar una a `keymap.json`.
+
 ## Mencions, emoji i format
 
 Escriu `@` per triar una persona o un grup d'usuaris, o `@here`, `@channel` o

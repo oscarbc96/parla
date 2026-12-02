@@ -429,6 +429,25 @@ d'adjuntar-lo a un informe d'error.
 **Restableix els paràmetres** torna a escriure els valors predeterminats comentats a
 `settings.json`. Els teus temes i `keymap.json` es conserven.
 
+## Compositor
+
+`composer.external_editor` és l'ordre que executa **Obre a l'editor**, amb el
+fitxer de l'esborrany afegit com a últim argument. No té control a la finestra
+de paràmetres; configura-la a `settings.json`:
+
+```json
+{ "composer": { "external_editor": "zed --wait" } }
+```
+
+Fes servir l'opció del teu editor que espera fins que es tanca el fitxer, com
+`code --wait`, `zed --wait` o `subl -w`. Parla divideix l'ordre en paraules ell
+mateix, amb cometes per agrupar-les (`"/Applications/My Editor.app/bin/ed"`), i
+l'executa directament, mai a través d'un shell. Buida (el valor predeterminat),
+Parla fa servir `$VISUAL` o `$EDITOR` quan anomena un editor gràfic que coneix,
+afegint-hi la seva opció d'espera, i si no obre l'esborrany a l'app de text
+predeterminada del sistema. Un editor de terminal com `vim` no pot funcionar
+sense terminal, així que s'omet.
+
 ## Fitxers i capes
 
 La carpeta de configuració de Parla és:

@@ -50,6 +50,21 @@ fn links_open_in_parla_round_trips() {
 }
 
 #[test]
+fn composer_external_editor_defaults_empty_and_round_trips() {
+    let s = parse_layers(&[default_layer()]).unwrap();
+    assert_eq!(
+        s.composer.external_editor, "",
+        "no editor command by default"
+    );
+    let u = user(r#"{"composer":{"external_editor":"zed --wait"}}"#);
+    let s = parse_layers(&[default_layer(), u]).unwrap();
+    assert_eq!(s.composer.external_editor, "zed --wait");
+    let text = serde_json::to_string(&s).unwrap();
+    let back = parse_layers(&[default_layer(), user(&text)]).unwrap();
+    assert_eq!(back.composer.external_editor, "zed --wait");
+}
+
+#[test]
 fn dock_icon_never_and_window_restore_parse() {
     let u = user(r#"{"dock_icon":"never","windows":{"restore":false}}"#);
     let s = parse_layers(&[default_layer(), u]).unwrap();

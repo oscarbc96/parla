@@ -11,6 +11,9 @@
   "ui_font_size": 14.0,
   "buffer_font_family": "JetBrains Mono", // code blocks
   "density": "compact", // compact | cozy
+  "composer": {
+    "external_editor": "" // Open in editor: a command such as "zed --wait", "code --wait" or "subl -w" (no shell); empty: a GUI $VISUAL/$EDITOR, else the default text app
+  },
   "sidebar": {
     "show_unreads_section": true,
     "sort": "alphabetical" // alphabetical | recent

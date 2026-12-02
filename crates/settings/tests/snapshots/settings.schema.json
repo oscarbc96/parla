@@ -53,6 +53,12 @@
       "$ref": "#/$defs/SendKey",
       "default": "enter"
     },
+    "composer": {
+      "$ref": "#/$defs/ComposerSettings",
+      "default": {
+        "external_editor": ""
+      }
+    },
     "sidebar": {
       "$ref": "#/$defs/SidebarSettings",
       "default": {
@@ -281,6 +287,17 @@
           "const": "cmd_enter"
         }
       ]
+    },
+    "ComposerSettings": {
+      "description": "Composer preferences.",
+      "type": "object",
+      "properties": {
+        "external_editor": {
+          "description": "The command \"Open in editor\" runs, with the draft's file as its last\nargument, for example `zed --wait`, `code --wait` or `subl -w`. It is\nsplit into words (quotes group them) and never run through a shell.\nEmpty: a GUI editor in `$VISUAL` or `$EDITOR`, else the system's\ndefault text app.",
+          "type": "string",
+          "default": ""
+        }
+      }
     },
     "SidebarSettings": {
       "type": "object",

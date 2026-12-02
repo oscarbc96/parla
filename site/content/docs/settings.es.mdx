@@ -434,6 +434,25 @@ Léelo antes de adjuntarlo a un informe de error.
 **Restablecer ajustes** vuelve a escribir los valores predeterminados comentados
 en `settings.json`. Tus temas y `keymap.json` se conservan.
 
+## Compositor
+
+`composer.external_editor` es el comando que ejecuta **Abrir en el editor**, con
+el archivo del borrador añadido como último argumento. No tiene control en la
+ventana de ajustes; configúralo en `settings.json`:
+
+```json
+{ "composer": { "external_editor": "zed --wait" } }
+```
+
+Usa la opción de tu editor que espera hasta que se cierra el archivo, como
+`code --wait`, `zed --wait` o `subl -w`. Parla divide el comando en palabras él
+mismo, con comillas para agruparlas (`"/Applications/My Editor.app/bin/ed"`), y
+lo ejecuta directamente, nunca a través de un shell. Vacío (el valor
+predeterminado), Parla usa `$VISUAL` o `$EDITOR` cuando nombra un editor gráfico
+que conoce, añadiendo su opción de espera, y si no abre el borrador en la app de
+texto predeterminada del sistema. Un editor de terminal como `vim` no puede
+funcionar sin terminal, así que se omite.
+
 ## Archivos y capas
 
 La carpeta de configuración de Parla es:
