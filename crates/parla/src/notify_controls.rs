@@ -145,9 +145,14 @@ impl WorkspaceSession {
         }
     }
 
+    /// Unix time the pause wake-up is armed for, if any.
+    pub fn pause_armed_at(&self) -> Option<i64> {
+        self.notify_runner.armed
+    }
+
     /// Arms one timer for the earliest future boundary of the user's pause:
-    /// the next scheduled start, else the end of the pause now active, so
-    /// the badge, rail and sidebar marks follow both. No timer while nothing
+    /// the next scheduled start, the schedule end or the snooze end, whichever
+    /// comes first, so the badge, rail and sidebar marks follow them. No timer while nothing
     /// is scheduled or paused. Not polling: it fires once and is re-armed
     /// only by a change or its own firing.
     pub(crate) fn arm_pause_wake(&mut self, cx: &mut Context<Self>) {
@@ -158,11 +163,15 @@ impl WorkspaceSession {
             .as_ref()
             .and_then(|me| self.state.dnd.get(me));
         let end = status.and_then(|d| {
-            domain::dnd_starts(d, now).or_else(|| {
-                domain::dnd_ends(d, now, &TimeZone::UTC)
-                    .map(|e| e.at.timestamp().as_second())
-                    .filter(|&end| end > now)
-            })
+            // The earliest future boundary: schedule start, schedule end or
+            // the snooze end, so a snooze ending before the next scheduled
+            // start still wakes the badge, marks and held reminders.
+            let schedule_end = d.enabled.then_some(d.next_end).flatten();
+            [domain::dnd_starts(d, now), schedule_end, d.snooze_until]
+                .into_iter()
+                .flatten()
+                .filter(|&at| at > now)
+                .min()
         });
         if self.notify_runner.armed == end {
             return;
