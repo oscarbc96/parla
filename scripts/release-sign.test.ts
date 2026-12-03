@@ -243,7 +243,7 @@ const notarySecrets = {
   NOTARY_KEY_ID: "FAKEKEY123",
   NOTARY_ISSUER: "69a6de70-0000-47e3-e053-5b8c7c11a4d1",
 };
-const notaryKeyBody = "ZmFrZS1ub3Rhcnkta2V5LWJvZHk=";
+const notaryKeyBody = "ZmFrZS1ub3Rhcnkta2V5LWJvZHk="; // gitleaks:allow (fake test value)
 
 const teamId = "ABCDE12345";
 const developerIdName = `Developer ID Application: Example Maintainer (${teamId})`;
@@ -255,7 +255,7 @@ let devIdCert: { p12: string; password: string } | undefined;
 function developerIdCert() {
   if (!devIdCert) {
     const dir = makeTemp("parla-devid-cert-");
-    const password = "devid-sekret-pass-789";
+    const password = "devid-sekret-pass-789"; // gitleaks:allow (throwaway test certificate)
     const req = run(
       [
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
