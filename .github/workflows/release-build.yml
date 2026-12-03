@@ -1,9 +1,12 @@
 # Builds, signs and publishes a release. Dispatched by release.yml on the tag
 # release-please creates. Configure the `release` environment to admit only
 # tags `v*` (deployment branch and tag rules).
-# Tag builds sign with the owner's self-signed certificate (MACOS_SELF_SIGNED_*)
-# or ad hoc when it is absent. macOS does not trust that certificate, so users
-# approve the first open: on macOS 15 or later, open Parla once, then System
+# Tag builds sign with the owner's Developer ID certificate and notarize the
+# app and the dmg when MACOS_DEVELOPER_ID_* and NOTARY_* are set (see
+# CONTRIBUTING.md "Release signing"); those open with no Gatekeeper prompt.
+# Otherwise they sign with the self-signed certificate (MACOS_SELF_SIGNED_*)
+# or ad hoc when that is absent too. macOS does not trust a self-signed
+# certificate, so users approve the first open: on macOS 15 or later, open Parla once, then System
 # Settings > Privacy & Security > Security > "Open Anyway"; on macOS 14,
 # Control-click (right-click) Parla in Applications and choose Open, then Open.
 # On pull requests that touch the release inputs and on branch dispatches it
@@ -196,7 +199,8 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15
-    timeout-minutes: 45
+    # Two notarizations (app, then dmg) can each wait up to 30 minutes.
+    timeout-minutes: 90
     environment: release
     permissions:
       contents: read
@@ -220,9 +224,16 @@ jobs:
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
+      # developer-id (MACOS_DEVELOPER_ID_* and NOTARY_*) wins over
+      # self-signed (MACOS_SELF_SIGNED_*); neither means ad hoc.
       - name: Signing mode
         id: mode
         env:
+          MACOS_DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
+          MACOS_DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
           MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
           MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
         run: |
@@ -239,6 +250,8 @@ jobs:
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+          MACOS_DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
+          MACOS_DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
           MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
           MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
         run: mise run release:keychain
@@ -250,6 +263,7 @@ jobs:
         run: |
           id="$RUNNER_TEMP/parla-signing-identity"
           case "$PARLA_SIGNING_MODE" in
+            developer-id) sign="--identity-file $id"; verify="--developer-id $(cat "$RUNNER_TEMP/parla-signing-team-id")" ;;
             self-signed) sign="--identity-file $id"; verify="--self-signed $(cat "$id")" ;;
             adhoc) sign="--adhoc"; verify="--adhoc" ;;
             *) echo "unknown signing mode: $PARLA_SIGNING_MODE" >&2; exit 1 ;;
@@ -259,10 +273,29 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # the args hold one or two words on purpose
           mise run release:sign -- target/release-assets/Parla.app $SIGN_ARGS
+      # developer-id only (a no-op otherwise): notarize and staple the app,
+      # then the dmg, so the app copied out of the image carries its own
+      # ticket. The dmg is stapled before the update signature covers it.
+      - name: Notarize app
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: mise run release:notarize -- target/release-assets/Parla.app
       - name: Create dmg
         run: |
           # shellcheck disable=SC2086 # the args hold one or two words on purpose
           mise run release:dmg -- target/release-assets/Parla.app "$VERSION" $SIGN_ARGS
+      - name: Notarize dmg
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: mise run release:notarize -- "target/release-assets/Parla-${VERSION}-macos-universal.dmg"
       - name: Sign update
         env:
           PARLA_UPDATE_SECRET_KEY: ${{ secrets.PARLA_UPDATE_SECRET_KEY }}

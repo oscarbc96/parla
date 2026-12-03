@@ -3,7 +3,7 @@ title: Instalación
 description: Instala una versión de Parla en macOS, Linux o Windows, o compílalo desde el código fuente, y sabe qué esperar en el primer arranque.
 ---
 
-Parla se distribuye como una compilación autofirmada para macOS en
+Parla se distribuye como una compilación firmada para macOS en
 [GitHub Releases](https://github.com/oscarbc96/parla/releases), junto a paquetes
 sin firmar para Linux y Windows ([Windows y Linux](#windows-y-linux)), o puedes
 compilarlo desde el código fuente en macOS 14 o posterior, en Apple silicon o
@@ -15,14 +15,22 @@ Intel.
    [GitHub Releases](https://github.com/oscarbc96/parla/releases). Un único dmg
    universal cubre Apple silicon e Intel.
 2. Abre el `.dmg` y arrastra Parla a Aplicaciones.
-3. Abre Parla una vez y permítelo.
+3. Abre Parla.
 
-El paquete está autofirmado, así que macOS bloquea el primer arranque. En macOS
+Cuando las versiones estén notarizadas (firmadas con el Apple Developer ID del
+proyecto y revisadas por Apple), Parla se abre con normalidad la primera vez, sin
+ningún aviso. Hasta entonces el paquete está autofirmado, así que macOS bloquea el
+primer arranque. En macOS
 15 o posterior, abre Parla una vez (macOS lo bloquea), ve a Ajustes del Sistema >
 Privacidad y seguridad, desplázate hasta Seguridad, haz clic en **Abrir de todos
 modos** junto al mensaje de Parla, confirma e introduce tu contraseña. En macOS
 14, haz Control-clic (clic derecho) en Parla en Aplicaciones y elige **Abrir**, y
 luego **Abrir**. Solo hace falta la primera vez.
+
+La primera actualización de una versión autofirmada a una notarizada hace que
+macOS vuelva a pedir tu contraseña una vez por cada elemento del llavero que usa
+Parla (inicios de sesión guardados y claves de la caché). Elige **Permitir
+siempre**; las siguientes actualizaciones ya no lo piden.
 
 ## Compilar desde el código fuente
 

@@ -13,10 +13,13 @@ done
 
 keychain="$RUNNER_TEMP/parla-signing.keychain-db"
 identity_file="$RUNNER_TEMP/parla-signing-identity"
+team_file="$RUNNER_TEMP/parla-signing-team-id"
 
 if [ -f "$keychain" ] || [ -d "$keychain" ]; then
   security delete-keychain "$keychain" >/dev/null 2>&1 || true
 fi
-rm -f "$identity_file"
+rm -f "$identity_file" "$team_file"
 # Any leftover p12 decoded during signing.
-rm -f "$RUNNER_TEMP"/*.p12 2>/dev/null || true
+rm -f "$RUNNER_TEMP"/*.p12 "$RUNNER_TEMP"/cert.pem 2>/dev/null || true
+# Any leftover notary API key (release:notarize removes its own).
+rm -rf "$RUNNER_TEMP"/parla-notary-key.* 2>/dev/null || true

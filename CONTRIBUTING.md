@@ -129,14 +129,82 @@ changes (`mise run site:check-shots`, part of `mise run lint`, fails otherwise).
 
 ## Releases
 
-Release builds sign with the project's self-signed certificate on a version
-tag, and ad hoc when its secrets are absent. Notarisation needs the paid Apple
-Developer Program, which the project does not have, so macOS does not trust the
-signature: users approve the first open. On macOS 15 or later that means opening
-Parla once, then System Settings > Privacy & Security, scrolling to Security and
-clicking **Open Anyway** next to the Parla message, then confirming and entering
-the password. On macOS 14, Control-click (right-click) Parla in Applications and
-choose **Open**, then **Open** again. It is only needed the first time.
+Release builds on a version tag pick one signing mode (`mise run
+release:signing-mode`, printed in the `sign` job summary):
+
+- **developer-id** when `MACOS_DEVELOPER_ID_P12` and
+  `MACOS_DEVELOPER_ID_PASSWORD` are set (it wins over self-signed). The app and
+  the dmg are signed with the "Developer ID Application: <name> (<TEAMID>)"
+  identity, then notarized by Apple and stapled (`mise run release:notarize`),
+  so they open with no Gatekeeper prompt. It also needs the notary API key
+  (`NOTARY_KEY_P8`, `NOTARY_KEY_ID`, `NOTARY_ISSUER`); a partial configuration
+  fails the job.
+- **self-signed** when `MACOS_SELF_SIGNED_P12` and `MACOS_SELF_SIGNED_PASSWORD`
+  are set.
+- **adhoc** when neither is.
+
+macOS does not trust a self-signed or ad hoc signature: users approve the first
+open. On macOS 15 or later that means opening Parla once, then System Settings >
+Privacy & Security, scrolling to Security and clicking **Open Anyway** next to
+the Parla message, then confirming and entering the password. On macOS 14,
+Control-click (right-click) Parla in Applications and choose **Open**, then
+**Open** again. It is only needed the first time.
+
+### Release signing with a Developer ID
+
+Needs a paid Apple Developer Program membership. All five secrets live in the
+tag-only `release` environment; never commit the files below or put them in the
+repository.
+
+1. **Certificate.** In the Apple Developer portal (Certificates, Identifiers &
+   Profiles) create a **Developer ID Application** certificate from a
+   certificate signing request made in Keychain Access, then install it. In
+   Keychain Access, My Certificates, select "Developer ID Application: <name>
+   (<TEAMID>)" with its private key, choose File > Export Items and save it as
+   `.p12` with a strong password.
+2. **Notary API key.** In App Store Connect, Users and Access, Integrations,
+   App Store Connect API, create a team key with the **Developer** role.
+   Download `AuthKey_<KEYID>.p8` (it downloads once), and note the key ID and
+   the issuer ID shown above the key list.
+3. **Secrets.**
+
+   ```sh
+   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release
+   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release   # paste the .p12 password
+   gh secret set NOTARY_KEY_P8 --env release < AuthKey_<KEYID>.p8
+   gh secret set NOTARY_KEY_ID --env release --body "<KEYID>"
+   gh secret set NOTARY_ISSUER --env release --body "<issuer-id>"
+   ```
+
+   Then delete the local `.p12` and `.p8` copies, or keep them offline.
+
+The `sign` job then imports the certificate into a temporary keychain, with
+Apple's Developer ID G2 intermediate so codesign can build the chain even when
+the `.p12` holds only the leaf. `release:keychain` downloads it from
+<https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and fails the
+job unless its SHA-256 is
+`f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a` (valid
+until 2031-09-17; update the pin in the task and here if Apple reissues it). It
+signs the app inside-out with the hardened runtime, a timestamp and
+`crates/parla/macos/Parla.entitlements`, notarizes the zipped app and staples
+it, builds and signs the dmg, notarizes and staples the dmg, and only then
+writes the update signature. Both are stapled so the app a user copies out of
+the dmg (or the in-app updater installs) carries its own ticket and opens
+offline. `release:verify` checks that `spctl` reports "Notarized Developer ID"
+for the dmg and the app and that `codesign -dv` shows the Team ID. An
+"Invalid" notarization fails the job and prints Apple's notary log. The
+self-signed secrets can stay; remove them once a Developer ID release is out.
+
+What changes for users: the in-app updater checks only that the new app's
+signature is valid (`codesign --verify`) and that the update's minisign
+signature matches, never which certificate signed it, so a self-signed install
+updates to a Developer ID release in place. macOS ties a keychain item's
+**Always Allow** to the app's signature, so on the first Developer ID update
+macOS asks once more for each keychain item (saved sign-ins and cache keys);
+after **Always Allow**, later updates keep the same Team ID and do not ask
+again. New installs open with no Gatekeeper prompt.
+
+### Self-signed certificate and update keys
 
 The owner creates the self-signed certificate once with
 `mise run release:self-signed-cert -- <dir outside the repo>` and sets the

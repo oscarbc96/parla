@@ -332,8 +332,12 @@ run = [
 description = "Run the release bundle with logs in the terminal"
 run = "target/release/Parla.app/Contents/MacOS/parla"
 
-# Linux and Windows packaging scripts live outside mise-tasks/: a file task
+# The notarize, Linux and Windows scripts live outside mise-tasks/: a file task
 # must be executable, and API-made commits cannot set the executable bit.
+[tasks."release:notarize"]
+description = "Notarize and staple a Developer ID signed Parla.app or .dmg (developer-id mode only)"
+run = "sh scripts/release/notarize.sh"
+
 [tasks."release:linux"]
 description = "Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
 depends = ["release:notice"]

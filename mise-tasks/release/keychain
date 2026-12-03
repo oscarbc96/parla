@@ -11,48 +11,106 @@ for arg in "$@"; do
   esac
 done
 
+# The temporary keychain and identity file are shared with sign, dmg and
+# cleanup. The identity file holds what codesign --sign takes: the self-signed
+# certificate's SHA-1, or the "Developer ID Application: <name> (<TEAMID>)"
+# name; developer-id also writes the Team ID for release:verify.
 : "${PARLA_SIGNING_MODE:?PARLA_SIGNING_MODE is required}"
 case "$PARLA_SIGNING_MODE" in
   adhoc) exit 0 ;;
-  self-signed) ;;
+  self-signed)
+    : "${MACOS_SELF_SIGNED_P12:?MACOS_SELF_SIGNED_P12 is required}"
+    : "${MACOS_SELF_SIGNED_PASSWORD:?MACOS_SELF_SIGNED_PASSWORD is required}"
+    p12_b64=$MACOS_SELF_SIGNED_P12
+    p12_password=$MACOS_SELF_SIGNED_PASSWORD
+    ;;
+  developer-id)
+    : "${MACOS_DEVELOPER_ID_P12:?MACOS_DEVELOPER_ID_P12 is required}"
+    : "${MACOS_DEVELOPER_ID_PASSWORD:?MACOS_DEVELOPER_ID_PASSWORD is required}"
+    p12_b64=$MACOS_DEVELOPER_ID_P12
+    p12_password=$MACOS_DEVELOPER_ID_PASSWORD
+    ;;
   *) echo "invalid PARLA_SIGNING_MODE: $PARLA_SIGNING_MODE" >&2; exit 2 ;;
 esac
 
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
-: "${MACOS_SELF_SIGNED_P12:?MACOS_SELF_SIGNED_P12 is required}"
-: "${MACOS_SELF_SIGNED_PASSWORD:?MACOS_SELF_SIGNED_PASSWORD is required}"
 
 keychain="$RUNNER_TEMP/parla-signing.keychain-db"
 p12="$RUNNER_TEMP/cert.p12"
+cert="$RUNNER_TEMP/cert.pem"
 identity_file="$RUNNER_TEMP/parla-signing-identity"
+team_file="$RUNNER_TEMP/parla-signing-team-id"
+intermediate="$RUNNER_TEMP/DeveloperIDG2CA.cer"
 
-keychain_password=$(openssl rand -hex 32)
+# Apple's "Developer ID Certification Authority" (G2) intermediate, which
+# chains a Developer ID Application certificate to the Apple Root CA. codesign
+# needs it to build the chain when the .p12 holds the leaf alone. Public, and
+# pinned: Source https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+# (valid 2021-09-22 to 2031-09-17), SHA-256 of the DER file below. Update both
+# here and in CONTRIBUTING.md if Apple reissues it.
+intermediate_url="https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer"
+intermediate_sha256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
 
 cleanup_partial() {
-  rm -f "$p12" "$identity_file"
+  rm -f "$p12" "$cert" "$identity_file" "$team_file" "$intermediate"
 }
 trap cleanup_partial EXIT INT TERM
 
-# Decode and import the self-signed signing certificate.
-printf '%s' "$MACOS_SELF_SIGNED_P12" | base64 --decode > "$p12"
+# Decode the signing certificate. openssl reads the password from the
+# environment, never from its argv.
+export PARLA_P12_PASSWORD="$p12_password"
+printf '%s' "$p12_b64" | base64 --decode > "$p12"
 chmod 600 "$p12"
 
+if ! openssl pkcs12 -in "$p12" -nokeys -clcerts -passin env:PARLA_P12_PASSWORD 2>/dev/null | openssl x509 -out "$cert" 2>/dev/null; then
+  openssl pkcs12 -legacy -in "$p12" -nokeys -clcerts -passin env:PARLA_P12_PASSWORD | openssl x509 -out "$cert"
+fi
+
+if [ "$PARLA_SIGNING_MODE" = "self-signed" ]; then
+  fingerprint=$(openssl x509 -in "$cert" -noout -fingerprint -sha1)
+  sha1=$(printf '%s\n' "$fingerprint" | sed -n 's/^[^=]*=//p' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+  if [ "${#sha1}" -ne 40 ]; then
+    echo "could not determine the self-signed certificate SHA-1" >&2
+    exit 1
+  fi
+  case "$sha1" in
+    *[!0-9A-F]*) echo "could not determine the self-signed certificate SHA-1" >&2; exit 1 ;;
+  esac
+  identity=$sha1
+  team=""
+else
+  # "Developer ID Application: <name> (<TEAMID>)", the Team ID being ten
+  # upper-case letters or digits.
+  identity=$(openssl x509 -in "$cert" -noout -subject -nameopt multiline |
+    sed -n 's/^[[:space:]]*commonName[[:space:]]*= //p' | head -n 1)
+  team=$(printf '%s\n' "$identity" | sed -n 's/^Developer ID Application: .* (\([A-Z0-9]\{10\}\))$/\1/p')
+  if [ -z "$team" ]; then
+    echo "the MACOS_DEVELOPER_ID_P12 certificate is not a \"Developer ID Application: <name> (<TEAMID>)\" certificate" >&2
+    exit 1
+  fi
+fi
+rm -f "$cert"
+
+if [ "$PARLA_SIGNING_MODE" = "developer-id" ]; then
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$intermediate" "$intermediate_url"
+  actual=$(shasum -a 256 "$intermediate" | awk '{print $1}')
+  if [ "$actual" != "$intermediate_sha256" ]; then
+    printf 'the Developer ID intermediate from %s does not match its pinned SHA-256 (%s, got %s)\n' \
+      "$intermediate_url" "$intermediate_sha256" "$actual" >&2
+    exit 1
+  fi
+fi
+
+keychain_password=$(openssl rand -hex 32)
 security create-keychain -p "$keychain_password" "$keychain"
 security set-keychain-settings -lut 21600 "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
-security import "$p12" -k "$keychain" -P "$MACOS_SELF_SIGNED_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
-
-if ! fingerprint=$(openssl pkcs12 -in "$p12" -nokeys -passin env:MACOS_SELF_SIGNED_PASSWORD 2>/dev/null | openssl x509 -noout -fingerprint -sha1 2>/dev/null); then
-  fingerprint=$(openssl pkcs12 -legacy -in "$p12" -nokeys -passin env:MACOS_SELF_SIGNED_PASSWORD | openssl x509 -noout -fingerprint -sha1)
+security import "$p12" -k "$keychain" -P "$p12_password" -T /usr/bin/codesign -T /usr/bin/security
+unset p12_password p12_b64 PARLA_P12_PASSWORD
+if [ "$PARLA_SIGNING_MODE" = "developer-id" ]; then
+  security import "$intermediate" -k "$keychain"
+  rm -f "$intermediate"
 fi
-sha1=$(printf '%s\n' "$fingerprint" | sed -n 's/^[^=]*=//p' | tr -d ':' | tr '[:lower:]' '[:upper:]')
-if [ "${#sha1}" -ne 40 ]; then
-  echo "could not determine the self-signed certificate SHA-1" >&2
-  exit 1
-fi
-case "$sha1" in
-  *[!0-9A-F]*) echo "could not determine the self-signed certificate SHA-1" >&2; exit 1 ;;
-esac
 
 rm -f "$p12"
 trap - EXIT INT TERM
@@ -69,5 +127,9 @@ $(security list-keychains -d user | sed 's/^[[:space:]]*//; s/^"//; s/"$//')
 EOF
 security list-keychains -d user -s "$@"
 
-printf '%s\n' "$sha1" > "$identity_file"
+printf '%s\n' "$identity" > "$identity_file"
 chmod 600 "$identity_file"
+if [ -n "$team" ]; then
+  printf '%s\n' "$team" > "$team_file"
+  chmod 600 "$team_file"
+fi

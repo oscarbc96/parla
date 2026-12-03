@@ -3,7 +3,7 @@ title: Install
 description: Install a Parla release on macOS, Linux or Windows, or build it from source, and know what to expect on first launch.
 ---
 
-Parla ships as a self-signed macOS build on
+Parla ships as a signed macOS build on
 [GitHub Releases](https://github.com/oscarbc96/parla/releases), with unsigned
 Linux and Windows packages beside it ([Windows and Linux](#windows-and-linux)),
 or you can build it from source on macOS 14 or later, on Apple silicon or Intel.
@@ -14,14 +14,20 @@ or you can build it from source on macOS 14 or later, on Apple silicon or Intel.
    [GitHub Releases](https://github.com/oscarbc96/parla/releases). One universal
    dmg covers Apple silicon and Intel.
 2. Open the `.dmg` and drag Parla to Applications.
-3. Open Parla once and allow it.
+3. Open Parla.
 
-The bundle is self-signed, so macOS blocks the first launch. On macOS 15 or
+Once releases are notarized (signed with the project's Apple Developer ID and
+checked by Apple), Parla opens normally the first time, with no warning. Until
+then the bundle is self-signed, so macOS blocks the first launch. On macOS 15 or
 later, open Parla once (macOS blocks it), then go to System Settings > Privacy &
 Security, scroll to Security, click **Open Anyway** next to the Parla message,
 confirm and enter your password. On macOS 14, Control-click (right-click) Parla
 in Applications and choose **Open**, then **Open**. This is only needed the
 first time.
+
+The first update from a self-signed release to a notarized one makes macOS ask
+for your password once more for each keychain item Parla uses (saved sign-ins
+and cache keys). Choose **Always Allow**; later updates do not ask again.
 
 ## Build from source
 
