@@ -1305,6 +1305,7 @@ fn confirm_write_capture(name: &str, client: &str, peer_pid: Option<u32>, in_app
             client: mcp::audit::ClientInfo {
                 id: mcp::limits::ClientId(1),
                 name: Arc::from(client),
+                key_name: Arc::from(client),
                 peer_pid,
             },
             workspace: mcp::backend::WorkspaceInfo {

@@ -364,3 +364,715 @@ fn thread_page_from_a_partial_cache_reports_more_and_pages_on() {
     assert_eq!(next.value.messages.len(), 50);
     assert!(next.value.messages[0].id.ts > last);
 }
+
+// Sends with an idempotency key: the session's ledger answers a replay from
+// the send already made (never a second post), whether or not anyone waited.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use components::TimelineSource;
+use domain::test_support::{Op, mid};
+use domain::{ClientMsgId, Message, MessageTs, ProviderError};
+use gpui::Entity;
+use mcp::backend::{BackendError, SendRequest};
+use parla::send_ledger::{Answer, Keyed, Lookup, Request, SETTLED_HARD, SendError, SendLedger};
+use parla::session::WorkspaceSession;
+
+type Slot = Rc<RefCell<Option<Answer>>>;
+type SendCall = tokio::task::JoinHandle<Result<Message, BackendError>>;
+
+fn send_req(client: &str, text: &str, key: &str) -> SendRequest {
+    SendRequest {
+        client: Arc::from(client),
+        conversation: cid("D1"),
+        thread: None,
+        broadcast: false,
+        text: Arc::from(text),
+        idempotency_key: Some(Arc::from(key)),
+        known_only: false,
+    }
+}
+
+fn spawn_send(m: &support::mcp_env::Mcp, b: &Arc<AppBackend>, req: SendRequest) -> SendCall {
+    let b = b.clone();
+    m.rt.spawn(async move { b.send(&key("w1"), req).await })
+}
+
+fn finish(
+    m: &support::mcp_env::Mcp,
+    cx: &mut TestAppContext,
+    h: SendCall,
+) -> Result<Message, BackendError> {
+    settle_until(cx, |_| h.is_finished());
+    m.rt.block_on(h).unwrap()
+}
+
+fn sends_of(m: &support::mcp_env::Mcp, text: &str) -> usize {
+    m.env.providers[0]
+        .calls()
+        .iter()
+        .filter(|c| format!("{c:?}").contains(text))
+        .count()
+}
+
+fn outbox_ids(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) -> Vec<ClientMsgId> {
+    m.w.read_with(cx, |w, cx| {
+        let s = w.session(&key("w1")).unwrap();
+        let ids = s.read(cx).state().outbox().iter().map(|i| i.id.clone());
+        ids.collect()
+    })
+}
+
+/// Provider requests made since `before` (failed attempts count).
+fn requests_since(m: &support::mcp_env::Mcp, before: u64) -> u64 {
+    m.env.providers[0].request_count() - before
+}
+
+/// No send call is on its way any more (its result, late or not, is in).
+fn nothing_in_flight(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) {
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .unwrap()
+                .read(cx)
+                .state()
+                .outbox_inflight()
+                .is_empty()
+        })
+    });
+}
+
+fn row_failed(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) {
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .unwrap()
+                .read(cx)
+                .state()
+                .outbox()
+                .iter()
+                .any(|i| matches!(i.state, domain::OutboxState::Failed(_)))
+        })
+    });
+}
+
+fn outbox_drained(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) {
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, cx| {
+            w.session(&key("w1"))
+                .unwrap()
+                .read(cx)
+                .state()
+                .outbox()
+                .is_empty()
+        })
+    });
+}
+
+fn go_offline(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) {
+    m.env.providers[0].push(ProviderEvent::Disconnected);
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, cx| {
+            w.session(&key("w1")).unwrap().read(cx).state().connection
+                == domain::Connection::Offline
+        })
+    });
+}
+
+fn backend(cx: &mut TestAppContext) -> Arc<AppBackend> {
+    cx.update(|cx| Arc::new(AppBackend::new(Hop::start(cx))))
+}
+
+fn session(m: &support::mcp_env::Mcp, cx: &mut TestAppContext) -> Entity<WorkspaceSession> {
+    m.w.read_with(cx, |w, _| w.session(&key("w1")).unwrap())
+}
+
+/// A keyed call marked `known_only`, as the MCP tool makes it after skipping
+/// the user's confirmation for a key the ledger knew.
+fn call_known_only(s: &Entity<WorkspaceSession>, cx: &mut TestAppContext, key: &str) -> Slot {
+    let slot = Slot::default();
+    let out = slot.clone();
+    let keyed = Keyed {
+        key: (Arc::<str>::from("agent"), Arc::<str>::from(key)),
+        known_only: true,
+    };
+    cx.update(|cx| {
+        let t = s.update(cx, |s, cx| {
+            s.send_and_wait(cid("D1"), None, false, "x".to_string(), Some(keyed), cx)
+        });
+        cx.spawn(async move |_| {
+            *out.borrow_mut() = Some(t.await);
+        })
+        .detach();
+    });
+    slot
+}
+
+/// One keyed `send_and_wait` call, made synchronously on the main thread so a
+/// test knows the call is registered before it goes on.
+fn call_in(
+    s: &Entity<WorkspaceSession>,
+    cx: &mut TestAppContext,
+    text: &str,
+    thread: Option<MessageTs>,
+    broadcast: bool,
+    key: Option<&str>,
+) -> Slot {
+    let slot = Slot::default();
+    let out = slot.clone();
+    let key = key.map(|k| Keyed {
+        key: (Arc::<str>::from("agent"), Arc::<str>::from(k)),
+        known_only: false,
+    });
+    cx.update(|cx| {
+        let t = s.update(cx, |s, cx| {
+            s.send_and_wait(cid("D1"), thread, broadcast, text.to_string(), key, cx)
+        });
+        cx.spawn(async move |_| {
+            *out.borrow_mut() = Some(t.await);
+        })
+        .detach();
+    });
+    slot
+}
+
+fn call(s: &Entity<WorkspaceSession>, cx: &mut TestAppContext, text: &str, key: &str) -> Slot {
+    call_in(s, cx, text, None, false, Some(key))
+}
+
+fn answer(cx: &mut TestAppContext, slot: &Slot) -> Answer {
+    settle_until(cx, |_| slot.borrow().is_some());
+    slot.borrow_mut().take().unwrap()
+}
+
+fn unanswered(cx: &mut TestAppContext, slot: &Slot) -> bool {
+    cx.run_until_parked();
+    slot.borrow().is_none()
+}
+
+/// The signed-in user's post of `text`, as the provider's echo.
+fn echo(m: &support::mcp_env::Mcp, cx: &mut TestAppContext, text: &str) -> Message {
+    let mut e = msg("D1", "9.000001", text);
+    e.author = m.w.read_with(cx, |w, cx| {
+        w.session(&key("w1"))
+            .unwrap()
+            .read(cx)
+            .state()
+            .self_user
+            .clone()
+    });
+    e
+}
+
+#[gpui::test]
+async fn a_send_delivered_after_reconnect_answers_its_replay(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    go_offline(&m, cx);
+    let first = call(&s, cx, "queued offline", "k1");
+    let r = answer(cx, &first);
+    assert_eq!(r.err(), Some(SendError::Queued { offline: true }));
+    assert_eq!(sends_of(&m, "queued offline"), 0, "nothing sent offline");
+    // Nobody waits any more when it reconnects and goes out.
+    m.env.providers[0].push(ProviderEvent::Connected { reconnect: true });
+    outbox_drained(&m, cx);
+    assert_eq!(sends_of(&m, "queued offline"), 1);
+    let again = call(&s, cx, "queued offline", "k1");
+    assert!(answer(cx, &again).is_ok(), "the delivered message");
+    assert_eq!(sends_of(&m, "queued offline"), 1, "never sent twice");
+}
+
+#[gpui::test]
+async fn a_user_retry_settles_the_ledger_and_the_replay_gets_the_message(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let before = m.env.providers[0].request_count();
+    m.env.providers[0].fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let first = call(&s, cx, "retry me", "k1");
+    // The first failure already says the message may have been delivered.
+    assert_eq!(
+        answer(cx, &first).err(),
+        Some(SendError::EarlierFailed { maybe_sent: true })
+    );
+    let again = call(&s, cx, "retry me", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::EarlierFailed { maybe_sent: true })
+    );
+    let id = outbox_ids(&m, cx).remove(0);
+    s.update(cx, |s, cx| TimelineSource::retry_send(s, id, cx));
+    outbox_drained(&m, cx);
+    let replay = call(&s, cx, "retry me", "k1");
+    assert!(answer(cx, &replay).is_ok(), "delivered by the user's retry");
+    assert_eq!(sends_of(&m, "retry me"), 1, "one send, the user's");
+    assert_eq!(
+        requests_since(&m, before),
+        2,
+        "the failed try and the retry"
+    );
+}
+
+#[gpui::test]
+async fn a_refused_send_says_nothing_was_sent_on_replay(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let before = m.env.providers[0].request_count();
+    m.env.providers[0].fail_next(Op::Send, ProviderError::NotAllowed("no".into()));
+    let first = call(&s, cx, "refused", "k1");
+    assert!(matches!(answer(cx, &first), Err(SendError::Provider(_))));
+    let again = call(&s, cx, "refused", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::EarlierFailed { maybe_sent: false })
+    );
+    assert_eq!(
+        requests_since(&m, before),
+        1,
+        "the replay never reached the provider"
+    );
+}
+
+#[gpui::test]
+async fn discarding_an_in_flight_send_answers_and_a_release_sends_once(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    m.env.providers[0].hold(Op::Send);
+    let slot = call(&s, cx, "never mind", "k1");
+    let id = outbox_ids(&m, cx).remove(0);
+    s.update(cx, |s, cx| TimelineSource::discard_send(s, id, cx));
+    assert_eq!(
+        answer(cx, &slot).err(),
+        Some(SendError::Discarded { maybe_sent: true })
+    );
+    let again = call(&s, cx, "never mind", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::Discarded { maybe_sent: true })
+    );
+    let before = m.env.providers[0].request_count();
+    m.env.providers[0].release();
+    // The late HTTP result arrives after the discard.
+    nothing_in_flight(&m, cx);
+    let late = call(&s, cx, "never mind", "k1");
+    assert_eq!(
+        answer(cx, &late).err(),
+        Some(SendError::Discarded { maybe_sent: true }),
+        "a late result does not undo the discard"
+    );
+    assert_eq!(sends_of(&m, "never mind"), 1, "the in-flight send only");
+    assert_eq!(requests_since(&m, before), 0, "no further attempt");
+}
+
+#[gpui::test]
+async fn discarding_a_requeued_send_says_it_may_have_been_sent(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    m.env.providers[0].fail_next(Op::Send, ProviderError::Network("reset".into()));
+    let first = call(&s, cx, "went back", "k1");
+    // Online, the error is a requeue, not an offline workspace.
+    assert_eq!(
+        answer(cx, &first).err(),
+        Some(SendError::Queued { offline: false })
+    );
+    let id = outbox_ids(&m, cx).remove(0);
+    s.update(cx, |s, cx| TimelineSource::discard_send(s, id, cx));
+    cx.run_until_parked();
+    let again = call(&s, cx, "went back", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::Discarded { maybe_sent: true })
+    );
+}
+
+#[gpui::test]
+async fn concurrent_calls_with_one_key_share_one_send(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    m.env.providers[0].hold(Op::Send);
+    let (a, b) = (
+        call(&s, cx, "once only", "k2"),
+        call(&s, cx, "once only", "k2"),
+    );
+    m.env.providers[0].release();
+    let (ra, rb) = (answer(cx, &a), answer(cx, &b));
+    assert!(ra.is_ok() && rb.is_ok(), "{ra:?} {rb:?}");
+    assert_eq!(sends_of(&m, "once only"), 1, "one provider send");
+}
+
+#[gpui::test]
+async fn a_key_reused_for_a_different_request_is_an_error(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    m.env.providers[0].hold(Op::Send);
+    let first = call(&s, cx, "first text", "k4");
+    let other_text = call(&s, cx, "other text", "k4");
+    let broadcast = call_in(&s, cx, "first text", None, true, Some("k4"));
+    let thread = call_in(
+        &s,
+        cx,
+        "first text",
+        Some(mid("D1", "1.0").ts),
+        false,
+        Some("k4"),
+    );
+    for slot in [&other_text, &broadcast, &thread] {
+        assert_eq!(answer(cx, slot).err(), Some(SendError::KeyReused));
+    }
+    m.env.providers[0].release();
+    assert!(answer(cx, &first).is_ok());
+    assert_eq!(sends_of(&m, "other text"), 0);
+}
+
+#[gpui::test]
+async fn an_echo_without_a_client_id_settles_before_a_later_http_error(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.hold(Op::Send);
+    p.fail_next(Op::Send, ProviderError::Other("late error".into()));
+    let slot = call(&s, cx, "echoed first", "k7");
+    p.push(ProviderEvent::MessagePosted(echo(&m, cx, "echoed first")));
+    let r = answer(cx, &slot);
+    assert!(r.is_ok(), "told it was delivered: {r:?}");
+    p.release();
+    // The late HTTP error arrives after the echo settled the send.
+    nothing_in_flight(&m, cx);
+    let again = call(&s, cx, "echoed first", "k7");
+    assert!(answer(cx, &again).is_ok(), "the replay is still delivered");
+}
+
+#[gpui::test]
+async fn a_replay_returns_the_first_message_even_when_the_server_rewrote_the_text(
+    cx: &mut TestAppContext,
+) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.hold(Op::Send);
+    let slot = call(&s, cx, "as typed", "k8");
+    let mut e = echo(&m, cx, "as the server stored it");
+    e.client_msg_id = outbox_ids(&m, cx).first().cloned();
+    p.push(ProviderEvent::MessagePosted(e));
+    let first = answer(cx, &slot).expect("delivered");
+    p.release();
+    cx.run_until_parked();
+    let again = call(&s, cx, "as typed", "k8");
+    let second = answer(cx, &again).expect("replayed, not KEY_REUSED");
+    assert_eq!(second.id, first.id);
+    assert_eq!(&*second.text, "as the server stored it");
+}
+
+#[gpui::test]
+async fn going_offline_answers_queued_callers_and_keeps_the_sending_one(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.hold(Op::Send);
+    // The outbox sends at most MAX_IN_FLIGHT at once: fill it, then queue one.
+    let sending: Vec<Slot> = (0..domain::MAX_IN_FLIGHT)
+        .map(|i| call(&s, cx, &format!("in flight {i}"), &format!("f{i}")))
+        .collect();
+    let queued = call(&s, cx, "behind them", "q1");
+    assert!(unanswered(cx, &queued), "not started, still waiting");
+    go_offline(&m, cx);
+    assert_eq!(
+        answer(cx, &queued).err(),
+        Some(SendError::Queued { offline: true })
+    );
+    for slot in &sending {
+        assert!(unanswered(cx, slot), "its answer is still on its way");
+    }
+    p.release();
+    for slot in &sending {
+        assert!(answer(cx, slot).is_ok());
+    }
+}
+
+#[gpui::test]
+async fn a_replay_while_offline_joins_the_send_in_flight(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.hold(Op::Send);
+    let first = call(&s, cx, "on its way", "k1");
+    go_offline(&m, cx);
+    let replay = call(&s, cx, "on its way", "k1");
+    assert!(unanswered(cx, &replay), "joined, not queued or enqueued");
+    p.release();
+    assert!(answer(cx, &first).is_ok());
+    assert!(answer(cx, &replay).is_ok());
+    assert_eq!(sends_of(&m, "on its way"), 1);
+}
+
+#[gpui::test]
+async fn discarding_a_failed_send_then_replaying_says_discarded(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    m.env.providers[0].fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let first = call(&s, cx, "dropped later", "k1");
+    assert!(answer(cx, &first).is_err());
+    let id = outbox_ids(&m, cx).remove(0);
+    s.update(cx, |s, cx| TimelineSource::discard_send(s, id, cx));
+    cx.run_until_parked();
+    let again = call(&s, cx, "dropped later", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::Discarded { maybe_sent: true })
+    );
+    assert_eq!(sends_of(&m, "dropped later"), 0, "never reposted");
+}
+
+#[gpui::test]
+async fn a_requeue_then_a_refusal_stays_maybe_sent(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.fail_next(Op::Send, ProviderError::Network("reset".into()));
+    p.fail_next(Op::Send, ProviderError::NotAllowed("no".into()));
+    let first = call(&s, cx, "twice told", "k1");
+    assert_eq!(
+        answer(cx, &first).err(),
+        Some(SendError::Queued { offline: false })
+    );
+    // A reconnect sends the queued item again; the provider now refuses it.
+    go_offline(&m, cx);
+    p.push(ProviderEvent::Connected { reconnect: true });
+    row_failed(&m, cx);
+    let again = call(&s, cx, "twice told", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::EarlierFailed { maybe_sent: true }),
+        "the first try may have got through"
+    );
+    assert_eq!(sends_of(&m, "twice told"), 0);
+}
+
+#[gpui::test]
+async fn a_failure_then_retry_then_a_refusal_stays_maybe_sent(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let p = &m.env.providers[0];
+    p.fail_next(Op::Send, ProviderError::Other("boom".into()));
+    let first = call(&s, cx, "retried", "k1");
+    assert!(answer(cx, &first).is_err());
+    let before = p.request_count();
+    p.fail_next(Op::Send, ProviderError::NotAllowed("no".into()));
+    let id = outbox_ids(&m, cx).remove(0);
+    s.update(cx, |s, cx| TimelineSource::retry_send(s, id, cx));
+    settle_until(cx, |_| p.request_count() > before);
+    row_failed(&m, cx);
+    cx.run_until_parked();
+    let again = call(&s, cx, "retried", "k1");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::EarlierFailed { maybe_sent: true }),
+        "a refusal of the retry does not clear the doubt"
+    );
+}
+
+#[gpui::test]
+async fn a_session_replaced_while_a_send_is_queued_posts_it_once(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    go_offline(&m, cx);
+    let first = call(&s, cx, "across sessions", "k1");
+    assert_eq!(
+        answer(cx, &first).err(),
+        Some(SendError::Queued { offline: true })
+    );
+    let old = s.entity_id();
+    m.w.update(cx, |w, cx| w.adopt(key("w1"), cx));
+    settle_until(cx, |cx| {
+        m.w.read_with(cx, |w, _| {
+            w.session(&key("w1")).is_some_and(|n| n.entity_id() != old)
+        })
+    });
+    let s2 = session(&m, cx);
+    m.env.providers[0].push(ProviderEvent::Connected { reconnect: true });
+    settle_until(cx, |_| sends_of(&m, "across sessions") >= 1);
+    // The new session knows the key: a replay joins or answers, never reposts.
+    let again = call(&s2, cx, "across sessions", "k1");
+    assert!(answer(cx, &again).is_ok(), "the one delivered message");
+    cx.run_until_parked();
+    assert_eq!(sends_of(&m, "across sessions"), 1, "posted once");
+}
+
+#[gpui::test]
+async fn one_key_in_two_workspaces_is_refused_in_both_layers(cx: &mut TestAppContext) {
+    let settings = r#"{ "mcp": { "enabled": true, "workspaces": {
+        "fake/w1": { "enabled": true, "allow_writes": true, "confirm_writes": false, "include_dms": true },
+        "fake/w2": { "enabled": true, "allow_writes": true, "confirm_writes": false, "include_dms": true } } } }"#;
+    let m = start(cx, settings);
+    let b = backend(cx);
+    // The app's ledger (a replay through the backend directly).
+    let h1 = spawn_send(&m, &b, send_req("agent", "two places", "kk"));
+    assert!(finish(&m, cx, h1).is_ok());
+    let b2 = b.clone();
+    let other = m.rt.spawn(async move {
+        b2.send(&key("w2"), send_req("agent", "two places", "kk"))
+            .await
+    });
+    settle_until(cx, |_| other.is_finished());
+    assert!(matches!(
+        m.rt.block_on(other).unwrap(),
+        Err(BackendError::KeyReused)
+    ));
+    assert!(
+        m.env.providers[1].calls().is_empty(),
+        "nothing posted in w2"
+    );
+    // The tool layer over IPC: the same key for the other workspace is refused
+    // too, and a repeat in the first one posts nothing more.
+    let args = |ws: &str, text: &str| json!({ "workspace": ws, "conversation": "D1", "text": text, "idempotency_key": "tool-key" });
+    let a = m.call("send_message", args("fake/w1", "via tool")).await;
+    assert!(a.get("error").is_none(), "{a}");
+    let again = m.call("send_message", args("fake/w1", "via tool")).await;
+    assert_eq!(a["ts"], again["ts"], "the repeat is the first message");
+    let wrong = m.call("send_message", args("fake/w2", "via tool")).await;
+    assert!(wrong.get("error").is_some(), "{wrong}");
+    assert_eq!(sends_of(&m, "via tool"), 1, "posted once in total");
+}
+
+#[gpui::test]
+async fn a_replay_of_a_known_key_does_not_prompt_even_when_confirmation_is_on(
+    cx: &mut TestAppContext,
+) {
+    // Confirmation is on and nobody answers: only a send that reached the
+    // ledger can answer without the user.
+    let settings = r#"{ "mcp": { "enabled": true, "workspaces": {
+        "fake/w1": { "enabled": true, "allow_writes": true, "confirm_writes": true, "include_dms": true } } } }"#;
+    let m = start(cx, settings);
+    let b = backend(cx);
+    // Sent before (as an approved send would be): known to the app.
+    let h = spawn_send(&m, &b, send_req("agent", "approved once", "kc"));
+    assert!(finish(&m, cx, h).is_ok());
+    let b2 = b.clone();
+    let known = m.rt.spawn(async move {
+        b2.send_known(&key("w1"), &send_req("agent", "approved once", "kc"))
+            .await
+    });
+    settle_until(cx, |_| known.is_finished());
+    assert!(m.rt.block_on(known).unwrap(), "known keys skip the prompt");
+    let b3 = b.clone();
+    let unknown = m.rt.spawn(async move {
+        b3.send_known(&key("w1"), &send_req("agent", "approved once", "other"))
+            .await
+    });
+    settle_until(cx, |_| unknown.is_finished());
+    assert!(!m.rt.block_on(unknown).unwrap(), "an unknown key prompts");
+}
+
+#[gpui::test]
+async fn two_clients_with_one_key_both_send(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let b = backend(cx);
+    let h1 = spawn_send(&m, &b, send_req("agent-a", "same words", "k5"));
+    assert!(finish(&m, cx, h1).is_ok());
+    let h2 = spawn_send(&m, &b, send_req("agent-b", "same words", "k5"));
+    assert!(finish(&m, cx, h2).is_ok());
+    assert_eq!(sends_of(&m, "same words"), 2, "each client's send went out");
+    let h3 = spawn_send(&m, &b, send_req("agent-a", "same words", "k5"));
+    assert!(finish(&m, cx, h3).is_ok());
+    assert_eq!(sends_of(&m, "same words"), 2, "a replay is not a send");
+}
+
+#[test]
+fn the_ledger_keeps_settled_sends_until_the_hard_cap_and_never_a_pending_one() {
+    let key = |i: usize| (Arc::<str>::from("agent"), Arc::<str>::from(format!("k{i}")));
+    let request = |i: usize| Request {
+        workspace: support::key("w1"),
+        conversation: cid("D1"),
+        thread: None,
+        broadcast: false,
+        text: Arc::from(format!("text {i}")),
+    };
+    let l = SendLedger::default();
+    let pending = ClientMsgId(Arc::from("pending"));
+    l.begin(pending.clone(), Some(key(99_999)), request(99_999));
+    let failed = ClientMsgId(Arc::from("failed"));
+    l.begin(failed.clone(), Some(key(99_998)), request(99_998));
+    l.failed(&failed, &ProviderError::Other("x".into()));
+    // 64 and more settled sends are all kept while young and under the cap.
+    for i in 0..SETTLED_HARD + 5 {
+        let id = ClientMsgId(Arc::from(format!("id{i}")));
+        l.begin(id.clone(), Some(key(i)), request(i));
+        l.delivered(&id, &msg("D1", "1.000001", "t"));
+    }
+    assert!(matches!(l.lookup(&key(0), &request(0)), Lookup::New));
+    assert!(matches!(l.lookup(&key(4), &request(4)), Lookup::New));
+    assert!(matches!(
+        l.lookup(&key(5), &request(5)),
+        Lookup::Answer(Ok(_))
+    ));
+    assert!(matches!(
+        l.lookup(&key(SETTLED_HARD), &request(SETTLED_HARD)),
+        Lookup::Answer(Ok(_))
+    ));
+    assert!(matches!(
+        l.lookup(&key(99_999), &request(99_999)),
+        Lookup::Pending(_)
+    ));
+    assert!(matches!(
+        l.lookup(&key(99_998), &request(99_998)),
+        Lookup::Answer(Err(SendError::EarlierFailed { maybe_sent: true }))
+    ));
+}
+
+#[gpui::test]
+async fn a_known_only_send_of_a_forgotten_key_enqueues_nothing(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    let slot = call_known_only(&s, cx, "never-seen");
+    assert_eq!(answer(cx, &slot).err(), Some(SendError::Forgotten));
+    assert!(outbox_ids(&m, cx).is_empty(), "nothing was enqueued");
+    assert_eq!(sends_of(&m, "x"), 0, "nothing reached the provider");
+    // A key the ledger does hold is still answered or joined.
+    let first = call(&s, cx, "x", "held");
+    assert!(answer(cx, &first).is_ok());
+    let again = call_known_only(&s, cx, "held");
+    assert!(answer(cx, &again).is_ok());
+    assert_eq!(sends_of(&m, "x"), 1);
+}
+
+#[gpui::test]
+async fn a_replay_never_joins_a_send_before_the_outbox_has_loaded(cx: &mut TestAppContext) {
+    let m = start(cx, &settings_json(true, ""));
+    open_d1(&m, cx);
+    let s = session(&m, cx);
+    // A session whose outbox has not loaded yet: a fresh ledger attaches it.
+    let ledger = SendLedger::default();
+    cx.update(|cx| s.update(cx, |s, _| s.set_send_ledger(ledger.clone())));
+    assert!(!ledger.is_loaded(&key("w1")));
+    m.env.providers[0].hold(Op::Send);
+    let first = call(&s, cx, "before load", "kl");
+    cx.run_until_parked();
+    // The row would be joinable (in flight), but the ledger cannot vouch for
+    // the outbox yet: the replay is told it is queued and enqueues nothing.
+    let again = call(&s, cx, "before load", "kl");
+    assert_eq!(
+        answer(cx, &again).err(),
+        Some(SendError::Queued { offline: false })
+    );
+    assert!(unanswered(cx, &first), "the first call still waits");
+    m.env.providers[0].release();
+    assert!(answer(cx, &first).is_ok());
+    assert_eq!(sends_of(&m, "before load"), 1);
+}

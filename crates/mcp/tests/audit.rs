@@ -29,6 +29,7 @@ fn client() -> ClientInfo {
     ClientInfo {
         id: ClientId(1),
         name: Arc::from("tester"),
+        key_name: Arc::from("tester"),
         peer_pid: Some(42),
     }
 }

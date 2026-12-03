@@ -29,6 +29,28 @@ pub enum BackendError {
     Offline,
     #[error("app is shutting down")]
     Closed,
+    /// An idempotency key was reused for a different message.
+    #[error("idempotency_key was already used for a different message")]
+    KeyReused,
+    /// The send under this key failed earlier and is still in Parla as a
+    /// failed message; `maybe_sent` unless the provider refused it outright.
+    #[error("an earlier send with this key failed")]
+    EarlierFailed { maybe_sent: bool },
+    /// The user discarded the send in Parla; `maybe_sent` when it had already
+    /// been tried.
+    #[error("the send was discarded")]
+    Discarded { maybe_sent: bool },
+    /// A network or rate limit error put the send back in Parla's queue,
+    /// which sends it again by itself.
+    #[error("the send is queued to be tried again")]
+    Requeued,
+    /// Parla stopped waiting (session dropped, app exit): it may have been sent.
+    #[error("the outcome of the send is unknown")]
+    MaybeSent,
+    /// A `known_only` send found no entry for its key (forgotten since the
+    /// check): nothing was sent and the user was not asked.
+    #[error("the idempotency key is no longer known")]
+    KeyForgotten,
 }
 
 /// An answer plus how many provider requests it cost (0 when the local store
@@ -41,11 +63,17 @@ pub struct Fetched<T> {
 
 #[derive(Debug, Clone)]
 pub struct SendRequest {
+    /// The MCP client name without its version: keys are scoped to it.
+    pub client: Arc<str>,
     pub conversation: ConversationId,
     pub thread: Option<MessageTs>,
     pub broadcast: bool,
     pub text: Arc<str>,
     pub idempotency_key: Option<Arc<str>>,
+    /// Set when the user was not asked because the app knew the key: the
+    /// backend answers from what it knows and never enqueues a new send, so an
+    /// entry forgotten in between cannot post an unconfirmed message.
+    pub known_only: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +143,12 @@ pub trait Backend: Send + Sync + 'static {
         ws: &WorkspaceKey,
         req: SendRequest,
     ) -> BoxFuture<'_, Result<Message, BackendError>>;
+    /// Whether the app already knows this send's idempotency key (sent,
+    /// queued, failed or discarded). Side-effect free: a replay of a known
+    /// key is answered or joined by `send` without asking the user again.
+    fn send_known(&self, _ws: &WorkspaceKey, _req: &SendRequest) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
     fn schedule(
         &self,
         ws: &WorkspaceKey,

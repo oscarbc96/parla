@@ -48,9 +48,15 @@ pub struct SendMessageArgs {
     pub thread_ts: Option<String>,
     /// With `thread_ts`: also show the reply in the conversation.
     pub also_send_to_conversation: Option<bool>,
-    /// A key you choose (up to 64 characters): repeating the call with the
-    /// same key returns the first result instead of sending again. A key
-    /// reused for a different message is an error.
+    /// A key you choose (up to 64 characters), scoped to your client name and
+    /// kept only while Parla runs. Repeating the call with the same key and
+    /// message does not send it twice: it returns the sent message or waits for
+    /// the send in progress. Parla forgets a sent key after ten minutes once it
+    /// holds over 256 of them (and beyond 1024 at once), so an old key can send
+    /// again. Offline, the message stays queued in Parla and goes out on
+    /// reconnect. After a failure the message may still have been delivered, so
+    /// check before using a new key. A key reused for a different message is an
+    /// error.
     pub idempotency_key: Option<String>,
 }
 
@@ -288,7 +294,8 @@ impl Shared {
         let request = Fingerprint::of(&(
             t.ws.to_string(),
             c.id.0.to_string(),
-            args.thread_ts.as_deref(),
+            // Normalized like the app's ledger compares it.
+            thread.as_ref().map(|x| x.0.to_string()),
             broadcast,
             args.text.as_str(),
         ));
@@ -297,7 +304,7 @@ impl Shared {
         if let Some(k) = &args.idempotency_key {
             let held = self
                 .idempotency
-                .slot(&client.name, k, Instant::now())
+                .slot(&client.key_name, k, Instant::now())
                 .acquire()
                 .await;
             match held.replay(request, Instant::now()) {
@@ -313,8 +320,26 @@ impl Shared {
                 Replay::Fresh => claim = Some(held),
             }
         }
-        let _slot = self
-            .settle(
+        let mut send = SendRequest {
+            client: client.key_name.clone(),
+            conversation: c.id.clone(),
+            thread: thread.clone(),
+            broadcast,
+            text: Arc::from(args.text.as_str()),
+            idempotency_key: args.idempotency_key.as_deref().map(Arc::from),
+            known_only: false,
+        };
+        // A replay of a key the app already knows is answered or joined by
+        // the backend: the user was asked for the first send, not again.
+        let known = claim.is_some() && self.backend.send_known(&t.ws, &send).await;
+        // Not asking is only safe when the send cannot be new: the backend
+        // refuses to enqueue it if the key is gone by then.
+        send.known_only = known;
+        let _slot = if known {
+            span.note("idempotent_replay");
+            None
+        } else {
+            self.settle(
                 span,
                 client,
                 &t,
@@ -325,20 +350,9 @@ impl Shared {
                     text: Arc::from(args.text.as_str()),
                 },
             )
-            .await?;
-        let sent: Message = self
-            .backend
-            .send(
-                &t.ws,
-                SendRequest {
-                    conversation: c.id.clone(),
-                    thread: thread.clone(),
-                    broadcast,
-                    text: Arc::from(args.text.as_str()),
-                    idempotency_key: args.idempotency_key.as_deref().map(Arc::from),
-                },
-            )
-            .await?;
+            .await?
+        };
+        let sent: Message = self.backend.send(&t.ws, send).await?;
         let out = SendOut {
             workspace: t.ws.to_string(),
             conversation: c.id.0.to_string(),

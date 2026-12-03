@@ -360,7 +360,7 @@ expression: "serde_json::to_string_pretty(&canon(&shapes[0])).unwrap()"
           "type": "string"
         },
         "idempotency_key": {
-          "description": "A key you choose (up to 64 characters): repeating the call with the\nsame key returns the first result instead of sending again. A key\nreused for a different message is an error.",
+          "description": "A key you choose (up to 64 characters), scoped to your client name and\nkept only while Parla runs. Repeating the call with the same key and\nmessage does not send it twice: it returns the sent message or waits for\nthe send in progress. Parla forgets a sent key after ten minutes once it\nholds over 256 of them (and beyond 1024 at once), so an old key can send\nagain. Offline, the message stays queued in Parla and goes out on\nreconnect. After a failure the message may still have been delivered, so\ncheck before using a new key. A key reused for a different message is an\nerror.",
           "type": [
             "string",
             "null"

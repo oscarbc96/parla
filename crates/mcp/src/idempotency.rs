@@ -1,8 +1,13 @@
 //! Retries of a write with the same `idempotency_key` return the first
-//! result without a second prompt or send: per client name, the last 64 keys
-//! for 10 minutes. A key is claimed before the user is asked, so a concurrent
-//! retry waits for the first call and then replays its result. Keys outlive
-//! the connection, so a retry after a shim reconnect is still recognised.
+//! result without a second prompt or send: per client name (without its
+//! version, so an upgrade keeps its keys), the last 64 keys for 10 minutes. A
+//! key is claimed before the user is asked, so a concurrent retry waits for
+//! the first call and then replays its result. Keys outlive the connection
+//! but not the app: they live in memory only. The app's ledger forgets an old
+//! settled key after ten minutes once it holds over 256 (and beyond 1024 at
+//! once), so a key is not remembered forever. Only a successful result is
+//! stored here; what happens to a send that is queued, failed or discarded is
+//! the app backend's ledger (`SendRequest`), which answers a replay itself.
 //! A result is stored with a fingerprint of its request: a key reused for a
 //! different request is refused, never answered with the first result.
 

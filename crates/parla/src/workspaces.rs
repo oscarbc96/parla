@@ -98,6 +98,9 @@ pub struct Workspaces {
     /// Per workspace, bumped by every start and stop: a start that finishes
     /// after a later one or after a removal is stale and dropped.
     start_gen: HashMap<WorkspaceKey, u64>,
+    /// The MCP sends of every session, so a session replaced by a re-sign-in
+    /// keeps them and one idempotency key cannot post in two workspaces.
+    send_ledger: crate::send_ledger::SendLedger,
 }
 
 /// The manager entity, so views and actions can reach it.
@@ -131,6 +134,7 @@ impl Workspaces {
             pending_links: Vec::new(),
             start_outstanding: 0,
             start_gen: HashMap::new(),
+            send_ledger: Default::default(),
         }
     }
 
@@ -497,6 +501,7 @@ impl Workspaces {
         );
         let encoder = factory.encoder();
         let p = provider.clone();
+        let ledger = self.send_ledger.clone();
         let session = cx.new(|cx| {
             let mut s = match sqlite {
                 Some(db) => WorkspaceSession::new_sqlite(p, db, codec, cx),
@@ -504,6 +509,7 @@ impl Workspaces {
             };
             s.set_content(parser, name);
             s.set_encoder(encoder);
+            s.set_send_ledger(ledger);
             s
         });
         if let Some(c) = reopen {

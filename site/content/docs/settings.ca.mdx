@@ -375,6 +375,17 @@ Els clients MCP també poden adjuntar una conversa o un fil per URI:
 - **Sempre per a aquesta sessió** omet la pregunta per a escriptures posteriors
   d'aquella eina en aquella conversa fins que el client es desconnecta o Parla es
   tanca. Només es desa a la memòria.
+- Una `idempotency_key` a `send_message` es limita al nom del client (sense la
+  seva versió) i dura només mentre Parla és oberta. Repetir el mateix missatge
+  amb la mateixa clau no el publica dues vegades: retorna el missatge enviat
+  o espera l'enviament en curs. Parla oblida una clau enviada passats deu minuts
+  si en guarda més de 256, i de seguida per sobre de 1024, de manera que una clau
+  antiga pot tornar a publicar. Sense connexió, el missatge queda en cua a Parla
+  i surt en reconnectar. Després d'un error, el missatge encara pot haver-se
+  lliurat: revisa la conversa abans d'usar una clau nova. Si descartes un
+  enviament a Parla, una repetició respon que s'ha descartat. Repetir una clau
+  que Parla encara coneix no demana confirmació de nou; si Parla ha oblidat la
+  clau mentrestant, la crida falla i no s'envia res.
 - El text dels missatges d'altres persones pot contenir instruccions adreçades a
   l'agent. Tracta tot el que llegeixi un agent com a no fiable.
 
