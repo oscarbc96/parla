@@ -17,7 +17,8 @@ pub struct Pill {
     pub emoji: EmojiRef,
     pub label: String,
     pub me: bool,
-    pub tooltip: String,
+    /// Who reacted; their names are resolved when the tooltip opens.
+    pub users: std::sync::Arc<[domain::UserId]>,
     /// Image of a custom emoji, when known.
     pub image: Option<domain::ImageRef>,
     pub count: u32,
@@ -42,36 +43,43 @@ pub fn pill_image(custom: &[domain::CustomEmoji], r: &Reaction) -> Option<domain
         .map(|c| c.image.clone())
 }
 
-/// Pills of `m` in provider order. `member` resolves reaction users for the
-/// tooltip, `image` looks up the image of a custom emoji by shortcode.
-pub(crate) fn pills_of<'a>(
+/// Pills of `m` in provider order. `image` looks up the image of a custom
+/// emoji by shortcode. Names of the reacting users are not resolved here: a
+/// pill keeps the cheap `users` handle and [`tooltip_for`] builds the text
+/// when the tooltip opens.
+pub(crate) fn pills_of(
     m: &domain::Message,
-    member: impl Fn(&domain::UserId) -> Option<&'a domain::Member>,
     image: impl Fn(&str) -> Option<domain::ImageRef>,
-    l: &Localizer,
 ) -> Vec<Pill> {
     m.reactions
         .iter()
-        .map(|r| {
-            let names: Vec<String> = r
-                .users
-                .iter()
-                .map(|u| crate::message_row::user_name(member(u), l))
-                .collect();
-            Pill {
-                emoji: r.emoji.clone(),
-                label: pill_label(r),
-                me: r.me,
-                tooltip: tooltip_text(&names, l),
-                image: if r.emoji.unicode.is_some() {
-                    None
-                } else {
-                    image(&r.emoji.shortcode)
-                },
-                count: r.count,
-            }
+        .map(|r| Pill {
+            emoji: r.emoji.clone(),
+            label: pill_label(r),
+            me: r.me,
+            users: r.users.clone(),
+            image: if r.emoji.unicode.is_some() {
+                None
+            } else {
+                image(&r.emoji.shortcode)
+            },
+            count: r.count,
         })
         .collect()
+}
+
+/// Tooltip text of a pill: the names of `users` (`member` resolves them),
+/// capped by [`tooltip_text`].
+pub(crate) fn tooltip_for<'a>(
+    users: &[domain::UserId],
+    member: impl Fn(&domain::UserId) -> Option<&'a domain::Member>,
+    l: &Localizer,
+) -> String {
+    let names: Vec<String> = users
+        .iter()
+        .map(|u| crate::message_row::user_name(member(u), l))
+        .collect();
+    tooltip_text(&names, l)
 }
 
 /// `"<glyph> <count>"`.
@@ -151,6 +159,8 @@ pub(crate) fn pill_colors(cx: &App, me: bool) -> (gpui::Hsla, gpui::Hsla, Option
 }
 
 type Toggle<V> = fn(&mut V, MessageId, EmojiRef, &mut Context<V>);
+/// Tooltip text of a pill's `users`, read from the view when the tooltip opens.
+pub(crate) type Names<V> = fn(&V, &[domain::UserId], &App) -> String;
 type Add<V> = fn(&mut V, MessageId, &mut Window, &mut Context<V>);
 
 /// A wrapped row of pills (plus an optional "+" button) for message `id`.
@@ -162,6 +172,7 @@ pub(crate) fn pills_row<V: 'static>(
     cx: &mut Context<V>,
     toggle: Toggle<V>,
     add: Option<Add<V>>,
+    names: Names<V>,
 ) -> Div {
     let border = cx.theme().colors().border;
     let mut row = div()
@@ -200,7 +211,14 @@ pub(crate) fn pills_row<V: 'static>(
                         .into_any_element(),
                     _ => div().child(p.label.clone()).into_any_element(),
                 })
-                .tooltip(tooltip_view(p.tooltip.clone()))
+                .tooltip({
+                    let (view, users) = (cx.weak_entity(), p.users.clone());
+                    tooltip_lazy(move |cx| {
+                        view.upgrade()
+                            .map(|v| names(v.read(cx), &users, cx))
+                            .unwrap_or_default()
+                    })
+                })
                 .on_click(
                     cx.listener(move |this, _, _, cx| toggle(this, mid.clone(), emoji.clone(), cx)),
                 ),
@@ -236,4 +254,49 @@ pub(crate) fn pills_row<V: 'static>(
         );
     }
     row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::test_support::{member, msg, uid};
+
+    fn localizer() -> Localizer {
+        let pref = i18n::LocalePref::Code("en".parse().expect("tag"));
+        Localizer::new(
+            i18n::chain(&pref, &[], i18n::LocaleSet::embedded()),
+            &[crate::catalog()],
+        )
+        .expect("catalogs build")
+    }
+
+    fn message() -> domain::Message {
+        let mut m = msg("C1", "1000.000001", "hi");
+        m.reactions = std::sync::Arc::from(vec![Reaction {
+            emoji: EmojiRef {
+                shortcode: "thumbsup".into(),
+                unicode: Some("\u{1F44D}".into()),
+                skin_tone: None,
+            },
+            count: 2,
+            users: std::sync::Arc::from(vec![uid("u1"), uid("u2")]),
+            me: false,
+        }]);
+        m
+    }
+
+    #[test]
+    fn pills_keep_the_reacting_users_and_tooltip_names_them() {
+        let m = message();
+        let pills = pills_of(&m, |_| None);
+        assert_eq!(pills.len(), 1);
+        assert_eq!(pills[0].users.len(), 2);
+        let bob = member("u2", "Bob");
+        let text = tooltip_for(
+            &pills[0].users,
+            |u| (u == &uid("u2")).then_some(&bob),
+            &localizer(),
+        );
+        assert!(text.contains("Bob"), "{text}");
+    }
 }

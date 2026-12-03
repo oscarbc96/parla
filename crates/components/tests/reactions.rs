@@ -27,6 +27,8 @@ struct Src {
     caps: Capabilities,
     custom: Vec<CustomEmoji>,
     reacts: Vec<(MessageId, EmojiRef, bool)>,
+    /// Lookups of user `u1`, who reacts but wrote nothing.
+    reactor_lookups: std::cell::Cell<usize>,
 }
 
 impl TimelineSource for Src {
@@ -34,6 +36,9 @@ impl TimelineSource for Src {
         self.state.windows.get(c)
     }
     fn member(&self, u: &UserId) -> Option<&Member> {
+        if u == &uid("u1") {
+            self.reactor_lookups.set(self.reactor_lookups.get() + 1);
+        }
         self.state.members.get(u)
     }
     fn self_user(&self) -> Option<&UserId> {
@@ -67,6 +72,7 @@ fn setup(
     });
     let mut state = WorkspaceState::new(WorkspaceKey::new("fake", "w1"), 1000);
     state.members.insert(uid("u2"), member("u2", "Bob"));
+    state.members.insert(uid("u1"), member("u1", "Alice"));
     let mut m = msg("C1", "1000.000001", "hi");
     m.reactions = Arc::from(vec![Reaction {
         emoji: thumbs(),
@@ -92,6 +98,7 @@ fn setup(
             image: ImageRef::Web("https://example.invalid/p.png".into()),
         }],
         reacts: vec![],
+        reactor_lookups: Default::default(),
     });
     let s2 = src.clone();
     let (view, vcx) =
@@ -124,6 +131,22 @@ fn pills_show_counts_and_me(cx: &mut TestAppContext) {
         }),
         ":partyparrot: 3"
     );
+}
+
+#[gpui::test]
+fn drawing_a_reaction_row_does_not_resolve_reactor_names(cx: &mut TestAppContext) {
+    let (src, view, vcx) = setup(cx, Capabilities::default());
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("reaction-thumbsup").is_some(),
+        "the reaction row is drawn"
+    );
+    let lookups = src.read_with(vcx, |s, _| s.reactor_lookups.get());
+    assert_eq!(lookups, 0, "a draw must not look up the reacting users");
+    let text = view.read_with(vcx, |v, cx| v.reaction_tooltip(&id(), "thumbsup", cx));
+    assert_eq!(text, "Alice, Bob");
+    assert_eq!(src.read_with(vcx, |s, _| s.reactor_lookups.get()), 1);
 }
 
 #[gpui::test]

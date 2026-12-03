@@ -368,22 +368,20 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             .update(cx, |s, cx| ThreadSource::react(s, id, emoji, !me, cx));
     }
 
+    /// Tooltip text of a pill, built when its tooltip opens.
+    fn reaction_names(&self, users: &[domain::UserId], cx: &App) -> String {
+        let s = self.session.read(cx);
+        crate::reactions::tooltip_for(users, |u| ThreadSource::member(s, u), cx.localizer())
+    }
+
     /// Pills of message `id` in the thread, in provider order.
     pub fn reaction_pills(&self, id: &MessageId, cx: &App) -> Vec<Pill> {
         let s = self.session.read(cx);
-        let l = cx.localizer();
         s.thread(&self.root)
             .into_iter()
             .flat_map(|t| t.root.iter().chain(t.replies.messages()))
             .find(|m| &m.id == id)
-            .map(|m| {
-                crate::reactions::pills_of(
-                    m,
-                    |u| ThreadSource::member(s, u),
-                    |c| ThreadSource::custom_emoji_image(s, c),
-                    l,
-                )
-            })
+            .map(|m| crate::reactions::pills_of(m, |c| ThreadSource::custom_emoji_image(s, c)))
             .unwrap_or_default()
     }
 
@@ -421,12 +419,7 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
             m.author.as_ref().and_then(|u| ThreadSource::member(s, u)),
             l,
         );
-        let pills = crate::reactions::pills_of(
-            m,
-            |u| ThreadSource::member(s, u),
-            |c| ThreadSource::custom_emoji_image(s, c),
-            l,
-        );
+        let pills = crate::reactions::pills_of(m, |c| ThreadSource::custom_emoji_image(s, c));
         let id = m.id.clone();
         let parser = s.content();
         let (rich, code) = self.cache.get_or_parse_with_code(m, parser.as_ref());
@@ -512,9 +505,17 @@ impl<S: ThreadSource + ComposerSource + TimelineSource + 'static> ThreadPanel<S>
         if !pills.is_empty() {
             // Under the body, at the rows' own inset.
             el = el.child(
-                pills_row(ix, &id, pills, cx, Self::toggle_reaction, None)
-                    .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
-                    .pr(inset),
+                pills_row(
+                    ix,
+                    &id,
+                    pills,
+                    cx,
+                    Self::toggle_reaction,
+                    None,
+                    Self::reaction_names,
+                )
+                .pl(inset + themes::metrics::LAYOUT_MSG_AVATAR + themes::metrics::SPACE_5)
+                .pr(inset),
             );
         }
         el.children(divider).into_any_element()
