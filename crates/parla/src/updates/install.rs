@@ -43,6 +43,9 @@ pub enum InstallError {
     Copy,
     /// The new app could not be swapped in; the installed app is as it was.
     Swap,
+    /// macOS refused the swap (App Management): the user has to allow Parla
+    /// to update apps in System Settings first.
+    NotAllowed,
     Unsupported,
 }
 
@@ -125,7 +128,7 @@ pub fn install(
         mount_dir.as_os_str().to_owned(),
         dmg.as_os_str().to_owned(),
     ];
-    if !succeeded(runner.run(&attach)) {
+    if !succeeded(&attach, runner.run(&attach)) {
         return Err(InstallError::Attach);
     }
 
@@ -191,11 +194,23 @@ fn stage_from_mount(
             .as_os_str()
             .to_owned(),
     ];
-    let valid_identifier = runner.run(&identifier).is_ok_and(|output| {
-        output.status.success()
-            && std::str::from_utf8(&output.stdout).ok().map(str::trim) == Some(BUNDLE_ID)
-    });
-    if !valid_identifier {
+    let output = runner.run(&identifier);
+    let found = output
+        .as_ref()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    if found.as_deref() != Some(BUNDLE_ID) {
+        match found {
+            Some(other) => crate::log::warn(&format!(
+                "update: install step {} found bundle id {:?}",
+                tool(&identifier),
+                capped(other.as_bytes())
+            )),
+            None => {
+                succeeded(&identifier, output);
+            }
+        }
         return Err(InstallError::WrongBundleId);
     }
 
@@ -208,7 +223,7 @@ fn stage_from_mount(
         directory_argument(&mounted_app),
         directory_argument(staged),
     ];
-    if !succeeded(runner.run(&copy)) {
+    if !succeeded(&copy, runner.run(&copy)) {
         return Err(InstallError::Copy);
     }
     Ok(())
@@ -223,10 +238,36 @@ fn verify(app: &Path, runner: &dyn Runner) -> Result<(), InstallError> {
         OsString::from("--strict"),
         app.as_os_str().to_owned(),
     ];
-    if succeeded(runner.run(&verify)) {
+    if succeeded(&verify, runner.run(&verify)) {
         Ok(())
     } else {
         Err(InstallError::BadSignature)
+    }
+}
+
+/// The renames [`swap`] needs, so tests can make them fail.
+pub trait SwapFs {
+    /// Atomically exchanges two paths.
+    fn exchange(&self, a: &Path, b: &Path) -> io::Result<()>;
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    /// Removes a folder and everything in it, ignoring failure.
+    fn remove(&self, path: &Path);
+}
+
+/// The real filesystem.
+#[cfg(target_os = "macos")]
+pub struct SystemFs;
+
+#[cfg(target_os = "macos")]
+impl SwapFs for SystemFs {
+    fn exchange(&self, a: &Path, b: &Path) -> io::Result<()> {
+        exchange(a, b)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)
+    }
+    fn remove(&self, path: &Path) {
+        remove_dir(path);
     }
 }
 
@@ -234,21 +275,56 @@ fn verify(app: &Path, runner: &dyn Runner) -> Result<(), InstallError> {
 /// old app is removed; on failure `bundle` is as it was.
 #[cfg(target_os = "macos")]
 pub fn swap(staged: &Path, bundle: &Path) -> Result<(), InstallError> {
-    if exchange(staged, bundle).is_ok() {
-        // `staged` now holds the previous app.
-        remove_dir(staged);
-        return Ok(());
+    swap_with(staged, bundle, &SystemFs)
+}
+
+/// [`swap`] through `fs`. A rename macOS refuses (`EPERM` or `EACCES`) for an
+/// app in an Applications folder is App Management: [`InstallError::NotAllowed`].
+#[cfg(target_os = "macos")]
+pub fn swap_with(staged: &Path, bundle: &Path, fs: &dyn SwapFs) -> Result<(), InstallError> {
+    match fs.exchange(staged, bundle) {
+        Ok(()) => {
+            // `staged` now holds the previous app.
+            fs.remove(staged);
+            return Ok(());
+        }
+        Err(e) => crate::log::warn(&format!(
+            "update: swap exchange failed for {}: {e}",
+            bundle.display()
+        )),
     }
     // No atomic exchange here: move the old app aside, then the new one in.
     let old = sibling(bundle, "old");
-    remove_dir(&old);
-    std::fs::rename(bundle, &old).map_err(|_| InstallError::Swap)?;
-    if std::fs::rename(staged, bundle).is_err() {
-        let _ = std::fs::rename(&old, bundle);
-        return Err(InstallError::Swap);
+    fs.remove(&old);
+    if let Err(e) = fs.rename(bundle, &old) {
+        return Err(swap_failed(bundle, &e));
     }
-    remove_dir(&old);
+    if let Err(e) = fs.rename(staged, bundle) {
+        let _ = fs.rename(&old, bundle);
+        return Err(swap_failed(bundle, &e));
+    }
+    fs.remove(&old);
     Ok(())
+}
+
+/// Logs a failed swap rename and says whether macOS refused it.
+#[cfg(target_os = "macos")]
+fn swap_failed(bundle: &Path, error: &io::Error) -> InstallError {
+    crate::log::warn(&format!(
+        "update: swap rename failed for {}: {error}",
+        bundle.display()
+    ));
+    let denied = matches!(error.raw_os_error(), Some(libc::EPERM | libc::EACCES));
+    let in_applications = bundle
+        .parent()
+        .and_then(Path::file_name)
+        // `/Applications` or `~/Applications` (compared in lower case).
+        .is_some_and(|name| name.eq_ignore_ascii_case("applications"));
+    if denied && in_applications {
+        InstallError::NotAllowed
+    } else {
+        InstallError::Swap
+    }
 }
 
 /// Atomically exchanges two paths (`renamex_np` with `RENAME_SWAP`).
@@ -276,7 +352,7 @@ fn detach(mount_dir: &Path, runner: &dyn Runner) -> bool {
         OsString::from("detach"),
         mount_dir.as_os_str().to_owned(),
     ];
-    if succeeded(runner.run(&detach)) {
+    if succeeded(&detach, runner.run(&detach)) {
         return true;
     }
 
@@ -286,7 +362,7 @@ fn detach(mount_dir: &Path, runner: &dyn Runner) -> bool {
         OsString::from("-force"),
         mount_dir.as_os_str().to_owned(),
     ];
-    succeeded(runner.run(&force))
+    succeeded(&force, runner.run(&force))
 }
 
 #[cfg(target_os = "macos")]
@@ -296,7 +372,56 @@ fn directory_argument(path: &Path) -> OsString {
     argument
 }
 
+/// The most stderr a failed step logs.
 #[cfg(target_os = "macos")]
-fn succeeded(result: io::Result<Output>) -> bool {
-    result.is_ok_and(|output| output.status.success())
+const MAX_LOGGED_STDERR: usize = 512;
+
+/// Whether the step ran and exited successfully. A failure is logged at
+/// WARN with the tool, its exit status and the start of its stderr.
+#[cfg(target_os = "macos")]
+fn succeeded(argv: &[OsString], result: io::Result<Output>) -> bool {
+    match result {
+        Ok(output) if output.status.success() => true,
+        Ok(output) => {
+            crate::log::warn(&format!(
+                "update: install step {} {}: {}, stderr {:?}",
+                tool(argv),
+                step_name(argv),
+                output.status,
+                capped(&output.stderr)
+            ));
+            false
+        }
+        Err(e) => {
+            crate::log::warn(&format!(
+                "update: install step {} {} did not start: {e}",
+                tool(argv),
+                step_name(argv)
+            ));
+            false
+        }
+    }
+}
+
+/// The program a step runs.
+#[cfg(target_os = "macos")]
+fn tool(argv: &[OsString]) -> String {
+    argv.first()
+        .map(|t| t.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The first argument (the `hdiutil` verb, a flag otherwise).
+#[cfg(target_os = "macos")]
+fn step_name(argv: &[OsString]) -> String {
+    argv.get(1)
+        .map(|t| t.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// At most [`MAX_LOGGED_STDERR`] bytes of `bytes`, trimmed, lossily decoded.
+#[cfg(target_os = "macos")]
+fn capped(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_LOGGED_STDERR)]);
+    text.trim().to_string()
 }

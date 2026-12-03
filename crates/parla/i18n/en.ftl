@@ -330,6 +330,11 @@ update-dismiss = Dismiss this notice
 update-download-failed = Could not download Parla { $version }
 update-signature-invalid = Parla { $version } did not pass the signature check and was not installed
 update-install-failed = Could not install Parla { $version }
+update-not-allowed = macOS blocked Parla from replacing itself. Allow Parla in System Settings, Privacy & Security, App Management, then try again.
+update-open-settings = Open System Settings
+update-hint-read-only = Parla cannot replace itself in this folder. Download the update to install it.
+update-hint-translocated = macOS runs Parla from a temporary copy. Move Parla to Applications and open it again to update in place.
+update-hint-mounted-volume = Parla is running from its disk image. Copy it to Applications and open it from there to update in place.
 
 titlebar-back = Back
 titlebar-forward = Forward

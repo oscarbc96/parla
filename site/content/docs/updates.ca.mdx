@@ -38,7 +38,22 @@ Si un pas falla, l'avís diu quin i ofereix **Torna-ho a provar** i **Baixa**. P
 no instal·la mai un paquet la signatura del qual no coincideixi.
 
 Les compilacions de Windows i Linux, i les de macOS que no es poden substituir a si
-mateixes, mostren només l'enllaç **Baixa**.
+mateixes, mostren només l'enllaç **Baixa**. A macOS, una línia sota l'avís
+n'explica el motiu: el teu usuari no pot escriure a la carpeta de Parla, macOS
+executa Parla des d'una còpia temporal (mou-la a Aplicacions i torna-la a obrir)
+o Parla s'executa des de la seva imatge de disc (copia-la abans a Aplicacions).
+
+### Quan macOS bloqueja l'actualització
+
+macOS pot impedir que una app en substitueixi una altra, Parla inclosa, fins que
+ho permetis a **Gestió d'apps**. Llavors Parla diu que macOS l'ha bloquejada i
+ofereix **Obre la Configuració del Sistema**. A Configuració del Sistema,
+Privacitat i seguretat, Gestió d'apps, activa Parla i fes clic a **Torna-ho a
+provar**.
+
+Cada pas que falla, i el motiu pel qual Parla no es pot actualitzar sola,
+s'escriu al registre (Configuració, Avançat, **Obre la carpeta de registres**),
+perquè el puguis incloure quan informis d'un problema.
 
 ## Comprovar ara
 

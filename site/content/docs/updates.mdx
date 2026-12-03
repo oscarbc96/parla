@@ -37,7 +37,21 @@ If a step fails, the notice says which one and offers **Try again** and
 **Download**. Parla never installs a package whose signature does not match.
 
 Windows and Linux builds, and macOS builds that cannot replace themselves, show
-the **Download** link only.
+the **Download** link only. On macOS a short line under the notice says why: the
+folder Parla is in is read-only for your user, macOS runs Parla from a temporary
+copy (move it to Applications and open it again), or Parla runs from its disk
+image (copy it to Applications first).
+
+### When macOS blocks the update
+
+macOS can refuse to let an app replace another app, Parla included, until you
+allow it under **App Management**. Parla then says that macOS blocked it and
+offers **Open System Settings**. In System Settings, Privacy & Security, App
+Management, turn Parla on, then click **Try again**.
+
+Each failed step, and the reason Parla cannot update itself, is written to the
+log (Settings, Advanced, **Open logs folder**), so you can include it when you
+report a problem.
 
 ## Check now
 

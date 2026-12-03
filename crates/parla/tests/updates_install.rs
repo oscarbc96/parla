@@ -14,6 +14,40 @@ fn install_returns_unsupported_off_macos() {
     );
 }
 
+/// Every reason this build cannot update itself lands in `parla.log`.
+#[test]
+fn self_update_unavailable_reasons_are_logged() {
+    use parla::updates::self_update::{Unavailable, locate};
+    use std::path::Path;
+
+    let dir = tempfile::tempdir().unwrap();
+    parla::log::init(dir.path());
+    let exe = Path::new("/Applications/Parla.app/Contents/MacOS/parla");
+    assert_eq!(
+        locate(None, Some(exe), &|_| true),
+        Err(Unavailable::NoPublicKey)
+    );
+    assert_eq!(
+        locate(Some("key"), None, &|_| true),
+        Err(Unavailable::NoExecutable)
+    );
+    let read_only = locate(Some("key"), Some(exe), &|_| false);
+    assert!(read_only.is_err());
+    let log = parla::log::tail(dir.path(), 50).join("\n");
+    assert!(
+        log.contains("INFO update: self-update unavailable: NoPublicKey"),
+        "{log}"
+    );
+    assert!(
+        log.contains("WARN update: self-update unavailable: NoExecutable"),
+        "{log}"
+    );
+    #[cfg(target_os = "macos")]
+    assert!(log.contains("unavailable: Bundle(ReadOnly)"), "{log}");
+    #[cfg(not(target_os = "macos"))]
+    assert!(log.contains("unavailable: Bundle(Unsupported)"), "{log}");
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::collections::{HashMap, VecDeque};
@@ -25,8 +59,8 @@ mod macos {
     use std::sync::Mutex;
 
     use parla::updates::install::{
-        BUNDLE_ID, InstallError, NotInstallable, Runner, SystemRunner, install, running_bundle,
-        swap,
+        BUNDLE_ID, InstallError, NotInstallable, Runner, SwapFs, SystemRunner, install,
+        running_bundle, swap, swap_with,
     };
     use tempfile::TempDir;
 
@@ -108,6 +142,55 @@ mod macos {
 
     fn failure() -> io::Result<Output> {
         output(false, "")
+    }
+
+    fn failure_with_stderr(stderr: &str) -> io::Result<Output> {
+        Ok(Output {
+            status: std::process::ExitStatus::from_raw(3 << 8),
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
+        })
+    }
+
+    /// Opens the diagnostic log in a temp dir; returns the dir to read it back.
+    fn log_dir() -> TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        parla::log::init(dir.path());
+        dir
+    }
+
+    fn warnings(dir: &TempDir) -> Vec<String> {
+        parla::log::tail(dir.path(), 200)
+            .into_iter()
+            .filter(|l| l.contains(" WARN "))
+            .collect()
+    }
+
+    /// A filesystem whose renames all fail with `errno`.
+    struct DenyingFs {
+        errno: i32,
+        removed: Mutex<Vec<PathBuf>>,
+    }
+
+    impl DenyingFs {
+        fn new(errno: i32) -> Self {
+            Self {
+                errno,
+                removed: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl SwapFs for DenyingFs {
+        fn exchange(&self, _: &Path, _: &Path) -> io::Result<()> {
+            Err(io::Error::from_raw_os_error(self.errno))
+        }
+        fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
+            Err(io::Error::from_raw_os_error(self.errno))
+        }
+        fn remove(&self, path: &Path) {
+            self.removed.lock().unwrap().push(path.to_path_buf());
+        }
     }
 
     struct Fixture {
@@ -437,6 +520,128 @@ mod macos {
         );
         assert!(fixture.old_app_untouched());
         assert!(fixture.nothing_left_beside_the_bundle());
+    }
+
+    #[test]
+    fn a_denied_swap_in_applications_is_not_allowed() {
+        let logs = log_dir();
+        let staged = Path::new("/Applications/Parla.app.new");
+        let bundle = Path::new("/Applications/Parla.app");
+        for errno in [libc::EPERM, libc::EACCES] {
+            let fs = DenyingFs::new(errno);
+            assert_eq!(
+                swap_with(staged, bundle, &fs),
+                Err(InstallError::NotAllowed)
+            );
+        }
+        let warned = warnings(&logs);
+        assert!(
+            warned
+                .iter()
+                .any(|l| l.contains("swap") && l.contains("os error 1")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn a_denied_swap_in_the_user_applications_folder_is_not_allowed() {
+        let fs = DenyingFs::new(libc::EPERM);
+        assert_eq!(
+            swap_with(
+                Path::new("/Users/me/Applications/Parla.app.new"),
+                Path::new("/Users/me/Applications/Parla.app"),
+                &fs
+            ),
+            Err(InstallError::NotAllowed)
+        );
+    }
+
+    #[test]
+    fn other_swap_failures_stay_generic() {
+        let fs = DenyingFs::new(libc::EPERM);
+        assert_eq!(
+            swap_with(
+                Path::new("/Users/me/Desktop/Parla.app.new"),
+                Path::new("/Users/me/Desktop/Parla.app"),
+                &fs
+            ),
+            Err(InstallError::Swap)
+        );
+        let fs = DenyingFs::new(libc::EXDEV);
+        assert_eq!(
+            swap_with(
+                Path::new("/Applications/Parla.app.new"),
+                Path::new("/Applications/Parla.app"),
+                &fs
+            ),
+            Err(InstallError::Swap)
+        );
+    }
+
+    #[test]
+    fn a_failing_step_is_logged_with_its_exit_status_and_capped_stderr() {
+        let logs = log_dir();
+        let fixture = Fixture::new();
+        let runner = FakeRunner::new(true);
+        runner.script("/usr/bin/hdiutil", vec![output(true, ""), output(true, "")]);
+        runner.script("/usr/bin/codesign", vec![output(true, "")]);
+        runner.script("/usr/libexec/PlistBuddy", vec![output(true, BUNDLE_ID)]);
+        let noise = "e".repeat(5000);
+        runner.script(
+            "/usr/bin/rsync",
+            vec![failure_with_stderr(&format!("rsync: denied\n{noise}"))],
+        );
+
+        assert_eq!(fixture.install(&runner), Err(InstallError::Copy));
+        let warned = warnings(&logs);
+        let line = warned
+            .iter()
+            .find(|l| l.contains("/usr/bin/rsync"))
+            .unwrap_or_else(|| panic!("{warned:?}"));
+        assert!(line.contains("exit status: 3"), "{line}");
+        assert!(line.contains("rsync: denied"), "{line}");
+        assert!(line.len() < 1200, "stderr is capped: {} bytes", line.len());
+    }
+
+    #[test]
+    fn every_failing_tool_is_logged() {
+        let logs = log_dir();
+        let fixture = Fixture::new();
+        let runner = FakeRunner::new(true);
+        runner.script(
+            "/usr/bin/hdiutil",
+            vec![failure_with_stderr(
+                "hdiutil: attach failed - no mountable file systems",
+            )],
+        );
+        assert_eq!(fixture.install(&runner), Err(InstallError::Attach));
+
+        let runner = FakeRunner::new(true);
+        runner.script("/usr/bin/hdiutil", vec![output(true, ""), output(true, "")]);
+        runner.script(
+            "/usr/bin/codesign",
+            vec![failure_with_stderr(
+                "a sealed resource is missing or invalid",
+            )],
+        );
+        assert_eq!(fixture.install(&runner), Err(InstallError::BadSignature));
+
+        let runner = FakeRunner::new(true);
+        runner.script("/usr/bin/hdiutil", vec![output(true, ""), output(true, "")]);
+        runner.script("/usr/bin/codesign", vec![output(true, "")]);
+        runner.script(
+            "/usr/libexec/PlistBuddy",
+            vec![output(true, "com.example.other\n")],
+        );
+        assert_eq!(fixture.install(&runner), Err(InstallError::WrongBundleId));
+
+        let warned = warnings(&logs).join("\n");
+        assert!(warned.contains("/usr/bin/hdiutil"), "{warned}");
+        assert!(warned.contains("no mountable file systems"), "{warned}");
+        assert!(warned.contains("/usr/bin/codesign"), "{warned}");
+        assert!(warned.contains("sealed resource"), "{warned}");
+        assert!(warned.contains("/usr/libexec/PlistBuddy"), "{warned}");
+        assert!(warned.contains("com.example.other"), "{warned}");
     }
 
     #[test]

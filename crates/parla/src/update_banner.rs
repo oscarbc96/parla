@@ -73,12 +73,28 @@ pub fn update_banner(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
             )
     } else {
         div()
-            .id("update-text")
-            .debug_selector(|| "update-text".into())
+            .id("update-body")
             .flex_1()
             .min_w_0()
-            .font_weight(metrics::FONT_WEIGHT_BOLD)
-            .child(notice.text.clone())
+            .flex()
+            .flex_col()
+            .gap(metrics::SPACE_1)
+            .child(
+                div()
+                    .id("update-text")
+                    .debug_selector(|| "update-text".into())
+                    .font_weight(metrics::FONT_WEIGHT_BOLD)
+                    .child(notice.text.clone()),
+            )
+            // Why only Download is offered (a build that cannot replace itself).
+            .children(notice.hint.clone().map(|hint| {
+                div()
+                    .id("update-hint")
+                    .debug_selector(|| "update-hint".into())
+                    .text_size(metrics::FONT_SIZE_XS)
+                    .text_color(tokens.text_subtle)
+                    .child(hint)
+            }))
     };
 
     let release_notes = offered.then(|| {
@@ -121,6 +137,8 @@ pub fn update_banner(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
     // The board fills Download when it is the only way in (no in-app Update);
     // with Update beside it, Download stays the outlined fallback.
     let download_primary = notice.install_label.is_none();
+    // When macOS blocked the install, allowing it comes first; Try again follows.
+    let install_primary = notice.settings_label.is_none();
 
     div()
         .id("update-banner")
@@ -143,9 +161,17 @@ pub fn update_banner(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
                 .child(Icon::new(icon).size(metrics::ICON_SIZE_LG).color(tint)),
         )
         .child(body)
+        .children(notice.settings_label.as_ref().map(|label| {
+            components::controls::on_activate_app(
+                button("update-open-settings", label, true),
+                |_: &mut Window, cx: &mut App| {
+                    cx.open_url(crate::updates::APP_MANAGEMENT_SETTINGS);
+                },
+            )
+        }))
         .children(notice.install_label.as_ref().map(|label| {
             components::controls::on_activate_app(
-                button("update-install", label, true),
+                button("update-install", label, install_primary),
                 |window: &mut Window, cx: &mut App| {
                     crate::updates::start_install(cx);
                     window.refresh();

@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use gpui::{Context, IntoElement, Render, TestAppContext, Window, div, prelude::*};
 use parla::toast::ConfigBanner;
 use parla::updates::download::Downloader;
-use parla::updates::install::InstallError;
+use parla::updates::install::{InstallError, NotInstallable};
 use parla::updates::package::{Asset, UpdatePackage, trusted_comment};
+use parla::updates::self_update::Unavailable;
 use parla::updates::{
     SelfUpdate, UpdateFailure, UpdateManagerHandle, UpdatePhase, UpdateStatus, install_with,
 };
@@ -340,6 +341,107 @@ async fn an_install_failure_leaves_the_download_link(cx: &mut TestAppContext) {
         n.url,
         "https://github.com/oscarbc96/parla/releases/tag/v0.6.0"
     );
+}
+
+#[gpui::test]
+async fn a_blocked_swap_asks_to_allow_app_management(cx: &mut TestAppContext) {
+    let server = MockServer::start().await;
+    let k = keys();
+    mount(&server, &sign(&k), None).await;
+    let _f = setup(cx, &k, Err(InstallError::NotAllowed), true);
+    offer(cx, Some(package(&server)));
+
+    click_install(cx);
+    settle(cx, |p| matches!(p, UpdatePhase::Failed(_))).await;
+
+    let n = notice(cx);
+    assert_eq!(n.phase, UpdatePhase::Failed(UpdateFailure::NotAllowed));
+    assert_eq!(
+        n.text,
+        "macOS blocked Parla from replacing itself. Allow Parla in System Settings, Privacy & Security, App Management, then try again."
+    );
+    assert_eq!(n.settings_label.as_deref(), Some("Open System Settings"));
+    assert_eq!(n.install_label.as_deref(), Some("Try again"));
+}
+
+#[gpui::test]
+async fn other_failures_have_no_settings_button(cx: &mut TestAppContext) {
+    let server = MockServer::start().await;
+    let k = keys();
+    mount(&server, &sign(&k), None).await;
+    let _f = setup(cx, &k, Err(InstallError::Swap), true);
+    offer(cx, Some(package(&server)));
+    click_install(cx);
+    settle(cx, |p| matches!(p, UpdatePhase::Failed(_))).await;
+    assert_eq!(notice(cx).settings_label, None);
+}
+
+#[gpui::test]
+async fn failures_are_logged_at_warn(cx: &mut TestAppContext) {
+    let logs = tempfile::tempdir().unwrap();
+    parla::log::init(logs.path());
+    let server = MockServer::start().await;
+    let k = keys();
+    mount(&server, &sign(&k), None).await;
+    let _f = setup(cx, &k, Err(InstallError::NotAllowed), true);
+    offer(cx, Some(package(&server)));
+    click_install(cx);
+    settle(cx, |p| matches!(p, UpdatePhase::Failed(_))).await;
+
+    let log = parla::log::tail(logs.path(), 50).join("\n");
+    assert!(
+        log.contains("WARN update: install failed: NotAllowed"),
+        "{log}"
+    );
+}
+
+#[gpui::test]
+async fn a_failed_download_is_logged_at_warn(cx: &mut TestAppContext) {
+    let logs = tempfile::tempdir().unwrap();
+    parla::log::init(logs.path());
+    let server = MockServer::start().await;
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), true);
+    offer(cx, Some(package(&server)));
+    click_install(cx);
+    settle(cx, |p| matches!(p, UpdatePhase::Failed(_))).await;
+
+    let log = parla::log::tail(logs.path(), 50).join("\n");
+    assert!(log.contains("WARN update: download failed: Http"), "{log}");
+}
+
+/// A build that cannot replace itself says why only Download is offered.
+#[gpui::test]
+async fn a_read_only_install_explains_the_download_button(cx: &mut TestAppContext) {
+    let server = MockServer::start().await;
+    let k = keys();
+    let _f = setup(cx, &k, Ok(()), false);
+    cx.update(|cx| {
+        parla::updates::set_unavailable(cx, Unavailable::Bundle(NotInstallable::ReadOnly))
+    });
+    offer(cx, Some(package(&server)));
+    let n = notice(cx);
+    assert_eq!(n.install_label, None);
+    assert_eq!(
+        n.hint.as_deref(),
+        Some("Parla cannot replace itself in this folder. Download the update to install it.")
+    );
+
+    cx.update(|cx| {
+        parla::updates::set_unavailable(cx, Unavailable::Bundle(NotInstallable::Translocated))
+    });
+    offer(cx, Some(package(&server)));
+    assert_eq!(
+        notice(cx).hint.as_deref(),
+        Some(
+            "macOS runs Parla from a temporary copy. Move Parla to Applications and open it again to update in place."
+        )
+    );
+
+    // A local build without the update key is not the user's problem.
+    cx.update(|cx| parla::updates::set_unavailable(cx, Unavailable::NoPublicKey));
+    offer(cx, Some(package(&server)));
+    assert_eq!(notice(cx).hint, None);
 }
 
 #[gpui::test]

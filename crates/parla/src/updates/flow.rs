@@ -17,6 +17,8 @@ pub enum UpdateFailure {
     Signature,
     /// The new app could not be put in place.
     Install,
+    /// macOS (App Management) refused to let Parla replace itself.
+    NotAllowed,
 }
 
 impl UpdateFailure {
@@ -27,8 +29,11 @@ impl UpdateFailure {
         }
     }
 
-    pub fn from_install(_error: &InstallError) -> Self {
-        Self::Install
+    pub fn from_install(error: &InstallError) -> Self {
+        match error {
+            InstallError::NotAllowed => Self::NotAllowed,
+            _ => Self::Install,
+        }
     }
 }
 
@@ -204,6 +209,14 @@ mod tests {
         assert_eq!(
             UpdateFailure::from_install(&InstallError::Copy),
             UpdateFailure::Install
+        );
+        assert_eq!(
+            UpdateFailure::from_install(&InstallError::Swap),
+            UpdateFailure::Install
+        );
+        assert_eq!(
+            UpdateFailure::from_install(&InstallError::NotAllowed),
+            UpdateFailure::NotAllowed
         );
     }
 }

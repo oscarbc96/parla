@@ -176,6 +176,8 @@ fn build_info(dir: &Path) {
         (!text.is_empty()).then_some(text)
     };
     println!("cargo:rerun-if-env-changed=PARLA_BUILD_COMMIT");
+    // The update public key is read with `option_env!` (updates/package.rs).
+    println!("cargo:rerun-if-env-changed=PARLA_UPDATE_PUBLIC_KEY");
     let commit = std::env::var("PARLA_BUILD_COMMIT")
         .ok()
         .filter(|c| !c.is_empty())

@@ -59,6 +59,8 @@ fn incoming_huddle() -> BannerFn {
 struct UpdateStrip {
     phase: parla::updates::UpdatePhase,
     can_install: bool,
+    /// Why this build cannot update itself (the hint under the notice).
+    unavailable: Option<parla::updates::self_update::Unavailable>,
 }
 
 impl gpui::Render for UpdateStrip {
@@ -70,7 +72,7 @@ impl gpui::Render for UpdateStrip {
         let version = semver::Version::new(0, 6, 0);
         let url = url::Url::parse("https://github.com/oscarbc96/parla/releases/tag/v0.6.0")
             .expect("release url");
-        let notice = parla::updates::notice_for(
+        let mut notice = parla::updates::notice_for(
             cx,
             &version,
             &url,
@@ -79,6 +81,10 @@ impl gpui::Render for UpdateStrip {
             matches!(self.phase, parla::updates::UpdatePhase::Downloading { .. })
                 .then_some((14_200_000, 21_800_000)),
         );
+        notice.hint = self
+            .unavailable
+            .as_ref()
+            .and_then(|reason| parla::updates::unavailable_hint(cx, reason));
         let ground = gpui::div().size_full().bg(cx.theme().colors().background);
         // An installed update is the board's card, not the strip.
         if self.phase == parla::updates::UpdatePhase::Ready {
@@ -94,16 +100,35 @@ impl gpui::Render for UpdateStrip {
 }
 
 fn update_strip(name: &str, phase: parla::updates::UpdatePhase, can_install: bool) {
+    update_strip_with(name, phase, can_install, None);
+}
+
+fn update_strip_with(
+    name: &str,
+    phase: parla::updates::UpdatePhase,
+    can_install: bool,
+    unavailable: Option<parla::updates::self_update::Unavailable>,
+) {
     // The ready card is 380 wide and floats; the strips span the window.
     let (width, height) = if phase == parla::updates::UpdatePhase::Ready {
         (384.0, 156.0)
+    } else if unavailable.is_some()
+        || phase == parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::NotAllowed)
+    {
+        // Two lines of text: the hint, or the App Management instructions.
+        (960.0, 72.0)
     } else {
         (960.0, 52.0)
     };
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let unavailable = unavailable.clone();
         let w = h.open_sized(width, height, move |_, app| {
-            app.new(|_| UpdateStrip { phase, can_install })
+            app.new(|_| UpdateStrip {
+                phase,
+                can_install,
+                unavailable: unavailable.clone(),
+            })
         });
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
@@ -157,6 +182,29 @@ fn update_failed() {
         "update_failed",
         parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::Signature),
         true,
+    );
+}
+
+/// macOS (App Management) refused the swap: the fix and Open System Settings.
+#[test]
+fn update_not_allowed() {
+    update_strip(
+        "update_not_allowed",
+        parla::updates::UpdatePhase::Failed(parla::updates::UpdateFailure::NotAllowed),
+        true,
+    );
+}
+
+/// A read-only install offers Download only and says why.
+#[test]
+fn update_available_read_only() {
+    update_strip_with(
+        "update_available_read_only",
+        parla::updates::UpdatePhase::Offer,
+        false,
+        Some(parla::updates::self_update::Unavailable::Bundle(
+            parla::updates::install::NotInstallable::ReadOnly,
+        )),
     );
 }
 

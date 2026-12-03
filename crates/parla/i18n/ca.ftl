@@ -313,6 +313,11 @@ update-dismiss = Tanca aquest avís
 update-download-failed = No s'ha pogut baixar Parla { $version }
 update-signature-invalid = Parla { $version } no ha superat la comprovació de la signatura i no s'ha instal·lat
 update-install-failed = No s'ha pogut instal·lar Parla { $version }
+update-not-allowed = macOS ha impedit que Parla se substitueixi a si mateixa. Permet Parla a Configuració del Sistema, Privacitat i seguretat, Gestió d'apps i torna-ho a provar.
+update-open-settings = Obre la Configuració del Sistema
+update-hint-read-only = Parla no es pot substituir a si mateixa en aquesta carpeta. Baixa l'actualització per instal·lar-la.
+update-hint-translocated = macOS executa Parla des d'una còpia temporal. Mou Parla a Aplicacions i torna-la a obrir per actualitzar-la.
+update-hint-mounted-volume = Parla s'està executant des de la seva imatge de disc. Copia-la a Aplicacions i obre-la des d'allà per actualitzar-la.
 
 titlebar-back = Enrere
 titlebar-forward = Endavant
