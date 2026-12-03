@@ -126,13 +126,37 @@ pub fn map_conversation(
 }
 
 fn reactions(m: &types::Message, me: Option<&str>) -> Arc<[Reaction]> {
-    m.reactions_typed()
-        .into_iter()
-        .map(|r| Reaction {
-            emoji: slack_markup::emoji_ref(&r.name),
-            count: r.count.max(r.users.len() as u32),
-            me: me.is_some_and(|me| r.users.iter().any(|u| u == me)),
-            users: r.users.iter().map(|u| user_id(u)).collect(),
+    // Two Slack names for one emoji (`thumbsup` and `+1`) are one chip: users are
+    // united and nobody is counted twice.
+    let mut out: Vec<(Reaction, Vec<domain::UserId>)> = Vec::new();
+    for r in m.reactions_typed() {
+        let emoji = slack_markup::reaction_ref(&r.name);
+        let count = r.count.max(r.users.len() as u32);
+        let mine = me.is_some_and(|me| r.users.iter().any(|u| u == me));
+        let users: Vec<domain::UserId> = r.users.iter().map(|u| user_id(u)).collect();
+        match out.iter_mut().find(|(x, _)| x.emoji == emoji) {
+            Some((x, all)) => {
+                let fresh: Vec<_> = users.into_iter().filter(|u| !all.contains(u)).collect();
+                let overlap = (r.users.len() - fresh.len()) as u32;
+                x.count += count.saturating_sub(overlap);
+                x.me |= mine;
+                all.extend(fresh);
+            }
+            None => out.push((
+                Reaction {
+                    emoji,
+                    count,
+                    me: mine,
+                    users: Arc::from([]),
+                },
+                users,
+            )),
+        }
+    }
+    out.into_iter()
+        .map(|(mut r, users)| {
+            r.users = users.into();
+            r
         })
         .collect()
 }
@@ -330,7 +354,7 @@ pub(crate) fn status_of(text: &str, emoji: &str, expiration: i64) -> Option<Stat
         return None;
     }
     Some(Status {
-        emoji: (!emoji.trim_matches(':').is_empty()).then(|| slack_markup::emoji_ref(emoji)),
+        emoji: (!emoji.trim_matches(':').is_empty()).then(|| slack_markup::reaction_ref(emoji)),
         text: Arc::from(text),
         expires: (expiration > 0).then_some(expiration),
     })
@@ -454,7 +478,7 @@ fn reaction_event(
             conversation: ConversationId(Arc::from(channel)),
             ts: ts_of(ts),
         },
-        emoji: slack_markup::emoji_ref(reaction),
+        emoji: slack_markup::reaction_ref(reaction),
         user: user_id(user),
         added,
     }

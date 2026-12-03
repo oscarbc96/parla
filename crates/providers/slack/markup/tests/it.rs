@@ -5,5 +5,6 @@
 
 mod blocks;
 mod calls;
+mod emoji;
 mod encode;
 mod mrkdwn;

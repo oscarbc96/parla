@@ -256,6 +256,56 @@ fn picker_recent_row_emoji_can_be_clicked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn picker_emits_the_first_shortcode_of_a_standard_emoji(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        themes::init_default(cx);
+        components::init(cx);
+    });
+    // A Recent entry kept under an alias (`thumbsup`) reacts as `+1`, the name a
+    // reaction chip for the same emoji carries, so the chip toggles off.
+    let alias = EmojiRef {
+        shortcode: "thumbsup".into(),
+        unicode: Some("\u{1f44d}".into()),
+        skin_tone: None,
+    };
+    let (p, vcx) = cx.add_window_view(|_, cx| {
+        let mut p = EmojiPicker::new(vec![], false, cx);
+        p.set_recent(vec![alias], cx);
+        p
+    });
+    let picked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let got = picked.clone();
+    let sub = vcx.update(|_, cx| {
+        cx.subscribe(&p, move |_, ev: &EmojiPicked, _| {
+            got.lock().unwrap().push(ev.0.shortcode.to_string())
+        })
+    });
+    std::mem::forget(sub);
+    let b = vcx
+        .debug_bounds("picker-recent-0")
+        .expect("recent cell drawn");
+    vcx.simulate_click(b.center(), gpui::Modifiers::none());
+    assert_eq!(*picked.lock().unwrap(), ["+1"]);
+}
+
+#[gpui::test]
+fn recent_row_shows_one_emoji_once_whatever_its_names(cx: &mut TestAppContext) {
+    let (_s, _v, vcx) = setup(cx, Capabilities::default());
+    let e = |c: &str| domain::EmojiRef {
+        shortcode: c.into(),
+        unicode: Some("\u{1f44d}".into()),
+        skin_tone: None,
+    };
+    let p = vcx.new(|cx| EmojiPicker::new(vec![], false, cx));
+    p.update(vcx, |p, cx| p.set_recent(vec![e("thumbsup"), e("+1")], cx));
+    let got = p.read_with(vcx, |p, _| p.recent());
+    assert_eq!(
+        got.iter().map(|e| &*e.shortcode).collect::<Vec<_>>(),
+        ["+1"]
+    );
+}
+
+#[gpui::test]
 fn picker_keyboard_reaches_the_recent_row(cx: &mut TestAppContext) {
     cx.update(|cx| {
         themes::init_default(cx);
@@ -441,7 +491,7 @@ fn add_reaction_action_opens_picker_and_reacts(cx: &mut TestAppContext) {
     let reacts = src.read_with(vcx, |s, _| s.reacts.clone());
     assert_eq!(reacts.len(), 1);
     assert_eq!(reacts[0].0, id());
-    assert_eq!(&*reacts[0].1.shortcode, "thumbsup");
+    assert_eq!(&*reacts[0].1.shortcode, "+1");
     assert!(reacts[0].2);
     assert!(
         view.read_with(vcx, |v, _| v.picker().is_none()),

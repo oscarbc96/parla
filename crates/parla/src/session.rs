@@ -1880,7 +1880,10 @@ impl WorkspaceSession {
     /// Records a use of `e` (a picked completion or a reaction): it leads the Recent list
     /// and the store keeps it for the next start.
     pub fn emoji_used(&mut self, e: EmojiRef, cx: &mut Context<Self>) {
-        self.recent_emoji.retain(|r| r.shortcode != e.shortcode);
+        let e = components::emoji_picker::canonical(e);
+        self.recent_emoji.retain(|r| {
+            !(r.shortcode == e.shortcode && r.unicode.is_some() == e.unicode.is_some())
+        });
         self.recent_emoji.insert(0, e.clone());
         self.recent_emoji.truncate(store::RECENT_EMOJI_CAP);
         let at_ms = components::now(cx).as_millisecond();
@@ -1911,11 +1914,8 @@ impl WorkspaceSession {
             },
             |s, stored, _| {
                 let mut list = std::mem::take(&mut s.recent_emoji);
-                for e in stored {
-                    if !list.iter().any(|r| r.shortcode == e.shortcode) {
-                        list.push(e);
-                    }
-                }
+                list.extend(stored);
+                let mut list = components::emoji_picker::canonical_list(list);
                 list.truncate(store::RECENT_EMOJI_CAP);
                 s.recent_emoji = list;
             },
