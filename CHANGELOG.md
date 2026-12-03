@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.6](https://github.com/oscarbc96/parla/compare/v0.0.5...v0.0.6) (2026-12-03)
+
+
+### Features
+
+* **plugins:** plugin store and install dialog that match the design ([#294](https://github.com/oscarbc96/parla/issues/294)) ([285750d](https://github.com/oscarbc96/parla/commit/285750d3ea3e8bab2c9712414c7f73f01bf1a848))
+
+
+### Fixes
+
+* **plugins:** turn off a plugin that crashed Parla while loading, instead of crashing every launch ([#296](https://github.com/oscarbc96/parla/issues/296)) ([14c89b7](https://github.com/oscarbc96/parla/commit/14c89b7d2bb0ae00be0d2c6fd7e98a303103daa2))
+
 ## [0.0.5](https://github.com/oscarbc96/parla/compare/v0.0.4...v0.0.5) (2026-12-03)
 
 
