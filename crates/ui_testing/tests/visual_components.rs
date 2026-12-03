@@ -3982,19 +3982,50 @@ const MAX_BYTES: usize = 256 * 1024;
 /// three matches (the second current).
 #[test]
 fn code_viewer() {
-    code_viewer_capture("code_viewer", false);
+    code_viewer_capture("code_viewer", false, false);
+}
+
+/// The code viewer after "Open in editor" failed to run the user's editor
+/// command: the status bar names the failure in the danger text colour.
+#[test]
+fn code_viewer_editor_failed() {
+    code_viewer_capture("code_viewer_editor_failed", false, true);
 }
 
 /// The code viewer at its minimum width in the `en-XA` pseudo-locale, so the
 /// header, toolbar, find bar and status bar fit 40% longer text.
 #[test]
 fn code_viewer_en_xa() {
-    code_viewer_capture("code_viewer_en_xa", true);
+    code_viewer_capture("code_viewer_en_xa", true, false);
 }
 
-fn code_viewer_capture(name: &str, narrow_pseudo: bool) {
+fn code_viewer_capture(name: &str, narrow_pseudo: bool, editor_failed: bool) {
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        // A configured editor command that cannot start, copies in a temp dir.
+        let _editor_dirs = editor_failed.then(|| {
+            let cfg = tempfile::tempdir().unwrap();
+            let paths = settings::ConfigPaths::at(cfg.path());
+            std::fs::write(
+                &paths.settings,
+                r#"{"composer":{"external_editor":"nope --wait"}}"#,
+            )
+            .unwrap();
+            let drafts = tempfile::tempdir().unwrap();
+            let dir = drafts.path().to_path_buf();
+            h.app().update(|cx| {
+                cx.set_global(settings::SettingsStore::load(paths));
+                cx.set_global(components::external_editor::EditorHost {
+                    spawn: std::sync::Arc::new(|_, _| {
+                        Err(std::io::Error::other("no such program"))
+                    }),
+                    open: Some(std::sync::Arc::new(|_| {})),
+                    var: std::sync::Arc::new(|_| None),
+                    dir,
+                });
+            });
+            (cfg, drafts)
+        });
         if narrow_pseudo {
             h.app().update(|cx| {
                 let xa: i18n::LanguageIdentifier = i18n::PSEUDO.parse().unwrap();
@@ -4044,6 +4075,11 @@ fn code_viewer_capture(name: &str, narrow_pseudo: bool) {
         w.update(h.app(), |viewer, _, cx| viewer.find_next(cx))
             .unwrap();
         h.settle();
+        if editor_failed {
+            w.update(h.app(), |viewer, _, cx| viewer.open_in_editor(cx))
+                .unwrap();
+            h.settle();
+        }
         let img = h.capture(w.into()).unwrap();
         assert_matches(SUITE, name, &v, &img, Tolerance::default());
     }

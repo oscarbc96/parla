@@ -44,8 +44,11 @@ pub fn is_code(f: &FileRef) -> bool {
 pub fn whole_preview(f: &FileRef) -> Option<&str> {
     let p = f.preview.as_deref()?;
     // No line count and no size: the preview may be only part of the file.
+    // A line count alone is not enough: a minified file is one line long.
     let whole = match f.lines {
-        Some(total) => p.lines().count() >= total as usize,
+        Some(total) => {
+            p.lines().count() >= total as usize && (f.size == 0 || f.size <= p.len() as u64)
+        }
         None => f.size > 0 && f.size <= p.len() as u64,
     };
     whole.then_some(p)

@@ -16,9 +16,13 @@ use gpui::{App, Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use parla::code_viewer::{CodeHost, CodeViewer};
 
 fn code_file(preview: Option<&str>, size: u64) -> FileRef {
+    code_file_named("theme_loader.rs", preview, size)
+}
+
+fn code_file_named(name: &str, preview: Option<&str>, size: u64) -> FileRef {
     FileRef {
         id: FileId(Arc::from("F1")),
-        name: Arc::from("theme_loader.rs"),
+        name: Arc::from(name),
         title: None,
         mime: Arc::from("text/plain"),
         size,
@@ -580,7 +584,8 @@ fn settings_with(cx: &mut TestAppContext, json: &str) {
     cx.update(|cx| cx.set_global(settings::SettingsStore::load(paths)));
 }
 
-/// Open in editor with no editor command: a private copy, named as the file,
+/// Open in editor with no editor command: a private copy, named as the file
+/// plus `.txt` unless it is already a text type (a sender picks the name),
 /// goes to the system's default app (never `$VISUAL`); closing the viewer
 /// deletes it.
 #[gpui::test]
@@ -604,9 +609,13 @@ fn open_in_editor_hands_a_named_copy_to_the_default_app(cx: &mut TestAppContext)
     assert!(file.starts_with(root.path()));
     assert_eq!(
         file.file_name().and_then(|n| n.to_str()),
-        Some("theme_loader.rs")
+        Some("theme_loader.rs.txt"),
+        "an inert type, so the system never runs it"
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    // Marked as from the internet, like a download (macOS and Windows).
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    assert!(parla::quarantine::is_marked(&file));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -636,4 +645,270 @@ fn open_in_editor_runs_the_editor_command(cx: &mut TestAppContext) {
     let (argv, file) = &seen.spawns[0];
     assert_eq!(argv, &["zed", "--wait"], "split without a shell");
     assert_eq!(std::fs::read_to_string(file).unwrap(), "a\n");
+}
+
+/// A sender picks the file name: the system opener must never get a type it
+/// would run.
+#[gpui::test]
+fn open_in_editor_gives_the_default_app_an_inert_name(cx: &mut TestAppContext) {
+    for (name, want) in [
+        ("run.command", "run.command.txt"),
+        ("a.bat.", "a.bat.txt"),
+        ("notes.TXT", "notes.TXT"),
+        ("Makefile", "Makefile.txt"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let seen = editor_host(cx, root.path());
+        let (w, _) = open_with(
+            cx,
+            code_file_named(name, Some("echo hi\n"), 8),
+            Ok(Vec::new()),
+            Host::default(),
+        );
+        let vcx = draw(cx, w);
+        click(vcx, "code-viewer-open-in-editor");
+        let seen = seen.lock().unwrap();
+        let file = &seen.opened[0];
+        assert_eq!(file.file_name().and_then(|n| n.to_str()), Some(want));
+    }
+}
+
+/// A configured editor keeps the file's own name (syntax highlighting); a
+/// "command" that is the system opener is treated like no command, unless it
+/// names a specific app (`open -a`).
+#[gpui::test]
+fn open_in_editor_keeps_the_name_for_an_editor_and_not_for_the_system_opener(
+    cx: &mut TestAppContext,
+) {
+    for (setting, want) in [
+        ("zed --wait", "run.command"),
+        ("open", "run.command.txt"),
+        ("env xdg-open", "run.command.txt"),
+        ("open -a TextEdit", "run.command"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        settings_with(
+            cx,
+            &format!(r#"{{"composer":{{"external_editor":"{setting}"}}}}"#),
+        );
+        let seen = editor_host(cx, root.path());
+        let (w, _) = open_with(
+            cx,
+            code_file_named("run.command", Some("a\n"), 2),
+            Ok(Vec::new()),
+            Host::default(),
+        );
+        let vcx = draw(cx, w);
+        click(vcx, "code-viewer-open-in-editor");
+        let seen = seen.lock().unwrap();
+        let (_, file) = &seen.spawns[0];
+        assert_eq!(
+            file.file_name().and_then(|n| n.to_str()),
+            Some(want),
+            "{setting}"
+        );
+    }
+}
+
+/// A preview that is only part of the file is never exported as the file.
+#[gpui::test]
+fn open_in_editor_is_not_offered_for_a_truncated_preview(cx: &mut TestAppContext) {
+    let root = tempfile::tempdir().unwrap();
+    let seen = editor_host(cx, root.path());
+    // The preview is 4 bytes of a 10 000 byte file and the download fails.
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("part"), 10_000),
+        Err(MediaError::Network("offline".into())),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    assert!(
+        vcx.debug_bounds("code-viewer-open-in-editor").is_none(),
+        "no button while the whole file is not shown"
+    );
+    w.update(cx, |v, _, cx| v.open_in_editor(cx)).unwrap();
+    let seen = seen.lock().unwrap();
+    assert!(seen.opened.is_empty() && seen.spawns.is_empty());
+    assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+/// A launch failure shows in the viewer's status bar and goes on the next
+/// attempt.
+#[gpui::test]
+fn open_in_editor_shows_a_launch_failure_until_the_next_attempt(cx: &mut TestAppContext) {
+    use components::external_editor::EditorHost;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let root = tempfile::tempdir().unwrap();
+    settings_with(cx, r#"{"composer":{"external_editor":"nope --wait"}}"#);
+    let _seen = editor_host(cx, root.path());
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+    });
+    let fail = Arc::new(AtomicBool::new(true));
+    let f2 = fail.clone();
+    cx.update(|cx| {
+        let mut host = cx.global::<EditorHost>().clone();
+        host.spawn = Arc::new(move |_, _| {
+            if f2.load(Ordering::SeqCst) {
+                Err(std::io::Error::other("no such program"))
+            } else {
+                Ok(Box::new(|| {}))
+            }
+        });
+        cx.set_global(host);
+    });
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-editor-failed").is_none());
+    click(vcx, "code-viewer-open-in-editor");
+    assert!(
+        vcx.debug_bounds("code-viewer-editor-failed").is_some(),
+        "the status bar says the editor did not run"
+    );
+    let text = w
+        .read_with(vcx, |v, _| v.editor_notice().map(str::to_string))
+        .unwrap()
+        .expect("text");
+    assert!(
+        text.contains("Could not run composer.external_editor"),
+        "{text}"
+    );
+    fail.store(false, Ordering::SeqCst);
+    click(vcx, "code-viewer-open-in-editor");
+    assert!(
+        vcx.debug_bounds("code-viewer-editor-failed").is_none(),
+        "a success clears it"
+    );
+}
+
+/// A launch failure is about the file it happened on: showing another file in
+/// the reused window drops the notice.
+#[gpui::test]
+fn a_launch_failure_notice_does_not_follow_to_the_next_file(cx: &mut TestAppContext) {
+    use components::external_editor::EditorHost;
+    let root = tempfile::tempdir().unwrap();
+    settings_with(cx, r#"{"composer":{"external_editor":"nope --wait"}}"#);
+    let _seen = editor_host(cx, root.path());
+    cx.update(|cx| {
+        i18n::gpui::init(
+            cx,
+            &[components::catalog(), parla::catalog()],
+            i18n::LocalePref::Code("en".parse().unwrap()),
+        );
+        let mut host = cx.global::<EditorHost>().clone();
+        host.spawn = Arc::new(|_, _| Err(std::io::Error::other("no such program")));
+        cx.set_global(host);
+    });
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-open-in-editor");
+    assert!(vcx.debug_bounds("code-viewer-editor-failed").is_some());
+    let b = code_file_named("other.rs", Some("b\n"), 2);
+    let fetcher: Arc<dyn MediaFetcher> = Arc::new(Body {
+        body: Ok(Vec::new()),
+        calls: Arc::default(),
+    });
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(
+            gallery(b),
+            Some(fetcher),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-viewer-editor-failed").is_none());
+    let notice = w
+        .read_with(vcx, |v, _| v.editor_notice().map(str::to_string))
+        .unwrap();
+    assert!(notice.is_none(), "{notice:?}");
+}
+
+/// A copy that cannot be written says so without blaming the editor command.
+#[gpui::test]
+fn open_in_editor_names_a_failed_copy_without_blaming_the_command(cx: &mut TestAppContext) {
+    use components::external_editor::EditorHost;
+    let root = tempfile::tempdir().unwrap();
+    let _seen = editor_host(cx, root.path());
+    let blocker = root.path().join("not-a-folder");
+    std::fs::write(&blocker, "x").unwrap();
+    cx.update(|cx| {
+        let mut host = cx.global::<EditorHost>().clone();
+        host.dir = blocker.clone();
+        cx.set_global(host);
+    });
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    click(vcx, "code-viewer-open-in-editor");
+    let text = w
+        .read_with(vcx, |v, _| v.editor_notice().map(str::to_string))
+        .unwrap()
+        .expect("text");
+    assert!(!text.contains("command"), "{text}");
+}
+
+/// The Open in editor button goes away while the viewer loads another file;
+/// focus must not be left on a control that is no longer drawn.
+#[gpui::test]
+fn focus_falls_back_to_the_viewer_when_open_in_editor_goes_away(cx: &mut TestAppContext) {
+    let (w, _) = open_with(
+        cx,
+        code_file(Some("a\n"), 2),
+        Ok(Vec::new()),
+        Host::default(),
+    );
+    let vcx = draw(cx, w);
+    assert!(vcx.debug_bounds("code-viewer-open-in-editor").is_some());
+    w.update(vcx, |v, window, cx| {
+        v.focus_control_for_tests("code-viewer-open-in-editor", window, cx)
+    })
+    .unwrap();
+    let state = |vcx: &mut VisualTestContext| {
+        w.update(vcx, |v, window, _| v.focus_state_for_tests(window))
+            .unwrap()
+    };
+    assert_eq!(state(vcx), "editor");
+    let fetcher: Arc<dyn MediaFetcher> = Arc::new(Hanging {
+        in_flight: Arc::default(),
+        started: Arc::default(),
+    });
+    w.update(vcx, |v, window, cx| {
+        v.set_gallery(
+            gallery(code_file_named("b.rs", None, 10_000)),
+            Some(fetcher),
+            Rc::new(Host::default()),
+            window,
+            cx,
+        )
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("code-viewer-open-in-editor").is_none());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert_ne!(state(vcx), "editor", "focus left on an unmounted button");
 }

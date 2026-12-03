@@ -462,8 +462,14 @@ texto predeterminada del sistema. Un editor de terminal como `vim` no puede
 funcionar sin terminal, así que se omite.
 
 **Abrir en el editor** del visor de código usa el mismo comando para una copia
-de solo lectura del archivo. Vacío, abre la copia en la app predeterminada del
-sistema para ese tipo de archivo.
+de solo lectura del archivo, con el nombre del archivo para que el editor
+reconozca el lenguaje. Vacío, o cuando el comando es en sí un abridor del
+sistema como `open` o `xdg-open`, abre la copia en la app predeterminada del
+sistema, y Parla añade `.txt` al nombre de la copia (`run.command` se abre como
+`run.command.txt`) salvo que ya acabe en `.txt`, `.md` o `.log`, de modo que un
+archivo que te envían nunca se abre como programa. Un comando que nombra una
+app, como `open -a TextEdit`, conserva el nombre del archivo. Si el comando no
+se puede iniciar, la barra de estado del visor de código lo indica.
 
 ## Archivos y capas
 

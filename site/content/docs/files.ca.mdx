@@ -51,10 +51,16 @@ tanca la cerca i un segon Escape tanca la finestra.
 **Obre a l'editor** obre una còpia del fitxer al teu propi editor: l'ordre de
 `composer.external_editor` (consulta [Paràmetres](/parla/ca/docs/settings/#compositor))
 si n'has configurat una, i si no l'app predeterminada del sistema per a aquest
-tipus de fitxer. La còpia conserva el nom del fitxer, així l'editor reconeix el
-llenguatge, i només tu la pots llegir. És per llegir: els canvis que hi facis no
-tornen a la conversa. Parla esborra la còpia quan tanques el visor de codi, o a
-l'inici següent si Parla es va tancar abans.
+tipus de fitxer. Amb el teu propi editor la còpia conserva el nom del fitxer, així
+que reconeix el llenguatge. Per a l'app predeterminada del sistema, Parla afegeix
+`.txt` al nom (`run.command` s'obre com a `run.command.txt`) tret que ja acabi en
+`.txt`, `.md` o `.log`, de manera que un fitxer que t'envien mai s'obre com a
+programa. El botó apareix quan el fitxer sencer està carregat, mai amb una
+previsualització tallada. Si l'ordre del teu editor no es pot iniciar, la barra
+d'estat del visor de codi ho indica. Només tu pots llegir la còpia, i és per
+llegir: els canvis que hi facis no tornen a la conversa. Parla esborra la còpia
+quan tanques el visor de codi, o a l'inici següent si Parla es va tancar
+abans.
 
 Els fragments mostren una previsualització de com a màxim 400 línies o 64 KB. Quan
 la previsualització és només una part del fitxer, la targeta ho indica, **Copia la

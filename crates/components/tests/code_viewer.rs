@@ -108,6 +108,34 @@ fn fetched_text_is_kept_in_place_and_copy_shares_it() {
 }
 
 #[test]
+fn a_line_count_alone_does_not_make_a_short_preview_whole() {
+    // A one-line minified file: the preview holds its first bytes and the
+    // line count (1) is already met.
+    let mut f = file("a.js", "text/plain", FileKind::Snippet, 500_000);
+    f.preview = Some(Arc::from("var a=1;"));
+    f.lines = Some(1);
+    assert_eq!(whole_preview(&f), None, "500 000 bytes behind 8: fetch");
+    // Bytes, not characters: 4 chars are 8 bytes of the 8-byte file.
+    f.preview = Some(Arc::from("éééé"));
+    f.size = 8;
+    assert!(whole_preview(&f).is_some(), "size in bytes matches");
+    f.size = 4;
+    assert!(
+        whole_preview(&f).is_some(),
+        "a smaller size never hides text"
+    );
+    f.size = 9;
+    assert_eq!(whole_preview(&f), None, "one byte more than the preview");
+    // A normal whole preview, and one whose size is unknown (0), count.
+    f.preview = Some(Arc::from("fn a() {}\nfn b() {}\n"));
+    f.lines = Some(2);
+    f.size = 20;
+    assert!(whole_preview(&f).is_some());
+    f.size = 0;
+    assert!(whole_preview(&f).is_some());
+}
+
+#[test]
 fn a_preview_of_unknown_size_and_lines_may_be_partial() {
     let mut f = file("a.rs", "text/plain", FileKind::Snippet, 0);
     f.preview = Some(Arc::from("fn a() {}\n"));

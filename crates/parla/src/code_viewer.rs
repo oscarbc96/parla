@@ -190,6 +190,8 @@ struct Labels {
     find_region: SharedString,
     empty: SharedString,
     note: Option<(&'static str, SharedString)>,
+    /// The last "Open in editor" failure.
+    editor_error: Option<SharedString>,
     size: Option<SharedString>,
     lines: SharedString,
     code_region: SharedString,
@@ -203,6 +205,15 @@ struct Controls {
     copy: FocusHandle,
     download: FocusHandle,
     editor: FocusHandle,
+}
+
+/// Why "Open in editor" did not open anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditorError {
+    /// The private copy could not be written.
+    Copy,
+    /// The editor command could not be started.
+    Command,
 }
 
 /// Copies handed to an editor that one viewer keeps; the oldest is deleted
@@ -235,6 +246,9 @@ pub struct CodeViewer {
     /// Private copies opened in the user's editor ("Open in editor"), each
     /// deleted with the viewer (or at the next start).
     editor_copies: std::collections::VecDeque<components::external_editor::DraftFile>,
+    /// Why the last "Open in editor" did not open; shown in the status bar
+    /// until the next attempt.
+    editor_error: Option<EditorError>,
     _subs: Vec<Subscription>,
 }
 
@@ -306,6 +320,7 @@ impl CodeViewer {
             cache: LineCache::default(),
             labels: Labels::default(),
             editor_copies: std::collections::VecDeque::new(),
+            editor_error: None,
             _subs: vec![on_input, on_settings, on_locale],
         };
         v.load(cx);
@@ -328,6 +343,11 @@ impl CodeViewer {
         self.host = host;
         self.close_find(window, cx);
         self.load(cx);
+        // The Open in editor button is not drawn until the file is loaded;
+        // focus must not stay on it.
+        if self.load != Load::Ready && self.controls.editor.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     fn item(&self) -> Option<&ViewerItem> {
@@ -338,6 +358,8 @@ impl CodeViewer {
         // Dropping the task drops the fetch, which aborts its download.
         self.task = None;
         self.copied = false;
+        // A launch failure belongs to the file it was for.
+        self.editor_error = None;
         let Some(f) = self.item().map(|it| it.file.clone()) else {
             self.set_doc(None, Load::Failed, cx);
             return;
@@ -445,9 +467,23 @@ impl CodeViewer {
             "code-viewer-numbers" => &c.numbers,
             "code-viewer-copy" => &c.copy,
             "code-viewer-download" => &c.download,
+            "code-viewer-open-in-editor" => &c.editor,
             _ => panic!("no control {id}"),
         };
         window.focus(h, cx);
+    }
+
+    /// Whether focus is on the viewer itself or on the Open in editor button
+    /// (tests).
+    #[doc(hidden)]
+    pub fn focus_state_for_tests(&self, window: &Window) -> &'static str {
+        if self.controls.editor.is_focused(window) {
+            "editor"
+        } else if self.focus.is_focused(window) {
+            "viewer"
+        } else {
+            "other"
+        }
     }
 
     /// Scrolls line `ix` to the top (tests).
@@ -511,16 +547,33 @@ impl CodeViewer {
         }
     }
 
-    /// Opens a private copy of the text, named as the file, in the user's
-    /// editor (`composer.external_editor`) or the system's default app for
-    /// its type. A read-only hand-off: edits there do not come back.
+    /// Opens a private copy of the text in the user's editor
+    /// (`composer.external_editor`) or the system's default app for its
+    /// type. A read-only hand-off: edits there do not come back. Only the
+    /// whole file is exported, never a truncated preview. The sender picks
+    /// the file name, so the system opener gets an inert one
+    /// (`run.command` becomes `run.command.txt`); a real editor keeps the
+    /// name. The copy is marked as from the internet, like a download. A
+    /// failure to make the copy or to run the editor command shows in the
+    /// status bar until the next attempt; the system opener's own failures
+    /// are only logged (GPUI does not report them).
     pub fn open_in_editor(&mut self, cx: &mut Context<Self>) {
-        use components::external_editor::{DraftFile, EditorHost, open_for_viewing};
+        use components::external_editor::{
+            DraftFile, EditorHost, open_for_viewing, viewing_file_name,
+        };
+        if self.load != Load::Ready {
+            return;
+        }
+        self.set_editor_error(None, cx);
         let Some(doc) = &self.doc else { return };
-        let name = self
-            .item()
-            .map(|it| it.file.name.to_string())
-            .unwrap_or_default();
+        let setting = components::live_settings::external_editor(cx);
+        let name = viewing_file_name(
+            &setting,
+            &self
+                .item()
+                .map(|it| it.file.name.to_string())
+                .unwrap_or_default(),
+        );
         let host = cx
             .try_global::<EditorHost>()
             .cloned()
@@ -529,18 +582,36 @@ impl CodeViewer {
             Ok(c) => c,
             Err(e) => {
                 crate::log::error(&format!("code viewer: editor copy: {e}"));
+                self.set_editor_error(Some(EditorError::Copy), cx);
                 return;
             }
         };
-        let setting = components::live_settings::external_editor(cx);
+        // The system asks before running or opening it.
+        if let Err(e) = crate::quarantine::mark(copy.path(), components::now_secs(cx)) {
+            crate::log::warn(&format!("could not mark an editor copy: {:?}", e.kind()));
+        }
         if let Err(e) = open_for_viewing(&host, &setting, copy.path(), cx) {
             crate::log::error(&format!("code viewer: open in editor: {e}"));
+            self.set_editor_error(Some(EditorError::Command), cx);
             return;
         }
         if self.editor_copies.len() >= EDITOR_COPIES_MAX {
             self.editor_copies.pop_front();
         }
         self.editor_copies.push_back(copy);
+    }
+
+    /// The words shown when the last "Open in editor" failed (tests).
+    pub fn editor_notice(&self) -> Option<&str> {
+        self.labels.editor_error.as_deref()
+    }
+
+    fn set_editor_error(&mut self, e: Option<EditorError>, cx: &mut Context<Self>) {
+        if self.editor_error != e {
+            self.editor_error = e;
+            self.relabel(cx);
+            cx.notify();
+        }
     }
 
     fn jump(&mut self, cx: &mut Context<Self>) {
@@ -810,6 +881,10 @@ impl CodeViewer {
             find_region: s(t!(l, "code-viewer-find-placeholder")),
             empty: s(empty),
             note,
+            editor_error: self.editor_error.map(|e| match e {
+                EditorError::Copy => s(t!(l, "code-viewer-open-in-editor-failed")),
+                EditorError::Command => s(t!(l, "code-viewer-open-in-editor-failed-command")),
+            }),
             size: item
                 .as_ref()
                 .map(|it| components::files::format_size(it.file.size, &l).into()),
@@ -1170,7 +1245,7 @@ impl Render for CodeViewer {
                 ))
             })
             // A read-only copy in the user's editor (board: after Download).
-            .when(has_doc, |d| {
+            .when(has_doc && self.load == Load::Ready, |d| {
                 let this = this.clone();
                 d.child(
                     tool_button(
@@ -1348,33 +1423,55 @@ impl Render for CodeViewer {
                     .truncate()
                     .child(text)
             }))
-            .child(div().flex_1())
-            .when(has_doc, |d| {
-                d.child(
-                    div()
-                        .debug_selector(|| "code-viewer-encoding".into())
-                        .child(lb.encoding.clone()),
-                )
-            })
-            .children(
-                lb.line_ending
-                    .clone()
-                    .map(|e| div().debug_selector(|| "code-viewer-eol".into()).child(e)),
-            )
-            .children(lb.indent.clone().map(|i| {
+            // Not by colour alone: the words say it failed.
+            .children(lb.editor_error.clone().map(|text| {
+                // Truncated in a narrow window: the tooltip has all of it.
                 div()
-                    .debug_selector(|| "code-viewer-indent".into())
-                    .child(i)
+                    .id("code-viewer-editor-failed")
+                    .tooltip(components::reactions::tooltip_shared(text.clone()))
+                    .debug_selector(|| "code-viewer-editor-failed".into())
+                    .role(gpui::Role::Alert)
+                    .aria_label(text.clone())
+                    .min_w_0()
+                    .truncate()
+                    .text_color(cx.theme().status().error)
+                    .child(text)
             }))
-            .children(lb.size.clone())
-            .when(has_doc, |d| {
-                d.child(
-                    div()
-                        .debug_selector(|| "code-viewer-lines".into())
-                        .child(lb.lines.clone()),
-                )
-            })
-            .children(lb.language.clone());
+            .child(div().flex_1())
+            // Never squeezed by a long notice.
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(m::SPACE_6)
+                    .when(has_doc, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "code-viewer-encoding".into())
+                                .child(lb.encoding.clone()),
+                        )
+                    })
+                    .children(
+                        lb.line_ending
+                            .clone()
+                            .map(|e| div().debug_selector(|| "code-viewer-eol".into()).child(e)),
+                    )
+                    .children(lb.indent.clone().map(|i| {
+                        div()
+                            .debug_selector(|| "code-viewer-indent".into())
+                            .child(i)
+                    }))
+                    .children(lb.size.clone())
+                    .when(has_doc, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "code-viewer-lines".into())
+                                .child(lb.lines.clone()),
+                        )
+                    })
+                    .children(lb.language.clone()),
+            );
 
         div()
             .id("code-viewer")

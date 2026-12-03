@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use components::external_editor::{
-    DraftFile, Launch, SplitError, resolve, safe_file_name, split_command, sweep_leftovers,
-    watch_file,
+    DraftFile, Launch, SplitError, inert_file_name, opens_with_system, resolve, safe_file_name,
+    split_command, sweep_leftovers, watch_file,
 };
 use futures::StreamExt as _;
 
@@ -243,4 +243,153 @@ fn leftovers_of_an_earlier_run_are_swept() {
         "a link is removed, not followed"
     );
     sweep_leftovers(&root.path().join("missing"));
+}
+
+#[test]
+fn a_received_name_is_made_inert_for_the_system_opener() {
+    for (name, want) in [
+        ("notes.txt", "notes.txt"),
+        ("README.MD", "README.MD"),
+        ("a.Log", "a.Log"),
+        ("run.command", "run.command.txt"),
+        ("x.terminal", "x.terminal.txt"),
+        ("a.bat", "a.bat.txt"),
+        ("a.desktop", "a.desktop.txt"),
+        ("page.html", "page.html.txt"),
+        ("theme_loader.rs", "theme_loader.rs.txt"),
+        ("Makefile", "Makefile.txt"),
+        (".bashrc", ".bashrc.txt"),
+        (".txt", ".txt.txt"),
+        // Windows strips trailing dots and spaces: the real type is `bat`.
+        ("a.bat.", "a.bat.txt"),
+        ("a.bat. .", "a.bat.txt"),
+        ("a.bat ", "a.bat.txt"),
+        ("a.txt ", "a.txt"),
+        ("a.txt.", "a.txt"),
+        // An alternate data stream name is not a type.
+        ("a.txt:evil.bat", "a.txt_evil.bat.txt"),
+        ("", "snippet.txt"),
+        ("..", "snippet.txt"),
+        ("CON", "_CON.txt"),
+        ("nul.md", "_nul.md"),
+        ("../../x.sh", "x.sh.txt"),
+    ] {
+        assert_eq!(inert_file_name(name), want, "{name:?}");
+    }
+}
+
+#[test]
+fn an_editor_command_that_is_the_system_opener_counts_as_the_system_opener() {
+    for setting in [
+        "",
+        "   ",
+        "open",
+        "/usr/bin/open",
+        "env xdg-open",
+        "env FOO=1 /usr/bin/open",
+        "sh -c 'open \"$0\"'",
+        "bash -c 'true; xdg-open \"$1\"'",
+        "kde-open6",
+        "kioclient6 exec",
+        "mimeopen -n",
+        "run-mailcap",
+        "handlr open",
+        "dde-open",
+        "cygstart",
+        "osascript -e x",
+        "cmd /c start",
+        "cmd /c",
+        "cmd",
+        "cmd /c code",
+        "cmd /c \"start /wait\"",
+        "cmd /c call start",
+        "cmd /c \"\"",
+        "kfmclient exec",
+        "see",
+        "mimeo",
+        "rifle",
+        "nautilus",
+        "dolphin",
+        "open -a Finder",
+        "open -a",
+        "open --args -a TextEdit",
+        "open -R",
+        "xdg-open",
+        "gio open",
+        "start",
+        "C:/Windows/explorer.exe",
+        "OPEN",
+        "'open'",
+    ] {
+        assert!(opens_with_system(setting), "{setting:?}");
+    }
+    for setting in [
+        "zed --wait",
+        "code -w",
+        "/usr/local/bin/subl -w",
+        "vim",
+        "/Applications/My Editor.app/bin/ed --wait",
+        // The user chose a specific app.
+        "open -a TextEdit",
+        "open -b com.apple.TextEdit",
+        "/usr/bin/open -a 'Sublime Text'",
+        "open -na TextEdit",
+        "code.cmd --wait",
+    ] {
+        assert!(!opens_with_system(setting), "{setting:?}");
+    }
+}
+
+#[test]
+fn safe_names_work_for_every_platform_and_every_launcher() {
+    for (name, want) in [
+        ("a.txt:evil.bat", "a.txt_evil.bat"),
+        ("a<b>c|d\"e?f*g.rs", "a_b_c_d_e_f_g.rs"),
+        ("a.rs.", "a.rs"),
+        ("a.rs ", "a.rs"),
+        ("CON", "_CON"),
+        ("con.rs", "_con.rs"),
+        ("Aux.tar.gz", "_Aux.tar.gz"),
+        ("NUL ", "_NUL"),
+        ("COM1.txt", "_COM1.txt"),
+        ("LPT9", "_LPT9"),
+        ("console.rs", "console.rs"),
+        ("COM10.rs", "COM10.rs"),
+        ("com0", "com0"),
+        ("COM\u{b9}.txt", "_COM\u{b9}.txt"),
+        ("lpt\u{b3}", "_lpt\u{b3}"),
+        ("a&b^c%d!e.rs", "a_b_c_d_e.rs"),
+    ] {
+        assert_eq!(safe_file_name(name), want, "{name:?}");
+    }
+}
+
+#[test]
+fn long_names_are_capped_in_bytes_on_a_char_boundary_keeping_the_extension() {
+    let long = format!("{}.rs", "a".repeat(400));
+    let got = safe_file_name(&long);
+    assert_eq!(got.len(), 255);
+    assert!(got.ends_with(".rs"));
+    // Multi-byte characters: never cut inside one.
+    let wide = format!("{}.rs", "é".repeat(300));
+    let got = safe_file_name(&wide);
+    assert!(got.len() <= 255 && got.ends_with(".rs"), "{}", got.len());
+    assert!(got.starts_with('é'));
+    // The appended `.txt` counts too.
+    let long = "b".repeat(300);
+    let got = inert_file_name(&long);
+    assert_eq!(got.len(), 255);
+    assert!(got.ends_with(".txt"));
+    let got = inert_file_name(&format!("{}.command", "c".repeat(300)));
+    assert!(got.len() <= 255 && got.ends_with(".txt"), "{got}");
+    // A huge "extension" is no extension; the name is just cut.
+    let got = safe_file_name(&format!("a.{}", "x".repeat(400)));
+    assert_eq!(got.len(), 255);
+}
+
+#[test]
+fn a_cut_that_leaves_only_dots_falls_back_to_the_default_name() {
+    let name = format!("{}{}", ".".repeat(300), "x".repeat(40));
+    assert_eq!(safe_file_name(&name), "snippet.txt");
+    assert_eq!(inert_file_name(&name), "snippet.txt");
 }

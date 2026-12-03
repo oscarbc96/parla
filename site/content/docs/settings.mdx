@@ -442,8 +442,14 @@ app. A terminal editor such as `vim` cannot run without a terminal, so it is
 skipped.
 
 The code viewer's **Open in editor** uses the same command for a read-only
-copy of the file. Left empty, it opens the copy in your system's default app
-for that file type instead.
+copy of the file, named as the file so the editor picks the language. Left
+empty, or when the command is itself a system opener such as `open` or
+`xdg-open`, it opens the copy in your system's default app instead, and Parla
+adds `.txt` to the copy's name (`run.command` opens as `run.command.txt`)
+unless it already ends in `.txt`, `.md` or `.log`, so a file someone sent you
+is never opened as a program. A command that names an app, such as
+`open -a TextEdit`, keeps the file's name. If the command cannot be started, the
+code viewer's status bar says so.
 
 ## Files and layering
 

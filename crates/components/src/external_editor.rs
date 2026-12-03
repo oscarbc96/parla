@@ -208,20 +208,245 @@ impl DraftFile {
     }
 }
 
-/// The last part of `name` (a file name from a conversation) with control
-/// characters replaced, never a path, `.` or `..`; `snippet.txt` when
-/// nothing usable is left.
+/// The longest file name kept, in bytes (what common file systems allow).
+const NAME_MAX_BYTES: usize = 255;
+
+/// Longest extension kept whole when a long name is shortened.
+const EXT_KEEP_MAX_BYTES: usize = 32;
+
+/// Names Windows reserves for devices, with or without an extension.
+const WINDOWS_RESERVED: &[&str] = &[
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "CONIN$",
+    "CONOUT$",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
+];
+
+/// `name` cut to `max` bytes on a character boundary, keeping a short
+/// extension (`.rs`) whole and shortening what is before it. Trailing dots
+/// and spaces left by the cut are dropped; `snippet.txt` when nothing is left.
+fn cap_name(name: &str, max: usize) -> String {
+    let capped = cut_name(name, max);
+    let trimmed = capped.trim_end_matches(['.', ' ']);
+    if trimmed.is_empty() {
+        "snippet.txt".into()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn cut_name(name: &str, max: usize) -> String {
+    if name.len() <= max {
+        return name.to_string();
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.len() < EXT_KEEP_MAX_BYTES => {
+            (stem, &name[stem.len()..])
+        }
+        _ => (name, ""),
+    };
+    let room = max - ext.len();
+    let mut end = room.min(stem.len());
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{ext}", &stem[..end])
+}
+
+/// The last part of `name` (a file name from a conversation) made safe on
+/// every platform: control characters and `: < > | " ? * & ^ % !` replaced
+/// with `_` (`:` starts a Windows alternate data stream; the rest are special
+/// to a Windows shell), trailing dots and spaces
+/// dropped (Windows strips them), a Windows device name (`CON`, `nul.txt`)
+/// prefixed with `_`, and at most 255 bytes with the extension kept. Never a
+/// path, `.` or `..`; `snippet.txt` when nothing usable is left.
 pub fn safe_file_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let clean: String = last
         .chars()
-        .map(|c| if c.is_control() { '_' } else { c })
+        .map(|c| {
+            if c.is_control()
+                || matches!(
+                    c,
+                    ':' | '<' | '>' | '|' | '"' | '?' | '*' | '&' | '^' | '%' | '!'
+                )
+            {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
-    let trimmed = clean.trim();
+    let trimmed = clean.trim().trim_end_matches(['.', ' ']);
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         return "snippet.txt".into();
     }
-    trimmed.to_string()
+    let base = trimmed.split('.').next().unwrap_or_default().trim_end();
+    let reserved = WINDOWS_RESERVED
+        .iter()
+        .any(|r| r.eq_ignore_ascii_case(base));
+    let named = if reserved {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    cap_name(&named, NAME_MAX_BYTES)
+}
+
+/// Extensions treated as plain text (never a program).
+const INERT_EXTENSIONS: &[&str] = &["txt", "md", "log"];
+
+/// `name` (from a conversation) made safe to hand to the system's default
+/// app: [`safe_file_name`], then `.txt` appended unless the extension is
+/// `txt`, `md` or `log` (any case), within 255 bytes. A sender cannot pick a
+/// type the OS would run (`.command`, `.terminal`, `.bat`, `.desktop`,
+/// `.html`, ...). It lowers the risk; it does not promise an app never
+/// treats the text specially.
+pub fn inert_file_name(name: &str) -> String {
+    let safe = safe_file_name(name);
+    let inert = safe.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && INERT_EXTENSIONS.iter().any(|i| i.eq_ignore_ascii_case(ext))
+    });
+    if inert {
+        safe
+    } else {
+        cap_name(&format!("{safe}.txt"), NAME_MAX_BYTES)
+    }
+}
+
+/// Programs that only forward the file to the system's default app.
+const SYSTEM_OPENERS: &[&str] = &[
+    "open",
+    "xdg-open",
+    "gio",
+    "gnome-open",
+    "kde-open",
+    "kde-open5",
+    "kde-open6",
+    "kioclient",
+    "kioclient5",
+    "kioclient6",
+    "exo-open",
+    "gvfs-open",
+    "mimeopen",
+    "mimeo",
+    "kfmclient",
+    "see",
+    "rifle",
+    "nautilus",
+    "dolphin",
+    "run-mailcap",
+    "handlr",
+    "dde-open",
+    "cygstart",
+    "wslview",
+    "osascript",
+    "start",
+    "explorer",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "rundll32",
+];
+
+/// The program name in `word`: last path segment, lower case, without a
+/// Windows executable suffix.
+fn program_name(word: &str) -> String {
+    let base = word
+        .rsplit(['/', '\\', ':'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ["exe", "cmd", "bat", "com"]
+        .iter()
+        .find_map(|e| base.strip_suffix(&format!(".{e}")))
+        .map_or_else(|| base.clone(), str::to_string)
+}
+
+fn is_opener(word: &str) -> bool {
+    SYSTEM_OPENERS.contains(&program_name(word).as_str())
+}
+
+/// Whether `args` (after the program) name an app for `open`: `-a`, `-b`,
+/// `-na` or `-nb` followed by a value, before any `--args`, and that app is
+/// not the file manager.
+fn open_names_an_app(args: &[String]) -> bool {
+    let end = args
+        .iter()
+        .position(|a| a == "--args")
+        .unwrap_or(args.len());
+    let args = &args[..end];
+    args.iter().enumerate().any(|(i, a)| {
+        matches!(a.as_str(), "-a" | "-b" | "-na" | "-nb")
+            && args.get(i + 1).is_some_and(|v| {
+                let v = v.to_ascii_lowercase();
+                !v.starts_with('-')
+                    && !matches!(v.as_str(), "finder" | "finder.app" | "com.apple.finder")
+            })
+    })
+}
+
+/// Whether opening a file under `setting` ends in the system's default app:
+/// no usable command, or a command with a system opener anywhere in it (a
+/// word of its own, or a word inside a `sh -c` string, so `env xdg-open` and
+/// `sh -c 'open "$0"'` count; so does any `cmd`). One form names the app the
+/// user chose and so does not count: `open -a App` / `open -b id` (not
+/// Finder, and with a value before any `--args`). A direct `code.cmd` is not
+/// `cmd`. Wrapper scripts are not looked into.
+pub fn opens_with_system(setting: &str) -> bool {
+    let Ok(argv) = split_command(setting) else {
+        return true;
+    };
+    let Some(program) = argv.first() else {
+        return true;
+    };
+    if program_name(program) == "open" && open_names_an_app(&argv[1..]) {
+        return false;
+    }
+    argv.iter().any(|word| {
+        word.split(|c: char| {
+            !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '\\' | ':' | '+'))
+        })
+        .filter(|w| !w.is_empty())
+        .any(is_opener)
+    })
+}
+
+/// The name for the copy of a received file shown with `setting`: the
+/// [`safe_file_name`] for an editor (so it picks the language), the
+/// [`inert_file_name`] when the system opener gets it.
+pub fn viewing_file_name(setting: &str, name: &str) -> String {
+    if opens_with_system(setting) {
+        inert_file_name(name)
+    } else {
+        safe_file_name(name)
+    }
 }
 
 /// Empties `dir` (the editor copies of an earlier run), best effort: folders
@@ -254,6 +479,8 @@ pub fn open_for_viewing(
     cx: &mut gpui::App,
 ) -> io::Result<()> {
     match split_command(setting) {
+        // A command that is itself a system opener (`open`, `xdg-open`) still
+        // runs, but the caller named the file inertly ([`viewing_file_name`]).
         Ok(argv) => {
             let wait = (host.spawn)(&argv, file)?;
             // Reaps the editor process when it exits; nothing waits on it.
