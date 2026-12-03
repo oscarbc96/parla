@@ -436,7 +436,7 @@ fn rows(s: &Settings, cx: &gpui::App) -> Vec<Row> {
                 enabled: s.plugins.entry(o.id).is_some_and(|e| e.enabled),
                 key_saved: None,
                 installed: false,
-                unavailable: o.package.is_none(),
+                unavailable: o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>(),
             })
             .collect(),
     }
@@ -471,7 +471,9 @@ fn github_state(s: &Settings, cx: &gpui::App) -> (bool, bool) {
             .map(|p| p.state)
     });
     let state = manager_state.flatten().unwrap_or_else(|| {
-        if crate::plugins::official::get(GH_PLUGIN).is_none_or(|o| o.package.is_none()) {
+        if crate::plugins::official::get(GH_PLUGIN)
+            .is_none_or(|o| o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>())
+        {
             ProviderState::Unavailable
         } else if s.plugins.entry(GH_PLUGIN).is_some() {
             ProviderState::NeedsSetup
