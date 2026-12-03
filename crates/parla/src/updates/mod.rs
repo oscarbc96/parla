@@ -34,7 +34,15 @@ pub struct UpdateNotice {
     pub install_label: Option<String>,
     /// The **Restart to update** button, once the update is in place.
     pub restart_label: Option<String>,
+    /// The **Open System Settings** button, when macOS blocked the install.
+    pub settings_label: Option<String>,
+    /// Why only Download is offered, when this build cannot update itself.
+    pub hint: Option<String>,
 }
+
+/// The Privacy & Security › App Management pane of System Settings.
+pub const APP_MANAGEMENT_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles";
 
 /// The release the notice offers and how far the flow got.
 struct Offer {
@@ -303,6 +311,8 @@ pub struct UpdateManager {
     outcome: Option<CheckOutcome>,
     /// What this build can install itself, when anything.
     self_update: Option<Arc<SelfUpdate>>,
+    /// Why `self_update` is `None`.
+    unavailable: Option<self_update::Unavailable>,
     /// The offered release; its phase gates every transition.
     offer: Option<Offer>,
     /// The running download and install; dropping it cancels the job.
@@ -333,12 +343,17 @@ impl UpdateManager {
         let current = semver::Version::parse(env!("CARGO_PKG_VERSION"))
             .unwrap_or_else(|_| semver::Version::new(0, 0, 0));
         let checker = Arc::new(UpdateChecker::new(base, current.clone(), state));
+        let (self_update, unavailable) = match SelfUpdate::detect(&current) {
+            Ok(su) => (Some(Arc::new(su)), None),
+            Err(reason) => (None, Some(reason)),
+        };
         let mgr = cx.new(|_| UpdateManager {
             checker,
             timer: None,
             checking: false,
             outcome: None,
-            self_update: SelfUpdate::detect(&current).map(Arc::new),
+            self_update,
+            unavailable,
             offer: None,
             job: None,
             attempt: 0,
@@ -492,14 +507,21 @@ impl UpdateManager {
         if !cx.has_global::<ConfigBanner>() {
             return;
         }
-        let notice = notice_for(
+        let can_install = self.can_install();
+        let mut notice = notice_for(
             cx,
             &offer.version,
             &offer.url,
             offer.phase,
-            self.can_install(),
+            can_install,
             (offer.total > 0).then_some((offer.received, offer.total)),
         );
+        if !can_install && offer.package.is_some() && offer.phase.can_start() {
+            notice.hint = self
+                .unavailable
+                .as_ref()
+                .and_then(|reason| unavailable_hint(cx, reason));
+        }
         cx.global_mut::<ConfigBanner>().set_update_notice(notice);
         cx.refresh_windows();
     }
@@ -570,7 +592,7 @@ impl UpdateManager {
             };
             let outcome = match downloaded {
                 Err(e) => {
-                    crate::log::debug(&format!("update download failed: {e:?}"));
+                    crate::log::warn(&format!("update: download failed: {e:?}"));
                     Err(UpdateFailure::from_download(&e))
                 }
                 Ok(dmg) => {
@@ -590,7 +612,7 @@ impl UpdateManager {
                         .spawn(async move { (su.install)(&dmg) })
                         .await;
                     installed.map_err(|e| {
-                        crate::log::debug(&format!("update install failed: {e:?}"));
+                        crate::log::warn(&format!("update: install failed: {e:?}"));
                         UpdateFailure::from_install(&e)
                     })
                 }
@@ -715,6 +737,7 @@ pub fn notice_for(
         UpdatePhase::Failed(UpdateFailure::Install) => {
             t!(l, "update-install-failed", version = v)
         }
+        UpdatePhase::Failed(UpdateFailure::NotAllowed) => t!(l, "update-not-allowed"),
     }
     .into_owned();
     let install_label = (can_install && phase.can_start()).then(|| {
@@ -726,6 +749,8 @@ pub fn notice_for(
     });
     let restart_label =
         matches!(phase, UpdatePhase::Ready).then(|| t!(l, "update-restart").into_owned());
+    let settings_label = matches!(phase, UpdatePhase::Failed(UpdateFailure::NotAllowed))
+        .then(|| t!(l, "update-open-settings").into_owned());
     UpdateNotice {
         text,
         download_label: t!(l, "update-download").into_owned(),
@@ -735,7 +760,26 @@ pub fn notice_for(
         phase,
         install_label,
         restart_label,
+        settings_label,
+        hint: None,
     }
+}
+
+/// The line under the notice that says why only Download is offered, for
+/// the reasons the user can act on.
+pub fn unavailable_hint(cx: &App, reason: &self_update::Unavailable) -> Option<String> {
+    use install::NotInstallable;
+    use self_update::Unavailable;
+    let l = i18n::gpui::localizer(cx);
+    let text = match reason {
+        Unavailable::Bundle(NotInstallable::ReadOnly) => t!(l, "update-hint-read-only"),
+        Unavailable::Bundle(NotInstallable::Translocated) => t!(l, "update-hint-translocated"),
+        Unavailable::Bundle(NotInstallable::OnMountedVolume) => {
+            t!(l, "update-hint-mounted-volume")
+        }
+        _ => return None,
+    };
+    Some(text.into_owned())
 }
 
 /// Announces a finished install with a toast (board States, "Toast stack"):
@@ -789,6 +833,18 @@ pub fn set_self_update(cx: &mut App, update: SelfUpdate) {
     if let Some(h) = cx.try_global::<UpdateManagerHandle>() {
         let h = h.0.clone();
         h.update(cx, |m, _| m.self_update = Some(Arc::new(update)));
+    }
+}
+
+/// Records why this build cannot update itself (tests only; the default
+/// install detects it).
+pub fn set_unavailable(cx: &mut App, reason: self_update::Unavailable) {
+    if let Some(h) = cx.try_global::<UpdateManagerHandle>() {
+        let h = h.0.clone();
+        h.update(cx, |m, _| {
+            m.self_update = None;
+            m.unavailable = Some(reason);
+        });
     }
 }
 

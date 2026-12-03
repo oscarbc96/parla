@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::download::Downloader;
-use super::install::{self, InstallError};
+use super::install::{self, InstallError, NotInstallable};
 use super::package;
 
 /// Installs a verified disk image over the running bundle.
@@ -20,17 +20,56 @@ pub struct SelfUpdate {
     pub install: Box<InstallFn>,
 }
 
+/// Why this build cannot install updates itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    /// The build carries no update public key (a local build).
+    NoPublicKey,
+    /// The running executable could not be found.
+    NoExecutable,
+    /// The app is not somewhere Parla can replace it.
+    Bundle(NotInstallable),
+}
+
+/// The public key and the bundle to replace, or why there are none. Every
+/// reason is logged (a missing key at INFO, the rest at WARN), so
+/// `parla.log` says why only Download shows.
+pub fn locate(
+    public_key: Option<&str>,
+    exe: Option<&Path>,
+    writable: &dyn Fn(&Path) -> bool,
+) -> Result<(String, PathBuf), Unavailable> {
+    let found = match (public_key, exe) {
+        (None, _) => Err(Unavailable::NoPublicKey),
+        (Some(_), None) => Err(Unavailable::NoExecutable),
+        (Some(key), Some(exe)) => install::running_bundle(exe, writable)
+            .map(|bundle| (key.to_string(), bundle))
+            .map_err(Unavailable::Bundle),
+    };
+    match &found {
+        Ok((_, bundle)) => crate::log::info(&format!(
+            "update: self-update available for {}",
+            bundle.display()
+        )),
+        // A local build has no key: not worth a warning on every start.
+        Err(Unavailable::NoPublicKey) => {
+            crate::log::info("update: self-update unavailable: NoPublicKey")
+        }
+        Err(reason) => crate::log::warn(&format!("update: self-update unavailable: {reason:?}")),
+    }
+    found
+}
+
 impl SelfUpdate {
-    /// `None` unless this build can update itself: macOS, the public key
-    /// compiled in, and a writable, non-translocated `Parla.app`.
-    pub fn detect(current: &semver::Version) -> Option<Self> {
-        let public_key = package::update_public_key()?.to_string();
-        let exe = std::env::current_exe().ok()?;
-        let bundle = install::running_bundle(&exe, &writable).ok()?;
+    /// What this build needs to update itself, or why it cannot: macOS, the
+    /// public key compiled in, and a writable, non-translocated `Parla.app`.
+    pub fn detect(current: &semver::Version) -> Result<Self, Unavailable> {
+        let exe = std::env::current_exe().ok();
+        let (public_key, bundle) = locate(package::update_public_key(), exe.as_deref(), &writable)?;
         let dir = settings::paths::cache_dir().join("updates");
         let target = bundle.clone();
         let cache = dir.clone();
-        Some(Self {
+        Ok(Self {
             downloader: Downloader::new(dir, current),
             public_key,
             bundle,

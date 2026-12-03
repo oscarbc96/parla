@@ -39,7 +39,22 @@ Si un paso falla, el aviso dice cuál y ofrece **Reintentar** y **Descargar**.
 Parla nunca instala un paquete cuya firma no coincida.
 
 Las compilaciones de Windows y Linux, y las de macOS que no pueden sustituirse a
-sí mismas, muestran solo el enlace **Descargar**.
+sí mismas, muestran solo el enlace **Descargar**. En macOS, una línea bajo el
+aviso explica el motivo: tu usuario no puede escribir en la carpeta de Parla,
+macOS ejecuta Parla desde una copia temporal (muévela a Aplicaciones y vuelve a
+abrirla) o Parla se ejecuta desde su imagen de disco (cópiala antes a
+Aplicaciones).
+
+### Cuando macOS bloquea la actualización
+
+macOS puede impedir que una app sustituya a otra app, Parla incluida, hasta que
+lo permitas en **Gestión de apps**. Parla dice entonces que macOS la ha bloqueado
+y ofrece **Abrir Ajustes del Sistema**. En Ajustes del Sistema, Privacidad y
+seguridad, Gestión de apps, activa Parla y pulsa **Reintentar**.
+
+Cada paso que falla, y el motivo por el que Parla no puede actualizarse sola, se
+escribe en el registro (Ajustes, Avanzado, **Abrir la carpeta de registros**), para
+que puedas incluirlo al informar de un problema.
 
 ## Comprobar ahora
 
