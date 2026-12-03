@@ -46,9 +46,14 @@ closes the window.
 
 **Open in editor** opens a copy of the file in your own editor: the command in
 `composer.external_editor` (see [Settings](/parla/docs/settings/#composer)) when
-you have set one, otherwise your system's default app for that file type. The
-copy keeps the file's name, so the editor picks the language, and only you can
-read it. It is for reading: changes you make there are not saved back to the
+you have set one, otherwise your system's default app for that file type. With
+your own editor the copy keeps the file's name, so it picks the language. For the
+system's default app Parla adds `.txt` to the name (`run.command` opens as
+`run.command.txt`) unless it already ends in `.txt`, `.md` or `.log`, so a file
+someone sent you is never opened as a program. The button shows once the whole
+file is loaded, never for a cut-off preview. If your editor command cannot be
+started, the code viewer's status bar says so. Only you can read the copy, and
+it is for reading: changes you make there are not saved back to the
 conversation. Parla deletes the copy when you close the code viewer, or at the
 next start if Parla quit first.
 

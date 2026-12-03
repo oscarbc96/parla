@@ -457,8 +457,14 @@ predeterminada del sistema. Un editor de terminal com `vim` no pot funcionar
 sense terminal, així que s'omet.
 
 **Obre a l'editor** del visor de codi fa servir la mateixa ordre per a una còpia
-només de lectura del fitxer. Buida, obre la còpia a l'app predeterminada del
-sistema per a aquest tipus de fitxer.
+només de lectura del fitxer, amb el nom del fitxer perquè l'editor reconegui el
+llenguatge. Buida, o quan l'ordre és en si un obridor del sistema com `open` o
+`xdg-open`, obre la còpia a l'app predeterminada del sistema, i Parla afegeix
+`.txt` al nom de la còpia (`run.command` s'obre com a `run.command.txt`) tret
+que ja acabi en `.txt`, `.md` o `.log`, de manera que un fitxer que t'envien
+mai s'obre com a programa. Una ordre que anomena una app, com `open -a
+TextEdit`, conserva el nom del fitxer. Si l'ordre no es pot iniciar, la barra
+d'estat del visor de codi ho indica.
 
 ## Fitxers i capes
 
