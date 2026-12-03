@@ -571,7 +571,13 @@ pub const LAYOUT_THEME_EDITOR_HEX: Pixels = px(112.0);
 pub const LAYOUT_THEME_EDITOR_CONTRAST: Pixels = px(92.0);
 
 /// Token `layout.plugin-browser-nav`.
-pub const LAYOUT_PLUGIN_BROWSER_NAV: Pixels = px(176.0);
+pub const LAYOUT_PLUGIN_BROWSER_NAV: Pixels = px(240.0);
+
+/// Token `layout.plugin-card-min`.
+pub const LAYOUT_PLUGIN_CARD_MIN: Pixels = px(288.0);
+
+/// Token `layout.plugin-card-tile`.
+pub const LAYOUT_PLUGIN_CARD_TILE: Pixels = px(40.0);
 
 /// Token `layout.settings-slider-width`.
 pub const LAYOUT_SETTINGS_SLIDER_WIDTH: Pixels = px(180.0);

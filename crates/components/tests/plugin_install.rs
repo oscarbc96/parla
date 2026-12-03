@@ -26,6 +26,8 @@ fn info() -> PluginInstallInfo {
         version: "0.1.0".into(),
         authors: Some("Ada Lindqvist".into()),
         repository: Some("github.com/ada/sample".into()),
+        source_url: Some("https://github.com/ada/sample".into()),
+        glyph: IconName::Bell,
         official: true,
         check: PackageCheck::Verified,
         rows: vec![
@@ -137,4 +139,34 @@ fn clicking_install_accepts_and_cancel_declines(cx: &mut TestAppContext) {
         *log.borrow(),
         [PluginInstallEvent::Install, PluginInstallEvent::Cancel]
     );
+}
+
+/// View source opens the manifest's repository and does not answer the
+/// dialog; without a repository it is not drawn.
+#[gpui::test]
+fn view_source_opens_the_repository(cx: &mut TestAppContext) {
+    let (d, vcx) = open(cx);
+    let log = events(&d, vcx);
+    let b = vcx
+        .debug_bounds("plugin-install-view-source")
+        .expect("View source is drawn");
+    vcx.simulate_click(b.center(), Modifiers::none());
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://github.com/ada/sample")
+    );
+    assert!(log.borrow().is_empty(), "the dialog stays open");
+}
+
+#[gpui::test]
+fn view_source_is_hidden_without_a_repository(cx: &mut TestAppContext) {
+    init(cx);
+    let mut i = info();
+    i.repository = None;
+    i.source_url = None;
+    let (_d, vcx) = cx.add_window_view(|_, cx| PluginInstallDialog::new(i, cx));
+    vcx.run_until_parked();
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds("plugin-install-view-source").is_none());
+    assert!(vcx.debug_bounds("plugin-install-confirm").is_some());
 }

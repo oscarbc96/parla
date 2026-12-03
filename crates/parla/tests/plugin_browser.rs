@@ -2,8 +2,10 @@
 //! each tab lists, what the search matches, the category counts and the
 //! capability chips read from a manifest.
 
+use components::icon::IconName;
 use parla::plugins::browser::{
-    Action, Chip, Listing, Tab, category_counts, chips, shown, tab_count,
+    Action, Chip, Listing, Tab, category_counts, category_icon, chips, grid_columns, shown,
+    tab_count,
 };
 use parla::plugins::official::{self, OfficialKind};
 
@@ -25,6 +27,8 @@ fn listing(
         latest: latest.map(|v| semver::Version::parse(v).unwrap()),
         chips: Vec::new(),
         missing_programs: Vec::new(),
+        author: None,
+        glyph: IconName::Plug,
     }
 }
 
@@ -180,4 +184,47 @@ fn chips_come_from_the_manifest() {
             Chip::Clipboard,
         ]
     );
+}
+
+/// Update names the catalog's version; Install and Installed name none.
+#[test]
+fn update_names_the_catalog_version() {
+    let mut all = catalog();
+    assert_eq!(
+        all[0].update_to().map(|v| v.to_string()),
+        Some("0.2.0".into())
+    );
+    assert_eq!(all[1].update_to(), None, "not installed: Install");
+    assert_eq!(all[2].update_to(), None, "current: Installed");
+    assert_eq!(all[3].update_to(), None);
+    // Disabled for a missing program, the button still says what it would do.
+    all[0].missing_programs = vec!["gh".into()];
+    assert_eq!(
+        all[0].update_to().map(|v| v.to_string()),
+        Some("0.2.0".into())
+    );
+}
+
+/// The store column's glyphs (board PluginRegistry).
+#[test]
+fn tabs_and_categories_have_their_board_icons() {
+    assert_eq!(Tab::Discover.icon(), IconName::Grid);
+    assert_eq!(Tab::Installed.icon(), IconName::Check);
+    assert_eq!(Tab::Updates.icon(), IconName::Download);
+    assert_eq!(category_icon(OfficialKind::Media), IconName::Image);
+    assert_eq!(category_icon(OfficialKind::Renderer), IconName::Link);
+}
+
+/// Two card columns at the Settings window's default size, three only on
+/// a wide window, one at the minimum size; never none.
+#[test]
+fn the_grid_keeps_cards_readable_as_the_window_narrows() {
+    let default = f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH);
+    let min = f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_MIN_WIDTH);
+    assert_eq!(grid_columns(default), 2);
+    assert_eq!(grid_columns(1399.0), 2);
+    assert_eq!(grid_columns(1400.0), 3);
+    assert_eq!(grid_columns(4000.0), 3);
+    assert_eq!(grid_columns(min), 1);
+    assert_eq!(grid_columns(0.0), 1);
 }

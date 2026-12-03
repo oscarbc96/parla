@@ -46,6 +46,8 @@ pub fn install_info(l: &Localizer, consent: &ConsentRequest) -> PluginInstallInf
                 .to_owned()
                 .into()
         }),
+        source_url: s.repository.clone().map(Into::into),
+        glyph: official.map_or(IconName::Plug, |o| o.glyph),
         official: official.is_some(),
         check: match consent.source {
             SourceChip::ChecksumVerified => PackageCheck::Verified,

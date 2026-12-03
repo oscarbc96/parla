@@ -5,9 +5,10 @@
 //!
 //! There is no remote registry: Discover lists [`super::official::all`], the
 //! plugins this build can install. No download counts or release dates are
-//! known, so the board's Popular and New sorts are left out; the list keeps
-//! the catalog's order.
+//! known, so the board's Popular, New and Updated sorts are left out; the
+//! list keeps the catalog's order.
 
+use components::icon::IconName;
 use plugin_host::manifest::Manifest;
 use semver::Version;
 
@@ -36,6 +37,15 @@ impl Tab {
             Tab::Updates => "updates",
         }
     }
+
+    /// Its glyph in the store column.
+    pub fn icon(self) -> IconName {
+        match self {
+            Tab::Discover => IconName::Grid,
+            Tab::Installed => IconName::Check,
+            Tab::Updates => IconName::Download,
+        }
+    }
 }
 
 /// The categories, in nav order: one per [`OfficialKind`].
@@ -47,6 +57,30 @@ pub fn category_id(kind: OfficialKind) -> &'static str {
         OfficialKind::Media => "media",
         OfficialKind::Renderer => "renderer",
     }
+}
+
+/// A category's glyph in the store column.
+pub fn category_icon(kind: OfficialKind) -> IconName {
+    match kind {
+        OfficialKind::Media => IconName::Image,
+        OfficialKind::Renderer => IconName::Link,
+    }
+}
+
+/// How many card columns fit a Settings window `window_width` wide: the
+/// card area is what the Settings nav, the store column and the area's
+/// side padding leave: two at the default size, three from about 1400
+/// wide, one at the minimum.
+pub fn grid_columns(window_width: f32) -> u16 {
+    use themes::metrics;
+    let area = window_width
+        - f32::from(metrics::LAYOUT_SETTINGS_NAV)
+        - f32::from(metrics::LAYOUT_PLUGIN_BROWSER_NAV)
+        - 2.0 * f32::from(metrics::SPACE_8);
+    let gap = f32::from(metrics::LAYOUT_INLINE_GAP);
+    let fit = ((area + gap) / (f32::from(metrics::LAYOUT_PLUGIN_CARD_MIN) + gap)).floor();
+    // `as` saturates: a negative or NaN width is 0, then 1.
+    (fit.clamp(0.0, 3.0) as u16).max(1)
 }
 
 /// One capability a card names, read from the plugin's manifest.
@@ -154,6 +188,10 @@ pub struct Listing {
     /// Programs its manifest declares that do not resolve on this machine
     /// (the same check the manager makes before it downloads a package).
     pub missing_programs: Vec<String>,
+    /// The manifest's authors, joined; `None` when it names nobody.
+    pub author: Option<String>,
+    /// Its own glyph (the catalog's).
+    pub glyph: IconName,
 }
 
 impl Listing {
@@ -179,6 +217,16 @@ impl Listing {
             install
         } else {
             Action::MissingProgram
+        }
+    }
+
+    /// The version its button offers to update to: the catalog's, when it
+    /// is installed and older (even while a missing program disables it).
+    pub fn update_to(&self) -> Option<&Version> {
+        match self.action() {
+            Action::Update => self.latest.as_ref(),
+            Action::MissingProgram if self.installed.is_some() => self.latest.as_ref(),
+            _ => None,
         }
     }
 

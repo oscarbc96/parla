@@ -12,6 +12,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use components::icon::IconName;
 use plugin_host::manifest::{Manifest, ManifestSource, parse};
 
 /// One official plugin's package, as built for this binary.
@@ -47,6 +48,8 @@ pub struct Official {
     /// Where the user creates an API key (https). No key for other plugins.
     pub key_url: Option<&'static str>,
     pub kind: OfficialKind,
+    /// Its own glyph: the store card's and the install dialog's tile.
+    pub glyph: IconName,
     /// `None` when this build has no package (no index at build time).
     pub package: Option<PackageMeta>,
 }
@@ -75,6 +78,7 @@ struct Definition {
     hosts: &'static [&'static str],
     key_url: Option<&'static str>,
     kind: OfficialKind,
+    glyph: IconName,
 }
 
 const DEFS: [Definition; 3] = [
@@ -85,6 +89,7 @@ const DEFS: [Definition; 3] = [
         hosts: GIPHY_HOSTS,
         key_url: Some("https://developers.giphy.com/dashboard/"),
         kind: OfficialKind::Media,
+        glyph: IconName::Gif,
     },
     Definition {
         id: "klipy",
@@ -93,6 +98,7 @@ const DEFS: [Definition; 3] = [
         hosts: KLIPY_HOSTS,
         key_url: Some("https://partner.klipy.com/"),
         kind: OfficialKind::Media,
+        glyph: IconName::Gif,
     },
     Definition {
         id: "github-previewer",
@@ -101,6 +107,7 @@ const DEFS: [Definition; 3] = [
         hosts: &[], // no network grant: every read goes through the local gh
         key_url: None,
         kind: OfficialKind::Renderer,
+        glyph: IconName::Code,
     },
 ];
 
@@ -153,6 +160,7 @@ fn official(def: &Definition) -> Official {
         hosts: def.hosts,
         key_url: def.key_url,
         kind: def.kind,
+        glyph: def.glyph,
         package: package_for(def.id),
     }
 }

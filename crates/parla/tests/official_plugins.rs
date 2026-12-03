@@ -237,3 +237,69 @@ fn each_plugin_has_a_current_colour_icon() {
         assert!(!lower.contains("rgb("), "{id}: no fixed colours");
     }
 }
+
+/// Each official plugin shows its own glyph on its store card and in the
+/// install dialog: GIF providers the GIF glyph, the GitHub previewer code.
+#[test]
+fn each_official_plugin_has_its_own_glyph() {
+    use components::icon::IconName;
+    assert_eq!(official::get("giphy").map(|o| o.glyph), Some(IconName::Gif));
+    assert_eq!(official::get("klipy").map(|o| o.glyph), Some(IconName::Gif));
+    assert_eq!(
+        official::get("github-previewer").map(|o| o.glyph),
+        Some(IconName::Code)
+    );
+}
+
+/// The official manifests name their authors and repository, so the store
+/// card's byline and the install dialog's byline, repository chip and View
+/// source have something to show.
+#[test]
+fn official_manifests_name_their_authors_and_repository() {
+    for id in ["giphy", "klipy", "github-previewer"] {
+        let m = plugin_manifest(id);
+        assert_eq!(m.authors, ["Parla contributors"], "{id}");
+        assert_eq!(
+            m.repository.as_deref(),
+            Some("https://github.com/oscarbc96/parla"),
+            "{id}"
+        );
+    }
+}
+
+/// The install dialog for an official plugin: its glyph, the byline with
+/// its authors, the repository chip and the full URL View source opens.
+#[test]
+fn the_install_dialog_names_the_official_plugin_source() {
+    use components::icon::IconName;
+    use i18n::{LocalePref, LocaleSet, Localizer};
+    let chain = i18n::chain(
+        &LocalePref::Code("en".parse().unwrap()),
+        &[],
+        LocaleSet::embedded(),
+    );
+    let l = Localizer::new(chain, &[components::catalog(), parla::catalog()]).unwrap();
+    let consent = parla::plugins::consent::catalog_consent("giphy").expect("GIPHY");
+    let info = parla::plugins::consent::install_info(&l, &consent);
+    assert_eq!(info.glyph, IconName::Gif);
+    assert_eq!(info.authors.as_deref(), Some("Parla contributors"));
+    assert_eq!(
+        info.repository.as_deref(),
+        Some("github.com/oscarbc96/parla")
+    );
+    assert_eq!(
+        info.source_url.as_deref(),
+        Some("https://github.com/oscarbc96/parla")
+    );
+    assert!(info.official);
+
+    let file = parla::plugins::consent::file_consent(
+        "id = \"standup-notes\"\nname = \"Standup notes\"\nversion = \"0.3.1\"\n\
+         api = \"0.1\"\nlicense = \"MIT\"\nactivation = [\"command:standup_notes::open\"]\n\n\
+         [[commands]]\nid = \"open\"\ntitle = \"Open standup notes\"\n",
+    )
+    .expect("parses");
+    let info = parla::plugins::consent::install_info(&l, &file);
+    assert_eq!(info.glyph, IconName::Plug, "a file keeps the generic glyph");
+    assert_eq!(info.source_url, None);
+}

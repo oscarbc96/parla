@@ -204,14 +204,22 @@ plugins are installed, beside `settings.json`. Plugins run as sandboxed
 WebAssembly with a memory and time limit, and each gets only the permissions
 listed on its card.
 
-**Browse plugins**, beside it, opens the plugin browser: **Discover** lists
+**Browse plugins**, beside it, opens the plugin store in place of the page (the
+back arrow beside its **Plugins** heading, or **Plugins** in the Settings list,
+returns to the page). In its left column, **Discover** lists
 every official plugin this version can install, **Installed** the ones you have,
 and **Updates** the installed ones that this version has a newer package for.
 The categories (GIF search, Link previews) show how many plugins each holds; the
 search field matches names and descriptions. Each card shows what the plugin may
-use (network hosts, programs it runs, a panel) and **Install**, **Installed** or
-**Update**, which opens the same install dialog as the cards below. There is no
-third-party registry yet, so there is no sorting by popularity or date.
+use (network hosts, programs it runs, a panel), who made it, its category and
+**Install**, **Installed** or **Update**, which opens the same install dialog as
+the cards below. **Install from file…** beside the search field works as the one
+on the page. There is no third-party registry yet, so there is no sorting by
+popularity or date.
+
+The install dialog names the plugin's version and authors, its repository and
+whether its checksum was verified; **View source** opens the repository in your
+browser.
 
 **Install from file…** installs a plugin package (`.parlaplugin`) from your
 computer. A file has no checksum to check, so the install dialog marks it

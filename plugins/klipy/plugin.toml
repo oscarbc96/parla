@@ -5,6 +5,8 @@ version = "0.1.0"
 api = "0.1"
 description = "Search and share GIFs from Klipy in the media picker."
 license = "Apache-2.0 OR MIT"
+authors = ["Parla contributors"]
+repository = "https://github.com/oscarbc96/parla"
 categories = ["media"]
 activation = ["media:klipy"]
 

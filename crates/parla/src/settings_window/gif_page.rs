@@ -1457,9 +1457,15 @@ impl SettingsView {
         ))
     }
 
+    /// Why the last "Install from file…" failed, if it did (the Plugins
+    /// page and the plugin store both show it).
+    pub(super) fn plugin_file_error(&self) -> Option<String> {
+        self.gifs.as_ref().and_then(|u| u.file_error.clone())
+    }
+
     /// Opens the file picker; the chosen package is staged (no checksum) and
     /// its install dialog shown. Nothing is installed until Install.
-    fn pick_plugin_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_plugin_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(manager) = cx.try_global::<PluginManager>().cloned() else {
             let l = i18n::gpui::localizer(cx);
             let ui = self.gifs.get_or_insert_with(GifUi::new);

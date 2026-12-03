@@ -407,6 +407,8 @@ fn layout_matches_tokens() {
             ("theme-editor-hex", LAYOUT_THEME_EDITOR_HEX),
             ("theme-editor-contrast", LAYOUT_THEME_EDITOR_CONTRAST),
             ("plugin-browser-nav", LAYOUT_PLUGIN_BROWSER_NAV),
+            ("plugin-card-min", LAYOUT_PLUGIN_CARD_MIN),
+            ("plugin-card-tile", LAYOUT_PLUGIN_CARD_TILE),
             ("settings-slider-width", LAYOUT_SETTINGS_SLIDER_WIDTH),
             ("settings-menu-strip", LAYOUT_SETTINGS_MENU_STRIP),
             (
