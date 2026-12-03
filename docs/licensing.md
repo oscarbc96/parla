@@ -42,6 +42,7 @@ licence field.
 | `site/public/favicon.svg` | Website icon | Parla logo | MPL-2.0 | `NOTICE` |
 | `site/public/shots/*.webp` | Website screenshots | Rendered from the baselines | MPL-2.0 | `NOTICE` |
 | `crates/domain/src/test_support/{solved.png,party.gif}` | Test emoji | Generated 32 px images | MPL-2.0 | `NOTICE` |
+| `crates/providers/slack/markup/src/emoji_table.rs` | Emoji names generated from iamcal/emoji-data v16.0.0 | Upstream release | MIT | `crates/providers/slack/markup/EMOJI-DATA-LICENSE`, `NOTICE` |
 | `crates/providers/*/tests/fixtures/**` | 259 API samples | Synthetic or redacted; no real accounts | MPL-2.0 | `NOTICE` |
 
 No Slack artwork, sound, font, icon, colour or screenshot is bundled. The icon

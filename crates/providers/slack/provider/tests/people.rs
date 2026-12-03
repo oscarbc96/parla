@@ -150,7 +150,10 @@ async fn profile_maps_fields_and_tz() {
     let st = pr.status.unwrap();
     assert_eq!(&*st.text, "In a meeting");
     assert_eq!(st.expires, Some(1_800_000_000));
-    assert_eq!(&*st.emoji.unwrap().shortcode, "spiral_calendar_pad");
+    // Slack's name (`spiral_calendar_pad`) is shown under the app's shortcode, with its glyph.
+    let emoji = st.emoji.unwrap();
+    assert_eq!(&*emoji.shortcode, "spiral_calendar");
+    assert_eq!(emoji.unicode.as_deref(), Some("\u{1f5d3}\u{fe0f}"));
     assert!(pr.image.is_some());
 }
 

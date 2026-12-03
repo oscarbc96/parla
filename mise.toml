@@ -319,6 +319,10 @@ run = "cargo run -q -p parla --example tray_icons"
 description = "Regenerate the CC0 ringtone from scripts/gen_chime.ts"
 run = "bun scripts/gen_chime.ts"
 
+[tasks."assets:slack-emoji"]
+description = "Regenerate the Slack emoji name table from an iamcal/emoji-data emoji.json (path as argument)"
+run = "bun crates/providers/slack/markup/gen_emoji_table.ts"
+
 [tasks.bundle]
 description = "Build target/release/Parla.app signed with the dev identity (ad hoc without it)"
 depends = ["release:notice", "plugins:package"]

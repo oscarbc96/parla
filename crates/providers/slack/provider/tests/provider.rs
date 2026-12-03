@@ -995,6 +995,76 @@ async fn react_adds_and_removes_with_skin_tone() {
 }
 
 #[tokio::test]
+async fn react_sends_the_slack_name_of_a_picker_emoji() {
+    let server = MockServer::start().await;
+    let p = started(&server).await;
+    // The picker names the glyph `thinking` (gemoji); Slack knows `thinking_face`.
+    Mock::given(method("POST"))
+        .and(path("/api/reactions.add"))
+        .and(Field("name", "thinking_face".into()))
+        .respond_with(json(&spike("reactions/add_ok.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/reactions.remove"))
+        .and(Field("name", "man-shrugging::skin-tone-4".into()))
+        .respond_with(json(&spike("reactions/no_reaction.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let id = domain::MessageId {
+        conversation: ConversationId("C0000001".into()),
+        ts: domain::MessageTs("1700000000.000100".into()),
+    };
+    let picked = domain::EmojiRef {
+        shortcode: "thinking".into(),
+        unicode: Some("\u{1f914}".into()),
+        skin_tone: None,
+    };
+    p.react(&id, &picked, true).await.unwrap();
+    let shrug = slack_markup::reaction_ref("man-shrugging::skin-tone-4");
+    p.react(&id, &shrug, false).await.unwrap();
+}
+
+#[test]
+fn two_slack_names_for_one_emoji_make_one_reaction() {
+    let m: slack_api::Message = serde_json::from_str(
+        r#"{"type":"message","ts":"1700000000.000200","text":"x",
+"reactions":[{"name":"thumbsup","users":["U1","U2"],"count":2},
+{"name":"+1","users":["U2","U3"],"count":2}]}"#,
+    )
+    .unwrap();
+    let d = slack::map_message_as("C1", m, Some("U3"));
+    assert_eq!(d.reactions.len(), 1);
+    assert_eq!(d.reactions[0].count, 3);
+    assert_eq!(d.reactions[0].users.len(), 3);
+    assert!(d.reactions[0].me);
+    assert_eq!(&*d.reactions[0].emoji.shortcode, "+1");
+}
+
+#[test]
+fn inbound_reaction_names_are_the_canonical_picker_names() {
+    let ev = |t: &str| map_events(event(t));
+    let added = ev(
+        r#"{"type":"reaction_added","user":"U2","reaction":"thinking_face","item":{"type":"message","channel":"C1","ts":"1.000100"}}"#,
+    );
+    match added.as_slice() {
+        [ProviderEvent::ReactionChanged { emoji, .. }] => {
+            assert_eq!(&*emoji.shortcode, "thinking");
+            assert_eq!(emoji.unicode.as_deref(), Some("\u{1f914}"));
+        }
+        other => panic!("{other:?}"),
+    }
+    match ev(r#"{"type":"reaction_added","user":"U2","reaction":"thumbsup","item":{"type":"message","channel":"C1","ts":"1.000100"}}"#)
+        .as_slice()
+    {
+        [ProviderEvent::ReactionChanged { emoji, .. }] => assert_eq!(&*emoji.shortcode, "+1"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn mark_thread_read_calls_subscription_mark() {
     let server = MockServer::start().await;
     let p = started(&server).await;

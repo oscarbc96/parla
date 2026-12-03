@@ -4,6 +4,7 @@ mod attachments;
 mod blocks;
 mod calls;
 mod emoji;
+mod emoji_table;
 mod encode;
 mod entities;
 mod message;
@@ -17,7 +18,7 @@ use serde_json::value::RawValue;
 pub use attachments::parse_attachments;
 pub use blocks::parse_blocks;
 pub use calls::huddle_card;
-pub use emoji::{emoji_ref, slack_emoji_name};
+pub use emoji::{emoji_ref, reaction_ref, slack_emoji_name};
 pub use encode::SlackEncoder;
 pub use message::parse_message;
 

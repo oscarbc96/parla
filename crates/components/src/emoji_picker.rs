@@ -187,6 +187,38 @@ pub fn fuzzy_score(query: &str, cand: &str) -> Option<i32> {
     Some(score - (c_len - q_len) as i32)
 }
 
+/// A standard emoji under its first shortcode, so one emoji is one name whichever
+/// alias the search matched or an older Recent entry kept (a reaction chip is
+/// found by shortcode). Custom emoji and unknown glyphs are left as they are.
+pub fn canonical(mut e: EmojiRef) -> EmojiRef {
+    let code = e
+        .unicode
+        .as_deref()
+        .and_then(emojis::get)
+        .map(|g| g.with_skin_tone(emojis::SkinTone::Default).unwrap_or(g))
+        .and_then(emojis::Emoji::shortcode);
+    if let Some(code) = code {
+        e.shortcode = code.into();
+    }
+    e
+}
+
+fn same_emoji(a: &EmojiRef, b: &EmojiRef) -> bool {
+    a.shortcode == b.shortcode && a.unicode.is_some() == b.unicode.is_some()
+}
+
+/// `list` with every entry canonical and repeats dropped (first wins), so an old
+/// Recent row that kept `thumbsup` and `+1` shows one emoji.
+pub fn canonical_list(list: Vec<EmojiRef>) -> Vec<EmojiRef> {
+    let mut out: Vec<EmojiRef> = Vec::with_capacity(list.len());
+    for e in list.into_iter().map(canonical) {
+        if !out.iter().any(|r| same_emoji(r, &e)) {
+            out.push(e);
+        }
+    }
+    out
+}
+
 fn tone(n: u8) -> Option<emojis::SkinTone> {
     Some(match n {
         1 => emojis::SkinTone::Light,
@@ -320,7 +352,8 @@ impl EmojiPicker {
     }
 
     /// Seeds the Recent row (the workspace's persisted list, newest first).
-    pub fn set_recent(&mut self, mut list: Vec<EmojiRef>, cx: &mut Context<Self>) {
+    pub fn set_recent(&mut self, list: Vec<EmojiRef>, cx: &mut Context<Self>) {
+        let mut list = canonical_list(list);
         list.truncate(MAX_RECENT);
         self.recent = list;
         self.recent_sel = None;
@@ -465,7 +498,8 @@ impl EmojiPicker {
     }
 
     fn pick(&mut self, e: EmojiRef, cx: &mut Context<Self>) {
-        self.recent.retain(|r| r.shortcode != e.shortcode);
+        let e = canonical(e);
+        self.recent.retain(|r| !same_emoji(r, &e));
         self.recent.insert(0, e.clone());
         self.recent.truncate(MAX_RECENT);
         cx.emit(EmojiPicked(e));

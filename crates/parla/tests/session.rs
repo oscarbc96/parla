@@ -266,6 +266,49 @@ async fn recent_emoji_persisted_across_sessions(cx: &mut TestAppContext) {
     );
 }
 
+fn thumbs(code: &str) -> domain::EmojiRef {
+    domain::EmojiRef {
+        shortcode: code.into(),
+        unicode: Some("\u{1f44d}".into()),
+        skin_tone: None,
+    }
+}
+
+#[gpui::test]
+async fn one_emoji_under_two_names_is_one_recent_entry(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    for code in ["thumbsup", "+1"] {
+        f.session
+            .update(cx, |s, cx| ComposerSource::emoji_used(s, thumbs(code), cx));
+    }
+    cx.run_until_parked();
+    assert_eq!(
+        f.session
+            .read_with(cx, |s, _| ComposerSource::recent_emoji(s)),
+        [thumbs("+1")]
+    );
+}
+
+#[gpui::test]
+async fn old_stored_aliases_load_as_one_recent_entry(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    // Rows kept by an older version, one per name of the same emoji.
+    let ws = f.session.read_with(cx, |s, _| s.state().workspace.clone());
+    f.store
+        .emoji_used(&ws, thumbs("thumbsup"), 1)
+        .await
+        .unwrap();
+    f.store.emoji_used(&ws, thumbs("+1"), 2).await.unwrap();
+    let p: Arc<dyn ChatProvider> = f.provider.clone();
+    let st: Arc<dyn Store> = f.store.clone();
+    let again = cx.new(|cx| WorkspaceSession::new(p, st, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        again.read_with(cx, |s, _| ComposerSource::recent_emoji(s)),
+        [thumbs("+1")]
+    );
+}
+
 #[gpui::test]
 async fn adding_a_reaction_counts_as_using_the_emoji(cx: &mut TestAppContext) {
     let f = setup(cx);

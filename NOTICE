@@ -75,6 +75,10 @@ selectors, dtoa-short, dwrote and option-ext, plus cbindgen at build time)
 are used unmodified;
 their source is published on crates.io.
 
+The emoji name table in crates/providers/slack/markup/src/emoji_table.rs is
+generated from iamcal/emoji-data v16.0.0, MIT, Copyright (c) 2013 Cal Henderson
+(licence text in crates/providers/slack/markup/EMOJI-DATA-LICENSE).
+
 Unicode data and tables in ICU4X, unicode-ident, unicode-properties and
 emojis are used under the Unicode License v3 (Copyright (c) Unicode, Inc.).
 
