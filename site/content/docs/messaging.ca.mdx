@@ -238,10 +238,16 @@ l'editor, i el compositor queda només de lectura fins que acabis:
   l'avís, o envia, per acabar.
 
 **Fet** pren el text del fitxer en qualsevol moment, i **Cancel·la** o `escape`
-deixa l'esborrany com estava. Parla esborra el fitxer quan acaba la sessió. Les
-mencions i els emoji que vas triar tornen com a text pla si canvies l'esborrany
-a l'editor. L'acció, `composer::OpenInEditor`, no té drecera predeterminada; en
-pots assignar una a `keymap.json`.
+deixa l'esborrany com estava. Parla esborra el fitxer quan acaba la sessió. Amb
+una ordre d'editor, si canvies de conversa o d'espai de treball, tanques el fil o
+una finestra separada, o surts amb l'editor encara obert, Parla guarda el que
+has desat a l'editor com a esborrany d'aquella conversa i conserva el fitxer
+fins que l'editor es tanqui. El text que escriguis
+a aquella conversa mentrestant es conserva en lloc seu. Amb l'app de text
+predeterminada del sistema, la sessió acaba quan surts. Les mencions i els
+emoji que vas triar tornen com a text pla si canvies l'esborrany a l'editor.
+L'acció, `composer::OpenInEditor`, no té drecera predeterminada; en pots
+assignar una a `keymap.json`.
 
 ## Mencions, emoji i format
 

@@ -83,6 +83,9 @@ pub enum SessionEvent {
     },
     /// A draft was deleted from the Drafts view: a composer showing it empties.
     DraftDeleted(DraftKey),
+    /// An external editor that outlived its composer exited: composers showing
+    /// the draft take its text (`WorkspaceSession::claim_late_draft`).
+    LateEditorDraft(LateDraft),
     /// A person's profile was asked for (author, mention, search, switcher).
     ShowProfile,
     /// A jump target was set or a window detached or reattached.
@@ -113,6 +116,25 @@ pub enum SessionEvent {
     /// A viewer showed a file (for the quick switcher's Recent group).
     FileOpened(OpenedFile),
 }
+
+/// What an external editor left in a draft after its composer was gone:
+/// `text` replaces the draft while it is still `baseline`.
+#[derive(Clone, Debug)]
+pub struct LateDraft {
+    pub key: DraftKey,
+    pub baseline: domain::ComposedText,
+    pub text: domain::ComposedText,
+}
+
+impl PartialEq for LateDraft {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.baseline.text == other.baseline.text
+            && self.text.text == other.text.text
+    }
+}
+
+impl Eq for LateDraft {}
 
 /// The file a viewer showed: its gallery, and whether the code viewer showed it.
 #[derive(Clone, Debug)]
@@ -246,6 +268,18 @@ pub struct WorkspaceSession {
     /// Drafts deleted this session: a store load that answers later must not
     /// bring them back.
     pub(crate) drafts_deleted: HashSet<DraftKey>,
+    /// Drafts whose late editor result a shown composer took the decision of
+    /// (set while the event is handled, cleared right after).
+    late_claimed: HashSet<DraftKey>,
+    /// Quit: the text an editor saved for a draft, with the baseline it
+    /// replaced. A save of the draft that still holds that baseline stores
+    /// the editor's text instead, so it wins whichever quit handler writes
+    /// last (handlers run in registration order, not by age).
+    late_at_quit: HashMap<DraftKey, (domain::ComposedText, domain::ComposedText)>,
+    /// The editor session left open for a draft that was left, by token: the
+    /// newest per draft wins, a deleted draft has none.
+    pub(crate) parked: HashMap<DraftKey, u64>,
+    next_park: u64,
     /// The conversation the main window showed at the last quit, until it
     /// opens (once the workspace knows it) or is dropped.
     pub(crate) last_open: Option<ConversationId>,
@@ -352,6 +386,37 @@ struct SidebarCache {
 impl EventEmitter<SessionEvent> for WorkspaceSession {}
 
 impl WorkspaceSession {
+    /// The stored draft takes a late editor result while it is still the
+    /// baseline (a missing draft counts as blank). `quit`: the editor is still
+    /// open, so later saves of the draft that still hold the baseline keep the
+    /// editor's text (recorded only when it is stored).
+    fn late_store(&mut self, late: LateDraft, quit: bool, cx: &mut Context<Self>) -> Task<()> {
+        let untouched = match self.draft(&late.key) {
+            Some(held) => held == late.baseline,
+            None => late.baseline.text.trim().is_empty(),
+        };
+        if !untouched {
+            return Task::ready(());
+        }
+        if quit {
+            self.late_at_quit
+                .insert(late.key.clone(), (late.baseline, late.text.clone()));
+        }
+        self.save_draft(late.key, late.text, cx)
+    }
+
+    /// How many editor sessions left open for a draft are still tracked.
+    #[doc(hidden)]
+    pub fn parked_editors(&self) -> usize {
+        self.parked.len()
+    }
+
+    /// A composer showing `key` took the decision about a late editor result:
+    /// the stored draft is left to it.
+    pub(crate) fn claim_late_draft(&mut self, key: DraftKey) {
+        self.late_claimed.insert(key);
+    }
+
     /// Subscribes to the provider's events, then bootstraps. Uses `store` as is.
     pub fn new(
         provider: Arc<dyn ChatProvider>,
@@ -492,6 +557,10 @@ impl WorkspaceSession {
             collapsed_touched: HashSet::new(),
             last_open: None,
             drafts_deleted: HashSet::new(),
+            late_claimed: HashSet::new(),
+            late_at_quit: HashMap::new(),
+            parked: HashMap::new(),
+            next_park: 0,
             bootstrapped: false,
             // An in-memory store is ready at once; the encrypted one when it opens.
             sync_progress: components::onboarding::SyncProgress {
@@ -1229,7 +1298,12 @@ impl WorkspaceSession {
         body: impl Into<domain::ComposedText>,
         cx: &mut Context<Self>,
     ) -> Task<()> {
-        let body: domain::ComposedText = body.into();
+        let mut body: domain::ComposedText = body.into();
+        if let Some((baseline, text)) = self.late_at_quit.get(&key)
+            && body == *baseline
+        {
+            body = text.clone();
+        }
         let body = (!body.text.trim().is_empty()).then_some(body);
         if body.is_some() {
             self.drafts_deleted.remove(&key);
@@ -4550,6 +4624,96 @@ impl ComposerSource for WorkspaceSession {
 
     fn joining(&self, c: &ConversationId) -> bool {
         self.joining.contains(c)
+    }
+
+    fn park_editor(
+        &mut self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        _cx: &mut App,
+    ) -> u64 {
+        self.next_park += 1;
+        let key = DraftKey {
+            conversation: c.clone(),
+            thread: thread.cloned(),
+        };
+        self.parked.insert(key, self.next_park);
+        self.next_park
+    }
+
+    fn late_editor_draft(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        park: u64,
+        baseline: domain::ComposedText,
+        text: domain::ComposedText,
+        cx: &mut App,
+    ) {
+        let late = LateDraft {
+            key: DraftKey {
+                conversation: c,
+                thread,
+            },
+            baseline,
+            text,
+        };
+        if self.parked.get(&late.key) != Some(&park) {
+            return;
+        }
+        self.parked.remove(&late.key);
+        self.defer_to(cx, move |s, cx| {
+            cx.emit(SessionEvent::LateEditorDraft(late.clone()));
+            // The views handle the event when effects flush, before this runs.
+            s.defer_to(cx, move |s, cx| {
+                if !s.late_claimed.remove(&late.key) {
+                    s.late_store(late, false, cx).detach();
+                }
+            });
+        });
+    }
+
+    fn unpark_editor(
+        &mut self,
+        c: &ConversationId,
+        thread: Option<&MessageTs>,
+        park: u64,
+        _cx: &mut App,
+    ) {
+        let key = DraftKey {
+            conversation: c.clone(),
+            thread: thread.cloned(),
+        };
+        if self.parked.get(&key) == Some(&park) {
+            self.parked.remove(&key);
+        }
+    }
+
+    fn late_editor_store(
+        &mut self,
+        c: ConversationId,
+        thread: Option<MessageTs>,
+        park: u64,
+        baseline: domain::ComposedText,
+        text: domain::ComposedText,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let key = DraftKey {
+            conversation: c,
+            thread,
+        };
+        if self.parked.get(&key) != Some(&park) {
+            return Task::ready(());
+        }
+        self.late_store(
+            LateDraft {
+                key,
+                baseline,
+                text,
+            },
+            true,
+            cx,
+        )
     }
 
     fn window(&self, c: &ConversationId) -> Option<&MessageWindow> {
