@@ -741,6 +741,8 @@ sidebar-reminders = Reminders
 ## Profile panel
 profile-title = Profile
 profile-loading = Loading profile...
+profile-load-error-title = Couldn't load this profile
+profile-load-error-hint = Try again in a moment.
 profile-local-time-label = Local time
 profile-local-time = { $time } · { $place } ({ $offset })
 profile-offset-same = same time

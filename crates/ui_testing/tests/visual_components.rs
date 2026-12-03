@@ -600,6 +600,7 @@ plain_tests!(
     scheduled_edit,
     scheduled_edit_time,
     profile_panel,
+    profile_load_error,
     people_directory,
     people_directory_empty_search,
     channel_details_about,

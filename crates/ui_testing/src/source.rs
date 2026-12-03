@@ -137,6 +137,7 @@ pub struct ScenarioSession {
     in_call: bool,
     history_failed: bool,
     replies_failed: bool,
+    profile_failed: bool,
     followed: Option<bool>,
     /// The sidebar offers "People" (the directory scenarios).
     people: bool,
@@ -284,7 +285,9 @@ impl ScenarioSession {
         let mut own_presence = None;
         if let Some(pf) = &s.profile {
             let u = pf.profile.user.clone();
-            state.profiles.insert(u.clone(), pf.profile.clone());
+            if !pf.failed {
+                state.profiles.insert(u.clone(), pf.profile.clone());
+            }
             state.open_profile = Some(u.clone());
             if let Some(secs) = pf.dnd_secs {
                 state.dnd.insert(
@@ -370,6 +373,7 @@ impl ScenarioSession {
             in_call: s.call.is_some(),
             history_failed: s.history == LoadStage::Failed,
             replies_failed: s.replies == LoadStage::Failed,
+            profile_failed: s.profile.as_ref().is_some_and(|p| p.failed),
             followed: s.followed,
             people: s.people.is_some(),
             previews,
@@ -449,6 +453,9 @@ impl components::ProfileSource for ScenarioSession {
     }
     fn shown_profile(&self) -> Option<&UserId> {
         self.state.open_profile.as_ref()
+    }
+    fn profile_failed(&self, _: &UserId) -> bool {
+        self.profile_failed
     }
     fn is_own(&self, u: &UserId) -> bool {
         self.state.self_user.as_ref() == Some(u)

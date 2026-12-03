@@ -33,10 +33,55 @@ pub fn local_time(p: &Profile, now: jiff::Timestamp) -> Option<jiff::ZonedDateTi
     Some(now.to_zoned_datetime(tz))
 }
 
-/// Show a profile: load it unless cached; DND is always re-read.
+impl WorkspaceState {
+    /// The last load of `u`'s profile failed and nothing is cached for it.
+    pub fn profile_load_failed(&self, u: &UserId) -> bool {
+        self.profile_failed.contains(u)
+    }
+
+    /// The cached profile of `u` is known to be out of date (a reload is due).
+    pub fn profile_is_stale(&self, u: &UserId) -> bool {
+        self.profile_stale.contains(u)
+    }
+}
+
+/// Asks for `user`'s profile, counting the request until it is answered.
+fn request(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
+    *state.profile_inflight.entry(user.clone()).or_insert(0) += 1;
+    fx.push(Effect::Load(Load::Profile(user)));
+}
+
+/// One request for `u` was answered; true when none is left in flight.
+fn answered(state: &mut WorkspaceState, u: &UserId) -> bool {
+    match state.profile_inflight.get_mut(u) {
+        Some(n) if *n > 1 => {
+            *n -= 1;
+            false
+        }
+        Some(_) => {
+            state.profile_inflight.remove(u);
+            true
+        }
+        None => true,
+    }
+}
+
+/// Pushes `u` onto a bounded queue unless it is there.
+fn remember(q: &mut std::collections::VecDeque<UserId>, u: &UserId) {
+    if !q.contains(u) {
+        q.push_back(u.clone());
+        while q.len() > PROFILE_CACHE {
+            q.pop_front();
+        }
+    }
+}
+
+/// Show a profile: load it unless cached; DND is always re-read. Opening
+/// again after a failure is the retry: it asks again and shows loading.
 pub(crate) fn open(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
-    if !state.profiles.contains_key(&user) {
-        fx.push(Effect::Load(Load::Profile(user.clone())));
+    if !state.profiles.contains_key(&user) || state.profile_stale.contains(&user) {
+        state.profile_failed.retain(|u| *u != user);
+        request(state, user.clone(), fx);
     }
     if state.caps.dnd {
         fx.push(Effect::Load(Load::DndUsers(vec![user.clone()])));
@@ -48,7 +93,7 @@ pub(crate) fn open(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect
 /// header's local time) unless the bounded cache holds it. Not for a self DM:
 /// the own profile loads at bootstrap.
 pub(crate) fn on_open_direct(
-    state: &WorkspaceState,
+    state: &mut WorkspaceState,
     c: &crate::ids::ConversationId,
     fx: &mut Vec<Effect>,
 ) {
@@ -58,19 +103,33 @@ pub(crate) fn on_open_direct(
     let (crate::model::ConversationKind::Direct, Some(peer)) = (&conv.kind, &conv.peer) else {
         return;
     };
-    if state.self_user.as_ref() == Some(peer) || state.profiles.contains_key(peer) {
+    let peer = peer.clone();
+    let cached = state.profiles.contains_key(&peer) && !state.profile_stale.contains(&peer);
+    if state.self_user.as_ref() == Some(&peer) || cached {
         return;
     }
-    fx.push(Effect::Load(Load::Profile(peer.clone())));
+    request(state, peer, fx);
 }
 
-/// `ProfileChanged`: drop the cached copy; reload it only when on screen.
+/// `ProfileChanged`: reload the profile on screen, keeping its copy (marked
+/// stale until the replacement arrives); drop the cached copy of anyone else.
 pub(crate) fn changed(state: &mut WorkspaceState, user: UserId, fx: &mut Vec<Effect>) {
+    if state.open_profile.as_ref() == Some(&user) {
+        let failed = state.profile_failed.len();
+        state.profile_failed.retain(|u| *u != user);
+        let cleared = state.profile_failed.len() != failed;
+        if state.profiles.contains_key(&user) {
+            remember(&mut state.profile_stale, &user);
+        }
+        request(state, user.clone(), fx);
+        if cleared {
+            fx.push(Effect::Changed(Changed::Profile(user)));
+        }
+        return;
+    }
     let was = state.profiles.remove(&user).is_some();
     state.profile_order.retain(|u| *u != user);
-    if state.open_profile.as_ref() == Some(&user) {
-        fx.push(Effect::Load(Load::Profile(user.clone())));
-    }
+    state.profile_stale.retain(|u| *u != user);
     if was {
         fx.push(Effect::Changed(Changed::Profile(user)));
     }
@@ -152,7 +211,7 @@ pub(crate) fn call_finished(
             if st.refetch
                 && let Some(me) = state.self_user.clone()
             {
-                fx.push(Effect::Load(Load::Profile(me)));
+                request(state, me, fx);
             }
         }
         ProviderCall::SetPresence(_) => {
@@ -175,7 +234,28 @@ pub(crate) fn handle_loaded(
     r: &Result<Loaded, (Load, ProviderError)>,
     fx: &mut Vec<Effect>,
 ) {
-    let Ok(Loaded::Profile(p)) = r else { return };
+    let p = match r {
+        Ok(Loaded::Profile(p)) => p,
+        // Remember the failure so the panel can offer Retry: only when it is
+        // the last answer awaited, for the open profile, with nothing cached
+        // (a cached copy stays shown instead).
+        Err((Load::Profile(u), _)) => {
+            let last = answered(state, u);
+            if last
+                && state.open_profile.as_ref() == Some(u)
+                && !state.profiles.contains_key(u)
+                && !state.profile_failed.contains(u)
+            {
+                remember(&mut state.profile_failed, u);
+                fx.push(Effect::Changed(Changed::Profile(u.clone())));
+            }
+            return;
+        }
+        _ => return,
+    };
+    answered(state, &p.user);
+    state.profile_failed.retain(|u| *u != p.user);
+    state.profile_stale.retain(|u| *u != p.user);
     let mut p = p.clone();
     let mine = state.self_user.as_ref() == Some(&p.user);
     let pinned = mine && state.profile_book.status.is_some();
@@ -205,6 +285,7 @@ pub(crate) fn handle_loaded(
         };
         if let Some(old) = state.profile_order.remove(i) {
             state.profiles.remove(&old);
+            state.profile_stale.retain(|u| *u != old);
         }
     }
     fx.push(Effect::Changed(Changed::Profile(user)));

@@ -5206,6 +5206,20 @@ impl components::ProfileSource for WorkspaceSession {
         self.state.open_profile.as_ref()
     }
 
+    fn profile_failed(&self, u: &UserId) -> bool {
+        self.state.profile_load_failed(u)
+    }
+
+    fn retry_profile(&mut self, u: &UserId, cx: &mut App) {
+        let u = u.clone();
+        self.defer_to(cx, move |s, cx| {
+            if s.state.profile_load_failed(&u) {
+                s.apply(Input::OpenProfile(u), cx);
+                cx.notify();
+            }
+        });
+    }
+
     fn is_own(&self, u: &UserId) -> bool {
         self.state.self_user.as_ref() == Some(u)
     }

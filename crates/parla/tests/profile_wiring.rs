@@ -195,3 +195,24 @@ async fn presence_goes_to_the_provider(cx: &mut TestAppContext) {
         assert_eq!(s.own_presence(), Some(PresenceSetting::Away))
     });
 }
+
+#[gpui::test]
+async fn a_failed_profile_load_shows_retry_and_retry_loads_it(cx: &mut TestAppContext) {
+    use domain::ProviderError;
+    use domain::test_support::Op;
+    let _dir = init(cx);
+    let (view, provider, cx) = window(cx);
+    let session = view.read_with(cx, |v, _| v.session().unwrap().clone());
+    provider.fail_next(Op::Profile, ProviderError::Other("offline".into()));
+    session.update(cx, |s, cx| s.open_profile(uid("u9"), cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&view, cx), None);
+    session.read_with(cx, |s, _| assert!(s.profile_failed(&uid("u9"))));
+    let panel = view
+        .read_with(cx, |v, _| v.profile_panel().cloned())
+        .unwrap();
+    panel.update_in(cx, |p, w, cx| p.retry(w, cx));
+    cx.run_until_parked();
+    session.read_with(cx, |s, _| assert!(!s.profile_failed(&uid("u9"))));
+    assert_eq!(shown(&view, cx).as_deref(), Some("Zed Zorro"));
+}

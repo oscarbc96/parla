@@ -36,6 +36,12 @@ pub trait ProfileSource {
     fn in_huddle(&self, _u: &UserId) -> bool {
         false
     }
+    /// Loading `u`'s profile failed and nothing is cached for them.
+    fn profile_failed(&self, _u: &UserId) -> bool {
+        false
+    }
+    /// Asks for `u`'s profile again after a failure.
+    fn retry_profile(&mut self, _u: &UserId, _cx: &mut App) {}
     /// The person whose profile is open, if any.
     fn shown_profile(&self) -> Option<&UserId>;
     /// Whether `u` is the signed-in user.
@@ -293,6 +299,18 @@ impl<S: ProfileSource + 'static> ProfilePanel<S> {
         profile_model(s, &user, crate::now(cx), &mine, s.clock(cx), cx.localizer())
     }
 
+    /// Asks again for the profile that failed to load. Focus moves to the
+    /// panel, because the Retry button that had it goes away.
+    pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(u) = self.session.read(cx).shown_profile().cloned() else {
+            return;
+        };
+        if self.session.read(cx).profile_failed(&u) {
+            window.focus(&self.focus, cx);
+            self.session.update(cx, |s, cx| s.retry_profile(&u, cx));
+        }
+    }
+
     /// Opens the direct message with the person and closes the panel.
     pub fn message(&mut self, cx: &mut Context<Self>) {
         let Some(u) = self.session.read(cx).shown_profile().cloned() else {
@@ -477,10 +495,27 @@ impl<S: ProfileSource + 'static> Render for ProfilePanel<S> {
             .min_h_0()
             .overflow_y_scroll();
         match model {
+            None if self
+                .session
+                .read(cx)
+                .shown_profile()
+                .is_some_and(|u| self.session.read(cx).profile_failed(u)) =>
+            {
+                body = body.child(crate::load_state::load_error(
+                    "profile-load-error",
+                    "profile-retry",
+                    t!(l, "profile-load-error-title").into_owned(),
+                    t!(l, "profile-load-error-hint").into_owned(),
+                    t!(l, "load-retry").into_owned(),
+                    cx,
+                    |this: &mut Self, window, cx| this.retry(window, cx),
+                ));
+            }
             None => {
                 body = body.child(
                     div()
                         .id("profile-loading")
+                        .debug_selector(|| "profile-loading".into())
                         .px_3()
                         .py_2()
                         .text_sm()

@@ -177,6 +177,9 @@ pub struct ProfileStage {
     pub dialog_custom: bool,
     /// The dialog has this preset applied.
     pub dialog_preset: Option<usize>,
+    /// The profile failed to load: the panel shows the error and Retry, and
+    /// `profile` is not cached.
+    pub failed: bool,
 }
 
 /// A cross-workspace view (All unreads, mentions or scheduled) filling the
@@ -1284,6 +1287,7 @@ fn presence_dots() -> Scenario {
         dialog: false,
         dialog_custom: false,
         dialog_preset: None,
+        failed: false,
     });
     s.presence = vec![(uid("u2"), true), (uid("u3"), false)];
     s
@@ -3402,7 +3406,18 @@ fn profile_panel() -> Scenario {
         dialog: false,
         dialog_custom: false,
         dialog_preset: None,
+        failed: false,
     });
+    s
+}
+
+/// The profile failed to load and nothing is cached: the error and Retry.
+fn profile_load_error() -> Scenario {
+    let mut s = profile_panel();
+    s.name = "profile_load_error";
+    if let Some(p) = s.profile.as_mut() {
+        p.failed = true;
+    }
     s
 }
 
@@ -3514,6 +3529,7 @@ fn status_dialog(name: &'static str, custom: bool) -> Scenario {
         dialog: true,
         dialog_custom: custom,
         dialog_preset: None,
+        failed: false,
     });
     s
 }
@@ -4920,6 +4936,7 @@ pub fn all() -> Vec<Scenario> {
         reminders_stage("reminder_snooze_menu", false, None, Some("R0")),
         thread_followed(),
         profile_panel(),
+        profile_load_error(),
         people_directory("people_directory", ""),
         people_directory("people_directory_empty_search", "zebra"),
         channel_details(

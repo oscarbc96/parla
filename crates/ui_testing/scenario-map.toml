@@ -132,7 +132,7 @@ scenarios = ["onboarding_tour"]
 
 [[map]]
 glob = "crates/components/src/{status_dialog,profile_panel,dnd_menu,notify_menu}.rs"
-scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
+scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "profile_load_error", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
 
 [[map]]
 glob = "crates/components/src/channel_admin.rs"
@@ -204,7 +204,7 @@ scenarios = ["icons_gallery"]
 
 [[map]]
 glob = "crates/components/src/{channel_details,header}.rs"
-scenarios = ["channel_details_*", "profile_pictures", "presence_dots", "profile_panel", "timeline_*", "thread_open", "empty_conversation"]
+scenarios = ["channel_details_*", "profile_pictures", "presence_dots", "profile_panel", "profile_load_error", "timeline_*", "thread_open", "empty_conversation"]
 
 [[map]]
 glob = "crates/{parla/src/media_viewer,components/src/media_viewer,components/src/media/viewer}.rs"

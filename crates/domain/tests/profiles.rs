@@ -274,12 +274,12 @@ fn profile_changed_reloads_only_open() {
     );
     assert!(!st.profiles.contains_key(&uid("u3")));
     assert!(!loads_profile(&fx, "u3"));
-    // Open: dropped and reloaded.
+    // Open: reloaded, and the copy on screen stays until its replacement arrives.
     let fx = reduce(
         &mut st,
         Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
     );
-    assert!(!st.profiles.contains_key(&uid("u2")));
+    assert!(st.profiles.contains_key(&uid("u2")));
     assert!(loads_profile(&fx, "u2"));
     // Closed again: no reload.
     reduce(&mut st, Input::CloseProfile);
@@ -386,4 +386,164 @@ fn opening_a_direct_message_loads_the_peers_profile_once() {
     st.conversations.insert(own.id.clone(), own.clone());
     let fx = reduce(&mut st, Input::Open(own.id));
     assert!(!loads_profile(&fx, "u1"), "self: {fx:?}");
+}
+
+fn fail_load(st: &mut WorkspaceState, u: &str) -> Vec<Effect> {
+    reduce(
+        st,
+        Input::Loaded(Err((
+            Load::Profile(uid(u)),
+            ProviderError::Other("offline".into()),
+        ))),
+    )
+}
+
+#[test]
+fn a_failed_profile_load_is_recorded_and_a_retry_clears_it() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    let fx = fail_load(&mut st, "u2");
+    assert!(st.profile_load_failed(&uid("u2")));
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Changed(Changed::Profile(u)) if *u == uid("u2")))
+    );
+    assert!(!st.profiles.contains_key(&uid("u2")));
+    // Retry: opening again asks again and shows loading, not the error.
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(loads_profile(&fx, "u2"));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    // The answer clears a failure that raced it.
+    fail_load(&mut st, "u2");
+    loaded(&mut st, profile("u2"));
+    assert!(!st.profile_load_failed(&uid("u2")));
+}
+
+#[test]
+fn failed_profile_loads_are_bounded() {
+    let mut st = state();
+    for i in 0..PROFILE_CACHE + 5 {
+        reduce(&mut st, Input::OpenProfile(uid(&format!("p{i}"))));
+        fail_load(&mut st, &format!("p{i}"));
+    }
+    assert!(!st.profile_load_failed(&uid("p0")));
+    assert!(st.profile_load_failed(&uid(&format!("p{}", PROFILE_CACHE + 4))));
+}
+
+#[test]
+fn a_failed_refetch_keeps_the_cached_profile_and_shows_no_error() {
+    let mut st = state();
+    loaded(&mut st, profile("u2"));
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
+    );
+    fail_load(&mut st, "u2");
+    assert!(st.profiles.contains_key(&uid("u2")));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    // The copy is outdated, so the next open asks again.
+    assert!(st.profile_is_stale(&uid("u2")));
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(loads_profile(&fx, "u2"));
+    loaded(&mut st, profile("u2"));
+    assert!(!st.profile_is_stale(&uid("u2")));
+    let fx = reduce(&mut st, Input::OpenProfile(uid("u2")));
+    assert!(!loads_profile(&fx, "u2"));
+}
+
+#[test]
+fn a_profile_change_while_failed_reloads_and_shows_loading() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    fail_load(&mut st, "u2");
+    let fx = reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
+    );
+    assert!(loads_profile(&fx, "u2"));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    // Clearing the error repaints the panel.
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Changed(Changed::Profile(u)) if *u == uid("u2")))
+    );
+}
+
+#[test]
+fn an_older_failed_load_does_not_show_the_error_while_a_newer_one_is_pending() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    // A change asks again while the first request is still out.
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
+    );
+    fail_load(&mut st, "u2");
+    assert!(!st.profile_load_failed(&uid("u2")), "newer load pending");
+    // The newer one answers: no error at all.
+    loaded(&mut st, profile("u2"));
+    assert!(!st.profile_load_failed(&uid("u2")));
+    // Both failing shows the error once the last answer is in.
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u3")));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u3"))),
+    );
+    fail_load(&mut st, "u3");
+    fail_load(&mut st, "u3");
+    assert!(st.profile_load_failed(&uid("u3")));
+}
+
+#[test]
+fn only_the_open_profile_records_a_failure() {
+    let mut st = state();
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    fail_load(&mut st, "u3");
+    assert!(!st.profile_load_failed(&uid("u3")));
+    reduce(&mut st, Input::CloseProfile);
+    fail_load(&mut st, "u2");
+    assert!(!st.profile_load_failed(&uid("u2")));
+}
+
+#[test]
+fn a_stale_profile_reloads_when_its_direct_message_opens() {
+    let mut st = state();
+    let mut d = domain::test_support::conv("D1", "ana");
+    d.kind = domain::ConversationKind::Direct;
+    d.peer = Some(uid("u2"));
+    st.conversations.insert(d.id.clone(), d.clone());
+    loaded(&mut st, profile("u2"));
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
+    );
+    fail_load(&mut st, "u2");
+    reduce(&mut st, Input::CloseProfile);
+    let fx = reduce(&mut st, Input::Open(d.id.clone()));
+    assert!(loads_profile(&fx, "u2"), "stale: {fx:?}");
+    loaded(&mut st, profile("u2"));
+    let fx = reduce(&mut st, Input::Open(d.id));
+    assert!(!loads_profile(&fx, "u2"), "fresh: {fx:?}");
+}
+
+#[test]
+fn the_stale_mark_goes_when_the_profile_is_evicted() {
+    let mut st = state();
+    loaded(&mut st, profile("u2"));
+    reduce(&mut st, Input::OpenProfile(uid("u2")));
+    reduce(
+        &mut st,
+        Input::Provider(ProviderEvent::ProfileChanged(uid("u2"))),
+    );
+    assert!(st.profile_is_stale(&uid("u2")));
+    reduce(&mut st, Input::CloseProfile);
+    for i in 0..PROFILE_CACHE {
+        loaded(&mut st, profile(&format!("p{i}")));
+    }
+    assert!(!st.profiles.contains_key(&uid("u2")));
+    assert!(!st.profile_is_stale(&uid("u2")));
 }
