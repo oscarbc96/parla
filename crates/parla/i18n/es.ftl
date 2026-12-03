@@ -286,6 +286,10 @@ crash-privacy = Los informes nunca salen de este dispositivo. Los nombres, el te
 crash-open-folder = Abrir la carpeta de informes
 crash-delete = Borrar el informe
 crash-keep = Conservar
+plugin-safe-mode-title = Complemento desactivado
+plugin-safe-mode-detail = { $plugin } se desactivó porque Parla se cerró mientras lo cargaba.
+plugin-safe-mode-turn-on = Volver a activarlo
+plugin-safe-mode-settings = Abrir los ajustes de complementos
 action-app-show-crash-reports = Mostrar informes de fallos
 
 ## Actualizaciones

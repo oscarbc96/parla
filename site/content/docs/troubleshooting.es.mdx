@@ -1,6 +1,6 @@
 ---
 title: Solución de problemas
-description: Soluciona problemas habituales de inicio de sesión, notificaciones, caché, búsqueda, huddles y actualizaciones.
+description: Soluciona problemas habituales de inicio de sesión, notificaciones, caché, búsqueda, huddles, complementos y actualizaciones.
 ---
 
 ## Parla no muestra notificaciones
@@ -112,6 +112,19 @@ instala un paquete cuya firma no coincida. Consulta
 Si el aviso dice que macOS ha impedido que Parla se sustituya a sí misma, abre
 Ajustes del Sistema, Privacidad y seguridad, Gestión de apps, activa Parla y
 pulsa **Reintentar**. El registro indica qué paso ha fallado y por qué.
+
+## Un complemento se desactivó al abrir Parla
+
+Si Parla se cerró mientras cargaba un complemento, el siguiente inicio lo
+desactiva antes de que nada pueda cargarlo de nuevo. Un aviso nombra el
+complemento y dice que se desactivó porque Parla se cerró mientras lo cargaba.
+Así un complemento roto no cierra Parla en cada inicio.
+
+Elige **Abrir los ajustes de complementos** para ver el complemento en Ajustes,
+Complementos, donde puedes actualizarlo o desinstalarlo, o **Volver a
+activarlo** para probarlo otra vez. Si Parla vuelve a cerrarse mientras lo
+carga, se desactiva de nuevo. El registro indica qué complemento era, y puede
+haber también un informe de fallo; consulta [Ajustes](/parla/es/docs/settings/).
 
 ## ¿Dónde están los registros y los diagnósticos?
 

@@ -136,6 +136,38 @@ pub fn error_strip(
 }
 
 /// An overlay's full-window scrim: centres its child at the top.
+/// The notice for a plugin turned off at launch (see
+/// [`crate::plugins::safe_mode`]): Turn it back on writes its switch on,
+/// Open plugin settings opens the Plugins page; either closes it.
+fn plugin_off_dialog(
+    plugin: crate::plugins::safe_mode::TurnedOff,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    use crate::plugins::safe_mode;
+    let (on_id, settings_id, close_id) = (plugin.id.clone(), plugin.id.clone(), plugin.id);
+    safe_mode::render(
+        &plugin.name,
+        safe_mode::NoticeActions {
+            turn_on: Box::new(move |window, cx| {
+                safe_mode::turn_back_on(&on_id, cx);
+                window.refresh();
+            }),
+            open_settings: Box::new(move |window, cx| {
+                safe_mode::dismiss(&settings_id, cx);
+                crate::app_state::open_settings_page(cx, crate::settings_window::Page::Plugins);
+                window.refresh();
+            }),
+            close: Box::new(move |window, cx| {
+                safe_mode::dismiss(&close_id, cx);
+                window.refresh();
+            }),
+        },
+        window,
+        cx,
+    )
+}
+
 fn scrim(id: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -6030,6 +6062,13 @@ impl Render for RootView {
                 (crash, b.update.clone(), b.message_line())
             }
         };
+        // One launch notice at a time: the crash dialog, then a plugin turned
+        // off because the previous run closed while loading it.
+        let plugin_off = crash_notice
+            .is_none()
+            .then(|| cx.global::<ConfigBanner>().plugins_off.first().cloned())
+            .flatten()
+            .map(|p| plugin_off_dialog(p, window, cx));
         let crash_dialog = crash_notice.map(|crash| {
             let (open_dir, delete_dir) = (crash.dir.clone(), crash.dir.clone());
             crate::crash_dialog::render(
@@ -6314,6 +6353,7 @@ impl Render for RootView {
                     .map(|pane| app_confirm::render(pane, cx)),
             )
             .children(crash_dialog)
+            .children(plugin_off)
             .children(update_card)
             .children(self.switcher.as_ref().map(|s| {
                 scrim("switcher-scrim")

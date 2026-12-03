@@ -293,3 +293,7 @@ scenarios = ["ask_answer", "ask_error"]
 [[map]]
 glob = "crates/components/src/{catch_up_all,catch_up,ai_problem}.rs"
 scenarios = ["catch_up_all_*"]
+
+[[map]]
+glob = "crates/parla/src/plugins/safe_mode.rs"
+scenarios = ["plugin_turned_off_notice"]
