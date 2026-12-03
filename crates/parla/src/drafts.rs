@@ -190,6 +190,7 @@ impl DraftsSource for WorkspaceSession {
 
     fn delete_draft(&mut self, key: DraftKey, cx: &mut App) {
         self.defer_to(cx, move |s, cx| {
+            s.parked.remove(&key);
             s.forget_draft(key.clone(), cx);
             cx.emit(SessionEvent::DraftDeleted(key));
         });

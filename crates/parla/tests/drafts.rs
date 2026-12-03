@@ -587,3 +587,949 @@ async fn session_of(
     }
     panic!("the session did not open");
 }
+
+// A draft open in an external editor (Wait mode): what the editor saved is
+// never lost by switching conversation, closing the thread or quitting.
+mod editor {
+    use super::*;
+    use components::external_editor::{EditorHost, Waiter};
+    use gpui::Focusable as _;
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// The fake editor: it writes `saved` into the file at once and stays
+    /// open until the test sends on `release`.
+    struct Editor {
+        file: Arc<Mutex<Option<PathBuf>>>,
+        release: std::sync::mpsc::Sender<()>,
+    }
+
+    const SETTINGS: &str = r#"{"composer":{"external_editor":"zed --wait"}}"#;
+
+    fn setup(cx: &mut TestAppContext, saved: &'static str) -> (tempfile::TempDir, Editor) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = ConfigPaths::at(dir.path());
+        std::fs::create_dir_all(&paths.root).unwrap();
+        std::fs::write(&paths.settings, SETTINGS).unwrap();
+        cx.update(|cx| {
+            parla::init_without_watcher(cx, paths);
+            i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        });
+        cx.executor().allow_parking();
+        let (host, editor) = editor_host(&dir.path().join("editor"), saved);
+        cx.update(|cx| cx.set_global(host));
+        (dir, editor)
+    }
+
+    /// The host of the fake editor over files under `dir`.
+    fn editor_host(dir: &std::path::Path, saved: &'static str) -> (EditorHost, Editor) {
+        let file = Arc::new(Mutex::new(None));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rx = Arc::new(Mutex::new(Some(rx)));
+        let f = file.clone();
+        let host = EditorHost {
+            spawn: Arc::new(move |_argv: &[String], path: &std::path::Path| {
+                std::fs::write(path, saved)?;
+                *f.lock().unwrap() = Some(path.to_path_buf());
+                let rx = rx.lock().unwrap().take();
+                let w: Waiter = Box::new(move || {
+                    if let Some(rx) = rx {
+                        let _ = rx.recv();
+                    }
+                });
+                Ok(w)
+            }),
+            open: None,
+            var: Arc::new(|_| None),
+            dir: dir.to_path_buf(),
+        };
+        (host, Editor { file, release: tx })
+    }
+
+    impl Editor {
+        /// The user saves `text` in the editor (it stays open).
+        fn save(&self, text: &str) {
+            let p = self.file.lock().unwrap().clone().expect("editor started");
+            std::fs::write(p, text).unwrap();
+        }
+        fn exit(&self) {
+            let _ = self.release.send(());
+        }
+        fn file_exists(&self) -> bool {
+            self.file
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|p| p.exists())
+        }
+    }
+
+    fn settle(cx: &mut VisualTestContext, until: impl Fn(&mut VisualTestContext) -> bool) {
+        for _ in 0..300 {
+            cx.run_until_parked();
+            if until(cx) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("did not settle");
+    }
+
+    async fn open_c1_in_editor(
+        view: &Entity<RootView>,
+        cx: &mut VisualTestContext,
+    ) -> Entity<parla::session::WorkspaceSession> {
+        let session = session_of(view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        assert!(composer.read_with(cx, |c, _| c.external_editing()));
+        session
+    }
+
+    fn draft_text(
+        session: &Entity<parla::session::WorkspaceSession>,
+        cx: &mut VisualTestContext,
+        k: DraftKey,
+    ) -> Option<String> {
+        session.read_with(cx, |s, _| s.draft(&k).map(|d| d.text.to_string()))
+    }
+
+    #[gpui::test]
+    async fn switching_conversation_keeps_what_the_editor_saved(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "edited in the editor");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C1", None)).as_deref(),
+            Some("edited in the editor")
+        );
+        assert!(
+            editor.file_exists(),
+            "the file lives while the editor is open"
+        );
+        editor.exit();
+    }
+
+    #[gpui::test]
+    async fn closing_the_thread_keeps_what_the_editor_saved(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "thread edit");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        let root = domain::MessageId {
+            conversation: cid("C2"),
+            ts: ts("1.000000"),
+        };
+        view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+        cx.run_until_parked();
+        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        let composer = panel.read_with(cx, |p, _| p.composer().clone());
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        assert!(composer.read_with(cx, |c, _| c.external_editing()));
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::ClosePanel);
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C2", Some("1.000000"))).as_deref(),
+            Some("thread edit")
+        );
+        editor.exit();
+    }
+
+    #[gpui::test]
+    async fn the_editor_exiting_after_the_thread_closed_updates_the_thread_draft(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        let root = domain::MessageId {
+            conversation: cid("C2"),
+            ts: ts("1.000000"),
+        };
+        view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+        cx.run_until_parked();
+        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        let composer = panel.read_with(cx, |p, _| p.composer().clone());
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::ClosePanel);
+        cx.run_until_parked();
+        // The panel and its composer are gone, as in the app.
+        drop((composer, panel));
+        cx.run_until_parked();
+        editor.save("thread final");
+        editor.exit();
+        let k = key("C2", Some("1.000000"));
+        settle(cx, |cx| {
+            draft_text(&session, cx, k.clone()).as_deref() == Some("thread final")
+        });
+        assert!(!editor.file_exists());
+    }
+
+    #[gpui::test]
+    async fn quitting_keeps_what_the_editor_saved(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "saved before quit");
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        let _session = open_c1_in_editor(&view, cx).await;
+        let task = view.update(cx, |v, cx| v.save_drafts(cx));
+        task.await;
+        let drafts = store.drafts(&ws()).await.unwrap();
+        let body = drafts
+            .iter()
+            .find(|(k, _, _)| *k == key("C1", None))
+            .map(|(_, b, _)| b.text.to_string());
+        assert_eq!(body.as_deref(), Some("saved before quit"));
+        editor.exit();
+    }
+
+    #[gpui::test]
+    async fn the_editor_exiting_after_a_switch_updates_only_its_own_draft(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        editor.save("final text");
+        editor.exit();
+        settle(cx, |cx| {
+            draft_text(&session, cx, key("C1", None)).as_deref() == Some("final text")
+        });
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        assert_eq!(composer.read_with(cx, |c, cx| c.text(cx).to_string()), "");
+        assert!(!composer.read_with(cx, |c, _| c.external_editing()));
+        assert_eq!(draft_text(&session, cx, key("C2", None)), None);
+        assert!(!editor.file_exists(), "the file goes when the editor has");
+    }
+
+    #[gpui::test]
+    async fn the_editor_exiting_while_back_in_the_conversation_fills_its_composer(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        editor.save("final text");
+        editor.exit();
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        settle(cx, |cx| {
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()) == "final text"
+        });
+    }
+
+    /// The rule: text typed in the conversation after switching away and back
+    /// is newer than the editor's result and is kept.
+    #[gpui::test]
+    async fn newer_typed_text_is_not_overwritten_by_the_editor(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        composer.update(cx, |c, cx| c.set_text("typed after".into(), cx));
+        editor.save("final text");
+        editor.exit();
+        std::thread::sleep(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert_eq!(
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "typed after"
+        );
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C1", None)).as_deref(),
+            Some("typed after")
+        );
+    }
+
+    /// The stored body of draft `k`, once there is one.
+    async fn stored(store: &MemoryStore, k: &DraftKey) -> Option<String> {
+        store
+            .drafts(&ws())
+            .await
+            .unwrap()
+            .iter()
+            .find(|(key, _, _)| key == k)
+            .map(|(_, b, _)| b.text.to_string())
+    }
+
+    /// A draft deleted from the Drafts view while it is out in an editor stays
+    /// deleted when the composer is left.
+    #[gpui::test]
+    async fn a_draft_deleted_while_editing_stays_deleted(cx: &mut TestAppContext) {
+        // The file keeps what was written to it: the editor changed nothing.
+        let (_dir, editor) = setup(cx, "before");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| {
+            DraftsSource::delete_draft(s, key("C1", None), cx)
+        });
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        assert_eq!(draft_text(&session, cx, key("C1", None)), None);
+        editor.exit();
+        settle(cx, |_| !editor.file_exists());
+        assert_eq!(draft_text(&session, cx, key("C1", None)), None);
+    }
+
+    /// A draft restored into the composer is kept when the editor changed
+    /// nothing.
+    #[gpui::test]
+    async fn a_restored_draft_is_kept_when_the_editor_changed_nothing(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "hello");
+        let (view, cx) = start(cx, seeded_store().await).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        assert_eq!(
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "hello"
+        );
+        composer.update(cx, |c, cx| c.open_in_editor(cx));
+        cx.run_until_parked();
+        session.update(cx, |s, cx| s.open(cid("C1"), cx));
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C2", None)).as_deref(),
+            Some("hello")
+        );
+        editor.exit();
+    }
+
+    /// The host keeps one entry per left-open editor only until it ends, with
+    /// a result or without one.
+    #[gpui::test]
+    async fn an_editor_that_changed_nothing_is_forgotten_when_it_exits(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "before");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        assert_eq!(session.read_with(cx, |s, _| s.parked_editors()), 1);
+        editor.exit();
+        settle(cx, |cx| {
+            session.read_with(cx, |s, _| s.parked_editors()) == 0
+        });
+    }
+
+    /// ... and with a result.
+    #[gpui::test]
+    async fn an_editor_with_a_result_is_forgotten_when_it_exits(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "before");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        editor.save("changed");
+        editor.exit();
+        settle(cx, |cx| {
+            session.read_with(cx, |s, _| s.parked_editors()) == 0
+        });
+    }
+
+    async fn open_thread(
+        view: &Entity<RootView>,
+        cx: &mut VisualTestContext,
+    ) -> Entity<components::Composer<parla::session::WorkspaceSession>> {
+        let root = domain::MessageId {
+            conversation: cid("C2"),
+            ts: ts("1.000000"),
+        };
+        view.update_in(cx, |v, window, cx| v.open_thread_panel(root, window, cx));
+        cx.run_until_parked();
+        let panel = view.read_with(cx, |v, _| v.thread_panel().cloned().unwrap());
+        panel.read_with(cx, |p, _| p.composer().clone())
+    }
+
+    /// Edits in a thread, closes the panel (the editor stays open) and drops
+    /// the panel the way the app does.
+    async fn leave_thread_in_editor(view: &Entity<RootView>, cx: &mut VisualTestContext) {
+        let composer = open_thread(view, cx).await;
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        let focus = composer.read_with(cx, |c, cx| c.focus_handle(cx));
+        cx.update(|window, cx| window.focus(&focus, cx));
+        cx.dispatch_action(components::ClosePanel);
+        cx.run_until_parked();
+        drop(composer);
+        cx.run_until_parked();
+    }
+
+    /// The thread was reopened before its editor exited: the reopened
+    /// composer gets the editor's text.
+    #[gpui::test]
+    async fn the_editor_exiting_after_the_thread_reopened_fills_the_new_composer(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        leave_thread_in_editor(&view, cx).await;
+        let reopened = open_thread(&view, cx).await;
+        assert_eq!(
+            reopened.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "first save"
+        );
+        editor.save("thread final");
+        editor.exit();
+        settle(cx, |cx| {
+            reopened.read_with(cx, |c, cx| c.text(cx).to_string()) == "thread final"
+        });
+    }
+
+    /// Newer text in the reopened composer wins, and the store is left alone.
+    #[gpui::test]
+    async fn a_reopened_thread_with_newer_text_keeps_it_and_the_store_is_untouched(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        leave_thread_in_editor(&view, cx).await;
+        let reopened = open_thread(&view, cx).await;
+        reopened.update(cx, |c, cx| c.set_text("typed newer".into(), cx));
+        editor.save("thread final");
+        editor.exit();
+        settle(cx, |_| !editor.file_exists());
+        assert_eq!(
+            reopened.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "typed newer"
+        );
+        assert_eq!(
+            draft_text(&session, cx, key("C2", Some("1.000000"))).as_deref(),
+            Some("first save"),
+            "the store still holds what was stored when the thread was left"
+        );
+    }
+
+    /// Quit with a pop-out's editor open: the file text is stored, and the
+    /// pop-out's release after the quit does not write the old text over it.
+    #[gpui::test]
+    async fn quitting_with_a_popout_in_the_editor_keeps_the_editors_text(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "popout edit");
+        let app = cx.clone();
+        let store = Arc::new(MemoryStore::default());
+        let (_view, cx) = start(cx, store.clone()).await;
+        cx.update(|_, cx| parla::popout::open_conversation(ws(), cid("C2"), cx));
+        cx.run_until_parked();
+        let popout = cx.update(|_, cx| {
+            parla::popout::composers_for(&ws(), &key("C2", None), cx)
+                .into_iter()
+                .next()
+                .expect("popout composer")
+        });
+        popout.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        assert!(popout.read_with(cx, |c, _| c.external_editing()));
+        app.quit();
+        // The windows closed with the quit; their releases have run.
+        for _ in 0..50 {
+            app.executor().run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            stored(&store, &key("C2", None)).await.as_deref(),
+            Some("popout edit")
+        );
+        editor.exit();
+    }
+
+    /// Quit with an editor still open for a draft that was left.
+    #[gpui::test]
+    async fn quitting_stores_what_a_detached_editor_saved(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "first save");
+        let app = cx.clone();
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        editor.save("saved before quit");
+        app.quit();
+        for _ in 0..50 {
+            app.executor().run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            stored(&store, &key("C1", None)).await.as_deref(),
+            Some("saved before quit")
+        );
+        editor.exit();
+    }
+
+    /// Quit with an editor open for a draft that was left, and a pop-out of
+    /// that draft opened since (its quit handler is registered after the
+    /// editor's): the editor's text is stored last, so it wins over the
+    /// pop-out's older text.
+    #[gpui::test]
+    async fn quitting_stores_the_detached_editor_text_after_a_popout_of_the_draft(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let app = cx.clone();
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store.clone()).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| parla::popout::open_conversation(ws(), cid("C1"), cx));
+        cx.run_until_parked();
+        let popout = cx.update(|_, cx| {
+            parla::popout::composers_for(&ws(), &key("C1", None), cx)
+                .into_iter()
+                .next()
+                .expect("popout composer")
+        });
+        assert_eq!(
+            popout.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "first save"
+        );
+        editor.save("saved before quit");
+        app.quit();
+        for _ in 0..50 {
+            app.executor().run_until_parked();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            stored(&store, &key("C1", None)).await.as_deref(),
+            Some("saved before quit")
+        );
+        editor.exit();
+    }
+
+    /// Replacing the thread panel by another right panel (Drafts here) keeps
+    /// the editor's later saves for the thread's draft.
+    #[gpui::test]
+    async fn another_right_panel_replacing_the_thread_keeps_the_open_editor(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, editor) = setup(cx, "first save");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        let composer = open_thread(&view, cx).await;
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |v, window, cx| v.open_drafts(window, cx));
+        cx.run_until_parked();
+        drop(composer);
+        cx.run_until_parked();
+        assert!(editor.file_exists(), "the editor's file outlives the panel");
+        editor.save("saved after the panel went");
+        editor.exit();
+        settle(cx, |_| !editor.file_exists());
+        assert_eq!(
+            draft_text(&session, cx, key("C2", Some("1.000000"))).as_deref(),
+            Some("saved after the panel went")
+        );
+    }
+
+    /// Closing a pop-out with its editor open keeps the editor's later saves
+    /// for the draft.
+    #[gpui::test]
+    async fn closing_a_popout_keeps_the_open_editor(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "first save");
+        let store = Arc::new(MemoryStore::default());
+        let (view, cx) = start(cx, store).await;
+        let session = session_of(&view, cx).await;
+        cx.update(|_, cx| parla::popout::open_conversation(ws(), cid("C2"), cx));
+        cx.run_until_parked();
+        let popout = cx.update(|_, cx| {
+            parla::popout::composers_for(&ws(), &key("C2", None), cx)
+                .into_iter()
+                .next()
+                .expect("popout composer")
+        });
+        popout.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        cx.run_until_parked();
+        assert!(popout.read_with(cx, |c, _| c.external_editing()));
+        cx.update(|_, cx| parla::popout::close_workspace(&ws(), cx));
+        cx.run_until_parked();
+        drop(popout);
+        cx.run_until_parked();
+        assert!(
+            editor.file_exists(),
+            "the editor's file outlives the window"
+        );
+        editor.save("saved after the window closed");
+        editor.exit();
+        settle(cx, |_| !editor.file_exists());
+        assert_eq!(
+            draft_text(&session, cx, key("C2", None)).as_deref(),
+            Some("saved after the window closed")
+        );
+    }
+
+    /// Switching workspace drops the chat: the editor's file must survive it,
+    /// and the draft keeps what the editor saved.
+    #[gpui::test]
+    async fn switching_workspace_keeps_the_open_editor(cx: &mut TestAppContext) {
+        use crate::support::{env, settle as settle_app, workspaces};
+        let e = env(cx, SETTINGS);
+        let w = workspaces(cx, &e);
+        cx.executor().allow_parking();
+        let (host, editor) = editor_host(&e.dir.path().join("editor"), "edited");
+        let (data, cache) = (e.data.clone(), e.cache.clone());
+        cx.update(|cx| {
+            cx.set_global(parla::removal::AppDirs { data, cache });
+            cx.set_global(parla::workspaces::WorkspacesHandle(w.clone()));
+            cx.set_global(host);
+            i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        });
+        let registry = e.registry.clone();
+        let h = cx.add_window(move |window, cx| {
+            let w = cx.global::<parla::workspaces::WorkspacesHandle>().0.clone();
+            RootView::with_workspaces_on(&registry, w, Some(crate::support::key("w1")), window, cx)
+        });
+        settle_app(cx);
+        let session = h
+            .update(cx, |v, _, _| v.session().cloned())
+            .unwrap()
+            .expect("a session is shown");
+        session.update(cx, |s, cx| s.open(cid("D1"), cx));
+        settle_app(cx);
+        let composer = h
+            .update(cx, |v, _, _| v.composer().cloned())
+            .unwrap()
+            .expect("a composer");
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        settle_app(cx);
+        assert!(composer.read_with(cx, |c, _| c.external_editing()));
+        w.update(cx, |w, cx| {
+            w.activate_in(Some(h.window_id()), &crate::support::key("w2"), cx)
+        });
+        settle_app(cx);
+        assert!(editor.file_exists(), "the workspace switch kept the file");
+        assert_eq!(
+            session.read_with(cx, |s, _| s
+                .draft(&key("D1", None))
+                .map(|d| d.text.to_string())),
+            Some("edited".to_string())
+        );
+        // What the editor saves after the switch still reaches the draft.
+        drop(composer);
+        editor.save("saved after the switch");
+        editor.exit();
+        for _ in 0..300 {
+            settle_app(cx);
+            if !editor.file_exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            session.read_with(cx, |s, _| s
+                .draft(&key("D1", None))
+                .map(|d| d.text.to_string())),
+            Some("saved after the switch".to_string())
+        );
+    }
+
+    /// The editor exits for a draft whose workspace the main window no longer
+    /// shows: the pop-out of that draft takes the result (it showed the
+    /// baseline), so closing it does not write the baseline over the store.
+    #[gpui::test]
+    async fn a_popout_takes_the_editors_result_while_the_main_window_shows_another_workspace(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::support::{env, settle as settle_app, workspaces};
+        let e = env(cx, SETTINGS);
+        let w = workspaces(cx, &e);
+        cx.executor().allow_parking();
+        let (host, editor) = editor_host(&e.dir.path().join("editor"), "edited");
+        let (data, cache) = (e.data.clone(), e.cache.clone());
+        cx.update(|cx| {
+            cx.set_global(parla::removal::AppDirs { data, cache });
+            cx.set_global(parla::workspaces::WorkspacesHandle(w.clone()));
+            cx.set_global(host);
+            i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        });
+        let registry = e.registry.clone();
+        let h = cx.add_window(move |window, cx| {
+            let w = cx.global::<parla::workspaces::WorkspacesHandle>().0.clone();
+            RootView::with_workspaces_on(&registry, w, Some(crate::support::key("w1")), window, cx)
+        });
+        settle_app(cx);
+        let session = h
+            .update(cx, |v, _, _| v.session().cloned())
+            .unwrap()
+            .expect("a session is shown");
+        session.update(cx, |s, cx| s.open(cid("D1"), cx));
+        settle_app(cx);
+        let composer = h
+            .update(cx, |v, _, _| v.composer().cloned())
+            .unwrap()
+            .expect("a composer");
+        composer.update(cx, |c, cx| {
+            c.set_text("before".into(), cx);
+            c.open_in_editor(cx)
+        });
+        settle_app(cx);
+        w.update(cx, |w, cx| {
+            w.activate_in(Some(h.window_id()), &crate::support::key("w2"), cx)
+        });
+        settle_app(cx);
+        drop(composer);
+        let w1 = crate::support::key("w1");
+        cx.update(|cx| parla::popout::open_conversation(w1.clone(), cid("D1"), cx));
+        settle_app(cx);
+        let popout = cx.update(|cx| {
+            parla::popout::composers_for(&w1, &key("D1", None), cx)
+                .into_iter()
+                .next()
+                .expect("popout composer")
+        });
+        assert_eq!(
+            popout.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "edited",
+            "the pop-out shows the stored baseline"
+        );
+        editor.save("saved after the switch");
+        editor.exit();
+        for _ in 0..300 {
+            settle_app(cx);
+            if popout.read_with(cx, |c, cx| c.text(cx).to_string()) == "saved after the switch" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            popout.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "saved after the switch"
+        );
+    }
+
+    /// The other order: the pop-out of the draft is already open when the main
+    /// window leaves for another workspace. It shows the baseline, takes the
+    /// result, and closing it does not write the baseline over the store.
+    #[gpui::test]
+    async fn a_popout_opened_before_the_workspace_switch_takes_the_editors_result(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::support::{env, settle as settle_app, workspaces};
+        let e = env(cx, SETTINGS);
+        let w = workspaces(cx, &e);
+        cx.executor().allow_parking();
+        let (host, editor) = editor_host(&e.dir.path().join("editor"), "edited");
+        let (data, cache) = (e.data.clone(), e.cache.clone());
+        cx.update(|cx| {
+            cx.set_global(parla::removal::AppDirs { data, cache });
+            cx.set_global(parla::workspaces::WorkspacesHandle(w.clone()));
+            cx.set_global(host);
+            i18n::gpui::set_pref(cx, i18n::LocalePref::Code("en".parse().unwrap()));
+        });
+        let registry = e.registry.clone();
+        let h = cx.add_window(move |window, cx| {
+            let w = cx.global::<parla::workspaces::WorkspacesHandle>().0.clone();
+            RootView::with_workspaces_on(&registry, w, Some(crate::support::key("w1")), window, cx)
+        });
+        settle_app(cx);
+        let session = h
+            .update(cx, |v, _, _| v.session().cloned())
+            .unwrap()
+            .expect("a session is shown");
+        session.update(cx, |s, cx| {
+            s.set_draft(key("D1", None), ComposedText::plain("edited"), cx);
+            s.open(cid("D1"), cx)
+        });
+        settle_app(cx);
+        let w1 = crate::support::key("w1");
+        cx.update(|cx| parla::popout::open_conversation(w1.clone(), cid("D1"), cx));
+        settle_app(cx);
+        let popout = cx.update(|cx| {
+            parla::popout::composers_for(&w1, &key("D1", None), cx)
+                .into_iter()
+                .next()
+                .expect("popout composer")
+        });
+        assert_eq!(
+            popout.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "edited"
+        );
+        let composer = h
+            .update(cx, |v, _, _| v.composer().cloned())
+            .unwrap()
+            .expect("a composer");
+        assert_eq!(
+            composer.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "edited"
+        );
+        composer.update(cx, |c, cx| c.open_in_editor(cx));
+        settle_app(cx);
+        assert!(composer.read_with(cx, |c, _| c.external_editing()));
+        w.update(cx, |w, cx| {
+            w.activate_in(Some(h.window_id()), &crate::support::key("w2"), cx)
+        });
+        settle_app(cx);
+        drop(composer);
+        editor.save("saved after the switch");
+        editor.exit();
+        for _ in 0..300 {
+            settle_app(cx);
+            if popout.read_with(cx, |c, cx| c.text(cx).to_string()) == "saved after the switch" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            popout.read_with(cx, |c, cx| c.text(cx).to_string()),
+            "saved after the switch"
+        );
+        cx.update(|cx| parla::popout::close_workspace(&w1, cx));
+        drop(popout);
+        settle_app(cx);
+        assert_eq!(
+            session.read_with(cx, |s, _| s
+                .draft(&key("D1", None))
+                .map(|d| d.text.to_string())),
+            Some("saved after the switch".to_string())
+        );
+    }
+
+    /// One parked editor per draft: the newest wins whichever exits first.
+    #[gpui::test]
+    async fn only_the_newest_parked_editor_of_a_draft_is_delivered(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let _dir = init(cx);
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        let (old, new) = session.update(cx, |s, cx| {
+            (
+                s.park_editor(&cid("C1"), None, cx),
+                s.park_editor(&cid("C1"), None, cx),
+            )
+        });
+        let base = ComposedText::plain("");
+        session.update(cx, |s, cx| {
+            s.late_editor_draft(
+                cid("C1"),
+                None,
+                old,
+                base.clone(),
+                ComposedText::plain("old"),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(draft_text(&session, cx, key("C1", None)), None);
+        session.update(cx, |s, cx| {
+            s.late_editor_draft(
+                cid("C1"),
+                None,
+                new,
+                base.clone(),
+                ComposedText::plain("new"),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C1", None)).as_deref(),
+            Some("new")
+        );
+    }
+
+    /// At quit an editor result that is not stored (the draft moved on) must
+    /// not be substituted into a later save of the baseline.
+    #[gpui::test]
+    async fn a_quit_result_that_is_not_stored_is_not_substituted_later(cx: &mut TestAppContext) {
+        use components::ComposerSource as _;
+        let _dir = init(cx);
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = session_of(&view, cx).await;
+        session.update(cx, |s, cx| {
+            s.set_draft(key("C1", None), ComposedText::plain("typed"), cx)
+        });
+        let park = session.update(cx, |s, cx| s.park_editor(&cid("C1"), None, cx));
+        session.update(cx, |s, cx| {
+            s.late_editor_store(
+                cid("C1"),
+                None,
+                park,
+                ComposedText::plain("base"),
+                ComposedText::plain("late"),
+                cx,
+            )
+            .detach();
+            s.save_draft(key("C1", None), ComposedText::plain("base"), cx)
+                .detach();
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            draft_text(&session, cx, key("C1", None)).as_deref(),
+            Some("base")
+        );
+    }
+
+    /// Deleting the draft while its editor is open ends the session, so
+    /// leaving the conversation does not store the editor's text again.
+    #[gpui::test]
+    async fn a_draft_deleted_while_the_editor_changed_it_stays_deleted(cx: &mut TestAppContext) {
+        let (_dir, editor) = setup(cx, "edited in the editor");
+        let (view, cx) = start(cx, Arc::new(MemoryStore::default())).await;
+        let session = open_c1_in_editor(&view, cx).await;
+        let composer = view.read_with(cx, |v, _| v.composer().unwrap().clone());
+        session.update(cx, |s, cx| {
+            DraftsSource::delete_draft(s, key("C1", None), cx)
+        });
+        cx.run_until_parked();
+        assert!(!composer.read_with(cx, |c, _| c.external_editing()));
+        session.update(cx, |s, cx| s.open(cid("C2"), cx));
+        cx.run_until_parked();
+        assert_eq!(draft_text(&session, cx, key("C1", None)), None);
+        editor.exit();
+    }
+}

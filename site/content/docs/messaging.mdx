@@ -219,10 +219,16 @@ composer is read-only until you are done:
   send, to finish.
 
 **Done** takes the file's text at any time, and **Cancel** or `escape` keeps
-the draft as it was. Parla deletes the file when the session ends. Mentions and
-emoji you picked come back as plain text when you change the draft in the
-editor. The action, `composer::OpenInEditor`, has no default shortcut; you can
-bind one in `keymap.json`.
+the draft as it was. Parla deletes the file when the session ends. With an
+editor command, if you switch conversation or workspace, close the thread or a
+pop-out, or quit while the editor is still open, Parla keeps what you saved in
+the editor as that conversation's draft and keeps the file until the editor
+closes. Text you type in that
+conversation meanwhile is kept instead. With the system's default text app, the
+session ends when you leave. Mentions and emoji you picked come back as plain
+text when you change the draft in the editor. The action,
+`composer::OpenInEditor`, has no default shortcut; you can bind one in
+`keymap.json`.
 
 ## Mentions, emoji and formatting
 

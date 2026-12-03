@@ -226,3 +226,64 @@ fn typing_dismisses_the_strip(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("composer-presend").is_none());
     assert!(sent(&events).is_empty());
 }
+
+/// A late editor result is not taken while the findings strip holds the draft.
+#[gpui::test]
+fn a_late_editor_result_waits_out_the_findings_strip(cx: &mut TestAppContext) {
+    let (v, _events, _checked, vcx) = setup(cx, Some(vec![finding(8..15, None)]));
+    vcx.simulate_input(DRAFT);
+    vcx.dispatch_action(Send);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-presend").is_some());
+    let base = domain::ComposedText::plain(DRAFT);
+    let taken = v.update(vcx, |c, cx| {
+        c.take_late_edit(&base, &domain::ComposedText::plain("late"), cx)
+    });
+    assert!(!taken);
+    assert_eq!(text(&v, vcx), DRAFT);
+}
+
+/// Typing closes the strip from the input's own observer, which settles a
+/// pending late result there: it is older than the typing, so it is dropped
+/// (no re-entrant draft write, no panic), and nothing returns later.
+#[gpui::test]
+fn typing_over_the_strip_drops_a_pending_late_result(cx: &mut TestAppContext) {
+    let (v, _events, _checked, vcx) = setup(cx, Some(vec![finding(8..15, None)]));
+    vcx.simulate_input(DRAFT);
+    vcx.dispatch_action(Send);
+    vcx.run_until_parked();
+    let base = domain::ComposedText::plain(DRAFT);
+    let late = domain::ComposedText::plain("late");
+    assert!(!v.update(vcx, |c, cx| c.take_late_edit(&base, &late, cx)));
+    vcx.simulate_input("!");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-presend").is_none());
+    assert_eq!(text(&v, vcx), format!("{DRAFT}!"));
+    vcx.simulate_input("?");
+    vcx.run_until_parked();
+    assert_eq!(text(&v, vcx), format!("{DRAFT}!?"));
+}
+
+/// A late result pending behind the strip is dropped by typing over it, even
+/// when the typing returns to the baseline: a later strip ending (Edit) must
+/// not take it.
+#[gpui::test]
+fn typing_over_the_strip_drops_the_pending_result_for_good(cx: &mut TestAppContext) {
+    let (v, _events, _checked, vcx) = setup(cx, Some(vec![finding(8..15, None)]));
+    vcx.simulate_input(DRAFT);
+    vcx.dispatch_action(Send);
+    vcx.run_until_parked();
+    let base = domain::ComposedText::plain(DRAFT);
+    let late = domain::ComposedText::plain("late");
+    assert!(!v.update(vcx, |c, cx| c.take_late_edit(&base, &late, cx)));
+    vcx.simulate_input("!");
+    vcx.simulate_keystrokes("backspace");
+    vcx.run_until_parked();
+    assert_eq!(text(&v, vcx), DRAFT);
+    vcx.dispatch_action(Send);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("composer-presend").is_some());
+    click(vcx, "composer-presend-edit");
+    assert!(vcx.debug_bounds("composer-presend").is_none());
+    assert_eq!(text(&v, vcx), DRAFT);
+}

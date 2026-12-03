@@ -139,6 +139,52 @@ struct ExternalEdit {
     _task: gpui::Task<()>,
     /// The default app's file watch (stops on drop).
     _watch: Option<crate::external_editor::FileWatch>,
+    /// Resolves when the editor process exits (Wait mode only). Shared so a
+    /// session that outlives its composer's conversation keeps listening.
+    exit: Option<futures::future::Shared<futures::channel::oneshot::Receiver<()>>>,
+}
+
+impl ExternalEdit {
+    /// The file's text as the draft takes it back; `None` when it cannot be
+    /// read (deleted, not UTF-8).
+    fn saved(&self) -> Option<String> {
+        saved_text(&self.file, &self.original.text)
+    }
+}
+
+fn saved_text(file: &crate::external_editor::DraftFile, original: &str) -> Option<String> {
+    let t = file.read().ok()?;
+    Some(crate::external_editor::returned_text(t, original))
+}
+
+/// What is left of an editor session after its composer let go of it: the
+/// file (removed on drop) and the text that was written to it. No task and no
+/// watch: the composer's own listeners ended with the session.
+struct ParkedEdit {
+    file: crate::external_editor::DraftFile,
+    original: ComposedText,
+    /// What was written to the file.
+    shown: SharedString,
+    /// The file already differed from `shown` when the composer let go.
+    changed: bool,
+}
+
+impl ParkedEdit {
+    /// The editor's text when it differs from the draft the host stored
+    /// (`baseline`) and the editor changed the file, now or before the
+    /// composer let go (a revert to the original counts, with its mentions
+    /// and emoji kept as units).
+    fn edited(&self, baseline: &ComposedText) -> Option<ComposedText> {
+        let saved = saved_text(&self.file, &self.original.text)?;
+        if saved == *baseline.text || (!self.changed && saved == *self.shown) {
+            return None;
+        }
+        Some(if saved == *self.original.text {
+            self.original.clone()
+        } else {
+            ComposedText::plain(&saved)
+        })
+    }
 }
 
 /// A long paste held back from the draft while the user chooses what to do with it.
@@ -283,6 +329,59 @@ pub trait ComposerSource {
     /// signs in again.
     fn read_only(&self) -> bool {
         false
+    }
+    /// A composer let go of an editor session still open for the draft (`c`,
+    /// `thread`). The returned token goes back with the session's result: the
+    /// host keeps one session per draft, the newest.
+    fn park_editor(
+        &mut self,
+        _c: &ConversationId,
+        _thread: Option<&MessageTs>,
+        _cx: &mut App,
+    ) -> u64 {
+        0
+    }
+    /// The parked editor session `park` for the draft (`c`, `thread`) ended
+    /// with `text`. `baseline` is what the host stored when the composer
+    /// left. The host hands it to every composer showing that draft, which
+    /// take it only while they still show `baseline`; with none shown the
+    /// stored draft takes it while it is still `baseline`.
+    fn late_editor_draft(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _park: u64,
+        _baseline: ComposedText,
+        _text: ComposedText,
+        _cx: &mut App,
+    ) {
+    }
+    /// The parked editor session `park` ended without a result for the draft
+    /// (nothing changed): the host forgets it.
+    fn unpark_editor(
+        &mut self,
+        _c: &ConversationId,
+        _thread: Option<&MessageTs>,
+        _park: u64,
+        _cx: &mut App,
+    ) {
+    }
+    /// The app is quitting with an editor still open for a draft that was
+    /// left: stores `text` under the same rule as the stored draft above. The
+    /// task resolves once the store has it (quit awaits it).
+    fn late_editor_store(
+        &mut self,
+        _c: ConversationId,
+        _thread: Option<MessageTs>,
+        _park: u64,
+        _baseline: ComposedText,
+        _text: ComposedText,
+        _cx: &mut Context<Self>,
+    ) -> gpui::Task<()>
+    where
+        Self: Sized,
+    {
+        gpui::Task::ready(())
     }
     /// The user is not in channel `c` yet: the composer offers Join in place
     /// of the input, and sending waits for it.
@@ -602,6 +701,10 @@ pub struct Composer<S: ComposerSource + 'static> {
     recorder: recorder::RecorderUi,
     /// Pre-send checks running on the draft, or their findings on show.
     presend: Option<Presend>,
+    /// A late editor result (baseline, text) waiting for another editor or
+    /// the pre-send strip to end: one slot, taken only while the draft still
+    /// holds the baseline.
+    late: Option<(ComposedText, ComposedText)>,
     /// The draft is out in the user's editor: the composer is read-only.
     external: Option<ExternalEdit>,
     _input_changed: Subscription,
@@ -684,6 +787,10 @@ impl<S: ComposerSource + 'static> Composer<S> {
                 .is_some_and(|p| p.text() != input.read(cx).text())
             {
                 this.presend = None;
+                // Typed over the strip: a pending late result is older than
+                // the typing, and the strip held the baseline, so it can only
+                // be dropped. No draft write happens inside this observer.
+                this.late = None;
             }
             this.refresh_popup(cx);
             cx.notify();
@@ -763,6 +870,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             join_text: JoinText::new(cx),
             recorder: recorder::RecorderUi::default(),
             presend: None,
+            late: None,
             external: None,
             _input_changed: sub,
             _input_typed: typed,
@@ -1910,7 +2018,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             Ok(f) => f,
             Err(e) => return self.editor_failed(e.to_string(), cx),
         };
-        let (task, watch) = match &launch {
+        let (task, watch, exit) = match &launch {
             Launch::Wait(argv) => {
                 let wait = match (host.spawn)(argv, file.path()) {
                     Ok(w) => w,
@@ -1923,12 +2031,15 @@ impl<S: ComposerSource + 'static> Composer<S> {
                     wait();
                     let _ = tx.send(());
                 });
+                use futures::FutureExt as _;
+                let exit = rx.shared();
+                let waiting = exit.clone();
                 let task = cx.spawn(async move |this, cx| {
-                    if rx.await.is_ok() {
+                    if waiting.await.is_ok() {
                         let _ = this.update(cx, |c, cx| c.finish_external(true, cx));
                     }
                 });
-                (task, None)
+                (task, None, Some(exit))
             }
             Launch::Watch => {
                 let (watch, mut saves) = match watch_file(file.path()) {
@@ -1947,7 +2058,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
                         }
                     }
                 });
-                (task, Some(watch))
+                (task, Some(watch), None)
             }
         };
         // Menus over the draft close: it cannot change here meanwhile.
@@ -1963,6 +2074,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
             name: launch.editor_name().map(SharedString::from),
             _task: task,
             _watch: watch,
+            exit,
         });
         cx.notify();
     }
@@ -1981,6 +2093,166 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// or when no session is open.
     pub fn external_editor_name(&self) -> Option<String> {
         self.external.as_ref()?.name.as_ref().map(|n| n.to_string())
+    }
+
+    /// The draft as a host stores it (on switching away, closing, quitting):
+    /// the text in the composer, or with an editor session open the file's
+    /// latest save when the editor changed it (the composer itself still shows
+    /// the text from before the edit). Read-only: the session stays.
+    pub fn draft_text(&self, cx: &App) -> ComposedText {
+        if let Some(ext) = &self.external
+            && let Some(saved) = ext.saved()
+            && saved != *ext.shown
+        {
+            return ComposedText::plain(&saved);
+        }
+        self.composed(cx)
+    }
+
+    /// [`Self::draft_text`] for a host that is about to replace or close this
+    /// composer. An editor still open keeps its temp file: when it exits, its
+    /// final text goes to the draft it came from (see
+    /// [`ComposerSource::late_editor_draft`] and [`Self::take_late_edit`]),
+    /// never into whatever the composer shows by then. The returned text is
+    /// what the host must store.
+    pub fn release_draft(&mut self, cx: &mut Context<Self>) -> ComposedText {
+        let text = self.draft_text(cx);
+        self.detach_external(text.clone(), cx);
+        text
+    }
+
+    /// Lets go of an editor session that is still open (Wait mode) and waits
+    /// for its exit in a task of its own; only the file and the exit are kept,
+    /// so the old editor can never end a newer session of this composer.
+    /// `baseline` is the draft the host stored. A default-app session has no
+    /// exit to wait for: its file is removed. The task ends, and the file
+    /// goes, when the session is released (sign-out, account removal); on quit
+    /// it stores the file once so the app does not leave without it.
+    fn detach_external(&mut self, baseline: ComposedText, cx: &mut Context<Self>) {
+        use futures::future::{Either, select};
+        let Some(ext) = self.external.take() else {
+            return;
+        };
+        let changed = ext.saved().is_some_and(|s| s != *ext.shown);
+        let ExternalEdit {
+            file,
+            original,
+            shown,
+            exit,
+            _task,
+            _watch,
+            ..
+        } = ext;
+        drop((_task, _watch));
+        let Some(exit) = exit else {
+            return;
+        };
+        let parked = std::rc::Rc::new(ParkedEdit {
+            file,
+            original,
+            shown,
+            changed,
+        });
+        let key = (
+            self.conversation.clone(),
+            self.reply_root.as_ref().map(|r| r.ts.clone()),
+        );
+        let park = self
+            .session
+            .update(cx, |s, cx| s.park_editor(&key.0, key.1.as_ref(), cx));
+        let session = self.session.downgrade();
+        let (ended, session_gone) = futures::channel::oneshot::channel::<()>();
+        let app: &App = cx;
+        let release = app.observe_release(&self.session, move |_, _| {
+            let _ = ended.send(());
+        });
+        let quit = {
+            let (parked, session, key, baseline) = (
+                parked.clone(),
+                session.clone(),
+                key.clone(),
+                baseline.clone(),
+            );
+            app.on_app_quit(move |cx| {
+                let task = parked.edited(&baseline).and_then(|text| {
+                    session
+                        .update(cx, |s, cx| {
+                            s.late_editor_store(
+                                key.0.clone(),
+                                key.1.clone(),
+                                park,
+                                baseline.clone(),
+                                text,
+                                cx,
+                            )
+                        })
+                        .ok()
+                });
+                async move {
+                    if let Some(task) = task {
+                        task.await;
+                    }
+                }
+            })
+        };
+        cx.spawn(async move |_, cx| {
+            let _keep = (release, quit);
+            if !matches!(select(exit, session_gone).await, Either::Left((Ok(()), _))) {
+                return;
+            }
+            // `parked` (the file) lives until here.
+            let Some(result) = parked.edited(&baseline) else {
+                let _ = session.update(cx, |s, cx| {
+                    s.unpark_editor(&key.0, key.1.as_ref(), park, cx)
+                });
+                return;
+            };
+            let _ = session.update(cx, |s, cx| {
+                s.late_editor_draft(key.0, key.1, park, baseline, result, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// An editor that outlived its draft's composer exited with `result`.
+    /// This composer takes it only while it shows `baseline` (the text stored
+    /// when it left the draft; blank equals blank): anything typed since is
+    /// newer. Another editor or the pre-send strip in the way keeps it pending
+    /// (see [`Self::settle_late`]). `true` when taken now.
+    pub fn take_late_edit(
+        &mut self,
+        baseline: &ComposedText,
+        result: &ComposedText,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.late = None;
+        let held = self.composed(cx);
+        let blank = |t: &ComposedText| t.text.trim().is_empty();
+        if self.editing.is_some() || !(held == *baseline || (blank(&held) && blank(baseline))) {
+            return false;
+        }
+        if self.external.is_some() || self.presend.is_some() {
+            self.late = Some((baseline.clone(), result.clone()));
+            return false;
+        }
+        self.set_composed(result, cx);
+        true
+    }
+
+    /// An editor or pre-send strip ended: a pending late result is taken when
+    /// the draft still holds its baseline, otherwise it is dropped.
+    fn settle_late(&mut self, cx: &mut Context<Self>) {
+        if let Some((baseline, result)) = self.late.take() {
+            self.take_late_edit(&baseline, &result, cx);
+        }
+    }
+
+    /// The draft was deleted elsewhere: the composer empties and any editor
+    /// session for it ends, so nothing brings the text back.
+    pub fn discard_draft(&mut self, cx: &mut Context<Self>) {
+        self.external = None;
+        self.late = None;
+        self.set_composed(&ComposedText::plain(""), cx);
     }
 
     /// Takes a save of the watched file into the draft; the session stays.
@@ -2014,6 +2286,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         drop(ext);
         self.refocus = true;
+        self.settle_late(cx);
         cx.notify();
     }
 
@@ -2117,6 +2390,14 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     pub fn set_conversation(&mut self, c: ConversationId, cx: &mut Context<Self>) {
         if c != self.conversation {
+            // An editor still open for the draft being left is kept, not
+            // dropped; editing a message has no draft to return to.
+            if self.editing.is_some() {
+                self.external = None;
+            } else {
+                let left = self.draft_text(cx);
+                self.detach_external(left, cx);
+            }
             self.conversation = c;
             self.reset(cx);
             // Menus and notices belong to the conversation that was left.
@@ -2135,8 +2416,6 @@ impl<S: ComposerSource + 'static> Composer<S> {
             self.oversized = None;
             // A clip is recorded for the conversation it started in.
             self.discard_recorder(cx);
-            // The editor session belongs to the draft that was left.
-            self.external = None;
             cx.notify();
         }
     }
@@ -2566,6 +2845,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
+        self.late = None;
         self.input.update(cx, |i, cx| i.set_text("", cx));
         self.editing = None;
         self.edit_original = None;
@@ -2652,6 +2932,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
         }
         // Sending ends an editor session with the file's latest text.
         if self.external.is_some() {
+            self.late = None;
             self.finish_external(true, cx);
         }
         if let Some(st) = &self.send_later {
@@ -2830,6 +3111,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// checks that found nothing).
     fn send_unchecked(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
+        self.late = None;
         let Some(body) = trimmed_body(&self.composed(cx)) else {
             cx.notify();
             return;
@@ -2873,6 +3155,7 @@ impl<S: ComposerSource + 'static> Composer<S> {
     /// Edit: the strip closes and the draft keeps the focus.
     fn presend_edit(&mut self, cx: &mut Context<Self>) {
         self.presend = None;
+        self.settle_late(cx);
         self.refocus = true;
         cx.notify();
     }

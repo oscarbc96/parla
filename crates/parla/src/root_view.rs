@@ -287,7 +287,8 @@ impl Ready {
         if let Some(RightPanel::Thread(t)) = self.right.take() {
             let panel = t.panel.read(cx);
             let root = panel.root().clone();
-            let text = panel.composer().read(cx).composed(cx);
+            let composer = panel.composer().clone();
+            let text = composer.update(cx, |c, cx| c.release_draft(cx));
             self.session.update(cx, |s, cx| {
                 s.set_draft(thread_key(&root), text, cx);
                 s.close_thread(root, cx)
@@ -2044,6 +2045,7 @@ impl RootView {
                 SessionEvent::ShowDrafts => this.open_drafts(window, cx),
                 SessionEvent::ShowPeople => this.open_people(window, cx),
                 SessionEvent::DraftDeleted(key) => this.clear_deleted_draft(key, cx),
+                SessionEvent::LateEditorDraft(late) => this.apply_late_editor_draft(late, cx),
                 SessionEvent::DirectOpened(u) => this.direct_opened(u, window, cx),
                 SessionEvent::DirectFailed(u, why) => this.direct_failed(u, why, cx),
                 SessionEvent::ShowProfile => this.open_profile_panel(window, cx),
@@ -2086,6 +2088,15 @@ impl RootView {
         if self.ready.is_some() {
             self.save_drafts(cx).detach();
             if let Some(old) = self.ready.as_mut() {
+                // The chat is dropped below: an editor still open for its
+                // composer is handed on, its file kept until the editor exits.
+                if let Some(chat) = &old.chat
+                    && chat.composer.read(cx).editing().is_none()
+                {
+                    chat.composer.update(cx, |c, cx| {
+                        c.release_draft(cx);
+                    });
+                }
                 old.close_right(cx);
             }
         }
@@ -2174,13 +2185,12 @@ impl RootView {
         if let Some(chat) = &mut ready.chat {
             if chat.conversation != selected {
                 // Save the draft of the conversation being left, restore the new one.
-                let left = chat.composer.read(cx);
-                if left.editing().is_none() {
+                if chat.composer.read(cx).editing().is_none() {
                     let key = DraftKey {
                         conversation: chat.conversation.clone(),
                         thread: None,
                     };
-                    let text = left.composed(cx);
+                    let text = chat.composer.update(cx, |c, cx| c.release_draft(cx));
                     ready.session.update(cx, |s, cx| s.set_draft(key, text, cx));
                 }
                 chat.conversation = selected.clone();
@@ -2305,7 +2315,7 @@ impl RootView {
                     conversation: chat.conversation.clone(),
                     thread: None,
                 };
-                let text = c.composed(cx);
+                let text = c.draft_text(cx);
                 pending.push(session.update(cx, |s, cx| s.save_draft(key, text, cx)));
             }
         }
@@ -2313,7 +2323,7 @@ impl RootView {
             let panel = t.panel.read(cx);
             let (key, text) = (
                 thread_key(panel.root()),
-                panel.composer().read(cx).composed(cx),
+                panel.composer().read(cx).draft_text(cx),
             );
             pending.push(session.update(cx, |s, cx| s.save_draft(key, text, cx)));
         }
@@ -2988,8 +2998,48 @@ impl RootView {
             composers.extend(crate::popout::composers_for(&ws, key, cx));
         }
         for c in composers {
+            c.update(cx, |c, cx| c.discard_draft(cx));
+        }
+    }
+
+    /// An external editor that outlived its composer exited: every composer
+    /// showing the draft (the chat, the thread panel) takes the
+    /// result while it still shows the text stored when the draft was left;
+    /// one with newer text keeps it. With a composer shown, the stored draft is
+    /// left to the composers, which save it when they leave. With none shown
+    /// the session decides (see `WorkspaceSession::late_editor_draft`).
+    fn apply_late_editor_draft(
+        &mut self,
+        late: &crate::session::LateDraft,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ready) = self.ready.as_ref() else {
+            return;
+        };
+        let key = &late.key;
+        let mut composers: Vec<_> = ready
+            .chat
+            .as_ref()
+            .filter(|c| key.thread.is_none() && c.conversation == key.conversation)
+            .map(|c| c.composer.clone())
+            .into_iter()
+            .collect();
+        if let Some(RightPanel::Thread(t)) = &ready.right {
+            let panel = t.panel.read(cx);
+            if thread_key(panel.root()) == *key {
+                composers.push(panel.composer().clone());
+            }
+        }
+        // Pop-outs take it themselves (they subscribe to their session).
+        if composers.is_empty() {
+            return;
+        }
+        ready
+            .session
+            .update(cx, |s, _| s.claim_late_draft(key.clone()));
+        for c in composers {
             c.update(cx, |c, cx| {
-                c.set_composed(&domain::ComposedText::plain(""), cx)
+                c.take_late_edit(&late.baseline, &late.text, cx);
             });
         }
     }
@@ -5428,7 +5478,8 @@ impl RootView {
         let sub = cx.subscribe(&panel, |this, panel, ev: &ThreadPanelEvent, cx| match ev {
             ThreadPanelEvent::Close(root) => {
                 if let Some(r) = this.ready.as_mut() {
-                    let text = panel.read(cx).composer().read(cx).composed(cx);
+                    let composer = panel.read(cx).composer().clone();
+                    let text = composer.update(cx, |c, cx| c.release_draft(cx));
                     let key = thread_key(root);
                     r.session.update(cx, |s, cx| {
                         s.set_draft(key, text, cx);

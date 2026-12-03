@@ -244,7 +244,12 @@ el compositor queda en solo lectura hasta que termines:
 
 **Listo** toma el texto del archivo en cualquier momento, y **Cancelar** o
 `escape` deja el borrador como estaba. Parla borra el archivo cuando termina la
-sesión. Las menciones y los emoji que elegiste vuelven como texto plano si
+sesión. Con un comando de editor, si cambias de conversación o de espacio de trabajo,
+cierras el hilo o una ventana separada, o sales con el editor aún abierto,
+Parla guarda lo que guardaste en el editor como borrador de esa conversación y
+conserva el archivo hasta que el editor se cierre. El texto que escribas en esa conversación mientras tanto se conserva en
+su lugar. Con la app de texto predeterminada del sistema, la sesión termina al
+salir. Las menciones y los emoji que elegiste vuelven como texto plano si
 cambias el borrador en el editor. La acción, `composer::OpenInEditor`, no tiene
 atajo predeterminado; puedes asignarle uno en `keymap.json`.
 
