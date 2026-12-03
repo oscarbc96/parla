@@ -163,6 +163,14 @@ pub struct WorkspaceState {
     pub(crate) notify: NotifyBook,
     /// Load order of `profiles`, oldest first.
     pub(crate) profile_order: VecDeque<UserId>,
+    /// People whose profile failed to load with nothing cached, at most
+    /// `PROFILE_CACHE`, oldest first.
+    pub(crate) profile_failed: VecDeque<UserId>,
+    /// Cached profiles a `ProfileChanged` outdated whose reload has not
+    /// arrived, at most `PROFILE_CACHE`: the copy shows, the next open reloads.
+    pub(crate) profile_stale: VecDeque<UserId>,
+    /// Profile loads asked and not yet answered, per person.
+    pub(crate) profile_inflight: HashMap<UserId, u32>,
     /// In-flight optimistic own status and presence writes.
     pub(crate) profile_book: ProfileBook,
     pub(crate) member_book: crate::members_logic::MemberBook,
@@ -276,6 +284,9 @@ impl WorkspaceState {
             collections: CollectionsBook::default(),
             notify: NotifyBook::default(),
             profile_order: VecDeque::new(),
+            profile_failed: VecDeque::new(),
+            profile_stale: VecDeque::new(),
+            profile_inflight: HashMap::new(),
             profile_book: ProfileBook::default(),
             member_book: Default::default(),
             sched: SchedBook::default(),

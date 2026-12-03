@@ -75,11 +75,20 @@ struct Src {
     huddles: Vec<UserId>,
     closed: usize,
     presences: Vec<PresenceSetting>,
+    failed: bool,
+    retries: Vec<UserId>,
 }
 
 impl ProfileSource for Src {
     fn profile(&self, u: &UserId) -> Option<&Profile> {
         self.profiles.get(u)
+    }
+    fn profile_failed(&self, _: &UserId) -> bool {
+        self.failed
+    }
+    fn retry_profile(&mut self, u: &UserId, _: &mut gpui::App) {
+        self.retries.push(u.clone());
+        self.failed = false;
     }
     fn presence(&self, u: &UserId) -> Option<bool> {
         self.presence.get(u).copied()
@@ -982,4 +991,43 @@ fn clicking_the_expiry_button_again_closes_the_list(cx: &mut TestAppContext) {
     assert!(!d.read_with(vcx, |d, _| d.expiry_menu_open()), "closed");
     click(vcx);
     assert!(d.read_with(vcx, |d, _| d.expiry_menu_open()), "reopens");
+}
+
+/// A profile that failed to load shows the error and Retry, not "Loading".
+#[gpui::test]
+fn a_failed_profile_shows_the_error_and_retry_asks_again(cx: &mut TestAppContext) {
+    let s = Src {
+        shown: Some(uid("u2")),
+        failed: true,
+        ..Src::default()
+    };
+    let (src, panel, vcx) = setup(cx, s);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("profile-load-error").is_some());
+    assert!(vcx.debug_bounds("profile-loading").is_none());
+    let retry = vcx.debug_bounds("profile-retry").expect("retry button");
+    vcx.simulate_click(retry.center(), gpui::Modifiers::none());
+    src.read_with(vcx, |s, _| assert_eq!(s.retries, [uid("u2")]));
+    // Focus left the vanishing button for the panel.
+    let focused =
+        vcx.update(|w, cx| gpui::Focusable::focus_handle(panel.read(cx), cx).is_focused(w));
+    assert!(focused, "focus moves to the panel");
+    // Asking again shows loading until the answer arrives.
+    src.update(vcx, |_, cx| cx.notify());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("profile-load-error").is_none());
+    assert!(vcx.debug_bounds("profile-loading").is_some());
+    assert!(vcx.debug_bounds("profile-retry").is_none());
+}
+
+#[gpui::test]
+fn a_profile_still_loading_shows_loading_without_retry(cx: &mut TestAppContext) {
+    let s = Src {
+        shown: Some(uid("u2")),
+        ..Src::default()
+    };
+    let (_src, _panel, vcx) = setup(cx, s);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("profile-loading").is_some());
+    assert!(vcx.debug_bounds("profile-retry").is_none());
 }
