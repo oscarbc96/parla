@@ -40,6 +40,7 @@ fn history(s: &mut WorkspaceState, messages: Vec<Message>) -> Vec<Effect> {
             page: HistoryPage {
                 messages,
                 has_more: false,
+                thread_read: None,
             },
         },
     )

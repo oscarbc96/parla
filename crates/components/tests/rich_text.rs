@@ -455,6 +455,7 @@ fn setup(
             page: HistoryPage {
                 messages: ms,
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -1303,6 +1304,7 @@ fn repaints_reuse_the_highlighted_code_block(cx: &mut TestAppContext) {
             page: HistoryPage {
                 messages: vec![msg("C1", "1000.000001", "fn main() {\n    let x = 1;\n}")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

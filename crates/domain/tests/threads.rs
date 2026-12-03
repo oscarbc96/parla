@@ -26,6 +26,7 @@ fn state(online: bool) -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "root")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -138,6 +139,7 @@ fn open_thread_fetches_and_marks_read() {
                     reply_msg("3.000000", false),
                 ],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -311,6 +313,7 @@ fn late_replies_loaded_after_close_leave_no_window() {
             page: HistoryPage {
                 messages: vec![reply_msg("2.000000", false)],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -393,6 +396,7 @@ fn reconnect_refetches_open_threads_only() {
             page: HistoryPage {
                 messages: vec![reply_msg("2.000000", false)],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

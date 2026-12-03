@@ -49,6 +49,7 @@ fn state() -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![root.clone()],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -62,6 +63,7 @@ fn state() -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![root, r],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -266,6 +268,7 @@ fn page(c: &str, msgs: Vec<Message>) -> Input {
         page: HistoryPage {
             messages: msgs,
             has_more: false,
+            thread_read: None,
         },
     }
 }
@@ -413,6 +416,7 @@ fn an_older_page_landing_first_leaves_the_refetch_to_prune() {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "1.000000")],
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -427,6 +431,7 @@ fn an_older_page_landing_first_leaves_the_refetch_to_prune() {
                     msg("c1", "7.000000", "7.000000"),
                 ],
                 has_more: true,
+                thread_read: None,
             },
         },
     );

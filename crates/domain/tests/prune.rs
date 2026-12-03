@@ -33,6 +33,7 @@ fn state(lookup: bool) -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![msg("b", "1.000000", "hi")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

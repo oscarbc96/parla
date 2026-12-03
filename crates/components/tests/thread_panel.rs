@@ -139,6 +139,7 @@ fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
             page: HistoryPage {
                 messages: vec![root.clone()],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -159,6 +160,7 @@ fn new_src_with(caps: Capabilities, failed_reply: bool) -> Src {
             page: HistoryPage {
                 messages: vec![root, r1, r2],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

@@ -225,6 +225,7 @@ fn only_live_posts_ask_to_notify() {
             page: HistoryPage {
                 messages: vec![msg("c1", "0.5", "old")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

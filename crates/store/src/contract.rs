@@ -1556,6 +1556,7 @@ pub async fn mark_unread_survives_a_reload(s: &dyn Store) {
                 page: domain::HistoryPage {
                     messages: seq("C1", 1, 2),
                     has_more: false,
+                    thread_read: None,
                 },
             },
         )
@@ -1675,6 +1676,7 @@ pub async fn newer_pages_move_then_close_the_hole(s: &dyn Store) {
         page: domain::HistoryPage {
             messages: seq("C1", from, to),
             has_more,
+            thread_read: None,
         },
     };
     reduce_into(s, &mut st, newer(13, 20, true)).await;

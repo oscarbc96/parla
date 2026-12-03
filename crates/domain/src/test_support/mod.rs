@@ -797,6 +797,7 @@ impl ChatProvider for FakeProvider {
                 Ok(HistoryPage {
                     messages: older[start..].iter().map(|m| (*m).clone()).collect(),
                     has_more: start > 0,
+                    thread_read: None,
                 })
             }
         };
@@ -931,6 +932,7 @@ impl ChatProvider for FakeProvider {
                 Ok(HistoryPage {
                     messages: v,
                     has_more,
+                    thread_read: None,
                 })
             }
         };
@@ -969,6 +971,7 @@ impl ChatProvider for FakeProvider {
                 Ok(HistoryPage {
                     messages: v,
                     has_more,
+                    thread_read: None,
                 })
             }
         };

@@ -124,6 +124,7 @@ impl Src {
                 page: HistoryPage {
                     messages: ms,
                     has_more: more,
+                    thread_read: None,
                 },
             },
         );

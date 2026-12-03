@@ -231,6 +231,7 @@ fn setup_with(cx: &mut TestAppContext, answer: Answer, open: bool, file: FileRef
             page: HistoryPage {
                 messages: vec![m],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

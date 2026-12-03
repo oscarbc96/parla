@@ -153,6 +153,7 @@ fn mark_unread_sets_marker_before_message_and_sticks() {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "a"), msg("c1", "2.000000", "b")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -193,6 +194,7 @@ fn read_marker_from_other_device_clears() {
                 page: HistoryPage {
                     messages: vec![msg("d1", t, "x")],
                     has_more: false,
+                    thread_read: None,
                 },
             },
         );
@@ -259,6 +261,7 @@ fn open_persists_the_marker() {
             page: HistoryPage {
                 messages: vec![msg("c1", "2.000000", "b")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -330,6 +333,7 @@ fn mark_unread_persists_the_unread_state() {
             page: HistoryPage {
                 messages: vec![msg("d1", "1.000000", "a"), msg("d1", "2.000000", "b")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -372,6 +376,7 @@ fn mark_unread_skips_unconfirmed_rows() {
             page: HistoryPage {
                 messages: vec![msg("c1", "10.000000", "a"), msg("c1", "20.000000", "b")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -452,6 +457,7 @@ fn open_but_unfocused() -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![msg("c1", "2.000000", "b")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -874,6 +880,7 @@ fn open_thread_with_mention(s: &mut WorkspaceState) {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "root"), r, plain],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -897,6 +904,141 @@ fn reading_a_thread_with_a_mention_brings_the_thread_badge_down_once() {
     // The provider's state wins on its next update.
     reduce(&mut s, thread_counts(&[]));
     assert_eq!(s.conversations[&cid("c1")].thread_mentions, 0);
+}
+
+/// Loads the first page of the thread at `root_ts`; `read` is the provider's
+/// read cursor for it, when it sent one.
+fn load_replies(
+    s: &mut WorkspaceState,
+    root_ts: &str,
+    replies: &[(&str, bool)],
+    read: Option<&str>,
+) {
+    let root = domain::test_support::mid("c1", root_ts);
+    let mut messages = vec![msg("c1", root_ts, "root")];
+    for (at, mention) in replies {
+        let mut r = msg("c1", at, "reply");
+        if *mention {
+            r = mentioning(r, Mention::User(uid("me")));
+        }
+        r.thread_root = Some(ts(root_ts));
+        messages.push(r);
+    }
+    reduce(
+        s,
+        Input::RepliesLoaded {
+            root,
+            page: HistoryPage {
+                messages,
+                has_more: false,
+                thread_read: read.map(ts),
+            },
+        },
+    );
+}
+
+fn thread_badge(s: &WorkspaceState) -> u32 {
+    s.conversations[&cid("c1")].thread_mentions
+}
+
+fn reopen(s: &mut WorkspaceState) -> domain::MessageId {
+    let root = domain::test_support::mid("c1", "1.000000");
+    reduce(s, Input::CloseThread(root.clone()));
+    reduce(s, Input::OpenThread(root.clone()));
+    root
+}
+
+const REPLIES: &[(&str, bool)] = &[("2.000000", true), ("3.000000", false)];
+
+#[test]
+fn reopening_a_read_thread_with_the_providers_cursor_keeps_the_other_badge() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    open_thread_with_mention(&mut s);
+    assert_eq!(thread_badge(&s), 1);
+    reopen(&mut s);
+    // The provider kept our mark: its cursor is at the newest reply.
+    load_replies(&mut s, "1.000000", REPLIES, Some("3.000000"));
+    assert_eq!(thread_badge(&s), 1, "the other thread's mention stays");
+}
+
+#[test]
+fn the_first_open_after_a_restart_of_a_thread_read_elsewhere_keeps_the_badge() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    // The provider already counts the thread as read: one other mention left.
+    reduce(&mut s, thread_counts(&[("c1", 1)]));
+    let root = domain::test_support::mid("c1", "1.000000");
+    reduce(&mut s, Input::OpenThread(root));
+    load_replies(&mut s, "1.000000", REPLIES, Some("3.000000"));
+    assert_eq!(thread_badge(&s), 1);
+}
+
+#[test]
+fn a_mention_after_the_cursor_is_cleared_once_on_open() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    // Two threads' mentions: the old one read (cursor 3), a new one at 5.
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    let root = domain::test_support::mid("c1", "1.000000");
+    reduce(&mut s, Input::OpenThread(root));
+    load_replies(
+        &mut s,
+        "1.000000",
+        &[("2.000000", true), ("3.000000", false), ("5.000000", true)],
+        Some("3.000000"),
+    );
+    assert_eq!(
+        thread_badge(&s),
+        1,
+        "only the mention after the cursor left"
+    );
+}
+
+#[test]
+fn without_a_cursor_the_local_marker_decides_as_before() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    let root = domain::test_support::mid("c1", "1.000000");
+    reduce(&mut s, Input::OpenThread(root));
+    load_replies(&mut s, "1.000000", REPLIES, None);
+    assert_eq!(thread_badge(&s), 1, "the held mention leaves the badge");
+}
+
+#[test]
+fn a_thread_marked_unread_elsewhere_counts_again_on_reopen() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    open_thread_with_mention(&mut s);
+    assert_eq!(thread_badge(&s), 1);
+    // Marked unread elsewhere: its cursor is before the mention and the
+    // provider counts it again.
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    reopen(&mut s);
+    load_replies(&mut s, "1.000000", REPLIES, Some("1.500000"));
+    assert_eq!(thread_badge(&s), 1, "read again, so it leaves the badge");
+}
+
+#[test]
+fn a_zero_or_malformed_cursor_counts_like_no_cursor() {
+    for cursor in ["0000000000.000000", "garbage", ""] {
+        let mut s = state_with(vec![conv("c1", "g")]);
+        reduce(&mut s, thread_counts(&[("c1", 2)]));
+        let root = domain::test_support::mid("c1", "1.000000");
+        reduce(&mut s, Input::OpenThread(root));
+        load_replies(&mut s, "1.000000", REPLIES, Some(cursor));
+        assert_eq!(thread_badge(&s), 1, "cursor {cursor:?}: the mention leaves");
+    }
+}
+
+#[test]
+fn a_rejected_read_is_not_taken_as_read_on_reopen() {
+    let mut s = state_with(vec![conv("c1", "g")]);
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    open_thread_with_mention(&mut s);
+    // The mark never reached the provider: its cursor and count are as before.
+    reduce(&mut s, thread_counts(&[("c1", 2)]));
+    reopen(&mut s);
+    load_replies(&mut s, "1.000000", REPLIES, Some("1.000000"));
+    assert_eq!(thread_badge(&s), 1);
 }
 
 /// The server moved the marker back (marked unread elsewhere, or a local mark

@@ -291,6 +291,7 @@ fn recent_src(authors: &[&str]) -> Src {
             page: HistoryPage {
                 messages,
                 has_more: false,
+                thread_read: None,
             },
         },
     );

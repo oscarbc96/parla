@@ -218,6 +218,7 @@ fn filled_gap_is_closed() {
             page: HistoryPage {
                 messages: vec![msg("c1", "3.000000", "x"), msg("c1", "2.000000", "x")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -233,6 +234,7 @@ fn filled_gap_is_closed() {
             page: HistoryPage {
                 messages: vec![msg("c1", "6.000000", "x")],
                 has_more: true,
+                thread_read: None,
             },
         },
     );

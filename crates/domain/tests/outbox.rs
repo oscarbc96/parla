@@ -540,6 +540,7 @@ fn restored_after_restart_row_stays_at_the_bottom() {
             page: domain::HistoryPage {
                 messages: vec![msg("c1", "5.000000", "old"), msg("c1", "20.000000", "new")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

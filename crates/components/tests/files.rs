@@ -525,6 +525,7 @@ fn timeline_with(
             page: domain::HistoryPage {
                 messages: vec![m],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

@@ -280,6 +280,7 @@ fn history(s: &mut WorkspaceState, from: u32, to: u32, has_more: bool) -> Vec<Ef
                     .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
                     .collect(),
                 has_more,
+                thread_read: None,
             },
         },
     )
@@ -347,6 +348,7 @@ fn window_detached_by_older_pages_returns_to_live() {
                 .map(|i| msg("c1", &format!("{i}.000000"), &i.to_string()))
                 .collect(),
             has_more,
+            thread_read: None,
         },
     };
     reduce(&mut s, newer(11, 12, true));
@@ -441,6 +443,7 @@ fn send_finishing_while_detached_settles_its_row() {
                     echo("mine", "101.000001", "k1"),
                 ],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -464,6 +467,7 @@ fn gap_page_older_than_a_full_window_is_kept() {
             page: HistoryPage {
                 messages: vec![msg("c1", "8.000000", "8"), msg("c1", "9.000000", "9")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -583,6 +587,7 @@ fn open_fetches_and_marks_read() {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "a"), msg("c1", "2.000000", "b")],
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -642,6 +647,7 @@ fn an_empty_history_page_marks_the_window_loaded_but_empty() {
             page: domain::HistoryPage {
                 messages: vec![],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -777,6 +783,7 @@ fn the_first_page_merges_with_the_sent_message() {
                     own,
                 ],
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -800,6 +807,7 @@ fn a_loaded_window_does_not_refetch_on_open() {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "hi")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -838,6 +846,7 @@ fn newer_page_closes_the_gap_from_the_newest_delivered_row() {
             page: HistoryPage {
                 messages: vec![msg("c1", "10.000000", "10"), msg("c1", "11.000000", "11")],
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -883,6 +892,7 @@ fn late_newer_page_for_a_replaced_window_is_dropped() {
             page: HistoryPage {
                 messages: vec![msg("c1", "111.000000", "111")],
                 has_more: true,
+                thread_read: None,
             },
         },
     );

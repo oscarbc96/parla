@@ -87,6 +87,7 @@ fn setup(
             page: HistoryPage {
                 messages: vec![m],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

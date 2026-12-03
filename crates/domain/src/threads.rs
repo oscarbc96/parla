@@ -18,8 +18,9 @@ pub struct ThreadWindow {
     /// Open viewers (main panel and pop-outs); the thread is dropped when the
     /// last one closes.
     pub viewers: u32,
-    /// Where this thread was last marked read while held: the replies up to
-    /// it have already left the conversation's thread mention count.
+    /// Where this thread was last marked read (by us while held, or the
+    /// provider's cursor from a load): the replies up to it have already left
+    /// the conversation's thread mention count.
     pub read_to: Option<MessageTs>,
 }
 
@@ -379,6 +380,14 @@ pub(crate) fn loaded(
         return;
     }
     let t = entry(state, &root);
+    // The provider's own cursor (from before our mark for this open, as the
+    // mark follows this load): what it holds as read has already left its
+    // thread mention count, so those mentions must not leave it again.
+    if let Some(read) = page.thread_read
+        && t.read_to.as_ref().is_none_or(|r| *r < read)
+    {
+        t.read_to = Some(read);
+    }
     t.replies.mark_loaded();
     let before = t.replies.newest_delivered_ts().cloned();
     let mut replies = Vec::new();

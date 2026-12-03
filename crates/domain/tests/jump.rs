@@ -21,6 +21,7 @@ fn state(cap: usize, newest: u32) -> WorkspaceState {
             page: HistoryPage {
                 messages: ((newest - 4)..=newest).map(m).collect(),
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -110,6 +111,7 @@ fn scrolling_down_fetches_newer_until_live() {
             page: HistoryPage {
                 messages: (16..=25).map(m).collect(),
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -123,6 +125,7 @@ fn scrolling_down_fetches_newer_until_live() {
             page: HistoryPage {
                 messages: (26..=30).map(m).collect(),
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -141,6 +144,7 @@ fn jump_to_reply_opens_root_and_thread() {
             page: HistoryPage {
                 messages: vec![r.clone()],
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -167,6 +171,7 @@ fn jumping_to_a_reply_of_an_open_thread_adds_no_viewer() {
             page: HistoryPage {
                 messages: vec![r.clone()],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -230,6 +235,7 @@ fn detached_window_respects_capacity() {
             page: HistoryPage {
                 messages: (81..=95).map(m).collect(),
                 has_more: true,
+                thread_read: None,
             },
         },
     );
@@ -263,6 +269,7 @@ fn newer_fetch_is_not_repeated_while_in_flight() {
             page: HistoryPage {
                 messages: (16..=25).map(m).collect(),
                 has_more: true,
+                thread_read: None,
             },
         },
     );
