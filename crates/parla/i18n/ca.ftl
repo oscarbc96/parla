@@ -286,6 +286,10 @@ crash-privacy = Els informes no surten mai d'aquest dispositiu. Els noms, el tex
 crash-open-folder = Obre la carpeta d'informes
 crash-delete = Esborra l'informe
 crash-keep = Conserva
+plugin-safe-mode-title = Connector desactivat
+plugin-safe-mode-detail = { $plugin } s'ha desactivat perquè Parla s'ha tancat mentre el carregava.
+plugin-safe-mode-turn-on = Torna'l a activar
+plugin-safe-mode-settings = Obre els paràmetres dels connectors
 action-app-show-crash-reports = Mostra els informes d'errors
 
 ## Actualitzacions

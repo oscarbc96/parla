@@ -14,6 +14,7 @@ pub mod exec;
 pub mod manager;
 pub mod official;
 pub mod previews;
+pub mod safe_mode;
 pub mod secrets;
 pub mod ui;
 

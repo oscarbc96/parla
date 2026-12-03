@@ -392,8 +392,11 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             Ok(UiReply::Done)
         }
         UiRequest::RefreshAfter { view, seconds } => {
-            // One bounded timer system for panels and link previews.
-            let service = cx.global::<super::previews::LinkPreviews>().clone();
+            // One bounded timer system for panels and link previews. Without
+            // the service there is none: refused, not a panic on this thread.
+            let Some(service) = cx.try_global::<super::previews::LinkPreviews>().cloned() else {
+                return Err(ApiError::Unsupported);
+            };
             service.refresh_after(&view, seconds, cx);
             Ok(UiReply::Done)
         }
@@ -419,5 +422,29 @@ fn apply(plugin: &str, request: UiRequest, cx: &mut App) -> Result<UiReply, ApiE
             cx.open_url(&url);
             Ok(UiReply::Done)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plugin's `refresh-after` reaches the UI thread through the bridge;
+    /// without the link-preview service (an app or test that installs only
+    /// the bridge) it is refused, never a panic on the UI thread.
+    #[gpui::test]
+    fn refresh_after_without_the_preview_service_is_refused(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            install(cx);
+            let answer = apply(
+                "standup-notes",
+                UiRequest::RefreshAfter {
+                    view: "standup-notes:1".into(),
+                    seconds: 5,
+                },
+                cx,
+            );
+            assert!(matches!(answer, Err(ApiError::Unsupported)), "{answer:?}");
+        });
     }
 }

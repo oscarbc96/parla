@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -125,17 +125,32 @@ enum Fault {
 struct FlakyStore {
     inner: MemoryAppStore,
     on: Mutex<Option<(&'static str, Fault)>>,
+    /// Calls of the trigger method that pass before the fault.
+    pass: AtomicUsize,
 }
 
 impl FlakyStore {
     fn set(&self, method: &'static str, fault: Fault) {
         *self.on.lock().unwrap() = Some((method, fault));
     }
+    /// Like [`Self::set`], after `pass` calls of `method` went through.
+    fn set_after(&self, method: &'static str, pass: usize, fault: Fault) {
+        self.pass.store(pass, Ordering::SeqCst);
+        self.set(method, fault);
+    }
     fn clear(&self) {
         *self.on.lock().unwrap() = None;
     }
     fn hit(&self, method: &str) -> Result<(), StoreError> {
         let on = *self.on.lock().unwrap();
+        if on.is_some_and(|(m, _)| m == method)
+            && self
+                .pass
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok()
+        {
+            return Ok(());
+        }
         match on {
             Some((m, Fault::Fail)) if m == method => Err(StoreError::Other("disk full".into())),
             Some((m, Fault::Panic)) if m == method => panic!("crash in {method}"),
@@ -1022,6 +1037,45 @@ async fn crash_between_rename_and_row_write_leaves_nothing() {
     assert!(plugin_rows(&rig).await.is_empty());
     // And it installs cleanly afterwards.
     rig.install(&mut fresh).await;
+}
+
+/// The last step of a commit dies: the folder, the grant and the enabled
+/// setting are written, the row still says `verified`. The next load rolls
+/// it back, so the half-installed plugin never loads or contributes.
+#[tokio::test]
+async fn crash_before_the_installed_row_leaves_nothing_that_loads() {
+    let rig = Rig::new();
+    let mut inst = rig.installer();
+    let staged = inst.stage_from_file(&rig.file(&package(MANIFEST))).unwrap();
+    let grant = inst.consent_request(&staged).await.unwrap().grant;
+    // The first upsert (the `verified` row) goes through; the second (the
+    // row turning `installed`) is where the process dies.
+    rig.store.set_after("upsert_plugin", 1, Fault::Panic);
+    crash(async move {
+        let _ = inst.commit(staged, grant).await;
+    })
+    .await;
+    rig.store.clear();
+    assert!(rig.version_dir().is_dir(), "the crash left the folder");
+    assert_eq!(
+        rig.settings.writes.lock().unwrap().as_slice(),
+        [("hello-plugin".to_owned(), true)],
+        "and the enabled setting"
+    );
+    let rows = plugin_rows(&rig).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(&*rows[0].state, plugin_host::install::INSTALLING_ROW);
+
+    let mut fresh = rig.installer();
+    let out = fresh
+        .load(&Default::default(), Instant::now())
+        .await
+        .unwrap();
+    assert!(out.is_empty(), "nothing loads: {out:?}");
+    assert!(fresh.installed().manifests().next().is_none());
+    assert!(fresh.grant(&id()).is_none());
+    assert!(entries(&rig.plugins).is_empty());
+    assert!(plugin_rows(&rig).await.is_empty());
 }
 
 #[tokio::test]

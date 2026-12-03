@@ -37,6 +37,9 @@ pub struct ConfigBanner {
     pub notices: Vec<(&'static str, String)>,
     /// A crash report notice from the previous run.
     pub crash: Option<CrashNotice>,
+    /// Plugins turned off at launch because the previous run closed while
+    /// loading them, oldest first; the main window shows the first.
+    pub plugins_off: Vec<crate::plugins::safe_mode::TurnedOff>,
     /// An available update.
     pub update: Option<UpdateNotice>,
     /// The user closed the banner; shown again on the next new problem.

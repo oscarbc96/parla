@@ -1,6 +1,6 @@
 ---
 title: Solució de problemes
-description: Soluciona problemes habituals d'inici de sessió, notificacions, memòria cau, cerca, huddles i actualitzacions.
+description: Soluciona problemes habituals d'inici de sessió, notificacions, memòria cau, cerca, huddles, connectors i actualitzacions.
 ---
 
 ## Parla no mostra notificacions
@@ -110,6 +110,19 @@ mai un paquet la signatura del qual no coincideixi. Consulta
 Si l'avís diu que macOS ha impedit que Parla se substitueixi a si mateixa, obre
 Configuració del Sistema, Privacitat i seguretat, Gestió d'apps, activa Parla i
 fes clic a **Torna-ho a provar**. El registre indica quin pas ha fallat i per què.
+
+## Un connector s'ha desactivat en obrir Parla
+
+Si Parla s'ha tancat mentre carregava un connector, el següent inici el
+desactiva abans que res el pugui tornar a carregar. Un avís indica el connector
+i diu que s'ha desactivat perquè Parla s'ha tancat mentre el carregava. Així un
+connector trencat no tanca Parla a cada inici.
+
+Tria **Obre els paràmetres dels connectors** per veure el connector a
+Paràmetres, Connectors, on el pots actualitzar o desinstal·lar, o **Torna'l a
+activar** per provar-lo de nou. Si Parla es torna a tancar mentre el carrega,
+es torna a desactivar. El registre indica quin connector era, i també hi pot
+haver un informe d'error; consulta [Paràmetres](/parla/ca/docs/settings/).
 
 ## On són els registres i els diagnòstics?
 

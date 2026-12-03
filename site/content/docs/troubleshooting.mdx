@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fix common problems with sign-in, notifications, the cache, search, huddles and updates.
+description: Fix common problems with sign-in, notifications, the cache, search, huddles, plugins and updates.
 ---
 
 ## Parla shows no notifications
@@ -103,6 +103,19 @@ package whose signature does not match. See [Updates](/parla/docs/updates/).
 If the notice says macOS blocked Parla from replacing itself, open System
 Settings, Privacy & Security, App Management, turn Parla on, and click **Try
 again**. The log names the step that failed and why.
+
+## A plugin was turned off when Parla started
+
+If Parla closed while it was loading a plugin, the next launch turns that
+plugin off before anything can load it again. A notice names the plugin and
+says it was turned off because Parla closed while loading it. This keeps one
+broken plugin from closing Parla at every launch.
+
+Choose **Open plugin settings** to look at the plugin in Settings, Plugins,
+where you can update or uninstall it, or **Turn it back on** to try it again.
+If Parla closes again while loading it, it is turned off again. The log names
+the plugin, and a crash report may also be waiting; see
+[Settings](/parla/docs/settings/).
 
 ## Where are the logs and diagnostics?
 

@@ -195,13 +195,21 @@ pub fn render(
                     move |w, cx| keep(w, cx),
                 )),
         );
+    over_scrim("crash-scrim", card.into_any_element(), window, cx)
+}
+
+/// `card` centred near the top of the window over a scrim that covers it
+/// and takes every click: the launch notices' frame (the crash dialog, the
+/// plugin turned off at launch).
+pub fn over_scrim(id: &'static str, card: AnyElement, window: &Window, cx: &App) -> AnyElement {
+    let tokens = parla_tokens(cx.theme());
     let viewport = window.viewport_size();
     gpui::deferred(
         gpui::anchored()
             .position(gpui::point(px(0.0), px(0.0)))
             .child(
                 div()
-                    .id("crash-scrim")
+                    .id(id)
                     .w(viewport.width)
                     .h(viewport.height)
                     .flex()

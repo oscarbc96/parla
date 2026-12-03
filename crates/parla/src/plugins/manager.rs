@@ -53,6 +53,7 @@ use super::backend::{AppBackend, HttpTransport, Transport};
 use super::download::{Downloader, HttpDownloader};
 use super::exec::ExecResolver;
 use super::official::{self, Official, PackageMeta};
+use super::safe_mode::{LoadGuard, LoadingMarker};
 use super::secrets::{PluginSecretStore, Secrets};
 use super::ui::{NoUi, UiSink};
 
@@ -110,6 +111,9 @@ pub struct ManagerConfig {
     /// confirmation window; with `None` (tests that post nothing) every
     /// write is refused.
     confirmer: Option<Arc<dyn write_confirm::Confirmer>>,
+    /// `<data_dir>/plugins-loading`, written around every load and install
+    /// commit (plugin safe mode). `None` (most tests) writes nothing.
+    loading_marker: Option<Arc<LoadingMarker>>,
 }
 
 impl ManagerConfig {
@@ -133,6 +137,7 @@ impl ManagerConfig {
             downloader: Arc::new(HttpDownloader::new()),
             ui: Arc::new(NoUi),
             confirmer: None,
+            loading_marker: None,
         }
     }
 
@@ -171,6 +176,13 @@ impl ManagerConfig {
     /// Who is asked before a plugin's write runs.
     pub fn with_confirmer(mut self, confirmer: Arc<dyn write_confirm::Confirmer>) -> Self {
         self.confirmer = Some(confirmer);
+        self
+    }
+
+    /// Where a load in flight is recorded, so a launch after a crash mid-load
+    /// turns that plugin off ([`super::safe_mode`]).
+    pub fn with_loading_marker(mut self, marker: Arc<LoadingMarker>) -> Self {
+        self.loading_marker = Some(marker);
         self
     }
 
@@ -759,6 +771,7 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(InstallFailure::Failed);
         };
+        let _loading = self.loading(id, &staged.manifest().name);
         installer
             .commit(staged, grant)
             .await
@@ -857,6 +870,7 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(FileInstallError::Failed);
         };
+        let _loading = self.loading(&installed_id, &staged.manifest().name);
         installer
             .commit(staged, grant)
             .await
@@ -1271,6 +1285,13 @@ impl PluginManager {
 
     // ------------------------------------------------------------ internals
 
+    /// Lists `id` in the loading marker until the guard drops (no marker,
+    /// no guard).
+    fn loading(&self, id: &str, name: &plugin_host::manifest::LocalisedText) -> Option<LoadGuard> {
+        let marker = self.state.config.loading_marker.as_ref()?;
+        Some(marker.begin(id, &literal_or(name, id)))
+    }
+
     fn slot(&self, id: &str) -> Arc<Slot> {
         let mut slots = self
             .state
@@ -1357,6 +1378,10 @@ impl PluginManager {
     ) -> Result<Loaded, GifError> {
         let version = installed.version.clone();
         let manifest = installed.manifest.clone();
+        // From here to the return, a crash of the process (native code in
+        // the compiler or the guest, an abort) leaves the plugin listed, and
+        // the next launch turns it off.
+        let _loading = self.loading(id, &manifest.name);
         let wasm = self
             .state
             .config
@@ -2378,8 +2403,19 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
         .try_global::<super::ui::UiBridge>()
         .map(|b| Arc::new(b.clone()) as Arc<dyn UiSink>)
         .unwrap_or_else(|| Arc::new(NoUi));
+    let marker = LoadingMarker::new(super::safe_mode::marker_path(&settings::paths::data_dir()));
+    {
+        // A clean quit is no crash, whatever was loading.
+        let marker = marker.clone();
+        cx.on_app_quit(move |_| {
+            marker.clear();
+            async {}
+        })
+        .detach();
+    }
     let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
+        .with_loading_marker(marker)
         .with_ui(ui)
         // A plugin's writes are confirmed in the app's own prompt window,
         // the one MCP writes use; both share its one-at-a-time queue.

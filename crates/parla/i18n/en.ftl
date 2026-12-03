@@ -303,6 +303,10 @@ crash-privacy = Reports never leave this device. Names, message text and paths a
 crash-open-folder = Open report folder
 crash-delete = Delete report
 crash-keep = Keep
+plugin-safe-mode-title = Plugin turned off
+plugin-safe-mode-detail = { $plugin } was turned off because Parla closed while loading it.
+plugin-safe-mode-turn-on = Turn it back on
+plugin-safe-mode-settings = Open plugin settings
 action-app-show-crash-reports = Show crash reports
 
 ## Updates

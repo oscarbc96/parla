@@ -75,6 +75,13 @@ fn main() {
     if parla::instance::handoff(&settings::paths::mcp_socket_path()) {
         return;
     }
+    // The previous run died while loading a plugin: turn it off before the
+    // settings are read and before anything can load it again. After the
+    // handoff, so a second launch never reads the running app's marker.
+    let plugins_off = parla::plugins::safe_mode::recover(
+        &settings::paths::data_dir(),
+        &ConfigPaths::discover().settings,
+    );
     let app = application();
     // A Dock click shows the hidden window, or opens one.
     app.on_reopen(parla::instance::Instance::reopen);
@@ -119,6 +126,7 @@ fn main() {
         parla::fonts::install(cx);
         parla::crash::set_mode(cx.global::<SettingsStore>().current().crash_reports);
         parla::crash::show_pending_notice(&parla::crash::dir(&settings::paths::data_dir()), cx);
+        parla::plugins::safe_mode::show_notice(plugins_off, cx);
         parla::crash::install_actions(cx);
         parla::log::info(&format!(
             "started, log file {}",

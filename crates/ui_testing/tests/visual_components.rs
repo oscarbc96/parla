@@ -1038,6 +1038,48 @@ fn crash_dialog() {
     }
 }
 
+/// The launch after Parla closed while loading a plugin: the notice over
+/// its scrim, in a window just big enough for it.
+struct PluginOff;
+
+impl gpui::Render for PluginOff {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+            .size_full()
+            .bg(cx.theme().colors().background)
+            .child(parla::plugins::safe_mode::render(
+                "Standup notes",
+                parla::plugins::safe_mode::NoticeActions {
+                    turn_on: Box::new(|_, _| {}),
+                    open_settings: Box::new(|_, _| {}),
+                    close: Box::new(|_, _| {}),
+                },
+                window,
+                cx,
+            ))
+    }
+}
+
+#[test]
+fn plugin_turned_off_notice() {
+    for v in Variant::defaults() {
+        let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
+        let w = h.open_sized(600.0, 300.0, |_, app| app.new(|_| PluginOff));
+        let img = h.capture(w.into()).unwrap();
+        assert_matches(
+            SUITE,
+            "plugin_turned_off_notice",
+            &v,
+            &img,
+            Tolerance::default(),
+        );
+    }
+}
+
 /// The "running without the cache" strip alone, strip-sized (board States).
 struct StoreStrip;
 
