@@ -1813,12 +1813,23 @@ impl<S: TimelineSource + 'static> Timeline<S> {
     /// [`Self::reaction_pills`] for a message the caller already holds.
     fn reaction_pills_of(&self, m: &domain::Message, cx: &App) -> Vec<Pill> {
         let s = self.session.read(cx);
-        crate::reactions::pills_of(
-            m,
-            |u| s.member(u),
-            |c| s.custom_emoji_image(c),
-            cx.localizer(),
-        )
+        crate::reactions::pills_of(m, |c| s.custom_emoji_image(c))
+    }
+
+    /// Tooltip text of the pill `shortcode` of message `id`, as the tooltip
+    /// shows it when it opens.
+    pub fn reaction_tooltip(&self, id: &MessageId, shortcode: &str, cx: &App) -> String {
+        self.reaction_pills(id, cx)
+            .iter()
+            .find(|p| &*p.emoji.shortcode == shortcode)
+            .map(|p| self.reaction_names(&p.users, cx))
+            .unwrap_or_default()
+    }
+
+    /// Tooltip text of a pill, built when its tooltip opens.
+    fn reaction_names(&self, users: &[domain::UserId], cx: &App) -> String {
+        let s = self.session.read(cx);
+        crate::reactions::tooltip_for(users, |u| s.member(u), cx.localizer())
     }
 
     /// Toggles the current user's reaction (what a pill click does).
@@ -3407,6 +3418,7 @@ impl<S: TimelineSource + 'static> Timeline<S> {
                 cx,
                 Self::toggle_reaction,
                 Some(Self::open_picker),
+                Self::reaction_names,
             ));
         }
         if let Some(s) = summary {
