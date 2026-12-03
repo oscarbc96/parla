@@ -29,6 +29,7 @@ fn request(action: WriteAction) -> WriteRequest {
         client: ClientInfo {
             id: ClientId(1),
             name: Arc::from("claude-code"),
+            key_name: Arc::from("claude-code"),
             peer_pid: Some(4242),
         },
         workspace: WorkspaceInfo {

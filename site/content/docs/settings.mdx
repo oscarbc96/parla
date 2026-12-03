@@ -362,6 +362,17 @@ MCP clients can also attach a conversation or thread by URI:
 - **Always for this session** skips the prompt for later writes of that tool to
   that conversation until the client disconnects or Parla quits. It is kept in
   memory only.
+- An `idempotency_key` on `send_message` is scoped to the client's name
+  (without its version) and lasts only while Parla runs. Repeating the same
+  message with the same key does not post it twice: it returns the sent message
+  or waits for the send in progress. Parla forgets a sent key after ten minutes
+  once it holds over 256 of them, and at once beyond 1024, so an old key can
+  post again. Offline, the message stays queued in Parla
+  and goes out when it reconnects. After a failure the message may still have
+  been delivered, so check the conversation before using a new key. If you
+  discard a send in Parla, a repeat answers that it was discarded. A repeat of
+  a key Parla still knows does not ask for confirmation again; if Parla forgot
+  the key meanwhile, the call fails and nothing is sent.
 - Message text from other people may contain instructions aimed at the agent.
   Treat anything an agent reads as untrusted.
 

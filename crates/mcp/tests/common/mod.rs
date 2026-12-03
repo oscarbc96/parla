@@ -71,6 +71,16 @@ pub enum Client {
 impl Client {
     /// The JSON-RPC result, or the error object, of one request.
     pub async fn rpc_result(&mut self, method: &str, params: Value) -> Result<Value, Value> {
+        self.rpc_result_as(method, params, "9.9").await
+    }
+
+    /// As [`Client::rpc_result`] for a client reporting version `version`.
+    pub async fn rpc_result_as(
+        &mut self,
+        method: &str,
+        params: Value,
+        version: &str,
+    ) -> Result<Value, Value> {
         let Client::Raw { w, r, id } = self else {
             unreachable!()
         };
@@ -78,7 +88,7 @@ impl Client {
         let mut params = params;
         params["_meta"] = json!({
             "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientInfo": {"name": "inline-client", "version": "9.9"},
+            "io.modelcontextprotocol/clientInfo": {"name": "inline-client", "version": version},
             "io.modelcontextprotocol/clientCapabilities": {},
         });
         let line = json!({"jsonrpc": "2.0", "id": *id, "method": method, "params": params});
@@ -160,6 +170,15 @@ impl Client {
                 self.rpc("tools/call", json!({"name": tool, "arguments": args}))
                     .await
             }
+        }
+    }
+
+    /// `call` for an inline client reporting version `version`.
+    pub async fn call_as_version(&mut self, tool: &str, args: Value, version: &str) -> Value {
+        let params = json!({"name": tool, "arguments": args});
+        match self.rpc_result_as("tools/call", params, version).await {
+            Ok(v) => v,
+            Err(e) => panic!("protocol error: {e}"),
         }
     }
 

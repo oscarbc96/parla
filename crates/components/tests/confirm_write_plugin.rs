@@ -211,6 +211,7 @@ fn mcp_never_shows_the_check_box(cx: &mut TestAppContext) {
     let mcp = Requester::Mcp(ClientInfo {
         id: ClientId(1),
         name: Arc::from("claude-code"),
+        key_name: Arc::from("claude-code"),
         peer_pid: None,
     });
     let (view, vcx, _) = open(cx, request(mcp, send()));
@@ -277,6 +278,7 @@ fn mcp() -> Requester {
     Requester::Mcp(ClientInfo {
         id: ClientId(1),
         name: Arc::from("claude-code"),
+        key_name: Arc::from("claude-code"),
         peer_pid: Some(4242),
     })
 }

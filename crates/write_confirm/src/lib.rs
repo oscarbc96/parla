@@ -25,6 +25,9 @@ pub const CONFIRM_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct ClientInfo {
     pub id: ClientId,
     pub name: Arc<str>,
+    /// The client name without its version, for keys that must survive an
+    /// upgrade of the client.
+    pub key_name: Arc<str>,
     pub peer_pid: Option<u32>,
 }
 

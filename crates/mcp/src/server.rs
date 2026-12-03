@@ -305,12 +305,11 @@ impl ParlaServer {
     /// The client as this request names itself; `unknown` when it does not.
     fn client_info(&self, ctx: &RequestContext<RoleServer>) -> ClientInfo {
         let who: Option<Implementation> = ctx.client_info();
+        let raw = who.as_ref().map(|i| i.name.as_ref());
         ClientInfo {
             id: self.client,
-            name: sanitize_client_name(
-                who.as_ref().map(|i| i.name.as_ref()),
-                who.as_ref().map(|i| i.version.as_ref()),
-            ),
+            name: sanitize_client_name(raw, who.as_ref().map(|i| i.version.as_ref())),
+            key_name: sanitize_client_name(raw, None),
             peer_pid: self.peer_pid,
         }
     }
@@ -383,6 +382,7 @@ impl ParlaServer {
         let client = ClientInfo {
             id: self.client,
             name: Arc::from(client_name),
+            key_name: Arc::from(client_name),
             peer_pid: None,
         };
         let request = CallToolRequestParams::new(name).with_arguments(arguments);

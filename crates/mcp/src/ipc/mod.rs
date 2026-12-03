@@ -201,6 +201,7 @@ pub fn audit_denied_peer(auditor: &Auditor, peer_pid: Option<u32>) {
     let client = ClientInfo {
         id: ClientId(0),
         name: Arc::from("unknown"),
+        key_name: Arc::from("unknown"),
         peer_pid,
     };
     auditor

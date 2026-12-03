@@ -11,9 +11,8 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use domain::{
-    Above, ChatProvider, ClientMsgId, Conversation, ConversationId, EmojiRef, HistoryPage, Member,
-    Message, MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status,
-    UserId,
+    Above, ChatProvider, Conversation, ConversationId, EmojiRef, HistoryPage, Member, Message,
+    MessageId, MessageTs, PersistOp, ProviderError, ScheduledMessage, SearchQuery, Status, UserId,
 };
 use futures::StreamExt as _;
 use futures::channel::{mpsc as fmpsc, oneshot};
@@ -23,7 +22,8 @@ use mcp::backend::{Backend, BackendError, Fetched, ScheduleRequest, SendRequest,
 use settings::WorkspaceKey;
 use store::Store;
 
-use crate::session::{QUEUED_OFFLINE, WorkspaceSession};
+use crate::send_ledger::{Keyed, SendError};
+use crate::session::WorkspaceSession;
 use crate::workspaces::WorkspacesHandle;
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;
@@ -96,6 +96,19 @@ pub struct SessionIo {
     pub workspace: WorkspaceKey,
     pub provider: Arc<dyn ChatProvider>,
     pub store: Arc<dyn Store>,
+}
+
+fn send_error(e: SendError) -> BackendError {
+    match e {
+        SendError::Provider(e) => prov(e),
+        SendError::Queued { offline: true } => BackendError::Offline,
+        SendError::Queued { offline: false } => BackendError::Requeued,
+        SendError::KeyReused => BackendError::KeyReused,
+        SendError::EarlierFailed { maybe_sent } => BackendError::EarlierFailed { maybe_sent },
+        SendError::Discarded { maybe_sent } => BackendError::Discarded { maybe_sent },
+        SendError::Lost => BackendError::MaybeSent,
+        SendError::Forgotten => BackendError::KeyForgotten,
+    }
 }
 
 fn prov(e: ProviderError) -> BackendError {
@@ -482,28 +495,42 @@ impl Backend for AppBackend {
                 let _ = tx.send(Err(BackendError::NotFound));
                 return;
             };
-            let id = req.idempotency_key.clone().map(ClientMsgId);
+            let keyed = req.idempotency_key.clone().map(|k| Keyed {
+                key: (req.client.clone(), k),
+                known_only: req.known_only,
+            });
             let task = s.update(cx, |s, cx| {
                 s.send_and_wait(
                     req.conversation.clone(),
                     req.thread.clone(),
                     req.broadcast,
                     req.text.to_string(),
-                    id,
+                    keyed,
                     cx,
                 )
             });
             cx.spawn(async move |_| {
-                let sent = task.await.map_err(|e| match e {
-                    // Left in the outbox: the agent must not send it again.
-                    ProviderError::Network(m) if m == QUEUED_OFFLINE => BackendError::Offline,
-                    e => prov(e),
-                });
-                let _ = tx.send(sent);
+                let _ = tx.send(task.await.map_err(send_error));
             })
             .detach();
         });
-        Box::pin(async move { call.await? })
+        // The app going away mid-send leaves the outcome unknown.
+        Box::pin(async move { call.await.map_err(|_| BackendError::MaybeSent)? })
+    }
+
+    fn send_known(&self, ws: &WorkspaceKey, req: &SendRequest) -> BoxFuture<'_, bool> {
+        let (ws, key) = (
+            ws.clone(),
+            req.idempotency_key.clone().map(|k| (req.client.clone(), k)),
+        );
+        let call = self.hop.call(move |cx, tx| {
+            let known = key
+                .as_ref()
+                .zip(session(cx, &ws))
+                .is_some_and(|(k, s)| s.read(cx).send_known(k));
+            let _ = tx.send(known);
+        });
+        Box::pin(async move { call.await.unwrap_or(false) })
     }
 
     fn schedule(

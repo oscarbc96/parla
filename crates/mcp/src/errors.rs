@@ -156,6 +156,56 @@ impl From<BackendError> for ToolFailure {
                 outcome: AuditOutcome::Failed,
                 detail: "offline",
             },
+            BackendError::KeyReused => Self::bad_argument(
+                "idempotency_key was already used for a different message",
+            ),
+            BackendError::EarlierFailed { maybe_sent } => Self {
+                code: ErrorCode::ProviderError,
+                message: if maybe_sent {
+                    "an earlier send with this idempotency_key failed and may have been delivered; it is still in Parla as a failed message. Do not send it again: ask the user to retry it in Parla, or use a new idempotency_key if they want a fresh send".into()
+                } else {
+                    "an earlier send with this idempotency_key was refused and nothing was sent; use a new idempotency_key to try again".into()
+                },
+                retry_after_ms: None,
+                outcome: AuditOutcome::Failed,
+                detail: if maybe_sent {
+                    "earlier_send_failed"
+                } else {
+                    "earlier_send_refused"
+                },
+            },
+            BackendError::Discarded { maybe_sent } => Self {
+                code: ErrorCode::ProviderError,
+                message: if maybe_sent {
+                    "the user discarded this message in Parla after Parla had started sending it; it may have been sent. Check before sending it again".into()
+                } else {
+                    "the user discarded this message in Parla before it was sent; nothing was sent".into()
+                },
+                retry_after_ms: None,
+                outcome: AuditOutcome::Failed,
+                detail: "send_discarded",
+            },
+            BackendError::Requeued => Self {
+                code: ErrorCode::ProviderError,
+                message: "the send hit a temporary network or rate limit error; Parla keeps it queued and sends it again by itself, so do not send it again. Repeat the call with the same idempotency_key to get its result".into(),
+                retry_after_ms: None,
+                outcome: AuditOutcome::Failed,
+                detail: "send_requeued",
+            },
+            BackendError::MaybeSent => Self {
+                code: ErrorCode::ProviderError,
+                message: "Parla stopped waiting for this send and it may have been sent; check the conversation before sending it again".into(),
+                retry_after_ms: None,
+                outcome: AuditOutcome::Failed,
+                detail: "send_unknown",
+            },
+            BackendError::KeyForgotten => Self {
+                code: ErrorCode::ProviderError,
+                message: "Parla no longer remembers this idempotency_key, so nothing was sent and the user was not asked. Call again, with a new idempotency_key if it may have been sent".into(),
+                retry_after_ms: None,
+                outcome: AuditOutcome::Failed,
+                detail: "send_key_forgotten",
+            },
             // Provider text can echo remote content; keep it out of the result.
             BackendError::Provider(_) | BackendError::Closed => Self {
                 code: ErrorCode::ProviderError,

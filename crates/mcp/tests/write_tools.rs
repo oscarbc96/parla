@@ -916,3 +916,156 @@ async fn always_for_this_session_keeps_the_policy_and_other_tools_asking() {
         assert_eq!(w.backend.sent().len(), 1, "{lc:?}");
     }
 }
+
+#[tokio::test]
+async fn send_errors_reach_the_agent_with_a_code_and_a_truthful_detail() {
+    use mcp::backend::BackendError as B;
+    let cases = [
+        (B::KeyReused, "bad_argument", None, "different message"),
+        (
+            B::EarlierFailed { maybe_sent: true },
+            "provider_error",
+            Some("earlier_send_failed"),
+            "may have been delivered",
+        ),
+        (
+            B::EarlierFailed { maybe_sent: false },
+            "provider_error",
+            Some("earlier_send_refused"),
+            "nothing was sent",
+        ),
+        (
+            B::Discarded { maybe_sent: true },
+            "provider_error",
+            Some("send_discarded"),
+            "may have been sent",
+        ),
+        (
+            B::Discarded { maybe_sent: false },
+            "provider_error",
+            Some("send_discarded"),
+            "nothing was sent",
+        ),
+        (B::Offline, "offline", Some("offline"), "is offline"),
+        (
+            B::Requeued,
+            "provider_error",
+            Some("send_requeued"),
+            "sends it again by itself",
+        ),
+        (
+            B::MaybeSent,
+            "provider_error",
+            Some("send_unknown"),
+            "may have been sent",
+        ),
+    ];
+    for (err, code, detail, text) in cases {
+        let (mut w, mut prompts, _p) = world(Lifecycle::Initialize).await;
+        w.backend.fail_sends_with(Some(err.clone()));
+        let args = json!({"workspace": "fake/W1", "conversation": "C1", "text": "x", "idempotency_key": "k"});
+        let call = w.client.call("send_message", args);
+        let user = async {
+            let (_req, reply) = next(&mut prompts).await;
+            reply.send(Confirmation::Approved).unwrap();
+        };
+        let (r, ()) = tokio::join!(call, user);
+        let e = error_of(&r);
+        assert_eq!(e["code"], code, "{err:?}");
+        let message = e["message"].as_str().unwrap();
+        assert!(message.contains(text), "{err:?}: {message}");
+        // A requeue or an offline answer must not call itself a failure to send
+        // or a refusal, and a refusal must not claim a delivery.
+        if matches!(err, B::Requeued) {
+            assert!(!message.contains("offline"), "{message}");
+        }
+        if matches!(err, B::EarlierFailed { maybe_sent: false }) {
+            assert!(!message.contains("delivered"), "{message}");
+        }
+        let rows = audit_rows(&w).await;
+        if detail.is_some() {
+            assert_eq!(rows[0].detail.as_deref(), detail, "{err:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_client_version_change_keeps_its_idempotency_key() {
+    let (mut w, mut prompts, _p) = world(Lifecycle::Inline).await;
+    let args = json!({"workspace": "fake/W1", "conversation": "C1", "text": "once", "idempotency_key": "k1"});
+    let call = w
+        .client
+        .call_as_version("send_message", args.clone(), "1.0");
+    let user = async {
+        let (_req, reply) = next(&mut prompts).await;
+        reply.send(Confirmation::Approved).unwrap();
+    };
+    let (first, ()) = tokio::join!(call, user);
+    let second = w.client.call_as_version("send_message", args, "2.0").await;
+    assert_eq!(payload(&first), payload(&second));
+    assert!(prompts.try_recv().is_err(), "no second prompt");
+    assert_eq!(w.backend.sent().len(), 1, "one send across the upgrade");
+}
+
+#[tokio::test]
+async fn a_replay_of_a_key_the_app_knows_does_not_prompt_again() {
+    use mcp::backend::BackendError as B;
+    let (mut w, mut prompts, _p) = world(Lifecycle::Inline).await;
+    w.backend.fail_sends_with(Some(B::Requeued));
+    let args =
+        json!({"workspace": "fake/W1", "conversation": "C1", "text": "x", "idempotency_key": "k"});
+    let call = w.client.call("send_message", args.clone());
+    let user = async {
+        let (_req, reply) = next(&mut prompts).await;
+        reply.send(Confirmation::Approved).unwrap();
+    };
+    let (first, ()) = tokio::join!(call, user);
+    assert_eq!(error_of(&first)["code"], "provider_error");
+    // The app queued the send: the replay reaches it without asking again.
+    let again = w.client.call("send_message", args).await;
+    assert_eq!(error_of(&again)["code"], "provider_error");
+    assert!(
+        prompts.try_recv().is_err(),
+        "no second prompt for a known key"
+    );
+    // A key the app has never seen still asks.
+    let fresh = json!({"workspace": "fake/W1", "conversation": "C1", "text": "x", "idempotency_key": "new"});
+    let call = w.client.call("send_message", fresh);
+    let user = async {
+        let (_req, reply) = next(&mut prompts).await;
+        reply.send(Confirmation::Approved).unwrap();
+    };
+    let (_r, ()) = tokio::join!(call, user);
+}
+
+#[tokio::test]
+async fn a_key_forgotten_between_the_check_and_the_send_never_posts_unasked() {
+    let (mut w, mut prompts, _p) = world(Lifecycle::Inline).await;
+    // The check says known, but the app's entry is gone by the time of the send.
+    w.backend.override_known(Some(true));
+    let args = json!({"workspace": "fake/W1", "conversation": "C1", "text": "x", "idempotency_key": "gone"});
+    let r = w.client.call("send_message", args).await;
+    assert_eq!(error_of(&r)["code"], "provider_error");
+    assert!(
+        error_of(&r)["message"]
+            .as_str()
+            .unwrap()
+            .contains("no longer remembers"),
+        "{r}"
+    );
+    assert!(prompts.try_recv().is_err(), "no prompt was shown");
+    assert!(w.backend.sent().is_empty(), "nothing was posted");
+}
+
+#[tokio::test]
+async fn a_send_the_user_confirmed_is_not_marked_known_only() {
+    let (mut w, mut prompts, _p) = world(Lifecycle::Inline).await;
+    let args = json!({"workspace": "fake/W1", "conversation": "C1", "text": "x", "idempotency_key": "fresh"});
+    let call = w.client.call("send_message", args);
+    let user = async {
+        let (_req, reply) = next(&mut prompts).await;
+        reply.send(Confirmation::Approved).unwrap();
+    };
+    let (_r, ()) = tokio::join!(call, user);
+    assert!(!w.backend.sent()[0].1.known_only);
+}

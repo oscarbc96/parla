@@ -7,6 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use crate::notifications::Notifications;
+use crate::send_ledger::{Answer, Key, Keyed, Lookup, Request, SendError};
 use components::{
     Completion, CompletionKind, ComposerSource, FileNotice, MemberIndex, SearchResults, SearchRow,
     SearchScope, SearchSource, SearchTarget, SidebarRow, SidebarSource, ThreadSource,
@@ -26,8 +27,6 @@ use settings::SettingsStore;
 use store::{MemoryStore, Store, StoreError};
 use store_sqlite::SqliteStore;
 
-/// The error an MCP send resolves with while the workspace is offline.
-pub const QUEUED_OFFLINE: &str = "queued_offline";
 const HISTORY_PAGE: u32 = 50;
 
 /// Messages kept per open conversation: `performance.message_window` with
@@ -359,14 +358,15 @@ pub struct WorkspaceSession {
     /// Only kept for tests, which build with the `fixture` feature.
     #[cfg(feature = "fixture")]
     pub(crate) last_feedback: Option<Input>,
-    /// MCP sends waiting for their delivery result, by client message id.
-    send_waiters: HashMap<ClientMsgId, SendWaiter>,
+    /// The MCP sends of the app (shared by every session), settled as the
+    /// outbox settles them.
+    send_ledger: crate::send_ledger::SendLedger,
+    /// This session's token in the ledger, for its waiting callers.
+    ledger_owner: u64,
     /// Timing lines of each send (phases and milliseconds only).
     send_timing: crate::send_timing::SendTiming,
     lost_sends: crate::send_timing::LostSends,
 }
-
-type SendWaiter = futures::channel::oneshot::Sender<Result<Message, ProviderError>>;
 
 /// What the sidebar rows were built from besides the state, so a settings or
 /// language change rebuilds them.
@@ -384,6 +384,14 @@ struct SidebarCache {
 }
 
 impl EventEmitter<SessionEvent> for WorkspaceSession {}
+
+impl Drop for WorkspaceSession {
+    /// Callers waiting on this session are told the outcome is unknown; the
+    /// ledger entries stay for the session that replaces it.
+    fn drop(&mut self) {
+        self.send_ledger.detach(self.ledger_owner);
+    }
+}
 
 impl WorkspaceSession {
     /// The stored draft takes a late editor result while it is still the
@@ -502,6 +510,8 @@ impl WorkspaceSession {
         cx: &mut Context<Self>,
     ) -> Self {
         let window = message_window(provider.workspace(), cx);
+        let send_ledger = crate::send_ledger::SendLedger::default();
+        let ledger_owner = send_ledger.attach(provider.workspace());
         let mut state = WorkspaceState::new(provider.workspace().clone(), window);
         // A changed `performance.message_window` applies to the next load and
         // trim; no timer, only the settings store's reload notification.
@@ -600,10 +610,19 @@ impl WorkspaceSession {
             notify_runner: Default::default(),
             mute_runner: Default::default(),
             reminder_runner: Default::default(),
-            send_waiters: HashMap::new(),
+            send_ledger,
+            ledger_owner,
             send_timing: Default::default(),
             lost_sends: Default::default(),
         }
+    }
+
+    /// Uses the app's shared send ledger instead of a private one, so a
+    /// replacement session keeps the MCP sends of the one it replaces.
+    pub fn set_send_ledger(&mut self, ledger: crate::send_ledger::SendLedger) {
+        self.send_ledger.detach(self.ledger_owner);
+        self.ledger_owner = ledger.attach(&self.state.workspace);
+        self.send_ledger = ledger;
     }
 
     fn start_bootstrap(&mut self, cx: &mut Context<Self>) {
@@ -1507,6 +1526,18 @@ impl WorkspaceSession {
                 // Only a real store counts: the memory stand-in answers empty.
                 s.disk.outbox |= s.real_store();
                 s.apply(Input::OutboxLoaded(items), cx);
+                let rows: Vec<_> = s
+                    .state
+                    .outbox()
+                    .iter()
+                    .map(|i| {
+                        (
+                            i.id.clone(),
+                            matches!(i.state, domain::OutboxState::Failed(_)),
+                        )
+                    })
+                    .collect();
+                s.send_ledger.reconcile(&s.state.workspace, &rows);
             }
         });
     }
@@ -2230,54 +2261,92 @@ impl WorkspaceSession {
     }
 
     /// The composer path for an MCP send: an optimistic row, the outbox and
-    /// echo de-duplication, resolving when the reducer finishes that
-    /// `ClientMsgId` (`Ok` is the delivered message, `Err` the provider's
-    /// failure). While the workspace is offline the item stays queued in the
-    /// outbox and the task resolves `Err(Network("queued offline"))` at once.
+    /// echo de-duplication, resolving when the send settles (`Ok` is the
+    /// delivered message). With a `key` a replay of the same request joins or
+    /// answers from the send already made, never sending twice. Offline, or
+    /// once a failure put the send back in the outbox, the item stays queued
+    /// and callers are told so.
     pub fn send_and_wait(
         &mut self,
         c: ConversationId,
         thread: Option<MessageTs>,
         broadcast: bool,
         text: String,
-        id: Option<ClientMsgId>,
+        keyed: Option<Keyed>,
         cx: &mut Context<Self>,
-    ) -> Task<Result<Message, ProviderError>> {
-        let id = id.unwrap_or_else(|| new_client_id(cx));
+    ) -> Task<Answer> {
         let (tx, rx) = futures::channel::oneshot::channel();
-        let (now, now_ms) = now_pair(cx);
+        let online = self.state.connection == domain::Connection::Online;
         let text: Arc<str> = Arc::from(text);
-        let input = match thread {
-            Some(ts) => Input::Reply {
-                root: MessageId {
-                    conversation: c,
-                    ts,
-                },
-                text,
-                broadcast,
-                id: id.clone(),
-                now,
-                now_ms,
-            },
-            None => Input::Send {
-                conversation: c,
-                text,
-                thread: None,
-                id: id.clone(),
-                now,
-                now_ms,
-            },
+        let request = Request {
+            workspace: self.state.workspace.clone(),
+            conversation: c.clone(),
+            thread: thread.clone(),
+            broadcast,
+            text: text.clone(),
         };
-        self.send_waiters.insert(id.clone(), tx);
-        self.apply(input, cx);
-        if self.state.connection != domain::Connection::Online {
-            self.send_waiters.remove(&id);
-            return Task::ready(Err(ProviderError::Network(QUEUED_OFFLINE.into())));
+        let owner = self.ledger_owner;
+        let known_only = keyed.as_ref().is_some_and(|k| k.known_only);
+        let key = keyed.map(|k| k.key);
+        match key.as_ref().map(|k| self.send_ledger.lookup(k, &request)) {
+            Some(Lookup::Answer(a)) => return Task::ready(a),
+            Some(Lookup::Pending(id)) => {
+                // Join a send that is on its way: in flight, or about to go
+                // out and not tried before. Anything else is queued, and a
+                // replay must not enqueue before the outbox has loaded.
+                let state = self.state.outbox().iter().find(|i| i.id == id);
+                let joinable = self.send_ledger.is_loaded(&request.workspace)
+                    && state.is_some_and(|i| {
+                        i.state == domain::OutboxState::Sending || (online && i.attempts == 0)
+                    });
+                if !joinable {
+                    return Task::ready(Err(SendError::Queued { offline: !online }));
+                }
+                self.send_ledger.wait(owner, &id, tx);
+            }
+            None | Some(Lookup::New) => {
+                // The caller was not asked because the key was known: a key
+                // forgotten since must never enqueue an unconfirmed send.
+                if known_only {
+                    return Task::ready(Err(SendError::Forgotten));
+                }
+                let id = new_client_id(cx);
+                self.send_ledger.begin(id.clone(), key, request);
+                self.send_ledger.wait(owner, &id, tx);
+                let (now, now_ms) = now_pair(cx);
+                let input = match thread {
+                    Some(ts) => Input::Reply {
+                        root: MessageId {
+                            conversation: c,
+                            ts,
+                        },
+                        text,
+                        broadcast,
+                        id: id.clone(),
+                        now,
+                        now_ms,
+                    },
+                    None => Input::Send {
+                        conversation: c,
+                        text,
+                        thread: None,
+                        id: id.clone(),
+                        now,
+                        now_ms,
+                    },
+                };
+                self.apply(input, cx);
+                if !online {
+                    self.send_ledger.queued(&id, true);
+                }
+            }
         }
-        cx.background_spawn(async move {
-            rx.await
-                .unwrap_or_else(|_| Err(ProviderError::Other("stopped".into())))
-        })
+        cx.background_spawn(async move { rx.await.unwrap_or(Err(SendError::Lost)) })
+    }
+
+    /// Whether the app's send ledger knows `key` (side-effect free).
+    pub fn send_known(&self, key: &Key) -> bool {
+        self.send_ledger.knows(key)
     }
 
     pub fn edit(&mut self, id: MessageId, text: String, cx: &mut Context<Self>) {
@@ -2620,34 +2689,14 @@ impl WorkspaceSession {
             }
             _ => {}
         }
-        let finished = match &input {
-            Input::SendFinished { id, result, .. } if self.send_waiters.contains_key(id) => {
-                Some((id.clone(), result.clone()))
-            }
-            _ => None,
-        };
+        let settling = self.settling(&input);
         let confirmed_gone = match &input {
             Input::ConversationsGone(ids) => ids.clone(),
             _ => Vec::new(),
         };
         let effects = reduce(&mut self.state, input);
-        if let Some((id, result)) = finished
-            && let Some(w) = self.send_waiters.remove(&id)
-        {
-            // A network or rate-limit failure puts the item back in the
-            // outbox to be sent again: the caller is told it is queued, not
-            // failed, or it would send the message a second time.
-            let still_queued = result.is_err()
-                && self
-                    .state
-                    .outbox()
-                    .iter()
-                    .any(|i| i.id == id && !matches!(i.state, domain::OutboxState::Failed(_)));
-            let _ = w.send(if still_queued {
-                Err(ProviderError::Network(QUEUED_OFFLINE.into()))
-            } else {
-                result
-            });
+        if let Some(settling) = settling {
+            self.settled(settling);
         }
         for e in effects {
             self.run_effect(e, cx);
@@ -3683,6 +3732,110 @@ fn now_pair(cx: &gpui::App) -> (MessageTs, i64) {
         us.rem_euclid(1_000_000)
     )));
     (ts, us.div_euclid(1000))
+}
+
+/// What an input changes about the MCP sends of the ledger, read before the
+/// reducer runs (it drops what the outbox settles).
+enum Settling {
+    /// A post arrived: the sends it took out of the outbox (by client id or
+    /// the reducer's own echo matching) were delivered.
+    Posted(Vec<ClientMsgId>, Message),
+    Finished(ClientMsgId, Result<Message, ProviderError>),
+    Discarded(ClientMsgId, bool),
+    /// Offline: these never started and stay queued.
+    Unstarted(Vec<ClientMsgId>),
+    Retried(ClientMsgId),
+}
+
+impl WorkspaceSession {
+    fn settling(&self, input: &Input) -> Option<Settling> {
+        let outbox = self.state.outbox();
+        let item = |id: &ClientMsgId| outbox.iter().find(|i| &i.id == id);
+        // Retry and Discard act on any send of the ledger, failed ones too
+        // (the ledger ignores ids it does not know).
+        match input {
+            Input::Retry(id) => return Some(Settling::Retried(id.clone())),
+            Input::Discard(id) => {
+                let maybe_sent = item(id).is_some_and(|i| {
+                    i.state == domain::OutboxState::Sending
+                        || i.attempts > 0
+                        || self.state.outbox_inflight().contains(id)
+                });
+                return Some(Settling::Discarded(id.clone(), maybe_sent));
+            }
+            _ => {}
+        }
+        // Every input passes here: leave the ledger alone for the others.
+        if !matches!(
+            input,
+            Input::SendFinished { .. }
+                | Input::Provider(ProviderEvent::MessagePosted(_) | ProviderEvent::Disconnected)
+        ) {
+            return None;
+        }
+        let ws = &self.state.workspace;
+        // A failed send can still turn out delivered (its echo arrives).
+        let pending = if matches!(input, Input::Provider(ProviderEvent::MessagePosted(_))) {
+            self.send_ledger.unsettled(ws)
+        } else {
+            self.send_ledger.pending(ws)
+        };
+        if pending.is_empty() {
+            return None;
+        }
+        match input {
+            Input::Provider(ProviderEvent::MessagePosted(m)) => {
+                let ids = pending.into_iter().filter(|id| item(id).is_some());
+                Some(Settling::Posted(ids.collect(), m.clone()))
+            }
+            Input::SendFinished { id, result, .. } if pending.contains(id) => {
+                Some(Settling::Finished(id.clone(), result.clone()))
+            }
+            Input::Provider(ProviderEvent::Disconnected) => {
+                let ids = pending
+                    .into_iter()
+                    .filter(|id| item(id).is_some_and(|i| i.state == domain::OutboxState::Queued));
+                Some(Settling::Unstarted(ids.collect()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Settles the ledger after the reducer ran.
+    fn settled(&mut self, settling: Settling) {
+        let offline = self.state.connection != domain::Connection::Online;
+        match settling {
+            Settling::Posted(ids, m) => {
+                for id in ids {
+                    if !self.state.outbox().iter().any(|i| i.id == id) {
+                        self.send_ledger.delivered(&id, &m);
+                    }
+                }
+            }
+            Settling::Finished(id, Ok(m)) => self.send_ledger.delivered(&id, &m),
+            Settling::Finished(id, Err(e)) => {
+                // A network or rate-limit failure puts the item back in the
+                // outbox to go again by itself.
+                let requeued = self
+                    .state
+                    .outbox()
+                    .iter()
+                    .any(|i| i.id == id && !matches!(i.state, domain::OutboxState::Failed(_)));
+                if requeued {
+                    self.send_ledger.requeued(&id, offline);
+                } else {
+                    self.send_ledger.failed(&id, &e);
+                }
+            }
+            Settling::Discarded(id, maybe_sent) => self.send_ledger.discarded(&id, maybe_sent),
+            Settling::Unstarted(ids) => {
+                for id in ids {
+                    self.send_ledger.queued(&id, true);
+                }
+            }
+            Settling::Retried(id) => self.send_ledger.retried(&id),
+        }
+    }
 }
 
 /// A fresh client message id: a lowercase UUID v4 like the web client's,

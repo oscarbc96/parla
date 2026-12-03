@@ -21,6 +21,13 @@ pub struct FakeBackend {
     providers: Vec<Arc<FakeProvider>>,
     store: Arc<MemoryStore>,
     sent: Mutex<Vec<(WorkspaceKey, SendRequest)>>,
+    /// Answers every send with this error instead of sending.
+    send_error: Mutex<Option<BackendError>>,
+    /// (client, key) of every keyed send that reached `send`, failed or not:
+    /// the app's ledger knows them.
+    known_keys: Mutex<Vec<(Arc<str>, Arc<str>)>>,
+    /// When set, `send_known` answers this whatever the ledger holds.
+    known_override: Mutex<Option<bool>>,
     next_id: AtomicU64,
     /// Provider reads asked for with `remote` set, counted when the backend
     /// method is called: the app enqueues main-thread work there, before the
@@ -36,6 +43,9 @@ impl FakeBackend {
             providers,
             store: Arc::new(MemoryStore::default()),
             sent: Mutex::new(Vec::new()),
+            send_error: Mutex::new(None),
+            known_keys: Mutex::new(Vec::new()),
+            known_override: Mutex::new(None),
             next_id: AtomicU64::new(1),
             remote_reads: AtomicUsize::new(0),
             sync_delay_ms: AtomicU64::new(0),
@@ -62,6 +72,18 @@ impl FakeBackend {
     /// The local store the reads try first; fill it to simulate a warm cache.
     pub fn store(&self) -> &Arc<MemoryStore> {
         &self.store
+    }
+
+    /// Makes every send fail with `e` (`None` stops), as the app's backend
+    /// does for a queued, discarded or refused send.
+    pub fn fail_sends_with(&self, e: Option<BackendError>) {
+        *self.send_error.lock().expect("send_error lock") = e;
+    }
+
+    /// Makes `send_known` answer `v` whatever it holds (`None` stops): the
+    /// entry the app forgot between the check and the send.
+    pub fn override_known(&self, v: Option<bool>) {
+        *self.known_override.lock().expect("known_override lock") = v;
     }
 
     /// Sends that reached a provider, in order.
@@ -345,8 +367,31 @@ impl Backend for FakeBackend {
         let ws = ws.clone();
         Box::pin(async move {
             let p = self.provider(&ws)?;
+            let key = req.idempotency_key.as_ref();
+            let is_known = key.is_some_and(|k| {
+                self.known_keys
+                    .lock()
+                    .expect("known_keys lock")
+                    .iter()
+                    .any(|(c, x)| *c == req.client && x == k)
+            });
+            // Like the app's backend: a known-only send never enqueues.
+            if req.known_only && !is_known {
+                return Err(BackendError::KeyForgotten);
+            }
+            if let Some(k) = &req.idempotency_key {
+                self.known_keys
+                    .lock()
+                    .expect("known_keys lock")
+                    .push((req.client.clone(), k.clone()));
+            }
+            if let Some(e) = self.send_error.lock().expect("send_error lock").clone() {
+                return Err(e);
+            }
+            // Scoped by client, like the app's backend: two clients may pick
+            // the same key.
             let id = ClientMsgId(match &req.idempotency_key {
-                Some(k) => k.clone(),
+                Some(k) => Arc::from(format!("{}:{k}", req.client)),
                 None => Arc::from(format!(
                     "fake-{}",
                     self.next_id.fetch_add(1, Ordering::Relaxed)
@@ -363,6 +408,20 @@ impl Backend for FakeBackend {
             self.sent.lock().expect("sent lock").push((ws, req));
             Ok(msg)
         })
+    }
+
+    fn send_known(&self, _ws: &WorkspaceKey, req: &SendRequest) -> BoxFuture<'_, bool> {
+        let forced = *self.known_override.lock().expect("known_override lock");
+        let known = forced.unwrap_or_else(|| {
+            req.idempotency_key.as_ref().is_some_and(|k| {
+                self.known_keys
+                    .lock()
+                    .expect("known_keys lock")
+                    .iter()
+                    .any(|(c, x)| *c == req.client && x == k)
+            })
+        });
+        Box::pin(async move { known })
     }
 
     fn schedule(

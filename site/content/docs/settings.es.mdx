@@ -380,6 +380,17 @@ Los clientes MCP también pueden adjuntar una conversación o un hilo por URI:
 - **Siempre para esta sesión** omite la pregunta para escrituras posteriores de
   esa herramienta en esa conversación hasta que el cliente se desconecta o Parla
   se cierra. Solo se guarda en memoria.
+- Una `idempotency_key` en `send_message` se limita al nombre del cliente (sin
+  su versión) y dura solo mientras Parla está abierta. Repetir el mismo mensaje
+  con la misma clave no lo publica dos veces: devuelve el mensaje enviado o
+  espera al envío en curso. Parla olvida una clave enviada tras diez minutos si
+  guarda más de 256, y de inmediato por encima de 1024, así que una clave antigua
+  puede publicar de nuevo. Sin conexión, el mensaje queda en cola en Parla y
+  sale al reconectar. Tras un fallo, el mensaje aún puede haberse entregado:
+  revisa la conversación antes de usar una clave nueva. Si descartas un envío en
+  Parla, una repetición responde que se descartó. Repetir una clave que Parla
+  aún conoce no pide confirmación de nuevo; si Parla olvidó la clave mientras
+  tanto, la llamada falla y no se envía nada.
 - El texto de los mensajes de otras personas puede contener instrucciones
   dirigidas al agente. Trata todo lo que lea un agente como no fiable.
 

@@ -31,6 +31,7 @@ fn mcp() -> Requester {
     Requester::Mcp(ClientInfo {
         id: ClientId(1),
         name: Arc::from("claude-code"),
+        key_name: Arc::from("claude-code"),
         peer_pid: Some(42),
     })
 }
@@ -289,6 +290,7 @@ fn ask() -> Requester {
     Requester::Ask(ClientInfo {
         id: ClientId(9),
         name: Arc::from("parla-ask"),
+        key_name: Arc::from("parla-ask"),
         peer_pid: None,
     })
 }
