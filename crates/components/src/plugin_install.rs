@@ -58,6 +58,12 @@ pub struct PluginInstallInfo {
     /// The authors, joined; `None` when the manifest names nobody.
     pub authors: Option<SharedString>,
     pub repository: Option<SharedString>,
+    /// The manifest's `repository` URL (https, checked by the manifest
+    /// parser), which View source opens; `None` hides View source.
+    pub source_url: Option<SharedString>,
+    /// The plugin's own glyph on the header tile (the plug for a plugin
+    /// Parla does not know).
+    pub glyph: IconName,
     /// One of Parla's own plugins.
     pub official: bool,
     pub check: PackageCheck,
@@ -283,7 +289,7 @@ impl PluginInstallDialog {
                     .rounded(metrics::RADIUS_TILE)
                     .bg(colors.element_background)
                     .child(
-                        Icon::new(IconName::Plug)
+                        Icon::new(info.glyph)
                             .size(metrics::ICON_SIZE_2XL)
                             .color(colors.text_on_accent),
                     ),
@@ -412,8 +418,10 @@ impl PluginInstallDialog {
         let colors = *theme.colors();
         let tokens = parla_tokens(&theme);
         let code_font = crate::live_settings::code_font(cx);
+        // Long lines soft-wrap inside the card (no clipped right edge); the
+        // card scrolls vertically.
         let lines = self.lines.iter().map(|line| {
-            let el = div().whitespace_nowrap();
+            let el = div().min_w_0();
             match line.kind {
                 TomlKind::Plain => el.child(line.text.clone()),
                 TomlKind::Comment => el
@@ -424,14 +432,15 @@ impl PluginInstallDialog {
                     .text_color(tokens.signal_text)
                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                     .child(line.text.clone()),
-                TomlKind::Key(end) => el
-                    .flex()
-                    .child(
-                        div()
-                            .text_color(colors.text_accent)
-                            .child(SharedString::from(line.text[..end].to_owned())),
-                    )
-                    .child(SharedString::from(line.text[end..].to_owned())),
+                TomlKind::Key(end) => {
+                    el.child(gpui::StyledText::new(line.text.clone()).with_highlights([(
+                        0..end,
+                        gpui::HighlightStyle {
+                            color: Some(colors.text_accent),
+                            ..Default::default()
+                        },
+                    )]))
+                }
             }
         });
         div()
@@ -487,7 +496,7 @@ impl PluginInstallDialog {
                     .flex_1()
                     .flex_basis(px(0.))
                     .min_h_0()
-                    .overflow_scroll()
+                    .overflow_y_scroll()
                     .px(metrics::SPACE_6)
                     .py(metrics::SPACE_5)
                     .bg(colors.editor_background)
@@ -496,12 +505,16 @@ impl PluginInstallDialog {
                     .text_color(colors.text)
                     .children(lines),
             )
+            // A rule above the note, like the one under the header, so the
+            // scrolling code area reads as framed rather than cut off.
             .child(
                 div()
                     .flex_none()
                     .px(metrics::SPACE_6)
                     .pt(metrics::SPACE_4)
                     .pb(metrics::SPACE_5)
+                    .border_t_1()
+                    .border_color(colors.border)
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(tokens.text_subtle)
                     .child(SharedString::from(
@@ -635,6 +648,32 @@ impl Render for PluginInstallDialog {
             cx,
             |_, _, cx| cx.emit(PluginInstallEvent::Install),
         );
+        // View source (board PluginInstall): the manifest's https repository,
+        // opened in the browser; the dialog stays open.
+        let view_source = info
+            .source_url
+            .clone()
+            .filter(|url| url.starts_with("https://"))
+            .map(|url| {
+                crate::controls::on_activate_app(
+                    div()
+                        .id("plugin-install-view-source")
+                        .debug_selector(|| "plugin-install-view-source".into())
+                        .flex_none()
+                        .cursor_pointer()
+                        .role(gpui::Role::Link)
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .text_color(colors.text_accent)
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(&colors))
+                        .hover(|d| d.underline())
+                        .child(SharedString::from(
+                            t!(l, "plugin-install-view-source").into_owned(),
+                        )),
+                    move |_, cx| cx.open_url(&url),
+                )
+            });
         let dialog = div()
             .id("plugin-install-dialog")
             .debug_selector(|| "plugin-install-dialog".into())
@@ -663,11 +702,12 @@ impl Render for PluginInstallDialog {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .justify_end()
                     .gap(metrics::SPACE_4)
                     .px(metrics::SPACE_8)
                     .pt(metrics::SPACE_6)
                     .pb(metrics::SPACE_7)
+                    .children(view_source)
+                    .child(div().flex_1())
                     .child(cancel)
                     .child(install),
             );

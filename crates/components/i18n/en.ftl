@@ -1534,6 +1534,7 @@ plugin-install-cancel = Cancel
 plugin-install-confirm = Install
 plugin-install-read-only = read-only
 plugin-install-manifest-note = Capabilities are the plugin's own limit, enforced by the host on every call.
+plugin-install-view-source = View source
 
 ## Clip recorder (composer)
 

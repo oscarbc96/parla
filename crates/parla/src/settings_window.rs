@@ -3536,8 +3536,12 @@ impl Render for SettingsView {
         let l = i18n::gpui::localizer(cx);
         let editor = (self.page == Page::Appearance && self.theme_editor.is_some())
             .then(|| self.theme_editor_page(window, &l, cx));
+        // The plugin store fills the content pane like the theme editor: its
+        // category column runs full height, so it skips the page padding.
+        let store = (self.page == Page::Plugins && self.plugin_browser.is_some())
+            .then(|| self.plugin_browser_page(window, &l, cx));
         let page = match self.page {
-            _ if editor.is_some() => div(),
+            _ if editor.is_some() || store.is_some() => div(),
             Page::General => self.general(window, &l, cx),
             Page::Appearance => self.appearance(window, &l, cx),
             Page::Notifications => self.notifications(window, &l, cx),
@@ -3545,9 +3549,6 @@ impl Render for SettingsView {
             Page::Workspaces | Page::Privacy => self.accounts_page(&l, cx),
             Page::Calls => self.calls_page(window, &l, cx),
             Page::Mcp => self.mcp_page(&l, cx),
-            Page::Plugins if self.plugin_browser.is_some() => {
-                self.plugin_browser_page(window, &l, cx)
-            }
             Page::Plugins => self.plugins_page(window, &l, cx),
             Page::Ai => self.ai_page(window, &l, cx),
             Page::Advanced => self.advanced_page(&l, cx),
@@ -3581,7 +3582,23 @@ impl Render for SettingsView {
         if self.page == Page::Appearance && editor.is_none() {
             page_column = page_column.child(self.appearance_footer(&l, cx));
         }
-        let content = if let Some(editor) = editor {
+        let content = if let Some(store) = store {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .children(self.notice_text(cx).map(|message| {
+                    components::settings_controls::notice(
+                        "settings-error",
+                        message,
+                        themes::parla_tokens(cx.theme()).danger_soft,
+                        &colors,
+                    )
+                }))
+                .child(store)
+        } else if let Some(editor) = editor {
             div()
                 .flex()
                 .flex_col()

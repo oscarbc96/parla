@@ -1890,6 +1890,41 @@ fn install_from_file_opens_the_picker_and_lists_the_local_plugin(cx: &mut TestAp
     );
 }
 
+/// The plugin store's "Install from file…" runs the Plugins page's file
+/// flow: the picker opens and the picked package shows the install dialog
+/// as an unverified file.
+#[gpui::test]
+fn the_store_installs_from_a_file_like_the_page(cx: &mut TestAppContext) {
+    let (dir, paths) = setup(cx);
+    empty_plugin_manager(cx, &paths);
+    let file = crate::plugins_local::write_package(
+        dir.path(),
+        "standup-notes-0.3.1.parlaplugin",
+        crate::plugins_local::LOCAL_MANIFEST,
+    );
+    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
+    vcx.update(|w, cx| w.draw(cx).clear(cx));
+    click(vcx, "settings-plugins-browse");
+    assert!(vcx.update(|_, cx| view.read(cx).plugin_browser_open()));
+    click(vcx, "plugin-browser-install-file");
+    vcx.run_until_parked();
+    assert!(vcx.did_prompt_for_paths(), "the file picker opens");
+    vcx.simulate_path_prompt_response(move |_| Some(vec![file]));
+    let v = view.clone();
+    support::settle_visual_until(vcx, move |vcx| {
+        vcx.update(|_, cx| v.read(cx).install_dialog().is_some())
+    });
+    let check = vcx.update(|_, cx| {
+        view.read(cx)
+            .install_dialog()
+            .map(|d| d.read(cx).info().check)
+    });
+    assert_eq!(
+        check,
+        Some(components::plugin_install::PackageCheck::Unverified)
+    );
+}
+
 /// A picked file that is not a valid package says why; nothing installs.
 #[gpui::test]
 fn install_from_file_refuses_a_bad_package(cx: &mut TestAppContext) {

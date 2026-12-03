@@ -1530,6 +1530,7 @@ plugin-install-cancel = Cancel·la
 plugin-install-confirm = Instal·la
 plugin-install-read-only = només lectura
 plugin-install-manifest-note = Els permisos són el límit del mateix connector; l'amfitrió els aplica a cada crida.
+plugin-install-view-source = Mostra el codi font
 
 ## Clip recorder (composer)
 

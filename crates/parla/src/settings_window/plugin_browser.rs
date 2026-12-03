@@ -1,14 +1,16 @@
-//! The plugin browser (board PluginRegistry), opened from Settings › Plugins
-//! with Browse plugins: Discover, Installed and Updates over the official
-//! catalog, a category list with counts, a search field and one card per
-//! plugin with its capability chips and Install, Installed or Update.
+//! The plugin store (board PluginRegistry), opened from Settings › Plugins
+//! with Browse plugins: a full-height column with Discover, Installed and
+//! Updates over the official catalog and the categories with counts, then a
+//! toolbar (search, Install from file…) over a grid of cards, each with its
+//! glyph, byline, capability chips, category and Install, Installed or
+//! Update.
 //!
-//! It is a view over the Plugins page, like the theme editor over
-//! Appearance, so the page keeps its per-plugin cards in reach and the
-//! browser gets the width for a category column and two card columns.
-//! Install and Update run the page's install consent flow.
+//! It fills the Settings content pane like the theme editor over
+//! Appearance; Back (or the Settings nav's Plugins) returns to the page.
+//! Install and Update run the page's install consent flow, Install from
+//! file… the page's own file flow.
 
-use components::controls::{ButtonKind, button, compact};
+use components::controls::{ButtonKind, button, button_frame, compact};
 use components::icon::{Icon, IconName};
 use components::settings_controls::tag;
 use components::text_input::{TextInput, TextInputEvent};
@@ -107,6 +109,10 @@ pub(super) fn listings(
                 _ => None,
             };
             let manifest = installed_manifest.or_else(|| official::manifest(o.id));
+            let author = manifest
+                .as_ref()
+                .filter(|m| !m.authors.is_empty())
+                .map(|m| m.authors.join(", "));
             Listing {
                 id: o.id,
                 title: o.title.to_owned(),
@@ -116,6 +122,8 @@ pub(super) fn listings(
                 installed,
                 latest,
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),
+                author,
+                glyph: o.glyph,
                 missing_programs: missing_programs(o.id, o.kind, settings_file, pinned),
             }
         })
@@ -257,18 +265,26 @@ impl SettingsView {
             .as_ref()
             .map(|b| (b.tab, b.category, b.error.clone()))
             .unwrap_or_default();
+        let error = error.or_else(|| self.plugin_file_error());
         let query = search.read(cx).text().to_string();
         let all = listings(&self.path, l, cx);
 
-        // The nav: the three tabs, then the categories, then the source line.
-        let row = |id: String, label: String, count: usize, on: bool| {
+        // The store column: the heading with the way back, the three tabs,
+        // the categories, then the source line at the bottom.
+        let row = |id: String, icon: IconName, label: String, count: usize, on: bool| {
             let selector = id.clone();
+            let ink = if on {
+                tokens.accent_soft_text
+            } else {
+                colors.text_muted
+            };
             div()
                 .id(gpui::SharedString::from(id))
                 .debug_selector(move || selector.clone())
                 .flex()
+                .flex_none()
                 .items_center()
-                .gap(metrics::SPACE_4)
+                .gap(metrics::SPACE_5)
                 .h(metrics::SPACE_9)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
                 .rounded(metrics::RADIUS_CHROME)
@@ -282,33 +298,69 @@ impl SettingsView {
                 })
                 .role(gpui::Role::Tab)
                 .aria_selected(on)
+                .text_color(ink)
                 .when(on, |d| {
                     d.bg(colors.accent_soft)
-                        .text_color(tokens.accent_soft_text)
                         .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 })
-                .when(!on, |d| {
-                    d.text_color(colors.text_muted)
-                        .hover(|h| h.bg(colors.element_hover))
-                })
+                .when(!on, |d| d.hover(|h| h.bg(colors.element_hover)))
+                .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(ink))
                 .child(div().flex_1().min_w_0().truncate().child(label))
                 .child(
                     div()
                         .flex_none()
                         .text_size(metrics::FONT_SIZE_XS)
+                        .font_weight(metrics::FONT_WEIGHT_REGULAR)
                         .text_color(subtle)
                         .child(count.to_string()),
                 )
         };
+        let this = cx.entity();
+        let back = components::controls::icon_button(
+            "plugin-browser-back",
+            IconName::ArrowLeft,
+            t!(l, "plugin-browser-back").into_owned(),
+            &colors,
+            move |window, cx| this.update(cx, |v, cx| v.close_plugin_browser(window, cx)),
+        )
+        .debug_selector(|| "plugin-browser-back".into());
         let mut nav = div()
+            .id("plugin-browser-nav")
+            .debug_selector(|| "plugin-browser-nav".into())
             .flex()
             .flex_col()
             .flex_none()
             .w(metrics::LAYOUT_PLUGIN_BROWSER_NAV)
-            .gap(metrics::SPACE_1);
+            .h_full()
+            .overflow_y_scroll()
+            .gap(metrics::SPACE_1)
+            .px(metrics::SPACE_5)
+            .py(metrics::SPACE_7)
+            .bg(colors.surface_background)
+            .border_r_1()
+            .border_color(colors.border)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(metrics::SPACE_2)
+                    .pb(metrics::SPACE_5)
+                    .child(back)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(metrics::FONT_SIZE_2XL)
+                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(t!(l, "plugin-browser-title").into_owned()),
+                    ),
+            );
         for t in Tab::ALL {
             let el = row(
                 format!("plugin-browser-tab-{}", t.id()),
+                t.icon(),
                 tab_label(t, l),
                 tab_count(&all, t),
                 t == tab,
@@ -322,17 +374,23 @@ impl SettingsView {
         }
         nav = nav.child(
             div()
+                .flex_none()
                 .pt(metrics::SPACE_6)
                 .pb(metrics::SPACE_3)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
                 .text_size(metrics::FONT_SIZE_2XS)
                 .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
                 .text_color(subtle)
-                .child(t!(l, "plugin-browser-categories").into_owned()),
+                .child(
+                    t!(l, "plugin-browser-categories")
+                        .into_owned()
+                        .to_uppercase(),
+                ),
         );
         for (kind, count) in category_counts(&all, tab, &query) {
             let el = row(
                 format!("plugin-browser-category-{}", browser::category_id(kind)),
+                browser::category_icon(kind),
                 category_label(kind, l),
                 count,
                 category == Some(kind),
@@ -345,8 +403,10 @@ impl SettingsView {
                 cx.notify();
             }));
         }
-        nav = nav.child(
+        nav = nav.child(div().flex_1()).child(
             div()
+                .debug_selector(|| "plugin-browser-source".into())
+                .flex_none()
                 .pt(metrics::SPACE_6)
                 .px(metrics::LAYOUT_SETTINGS_INSET)
                 .text_size(metrics::FONT_SIZE_XS)
@@ -354,11 +414,13 @@ impl SettingsView {
                 .child(t!(l, "plugin-browser-source").into_owned()),
         );
 
-        // The search field.
+        // The toolbar: the search field and Install from file.
         let focused = search.read(cx).focus_handle(cx).is_focused(window);
         let field = div()
             .debug_selector(|| "plugin-browser-search".into())
             .flex()
+            .flex_1()
+            .min_w_0()
             .items_center()
             .gap(metrics::SPACE_3)
             .h(metrics::LAYOUT_INPUT_MIN)
@@ -378,8 +440,29 @@ impl SettingsView {
                     .color(subtle),
             )
             .child(div().flex_1().min_w_0().child(search));
+        // The Plugins page's own Install from file flow (an unverified file).
+        let from_file = self.wire(
+            button_frame(
+                "plugin-browser-install-file",
+                ButtonKind::Secondary,
+                true,
+                &colors,
+            )
+            .debug_selector(|| "plugin-browser-install-file".into())
+            .flex_none()
+            .gap(metrics::SPACE_3)
+            .text_size(metrics::FONT_SIZE_SM)
+            .child(
+                Icon::new(IconName::Folder)
+                    .size(metrics::ICON_SIZE_BASE)
+                    .color(colors.text),
+            )
+            .child(t!(l, "settings-plugins-install-file").into_owned()),
+            cx,
+            |v, window, cx| v.pick_plugin_file(window, cx),
+        );
 
-        // The cards, two to a row.
+        // The cards: two to a row at the default size, three when wide.
         let list = shown(&all, tab, category, &query);
         let body: gpui::AnyElement = if list.is_empty() {
             let (title, hint) = if !query.trim().is_empty() || category.is_some() {
@@ -402,61 +485,68 @@ impl SettingsView {
                 .debug_selector(|| "plugin-browser-empty".into())
                 .into_any_element()
         } else {
-            let mut grid = div().grid().grid_cols(2).gap(metrics::SPACE_5);
+            let columns = browser::grid_columns(f32::from(window.viewport_size().width));
+            let mut grid = div()
+                .grid()
+                .grid_cols(columns)
+                .gap(metrics::LAYOUT_INLINE_GAP);
             for listing in list {
                 grid = grid.child(self.browser_card(listing, l, cx));
             }
             grid.into_any_element()
         };
 
-        let back = Self::ghost_button(
-            "plugin-browser-back",
-            Some(IconName::ArrowLeft),
-            t!(l, "plugin-browser-back").into_owned(),
-            &colors,
-        );
-        let back = self.wire(back, cx, |v, window, cx| v.close_plugin_browser(window, cx));
-
         div()
             .debug_selector(|| "plugin-browser".into())
             .flex()
-            .flex_col()
-            .gap(metrics::SPACE_6)
-            .pb(metrics::SPACE_8)
-            .child(div().flex().child(back))
-            .child(Self::page_header(
-                t!(l, "plugin-browser-title").into_owned(),
-                Some(t!(l, "plugin-browser-subtitle").into_owned()),
-                &colors,
-            ))
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(nav)
             .child(
                 div()
                     .flex()
-                    .items_start()
-                    .gap(metrics::SPACE_8)
-                    .child(nav)
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .gap(metrics::SPACE_6)
+                    .pt(metrics::SPACE_7)
                     .child(
                         div()
                             .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(metrics::SPACE_6)
+                            .flex_none()
+                            .items_center()
+                            .gap(metrics::LAYOUT_TIGHT_GAP)
+                            .px(metrics::SPACE_8)
                             .child(field)
-                            .children(error.map(|e| {
-                                div()
-                                    .debug_selector(|| "plugin-browser-error".into())
-                                    .text_size(metrics::FONT_SIZE_SM)
-                                    .text_color(danger)
-                                    .child(e)
-                            }))
+                            .child(from_file),
+                    )
+                    .children(error.map(|e| {
+                        div()
+                            .debug_selector(|| "plugin-browser-error".into())
+                            .flex_none()
+                            .px(metrics::SPACE_8)
+                            .text_size(metrics::FONT_SIZE_SM)
+                            .text_color(danger)
+                            .child(e)
+                    }))
+                    .child(
+                        div()
+                            .id("plugin-browser-cards")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .px(metrics::SPACE_8)
+                            .pb(metrics::SPACE_8)
                             .child(body),
                     ),
             )
     }
 
-    /// One plugin's card: icon tile, name, Official, description, chips and
-    /// its button.
+    /// One plugin's card (board PluginRegistry `.pc`): its glyph tile, name
+    /// and byline, description, capability chips, then the category chip
+    /// and its button.
     fn browser_card(
         &self,
         listing: &Listing,
@@ -467,21 +557,13 @@ impl SettingsView {
         let colors = *theme.colors();
         let tokens = themes::parla_tokens(&theme);
         let id = listing.id;
-        let (icon, tile, ink) = match listing.kind {
-            OfficialKind::Media => (IconName::Gif, colors.accent_soft, tokens.accent_soft_text),
-            OfficialKind::Renderer => (IconName::Link, tokens.info_soft, tokens.info),
-        };
         let action: gpui::AnyElement = match listing.action() {
             Action::Install | Action::Update => {
-                let label = if listing.action() == Action::Update {
-                    let version = listing
-                        .latest
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default();
-                    t!(l, "plugin-browser-update", version = version).into_owned()
-                } else {
-                    t!(l, "plugin-browser-install").into_owned()
+                let label = match listing.update_to() {
+                    Some(version) => {
+                        t!(l, "plugin-browser-update", version = version.to_string()).into_owned()
+                    }
+                    None => t!(l, "plugin-browser-install").into_owned(),
                 };
                 self.wire(
                     compact(button(
@@ -498,15 +580,11 @@ impl SettingsView {
                 .into_any_element()
             }
             Action::MissingProgram => {
-                let label = if listing.installed.is_some() {
-                    let version = listing
-                        .latest
-                        .as_ref()
-                        .map(ToString::to_string)
-                        .unwrap_or_default();
-                    t!(l, "plugin-browser-update", version = version).into_owned()
-                } else {
-                    t!(l, "plugin-browser-install").into_owned()
+                let label = match listing.update_to() {
+                    Some(version) => {
+                        t!(l, "plugin-browser-update", version = version.to_string()).into_owned()
+                    }
+                    None => t!(l, "plugin-browser-install").into_owned(),
                 };
                 // Disabled like the page card's Install until the program
                 // resolves; the selector names the state for tests.
@@ -520,14 +598,21 @@ impl SettingsView {
                 .debug_selector(move || format!("plugin-browser-{id}-install-disabled"))
                 .into_any_element()
             }
-            Action::Installed => compact(button(
+            // Disabled, with a check (board: `btn-sm` disabled).
+            Action::Installed => compact(button_frame(
                 format!("plugin-browser-{id}-installed"),
-                t!(l, "plugin-browser-installed").into_owned(),
                 ButtonKind::Secondary,
                 false,
                 &colors,
             ))
             .debug_selector(move || format!("plugin-browser-{id}-installed"))
+            .gap(metrics::SPACE_2)
+            .child(
+                Icon::new(IconName::Check)
+                    .size(metrics::ICON_SIZE_SM)
+                    .color(colors.text_muted),
+            )
+            .child(t!(l, "plugin-browser-installed").into_owned())
             .into_any_element(),
             Action::Unavailable => tag(
                 t!(l, "plugin-browser-unavailable").into_owned(),
@@ -536,15 +621,36 @@ impl SettingsView {
             )
             .into_any_element(),
         };
+        let byline = match &listing.author {
+            Some(author) => t!(l, "plugin-browser-byline", author = author.clone()).into_owned(),
+            None => t!(l, "plugin-browser-official").into_owned(),
+        };
         let chips = listing
             .chips
             .iter()
             .map(|chip| capability_chip(chip, l, cx));
+        // The category as a neutral bordered chip (board `.chip`).
+        let category = div()
+            .debug_selector(move || format!("plugin-browser-{id}-category"))
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(metrics::LAYOUT_ICON_BUTTON_SM)
+            .px(metrics::SPACE_5)
+            .rounded(metrics::RADIUS_FULL)
+            .border_1()
+            .border_color(colors.border)
+            .bg(tokens.bg_sunken)
+            .text_color(colors.text_muted)
+            .text_size(metrics::FONT_SIZE_XS)
+            .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+            .child(category_label(listing.kind, l));
         div()
             .debug_selector(move || format!("plugin-browser-card-{id}"))
             .flex()
             .flex_col()
-            .gap(metrics::SPACE_5)
+            .h_full()
+            .gap(metrics::LAYOUT_TIGHT_GAP)
             .p(metrics::SPACE_6)
             .rounded(metrics::RADIUS_LG)
             .border_1()
@@ -556,15 +662,21 @@ impl SettingsView {
                     .items_start()
                     .gap(metrics::SPACE_5)
                     .child(
+                        // A solid tile with the plugin's own glyph.
                         div()
+                            .debug_selector(move || format!("plugin-browser-{id}-tile"))
                             .flex()
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .size(metrics::LAYOUT_ICON_TILE)
-                            .rounded(metrics::RADIUS_MD)
-                            .bg(tile)
-                            .child(Icon::new(icon).size(metrics::ICON_SIZE_MD).color(ink)),
+                            .size(metrics::LAYOUT_PLUGIN_CARD_TILE)
+                            .rounded(metrics::RADIUS_CONTROL_LG)
+                            .bg(colors.element_background)
+                            .child(
+                                Icon::new(listing.glyph)
+                                    .size(metrics::ICON_SIZE_XL)
+                                    .color(colors.text_on_accent),
+                            ),
                     )
                     .child(
                         div()
@@ -572,33 +684,27 @@ impl SettingsView {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .gap(metrics::SPACE_2)
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(metrics::SPACE_3)
-                                    .child(
-                                        div()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_size(metrics::FONT_SIZE_MD)
-                                            .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                            .child(listing.title.clone()),
-                                    )
-                                    .child(tag(
-                                        t!(l, "plugin-browser-official").into_owned(),
-                                        tokens.info_soft,
-                                        colors.text,
-                                    )),
+                                    .text_size(metrics::FONT_SIZE_MD)
+                                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                                    .child(listing.title.clone()),
                             )
                             .child(
                                 div()
+                                    .debug_selector(move || format!("plugin-browser-{id}-byline"))
+                                    .truncate()
                                     .text_size(metrics::FONT_SIZE_XS)
-                                    .text_color(colors.text_muted)
-                                    .child(listing.description.clone()),
+                                    .text_color(tokens.text_subtle)
+                                    .child(byline),
                             ),
                     ),
+            )
+            .child(
+                div()
+                    .text_size(metrics::FONT_SIZE_SM)
+                    .text_color(colors.text_muted)
+                    .child(listing.description.clone()),
             )
             .child(
                 div()
@@ -608,18 +714,17 @@ impl SettingsView {
                     .children(chips),
             )
             .child(
+                // Pinned to the card's bottom, so the footers of a row line
+                // up (the grid stretches every card to the row's height).
                 div()
                     .flex()
+                    .flex_none()
+                    .mt_auto()
                     .items_center()
                     .justify_between()
                     .gap(metrics::SPACE_4)
-                    .child(
-                        div()
-                            .text_size(metrics::FONT_SIZE_XS)
-                            .text_color(tokens.text_subtle)
-                            .child(category_label(listing.kind, l)),
-                    )
-                    .child(action),
+                    .child(category)
+                    .child(div().flex_none().child(action)),
             )
             .children((listing.action() == Action::MissingProgram).then(|| {
                 div()
