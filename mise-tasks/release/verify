@@ -3,7 +3,7 @@
 set -eu
 
 usage() {
-  echo "usage: mise run release:verify -- <app> <dmg> (--adhoc | --self-signed <sha1>)" >&2
+  echo "usage: mise run release:verify -- <app> <dmg> (--adhoc | --self-signed <sha1> | --developer-id <team-id>)" >&2
   exit 2
 }
 
@@ -12,16 +12,24 @@ dmg=""
 adhoc=0
 self_signed=""
 self_signed_pending=0
+team=""
+team_pending=0
 for arg in "$@"; do
   if [ "$self_signed_pending" -eq 1 ]; then
     self_signed=$arg
     self_signed_pending=0
     continue
   fi
+  if [ "$team_pending" -eq 1 ]; then
+    team=$arg
+    team_pending=0
+    continue
+  fi
   case "$arg" in
     --) ;;
     --adhoc) adhoc=1 ;;
     --self-signed) self_signed_pending=1 ;;
+    --developer-id) team_pending=1 ;;
     -*) echo "unknown option: $arg" >&2; usage ;;
     *)
       if [ -z "$app" ]; then
@@ -36,16 +44,25 @@ for arg in "$@"; do
   esac
 done
 
-if [ "$self_signed_pending" -eq 1 ] || [ -z "$app" ] || [ -z "$dmg" ]; then
+if [ "$self_signed_pending" -eq 1 ] || [ "$team_pending" -eq 1 ] || [ -z "$app" ] || [ -z "$dmg" ]; then
   usage
 fi
-if [ "$adhoc" -eq 1 ] && [ -n "$self_signed" ]; then
-  echo "--adhoc and --self-signed are mutually exclusive" >&2
+modes=$adhoc
+[ -z "$self_signed" ] || modes=$((modes + 1))
+[ -z "$team" ] || modes=$((modes + 1))
+if [ "$modes" -gt 1 ]; then
+  echo "--adhoc, --self-signed and --developer-id are mutually exclusive" >&2
   usage
 fi
-if [ "$adhoc" -eq 0 ] && [ -z "$self_signed" ]; then
-  echo "a signing mode is required: --adhoc or --self-signed <sha1>" >&2
+if [ "$modes" -eq 0 ]; then
+  echo "a signing mode is required: --adhoc, --self-signed <sha1> or --developer-id <team-id>" >&2
   usage
+fi
+if [ -n "$team" ]; then
+  case "$team" in
+    [A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]) ;;
+    *) echo "a Team ID is ten upper-case letters or digits" >&2; usage ;;
+  esac
 fi
 if [ -n "$self_signed" ]; then
   self_signed=$(printf '%s' "$self_signed" | tr '[:lower:]' '[:upper:]')
@@ -131,7 +148,34 @@ if [ -n "$self_signed" ]; then
     fail=1
   fi
 
-  echo "== self-signed library dependencies =="
+fi
+
+if [ -n "$team" ]; then
+  echo "== developer id team =="
+  if ! printf '%s\n' "$app_flags" | grep -Fx "TeamIdentifier=$team" >/dev/null; then
+    printf 'codesign -dv of the app does not show TeamIdentifier=%s\n' "$team" >&2
+    fail=1
+  fi
+
+  echo "== gatekeeper (notarization) =="
+  # spctl reports on stderr; "source=Notarized Developer ID" means Gatekeeper
+  # accepts it with a notarization ticket (stapled or online).
+  dmg_assessment=$(spctl -a -vvv -t install "$dmg" 2>&1 || true)
+  printf '%s\n' "$dmg_assessment"
+  if ! printf '%s\n' "$dmg_assessment" | grep -Fx "source=Notarized Developer ID" >/dev/null; then
+    printf 'spctl does not report "Notarized Developer ID" for the dmg: %s\n' "$dmg" >&2
+    fail=1
+  fi
+  app_assessment=$(spctl -a -vv "$app" 2>&1 || true)
+  printf '%s\n' "$app_assessment"
+  if ! printf '%s\n' "$app_assessment" | grep -Fx "source=Notarized Developer ID" >/dev/null; then
+    printf 'spctl does not report "Notarized Developer ID" for the app: %s\n' "$app" >&2
+    fail=1
+  fi
+fi
+
+if [ "$adhoc" -eq 0 ]; then
+  echo "== library dependencies =="
   seen_executable=0
   for executable in "$app"/Contents/MacOS/*; do
     [ -f "$executable" ] || continue

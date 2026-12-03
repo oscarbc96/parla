@@ -3,7 +3,7 @@ title: Instal·lació
 description: Instal·la una versió de Parla a macOS, Linux o Windows, o compila'l des del codi font, i saps què esperar en el primer arrencament.
 ---
 
-Parla es distribueix com una compilació autosignada per a macOS a
+Parla es distribueix com una compilació signada per a macOS a
 [GitHub Releases](https://github.com/oscarbc96/parla/releases), amb paquets
 sense signar per a Linux i Windows ([Windows i Linux](#windows-i-linux)), o el pots
 compilar des del codi font a macOS 14 o posterior, en Apple silicon o Intel.
@@ -14,14 +14,22 @@ compilar des del codi font a macOS 14 o posterior, en Apple silicon o Intel.
    [GitHub Releases](https://github.com/oscarbc96/parla/releases). Un únic dmg
    universal cobreix Apple silicon i Intel.
 2. Obre el `.dmg` i arrossega Parla a Aplicacions.
-3. Obre Parla una vegada i permet-ho.
+3. Obre Parla.
 
-El paquet és autosignat, així que macOS bloqueja el primer arrencament. A macOS
+Quan les versions estiguin notaritzades (signades amb l'Apple Developer ID del
+projecte i revisades per Apple), Parla s'obre amb normalitat el primer cop, sense
+cap avís. Fins aleshores el paquet és autosignat, així que macOS bloqueja el
+primer arrencament. A macOS
 15 o posterior, obre Parla una vegada (macOS ho bloqueja), ves a Configuració del
 Sistema > Privadesa i seguretat, desplaça't fins a Seguretat, fes clic a **Obre-ho
 igualment** al costat del missatge de Parla, confirma i introdueix la contrasenya.
 A macOS 14, fes Control-clic (clic dret) a Parla a Aplicacions i tria **Obre**, i
 després **Obre**. Només cal el primer cop.
+
+La primera actualització d'una versió autosignada a una de notaritzada fa que
+macOS torni a demanar la contrasenya una vegada per cada element del clauer que
+fa servir Parla (inicis de sessió desats i claus de la memòria cau). Tria
+**Permet sempre**; les actualitzacions següents ja no ho demanen.
 
 ## Compilar des del codi font
 

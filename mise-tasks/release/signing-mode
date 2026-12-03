@@ -1,30 +1,63 @@
 #!/bin/sh
-#MISE description="Select self-signed or ad hoc release signing"
+#MISE description="Select Developer ID, self-signed or ad hoc release signing"
 set -eu
 set +x
 
-p12_set=0
-password_set=0
-missing=""
+# Prints the names (never the values) of the unset variables among "$@".
+missing_of() {
+  out=""
+  for name in "$@"; do
+    eval "value=\${$name:-}"
+    if [ -z "$value" ]; then
+      out="$out $name"
+    fi
+  done
+  printf '%s' "$out"
+}
 
-if [ -n "${MACOS_SELF_SIGNED_P12:-}" ]; then
-  p12_set=1
-else
-  missing="$missing MACOS_SELF_SIGNED_P12"
-fi
-if [ -n "${MACOS_SELF_SIGNED_PASSWORD:-}" ]; then
-  password_set=1
-else
-  missing="$missing MACOS_SELF_SIGNED_PASSWORD"
+# 0 when every variable in "$@" is set, 1 when none is, 2 when some are.
+config_state() {
+  set_count=0
+  for name in "$@"; do
+    eval "value=\${$name:-}"
+    if [ -n "$value" ]; then
+      set_count=$((set_count + 1))
+    fi
+  done
+  if [ "$set_count" -eq "$#" ]; then
+    echo 0
+  elif [ "$set_count" -eq 0 ]; then
+    echo 1
+  else
+    echo 2
+  fi
+}
+
+developer_id=$(config_state MACOS_DEVELOPER_ID_P12 MACOS_DEVELOPER_ID_PASSWORD)
+self_signed=$(config_state MACOS_SELF_SIGNED_P12 MACOS_SELF_SIGNED_PASSWORD)
+
+if [ "$developer_id" -eq 2 ]; then
+  printf 'signing-mode: incomplete Developer ID configuration; missing:%s\n' \
+    "$(missing_of MACOS_DEVELOPER_ID_P12 MACOS_DEVELOPER_ID_PASSWORD)" >&2
+  exit 1
 fi
 
-if [ "$p12_set" -eq 1 ] && [ "$password_set" -eq 1 ]; then
-  mode="self-signed"
-else
-  if [ "$p12_set" -ne "$password_set" ]; then
-    printf 'signing-mode: incomplete self-signed configuration; missing:%s\n' "$missing" >&2
+if [ "$developer_id" -eq 0 ]; then
+  # A Developer ID build is only useful notarized: Gatekeeper still blocks
+  # the first open of a signed but unnotarized app.
+  if [ "$(config_state NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER)" -ne 0 ]; then
+    printf 'signing-mode: Developer ID signing needs the notary API key; missing:%s\n' \
+      "$(missing_of NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER)" >&2
     exit 1
   fi
+  mode="developer-id"
+elif [ "$self_signed" -eq 0 ]; then
+  mode="self-signed"
+elif [ "$self_signed" -eq 2 ]; then
+  printf 'signing-mode: incomplete self-signed configuration; missing:%s\n' \
+    "$(missing_of MACOS_SELF_SIGNED_P12 MACOS_SELF_SIGNED_PASSWORD)" >&2
+  exit 1
+else
   mode="adhoc"
   printf 'signing-mode: ad hoc signing means every update will make the keychain ask again\n' >&2
 fi

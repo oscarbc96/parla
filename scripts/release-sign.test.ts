@@ -229,7 +229,63 @@ const selfSignedSecrets = {
 const noSigningSecrets: Record<string, string | undefined> = {
   MACOS_SELF_SIGNED_P12: undefined,
   MACOS_SELF_SIGNED_PASSWORD: undefined,
+  MACOS_DEVELOPER_ID_P12: undefined,
+  MACOS_DEVELOPER_ID_PASSWORD: undefined,
+  NOTARY_KEY_P8: undefined,
+  NOTARY_KEY_ID: undefined,
+  NOTARY_ISSUER: undefined,
 };
+
+// Fake App Store Connect API key: the contents, key id and issuer are all
+// treated as secrets and must never reach stdout or stderr.
+const notarySecrets = {
+  NOTARY_KEY_P8: "-----BEGIN PRIVATE KEY-----\nZmFrZS1ub3Rhcnkta2V5LWJvZHk=\n-----END PRIVATE KEY-----\n",
+  NOTARY_KEY_ID: "FAKEKEY123",
+  NOTARY_ISSUER: "69a6de70-0000-47e3-e053-5b8c7c11a4d1",
+};
+const notaryKeyBody = "ZmFrZS1ub3Rhcnkta2V5LWJvZHk=";
+
+const teamId = "ABCDE12345";
+const developerIdName = `Developer ID Application: Example Maintainer (${teamId})`;
+
+// A fake "Developer ID Application" certificate (self-issued, never trusted),
+// generated once per run, so the keychain task's real openssl parsing runs.
+let devIdCert: { p12: string; password: string } | undefined;
+
+function developerIdCert() {
+  if (!devIdCert) {
+    const dir = makeTemp("parla-devid-cert-");
+    const password = "devid-sekret-pass-789";
+    const req = run(
+      [
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+        "-subj", `/CN=${developerIdName}/OU=${teamId}/O=Example Maintainer/C=US`,
+        "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem"),
+      ],
+      { cwd: dir },
+    );
+    expect(req.code, req.stderr).toBe(0);
+    const p12 = run(
+      [
+        "openssl", "pkcs12", "-export", "-inkey", join(dir, "key.pem"), "-in", join(dir, "cert.pem"),
+        "-out", join(dir, "cert.p12"), "-passout", `pass:${password}`,
+      ],
+      { cwd: dir },
+    );
+    expect(p12.code, p12.stderr).toBe(0);
+    devIdCert = { p12: readFileSync(join(dir, "cert.p12")).toString("base64"), password };
+  }
+  return devIdCert;
+}
+
+function developerIdSecrets() {
+  const cert = developerIdCert();
+  return {
+    MACOS_DEVELOPER_ID_P12: cert.p12,
+    MACOS_DEVELOPER_ID_PASSWORD: cert.password,
+    ...notarySecrets,
+  };
+}
 
 // A real self-signed certificate for the tests that exercise the keychain's
 // import path; generated once per run through the owner's own task.
@@ -1196,5 +1252,655 @@ exit 0
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("trusted comment mismatch");
     expect(existsSync(`${dmg}.minisig`)).toBe(false);
+  });
+});
+
+// ---- Developer ID signing and notarization -------------------------------
+
+/** Escapes a string for a RegExp. */
+function re(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * xcrun with notarytool and stapler. `submit` records whether the key file it
+ * was handed holds the expected key and is private, then reports `status`.
+ */
+function xcrunShim(dir: string, status: string, submitExit = 0): string {
+  const expected = join(dir, "expected.p8");
+  writeFileSync(expected, notarySecrets.NOTARY_KEY_P8);
+  return `if [ "$1" = "notarytool" ] && [ "$2" = "submit" ]; then
+  key=
+  prev=
+  for a in "$@"; do
+    [ "$prev" = "--key" ] && key=$a
+    prev=$a
+  done
+  if cmp -s "$key" ${sh(expected)}; then echo "key-content: match"; else echo "key-content: mismatch"; fi >> "$LOG"
+  printf 'key-mode: %s\\n' "$(ls -l "$key" | cut -c1-10)" >> "$LOG"
+  printf 'key-path: %s\\n' "$key" >> "$LOG"
+  printf 'Conducting pre-submission checks and initiating connection to the Apple notary service...\\n'
+  printf 'Submission ID received\\n  id: 2efe2717-52ef-43a5-96dc-0797e4ca1041\\n'
+  printf 'Waiting for processing to complete.\\nProcessing complete\\n'
+  printf '  id: 2efe2717-52ef-43a5-96dc-0797e4ca1041\\n  status: %s\\n' ${sh(status)}
+  exit ${submitExit}
+fi
+if [ "$1" = "notarytool" ] && [ "$2" = "log" ]; then
+  printf '{"status": "Invalid", "issues": [{"message": "The signature of the binary is invalid."}]}\\n'
+  exit 0
+fi
+exit 0
+`;
+}
+
+const dittoShim = `out=
+for a in "$@"; do out=$a; done
+: > "$out"
+exit 0
+`;
+
+function notarizeEnv(dir: string, tools: Shims, extra: Record<string, string | undefined> = {}) {
+  const rt = join(dir, "rt");
+  mkdirSync(rt, { recursive: true });
+  return {
+    ...noSigningSecrets,
+    ...tools.env,
+    ...notarySecrets,
+    PARLA_SIGNING_MODE: "developer-id",
+    RUNNER_TEMP: rt,
+    ...extra,
+  };
+}
+
+function expectNoNotarySecrets(text: string) {
+  expect(text).not.toContain(notaryKeyBody);
+  expect(text).not.toContain(notarySecrets.NOTARY_KEY_ID);
+  expect(text).not.toContain(notarySecrets.NOTARY_ISSUER);
+}
+
+// Apple's Developer ID G2 intermediate, pinned in release:keychain.
+const g2caUrl = "https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer";
+const g2caSha256 = "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a";
+
+/** curl writes a placeholder certificate to its -o path. */
+const curlShim = `out=
+prev=
+for a in "$@"; do
+  [ "$prev" = "-o" ] && out=$a
+  prev=$a
+done
+printf 'fake intermediate\\n' > "$out"
+exit 0
+`;
+
+/** shasum reports `hash` for any file, in shasum's own format. */
+function shasumShim(hash = g2caSha256) {
+  return `for a in "$@"; do last=$a; done
+printf '%s  %s\\n' ${sh(hash)} "$last"
+exit 0
+`;
+}
+
+/** The download tools release:keychain uses for the intermediate. */
+function intermediateTools(hash?: string) {
+  return { curl: curlShim, shasum: shasumShim(hash) };
+}
+
+describe("developer-id signing mode", () => {
+  test("selects developer-id over self-signed and writes the job summary", () => {
+    const dir = makeTemp("parla-signing-mode-");
+    const summary = join(dir, "summary.md");
+    writeFileSync(summary, "");
+    const out = run(["mise-tasks/release/signing-mode"], {
+      env: {
+        ...noSigningSecrets,
+        ...selfSignedSecrets,
+        ...developerIdSecrets(),
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toBe("developer-id\n");
+    expect(readFileSync(summary, "utf8")).toBe("Signing mode: developer-id\n");
+  });
+
+  test("fails on an incomplete Developer ID configuration naming the missing variable", () => {
+    const secrets = developerIdSecrets();
+    const p12Only = run(["mise-tasks/release/signing-mode"], {
+      env: { ...noSigningSecrets, ...notarySecrets, MACOS_DEVELOPER_ID_P12: secrets.MACOS_DEVELOPER_ID_P12 },
+    });
+    expect(p12Only.code).not.toBe(0);
+    expect(p12Only.stderr).toContain("MACOS_DEVELOPER_ID_PASSWORD");
+    expect(p12Only.stdout).not.toContain("developer-id");
+    expect(p12Only.stdout + p12Only.stderr).not.toContain(secrets.MACOS_DEVELOPER_ID_P12);
+
+    const passwordOnly = run(["mise-tasks/release/signing-mode"], {
+      env: {
+        ...noSigningSecrets,
+        ...selfSignedSecrets,
+        MACOS_DEVELOPER_ID_PASSWORD: secrets.MACOS_DEVELOPER_ID_PASSWORD,
+      },
+    });
+    expect(passwordOnly.code).not.toBe(0);
+    expect(passwordOnly.stderr).toContain("MACOS_DEVELOPER_ID_P12");
+    expect(passwordOnly.stdout + passwordOnly.stderr).not.toContain(secrets.MACOS_DEVELOPER_ID_PASSWORD);
+  });
+
+  test("Developer ID without the notary key fails naming the missing variables", () => {
+    const secrets = developerIdSecrets();
+    const out = run(["mise-tasks/release/signing-mode"], {
+      env: {
+        ...noSigningSecrets,
+        MACOS_DEVELOPER_ID_P12: secrets.MACOS_DEVELOPER_ID_P12,
+        MACOS_DEVELOPER_ID_PASSWORD: secrets.MACOS_DEVELOPER_ID_PASSWORD,
+        NOTARY_KEY_ID: notarySecrets.NOTARY_KEY_ID,
+      },
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("NOTARY_KEY_P8");
+    expect(out.stderr).toContain("NOTARY_ISSUER");
+    expect(out.stderr).not.toContain("NOTARY_KEY_ID");
+    expectNoNotarySecrets(out.stdout + out.stderr);
+  });
+
+  test("never prints Developer ID or notary secret values", () => {
+    const secrets = developerIdSecrets();
+    const out = run(["mise-tasks/release/signing-mode"], {
+      env: { ...noSigningSecrets, ...secrets },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const combined = out.stdout + out.stderr;
+    expect(combined).not.toContain(secrets.MACOS_DEVELOPER_ID_P12);
+    expect(combined).not.toContain(secrets.MACOS_DEVELOPER_ID_PASSWORD);
+    expectNoNotarySecrets(combined);
+  });
+});
+
+describe("developer-id keychain", () => {
+  test("imports the Developer ID p12 and writes the identity name and team id", () => {
+    const secrets = developerIdSecrets();
+    const dir = makeTemp("parla-sign-");
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, {
+      security: securityShim({ keychains: ["/Users/test/Library/Keychains/login.keychain-db"] }),
+      ...intermediateTools(),
+    });
+    const out = run(["mise-tasks/release/keychain"], {
+      env: { ...noSigningSecrets, ...tools.env, ...secrets, PARLA_SIGNING_MODE: "developer-id", RUNNER_TEMP: rt },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    const keychain = `${rt}/parla-signing.keychain-db`;
+    // The intermediate is downloaded, checked against the pin, then imported.
+    const cer = `${rt}/DeveloperIDG2CA.cer`;
+    const curl = calls.findIndex((l) => l.startsWith("curl ") && l.includes(g2caUrl) && l.includes(`-o ${cer}`));
+    const shasum = calls.indexOf(`shasum -a 256 ${cer}`);
+    const create = calls.findIndex((l) => l.startsWith("security create-keychain "));
+    const importCa = calls.indexOf(`security import ${cer} -k ${keychain}`);
+    expect(curl, calls.join("\n")).toBeGreaterThanOrEqual(0);
+    expect(shasum).toBeGreaterThan(curl);
+    expect(create).toBeGreaterThan(shasum);
+    expect(importCa).toBeGreaterThan(create);
+    expect(existsSync(cer)).toBe(false);
+    const imported = calls.find((l) => l.startsWith("security import ") && l.includes("cert.p12"));
+    expect(imported).toContain(`${rt}/cert.p12 -k ${keychain}`);
+    expect(imported).toContain(`-P ${secrets.MACOS_DEVELOPER_ID_PASSWORD}`);
+    expect(imported).toContain("-T /usr/bin/codesign");
+    expect(calls).toContain("import-p12: present");
+    expect(calls).toContain("partition-list-p12: missing");
+    expect(calls).toContain(
+      `security list-keychains -d user -s ${keychain} /Users/test/Library/Keychains/login.keychain-db`,
+    );
+    expect(readFileSync(join(rt, "parla-signing-identity"), "utf8")).toBe(`${developerIdName}\n`);
+    expect(readFileSync(join(rt, "parla-signing-team-id"), "utf8")).toBe(`${teamId}\n`);
+    expect(existsSync(join(rt, "cert.p12"))).toBe(false);
+    const combined = out.stdout + out.stderr;
+    expect(combined).not.toContain(secrets.MACOS_DEVELOPER_ID_P12);
+    expect(combined).not.toContain(secrets.MACOS_DEVELOPER_ID_PASSWORD);
+  });
+
+  test("rejects a certificate that is not a Developer ID Application", () => {
+    const cert = selfSignedCert();
+    const dir = makeTemp("parla-sign-");
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, { security: securityShim(), ...intermediateTools() });
+    const out = run(["mise-tasks/release/keychain"], {
+      env: {
+        ...noSigningSecrets,
+        ...tools.env,
+        PARLA_SIGNING_MODE: "developer-id",
+        RUNNER_TEMP: rt,
+        MACOS_DEVELOPER_ID_P12: cert.p12,
+        MACOS_DEVELOPER_ID_PASSWORD: cert.password,
+      },
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("Developer ID Application");
+    expect(existsSync(join(rt, "cert.p12"))).toBe(false);
+    expect(existsSync(join(rt, "parla-signing-identity"))).toBe(false);
+    expect(out.stdout + out.stderr).not.toContain(cert.password);
+  });
+});
+
+describe("developer-id intermediate certificate", () => {
+  test("a hash mismatch fails before any keychain is made and leaves nothing behind", () => {
+    const secrets = developerIdSecrets();
+    const dir = makeTemp("parla-sign-");
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, {
+      security: securityShim(),
+      ...intermediateTools("0".repeat(64)),
+    });
+    const out = run(["mise-tasks/release/keychain"], {
+      env: { ...noSigningSecrets, ...tools.env, ...secrets, PARLA_SIGNING_MODE: "developer-id", RUNNER_TEMP: rt },
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("SHA-256");
+    expect(out.stderr).toContain(g2caUrl);
+    const calls = tools.calls();
+    expect(calls.some((l) => l.startsWith("security "))).toBe(false);
+    for (const f of ["DeveloperIDG2CA.cer", "cert.p12", "cert.pem", "parla-signing-identity", "parla-signing-team-id"]) {
+      expect(existsSync(join(rt, f)), f).toBe(false);
+    }
+    expect(out.stdout + out.stderr).not.toContain(secrets.MACOS_DEVELOPER_ID_PASSWORD);
+  });
+
+  test("a failed download fails the job", () => {
+    const secrets = developerIdSecrets();
+    const dir = makeTemp("parla-sign-");
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, { security: securityShim(), curl: "exit 22\n", shasum: shasumShim() });
+    const out = run(["mise-tasks/release/keychain"], {
+      env: { ...noSigningSecrets, ...tools.env, ...secrets, PARLA_SIGNING_MODE: "developer-id", RUNNER_TEMP: rt },
+    });
+    expect(out.code).not.toBe(0);
+    expect(tools.calls().some((l) => l.startsWith("security "))).toBe(false);
+  });
+
+  test("self-signed mode downloads nothing", () => {
+    const cert = selfSignedCert();
+    const dir = makeTemp("parla-sign-");
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, { security: securityShim(), ...intermediateTools() });
+    const out = run(["mise-tasks/release/keychain"], {
+      env: {
+        ...noSigningSecrets,
+        ...tools.env,
+        PARLA_SIGNING_MODE: "self-signed",
+        RUNNER_TEMP: rt,
+        MACOS_SELF_SIGNED_P12: cert.p12,
+        MACOS_SELF_SIGNED_PASSWORD: cert.password,
+      },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.some((l) => l.startsWith("curl ") || l.startsWith("shasum "))).toBe(false);
+    expect(calls.filter((l) => l.startsWith("security import "))).toHaveLength(1);
+  });
+
+  test("adhoc mode downloads nothing", () => {
+    const dir = makeTemp("parla-sign-");
+    const tools = fakeTools(dir, intermediateTools());
+    const out = run(["mise-tasks/release/keychain"], {
+      env: { ...noSigningSecrets, ...tools.env, PARLA_SIGNING_MODE: "adhoc", RUNNER_TEMP: undefined },
+    });
+    expect(out.code).toBe(0);
+    expect(tools.calls()).toEqual([]);
+  });
+
+  test("the pinned hash and source are recorded in the task and CONTRIBUTING.md", () => {
+    for (const f of ["mise-tasks/release/keychain", "CONTRIBUTING.md"]) {
+      const text = readFileSync(join(root, f), "utf8");
+      expect(text, f).toContain(g2caUrl);
+      expect(text, f).toContain(g2caSha256);
+    }
+  });
+});
+
+describe("developer-id sign and dmg", () => {
+  test("sign uses the Developer ID name with hardened runtime, timestamp and entitlements", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir, true);
+    const identity = join(dir, "identity");
+    writeFileSync(identity, `${developerIdName}\n`);
+    const tools = fakeTools(dir, { codesign: codesignShim({ entitlements }), file: fileShim });
+    const out = run(["mise-tasks/release/sign", "--", app, "--identity-file", identity], {
+      env: { ...noSigningSecrets, ...tools.env },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls().filter((l) => l.startsWith("codesign "));
+    expect(calls).toHaveLength(3);
+    for (const call of calls) {
+      expect(call).toContain("--options runtime --timestamp");
+      expect(call).toContain(`--entitlements ${entitlements}`);
+      expect(call).toContain(`--sign ${developerIdName} `);
+    }
+    expect(calls[0]).toContain("Helper.app/Contents/MacOS/Helper");
+    expect(calls.at(-1)).toEndWith(` ${app}`);
+  });
+
+  test("dmg signs the image with the Developer ID name and a timestamp", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const identity = join(dir, "identity");
+    writeFileSync(identity, `${developerIdName}\n`);
+    const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
+    const out = run(["mise-tasks/release/dmg", "--", app, "1.2.3", "--identity-file", identity], {
+      env: { ...noSigningSecrets, ...tools.env, PARLA_RELEASE_ASSETS: join(dir, "assets") },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const codesign = tools.calls().filter((l) => l.startsWith("codesign "));
+    expect(codesign).toHaveLength(1);
+    expect(codesign[0]).toContain(`--timestamp --sign ${developerIdName} `);
+  });
+});
+
+describe("release notarize task", () => {
+  test("notarizes the app as a zip, then staples the app", () => {
+    const dir = makeTemp("parla-notarize-");
+    const app = makeApp(dir);
+    const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
+    const out = run(["sh", "scripts/release/notarize.sh", "--", app], { env: notarizeEnv(dir, tools) });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    const ditto = calls.find((l) => l.startsWith("ditto "));
+    expect(ditto).toMatch(new RegExp(`^ditto -c -k --keepParent ${re(app)} \\S+\\.zip$`));
+    const zip = ditto!.split(" ").at(-1)!;
+    const submit = calls.findIndex((l) => l.startsWith("xcrun notarytool submit "));
+    expect(calls[submit]).toBe(
+      `xcrun notarytool submit ${zip} --key ${calls.find((l) => l.startsWith("key-path: "))!.slice(10)}` +
+        ` --key-id ${notarySecrets.NOTARY_KEY_ID} --issuer ${notarySecrets.NOTARY_ISSUER} --wait --timeout 30m`,
+    );
+    expect(calls).toContain("key-content: match");
+    expect(calls).toContain("key-mode: -rw-------");
+    const staple = calls.indexOf(`xcrun stapler staple ${app}`);
+    const validate = calls.indexOf(`xcrun stapler validate ${app}`);
+    expect(staple).toBeGreaterThan(submit);
+    expect(validate).toBeGreaterThan(staple);
+    // The key file and the zip are gone afterwards.
+    expect(existsSync(calls.find((l) => l.startsWith("key-path: "))!.slice(10))).toBe(false);
+    expect(existsSync(zip)).toBe(false);
+    expectNoNotarySecrets(out.stdout + out.stderr);
+  });
+
+  test("notarizes and staples the dmg directly", () => {
+    const dir = makeTemp("parla-notarize-");
+    const dmg = join(dir, "Parla-1.2.3-macos-universal.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
+    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], { env: notarizeEnv(dir, tools) });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    expect(calls.some((l) => l.startsWith("ditto "))).toBe(false);
+    const submit = calls.findIndex((l) => l.startsWith(`xcrun notarytool submit ${dmg} --key `));
+    expect(submit).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf(`xcrun stapler staple ${dmg}`)).toBeGreaterThan(submit);
+    expect(calls).toContain(`xcrun stapler validate ${dmg}`);
+    expectNoNotarySecrets(out.stdout + out.stderr);
+  });
+
+  test("an Invalid submission fails with the notary log and no staple", () => {
+    const dir = makeTemp("parla-notarize-");
+    const dmg = join(dir, "Parla-1.2.3-macos-universal.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Invalid", 1), ditto: dittoShim });
+    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], { env: notarizeEnv(dir, tools) });
+    expect(out.code).not.toBe(0);
+    const calls = tools.calls();
+    expect(
+      calls.some((l) =>
+        l.startsWith("xcrun notarytool log 2efe2717-52ef-43a5-96dc-0797e4ca1041 --key ") &&
+        l.includes(`--key-id ${notarySecrets.NOTARY_KEY_ID} --issuer ${notarySecrets.NOTARY_ISSUER}`),
+      ),
+    ).toBe(true);
+    expect(out.stdout + out.stderr).toContain("The signature of the binary is invalid.");
+    expect(out.stderr).toContain("Invalid");
+    expect(calls.some((l) => l.startsWith("xcrun stapler "))).toBe(false);
+    expect(existsSync(calls.find((l) => l.startsWith("key-path: "))!.slice(10))).toBe(false);
+    expectNoNotarySecrets(out.stdout + out.stderr);
+  });
+
+  test("does nothing outside developer-id mode", () => {
+    for (const mode of ["adhoc", "self-signed"]) {
+      const dir = makeTemp("parla-notarize-");
+      const dmg = join(dir, "Parla.dmg");
+      writeFileSync(dmg, "dmg");
+      const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
+      const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], {
+        env: { ...noSigningSecrets, ...tools.env, PARLA_SIGNING_MODE: mode },
+      });
+      expect(out.code, out.stderr).toBe(0);
+      expect(tools.calls()).toEqual([]);
+    }
+  });
+
+  test("requires the notary key variables in developer-id mode", () => {
+    const dir = makeTemp("parla-notarize-");
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = fakeTools(dir, { xcrun: xcrunShim(dir, "Accepted"), ditto: dittoShim });
+    const out = run(["sh", "scripts/release/notarize.sh", "--", dmg], {
+      env: notarizeEnv(dir, tools, { NOTARY_ISSUER: undefined }),
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("NOTARY_ISSUER");
+    expect(tools.calls()).toEqual([]);
+    expectNoNotarySecrets(out.stdout + out.stderr);
+  });
+
+  test("is a mise task", () => {
+    const toml = readFileSync(join(root, "mise.toml"), "utf8");
+    expect(toml).toContain('[tasks."release:notarize"]');
+    expect(toml).toContain('run = "sh scripts/release/notarize.sh"');
+  });
+});
+
+describe("developer-id verify", () => {
+  function devIdVerifyTools(
+    dir: string,
+    opts: { dmgSource?: string; appSource?: string; team?: string } = {},
+  ) {
+    const team = opts.team ?? teamId;
+    return fakeTools(dir, {
+      codesign: codesignShim({
+        entitlements,
+        flags: [
+          "Identifier=com.justparla.parla",
+          "CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+0 location=embedded",
+          `Authority=Developer ID Application: Example Maintainer (${team})`,
+          `TeamIdentifier=${team}`,
+        ].join("\n"),
+      }),
+      otool: otoolShim(["/usr/lib/libSystem.B.dylib"]),
+      spctl: `if [ "$3" = "-t" ]; then src=${sh(opts.dmgSource ?? "Notarized Developer ID")}; else src=${sh(opts.appSource ?? "Notarized Developer ID")}; fi
+for a in "$@"; do last=$a; done
+printf '%s: accepted\\nsource=%s\\norigin=%s\\n' "$last" "$src" ${sh(developerIdName)} >&2
+exit 0
+`,
+    });
+  }
+
+  test("checks Gatekeeper on the dmg and the app and the team identifier", () => {
+    const dir = makeTemp("parla-verify-");
+    const app = makeApp(dir);
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = devIdVerifyTools(dir);
+    const out = run(["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId], {
+      env: tools.env,
+    });
+    expect(out.code, out.stdout + out.stderr).toBe(0);
+    expect(out.stdout).toContain("verify: ok");
+    const calls = tools.calls();
+    expect(calls).toContain(`spctl -a -vvv -t install ${dmg}`);
+    expect(calls).toContain(`spctl -a -vv ${app}`);
+    expect(calls).toContain(`codesign -dv ${app}`);
+    expect(calls).toContain(`otool -L ${app}/Contents/MacOS/Parla`);
+    expect(calls.some((l) => l.includes("-d -r-"))).toBe(false);
+  });
+
+  test("rejects a dmg that is signed but not notarized", () => {
+    const dir = makeTemp("parla-verify-");
+    const app = makeApp(dir);
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = devIdVerifyTools(dir, { dmgSource: "Developer ID" });
+    const out = run(["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId], {
+      env: tools.env,
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain("Notarized Developer ID");
+    expect(out.stderr).toContain(dmg);
+  });
+
+  test("rejects an app that is not notarized", () => {
+    const dir = makeTemp("parla-verify-");
+    const app = makeApp(dir);
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = devIdVerifyTools(dir, { appSource: "Unnotarized Developer ID" });
+    const out = run(["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId], {
+      env: tools.env,
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain(app);
+  });
+
+  test("rejects another team identifier", () => {
+    const dir = makeTemp("parla-verify-");
+    const app = makeApp(dir);
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    const tools = devIdVerifyTools(dir, { team: "ZZZZZ99999" });
+    const out = run(["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId], {
+      env: tools.env,
+    });
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toContain(`TeamIdentifier=${teamId}`);
+  });
+
+  test("requires exactly one mode and a well-formed team id", () => {
+    const dir = makeTemp("parla-verify-");
+    const app = makeApp(dir);
+    const dmg = join(dir, "Parla.dmg");
+    writeFileSync(dmg, "dmg");
+    for (const args of [
+      [app, dmg, "--adhoc", "--developer-id", teamId],
+      [app, dmg, "--self-signed", "0123456789ABCDEF0123456789ABCDEF01234567", "--developer-id", teamId],
+      [app, dmg, "--developer-id", "not a team"],
+      [app, dmg, "--developer-id"],
+    ]) {
+      const out = run(["mise-tasks/release/verify", "--", ...args]);
+      expect(out.code, args.join(" ")).toBe(2);
+      expect(out.stdout + out.stderr).toContain("usage:");
+    }
+  });
+});
+
+describe("developer-id tasks never print signing secrets", () => {
+  test("keychain, sign, notarize, dmg, verify and cleanup keep secrets off stdout and stderr", () => {
+    const secrets = developerIdSecrets();
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const rt = join(dir, "rt");
+    mkdirSync(rt, { recursive: true });
+    const tools = fakeTools(dir, {
+      codesign: codesignShim({
+        entitlements,
+        flags: `CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+0 location=embedded\nTeamIdentifier=${teamId}`,
+      }),
+      security: securityShim(),
+      file: fileShim,
+      ...dmgTools(),
+      otool: otoolShim(["/usr/lib/libSystem.B.dylib"]),
+      xcrun: xcrunShim(dir, "Accepted"),
+      ditto: dittoShim,
+      ...intermediateTools(),
+      spctl: `printf 'accepted\\nsource=Notarized Developer ID\\n' >&2\nexit 0\n`,
+    });
+    const identity = join(rt, "parla-signing-identity");
+    const env = {
+      ...noSigningSecrets,
+      ...tools.env,
+      ...secrets,
+      PARLA_SIGNING_MODE: "developer-id",
+      RUNNER_TEMP: rt,
+      PARLA_RELEASE_ASSETS: join(dir, "assets"),
+    };
+    const dmg = join(dir, "assets", "Parla-0.0.0-macos-universal.dmg");
+    const tasks: string[][] = [
+      ["mise-tasks/release/signing-mode"],
+      ["mise-tasks/release/keychain"],
+      ["mise-tasks/release/sign", "--", app, "--identity-file", identity],
+      ["sh", "scripts/release/notarize.sh", "--", app],
+      ["mise-tasks/release/dmg", "--", app, "0.0.0", "--identity-file", identity],
+      ["sh", "scripts/release/notarize.sh", "--", dmg],
+      ["mise-tasks/release/verify", "--", app, dmg, "--developer-id", teamId],
+      ["mise-tasks/release/cleanup"],
+    ];
+    for (const args of tasks) {
+      const out = run(args, { env });
+      expect(out.code, `${args.join(" ")}: ${out.stderr}`).toBe(0);
+      const combined = out.stdout + out.stderr;
+      expect(combined, `${args.join(" ")} leaked the p12`).not.toContain(secrets.MACOS_DEVELOPER_ID_P12);
+      expect(combined, `${args.join(" ")} leaked the password`).not.toContain(
+        secrets.MACOS_DEVELOPER_ID_PASSWORD,
+      );
+      expectNoNotarySecrets(combined);
+    }
+    expect(existsSync(join(rt, "parla-signing-identity"))).toBe(false);
+    expect(existsSync(join(rt, "parla-signing-team-id"))).toBe(false);
+  });
+});
+
+describe("release workflow sign job", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/release-build.yml"), "utf8");
+  const sign = workflow.slice(workflow.indexOf("\n  sign:\n"), workflow.indexOf("\n  unsigned:\n"));
+
+  function stepIndex(name: string) {
+    const i = sign.indexOf(`- name: ${name}\n`);
+    expect(i, name).toBeGreaterThanOrEqual(0);
+    return i;
+  }
+
+  function step(name: string) {
+    const start = stepIndex(name);
+    const next = sign.indexOf("\n      - name: ", start + 1);
+    return sign.slice(start, next < 0 ? undefined : next);
+  }
+
+  test("notarizes the app before the dmg and the dmg before the update signature", () => {
+    const order = [
+      stepIndex("Sign app"),
+      stepIndex("Notarize app"),
+      stepIndex("Create dmg"),
+      stepIndex("Notarize dmg"),
+      stepIndex("Sign update"),
+      stepIndex("Verify"),
+    ];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  test("passes the Developer ID and notary secrets only where they are used", () => {
+    for (const name of ["Signing mode", "Create signing keychain"]) {
+      expect(step(name)).toContain("MACOS_DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}");
+      expect(step(name)).toContain("MACOS_DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}");
+    }
+    for (const name of ["Signing mode", "Notarize app", "Notarize dmg"]) {
+      for (const key of ["NOTARY_KEY_P8", "NOTARY_KEY_ID", "NOTARY_ISSUER"]) {
+        expect(step(name)).toContain(`${key}: \${{ secrets.${key} }}`);
+      }
+    }
+    for (const name of ["Sign app", "Create dmg", "Sign update", "Verify"]) {
+      expect(step(name)).not.toContain("NOTARY_");
+      expect(step(name)).not.toContain("MACOS_DEVELOPER_ID");
+    }
+    expect(step("Signing arguments")).toContain("developer-id)");
+    expect(step("Notarize app")).toContain("mise run release:notarize -- target/release-assets/Parla.app");
   });
 });
