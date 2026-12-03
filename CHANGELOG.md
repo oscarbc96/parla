@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.5](https://github.com/oscarbc96/parla/compare/v0.0.4...v0.0.5) (2026-12-03)
+
+
+### Fixes
+
+* **parla:** restore every main window after a restart, each on its workspace ([#289](https://github.com/oscarbc96/parla/issues/289)) ([15d612e](https://github.com/oscarbc96/parla/commit/15d612e378e318d275612b3e6bbb76184f9a6540))
+* **release:** make the cached AppRun executable so the AppImage builds ([#288](https://github.com/oscarbc96/parla/issues/288)) ([dcd9932](https://github.com/oscarbc96/parla/commit/dcd99323c5b5fa98150af013a7ffe05be1d4dfa3))
+* **release:** retry a busy dmg detach and accept a volume that is already gone ([#285](https://github.com/oscarbc96/parla/issues/285)) ([d07b8ee](https://github.com/oscarbc96/parla/commit/d07b8eeba5212415c310a8cc5a007cec2bacdc5c))
+* **updates:** say why an in-app update fails and point to App Management when macOS blocks it ([#292](https://github.com/oscarbc96/parla/issues/292)) ([1951e3b](https://github.com/oscarbc96/parla/commit/1951e3b2b94b06a2ccb74cb7c5b5e93b34a2ed82))
+
 ## [0.0.4](https://github.com/oscarbc96/parla/compare/v0.0.3...v0.0.4) (2026-12-02)
 
 
