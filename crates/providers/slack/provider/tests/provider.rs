@@ -914,6 +914,11 @@ async fn replies_maps_thread_and_reply_fields() {
         .await
         .unwrap();
     assert!(page.has_more);
+    assert_eq!(
+        page.thread_read.as_ref().unwrap().0.as_ref(),
+        "1794508024.488979",
+        "the root's last_read is the thread's read cursor"
+    );
     let root = &page.messages[0];
     assert_eq!(root.reply_count, 9);
     assert_eq!(

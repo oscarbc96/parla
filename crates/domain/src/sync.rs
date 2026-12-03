@@ -329,6 +329,7 @@ pub async fn newer(
     Ok(Some(HistoryPage {
         messages: all,
         has_more,
+        thread_read: None,
     }))
 }
 

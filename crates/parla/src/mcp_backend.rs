@@ -124,6 +124,7 @@ impl SessionIo {
                 value: HistoryPage {
                     messages: cached,
                     has_more,
+                    thread_read: None,
                 },
                 provider_calls: 0,
             });
@@ -174,7 +175,11 @@ impl SessionIo {
                     .is_some_and(|r| r.reply_count as usize + 1 > cached.len());
             let messages = if after.is_none() { cached } else { Vec::new() };
             return Ok(Fetched {
-                value: HistoryPage { messages, has_more },
+                value: HistoryPage {
+                    messages,
+                    has_more,
+                    thread_read: None,
+                },
                 provider_calls: 0,
             });
         }

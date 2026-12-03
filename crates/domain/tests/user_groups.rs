@@ -253,6 +253,7 @@ fn groups_arriving_recount_mentions_of_held_messages() {
             page: domain::HistoryPage {
                 messages: vec![msg("c1", "1.000000", "old")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

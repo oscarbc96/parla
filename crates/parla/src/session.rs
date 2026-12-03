@@ -2323,6 +2323,7 @@ impl WorkspaceSession {
                             page: HistoryPage {
                                 messages,
                                 has_more: true,
+                                thread_read: None,
                             },
                         },
                         cx,
@@ -3071,6 +3072,7 @@ impl WorkspaceSession {
                             return Ok(Some(HistoryPage {
                                 messages: stored,
                                 has_more: true,
+                                thread_read: None,
                             }));
                         }
                         // Under a recorded hole paging stays inside it, however

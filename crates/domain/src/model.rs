@@ -226,6 +226,11 @@ pub struct Bootstrap {
 pub struct HistoryPage {
     pub messages: Vec<Message>,
     pub has_more: bool,
+    /// The user's read cursor in the thread, when the provider reports it
+    /// with the page holding the root (the first page of a thread); `None`
+    /// otherwise. It is the provider's marker from before this client marked
+    /// the thread read.
+    pub thread_read: Option<MessageTs>,
 }
 
 #[derive(Clone, Debug)]

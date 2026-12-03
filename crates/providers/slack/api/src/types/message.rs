@@ -54,6 +54,8 @@ pub struct Message {
     pub edited: Option<Edited>,
     pub reply_count: Option<u32>,
     pub latest_reply: Option<String>,
+    /// The user's read cursor in the thread, on its root when they follow it.
+    pub last_read: Option<String>,
     pub reply_users: Option<Vec<String>>,
     pub reply_users_count: Option<u32>,
     pub client_msg_id: Option<String>,

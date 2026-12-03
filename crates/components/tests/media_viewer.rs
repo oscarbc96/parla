@@ -83,6 +83,7 @@ fn window() -> MessageWindow {
             page: HistoryPage {
                 messages: messages(),
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -372,6 +373,7 @@ fn clicking_an_image_in_the_timeline_opens_the_viewer_on_it(cx: &mut TestAppCont
             page: HistoryPage {
                 messages: messages(),
                 has_more: false,
+                thread_read: None,
             },
         },
     );

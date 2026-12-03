@@ -352,6 +352,7 @@ fn timeline_with(
             page: HistoryPage {
                 messages: vec![m],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

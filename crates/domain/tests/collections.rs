@@ -34,6 +34,7 @@ fn hold(s: &mut WorkspaceState, ids: &[&str]) {
             page: HistoryPage {
                 messages,
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -619,6 +620,7 @@ fn referenced_copy_is_dropped_when_the_message_loads_into_a_window() {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.1", "x")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

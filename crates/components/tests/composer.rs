@@ -79,6 +79,7 @@ fn composer_source(cx: &mut TestAppContext, caps: Capabilities) -> Entity<Src> {
             page: HistoryPage {
                 messages: vec![own_old, other, own_new, pending],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

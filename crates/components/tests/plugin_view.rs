@@ -775,6 +775,7 @@ fn timeline_with_card<'a>(
                     author("2000.000001", "see https://example.com/acme/app/pull/385"),
                 ],
                 has_more: false,
+                thread_read: None,
             },
         },
     );
@@ -1352,6 +1353,7 @@ fn drawing_the_timeline_does_not_write_the_session(cx: &mut TestAppContext) {
             page: HistoryPage {
                 messages: vec![m],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

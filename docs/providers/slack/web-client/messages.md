@@ -9,6 +9,12 @@ Captured (first captures): form `channel`, `ts` (thread root), `limit`, `inclusi
 `reply_count`, `latest_reply`, `reply_users`, `reply_users_count`), `has_more`,
 `response_metadata.next_cursor`. Fixtures: `tests/fixtures/threads/`.
 
+The root also carries `last_read` (the user's read cursor in the thread) when the user
+follows it (`replies_p1.json`; absent otherwise). Parla maps it to the page's `thread_read`
+and, when opening a thread, counts held mentions as unread only after it, so a thread read
+elsewhere or in an earlier session does not take its mentions off the thread badge again.
+The root is present only without `oldest`, so only that first page carries the cursor.
+
 ## Threaded post and broadcast (`chat.postMessage`)
 
 Posts and replies are never resent after a timeout or 5xx, because nothing shows the server

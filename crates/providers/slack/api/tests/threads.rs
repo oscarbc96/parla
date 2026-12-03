@@ -78,6 +78,7 @@ async fn replies_send_web_client_params_and_page() {
     let root = &page.messages[0];
     assert_eq!(root.reply_count, Some(9));
     assert_eq!(root.latest_reply.as_deref(), Some("1794508024.488979"));
+    assert_eq!(root.last_read.as_deref(), Some("1794508024.488979"));
     assert_eq!(root.reply_users.as_deref().map(<[_]>::len), Some(2));
     assert_eq!(root.reply_users_count, Some(2));
     let last = c

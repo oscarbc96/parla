@@ -149,6 +149,7 @@ impl Backend for FakeBackend {
                     value: HistoryPage {
                         messages: cached,
                         has_more,
+                        thread_read: None,
                     },
                     provider_calls: 0,
                 });
@@ -202,6 +203,7 @@ impl Backend for FakeBackend {
                         value: HistoryPage {
                             messages: cached,
                             has_more,
+                            thread_read: None,
                         },
                         provider_calls: 0,
                     });
@@ -218,6 +220,7 @@ impl Backend for FakeBackend {
                     value: HistoryPage {
                         messages,
                         has_more: false,
+                        thread_read: None,
                     },
                     provider_calls: 0,
                 });

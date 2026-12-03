@@ -26,6 +26,7 @@ fn state() -> WorkspaceState {
             page: HistoryPage {
                 messages: vec![msg("c1", "1.000000", "a")],
                 has_more: false,
+                thread_read: None,
             },
         },
     );

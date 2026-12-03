@@ -808,6 +808,7 @@ impl SlackProvider {
         HistoryPage {
             messages,
             has_more: p.has_more,
+            thread_read: None,
         }
     }
 
@@ -1311,7 +1312,17 @@ impl ChatProvider for SlackProvider {
                 )
                 .await
                 .or_fail(&self.sh)?;
-            Ok(self.page(&c, p))
+            // The root, present on the first page only, carries the user's
+            // read cursor when they follow the thread.
+            let read = p
+                .messages
+                .iter()
+                .find(|m| m.ts == *root.0)
+                .and_then(|m| m.last_read.as_deref())
+                .map(|t| MessageTs(t.into()));
+            let mut page = self.page(&c, p);
+            page.thread_read = read;
+            Ok(page)
         })
     }
 
