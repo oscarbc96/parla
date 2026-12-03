@@ -1,0 +1,8 @@
+# Fake values in release-sign tests (#290): a base64 placeholder notary key and a throwaway
+# password for a self-issued test certificate. Not secrets.
+5f2ed5848147b5708d42cb27e3d05edad9d5d17b:scripts/release-sign.test.ts:generic-api-key:246
+5f2ed5848147b5708d42cb27e3d05edad9d5d17b:scripts/release-sign.test.ts:generic-api-key:258
+74615fd6945d59d757a14132f1e9f23f0962063a:scripts/release-sign.test.ts:generic-api-key:246
+74615fd6945d59d757a14132f1e9f23f0962063a:scripts/release-sign.test.ts:generic-api-key:258
+849a804f52a3ceef78c992183f4cbeed07b12a4e:scripts/release-sign.test.ts:generic-api-key:246
+849a804f52a3ceef78c992183f4cbeed07b12a4e:scripts/release-sign.test.ts:generic-api-key:258
