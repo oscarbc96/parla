@@ -266,13 +266,13 @@ describe("ci matrices", () => {
   const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
   const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
 
-  test("rust runs the full suite on Linux and Windows, and only the macOS-specific crates on macOS", () => {
+  test("rust runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
     const include = ci.jobs.rust.strategy.matrix.include as { os: string; "test-profile": string }[];
     expect(ci.jobs.rust.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
       { os: "ubuntu-latest", "test-profile": "ci" },
       { os: "macos-15", "test-profile": "ci-macos" },
-      { os: "windows-latest", "test-profile": "ci" },
+      { os: "windows-latest", "test-profile": "ci-windows" },
     ]);
     const steps = ci.jobs.rust.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
@@ -301,20 +301,44 @@ describe("ci matrices", () => {
     expect(p["slow-timeout"]).toEqual(nextest.profile.ci["slow-timeout"]);
   });
 
-  test("ci-macos runs every crate with macOS-only code, so no test runs nowhere", () => {
+  // The packages whose source or Cargo.toml matches `code`.
+  const packagesWith = (code: RegExp) => {
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
     const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml'`, { cwd: root, encoding: "utf8" })
       .split("\n")
       .filter(Boolean)
-      .filter((f) => read(f).includes('target_os = "macos"'));
+      .filter((f) => code.test(read(f)));
     const crateOf = (f: string) => f.match(/^(crates\/(?:providers\/[^/]+\/)?[^/]+)\//)![1];
-    const packages = [...new Set(files.map(crateOf))].map(
+    return [...new Set(files.map(crateOf))].map(
       (dir) => (Bun.TOML.parse(read(`${dir}/Cargo.toml`)) as any).package.name as string,
     );
+  };
+  const missingFrom = (profile: string, packages: string[]) => {
+    const filter: string = nextest.profile[profile]["default-filter"];
+    return packages.filter((p) => !filter.includes(`package(${p})`));
+  };
+
+  test("ci-macos runs every crate with macOS-only code, so no test runs nowhere", () => {
+    const packages = packagesWith(/target_os = "macos"/);
     expect(packages.length).toBeGreaterThan(0);
-    const filter: string = nextest.profile["ci-macos"]["default-filter"];
-    const missing = packages.filter((p) => !filter.includes(`package(${p})`));
-    expect(missing).toEqual([]);
+    expect(missingFrom("ci-macos", packages)).toEqual([]);
+  });
+
+  test("ci-windows reports every failure and is killed when hung, like ci", () => {
+    const p = nextest.profile["ci-windows"];
+    expect(p["fail-fast"]).toBe(false);
+    expect(p["slow-timeout"]).toEqual(nextest.profile.ci["slow-timeout"]);
+  });
+
+  // Code gated on Windows, or on Unix (Windows takes the other branch), and
+  // Windows-only dependencies: `cfg(windows)`, `cfg!(unix)`, `cfg_attr(windows, ..)`,
+  // `cfg(not(unix))`, `target_os = "windows"`, `target_family = "unix"`.
+  test("ci-windows runs every crate with Windows- or Unix-gated code, so no test runs nowhere", () => {
+    const packages = packagesWith(
+      /cfg(?:_attr)?!?\(\s*(?:(?:all|any|not)\(\s*)*(?:windows|unix)\b|target_os = "windows"|target_family = "(?:windows|unix)"/,
+    );
+    expect(packages.length).toBeGreaterThan(0);
+    expect(missingFrom("ci-windows", packages)).toEqual([]);
   });
 });
 

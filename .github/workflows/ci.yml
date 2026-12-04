@@ -101,10 +101,10 @@ jobs:
         run: mise exec -- cargo deny check
 
   # Clippy and tests share one runner and one Cargo cache per OS (the ui job
-  # restores the same entry). Linux and Windows run the whole suite; macOS
-  # runs clippy and only the crates with macOS-only code (the nextest
-  # `ci-macos` profile's default filter), since the rest is the same code
-  # Linux already tests.
+  # restores the same entry). Linux runs the whole suite; macOS and Windows
+  # run clippy and only the crates with code for their OS (the nextest
+  # `ci-macos` and `ci-windows` profiles' default filters), since the rest is
+  # the same code Linux already tests.
   rust:
     name: rust-${{ matrix.os }}
     needs: changes
@@ -120,7 +120,7 @@ jobs:
           - os: macos-15
             test-profile: ci-macos
           - os: windows-latest
-            test-profile: ci
+            test-profile: ci-windows
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -30,3 +30,19 @@ package(calls) | package(components) | package(mcp) | package(parla)
 | package(settings) | package(slack) | package(slack_auth) | package(slack_markup)
 | package(store_sqlite) | package(ui_testing)
 """
+
+# The Windows `rust` job in CI: only the crates with code gated on Windows or
+# on Unix (Windows takes the other branch) or with Windows-only dependencies:
+# `cfg(windows)`, `cfg!(unix)`, `cfg_attr(windows, ..)`, `target_os =
+# "windows"`, `target_family = "unix"`. The rest is the same code Linux
+# already tests. scripts/repo-config.test.ts fails when such a crate is
+# missing here.
+[profile.ci-windows]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
+default-filter = """
+package(ai) | package(calls) | package(client_plugin_host) | package(components)
+| package(mcp) | package(parla) | package(recon) | package(redact)
+| package(settings) | package(slack_api) | package(slack_auth)
+| package(store_sqlite) | package(ui_testing)
+"""

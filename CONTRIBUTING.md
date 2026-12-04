@@ -57,9 +57,10 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 
 | Job | Runners | Runs |
 | --- | --- | --- |
-| `rust` | `ubuntu-latest`, `windows-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
+| `rust` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
 | `rust` | `macos-15` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
-| `ui` | `macos-15`, `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `rust` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `ui` | `macos-15`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
 
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
@@ -68,7 +69,11 @@ workflows) runs `release-build.yml` instead, which builds, packages and
 self-signs every macOS variant and builds the Linux and Windows packages.
 
 A crate that gains `target_os = "macos"` code must join the `ci-macos`
-filter; the repo test fails otherwise, so no test runs on no runner.
+filter, and one that gains `cfg(windows)`, `cfg(unix)` (or `cfg!`,
+`cfg_attr`) or `target_os = "windows"` code the `ci-windows` filter; the repo
+test fails otherwise, so no test runs on no runner. Code that differs on
+Windows without a cfg (path separators, drive letters) is tested only where
+its crate is in the filter.
 
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
 per OS for the debug builds (the `rust` job saves it; `ui` and the
