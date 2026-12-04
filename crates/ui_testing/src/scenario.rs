@@ -479,6 +479,9 @@ pub struct SearchStage {
     pub sort: domain::SearchSort,
     /// The sort menu is open.
     pub sort_open: bool,
+    /// The provider's server applies every order itself, so the panel does
+    /// not note that only the loaded hits are sorted.
+    pub server_sorts: bool,
 }
 
 /// The rail and header of a workspace scenario.
@@ -2574,6 +2577,24 @@ fn search_offline() -> Scenario {
         st.results.remote.clear();
         st.results.warnings.clear();
         st.results.offline = true;
+    }
+    s
+}
+
+/// A further page failed to load: the loaded hits stay, the note and
+/// "Show more results" sit after them. The server sorts, so the whole button
+/// fits without the "Sorted within loaded results" note.
+fn search_more_error() -> Scenario {
+    let mut s = search_results();
+    s.name = "search_more_error";
+    if let Some(st) = s.search.as_mut() {
+        st.results.warnings.clear();
+        st.server_sorts = true;
+        // One hit, so the note and the button fit above the fold.
+        st.results.rows.truncate(1);
+        st.results.remote.clear();
+        st.results.more = true;
+        st.results.more_error = true;
     }
     s
 }
@@ -5169,6 +5190,7 @@ pub fn all() -> Vec<Scenario> {
         search_preview(),
         search_sort_menu(),
         search_sorted_oldest(),
+        search_more_error(),
     ]
     .into_iter()
     .chain(code_stages())
