@@ -36,8 +36,8 @@ pub struct UiHarness {
 
 /// The platform's headless renderer: Metal on macOS and wgpu on Linux, from
 /// `gpui_platform`. GPUI's Windows platform has none at this rev, so Windows
-/// uses the same wgpu renderer as Linux over Direct3D 12; a runner without a
-/// GPU gets Microsoft's software adapter (WARP).
+/// uses the same wgpu renderer as Linux, which tries only Vulkan and GL; CI
+/// installs Mesa's software Vulkan driver (lavapipe) on the GPU-less runners.
 pub fn headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>> {
     #[cfg(windows)]
     {

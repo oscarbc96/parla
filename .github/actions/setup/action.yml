@@ -33,9 +33,12 @@ inputs:
     default: "true"
   vulkan:
     description: >-
-      Install Mesa's software Vulkan driver (lavapipe) on Linux, for the
-      headless wgpu renderer the visual tests capture with. Only jobs that
-      render need it; it is the slowest package in the apt step.
+      Install Mesa's software Vulkan driver (lavapipe), for the headless
+      wgpu renderer the visual tests capture with: the apt package on Linux,
+      and on Windows the Khronos loader from LunarG plus lavapipe from
+      mesa-dist-win (the renderer tries only Vulkan and GL, and the hosted
+      runners have neither). Only jobs that render need it; it is the
+      slowest package in the apt step.
     default: "false"
   bun-install:
     description: Directory to run `bun install --frozen-lockfile` in (with a download cache).
@@ -90,6 +93,52 @@ runs:
           echo "MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash"
           echo "MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c -o errexit"
           echo 'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe'
+        } >> "$GITHUB_ENV"
+    # wgpu's headless renderer tries only Vulkan and GL, and the hosted
+    # Windows runners have no GPU, no Vulkan loader and only GDI's OpenGL 1.1.
+    # Lavapipe (Mesa's llvmpipe Vulkan driver, from mesa-dist-win's MSVC
+    # build) is the same software rasteriser Linux renders with, and the
+    # Khronos loader (vulkan-1.dll) comes from LunarG's runtime components.
+    # Both are pinned and checked against a SHA-256 before use. About 85 MB
+    # from GitHub releases and LunarG's CDN, a few seconds: not cached, since
+    # a cache restore of the same bytes is no faster and would take quota.
+    # The loader goes into System32, where LoadLibrary finds it, rather than
+    # on GITHUB_PATH (zizmor's github-env audit); an image that already
+    # ships one keeps its own. The ICD is registered under the loader's
+    # current (VK_DRIVER_FILES) and legacy (VK_ICD_FILENAMES) names, so an
+    # older loader finds it too.
+    - name: Install Windows software Vulkan driver
+      if: inputs.rust == 'true' && inputs.vulkan == 'true' && runner.os == 'Windows'
+      shell: bash
+      env:
+        MESA_VERSION: 26.3.1
+        MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+        VULKAN_RT_VERSION: 1.4.357.0
+        VULKAN_RT_SHA256: a14672efed15aafc7f5a16572d35cd3a3416eadf670aeee3cdf50ee32d5fbf83
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/vulkan"
+        mkdir -p "$dir"
+        cd "$dir"
+        curl -fsSL --retry 3 -o mesa.7z \
+          "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/mesa3d-$MESA_VERSION-release-msvc.7z"
+        curl -fsSL --retry 3 -o vulkan-rt.zip \
+          "https://sdk.lunarg.com/sdk/download/$VULKAN_RT_VERSION/windows/VulkanRT-X64-$VULKAN_RT_VERSION-Components.zip"
+        printf '%s  %s\n' "$MESA_SHA256" mesa.7z "$VULKAN_RT_SHA256" vulkan-rt.zip | sha256sum -c -
+        7z e -y mesa.7z x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json > /dev/null
+        rt="VulkanRT-X64-$VULKAN_RT_VERSION-Components/x64"
+        7z e -y vulkan-rt.zip "$rt/vulkan-1.dll" "$rt/vulkaninfo.exe" > /dev/null
+        rm mesa.7z vulkan-rt.zip
+        icd="$(cygpath -w "$dir/lvp_icd.x86_64.json")"
+        export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+        sys32="$(cygpath -u "$SYSTEMROOT")/System32"
+        if [ ! -f "$sys32/vulkan-1.dll" ]; then
+          cp vulkan-1.dll "$sys32/vulkan-1.dll"
+        fi
+        ./vulkaninfo.exe --summary
+        {
+          echo "VK_DRIVER_FILES=$icd"
+          echo "VK_ICD_FILENAMES=$icd"
         } >> "$GITHUB_ENV"
     # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.
     - name: Install Metal toolchain

@@ -411,7 +411,9 @@ describe("setup action cache and packages", () => {
     // The ICD is registered for later steps, under the loader's current and legacy names.
     expect(win.run).toContain("VK_DRIVER_FILES=");
     expect(win.run).toContain("VK_ICD_FILENAMES=");
-    expect(win.run).toContain("GITHUB_PATH");
+    // The loader goes where LoadLibrary finds it without a GITHUB_PATH write (zizmor github-env).
+    expect(win.run).toMatch(/System32[\s\S]*cp vulkan-1\.dll/);
+    expect(win.run).not.toContain("GITHUB_PATH");
     // Fails the job when the loader cannot see lavapipe, rather than at the first visual test.
     expect(win.run).toContain("vulkaninfo");
   });
