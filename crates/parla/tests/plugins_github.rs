@@ -67,6 +67,42 @@ fn quote(path: &Path) -> String {
     format!("'{}'", path.display())
 }
 
+/// Writes an executable script. A script another process may be running
+/// (a relaunched manager rewrites its compiler while the first one still
+/// runs it) is replaced by a rename, never rewritten in place: opening a
+/// file for writing while the kernel execs it fails with ETXTBSY on Linux.
+fn write_executable(path: &Path, body: &str) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().unwrap().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::rename(&tmp, path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rewritten_script_is_a_new_file_not_the_running_one() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = temp_dir();
+    let script = dir.path().join("tool.sh");
+    write_executable(&script, "#!/bin/sh\nexit 0\n");
+    let first = std::fs::metadata(&script).unwrap().ino();
+    write_executable(&script, "#!/bin/sh\nexit 1\n");
+    let second = std::fs::metadata(&script).unwrap();
+    assert_ne!(first, second.ino(), "the script was rewritten in place");
+    assert_eq!(
+        std::fs::read_to_string(&script).unwrap(),
+        "#!/bin/sh\nexit 1\n"
+    );
+    assert_eq!(second.mode() & 0o777, 0o755);
+}
+
 /// A real executable file the host may run: it records its arguments and
 /// answers with a fixture instead of calling GitHub.
 fn scripted_gh(dir: &Path, fixture: &str) -> PathBuf {
@@ -77,12 +113,7 @@ fn scripted_gh(dir: &Path, fixture: &str) -> PathBuf {
         quote(&log),
         quote(&fixture_path(fixture))
     );
-    std::fs::write(&bin, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&bin, &body);
     bin
 }
 
@@ -270,12 +301,7 @@ cp "$hit" "$3"
         shared = quote(&shared),
         exe = quote(&exe),
     );
-    std::fs::write(&script, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&script, &body);
     script
 }
 
@@ -616,12 +642,7 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
         "#!/bin/sh\ncat {}\n",
         quote(&fixture_path("pr-merged.json"))
     );
-    std::fs::write(&moved, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&moved, &body);
     h.set_exec(&moved);
 
     assert!(
@@ -785,12 +806,7 @@ esac
         diff = quote(&fixture_path("pr.diff")),
         refuse = quote(&dir.join("refuse")),
     );
-    std::fs::write(&bin, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&bin, &body);
     bin
 }
 
