@@ -26,4 +26,25 @@ describe("toEntry (GitHub API shape)", () => {
       toEntry({ tag_name: "v0.2.0-rc.1", prerelease: true })?.prerelease,
     ).toBe(true);
   });
+
+  test("plugin, SDK and index releases are dropped", () => {
+    for (const tag_name of [
+      "giphy-v0.2.0",
+      "klipy-v0.1.1",
+      "github-previewer-v0.1.0",
+      "plugin-sdk-v0.1.0",
+      "plugins-index",
+    ]) {
+      expect(toEntry({ tag_name, name: tag_name })).toBeUndefined();
+    }
+  });
+
+  test("a fixture entry with a plugin id is dropped", () => {
+    expect(
+      toEntry({ id: "giphy-v0.2.0", title: "giphy 0.2.0", content: "x" }),
+    ).toBeUndefined();
+    expect(toEntry({ id: "v0.1.0", title: "Parla 0.1.0" })?.title).toBe(
+      "Parla 0.1.0",
+    );
+  });
 });

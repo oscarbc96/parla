@@ -29,6 +29,18 @@ interface HistoryPayload extends ReleasePayload {
   date?: string;
 }
 
+/**
+ * Whether a release tag belongs to the Parla client (`v1.2.3`, optionally with
+ * a prerelease suffix such as `v1.2.3-rc.1`). Plugin, SDK and index releases
+ * (`giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `plugins-index`) share the repository's
+ * releases; the site lists only the client.
+ */
+export function isClientTag(tag: string | undefined | null): boolean {
+  return (
+    typeof tag === "string" && /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
+  );
+}
+
 /** File name of the universal DMG in `dmgUrl`. */
 export function dmgFileName(dmgUrl: string): string {
   return decodeURIComponent(dmgUrl.split("/").pop() ?? "");
@@ -86,6 +98,8 @@ export async function releaseHistory(path?: string): Promise<ReleaseEntry[]> {
     const entries: ReleaseEntry[] = [];
     for (const entry of raw.flat() as HistoryPayload[]) {
       if (!entry || entry.draft || entry.prerelease) continue;
+      const tag = entry.tag_name ?? entry.id;
+      if (tag !== undefined && !isClientTag(tag)) continue;
       const version = entry.tag_name ?? entry.name ?? entry.id ?? entry.title;
       if (!version) continue;
       const assets = Array.isArray(entry.assets) ? entry.assets : [];
@@ -115,8 +129,8 @@ export async function releaseHistory(path?: string): Promise<ReleaseEntry[]> {
 /**
  * Latest installable macOS release, or `null` when none is available.
  * Reads `PARLA_RELEASE_FILE`, then `.release.json` in the current working
- * directory. Returns `null` for a missing file, a draft or pre-release, or a
- * release without a universal DMG.
+ * directory. Returns `null` for a missing file, a draft or pre-release, a
+ * release that is not the client's, or a release without a universal DMG.
  */
 export async function latestRelease(
   path?: string,
@@ -129,6 +143,7 @@ export async function latestRelease(
     const raw = await readFile(file, "utf8");
     const data = JSON.parse(raw) as ReleasePayload;
     if (data.draft || data.prerelease) return null;
+    if (data.tag_name !== undefined && !isClientTag(data.tag_name)) return null;
     const version = data.tag_name ?? data.name;
     if (!version) return null;
     const assets = Array.isArray(data.assets) ? data.assets : [];

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   dmgFileName,
+  isClientTag,
   latestRelease,
   releaseChecksum,
   releaseHistory,
@@ -84,6 +85,42 @@ describe("latestRelease", () => {
   test("is null when the file is missing", async () => {
     expect(await latestRelease(join(dir, "absent.json"))).toBeNull();
   });
+
+  test("is null for a plugin release", async () => {
+    const base = JSON.parse(
+      await Bun.file("tests/fixtures/release.json").text(),
+    ) as Record<string, unknown>;
+    const plugin = join(dir, "plugin-latest.json");
+    await writeFile(
+      plugin,
+      JSON.stringify({ ...base, tag_name: "giphy-v0.2.0", name: "giphy" }),
+    );
+    expect(await latestRelease(plugin)).toBeNull();
+  });
+});
+
+describe("isClientTag", () => {
+  test("accepts client tags, with or without a prerelease suffix", () => {
+    for (const tag of ["v0.0.7", "v1.20.300", "v0.2.0-rc.1"]) {
+      expect(isClientTag(tag)).toBe(true);
+    }
+  });
+
+  test("rejects plugin, SDK and index tags", () => {
+    for (const tag of [
+      "giphy-v0.2.0",
+      "klipy-v0.1.1",
+      "github-previewer-v0.1.0",
+      "plugin-sdk-v0.1.0",
+      "plugins-index",
+      "0.1.0",
+      "v0.1",
+      "",
+      undefined,
+    ]) {
+      expect(isClientTag(tag)).toBe(false);
+    }
+  });
 });
 
 describe("releaseHistory", () => {
@@ -125,6 +162,27 @@ describe("releaseHistory", () => {
     expect(entries.map((entry) => entry.version)).toEqual(["v0.2.0", "v0.1.0"]);
     expect(entries[0].dmgUrl).toBe("https://example.test/Parla-0.2.0.dmg");
     expect(entries[1].sumsUrl).toBe("https://example.test/sums");
+  });
+
+  test("keeps only client releases", async () => {
+    const file = join(dir, "history-mixed.json");
+    const at = (tag_name: string, published_at: string) => ({
+      tag_name,
+      name: tag_name,
+      published_at,
+    });
+    await writeFile(
+      file,
+      JSON.stringify([
+        at("plugins-index", "2031-03-01T00:00:00Z"),
+        at("giphy-v0.2.0", "2031-02-01T00:00:00Z"),
+        at("v0.2.0", "2031-01-15T00:00:00Z"),
+        at("plugin-sdk-v0.1.0", "2031-01-10T00:00:00Z"),
+        at("v0.1.0", "2031-01-01T00:00:00Z"),
+      ]),
+    );
+    const entries = await releaseHistory(file);
+    expect(entries.map((entry) => entry.version)).toEqual(["v0.2.0", "v0.1.0"]);
   });
 
   test("is empty when the file is missing", async () => {
