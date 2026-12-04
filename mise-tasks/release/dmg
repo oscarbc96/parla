@@ -135,7 +135,11 @@ rw="$stage/Parla-rw.dmg"
 hdiutil create -volname Parla -srcfolder "$src" -fs HFS+ -format UDRW "$rw" >/dev/null
 
 if [ "$layout" = 1 ]; then
-  mnt=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen | awk -F '\t' '/\/Volumes\//{print $NF; exit}')
+  attached=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen)
+  mnt=$(printf '%s\n' "$attached" | awk -F '\t' '/\/Volumes\//{print $NF; exit}')
+  # The whole image's device (/dev/diskN), detached by force if the volume
+  # unmounts but the image stays attached.
+  dev=$(printf '%s\n' "$attached" | awk -F '\t' 'NR==1{sub(/[ \t]+$/, "", $1); print $1; exit}')
   if [ -n "$mnt" ]; then
     if ! osascript "$root/crates/parla/macos/dmg-layout.applescript" "${mnt##*/}"; then
       echo "warning: Finder could not lay out the dmg window; using the plain window" >&2
@@ -161,7 +165,20 @@ if [ "$layout" = 1 ]; then
   fi
 fi
 
-hdiutil convert "$rw" -format UDZO -o "$dmg" >/dev/null
+# An eject refused as busy can unmount the volume yet leave the image
+# attached, and convert then fails with "Resource temporarily unavailable":
+# detach the image's device by force and convert again.
+tries=0
+until hdiutil convert "$rw" -format UDZO -o "$dmg" >/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 4 ] || [ -z "${dev:-}" ]; then
+    echo "error: could not convert $rw" >&2
+    exit 1
+  fi
+  rm -f "$dmg"
+  hdiutil detach -force "$dev" >/dev/null 2>&1 || true
+  sleep 2
+done
 
 if [ "$adhoc" -eq 1 ]; then
   codesign --force --sign - "$dmg"

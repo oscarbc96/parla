@@ -563,6 +563,30 @@ describe("release dmg task", () => {
     expect(calls.some((l) => l.startsWith("hdiutil convert "))).toBe(true);
   });
 
+  test("dmg_detaches_the_image_device_when_the_volume_unmounts_but_stays_attached", () => {
+    // CI: the eject of disk5 is refused, the volume unmounts anyway, and the
+    // image stays attached, so convert fails with "Resource temporarily
+    // unavailable". The task detaches the image's device and converts again.
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const flaky = hdiutilShim.replace(
+      'if [ "$1" = "convert" ]; then',
+      'if [ "$1" = "convert" ] && [ ! -e "$LOG.converted" ]; then\n  : > "$LOG.converted"\n  echo "hdiutil: convert failed - Resource temporarily unavailable" >&2\n  exit 1\nfi\nif [ "$1" = "convert" ]; then',
+    );
+    const tools = fakeTools(dir, dmgTools({ hdiutil: flaky, codesign: codesignShim({ entitlements }) }));
+    const out = run(["mise-tasks/release/dmg", "--", app, "1.2.3", "--adhoc"], {
+      env: dmgEnv(dir, tools),
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const calls = tools.calls();
+    const converts = calls.flatMap((l, i) => (l.startsWith("hdiutil convert ") ? [i] : []));
+    expect(converts.length, calls.join("\n")).toBe(2);
+    const force = calls.findIndex((l) => l === "hdiutil detach -force /dev/disk9");
+    expect(force, calls.join("\n")).toBeGreaterThan(converts[0]);
+    expect(force).toBeLessThan(converts[1]);
+    expect(calls.some((l) => l.startsWith("codesign "))).toBe(true);
+  });
+
   test("dmg_falls_back_to_the_plain_window_when_the_background_fails", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);
