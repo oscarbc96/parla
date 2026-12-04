@@ -61,6 +61,12 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 | `rust` | `macos-15` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
 | `ui` | `macos-15`, `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` |
 
+`ci.yml` does not package the app. A pull request that changes a packaging
+input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
+`.github/actions/`, the manifests and `Cargo.lock`, `mise.toml`, the release
+workflows) runs `release-build.yml` instead, which builds, packages and
+self-signs every macOS variant and builds the Linux and Windows packages.
+
 A crate that gains `target_os = "macos"` code must join the `ci-macos`
 filter; the repo test fails otherwise, so no test runs on no runner.
 

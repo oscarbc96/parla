@@ -190,26 +190,37 @@ describe("setup action", () => {
   });
 });
 
-describe("ci package job", () => {
+describe("packaging runs in release-build.yml, not ci.yml", () => {
   const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
-  const pkg = ci.jobs.package;
-  const variants = pkg.strategy.matrix.variant as string;
+  const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const release = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
 
-  test("the universal release build runs only on dispatch, not on every main push or the release PR", () => {
-    expect(ci.on.workflow_dispatch === null || typeof ci.on.workflow_dispatch === "object").toBe(true);
-    expect(variants).not.toContain("release-please--");
-    expect(variants).toContain("github.event_name == 'workflow_dispatch'");
-    expect(variants).not.toContain("github.event_name == 'pull_request'");
-    // Exactly one fast-only and one release+fast list, chosen by that condition.
-    expect(variants).toMatch(/&& '\["release","fast"\]' \|\| '\["fast"\]'/);
+  test("ci.yml has no package job, output or cache entry", () => {
+    expect(ci.jobs.package).toBeUndefined();
+    expect(ci.jobs["ci-ok"].needs).not.toContain("package");
+    expect(ci.jobs.changes.outputs.package).toBeUndefined();
+    expect(read(".github/workflows/ci.yml")).not.toContain("package-fast");
+    expect(setup.inputs["release-profile"]).toBeUndefined();
+    expect(read(".github/actions/setup/action.yml")).not.toContain("CARGO_PROFILE_RELEASE");
   });
 
-  test("the dispatch-only release variant restores the arm64 release entry and saves none of its own", () => {
-    const setup = pkg.steps.find((s: any) => s.uses === "./.github/actions/setup");
-    expect(setup.with["rust-cache-key"]).toBe(
-      "${{ matrix.variant == 'fast' && 'package-fast-macOS' || 'release-aarch64-apple-darwin' }}",
-    );
-    expect(setup.with["rust-cache-save"]).toBe("${{ matrix.variant == 'fast' }}");
+  test("a pull request that changes a packaging input runs the release build", () => {
+    const paths = release.on.pull_request.paths as string[];
+    for (const p of [
+      "crates/parla/macos/**",
+      "assets/icons/app/**",
+      "mise-tasks/release/**",
+      ".github/actions/**",
+      "crates/parla/Cargo.toml",
+      "crates/parla/build.rs",
+      "Cargo.toml",
+      "Cargo.lock",
+      "mise.toml",
+      ".github/workflows/release.yml",
+      ".github/workflows/release-build.yml",
+    ]) {
+      expect(paths, p).toContain(p);
+    }
   });
 
   test("a dispatch runs every part, like a push to main", () => {

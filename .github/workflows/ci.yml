@@ -4,8 +4,8 @@ name: CI
 # of the repo it touches (scripts/changes.ts) and every heavy job runs only
 # when its part changed. `ci-ok` always reports, so a required check can be
 # just `ci-ok`. Tools and caches come from .github/actions/setup.
-# A manual dispatch runs everything, like a push to main, plus the universal
-# release package build (see `package`).
+# A manual dispatch runs everything, like a push to main. Packaging (the app
+# bundle, signing, the dmg) runs in release-build.yml, on its own path filter.
 on:
   push:
     branches: [main]
@@ -34,7 +34,6 @@ jobs:
       rust: ${{ steps.map.outputs.rust }}
       site: ${{ steps.map.outputs.site }}
       deps: ${{ steps.map.outputs.deps }}
-      package: ${{ steps.map.outputs.package }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,60 +219,10 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/check-translations.ts --base "$BASE_SHA"
 
-  # Pushes to main and pull requests run only `fast` (Apple silicon, no LTO):
-  # it checks that the release profile compiles and that bundling, signing,
-  # the dmg and verification work, and main saves the cache pull requests
-  # restore. `release`, the real universal fat-LTO build (40 to 58 minutes),
-  # runs only on a manual dispatch: on every push to main it queued an hour of
-  # macOS time per merge, and the release-please PR is re-pushed after every
-  # merge, so gating on it would cost the same. The release build workflow
-  # builds the real universal app on the tag, with its own per-architecture
-  # cache entries.
-  package:
-    name: package-${{ matrix.variant }}
-    needs: changes
-    if: needs.changes.outputs.package == 'true'
-    runs-on: macos-15
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["release","fast"]' || '["fast"]') }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Runs on pull requests only when a packaging input changed
-      # (scripts/changes.ts; the release PR always changes Cargo.toml) and on
-      # every push to main.
-      - name: Set up
-        uses: ./.github/actions/setup
-        with:
-          rust: "true"
-          # The release variant restores the release build workflow's arm64
-          # entry (main keeps it warm) and saves nothing: a third release
-          # entry would only crowd the repo's 10 GB cache quota.
-          rust-cache-key: ${{ matrix.variant == 'fast' && 'package-fast-macOS' || 'release-aarch64-apple-darwin' }}
-          rust-cache-save: ${{ matrix.variant == 'fast' }}
-          release-profile: ${{ matrix.variant == 'fast' && 'fast' || '' }}
-      - name: Build app
-        env:
-          PARLA_RELEASE_TARGETS: ${{ matrix.variant == 'fast' && 'aarch64-apple-darwin' || 'aarch64-apple-darwin x86_64-apple-darwin' }}
-        run: mise run release:app
-      - name: Ad-hoc sign
-        run: mise run release:sign -- target/release-assets/Parla.app --adhoc
-      - name: Create ad-hoc dmg
-        run: mise run release:dmg -- target/release-assets/Parla.app ci --adhoc
-      - name: Verify
-        run: mise run release:verify -- target/release-assets/Parla.app target/release-assets/Parla-ci-macos-universal.dmg --adhoc
-
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deny, rust, ui, site, package]
+    needs: [changes, lint, deny, rust, ui, site]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

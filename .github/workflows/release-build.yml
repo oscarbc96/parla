@@ -39,11 +39,21 @@ on:
       - .github/actions/setup/**
       - .github/workflows/release-build.yml
   workflow_dispatch:
+  # A pull request that changes a packaging input (the app bundle, its icons,
+  # the release tasks, the manifests and lock file, the actions and the
+  # release workflows) builds, packages and self-signs every variant.
   pull_request:
     paths:
       - mise-tasks/release/**
       - .github/workflows/release-build.yml
-      - .github/actions/setup/**
+      - .github/workflows/release.yml
+      - .github/actions/**
+      - assets/icons/app/**
+      - crates/parla/Cargo.toml
+      - crates/parla/build.rs
+      - Cargo.toml
+      - Cargo.lock
+      - mise.toml
       - crates/parla/macos/**
       - crates/parla/linux/**
       - crates/parla/windows/**
