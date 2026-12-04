@@ -1164,6 +1164,111 @@ async fn reconnect_catch_up_starts_before_a_live_post_that_beats_the_counts(
     });
 }
 
+/// A start remembered for the catch-up (a failed counts left it) came from the
+/// old store: a rebuilt, empty one starts from nothing.
+#[gpui::test]
+async fn clear_cache_forgets_where_the_catch_up_starts(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    e.provider.add_message(msg("C1", "2.000000", "offline"));
+    e.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("2.000000")),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    e.provider
+        .fail_next(Op::Counts, ProviderError::Network("down".into()));
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: true });
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.catch_up_start(&cid("C1")) == Some(ts("1.000000"))
+        })
+    });
+    settle(cx);
+    e.provider.hold(Op::Bootstrap);
+    s.update(cx, |s, cx| s.clear_cache(cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).is_ok_and(|m| m.is_empty())
+    });
+    settle(cx);
+    s.read_with(cx, |s, _| assert_eq!(s.catch_up_start(&cid("C1")), None));
+    e.provider.release();
+}
+
+/// C1 is opened, and its newest page stored, while the bootstrap runs: the
+/// first sync's read already sees 61, and only what the cache read at startup
+/// remembers says the catch-up starts at 1 (61 messages were missed, more than
+/// a page).
+#[gpui::test]
+async fn a_conversation_opened_during_the_bootstrap_still_catches_up(cx: &mut TestAppContext) {
+    let e = env();
+    let db = sqlite(&e);
+    let first = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        first.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    first.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    // A second launch on the same store, with the provider far ahead.
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    for n in 1..=61 {
+        provider.add_message(msg("C1", &format!("{n}.000000"), "m"));
+    }
+    provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("61.000000")),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    provider.hold(Op::Bootstrap);
+    let p: Arc<dyn ChatProvider> = provider.clone();
+    let (db2, codec) = (db.clone(), domain::NoExtCodec);
+    let s = cx.new(|cx| WorkspaceSession::new_sqlite(p, db2, Arc::new(codec), cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.catch_up_start(&cid("C1")) == Some(ts("1.000000"))
+        })
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    provider.push(ProviderEvent::MessagePosted(msg("C1", "61.000000", "live")));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws()))
+            .ok()
+            .and_then(|m| m.get(&cid("C1")).cloned())
+            == Some(ts("61.000000"))
+    });
+    provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    settle_until(cx, |_| {
+        let gaps = block(db.gaps(&ws(), &cid("C1"))).unwrap();
+        (2..=61).all(|n| {
+            let at = ts(&format!("{n}.000000"));
+            block(db.message(&ws(), &cid("C1"), &at)).unwrap().is_some()
+                || gaps.iter().any(|g| g.after < at && at < g.before)
+        })
+    });
+}
+
 fn send_calls(e: &Env) -> usize {
     e.provider
         .calls()
@@ -1408,4 +1513,130 @@ async fn a_kind_that_failed_to_load_is_never_deleted_by_a_retry(cx: &mut TestApp
         "the unread schedules stay on disk"
     );
     s.read_with(cx, |s, _| assert_eq!(s.state().local_schedules.len(), 1));
+}
+
+/// A sync whose counts are still in flight when the cache is cleared must not
+/// leave the old store's start in `catch_up_from`, but it still finishes from
+/// its own starts: the open window gets the messages missed while offline.
+#[gpui::test]
+async fn a_sync_in_flight_when_the_cache_is_cleared_fills_the_window_and_leaves_no_old_start(
+    cx: &mut TestAppContext,
+) {
+    let e = env();
+    let db = sqlite(&e);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    for n in 2..=61 {
+        e.provider
+            .add_message(msg("C1", &format!("{n}.000000"), "missed"));
+    }
+    e.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("61.000000")),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    e.provider.hold(Op::Counts);
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: true });
+    settle(cx);
+    s.update(cx, |s, cx| s.clear_cache(cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).is_ok_and(|m| m.is_empty())
+    });
+    settle(cx);
+    e.provider.release();
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            s.state().windows[&cid("C1")]
+                .messages()
+                .iter()
+                .any(|m| m.id.ts == ts("61.000000"))
+        })
+    });
+    // Beyond the newest page: only the catch-up from the old start fills it.
+    s.read_with(cx, |s, _| {
+        let w = s.state().windows[&cid("C1")].messages();
+        assert!(
+            w.iter().any(|m| m.id.ts == ts("2.000000")),
+            "the window lacks the oldest missed message ({} held)",
+            w.len()
+        );
+    });
+    s.read_with(cx, |s, _| {
+        assert_eq!(
+            s.catch_up_start(&cid("C1")),
+            None,
+            "the old store's start leaked into the new generation"
+        );
+    });
+}
+
+/// After Try again the socket is live while the cache is read: the catch-up
+/// reads what the disk holds in order and syncs, so what was posted while the
+/// store was unavailable is fetched.
+#[gpui::test]
+async fn retry_store_catches_up_what_the_disk_missed(cx: &mut TestAppContext) {
+    use std::sync::atomic::Ordering;
+    let e = env();
+    let keys = Arc::new(FlakyKeys::default());
+    let db = flaky_db(&e, &keys);
+    let s = start(cx, &e, &db);
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.state().conversations.len() == 2)
+    });
+    e.provider
+        .push(ProviderEvent::Connected { reconnect: false });
+    s.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(db.latest_all(&ws())).map(|m| m.len()).unwrap_or(0) == 1
+    });
+    s.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    keys.fail.store(true, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Unavailable)
+    });
+    for n in 2..=61 {
+        e.provider
+            .add_message(msg("C1", &format!("{n}.000000"), "missed"));
+    }
+    e.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts("61.000000")),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    keys.fail.store(false, Ordering::SeqCst);
+    s.update(cx, |s, cx| s.retry_store(cx));
+    settle_until(cx, |cx| {
+        s.read_with(cx, |s, _| s.store_health() == StoreHealth::Ok)
+    });
+    settle_until(cx, |_| {
+        block(db.message(&ws(), &cid("C1"), &ts("30.000000")))
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    // The cache read after Try again is not ordered with the live
+    // connection's writes: it must not seed a start the sync already took.
+    settle(cx);
+    s.read_with(cx, |s, _| {
+        assert_eq!(
+            s.catch_up_start(&cid("C1")),
+            None,
+            "the retry's cache read seeded a start"
+        );
+    });
 }
