@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use plugin_host::manifest::{Contributions, ManifestSource, parse};
+use wasmtime::Engine;
 use wasmtime::component::Component;
-use wasmtime::{Config, Engine};
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -67,7 +67,7 @@ fn crate_name(cargo_toml: &str) -> String {
 
 #[test]
 fn example_exports_match_their_manifests() {
-    let engine = Engine::new(&Config::new()).unwrap();
+    let engine = Engine::new(&plugin_host::engine::config()).unwrap();
     let mut checked = 0;
     let mut dirs: Vec<_> = std::fs::read_dir(repo().join("plugins/examples"))
         .unwrap()
