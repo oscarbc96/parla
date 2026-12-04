@@ -3,7 +3,8 @@
 //! - Lazy: no wasmtime engine, linker or thread exists until the first
 //!   plugin is loaded. On macOS the engine then keeps one blocked Mach
 //!   exception-port thread for the life of the process (M8 A1 spike).
-//! - Config: component model, cranelift, epoch interruption, copy-on-write
+//! - Config: component model, cranelift targeting Pulley (interpreter, no
+//!   executable memory), epoch interruption, copy-on-write
 //!   memory images, no fuel, serial compilation (no `parallel-compilation`).
 //! - Every store has a [`MemoryLimiter`] and an epoch deadline that traps; a
 //!   trap ends that instance only, never the app.
@@ -30,8 +31,7 @@ use crate::linker::{self, PluginState};
 pub const WASMTIME_VERSION: &str = "48.0.10";
 
 /// Describes [`config`]; part of [`engine_tag`], so change it with the config.
-const CONFIG_FINGERPRINT: &str =
-    "component-model;cranelift;epoch-interruption;memory-init-cow;no-fuel;serial-compilation";
+const CONFIG_FINGERPRINT: &str = "component-model;cranelift;pulley;epoch-interruption;memory-init-cow;no-fuel;serial-compilation";
 
 /// Deadline of instantiation (start functions), the same as `activate`.
 pub const INSTANTIATE_DEADLINE: Duration = Duration::from_secs(1);
@@ -40,11 +40,21 @@ pub const INSTANTIATE_DEADLINE: Duration = Duration::from_secs(1);
 /// epoch, but never this far; it only keeps a stale deadline from firing.
 const IDLE_DEADLINE: u64 = u64::MAX / 2;
 
+/// The Pulley target for the host pointer width.
+#[cfg(target_pointer_width = "64")]
+const PULLEY_TARGET: &str = "pulley64";
+#[cfg(target_pointer_width = "32")]
+const PULLEY_TARGET: &str = "pulley32";
+
 /// The engine config shared by the app and the precompile child.
 pub fn config() -> Config {
     let mut c = Config::new();
     c.wasm_component_model(true);
     c.strategy(Strategy::Cranelift);
+    // Run plugins on the Pulley interpreter: Cranelift compiles to Pulley
+    // bytecode, so no native code is generated and no memory is ever made
+    // executable (macOS hardened runtime needs no JIT entitlement).
+    c.target(PULLEY_TARGET).expect("pulley target is built in");
     c.epoch_interruption(true);
     c.memory_init_cow(true);
     c.consume_fuel(false);

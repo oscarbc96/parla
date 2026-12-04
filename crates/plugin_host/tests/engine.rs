@@ -814,3 +814,20 @@ fn cwasm_files_or_none(root: &Path) -> Vec<PathBuf> {
         Vec::new()
     }
 }
+
+/// Plugins run on wasmtime's Pulley interpreter, so Parla never maps
+/// executable memory (no JIT entitlement on macOS).
+#[test]
+fn plugins_run_on_the_pulley_interpreter() {
+    let engine = wasmtime::Engine::new(&plugin_host::engine::config()).unwrap();
+    assert!(engine.is_pulley(), "the plugin engine must target Pulley");
+    // A native-code artifact must not be accepted by the plugin engine.
+    let native = wasmtime::Engine::new(&wasmtime::Config::new()).unwrap();
+    assert!(!native.is_pulley());
+    let bytes = std::fs::read(guest("loop")).unwrap();
+    let cwasm = native.precompile_component(&bytes).unwrap();
+    assert!(
+        unsafe { wasmtime::component::Component::deserialize(&engine, &cwasm) }.is_err(),
+        "a native artifact loaded into the Pulley engine"
+    );
+}
