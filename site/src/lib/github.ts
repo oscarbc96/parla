@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitHubChangelogEntry } from "@fumadocs/changelog/github";
+import { isClientTag } from "./release";
 import { fromCommits, parseReleasePr, type Unreleased } from "./unreleased";
 
 /**
@@ -37,6 +38,9 @@ export interface RawRelease {
 }
 
 export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
+  // Plugin, SDK and index releases share the repository; keep the client's.
+  const tag = raw.tag_name ?? (typeof raw.id === "string" ? raw.id : undefined);
+  if (tag != null && !isClientTag(tag)) return undefined;
   if ("title" in raw || "content" in raw) {
     const date = raw.date ? new Date(raw.date) : new Date(0);
     return {
