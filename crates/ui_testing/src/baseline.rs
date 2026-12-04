@@ -185,7 +185,8 @@ pub fn check(
         .baseline_root
         .join(baseline_rel_path(cfg.os, suite, name, variant));
     let os_out = cfg.os_out();
-    let rel = |kind: &str| format!("{suite}/{stem}.{kind}.png");
+    // One component per join, so the paths in the report use the OS separator.
+    let out = |kind: &str| os_out.join(suite).join(format!("{stem}.{kind}.png"));
     let mut links: [String; 3] = Default::default();
 
     let io =
@@ -244,9 +245,9 @@ pub fn check(
                     c.total,
                     c.ratio() * 100.0,
                     tol.max_ratio * 100.0,
-                    os_out.join(rel("expected")).display(),
-                    os_out.join(rel("actual")).display(),
-                    os_out.join(rel("diff")).display(),
+                    out("expected").display(),
+                    out("actual").display(),
+                    out("diff").display(),
                 ));
                 (Status::Fail, c.ratio())
             }

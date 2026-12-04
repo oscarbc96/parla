@@ -461,7 +461,7 @@ async fn install_from_file_registers_contributions() {
     // The exec path is resolved at consent.
     assert_eq!(
         consent.grant.exec[0].path.as_deref(),
-        Some(Path::new("/opt/bin/gh"))
+        Some(abs("/opt/bin/gh").as_path())
     );
     inst.commit(staged, consent.grant.clone()).await.unwrap();
 

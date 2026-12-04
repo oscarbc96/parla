@@ -206,8 +206,16 @@ async fn a_channel_the_provider_still_has_is_kept_when_the_listing_lacks_it(
     drop(s1);
     db.shutdown();
     e.provider.hide_from_bootstrap(cid("C2"));
+    let before = e.provider.request_count();
     let db = sqlite(&e);
     let s2 = start(cx, &e, &db);
+    // The store and the provider answer from their own threads: wait for the
+    // cache to paint and for the bootstrap and the gone check to be asked,
+    // then let their answers land before looking.
+    settle_until(cx, |cx| {
+        e.provider.request_count() >= before + 2
+            && s2.read_with(cx, |s, _| s.state().conversations.contains_key(&cid("C1")))
+    });
     settle(cx);
     s2.read_with(cx, |s, _| {
         assert!(s.state().conversations.contains_key(&cid("C2")))

@@ -11,7 +11,7 @@ use rmcp::{ServiceExt, model::CallToolRequestParams};
 use serde_json::Value;
 use std::path::PathBuf;
 
-use super::{Env, env, settle, workspaces};
+use super::{Env, env, ipc_dir, ipc_path, settle, workspaces};
 
 pub struct Mcp {
     pub env: Env,
@@ -37,15 +37,8 @@ pub fn start(cx: &mut TestAppContext, settings: &str) -> Mcp {
 
 pub fn start_with(cx: &mut TestAppContext, e: Env) -> Mcp {
     let w = workspaces(cx, &e);
-    let run = if cfg!(unix) {
-        tempfile::Builder::new()
-            .prefix("t")
-            .tempdir_in("/tmp")
-            .unwrap()
-    } else {
-        tempfile::tempdir().unwrap()
-    };
-    let socket = run.path().join("run").join("mcp.sock");
+    let run = ipc_dir();
+    let socket = ipc_path(run.path());
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

@@ -173,6 +173,10 @@ fn shim(dir: &Path) -> Command {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    windows,
+    ignore = "the shim dials the per-user pipe from settings::paths, which a test cannot redirect to its own server"
+)]
 async fn shim_reports_mcp_off_with_exit_2() {
     let dir = data_dir();
     let server = IpcServer::bind(&sock(dir.path()))
@@ -194,6 +198,10 @@ async fn shim_reports_mcp_off_with_exit_2() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    windows,
+    ignore = "the shim dials the per-user pipe from settings::paths, which a test cannot redirect to its own server"
+)]
 async fn shim_reports_busy_with_exit_4() {
     let dir = data_dir();
     let server = IpcServer::bind(&sock(dir.path())).unwrap().run(|a| {

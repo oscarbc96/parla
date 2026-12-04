@@ -148,15 +148,8 @@ async fn headless_confirmation_opens_only_the_prompt(cx: &mut TestAppContext) {
         .enable_all()
         .build()
         .unwrap();
-    let dir = if cfg!(unix) {
-        tempfile::Builder::new()
-            .prefix("t")
-            .tempdir_in("/tmp")
-            .unwrap()
-    } else {
-        tempfile::tempdir().unwrap()
-    };
-    let socket = dir.path().join("run").join("mcp.sock");
+    let dir = crate::support::ipc_dir();
+    let socket = crate::support::ipc_path(dir.path());
     let handle = rt.handle().clone();
     cx.update(|cx| {
         let hooks = Hooks {
