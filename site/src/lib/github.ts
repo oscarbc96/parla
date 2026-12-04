@@ -37,7 +37,14 @@ export interface RawRelease {
   date?: string;
 }
 
-export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
+/**
+ * A changelog entry plus the release's raw tag. `id` is the version the page
+ * shows and anchors (`v0.0.8`); `tag` is what the API and compare URLs need
+ * (`client-v0.0.8`).
+ */
+export type ChangelogEntry = GitHubChangelogEntry & { tag?: string };
+
+export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
   // Plugin, SDK and index releases share the repository; keep the client's.
   const tag = raw.tag_name ?? (typeof raw.id === "string" ? raw.id : undefined);
   if (tag != null && !isClientTag(tag)) return undefined;
@@ -45,6 +52,7 @@ export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
     const date = raw.date ? new Date(raw.date) : new Date(0);
     return {
       id: String(raw.id ?? raw.title ?? ""),
+      tag: tag ?? undefined,
       title: raw.title ?? String(raw.tag_name ?? raw.name ?? ""),
       date,
       url: raw.url ?? raw.html_url ?? "",
@@ -62,6 +70,7 @@ export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
   const dateText = raw.published_at ?? raw.created_at ?? "";
   return {
     id: raw.tag_name ? clientVersion(raw.tag_name) : String(raw.id ?? title),
+    tag: tag ?? undefined,
     title,
     date: dateText ? new Date(dateText) : new Date(0),
     url: raw.html_url ?? "",
@@ -72,14 +81,14 @@ export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
 
 async function readReleasesFile(
   file: string,
-): Promise<GitHubChangelogEntry[] | undefined> {
+): Promise<ChangelogEntry[] | undefined> {
   try {
     const raw = JSON.parse(await readFile(file, "utf8")) as unknown;
     if (!Array.isArray(raw)) return undefined;
     // `gh api --paginate --slurp` writes one array per page.
     return (raw.flat() as RawRelease[])
       .map(toEntry)
-      .filter((entry): entry is GitHubChangelogEntry => entry !== undefined);
+      .filter((entry): entry is ChangelogEntry => entry !== undefined);
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
     if (code !== "ENOENT") warn("could not read the releases data", error);
@@ -194,6 +203,40 @@ async function api<T>(path: string): Promise<T | undefined> {
   return (await res.json()) as T;
 }
 
+/** The head branch of the client's Release PR (`separate-pull-requests`). */
+export const clientReleaseBranch =
+  "release-please--branches--main--components--client";
+
+export interface PullSummary {
+  title?: string;
+  body?: string;
+  html_url?: string;
+  labels?: { name?: string }[];
+  head?: { ref?: string };
+}
+
+/**
+ * The client's open Release PR. Plugin Release PRs carry the same
+ * `autorelease: pending` label; only the client's head branch counts.
+ */
+export function clientReleasePr(
+  pulls: PullSummary[] | undefined,
+): PullSummary | undefined {
+  return pulls?.find(
+    (pull) =>
+      pull.head?.ref === clientReleaseBranch &&
+      (pull.labels ?? []).some(
+        (label) => label.name === "autorelease: pending",
+      ),
+  );
+}
+
+/** The raw tag of the newest release, for `/compare/<tag>...main`. */
+export function compareBase(released: ChangelogEntry[]): string | undefined {
+  const latest = released.find((release) => release.tag || release.id);
+  return latest?.tag || latest?.id || undefined;
+}
+
 async function fetchUnreleased(): Promise<Unreleased | undefined> {
   const fixture = process.env.PARLA_UNRELEASED_FIXTURE;
   if (fixture) {
@@ -214,26 +257,21 @@ async function fetchUnreleased(): Promise<Unreleased | undefined> {
   const released = await readReleasesFile(file);
   if (!released) return undefined;
 
-  // 1. The open release-please PR carries the proposed version and notes.
-  const pending = await api<
-    {
-      title?: string;
-      body?: string;
-      html_url?: string;
-      pull_request?: unknown;
-    }[]
-  >("/issues?state=open&labels=autorelease%3A%20pending&per_page=5");
-  const pr = pending?.find((issue) => issue.pull_request);
+  // 1. The client's open release-please PR carries the proposed version and notes.
+  const pulls = await api<PullSummary[]>(
+    `/pulls?state=open&head=${owner}:${clientReleaseBranch}&per_page=5`,
+  );
+  const pr = clientReleasePr(pulls);
   if (pr) {
     const parsed = parseReleasePr(pr);
     if (parsed) return parsed;
   }
 
   // 2. Otherwise the Conventional Commits on main since the latest release.
-  const latest = released.find((release) => release.id);
-  if (!latest?.id) return undefined;
+  const base = compareBase(released);
+  if (!base) return undefined;
   const compare = await api<{ commits?: { commit: { message: string } }[] }>(
-    `/compare/${encodeURIComponent(latest.id)}...main`,
+    `/compare/${encodeURIComponent(base)}...main`,
   );
   const subjects = (compare?.commits ?? []).map(
     (c) => c.commit.message.split("\n")[0] ?? "",

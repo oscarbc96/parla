@@ -289,6 +289,26 @@ fn build_manager(
     package: &[u8],
     confirmer: Option<&Arc<ScriptedConfirmer>>,
 ) -> PluginManager {
+    build_manager_with(
+        paths,
+        store,
+        ui,
+        secrets,
+        secrets.clone(),
+        package,
+        confirmer,
+    )
+}
+
+fn build_manager_with(
+    paths: &ConfigPaths,
+    store: &Arc<MemoryAppStore>,
+    ui: &Arc<RecordingUi>,
+    secrets: &Arc<MemorySecrets>,
+    remover: Arc<dyn plugin_host::install::PluginSecrets>,
+    package: &[u8],
+    confirmer: Option<&Arc<ScriptedConfirmer>>,
+) -> PluginManager {
     let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(store.clone())
@@ -300,7 +320,7 @@ fn build_manager(
     if let Some(confirmer) = confirmer {
         config = config.with_confirmer(confirmer.clone());
     }
-    PluginManager::with_parts(config, secrets.clone(), secrets.clone(), Arc::new(NoHttp))
+    PluginManager::with_parts(config, secrets.clone(), remover, Arc::new(NoHttp))
 }
 
 impl Harness {
@@ -1700,4 +1720,148 @@ fn an_install_under_the_old_id_carries_over_to_github() {
         .map(|r| r.id.to_string())
         .collect();
     assert_eq!(ids, [ID]);
+}
+
+const OLD_ID: &str = "github-previewer";
+
+/// Both packages installed, as a migration that stopped after the new
+/// install committed leaves them, or as a user who installed `github` by hand.
+fn both_installed(settings: serde_json::Value) -> Option<(Harness, PathBuf, tempfile::TempDir)> {
+    let package = packaged()?;
+    let legacy = legacy_package()?;
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package.clone(), &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    install_as_before(&h.paths, &h.store, &package, &gh);
+    let mut settings = settings;
+    for id in [OLD_ID, ID] {
+        if let Some(entry) = settings["plugins"].get_mut(id) {
+            entry["exec"] = serde_json::json!({ "gh": gh.to_string_lossy() });
+        }
+    }
+    std::fs::write(&h.paths.settings, settings.to_string()).unwrap();
+    Some((h, gh, dir))
+}
+
+fn row_ids(h: &Harness) -> Vec<String> {
+    runtime()
+        .block_on(h.store.plugins())
+        .unwrap()
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect()
+}
+
+fn settings_json(h: &Harness) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap()
+}
+
+#[test]
+fn a_left_over_old_id_goes_and_its_settings_fill_a_default_new_entry() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": { OLD_ID: { "enabled": false, "config": { "max_lines": 12 } } }
+    })) else {
+        return;
+    };
+    assert_eq!(row_ids(&h), [ID, OLD_ID]);
+
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID], "the old row is gone");
+    assert!(h.manager.installed_manifest(OLD_ID).is_none());
+    assert!(!h.paths.plugins_dir.join(OLD_ID).exists());
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12, "{after}");
+    assert_eq!(after["plugins"][ID]["enabled"], false, "{after}");
+}
+
+#[test]
+fn a_left_over_old_id_goes_and_the_new_entry_keeps_its_own_settings() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": {
+            OLD_ID: { "config": { "max_lines": 12 } },
+            ID: { "config": { "max_lines": 30 } }
+        }
+    })) else {
+        return;
+    };
+
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID]);
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 30, "{after}");
+}
+
+/// Fails to clear the keychain of one plugin id.
+struct FailingRemover(Arc<MemorySecrets>, &'static str);
+
+impl plugin_host::install::PluginSecrets for FailingRemover {
+    fn remove_all(&self, id: &plugin_host::manifest::PluginId) -> Result<(), String> {
+        if id.as_str() == self.1 {
+            return Err("keychain locked".to_owned());
+        }
+        plugin_host::install::PluginSecrets::remove_all(&*self.0, id)
+    }
+}
+
+#[test]
+fn a_keychain_error_for_the_old_id_does_not_stop_the_move() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": { OLD_ID: { "config": { "max_lines": 12 } } }
+    })) else {
+        return;
+    };
+    let manager = build_manager_with(
+        &h.paths,
+        &h.store,
+        &h.ui,
+        &h.secrets,
+        Arc::new(FailingRemover(h.secrets.clone(), OLD_ID)),
+        &h.package,
+        Some(&h.confirmer),
+    );
+
+    runtime().block_on(manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID]);
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12, "{after}");
+}
+
+#[test]
+fn a_quarantined_old_install_is_left_as_is() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let Some(legacy) = legacy_package() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    let rt = runtime();
+    let mut row = rt
+        .block_on(h.store.plugins())
+        .unwrap()
+        .into_iter()
+        .find(|r| &*r.id == OLD_ID)
+        .unwrap();
+    row.state = "quarantined".into();
+    rt.block_on(h.store.upsert_plugin(row)).unwrap();
+    let before = serde_json::json!({
+        "plugins": { OLD_ID: { "config": { "max_lines": 12 }, "exec": { "gh": gh.to_string_lossy() } } }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [OLD_ID], "nothing is installed or removed");
+    assert!(h.manager.installed_manifest(ID).is_none());
+    assert_eq!(settings_json(&h), before);
 }

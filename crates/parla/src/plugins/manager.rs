@@ -42,7 +42,7 @@ use plugin_host::install::{
     Blocklist, ConsentRequest, Installer, InstallerConfig, NoBlocklist, PluginSecrets,
     PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
 };
-use plugin_host::lifecycle::FailureReason;
+use plugin_host::lifecycle::{FailureReason, PluginState};
 use plugin_host::manifest::{Manifest, PluginId};
 use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
 use plugin_host::wasmtime::component::Val;
@@ -658,30 +658,44 @@ impl PluginManager {
     /// permissions the user already accepted for the same manifest, the
     /// user's `plugins.<old>` entry (on or off, settings, program paths)
     /// becomes `plugins.<new>`, and the old install and entry are removed.
-    /// When that fails (offline, no package in this build) the old install
-    /// stays and the next load tries again.
+    /// When both ids are installed (a move that stopped after the new
+    /// install, or `new` installed by hand) only the old one is removed.
+    /// A quarantined or blocked old install is left as it is. When a move
+    /// fails (offline, no package in this build) the old install stays and
+    /// the next load tries again.
     async fn migrate_renamed(&self, plugins: &PluginsSettings) {
         for (old, new) in RENAMED {
-            if !self.state.is_installed(old) || self.state.is_installed(new) {
+            if !self.state.is_installed(old) {
                 continue;
             }
-            match self.migrate(old, new, plugins).await {
+            if let Some(state) = self.held_state(old).await {
+                crate::log::info(&format!("plugin {old}: {state:?}, not moved to {new}"));
+                continue;
+            }
+            let moved = if self.state.is_installed(new) {
+                self.finish_rename(old, new, plugins).await
+            } else {
+                self.migrate(old, new, plugins).await
+            };
+            match moved {
                 Ok(()) => crate::log::info(&format!("plugin {old}: moved to {new}")),
                 Err(e) => crate::log::warn(&format!("plugin {old}: not moved to {new}: {e}")),
             }
         }
     }
 
+    /// `Quarantined` or `Blocked` when `id` is held by the host.
+    async fn held_state(&self, id: &str) -> Option<PluginState> {
+        let plugin = PluginId::parse(id)?;
+        let guard = self.state.installer.lock().await;
+        let state = guard.as_ref()?.lifecycle(&plugin)?.state;
+        matches!(state, PluginState::Quarantined | PluginState::Blocked).then_some(state)
+    }
+
     async fn migrate(&self, old: &str, new: &str, plugins: &PluginsSettings) -> Result<(), String> {
-        let file = &self.state.config.settings_file;
         let entry = plugins.entry(old).cloned().unwrap_or_default();
-        let json = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
-        let write = || {
-            settings::edit_file(file, &["plugins", new], &json)
-                .map_err(|e| format!("cannot save the plugin setting: {e}"))
-        };
         // The new id resolves the user's program paths from its own entry.
-        write()?;
+        self.write_entry(new, &entry)?;
         self.prepare_install(new)
             .await
             .map_err(|e| format!("{e:?}"))?;
@@ -689,22 +703,66 @@ impl PluginManager {
             .await
             .map_err(|e| format!("{e:?}"))?;
         // The install wrote `{ "enabled": true }`; the user's entry wins.
-        write()?;
-        let new_id = PluginId::parse(new).ok_or_else(|| new.to_owned())?;
-        let old_id = PluginId::parse(old).ok_or_else(|| old.to_owned())?;
+        self.write_entry(new, &entry)?;
         if !entry.enabled {
-            let mut guard = self.state.installer.lock().await;
-            let installer = guard.as_mut().ok_or("the installer is unavailable")?;
-            installer
-                .set_enabled(&new_id, false, Instant::now())
-                .await
-                .map_err(|e| e.to_string())?;
-            self.state.capture(installer);
+            self.disable(new).await?;
         }
-        self.remove(&old_id).await.map_err(|e| format!("{e:?}"))?;
-        settings::remove_key_in_file(file, &["plugins", old])
-            .map_err(|e| format!("cannot save the plugin setting: {e}"))?;
+        self.drop_renamed(old).await
+    }
+
+    /// Both ids are installed: the new entry keeps its own settings unless
+    /// it is missing or untouched, then takes the old one's.
+    async fn finish_rename(
+        &self,
+        old: &str,
+        new: &str,
+        plugins: &PluginsSettings,
+    ) -> Result<(), String> {
+        let untouched = plugins
+            .entry(new)
+            .is_none_or(|e| *e == settings::PluginEntry::default());
+        if let Some(entry) = plugins.entry(old).filter(|_| untouched) {
+            self.write_entry(new, entry)?;
+            if !entry.enabled {
+                self.disable(new).await?;
+            }
+        }
+        self.drop_renamed(old).await
+    }
+
+    fn write_entry(&self, id: &str, entry: &settings::PluginEntry) -> Result<(), String> {
+        let json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+        settings::edit_file(&self.state.config.settings_file, &["plugins", id], &json)
+            .map_err(|e| format!("cannot save the plugin setting: {e}"))
+            .map(drop)
+    }
+
+    async fn disable(&self, id: &str) -> Result<(), String> {
+        let plugin = PluginId::parse(id).ok_or_else(|| id.to_owned())?;
+        let mut guard = self.state.installer.lock().await;
+        let installer = guard.as_mut().ok_or("the installer is unavailable")?;
+        installer
+            .set_enabled(&plugin, false, Instant::now())
+            .await
+            .map_err(|e| e.to_string())?;
+        self.state.capture(installer);
         Ok(())
+    }
+
+    /// Removes the old id's install and entry. Its keychain secrets failing
+    /// to clear is logged, not fatal: the install and entry are gone.
+    async fn drop_renamed(&self, old: &str) -> Result<(), String> {
+        let old_id = PluginId::parse(old).ok_or_else(|| old.to_owned())?;
+        if let Some(e) = self
+            .remove_reporting_secrets(&old_id)
+            .await
+            .map_err(|e| format!("{e:?}"))?
+        {
+            crate::log::warn(&format!("plugin {old}: secrets not removed: {e}"));
+        }
+        settings::remove_key_in_file(&self.state.config.settings_file, &["plugins", old])
+            .map_err(|e| format!("cannot save the plugin setting: {e}"))
+            .map(drop)
     }
 
     /// Creates the installer on first use. `app.db` is opened here, once.
@@ -1023,6 +1081,18 @@ impl PluginManager {
 
     /// [`Self::uninstall`] once the installed plugins are loaded.
     async fn remove(&self, plugin: &PluginId) -> Result<(), GifError> {
+        match self.remove_reporting_secrets(plugin).await? {
+            Some(e) => Err(GifError::Failed(e)),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::remove`], with a keychain error returned apart: the plugin is
+    /// removed either way.
+    async fn remove_reporting_secrets(
+        &self,
+        plugin: &PluginId,
+    ) -> Result<Option<String>, GifError> {
         let id = plugin.as_str();
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
@@ -1043,10 +1113,7 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
-        match removed.secrets_error {
-            Some(e) => Err(GifError::Failed(e)),
-            None => Ok(()),
-        }
+        Ok(removed.secrets_error)
     }
 
     async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, InstallFailure> {
