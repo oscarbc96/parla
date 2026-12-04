@@ -225,13 +225,16 @@ describe("platform release tasks", () => {
 });
 
 describe("windows build environment", () => {
-  test("the Windows job configures the vendored OpenSSL with Strawberry Perl", () => {
+  test("every Windows Rust job configures the vendored OpenSSL with Strawberry Perl", () => {
     // v0.0.4: openssl-src ran Git for Windows' Perl and failed in Params/Check.pm.
-    const wf = read(".github/workflows/release-build.yml");
-    const win = wf.slice(wf.indexOf("\n  windows:\n"));
-    expect(win.slice(0, win.indexOf("\n    steps:"))).toContain(
-      "OPENSSL_SRC_PERL: C:\\Strawberry\\perl\\bin\\perl.exe",
+    // The setup action sets it for every Windows job with a Rust build.
+    const action = read(".github/actions/setup/action.yml");
+    const win = action.slice(action.indexOf("- name: Windows settings"));
+    expect(win.slice(0, win.indexOf("\n    - name:", 10))).toContain(
+      "OPENSSL_SRC_PERL=C:\\Strawberry\\perl\\bin\\perl.exe",
     );
+    const wf = read(".github/workflows/release-build.yml");
+    expect(wf.slice(wf.indexOf("\n  windows:\n"))).toContain("uses: ./.github/actions/setup");
   });
 });
 
