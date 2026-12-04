@@ -19,7 +19,6 @@ pub mod channel_admin;
 pub mod channel_details;
 pub mod clip;
 pub mod clip_recorder;
-pub mod code_sign_in;
 pub mod code_viewer;
 pub mod command_palette;
 pub mod completion;

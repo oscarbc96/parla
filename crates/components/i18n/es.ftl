@@ -451,42 +451,6 @@ sign-in-aside-keeps-list = Tu lista de espacios de trabajo
 sign-in-aside-keeps-password = Tu contraseña, nunca
 sign-in-aside-info = La contraseña se queda dentro de esta página. Las credenciales van directamente al llavero de tu sistema, nunca a un servidor nuestro.
 sign-in-aside-manual = Entrar manualmente
-sign-in-code-with-email = Continuar con el correo
-sign-in-code-email-title = Inicia sesión con tu correo
-sign-in-code-email-help = Te enviaremos un código por correo para iniciar sesión. Sin contraseña.
-sign-in-code-email-label = Dirección de correo
-sign-in-code-continue = Continuar
-sign-in-code-sending = Enviando el código...
-sign-in-code-title = Revisa tu correo
-sign-in-code-sent-to = Hemos enviado un código a { $email }
-sign-in-code-label = Código de confirmación
-sign-in-code-cells-value =
-    { $filled } de { $total } { $kind ->
-        [digits] dígitos
-       *[other] caracteres
-    } escritos
-sign-in-code-verifying = Comprobando el código...
-sign-in-code-resend = Reenviar el código
-sign-in-code-resend-wait = Podrás pedir un código nuevo en { $seconds } s
-sign-in-code-resent = Hemos enviado un código nuevo.
-sign-in-code-different-email = Usar otro correo
-sign-in-code-shield = Tu contraseña nunca llega a Parla.
-sign-in-code-browser = Continuar en la ventana del navegador
-sign-in-code-error-invalid-email = Escribe una dirección de correo válida.
-sign-in-code-error-wrong = El código no es correcto. Revísalo y vuelve a intentarlo.
-sign-in-code-error-wrong-left =
-    El código no es correcto. { $left ->
-        [one] Queda 1 intento.
-       *[other] Quedan { $left } intentos.
-    }
-sign-in-code-error-expired = Este código ha caducado. Pide uno nuevo.
-sign-in-code-error-too-many = Demasiados códigos incorrectos. Pide un código nuevo.
-sign-in-code-error-rate-limited =
-    Demasiadas solicitudes. Vuelve a intentarlo dentro de { $minutes ->
-        [one] 1 minuto.
-       *[other] { $minutes } minutos.
-    }
-sign-in-code-error-offline = Parece que no tienes conexión. Compruébala y vuelve a intentarlo.
 
 ## Workspace rail
 rail-add-workspace = Añadir espacio de trabajo

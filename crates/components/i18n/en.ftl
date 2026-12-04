@@ -455,42 +455,6 @@ sign-in-aside-keeps-list = Your workspace list
 sign-in-aside-keeps-password = Your password, ever
 sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
 sign-in-aside-manual = Enter manually instead
-sign-in-code-with-email = Continue with email
-sign-in-code-email-title = Sign in with your email
-sign-in-code-email-help = We will email you a code to sign in. No password needed.
-sign-in-code-email-label = Email address
-sign-in-code-continue = Continue
-sign-in-code-sending = Sending code...
-sign-in-code-title = Check your email
-sign-in-code-sent-to = We sent a code to { $email }
-sign-in-code-label = Confirmation code
-sign-in-code-cells-value =
-    { $filled } of { $total } { $kind ->
-        [digits] digits
-       *[other] characters
-    } entered
-sign-in-code-verifying = Checking code...
-sign-in-code-resend = Resend code
-sign-in-code-resend-wait = You can ask for a new code in { $seconds } s
-sign-in-code-resent = We sent a new code.
-sign-in-code-different-email = Use a different email
-sign-in-code-shield = Your password never reaches Parla.
-sign-in-code-browser = Continue in browser window
-sign-in-code-error-invalid-email = Enter a valid email address.
-sign-in-code-error-wrong = That code is wrong. Check it and try again.
-sign-in-code-error-wrong-left =
-    That code is wrong. { $left ->
-        [one] 1 attempt left.
-       *[other] { $left } attempts left.
-    }
-sign-in-code-error-expired = This code has expired. Ask for a new one.
-sign-in-code-error-too-many = Too many wrong codes. Ask for a new code.
-sign-in-code-error-rate-limited =
-    Too many requests. Try again in { $minutes ->
-        [one] 1 minute.
-       *[other] { $minutes } minutes.
-    }
-sign-in-code-error-offline = You seem to be offline. Check your connection and try again.
 
 ## Workspace rail
 rail-add-workspace = Add workspace

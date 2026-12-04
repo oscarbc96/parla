@@ -211,29 +211,6 @@ pub enum UploadState {
     Cancelled,
 }
 
-/// A staged state of the email-code sign-in. With
-/// `sign_in`, the screen has a code sign-in and is driven to this state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignInStage {
-    Email,
-    EmailInvalid,
-    EmailSending,
-    EmailNeedsBrowser,
-    EmailRateLimited,
-    EmailOffline,
-    /// The code step with Resend offered.
-    Code,
-    CodePartial,
-    CodeVerifying,
-    CodeWrong,
-    CodeExpired,
-    CodeTooMany,
-    CodeRateLimited,
-    /// The code step while Resend waits.
-    CodeResendWait,
-    CodeResent,
-}
-
 /// How far a first page of messages or replies got.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LoadStage {
@@ -355,8 +332,6 @@ pub struct Scenario {
     pub sign_in_error: bool,
     /// With `sign_in`: provider strings about 40% longer, for the pseudo-locale goldens.
     pub sign_in_long: bool,
-    /// With `sign_in`: the email-code sign-in, driven to this state.
-    pub sign_in_stage: Option<SignInStage>,
     /// Show the native workspace picker instead of a workspace.
     pub workspace_picker: Option<Vec<components::workspace_picker::WorkspaceChoice>>,
     pub open: Option<ConversationId>,
@@ -568,7 +543,6 @@ fn scenario(name: &'static str, provider: FakeProvider) -> Scenario {
         sign_in_form: false,
         sign_in_error: false,
         sign_in_long: false,
-        sign_in_stage: None,
         workspace_picker: None,
         open: None,
         banner: None,
@@ -4798,38 +4772,6 @@ fn rail_org() -> Scenario {
     s
 }
 
-/// The email-code sign-in staged at `stage`.
-fn code_stage(name: &'static str, stage: SignInStage) -> Scenario {
-    let mut s = scenario(name, FakeProvider::new("w0", uid(SELF)));
-    s.sign_in = true;
-    s.sign_in_stage = Some(stage);
-    s
-}
-
-/// The email-code sign-in states.
-fn code_stages() -> Vec<Scenario> {
-    vec![
-        code_stage("sign_in_email", SignInStage::Email),
-        code_stage("sign_in_email_invalid", SignInStage::EmailInvalid),
-        code_stage("sign_in_email_sending", SignInStage::EmailSending),
-        code_stage(
-            "sign_in_email_needs_browser",
-            SignInStage::EmailNeedsBrowser,
-        ),
-        code_stage("sign_in_email_rate_limited", SignInStage::EmailRateLimited),
-        code_stage("sign_in_email_offline", SignInStage::EmailOffline),
-        code_stage("sign_in_code", SignInStage::Code),
-        code_stage("sign_in_code_partial", SignInStage::CodePartial),
-        code_stage("sign_in_code_verifying", SignInStage::CodeVerifying),
-        code_stage("sign_in_code_wrong", SignInStage::CodeWrong),
-        code_stage("sign_in_code_expired", SignInStage::CodeExpired),
-        code_stage("sign_in_code_too_many", SignInStage::CodeTooMany),
-        code_stage("sign_in_code_rate_limited", SignInStage::CodeRateLimited),
-        code_stage("sign_in_code_resend_wait", SignInStage::CodeResendWait),
-        code_stage("sign_in_code_resent", SignInStage::CodeResent),
-    ]
-}
-
 /// Every scenario, in a stable order; the names are the baseline names.
 pub fn all() -> Vec<Scenario> {
     vec![
@@ -5193,7 +5135,6 @@ pub fn all() -> Vec<Scenario> {
         search_more_error(),
     ]
     .into_iter()
-    .chain(code_stages())
     .collect()
 }
 

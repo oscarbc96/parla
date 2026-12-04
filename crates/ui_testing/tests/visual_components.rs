@@ -415,16 +415,6 @@ fn scheduled_view_ca() {
 }
 
 #[test]
-fn sign_in_email_en_xa() {
-    pseudo("sign_in_email");
-}
-
-#[test]
-fn sign_in_code_wrong_en_xa() {
-    pseudo("sign_in_code_wrong");
-}
-
-#[test]
 fn sign_in_en_xa() {
     pseudo("sign_in_long");
 }
@@ -506,21 +496,6 @@ macro_rules! plain_tests {
 }
 
 plain_tests!(
-    sign_in_email,
-    sign_in_email_invalid,
-    sign_in_email_sending,
-    sign_in_email_needs_browser,
-    sign_in_email_rate_limited,
-    sign_in_email_offline,
-    sign_in_code,
-    sign_in_code_partial,
-    sign_in_code_verifying,
-    sign_in_code_wrong,
-    sign_in_code_expired,
-    sign_in_code_too_many,
-    sign_in_code_rate_limited,
-    sign_in_code_resend_wait,
-    sign_in_code_resent,
     sign_in,
     sign_in_form,
     sign_in_error,

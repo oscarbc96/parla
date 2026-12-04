@@ -51,10 +51,7 @@ pub use saved::{SavedPage, SavedRaw};
 pub use scheduled::ScheduledRaw;
 pub use search::{SearchFile, SearchMessage, SearchResults};
 pub use secret::{CredentialError, Secret, SessionCookie, XoxcToken};
-pub use signin::{
-    EmailConfirmation, EmailWorkspace, SendCodeOutcome, SigninWorkspace, confirm_code,
-    find_workspaces, find_workspaces_for_email, send_code,
-};
+pub use signin::{SigninWorkspace, find_workspaces};
 pub use team::TeamInfo;
 pub use types::{
     AuthTest, Boot, BootSelf, BootTeam, Bot, BotProfile, ChannelCount, Conversation, Counts,
