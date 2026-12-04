@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.0.7](https://github.com/oscarbc96/parla/compare/v0.0.6...v0.0.7) (2026-12-04)
+
+
+### Fixes
+
+* **composer:** keep what you saved in an external editor when you switch, close or quit ([#302](https://github.com/oscarbc96/parla/issues/302)) ([3ac74c8](https://github.com/oscarbc96/parla/commit/3ac74c8b43e08da2fda39ef6fd49df5f591d480b))
+* **emoji:** show and send Slack emoji such as :thinking_face: and country flags ([#301](https://github.com/oscarbc96/parla/issues/301)) ([43c6440](https://github.com/oscarbc96/parla/commit/43c644018f0c4e03fe1b2fc748eb725790adb62d))
+* **files:** never run a file someone sent you when you choose Open in editor ([#298](https://github.com/oscarbc96/parla/issues/298)) ([5b6e2e7](https://github.com/oscarbc96/parla/commit/5b6e2e76e8b1cc6c5f05723c09fd9f6a0a3b38dd))
+* **macos:** show the app icon without a grey frame on macOS 26 ([#309](https://github.com/oscarbc96/parla/issues/309)) ([4bab118](https://github.com/oscarbc96/parla/commit/4bab118374040d0cebc5cc56eb1b32eba1e89a65))
+* **mcp:** do not post a message again when an agent repeats a send with the same key ([#304](https://github.com/oscarbc96/parla/issues/304)) ([9a2c7fe](https://github.com/oscarbc96/parla/commit/9a2c7fe56787e69e887a8e916c99ae971b14c818))
+* **plugins:** close a stopped plugin's panels and decline its pending prompts ([#308](https://github.com/oscarbc96/parla/issues/308)) ([bc2013a](https://github.com/oscarbc96/parla/commit/bc2013a92a9db944b76e9cb9ef6b48a0ae9e9239))
+* **plugins:** run plugins on an interpreter so macOS stops killing Parla at launch ([#310](https://github.com/oscarbc96/parla/issues/310)) ([c1d0d0c](https://github.com/oscarbc96/parla/commit/c1d0d0caa52b3ae35a54688d1a1a7447807cbe93))
+* **profile:** show an error with Retry when a profile cannot be loaded ([#303](https://github.com/oscarbc96/parla/issues/303)) ([79e27cc](https://github.com/oscarbc96/parla/commit/79e27cc788894e49712a7c53da8b52064915dd9c))
+* **search:** say when more results could not be loaded and keep the ones already shown ([#305](https://github.com/oscarbc96/parla/issues/305)) ([851f608](https://github.com/oscarbc96/parla/commit/851f608000f0ee3195c9af841fc4bcf4ea5b315d))
+* **sync:** catch up on messages posted while you were away after a reconnect or restart ([#306](https://github.com/oscarbc96/parla/issues/306)) ([8a45e7b](https://github.com/oscarbc96/parla/commit/8a45e7b0697f06248404f2ad62b3398f1115d645))
+* **unread:** keep another thread's mention badge when you reopen a thread you already read ([#300](https://github.com/oscarbc96/parla/issues/300)) ([9cd0e10](https://github.com/oscarbc96/parla/commit/9cd0e103f860c8b7fc564a5695d53b75acc4e102))
+
 ## [0.0.6](https://github.com/oscarbc96/parla/compare/v0.0.5...v0.0.6) (2026-12-03)
 
 
