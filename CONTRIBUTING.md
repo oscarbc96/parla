@@ -112,18 +112,34 @@ pre-commit hook and CI run it too.
 
 ## Official plugins
 
-The app carries no plugin code. The official GIPHY, KLIPY and GitHub plugins
-are built and packaged separately: `mise run client-plugins:build` builds their components and
-`mise run client-plugins:package` writes `target/plugins/packages/<id>-<version>.parlaclientplugin`
-plus the `index.json` whose versions and SHA-256 checksums `crates/parla/build.rs`
-embeds at build time. The release build uploads exactly those package files to
-the app's release tag (`client-v<app version>`), and the app downloads and verifies the package when the user installs
-it.
+The app carries no plugin code and no plugin packages. The official GIPHY,
+KLIPY and GitHub plugins are built, packaged and released on their own
+(`client-plugin-<id>-vX.Y.Z`, see "Plugin releases"). The app embeds only
+their manifests and finds each package in the signed plugin index on the
+`client-plugins-index` release: `index.json` and `index.json.minisig`,
+verified against the public keys baked in at build time from the repository
+variable `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` (several keys separated by
+`;`, for a rotation). The trusted comment must carry the index's own
+`sequence`, and the app never takes an index with a lower sequence than the
+one it cached. For each plugin it picks the newest entry whose plugin API it
+supports, whose `min_app` it meets and that is not blocked, downloads the
+package from that entry's release tag, checks its SHA-256 and checks that the
+package's `plugin.toml` names the entry's id, version and API.
 
-A debug build does not need a release. After `mise run client-plugins:package`, run
+The app fetches the index at launch only when an official plugin is installed
+(or waits for a compatible version), when Settings > Plugins opens and when an
+install starts; it never polls. The last good index is cached in the data
+directory under `plugin-index/` and used offline. A build without the
+variable has no index: official plugins show as not available, and installed
+ones keep working.
+
+A debug build does not need a release or the key. `mise run client-plugins:build`
+builds the components and `mise run client-plugins:package` writes
+`target/plugins/packages/<id>-<version>.parlaclientplugin` plus a local
+`index.json`; run
 `PARLA_OFFICIAL_CLIENT_PLUGINS_DIR=target/plugins/packages mise run run` to install
-from the local packages instead of downloading them; the checksum is still
-verified.
+from those packages, unsigned, instead of the published index; the checksum
+and the manifest are still verified. Release builds ignore the variable.
 
 ## UI tests
 
@@ -209,9 +225,8 @@ a time across plugins; if the read-back shows another writer, the task retries
 from the fetch, up to five times, then fails. GitHub drops a pending run when
 a third one queues, so each run also adds any published plugin release newer
 than what the index holds: a cancelled or failed update heals on the next
-plugin release. The app still installs official plugins from the client
-release, so the client build keeps shipping the packages until the app reads
-the index (PAR-020).
+plugin release. The app installs official plugins only from this index, so
+publish a plugin release before a client that offers it ships.
 
 `last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
 in-app updater, `mise run release:version-check` and the release workflows

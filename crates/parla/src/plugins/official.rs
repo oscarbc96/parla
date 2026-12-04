@@ -1,27 +1,31 @@
-//! The official plugins the app knows about: their id, the name and
-//! description the UI shows, and (from build time) the package file and its
-//! SHA-256.
+//! The official plugins the app knows about: their id and the name and
+//! description the UI shows.
 //!
-//! The app ships no plugin code. `crates/parla/build.rs` reads
-//! `target/plugins/packages/index.json` (written by `mise run client-plugins:package`
-//! from the same packages the release uploads) and embeds only this metadata.
-//! Without it the catalog entry has no package and the app says the plugin is
-//! not available in this build. The catalog also embeds each plugin's
-//! `plugin.toml`, so the Settings page can describe permissions and settings
-//! before a package has been installed. An installed package's manifest wins.
+//! The app ships no plugin code and no package list: which package to
+//! install comes from the signed plugin index ([`super::index`]), which the
+//! manager fetches at run time ([`super::manager::PluginManager::package`]).
+//! A build without the index key has no package and says the plugin is not
+//! available. The catalog embeds each plugin's `plugin.toml`, so the
+//! Settings page can describe permissions and settings before a package has
+//! been installed. An installed package's manifest wins.
 
 use std::sync::{Arc, OnceLock};
 
 use client_plugin_host::manifest::{Manifest, ManifestSource, parse};
 use components::icon::IconName;
 
-/// One official plugin's package, as built for this binary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The package to install for one official plugin: the signed index's
+/// selected entry, or a row of the local packer index in a debug build.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageMeta {
-    pub version: &'static str,
-    /// The `.parlaclientplugin` asset name of the release.
-    pub file: &'static str,
+    pub version: semver::Version,
+    /// The `.parlaclientplugin` asset name.
+    pub file: String,
     pub sha256: [u8; 32],
+    /// Where it is downloaded from (empty for a local package).
+    pub url: String,
+    /// The plugin API the index lists (`None` for a local package).
+    pub api: Option<(u16, u16)>,
 }
 
 /// What the plugin contributes; the settings page shows a different card for
@@ -50,8 +54,6 @@ pub struct Official {
     pub kind: OfficialKind,
     /// Its own glyph: the store card's and the install dialog's tile.
     pub glyph: IconName,
-    /// `None` when this build has no package (no index at build time).
-    pub package: Option<PackageMeta>,
 }
 
 const GIPHY_HOSTS: &[&str] = &[
@@ -111,7 +113,6 @@ const DEFS: [Definition; 3] = [
     },
 ];
 
-include!(concat!(env!("OUT_DIR"), "/official_packages.rs"));
 include!(concat!(env!("OUT_DIR"), "/official_manifests.rs"));
 
 /// The catalog copy of `id`'s manifest, parsed once. Only metadata: no wasm,
@@ -141,17 +142,6 @@ pub fn manifest_source(id: &str) -> Option<&'static str> {
         .map(|(_, toml)| *toml)
 }
 
-fn package_for(id: &str) -> Option<PackageMeta> {
-    BUILD_PACKAGES
-        .iter()
-        .find(|(package_id, ..)| *package_id == id)
-        .map(|(_, version, file, sha256)| PackageMeta {
-            version,
-            file,
-            sha256: *sha256,
-        })
-}
-
 fn official(def: &Definition) -> Official {
     Official {
         id: def.id,
@@ -161,7 +151,6 @@ fn official(def: &Definition) -> Official {
         key_url: def.key_url,
         kind: def.kind,
         glyph: def.glyph,
-        package: package_for(def.id),
     }
 }
 

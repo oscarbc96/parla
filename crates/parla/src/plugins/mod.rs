@@ -11,6 +11,7 @@ pub mod consent;
 pub mod denied;
 pub mod download;
 pub mod exec;
+pub mod index;
 pub mod manager;
 pub mod official;
 pub mod previews;

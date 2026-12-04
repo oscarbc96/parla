@@ -27,11 +27,11 @@ function run(args: string[], env: Record<string, string | undefined>) {
 }
 
 /**
- * A throwaway repo root (found through the git shim) with the committed icons
- * and plugin index, and shims for git, cargo and mise. `cargo packager` writes
+ * A throwaway repo root (found through the git shim) with the committed icons,
+ * and shims for git, cargo and mise. `cargo packager` writes
  * the file names cargo-packager 0.11.8 gives each format.
  */
-function repoWithShims(opts: { icons?: boolean; index?: boolean } = {}) {
+function repoWithShims(opts: { icons?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "parla-release-pkg-"));
   const repo = join(dir, "repo");
   const bin = join(dir, "bin");
@@ -43,10 +43,6 @@ function repoWithShims(opts: { icons?: boolean; index?: boolean } = {}) {
       writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
     }
     writeFileSync(join(repo, "assets/icons/app/icon.ico"), "ico");
-  }
-  if (opts.index !== false) {
-    mkdirSync(join(repo, "target/plugins/packages"), { recursive: true });
-    writeFileSync(join(repo, "target/plugins/packages/index.json"), "[]");
   }
   const tools: Record<string, string> = {
     git: `printf '%s\\n' ${sh(repo)}\n`,
@@ -156,14 +152,13 @@ exit 0
     expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
-  test("packs the official plugins first when no index was downloaded", () => {
-    const t = repoWithShims({ index: false });
-    const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
-    expect(out.code, out.stderr).toBe(0);
-    const calls = t.calls();
-    const pack = calls.indexOf("mise run client-plugins:package");
-    expect(pack).toBeGreaterThanOrEqual(0);
-    expect(pack).toBeLessThan(calls.findIndex((l) => l.startsWith("cargo build ")));
+  test("packs no plugins: the app installs them from the signed plugin index", () => {
+    for (const script of ["linux.sh", "windows.sh"]) {
+      const t = repoWithShims();
+      const out = run(["sh", join(root, "scripts/release", script)], t.env);
+      expect(out.code, out.stderr).toBe(0);
+      expect(t.calls(), script).not.toContain("mise run client-plugins:package");
+    }
   });
 
   test("renders the app icons when one is missing", () => {
@@ -257,9 +252,10 @@ describe("release workflow", () => {
     expect(j).toContain("Parla-*-linux-amd64.deb");
     expect(j).toContain("Parla-*-linux-x86_64.AppImage");
     expect(j).toContain("Parla-*-x86_64-unknown-linux-gnu.cdx.json");
-    // The same plugin packages as the macOS build; publish uploads them.
-    expect(j).toContain("needs: plugins");
-    expect(j).toContain("name: release-client-plugins");
+    // Nothing to wait for: plugins are not built into the app.
+    expect(j).not.toContain("needs:");
+    expect(j).not.toContain("release-client-plugins");
+    expect(j).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
   });
 
   test("the windows-build job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
@@ -271,12 +267,8 @@ describe("release workflow", () => {
     expect(j).toContain("name: release-windows");
     expect(j).toContain("Parla-*-windows-x64-setup.exe");
     expect(j).toContain("Parla-*-x86_64-pc-windows-msvc.cdx.json");
-    expect(j).toContain("needs: plugins");
-  });
-
-  test("the plugins job hands the plugin index to every platform", () => {
-    expect(job("plugins")).toContain("mise run client-plugins:package");
-    expect(job("plugins")).toContain("target/plugins/packages/index.json");
+    expect(j).not.toContain("needs:");
+    expect(j).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
   });
 
   describe("parallel macOS build", () => {
@@ -285,19 +277,21 @@ describe("release workflow", () => {
     const download = (j: any, name: string) =>
       uses(j, "actions/download-artifact").find((s: any) => s.with.name === name);
 
-    test("plugins are built once, before every platform, and checked before compiling anything", () => {
-      const p = jobs.plugins;
-      expect(p.needs).toBeUndefined();
-      expect(p["runs-on"]).toStartWith("ubuntu-");
-      const runs = p.steps.map((s: any) => s.run ?? "").join("\n");
-      expect(runs).toContain("mise run release:version-check");
-      expect(runs).toContain("mise run i18n:check");
-      expect(uses(p, "actions/upload-artifact").map((s: any) => s.with.name)).toEqual(["release-client-plugins"]);
-      for (const name of ["macos-binary", "linux-build", "windows-build"]) {
-        expect(jobs[name].needs, name).toBe("plugins");
-        expect(download(jobs[name], "release-client-plugins")?.with.path, name).toBe("target/plugins/packages");
+    test("no plugin packages are built or downloaded; the release is checked before compiling", () => {
+      expect(jobs.plugins).toBeUndefined();
+      for (const name of ["macos-binary", "linux-build", "windows-build", "publish"]) {
+        expect(download(jobs[name], "release-client-plugins"), name).toBeUndefined();
+        expect(JSON.stringify(jobs[name]), name).not.toContain("PARLA_PREBUILT_CLIENT_PLUGINS");
       }
-      expect(download(jobs.publish, "release-client-plugins")?.with.path).toBe("target/plugins/packages");
+      for (const name of ["macos-binary", "linux-build", "windows-build"]) {
+        expect(jobs[name].needs, name).toBeUndefined();
+      }
+      const steps = jobs["macos-binary"].steps;
+      const at = (re: RegExp) => steps.findIndex((s: any) => re.test(s.run ?? ""));
+      expect(at(/release:version-check/)).toBeGreaterThanOrEqual(0);
+      expect(at(/i18n:check/)).toBeGreaterThanOrEqual(0);
+      expect(at(/release:version-check/)).toBeLessThan(at(/release:app/));
+      expect(at(/i18n:check/)).toBeLessThan(at(/release:app/));
     });
 
     test("each architecture compiles on its own runner with its own Cargo cache", () => {
@@ -308,8 +302,8 @@ describe("release workflow", () => {
       const build = b.steps.find((s: any) => /release:app/.test(s.run ?? ""));
       expect(build.run).toBe("mise run release:app -- --binary");
       expect(build.env.PARLA_RELEASE_TARGETS).toBe("${{ matrix.target }}");
-      expect(build.env.PARLA_PREBUILT_CLIENT_PLUGINS).toBe("1");
       expect(build.env.PARLA_UPDATE_PUBLIC_KEY).toBe("${{ vars.PARLA_UPDATE_PUBLIC_KEY }}");
+      expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
       const up = uses(b, "actions/upload-artifact");
       expect(up.map((s: any) => s.with.name)).toEqual(["release-binary-${{ matrix.target }}"]);
       expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
@@ -362,13 +356,13 @@ describe("release workflow", () => {
       expect(unsigned[0].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
     });
 
-    test("publish downloads all three signed variants and still ships the plugin packages", () => {
+    test("publish downloads all three signed variants and ships no plugin packages", () => {
       const d = uses(jobs.publish, "actions/download-artifact").find((s: any) => s.with.pattern);
       expect(d.with.pattern).toBe("release-signed-*");
       expect(d.with["merge-multiple"]).toBe(true);
       expect(d.with.path).toBe("target/release-assets");
       const up = jobs.publish.steps.find((s: any) => s.name === "Upload release assets").run;
-      expect(up).toContain("target/plugins/packages/*.parlaclientplugin");
+      expect(up).not.toContain("parlaclientplugin");
     });
   });
 

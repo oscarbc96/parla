@@ -11,9 +11,9 @@ and Parla never sees or stores a GitHub token.
 ## Install it
 
 Open **Settings > Plugins**, find **GitHub** in the **Link previews**
-section and choose **Install**. As with GIPHY and KLIPY, Parla downloads the
-plugin's package from the Parla GitHub release for the version you are running,
-verifies its SHA-256 checksum and only then installs it. A download that does
+section and choose **Install**. As with GIPHY and KLIPY, Parla finds the
+plugin in the signed plugin index, downloads its package from the plugin's own
+GitHub release, verifies its SHA-256 checksum and only then installs it. A download that does
 not match installs nothing. If no `gh` can be found, **Install** stays disabled
 until you install the GitHub CLI or give its path on the card.
 

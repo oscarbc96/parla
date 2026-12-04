@@ -67,7 +67,10 @@ const CRASH_LIMIT: u32 = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 /// `activate`'s deadline (`lifecycle.activate` in the plugin API).
 const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
-/// Debug builds read packages from here when set (`mise run client-plugins:package`).
+/// Debug builds read packages and the packer's unsigned `index.json` from
+/// here when set (`mise run client-plugins:package`), instead of the signed
+/// index.
+#[cfg(debug_assertions)]
 const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_CLIENT_PLUGINS_DIR";
 /// How long [`PluginManager::program_found`] keeps its answer.
 pub const PROGRAM_FOUND_FOR: Duration = Duration::from_secs(30);
@@ -104,8 +107,16 @@ pub struct ManagerConfig {
     pub store: Option<Arc<dyn store::AppStore>>,
     /// `app.db` itself, opened on the installer's first use.
     pub sqlite: Option<store_sqlite::SqliteStore>,
-    /// Whether the catalog's package metadata is used (tests turn it off).
+    /// Whether official packages are offered at all (tests turn it off).
     packages: bool,
+    /// The plugin index's public keys; empty: no index, no official package.
+    index_keys: Vec<String>,
+    /// Where the last good index and its signature are kept (`<data_dir>`).
+    /// `None` keeps it in memory only.
+    index_cache_dir: Option<PathBuf>,
+    /// A folder with packages and the packer's unsigned `index.json`, used
+    /// instead of the signed index (debug builds, tests).
+    local_packages: Option<PathBuf>,
     /// Where a package comes from (tests script it).
     downloader: Arc<dyn Downloader>,
     /// Where the plugin's `ui` calls go. The app hops them to the UI thread;
@@ -138,6 +149,12 @@ impl ManagerConfig {
             store: None,
             sqlite: None,
             packages: true,
+            index_keys: super::index::public_keys(),
+            index_cache_dir: None,
+            #[cfg(debug_assertions)]
+            local_packages: std::env::var_os(OFFICIAL_PLUGINS_DIR).map(PathBuf::from),
+            #[cfg(not(debug_assertions))]
+            local_packages: None,
             downloader: Arc::new(HttpDownloader::new()),
             ui: Arc::new(NoUi),
             confirmer: None,
@@ -187,6 +204,26 @@ impl ManagerConfig {
     /// turns that plugin off ([`super::safe_mode`]).
     pub fn with_loading_marker(mut self, marker: Arc<LoadingMarker>) -> Self {
         self.loading_marker = Some(marker);
+        self
+    }
+
+    /// The plugin index's public keys (the build's baked-in ones by default).
+    pub fn with_index_keys(mut self, keys: Vec<String>) -> Self {
+        self.index_keys = keys;
+        self
+    }
+
+    /// Keeps the last good plugin index in `dir`, for offline launches.
+    pub fn with_index_cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.index_cache_dir = Some(dir.into());
+        self
+    }
+
+    /// Reads official packages from `dir` and its unsigned `index.json`
+    /// (what `mise run client-plugins:package` writes) instead of the signed
+    /// index.
+    pub fn with_local_packages(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.local_packages = Some(dir.into());
         self
     }
 
@@ -415,6 +452,16 @@ struct State {
     /// Installed plugins the last load could not run, with the reason
     /// (bounded by the installed plugins).
     incompatible: Mutex<HashMap<String, String>>,
+    /// The last verified plugin index (one), or the local packer index.
+    index: Mutex<Option<Arc<CurrentIndex>>>,
+    /// Whether the on-disk index cache was read (once per launch).
+    index_cache_read: AtomicBool,
+}
+
+/// Where official packages come from right now.
+enum CurrentIndex {
+    Signed(super::index::Index),
+    Local(Vec<super::index::LocalEntry>),
 }
 
 impl State {
@@ -586,6 +633,8 @@ impl PluginManager {
                 found: Mutex::new(None),
                 gens: Mutex::new(HashMap::new()),
                 incompatible: Mutex::new(HashMap::new()),
+                index: Mutex::new(None),
+                index_cache_read: AtomicBool::new(false),
             }),
             secrets,
             secret_remover,
@@ -654,6 +703,14 @@ impl PluginManager {
         drop(guard);
         if first {
             self.migrate_renamed(plugins).await;
+            // The network only when an official plugin is installed or needs
+            // a reinstall; otherwise the cached index is enough until the
+            // Plugins page opens or an install starts.
+            if self.official_installed_or_incompatible() {
+                self.refresh_index().await;
+            } else {
+                self.read_index_cache();
+            }
             self.reinstall_incompatible(plugins).await;
         }
         Ok(())
@@ -889,8 +946,13 @@ impl PluginManager {
     /// plugin replaces the first.
     pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, InstallFailure> {
         let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
-        let Some(package) = official.package.filter(|_| self.state.config.packages) else {
-            crate::log::warn(&format!("plugin {id}: no package in this build"));
+        if !self.state.config.packages {
+            return Err(InstallFailure::NotInBuild);
+        }
+        // An install start reads the newest index (or keeps the cached one).
+        self.refresh_index().await;
+        let Some(package) = self.package(id) else {
+            crate::log::warn(&format!("plugin {id}: no package in the plugin index"));
             return Err(InstallFailure::NotInBuild);
         };
         // The UI disables Install until every declared program resolves. Do
@@ -912,7 +974,7 @@ impl PluginManager {
         }
         // An earlier staged package for this plugin goes first.
         self.drop_pending(official.id);
-        let bytes = self.download(official.id, package).await?;
+        let bytes = self.download(official.id, &package).await?;
         self.ensure_installer().await.map_err(|e| {
             crate::log::warn(&format!("plugin {id}: installer: {e:?}"));
             InstallFailure::Failed
@@ -930,6 +992,24 @@ impl PluginManager {
         let staged = installer
             .stage_from_bytes(&bytes, package.sha256)
             .map_err(|e| install_failure(id, e))?;
+        // The package must be the one the index describes, not only bytes
+        // with its checksum: same id, version and plugin API.
+        let m = staged.manifest();
+        if m.id.as_str() != id
+            || m.version != package.version
+            || package.api.is_some_and(|api| api != m.api)
+        {
+            crate::log::warn(&format!(
+                "plugin {id}: the package says {} {} api {}.{}, the index {} {:?}",
+                m.id.as_str(),
+                m.version,
+                m.api.0,
+                m.api.1,
+                package.version,
+                package.api
+            ));
+            return Err(InstallFailure::Verification);
+        }
         let consent = installer
             .consent_request(&staged)
             .await
@@ -1186,23 +1266,193 @@ impl PluginManager {
         Ok(removed.secrets_error)
     }
 
-    async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, InstallFailure> {
-        #[cfg(debug_assertions)]
-        if let Some(dir) = std::env::var_os(OFFICIAL_PLUGINS_DIR) {
-            let path = PathBuf::from(dir).join(package.file);
+    /// The package an install of official plugin `id` uses now: the signed
+    /// index's newest entry this app can run, or the local packer index's
+    /// row. `None` before an index was read, without a key, or when no entry
+    /// fits. Memory only: no disk or network.
+    pub fn package(&self, id: &str) -> Option<PackageMeta> {
+        if !self.state.config.packages {
+            return None;
+        }
+        let current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        match &*current {
+            CurrentIndex::Local(rows) => rows.iter().find(|r| r.id == id).map(|r| PackageMeta {
+                version: r.version.clone(),
+                file: r.file.clone(),
+                sha256: r.sha256,
+                url: String::new(),
+                api: None,
+            }),
+            CurrentIndex::Signed(index) => {
+                let app = semver::Version::parse(&self.state.config.app_version).ok()?;
+                let e = super::index::select(index, id, &app, parla_client_plugin_api::supports)?;
+                Some(PackageMeta {
+                    version: e.version.clone(),
+                    file: e.file.clone(),
+                    sha256: e.sha256,
+                    url: e.url(),
+                    api: Some(e.api),
+                })
+            }
+        }
+    }
+
+    /// Whether an official plugin is installed or failed to load for its
+    /// plugin API (and needs a reinstall from the index).
+    fn official_installed_or_incompatible(&self) -> bool {
+        let incompatible = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        official::all().any(|o| self.state.is_installed(o.id) || incompatible.contains_key(o.id))
+    }
+
+    /// Fetches the signed plugin index once, verifies it and keeps it (in
+    /// memory and in the cache folder) unless it is older than the one held.
+    /// Called at launch with an official plugin installed, when the Plugins
+    /// page opens and when an install starts; never on a timer. Offline or
+    /// on a bad index the last good one stays. Without a key nothing is
+    /// fetched.
+    pub async fn refresh_index(&self) {
+        let config = &self.state.config;
+        if !config.packages {
+            return;
+        }
+        if let Some(dir) = &config.local_packages {
+            let rows = std::fs::read(dir.join(super::index::INDEX_FILE))
+                .map(|b| super::index::parse_local(&b))
+                .unwrap_or_else(|e| {
+                    crate::log::warn(&format!("plugin index: cannot read the local index: {e}"));
+                    Vec::new()
+                });
+            self.set_index(CurrentIndex::Local(rows));
+            return;
+        }
+        if config.index_keys.is_empty() {
+            return;
+        }
+        self.read_index_cache();
+        let fetch = |file: &'static str| {
+            let url = super::index::index_url(file);
+            let downloader = config.downloader.clone();
+            async move { downloader.fetch(&url).await }
+        };
+        let (bytes, sig) = match futures::future::join(
+            fetch(super::index::INDEX_FILE),
+            fetch(super::index::SIG_FILE),
+        )
+        .await
+        {
+            (Ok(bytes), Ok(sig)) => (bytes, sig),
+            (Err(e), _) | (_, Err(e)) => {
+                crate::log::info(&format!("plugin index: not fetched: {e}"));
+                return;
+            }
+        };
+        let Ok(sig) = String::from_utf8(sig) else {
+            crate::log::warn("plugin index: the signature is not text");
+            return;
+        };
+        match self.accept_index(&bytes, &sig) {
+            Ok(true) => self.write_index_cache(&bytes, &sig),
+            Ok(false) => {}
+            Err(e) => crate::log::warn(&format!("plugin index: refused: {e}")),
+        }
+    }
+
+    /// Verifies an index and keeps it unless it is older than the one held.
+    /// `Ok(true)` when it was kept.
+    fn accept_index(&self, bytes: &[u8], sig: &str) -> Result<bool, super::index::IndexError> {
+        let index = super::index::verify(bytes, sig, &self.state.config.index_keys)?;
+        let mut current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let last = match current.as_deref() {
+            Some(CurrentIndex::Signed(held)) => Some(held.sequence),
+            _ => None,
+        };
+        super::index::accept(&index, last)?;
+        if last == Some(index.sequence) {
+            return Ok(false);
+        }
+        *current = Some(Arc::new(CurrentIndex::Signed(index)));
+        Ok(true)
+    }
+
+    fn set_index(&self, index: CurrentIndex) {
+        *self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(index));
+    }
+
+    /// Reads the cached index once per launch, verified like a fetched one.
+    fn read_index_cache(&self) {
+        if self.state.config.index_keys.is_empty()
+            || self.state.index_cache_read.swap(true, Ordering::Relaxed)
+        {
+            return;
+        }
+        let Some(dir) = &self.state.config.index_cache_dir else {
+            return;
+        };
+        let (Ok(bytes), Ok(sig)) = (
+            std::fs::read(dir.join(super::index::INDEX_FILE)),
+            std::fs::read_to_string(dir.join(super::index::SIG_FILE)),
+        ) else {
+            return;
+        };
+        if let Err(e) = self.accept_index(&bytes, &sig) {
+            crate::log::warn(&format!("plugin index: the cached copy is refused: {e}"));
+        }
+    }
+
+    /// Keeps the index and its signature for offline launches. Each file is
+    /// replaced whole; a pair torn by a crash fails verification and is
+    /// ignored.
+    fn write_index_cache(&self, bytes: &[u8], sig: &str) {
+        let Some(dir) = &self.state.config.index_cache_dir else {
+            return;
+        };
+        let write = |name: &str, data: &[u8]| -> std::io::Result<()> {
+            std::fs::create_dir_all(dir)?;
+            let tmp = dir.join(format!("{name}.tmp"));
+            std::fs::write(&tmp, data)?;
+            std::fs::rename(&tmp, dir.join(name))
+        };
+        if let Err(e) = write(super::index::INDEX_FILE, bytes)
+            .and_then(|()| write(super::index::SIG_FILE, sig.as_bytes()))
+        {
+            crate::log::warn(&format!("plugin index: not cached: {e}"));
+        }
+    }
+
+    async fn download(&self, id: &str, package: &PackageMeta) -> Result<Vec<u8>, InstallFailure> {
+        if let Some(dir) = &self.state.config.local_packages {
+            let path = dir.join(&package.file);
             return std::fs::read(&path).map_err(|e| {
                 crate::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
                 InstallFailure::Download
             });
         }
-        let url = crate::updates::package::release_download_url(
-            &self.state.config.app_version,
-            package.file,
-        );
-        self.state.config.downloader.fetch(&url).await.map_err(|e| {
-            crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
-            download_failure(&e)
-        })
+        self.state
+            .config
+            .downloader
+            .fetch(&package.url)
+            .await
+            .map_err(|e| {
+                crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
+                download_failure(&e)
+            })
     }
 
     /// The catalog providers in `gifs.providers` order, reading each one's key
@@ -1252,11 +1502,16 @@ impl PluginManager {
     }
 
     fn state_for(&self, official: Official, plugins: &PluginsSettings) -> ProviderState {
-        if official.package.is_none() || !self.state.config.packages {
+        if !self.state.config.packages {
             return ProviderState::Unavailable;
         }
+        // An installed plugin runs whether or not the index is reachable.
         if !self.state.is_installed(official.id) {
-            return ProviderState::NotInstalled;
+            return if self.package(official.id).is_some() {
+                ProviderState::NotInstalled
+            } else {
+                ProviderState::Unavailable
+            };
         }
         let has_key = self.key_known(official.id);
         if enabled(plugins, official.id) && has_key != Some(false) {
@@ -1331,7 +1586,7 @@ impl PluginManager {
         gifs: &GifSettings,
         plugins: &PluginsSettings,
     ) -> Result<GifPage, GifError> {
-        let Some(_official) = official::get(id).filter(|o| o.package.is_some()) else {
+        let Some(_official) = official::get(id).filter(|_| self.state.config.packages) else {
             return Err(GifError::NeedsSetup);
         };
         self.load_installed(plugins).await?;
@@ -2739,6 +2994,8 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
     let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_loading_marker(marker)
+        // The last good plugin index, for offline launches.
+        .with_index_cache_dir(settings::paths::data_dir().join("plugin-index"))
         .with_ui(ui)
         // A plugin's writes are confirmed in the app's own prompt window,
         // the one MCP writes use; both share its one-at-a-time queue.

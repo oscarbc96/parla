@@ -4,6 +4,7 @@
 
 pub mod call_fake;
 pub mod mcp_env;
+pub mod plugin_index;
 
 use std::path::PathBuf;
 use std::sync::Arc;

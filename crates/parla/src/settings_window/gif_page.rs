@@ -436,7 +436,8 @@ fn rows(s: &Settings, cx: &gpui::App) -> Vec<Row> {
                 enabled: s.plugins.entry(o.id).is_some_and(|e| e.enabled),
                 key_saved: None,
                 installed: false,
-                unavailable: o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>(),
+                // No manager, no plugin index.
+                unavailable: !cx.has_global::<PinnedCatalogPackaged>(),
             })
             .collect(),
     }
@@ -472,7 +473,7 @@ fn github_state(s: &Settings, cx: &gpui::App) -> (bool, bool) {
     });
     let state = manager_state.flatten().unwrap_or_else(|| {
         if crate::plugins::official::get(GH_PLUGIN)
-            .is_none_or(|o| o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>())
+            .is_none_or(|_| !cx.has_global::<PinnedCatalogPackaged>())
         {
             ProviderState::Unavailable
         } else if s.plugins.entry(GH_PLUGIN).is_some() {
@@ -2785,6 +2786,8 @@ impl SettingsView {
                 // An install from a previous session lives in the plugins
                 // folder; open it so the page offers Uninstall, not Install.
                 manager.refresh(&plugins).await;
+                // Opening the page reads the newest plugin index.
+                manager.refresh_index().await;
                 manager.prime_keys().await;
             };
             match handle {

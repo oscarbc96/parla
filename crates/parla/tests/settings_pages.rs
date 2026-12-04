@@ -17,6 +17,8 @@ use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::exec::ExecResolver;
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::official;
+
+use crate::support::plugin_index::{WithIndex, signed_index};
 use parla::plugins::secrets::MemorySecrets;
 use parla::settings_window::{
     AdvancedChange, CallsChange, GithubExecState, McpChange, McpWorkspaceField, Page, PluginChange,
@@ -24,7 +26,6 @@ use parla::settings_window::{
     github_exec_write_lines, github_pattern_lines, mcp_client_config, step,
 };
 use settings::{ConfigPaths, JoinWith, SettingsStore, WorkspaceKey};
-use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
@@ -70,9 +71,37 @@ fn reload(vcx: &mut VisualTestContext) {
 fn empty_plugin_manager(cx: &mut TestAppContext, paths: &ConfigPaths) {
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
-        .with_store(Arc::new(MemoryAppStore::default()))
+        .with_store(Arc::new(MemoryAppStore::default()));
+    let manager = indexed_manager(config, &[], Vec::new());
+    cx.update(|cx| cx.set_global(manager));
+}
+
+/// A manager whose signed test index lists every official plugin; the ones
+/// in `packages` with their real bytes, the others with `fallback`, which
+/// downloads answer with.
+fn indexed_manager(
+    config: ManagerConfig,
+    packages: &[(&str, &[u8])],
+    fallback: Vec<u8>,
+) -> PluginManager {
+    let ids: Vec<&'static str> = official::all().map(|o| o.id).collect();
+    let listed: Vec<(&str, &[u8])> = ids
+        .iter()
+        .map(|id| {
+            packages
+                .iter()
+                .find(|(p, _)| p == id)
+                .map_or((*id, fallback.as_slice()), |(p, b)| (*p, *b))
+        })
+        .collect();
+    let index = signed_index(&listed);
+    let body = packages
+        .first()
+        .map_or(fallback.clone(), |(_, b)| b.to_vec());
+    let config = config
         .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-        .with_downloader(Arc::new(OnePackage(Vec::new())));
+        .with_index_keys(vec![index.key.clone()])
+        .with_downloader(WithIndex::new(index, Arc::new(OnePackage(body))));
     let secrets = Arc::new(MemorySecrets::new());
     let manager = PluginManager::with_parts(
         config,
@@ -80,7 +109,8 @@ fn empty_plugin_manager(cx: &mut TestAppContext, paths: &ConfigPaths) {
         secrets,
         Arc::new(parla::plugins::backend::HttpTransport::new()),
     );
-    cx.update(|cx| cx.set_global(manager));
+    futures::executor::block_on(manager.refresh_index());
+    manager
 }
 
 fn click(vcx: &mut VisualTestContext, id: &str) {
@@ -266,10 +296,6 @@ fn repo_root() -> PathBuf {
 /// A manager whose download answers with the GIPHY package built from
 /// `target/plugins`; `None` (skip) without a matching package.
 fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
-    let Some(package) = parla::plugins::official::get("giphy").and_then(|o| o.package) else {
-        eprintln!("skipped: GIPHY has no package; run `mise run client-plugins:package`");
-        return None;
-    };
     let wasm = repo_root().join("target/plugins/giphy.wasm");
     if !wasm.is_file() {
         eprintln!("skipped: giphy.wasm is missing; run `mise run client-plugins:build`");
@@ -285,26 +311,10 @@ fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
             return None;
         }
     };
-    let sha: [u8; 32] = Sha256::digest(&bytes).into();
-    if sha != package.sha256 {
-        eprintln!(
-            "skipped: giphy's package differs; run `mise run client-plugins:package` and rebuild"
-        );
-        return None;
-    }
-    let secrets = Arc::new(MemorySecrets::new());
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
-        .with_store(Arc::new(store::MemoryAppStore::default()))
-        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-        .with_downloader(Arc::new(OnePackage(bytes)));
-    let manager = PluginManager::with_parts(
-        config,
-        secrets.clone(),
-        secrets,
-        Arc::new(parla::plugins::backend::HttpTransport::new()),
-    );
-    Some(manager)
+        .with_store(Arc::new(store::MemoryAppStore::default()));
+    Some(indexed_manager(config, &[("giphy", &bytes)], Vec::new()))
 }
 
 /// Installs GIPHY from the package built from `target/plugins` so the page
@@ -415,10 +425,12 @@ fn plugin_browser_install_asks_for_consent_first(cx: &mut TestAppContext) {
 #[gpui::test]
 fn plugin_browser_disables_install_without_gh(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
-    if official::get("github").is_none_or(|o| o.package.is_none()) {
-        eprintln!("skipped: the GitHub plugin has no package in this build");
+    if official::get("github").is_none() {
+        eprintln!("skipped: the GitHub plugin is not in the catalog");
         return;
     }
+    // The signed index lists the plugin, so the browser offers it.
+    empty_plugin_manager(cx, &paths);
     let pin = |cx: &mut gpui::App, detected: Option<PathBuf>| {
         cx.set_global(GithubExecState {
             detected,
@@ -1343,8 +1355,8 @@ fn github_install_follows_the_resolved_gh_path() {
     );
 
     // The manager agrees with the disabled button: without gh it stages no
-    // package at all. Skip only when this build has no packaged plugin.
-    if official::get("github").and_then(|o| o.package).is_some() {
+    // package at all.
+    if official::get("github").is_some() {
         let missing = dir.path().join("settings-missing.json");
         std::fs::write(
             &missing,
@@ -1353,16 +1365,8 @@ fn github_install_follows_the_resolved_gh_path() {
         .unwrap();
         let config = ManagerConfig::new(paths.root.join("cache"), missing)
             .with_plugins_dir(paths.plugins_dir.clone())
-            .with_store(Arc::new(MemoryAppStore::default()))
-            .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-            .with_downloader(Arc::new(OnePackage(Vec::new())));
-        let secrets = Arc::new(MemorySecrets::new());
-        let manager = PluginManager::with_parts(
-            config,
-            secrets.clone(),
-            secrets,
-            Arc::new(parla::plugins::backend::HttpTransport::new()),
-        );
+            .with_store(Arc::new(MemoryAppStore::default()));
+        let manager = indexed_manager(config, &[], Vec::new());
         // Refused before downloading, with the reason the card shows.
         let err = futures::executor::block_on(manager.prepare_install("github")).unwrap_err();
         assert_eq!(
@@ -1374,7 +1378,7 @@ fn github_install_follows_the_resolved_gh_path() {
 
 #[gpui::test]
 fn github_install_state_follows_the_resolved_gh(cx: &mut TestAppContext) {
-    if official::get("github").and_then(|o| o.package).is_none() {
+    if official::get("github").is_none() {
         return;
     }
     let (_dir, paths) = setup(cx);
@@ -1528,18 +1532,15 @@ fn install_github(
     paths: &ConfigPaths,
     gh: &Path,
 ) -> Option<Arc<MemoryAppStore>> {
-    let package = official::get("github").and_then(|o| o.package)?;
-    let bytes = std::fs::read(
-        repo_root()
-            .join("target/plugins/packages")
-            .join(package.file),
-    )
-    .ok()?;
     let wasm = repo_root().join("target/plugins/github.wasm");
     if !wasm.is_file() {
         eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:build`");
         return None;
     }
+    let bytes =
+        client_plugin_host::package::pack_source(&repo_root().join("plugins/client/github"), &wasm)
+            .map_err(|e| eprintln!("skipped: cannot pack github: {e}"))
+            .ok()?;
     let seed = serde_json::json!({
         "plugins": {
             "github": {
@@ -1552,16 +1553,8 @@ fn install_github(
     let store = Arc::new(MemoryAppStore::default());
     let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
-        .with_store(store.clone())
-        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-        .with_downloader(Arc::new(OnePackage(bytes)));
-    let secrets = Arc::new(MemorySecrets::new());
-    let manager = PluginManager::with_parts(
-        config,
-        secrets.clone(),
-        secrets,
-        Arc::new(parla::plugins::backend::HttpTransport::new()),
-    );
+        .with_store(store.clone());
+    let manager = indexed_manager(config, &[("github", &bytes)], Vec::new());
     if let Err(e) = futures::executor::block_on(manager.install("github")) {
         eprintln!("skipped: cannot install the previewer: {e:?}");
         return None;

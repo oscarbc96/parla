@@ -38,17 +38,8 @@ case $targets in
 esac
 
 if [ "$mode" != assemble ]; then
-  # build.rs embeds the official plugin packages' hashes from this index. The
-  # release workflow builds the packages once and every platform downloads
-  # them (PARLA_PREBUILT_CLIENT_PLUGINS=1), so all binaries name the published files.
-  if [ "${PARLA_PREBUILT_CLIENT_PLUGINS-}" = 1 ]; then
-    if [ ! -f target/plugins/packages/index.json ]; then
-      echo "PARLA_PREBUILT_CLIENT_PLUGINS=1 but target/plugins/packages/index.json is missing" >&2
-      exit 1
-    fi
-  else
-    mise run client-plugins:package
-  fi
+  # Official plugins are not built in: the app installs them from the signed
+  # plugin index (PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).
   for target in $targets; do
     cargo build --release -p parla --target "$target"
   done

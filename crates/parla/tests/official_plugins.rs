@@ -113,49 +113,35 @@ fn the_github_card_matches_its_manifest() {
     }
 }
 
-/// The build embeds only the metadata of `target/plugins/packages/index.json`.
+/// The packer's local index (what a debug build reads through
+/// `PARLA_OFFICIAL_CLIENT_PLUGINS_DIR`) lists each official plugin at its
+/// catalog manifest's version, with the file it wrote and that file's digest.
 #[test]
-fn embedded_packages_match_the_packages_index() {
-    let index = repo_root().join("target/plugins/packages/index.json");
-    let text = match std::fs::read_to_string(&index) {
-        Ok(text) => text,
-        Err(_) => {
-            eprintln!(
-                "skipped: {} is missing; run `mise run client-plugins:package`",
-                index.display()
-            );
-            for o in official::all() {
-                assert_eq!(o.package, None, "{} has no index at build time", o.id);
-            }
-            return;
-        }
+fn local_packages_index_matches_the_catalog() {
+    let dir = repo_root().join("target/plugins/packages");
+    let Ok(bytes) = std::fs::read(dir.join("index.json")) else {
+        eprintln!("skipped: no local packages; run `mise run client-plugins:package`");
+        return;
     };
-    let entries: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let entries = parla::plugins::index::parse_local(&bytes);
     for o in official::all() {
-        let Some(package) = o.package else {
-            eprintln!(
-                "skipped: {} had no package at build time; rebuild after `mise run client-plugins:package`",
-                o.id
-            );
+        let Some(entry) = entries.iter().find(|e| e.id == o.id) else {
+            eprintln!("skipped: {} is not in the local packages", o.id);
             continue;
         };
-        let entry = entries
-            .iter()
-            .find(|e| e["id"] == o.id)
-            .unwrap_or_else(|| panic!("{}: in the index", o.id));
-        assert_eq!(entry["version"], package.version, "{}", o.id);
-        assert_eq!(entry["file"], package.file, "{}", o.id);
-        let sha: String = entry["sha256"].as_str().unwrap().to_owned();
-        let hex: String = package.sha256.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(sha, hex, "{}", o.id);
         let version = plugin_manifest(o.id).version.to_string();
-        assert_eq!(package.version, version, "{}", o.id);
+        assert_eq!(entry.version.to_string(), version, "{}", o.id);
         assert_eq!(
-            package.file,
+            entry.file,
             format!("{}-{version}.parlaclientplugin", o.id),
             "{}",
             o.id
         );
+        let Ok(package) = std::fs::read(dir.join(&entry.file)) else {
+            continue;
+        };
+        let sha: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&package).into();
+        assert_eq!(sha, entry.sha256, "{}", o.id);
     }
 }
 

@@ -385,11 +385,11 @@ describe("release build cache warming", () => {
     }
   });
 
-  test("a push runs only plugins and macos-binary; nothing else builds, signs or publishes", () => {
+  test("a push runs only macos-binary; nothing else builds, signs or publishes", () => {
     for (const job of ["macos-build", "linux-build", "windows-build"]) {
       expect(wf.jobs[job].if, job).toBe("github.event_name != 'push'");
     }
-    expect(wf.jobs.plugins.if).toBeUndefined();
+    expect(wf.jobs.plugins).toBeUndefined();
     expect(wf.jobs["macos-binary"].if).toBeUndefined();
     // Downstream jobs need macos-build (skipped on push) or are tag-only.
     expect(wf.jobs["macos-unsigned"].needs).toBe("macos-build");

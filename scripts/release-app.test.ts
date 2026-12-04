@@ -108,16 +108,9 @@ mkdir -p "\${out%/*}"
 exit 0
 `,
     ditto: "exit 0\n",
-    // The task runs its notice and plugin steps itself (not as mise
-    // dependencies), so the per-arch release jobs can skip them.
-    mise: `case "$*" in
-  "run client-plugins:package")
-    mkdir -p target/plugins/packages
-    printf '[]\\n' > target/plugins/packages/index.json
-    ;;
-esac
-exit 0
-`,
+    // The task runs its notice step itself (not as a mise dependency), so
+    // the per-arch release jobs can skip it.
+    mise: "exit 0\n",
   });
 }
 
@@ -241,17 +234,14 @@ describe("release app task", () => {
     expect(tools.calls().some((l) => l.startsWith("cargo run "))).toBe(false);
   });
 
-  test("builds the notice and the plugin packages before compiling", () => {
+  test("builds the notice and no plugin packages: the app installs plugins from the signed index", () => {
     const { tools } = setup();
     const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
-    const plugins = calls.indexOf("mise run client-plugins:package");
-    const notice = calls.indexOf("mise run release:notice");
-    const build = calls.findIndex((l) => l.startsWith("cargo build "));
-    expect(plugins).toBeGreaterThanOrEqual(0);
-    expect(notice).toBeGreaterThanOrEqual(0);
-    expect(plugins).toBeLessThan(build);
+    expect(calls).toContain("mise run release:notice");
+    expect(calls).not.toContain("mise run client-plugins:package");
+    expect(calls.some((l) => l.startsWith("cargo build "))).toBe(true);
   });
 
   test("--binary builds only the named targets: no lipo, notice, packaging or zip", () => {
@@ -264,7 +254,7 @@ describe("release app task", () => {
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
       "cargo build --release -p parla --target x86_64-apple-darwin",
     ]);
-    expect(calls).toContain("mise run client-plugins:package");
+    expect(calls).not.toContain("mise run client-plugins:package");
     for (const tool of ["lipo ", "ditto ", "cargo packager ", "mise run release:notice"]) {
       expect(calls.some((l) => l.startsWith(tool)), tool).toBe(false);
     }
@@ -288,7 +278,6 @@ describe("release app task", () => {
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
     expect(calls.some((l) => l.startsWith("cargo build "))).toBe(false);
-    // The binaries already embed the plugin index; assembling never rebuilds it.
     expect(calls).not.toContain("mise run client-plugins:package");
     // The notice is rendered once for the three apps.
     expect(calls.filter((l) => l === "mise run release:notice")).toHaveLength(1);
@@ -333,27 +322,6 @@ describe("release app task", () => {
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("target/x86_64-apple-darwin/release/parla");
     expect(tools.calls().some((l) => l.startsWith("lipo "))).toBe(false);
-  });
-
-  test("PARLA_PREBUILT_CLIENT_PLUGINS=1 uses the downloaded packages instead of rebuilding them", () => {
-    const { repo, tools } = setup();
-    mkdirSync(join(repo, "target/plugins/packages"), { recursive: true });
-    writeFileSync(join(repo, "target/plugins/packages/index.json"), "[]\n");
-    const out = run([join(root, "mise-tasks/release/app"), "--binary"], {
-      env: { ...tools.env, PARLA_PREBUILT_CLIENT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
-    });
-    expect(out.code, out.stderr).toBe(0);
-    expect(tools.calls()).not.toContain("mise run client-plugins:package");
-  });
-
-  test("PARLA_PREBUILT_CLIENT_PLUGINS=1 without the index fails before building", () => {
-    const { tools } = setup();
-    const out = run([join(root, "mise-tasks/release/app"), "--binary"], {
-      env: { ...tools.env, PARLA_PREBUILT_CLIENT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
-    });
-    expect(out.code).toBe(1);
-    expect(out.stderr).toContain("target/plugins/packages/index.json");
-    expect(tools.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
   test("rejects an unknown argument", () => {

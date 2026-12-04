@@ -48,8 +48,6 @@ path = "tests/perf.rs"
 # The icon and version resource of parla.exe (windows/parla.rc); only called
 # for a Windows target. Already in the tree through gpui's Windows platform.
 embed-resource = "3.0.12"
-serde = { workspace = true, features = ["derive"] }
-serde_json.workspace = true
 
 [dependencies]
 ai.path = "../ai"
@@ -62,6 +60,7 @@ gpui_platform.workspace = true
 settings.path = "../settings"
 mcp = { path = "../mcp" }
 client_plugin_host = { path = "../client_plugin_host" }
+parla_client_plugin_api = { path = "../parla_client_plugin_api" }
 client_plugin_view = { path = "../client_plugin_view" }
 uuid = { version = "1", features = ["v4"] }
 write_confirm = { path = "../write_confirm" }

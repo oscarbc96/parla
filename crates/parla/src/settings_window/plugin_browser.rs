@@ -97,9 +97,10 @@ pub(super) fn listings(
     let packaged = cx.has_global::<PinnedCatalogPackaged>();
     official::all()
         .map(|o| {
-            let latest = o
-                .package
-                .and_then(|p| semver::Version::parse(p.version).ok())
+            let package = manager.and_then(|m| m.package(o.id));
+            let available = package.is_some() || packaged;
+            let latest = package
+                .map(|p| p.version)
                 .filter(|_| !packaged)
                 .or_else(|| official::manifest(o.id).map(|m| m.version.clone()));
             let installed_manifest = manager.and_then(|m| m.installed_manifest(o.id));
@@ -118,7 +119,7 @@ pub(super) fn listings(
                 title: o.title.to_owned(),
                 description: about(o.id, l),
                 kind: o.kind,
-                available: o.package.is_some() || packaged,
+                available,
                 installed,
                 latest,
                 chips: manifest.map(|m| browser::chips(&m)).unwrap_or_default(),

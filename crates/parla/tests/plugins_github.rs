@@ -1,11 +1,11 @@
 //! The GitHub plugin end to end: the real packaged guest, a scripted
 //! `gh` executable and a scripted UI sink. No network and no real GitHub CLI
-//! is used. The package comes from `target/plugins/packages`, the same one
-//! the app downloads at runtime.
+//! is used. The package is packed from `target/plugins/github.wasm` and
+//! listed in a plugin index signed with a test key, the way the app finds a
+//! released plugin.
 //!
-//! The tests skip with a note when the package is missing or its checksum no
-//! longer matches the build's catalog (run `mise run client-plugins:package` and
-//! rebuild).
+//! The tests skip with a note when the guest is not built (run
+//! `mise run client-plugins:build`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,8 @@ use parla::plugins::backend::Transport;
 use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::official;
+
+use crate::support::plugin_index::{WithIndex, signed_index};
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::{OpenUrlHosts, ScopedUi, UiSink};
 use settings::{ConfigPaths, SettingsStore};
@@ -41,20 +43,16 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-/// The bytes of the release package, checked against the catalog digest.
+/// The package packed from the built guest and the catalog's plugin folder.
 fn packaged() -> Option<Vec<u8>> {
-    let meta = official::get(ID)?.package?;
-    let path = repo_root().join("target/plugins/packages").join(meta.file);
-    let bytes = std::fs::read(&path).ok()?;
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    if digest != meta.sha256 {
-        eprintln!(
-            "skipped: {} differs from the catalog checksum",
-            path.display()
-        );
+    let wasm = repo_root().join("target/plugins/github.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:build`");
         return None;
     }
-    Some(bytes)
+    client_plugin_host::package::pack_source(&repo_root().join("plugins/client").join(ID), &wasm)
+        .map_err(|e| eprintln!("skipped: cannot pack {ID}: {e}"))
+        .ok()
 }
 
 fn fixture_path(name: &str) -> PathBuf {
@@ -309,13 +307,18 @@ fn build_manager_with(
     package: &[u8],
     confirmer: Option<&Arc<ScriptedConfirmer>>,
 ) -> PluginManager {
+    let index = signed_index(&[(ID, package)]);
     let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(store.clone())
         .with_compiler_program(shared_compiler(&paths.root))
-        .with_downloader(Arc::new(ScriptedDownload {
-            bytes: Mutex::new(Some(package.to_vec())),
-        }))
+        .with_index_keys(vec![index.key.clone()])
+        .with_downloader(WithIndex::new(
+            index,
+            Arc::new(ScriptedDownload {
+                bytes: Mutex::new(Some(package.to_vec())),
+            }),
+        ))
         .with_ui(ui.clone());
     if let Some(confirmer) = confirmer {
         config = config.with_confirmer(confirmer.clone());
@@ -398,9 +401,14 @@ impl Harness {
     }
 
     fn check_package(&self) {
-        let meta = official::get(ID).unwrap().package.unwrap();
+        runtime().block_on(self.manager.refresh_index());
+        let meta = self
+            .manager
+            .package(ID)
+            .expect("the index lists the plugin");
         let digest: [u8; 32] = Sha256::digest(&self.package).into();
         assert_eq!(digest, meta.sha256);
+        assert_eq!(meta.version, official::manifest(ID).unwrap().version);
     }
 }
 
@@ -487,7 +495,6 @@ fn packaged_catalog_entry_matches_the_release_file() {
     };
     let h = Harness::new(package, &scripted_gh(temp_dir().path(), "pr.json"));
     h.check_package();
-    assert!(official::get(ID).unwrap().package.is_some());
 }
 
 fn temp_dir() -> tempfile::TempDir {

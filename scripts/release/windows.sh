@@ -23,14 +23,6 @@ fi
 out="$root/target/release-assets"
 mkdir -p "$out"
 
-# build.rs embeds the official plugin packages' hashes from this index. The
-# release workflow downloads the plugins job's packages (the files the
-# release publishes) first, so every platform names the same packages;
-# locally they are built here.
-if [ ! -f target/plugins/packages/index.json ]; then
-  mise run client-plugins:package
-fi
-
 # The installer icon and the icon build.rs embeds into parla.exe.
 if [ ! -f assets/icons/app/icon.ico ]; then
   echo "assets/icons/app/icon.ico is missing; rendering the app icons"
