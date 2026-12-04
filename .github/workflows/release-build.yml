@@ -46,7 +46,7 @@ jobs:
   # uploads these exact files, so all packages name the published plugins.
   # The app still downloads official plugins from the client tag, so they stay
   # in the client release even though each plugin also releases on its own
-  # (release-plugin.yml) until the signed plugin index lands (PAR-020).
+  # (release-client-plugin.yml) until the signed plugin index lands (PAR-020).
   # The release checks run here too, so a bad tag fails in minutes instead of
   # after the macOS build.
   plugins:
@@ -67,7 +67,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-plugins-${{ runner.os }}
+          rust-cache-key: release-client-plugins-${{ runner.os }}
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/client-v')
         env:
@@ -76,15 +76,15 @@ jobs:
       - name: Check translations for release
         run: mise run i18n:check
       - name: Build plugin packages
-        run: mise run plugins:package
+        run: mise run client-plugins:package
       - name: Upload plugin packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-plugins
+          name: release-client-plugins
           retention-days: 7
           if-no-files-found: error
           path: |
-            target/plugins/packages/*.parlaplugin
+            target/plugins/packages/*.parlaclientplugin
             target/plugins/packages/index.json
 
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
@@ -115,12 +115,12 @@ jobs:
       - name: Download plugin packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-plugins
+          name: release-client-plugins
           path: target/plugins/packages
       - name: Build binary
         env:
           PARLA_RELEASE_TARGETS: ${{ matrix.target }}
-          PARLA_PREBUILT_PLUGINS: "1"
+          PARLA_PREBUILT_CLIENT_PLUGINS: "1"
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
         run: mise run release:app -- --binary
       - name: Upload binary
@@ -218,7 +218,7 @@ jobs:
       - name: Download plugin packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-plugins
+          name: release-client-plugins
           path: target/plugins/packages
       - name: Build packages
         env:
@@ -273,7 +273,7 @@ jobs:
       - name: Download plugin packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-plugins
+          name: release-client-plugins
           path: target/plugins/packages
       - name: Build installer
         env:
@@ -544,7 +544,7 @@ jobs:
       - name: Download plugin packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-plugins
+          name: release-client-plugins
           path: target/plugins/packages
       - name: Download Linux packages
         continue-on-error: true
@@ -630,7 +630,7 @@ jobs:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
           sbom="target/release-assets/Parla-${VERSION}.cdx.json"
-          set -- "$sbom" target/release-assets/SHA256SUMS target/plugins/packages/*.parlaplugin
+          set -- "$sbom" target/release-assets/SHA256SUMS target/plugins/packages/*.parlaclientplugin
           for variant in arm64 x86_64 universal; do
             dmg="target/release-assets/Parla-${VERSION}-macos-${variant}.dmg"
             set -- "$dmg" "$@"

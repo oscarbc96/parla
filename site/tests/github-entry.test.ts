@@ -52,7 +52,7 @@ describe("toEntry (GitHub API shape)", () => {
       "klipy-v0.1.1",
       "github-v0.1.0",
       "plugin-sdk-v0.1.0",
-      "plugins-index",
+      "client-plugins-index",
       "client-plugin-giphy-v1.0.0",
     ]) {
       expect(toEntry({ tag_name, name: tag_name })).toBeUndefined();

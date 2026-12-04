@@ -4405,8 +4405,8 @@ impl WorkspaceSession {
     /// plugin, then repaints the panel when the answer arrives.
     pub(crate) fn plugin_view_event(
         &mut self,
-        view: &plugin_view::ViewId,
-        event: plugin_view::ViewEvent,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
         cx: &mut App,
     ) {
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
@@ -4466,8 +4466,8 @@ impl TimelineSource for WorkspaceSession {
 
     fn link_preview_event(
         &mut self,
-        view: &plugin_view::ViewId,
-        event: plugin_view::ViewEvent,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
         cx: &mut App,
     ) {
         let Some(manager) = cx.try_global::<crate::plugins::PluginManager>().cloned() else {
@@ -4553,11 +4553,11 @@ impl TimelineSource for WorkspaceSession {
         let Some(action) = manager.message_actions(&plugins).into_iter().nth(ix) else {
             return;
         };
-        let message = plugin_host::view::MessageRef {
+        let message = client_plugin_host::view::MessageRef {
             conversation: m.id.conversation.0.to_string(),
             message: m.id.ts.0.to_string(),
         };
-        let context = plugin_host::view::InvokeContext {
+        let context = client_plugin_host::view::InvokeContext {
             workspace: None,
             conversation: Some(message.conversation.clone()),
             thread: m.thread_root.as_ref().map(|t| t.0.to_string()),

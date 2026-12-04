@@ -14,13 +14,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use client_plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
 use components::controls::{ButtonKind, button, compact};
 use components::settings_controls::{
     segment, segmented, settings_row, stepper, stepper_button, switch, tag,
 };
 use components::text_input::{TextInput, TextInputEvent};
 use gpui::{AnyElement, Context, Entity, Focusable as _, Subscription, Window, div, prelude::*};
-use plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
 use settings::{GifSendAs, Settings};
 use themes::{ActiveTheme as _, metrics};
 
@@ -31,8 +31,8 @@ use crate::plugins::manager::FileInstallError;
 use crate::plugins::{
     InstallFailure, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
 };
+use client_plugin_host::lifecycle::FailureReason;
 use components::gif_picker::folder::MY_GIFS;
-use plugin_host::lifecycle::FailureReason;
 
 const GH_PLUGIN: &str = "github";
 const GH_PROGRAM: &str = "gh";
@@ -160,7 +160,7 @@ impl gpui::Global for GithubExecState {}
 
 /// Set by the visual tests: every official plugin counts as packaged in this
 /// build, at its manifest's version, so the plugin browser's golden does not
-/// depend on whether `plugins:package` ran before the build (CI's UI job does
+/// depend on whether `client-plugins:package` ran before the build (CI's UI job does
 /// not run it).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PinnedCatalogPackaged;
@@ -1358,7 +1358,7 @@ impl SettingsView {
         )
     }
 
-    /// "Install from file…" (board SettingsPlugins): picks a `.parlaplugin`
+    /// "Install from file…" (board SettingsPlugins): picks a `.parlaclientplugin`
     /// and shows the install dialog for it, marked as an unverified file.
     fn install_from_file_button(
         &self,
@@ -2607,7 +2607,7 @@ impl SettingsView {
         &mut self,
         id: String,
         card: InstallCard,
-        consent: &plugin_host::install::ConsentRequest,
+        consent: &client_plugin_host::install::ConsentRequest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

@@ -2,14 +2,14 @@
 //! in-memory host functions with the plugin's grants and the documented
 //! limits, and the test reads back what it did.
 
-use parla_plugin_sdk::host::settings::SettingValue;
-use parla_plugin_sdk::host::{
+use parla_client_plugin_sdk::host::settings::SettingValue;
+use parla_client_plugin_sdk::host::{
     self, composer, exec, http, secrets, settings, storage, ui, workspace,
 };
-use parla_plugin_sdk::testing::{FakeHost, Grants, Invocation, UiCall, WriteCall};
-use parla_plugin_sdk::types::{Content, Context, Inline, MessagePage, MessageRef};
-use parla_plugin_sdk::view::{button, card, column, image, text};
-use parla_plugin_sdk::{Error, Plugin};
+use parla_client_plugin_sdk::testing::{FakeHost, Grants, Invocation, UiCall, WriteCall};
+use parla_client_plugin_sdk::types::{Content, Context, Inline, MessagePage, MessageRef};
+use parla_client_plugin_sdk::view::{button, card, column, image, text};
+use parla_client_plugin_sdk::{Error, Plugin};
 
 struct Greeter;
 
@@ -262,7 +262,7 @@ fn patch_replaces_a_subtree_and_keeps_ids_unique() {
     let now = fake.view_tree(&v).unwrap();
     assert_eq!(now.nodes.len(), 5);
     assert!(
-        matches!(&now.nodes[2].kind, parla_plugin_sdk::view::NodeKind::Text(s) if s[0].text == "new")
+        matches!(&now.nodes[2].kind, parla_client_plugin_sdk::view::NodeKind::Text(s) if s[0].text == "new")
     );
     assert_eq!(now.nodes[4].id.as_deref(), Some("go"));
 }
@@ -511,8 +511,8 @@ fn reads_are_stubbed_per_method_and_default_to_empty() {
     limit(workspace::find_users("w", "ada", 10));
 }
 
-fn filter() -> parla_plugin_sdk::types::ConversationFilter {
-    parla_plugin_sdk::types::ConversationFilter {
+fn filter() -> parla_client_plugin_sdk::types::ConversationFilter {
+    parla_client_plugin_sdk::types::ConversationFilter {
         kinds: vec![],
         unread_only: false,
         query: None,

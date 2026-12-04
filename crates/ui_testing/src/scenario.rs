@@ -5,16 +5,16 @@
 use std::sync::Arc;
 
 use crate::source::RichExt;
+use client_plugin_view::{
+    BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
+    DiffLineKind, IconBlock, Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, Tone,
+    TreeEntry, ViewTree,
+};
 use domain::test_support::{FakeProvider, cid, cmid, conv, member, mid, ts, uid};
 use domain::{
     Block, ConversationId, ConversationKind, CustomEmoji, DeliveryState, EmojiRef, FileId,
     FileKind, FileRef, ImageRef, Inline, Message, MessageTs, ProviderExt, Reaction, RemoteUrl,
     RichText, Style,
-};
-use plugin_view::{
-    BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffHunk, DiffLine,
-    DiffLineKind, IconBlock, Node as ViewNode, NodeKind as ViewNodeKind, Span as ViewSpan, Tone,
-    TreeEntry, ViewTree,
 };
 
 /// A banner shown above the workspace.
@@ -1666,14 +1666,14 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
     t.id(
         summary,
         "view-mode",
-        ViewNodeKind::Segmented(plugin_view::SelectInput {
+        ViewNodeKind::Segmented(client_plugin_view::SelectInput {
             label: "Diff view".into(),
             options: vec![
-                plugin_view::Choice {
+                client_plugin_view::Choice {
                     value: "unified".into(),
                     label: "Unified".into(),
                 },
-                plugin_view::Choice {
+                client_plugin_view::Choice {
                     value: "split".into(),
                     label: "Split".into(),
                 },
@@ -1742,7 +1742,7 @@ fn plugin_panel_tree() -> Arc<ViewTree> {
     let who = t.add(comment, ViewNodeKind::Row);
     t.add(
         who,
-        ViewNodeKind::Avatar(plugin_view::AvatarBlock {
+        ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
             name: "Aiko Tanaka".into(),
             url: None,
         }),
@@ -1914,7 +1914,7 @@ fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
         let who = t.add(conversation, ViewNodeKind::Row);
         t.add(
             who,
-            ViewNodeKind::Avatar(plugin_view::AvatarBlock {
+            ViewNodeKind::Avatar(client_plugin_view::AvatarBlock {
                 name: name.into(),
                 url: None,
             }),
@@ -1929,7 +1929,7 @@ fn plugin_panel_conversation_tree() -> Arc<ViewTree> {
     t.id(
         form,
         "body",
-        ViewNodeKind::Input(plugin_view::TextInput {
+        ViewNodeKind::Input(client_plugin_view::TextInput {
             label: "Reply".into(),
             value: String::new(),
             placeholder: Some("Write a reply".into()),
@@ -2046,7 +2046,7 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
     );
     t.add(
         overview,
-        ViewNodeKind::Code(plugin_view::CodeBlock {
+        ViewNodeKind::Code(client_plugin_view::CodeBlock {
             text: "mise run test\nmise run test:visual -- plugin_panel plugin_panel_markdown \
                    plugin_panel_conversation plugin_window --no-fail-fast"
                 .into(),
@@ -2062,7 +2062,7 @@ fn plugin_panel_markdown_tree() -> Arc<ViewTree> {
     );
     t.add(
         overview,
-        ViewNodeKind::Table(plugin_view::TableBlock {
+        ViewNodeKind::Table(client_plugin_view::TableBlock {
             columns: vec!["Check".into(), "Result".into()],
             rows: vec![
                 vec!["Contrast".into(), "Passes AA in both appearances".into()],
@@ -2124,14 +2124,14 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
         ),
     );
     let form = t.id(0, "issue-form", ViewNodeKind::Form);
-    let repo = |value: &str| plugin_view::Choice {
+    let repo = |value: &str| client_plugin_view::Choice {
         value: value.into(),
         label: value.into(),
     };
     t.id(
         form,
         "issue-repo",
-        ViewNodeKind::Select(plugin_view::SelectInput {
+        ViewNodeKind::Select(client_plugin_view::SelectInput {
             label: "Repository".into(),
             options: vec![repo("northwind/parla"), repo("northwind/infra")],
             value: Some("northwind/parla".into()),
@@ -2140,7 +2140,7 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.id(
         form,
         "issue-repo-typed",
-        ViewNodeKind::Input(plugin_view::TextInput {
+        ViewNodeKind::Input(client_plugin_view::TextInput {
             label: "Or another repository".into(),
             value: String::new(),
             placeholder: Some("owner/repo".into()),
@@ -2149,7 +2149,7 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.id(
         form,
         "issue-title",
-        ViewNodeKind::Input(plugin_view::TextInput {
+        ViewNodeKind::Input(client_plugin_view::TextInput {
             label: "Title".into(),
             value: "Focus ring fails 3:1 on the orange accent in dark mode".into(),
             placeholder: None,
@@ -2158,7 +2158,7 @@ pub fn plugin_issue_form_tree() -> Arc<ViewTree> {
     t.id(
         form,
         "issue-body",
-        ViewNodeKind::Textarea(plugin_view::TextInput {
+        ViewNodeKind::Textarea(client_plugin_view::TextInput {
             label: "Description".into(),
             value: "Focus ring fails 3:1 on the orange accent in dark mode\n\
                     Seen on the composer send button, see \

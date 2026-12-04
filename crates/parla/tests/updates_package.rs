@@ -96,7 +96,7 @@ fn other_tags_are_not_client_releases() {
         "v0.6.0",
         "client-plugin-giphy-v1.0.0",
         "giphy-v1.0.0",
-        "plugins-index",
+        "client-plugins-index",
         "nightly",
         "client-v",
         "v",

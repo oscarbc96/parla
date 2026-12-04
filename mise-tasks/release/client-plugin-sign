@@ -1,0 +1,62 @@
+#!/bin/sh
+#MISE description="minisign an official plugin package for its release: client-plugin-sign -- <package> <id> <version>"
+# Writes <package>.minisig with the trusted comment
+# `parla-client-plugin <id> <version> <file name>`, signed with
+# PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY (the plugin index key, an unencrypted minisign
+# secret key). A plugin release is never published unsigned, so a missing key
+# is an error. When PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is set the signature is
+# verified against it, and removed if it does not verify.
+set -eu
+set +x
+umask 077
+
+for arg do
+  shift
+  [ "$arg" = "--" ] && continue
+  set -- "$@" "$arg"
+done
+
+if [ "$#" -ne 3 ]; then
+  echo "usage: mise run release:client-plugin-sign -- <package> <id> <version>" >&2
+  exit 2
+fi
+
+package=$1
+id=$2
+version=$3
+
+if [ ! -f "$package" ]; then
+  echo "package not found: $package" >&2
+  exit 1
+fi
+if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY:-}" ]; then
+  echo "PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is not set; a plugin release is never published unsigned" >&2
+  exit 1
+fi
+
+sig="$package.minisig"
+comment="parla-client-plugin $id $version $(basename "$package")"
+keyfile=$(mktemp "${TMPDIR:-/tmp}/parla-client-plugin-key.XXXXXX")
+cleanup() {
+  rm -f "$keyfile"
+}
+trap cleanup EXIT INT TERM
+printf '%s' "$PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY" > "$keyfile"
+
+minisign -S -s "$keyfile" -m "$package" -x "$sig" -t "$comment" -c "Parla plugin $id $version" >/dev/null
+
+if [ -n "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+  verify_out=$(minisign -V -P "$PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY" -m "$package" -x "$sig" 2>&1) || {
+    rm -f "$sig"
+    printf '%s\n' "$verify_out" >&2
+    echo "minisign verification failed" >&2
+    exit 1
+  }
+  if ! printf '%s\n' "$verify_out" | grep -Fqx "Trusted comment: $comment"; then
+    rm -f "$sig"
+    echo "minisign trusted comment mismatch" >&2
+    exit 1
+  fi
+fi
+
+echo "wrote $sig"

@@ -1,9 +1,9 @@
 //! The `Plugin` trait: every extension point but `activate`
 //! defaults to `unsupported`, and the generated export traits forward to it.
 
-use parla_plugin_sdk::types::{Context, MessageRef, Version};
-use parla_plugin_sdk::view::{Event, ViewTree};
-use parla_plugin_sdk::{ActivateReason, Error, Plugin};
+use parla_client_plugin_sdk::types::{Context, MessageRef, Version};
+use parla_client_plugin_sdk::view::{Event, ViewTree};
+use parla_client_plugin_sdk::{ActivateReason, Error, Plugin};
 
 struct Empty;
 impl Plugin for Empty {}
@@ -45,13 +45,14 @@ fn default_exports_return_unsupported() {
         message: "m".into(),
     };
     unsupported(Empty::message_action("a".into(), msg, ctx()));
-    let ev =
-        parla_plugin_sdk::hooks::Event::ChannelOpen(parla_plugin_sdk::hooks::ChannelOpenEvent {
+    let ev = parla_client_plugin_sdk::hooks::Event::ChannelOpen(
+        parla_client_plugin_sdk::hooks::ChannelOpenEvent {
             workspace: "w".into(),
             conversation: "c".into(),
-        });
+        },
+    );
     unsupported(Empty::on_event(ev));
-    let note = parla_plugin_sdk::notifications::Notification {
+    let note = parla_client_plugin_sdk::notifications::Notification {
         workspace: "w".into(),
         conversation: "c".into(),
         message: None,
@@ -75,13 +76,13 @@ fn default_exports_return_unsupported() {
         "cats".into(),
         None,
         10,
-        parla_plugin_sdk::media::ContentRating::Pg13,
+        parla_client_plugin_sdk::media::ContentRating::Pg13,
     ));
     unsupported(Empty::media_trending(
         "m".into(),
         None,
         10,
-        parla_plugin_sdk::media::ContentRating::Pg13,
+        parla_client_plugin_sdk::media::ContentRating::Pg13,
     ));
     unsupported(Empty::media_resolve("m".into(), "1".into()));
     let _unused: Option<ViewTree> = None;
@@ -89,8 +90,8 @@ fn default_exports_return_unsupported() {
 
 #[test]
 fn generated_export_traits_forward_to_plugin() {
-    use parla_plugin_sdk::ext::commands::exports::parla::plugin::commands::Guest as Commands;
-    use parla_plugin_sdk::ext::views::exports::parla::plugin::views::Guest as Views;
+    use parla_client_plugin_sdk::ext::commands::exports::parla::client_plugin::commands::Guest as Commands;
+    use parla_client_plugin_sdk::ext::views::exports::parla::client_plugin::views::Guest as Views;
     unsupported(<Empty as Commands>::run_command("x".into(), ctx()));
     unsupported(<Empty as Views>::view_event("v".into(), Event::Closed));
 }

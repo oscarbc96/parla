@@ -6,7 +6,7 @@
 //! points in `export!`, so the component exports exactly those interfaces.
 //! The generated `Guest` traits are implemented for every `Plugin` here.
 
-use crate::bindings::exports::parla::plugin::lifecycle;
+use crate::bindings::exports::parla::client_plugin::lifecycle;
 use crate::ext;
 use crate::types::{Context, Error, MessageRef, Version, ViewId};
 use crate::view::Event as ViewEvent;
@@ -111,19 +111,19 @@ impl<T: Plugin> lifecycle::Guest for T {
     }
 }
 
-impl<T: Plugin> ext::deactivation::exports::parla::plugin::deactivation::Guest for T {
+impl<T: Plugin> ext::deactivation::exports::parla::client_plugin::deactivation::Guest for T {
     fn deactivate() -> Result<(), Error> {
         <T as Plugin>::deactivate()
     }
 }
 
-impl<T: Plugin> ext::migration::exports::parla::plugin::migration::Guest for T {
+impl<T: Plugin> ext::migration::exports::parla::client_plugin::migration::Guest for T {
     fn migrate(previous: Version) -> Result<(), Error> {
         <T as Plugin>::migrate(previous)
     }
 }
 
-impl<T: Plugin> ext::commands::exports::parla::plugin::commands::Guest for T {
+impl<T: Plugin> ext::commands::exports::parla::client_plugin::commands::Guest for T {
     fn run_command(id: String, context: Context) -> Result<(), Error> {
         <T as Plugin>::run_command(id, context)
     }
@@ -140,7 +140,7 @@ impl<T: Plugin> slash::Guest for T {
     }
 }
 
-impl<T: Plugin> ext::message_actions::exports::parla::plugin::message_actions::Guest for T {
+impl<T: Plugin> ext::message_actions::exports::parla::client_plugin::message_actions::Guest for T {
     fn message_action(id: String, message: MessageRef, context: Context) -> Result<(), Error> {
         <T as Plugin>::message_action(id, message, context)
     }
@@ -177,19 +177,21 @@ impl<T: Plugin> renderer::Guest for T {
     }
 }
 
-impl<T: Plugin> ext::views::exports::parla::plugin::views::Guest for T {
+impl<T: Plugin> ext::views::exports::parla::client_plugin::views::Guest for T {
     fn view_event(view: ViewId, event: ViewEvent) -> Result<(), Error> {
         <T as Plugin>::view_event(view, event)
     }
 }
 
-impl<T: Plugin> ext::settings_listener::exports::parla::plugin::settings_listener::Guest for T {
+impl<T: Plugin> ext::settings_listener::exports::parla::client_plugin::settings_listener::Guest
+    for T
+{
     fn settings_changed(keys: Vec<String>) -> Result<(), Error> {
         <T as Plugin>::settings_changed(keys)
     }
 }
 
-impl<T: Plugin> ext::mcp_tools::exports::parla::plugin::mcp_tools::Guest for T {
+impl<T: Plugin> ext::mcp_tools::exports::parla::client_plugin::mcp_tools::Guest for T {
     fn mcp_call(tool: String, json: String) -> Result<String, Error> {
         <T as Plugin>::mcp_call(tool, json)
     }
@@ -230,9 +232,9 @@ impl<T: Plugin> media::Guest for T {
 /// directly and has no component exports.
 ///
 /// ```ignore
-/// parla_plugin_sdk::export!(MyPlugin);                          // lifecycle only
-/// parla_plugin_sdk::export!(MyPlugin with [commands, views]);  // plus two
-/// parla_plugin_sdk::export!(crate::plugin::Mine with [renderer]); // a path
+/// parla_client_plugin_sdk::export!(MyPlugin);                          // lifecycle only
+/// parla_client_plugin_sdk::export!(MyPlugin with [commands, views]);  // plus two
+/// parla_client_plugin_sdk::export!(crate::plugin::Mine with [renderer]); // a path
 /// ```
 #[macro_export]
 macro_rules! export {

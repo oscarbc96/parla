@@ -101,7 +101,11 @@ fn spy_compiler(d: &Dirs) -> (PathBuf, PathBuf) {
 /// nothing that the test looks at.
 fn install(d: &Dirs, store: &Arc<MemoryAppStore>) {
     let installer = manager(d, store, Path::new("/usr/bin/false"));
-    let file = write_package(&d.root, "standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = write_package(
+        &d.root,
+        "standup-notes-0.3.1.parlaclientplugin",
+        LOCAL_MANIFEST,
+    );
     runtime().block_on(async {
         installer.prepare_file_install(&file).await.unwrap();
         installer.commit_file_install(true).await.unwrap();

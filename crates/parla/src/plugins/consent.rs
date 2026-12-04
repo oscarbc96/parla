@@ -2,12 +2,12 @@
 //! [`ConsentRequest`] (capability rows as ids) into the
 //! [`components::plugin_install`] dialog's text, in the user's language.
 
+use client_plugin_host::caps::{CardRow, Grant, Risk, card_rows};
+use client_plugin_host::install::{ConsentRequest, MemoryNote, SourceChip, Summary};
+use client_plugin_host::manifest::{DEFAULT_MEMORY_MB, LocalisedText, Manifest};
 use components::icon::IconName;
 use components::plugin_install::{CapabilityRisk, CapabilityRow, PackageCheck, PluginInstallInfo};
 use i18n::Localizer;
-use plugin_host::caps::{CardRow, Grant, Risk, card_rows};
-use plugin_host::install::{ConsentRequest, MemoryNote, SourceChip, Summary};
-use plugin_host::manifest::{DEFAULT_MEMORY_MB, LocalisedText, Manifest};
 
 use super::official;
 
@@ -73,8 +73,11 @@ pub fn catalog_consent(id: &str) -> Option<ConsentRequest> {
 /// "Install from file…" (unverified), before staging (the design scenarios
 /// use it). `None` when the manifest does not parse.
 pub fn file_consent(toml: &str) -> Option<ConsentRequest> {
-    let m =
-        plugin_host::manifest::parse(toml, plugin_host::manifest::ManifestSource::Package).ok()?;
+    let m = client_plugin_host::manifest::parse(
+        toml,
+        client_plugin_host::manifest::ManifestSource::Package,
+    )
+    .ok()?;
     Some(manifest_consent(&m, toml, SourceChip::UnverifiedFile))
 }
 

@@ -3,7 +3,7 @@
 //! SHA-256.
 //!
 //! The app ships no plugin code. `crates/parla/build.rs` reads
-//! `target/plugins/packages/index.json` (written by `mise run plugins:package`
+//! `target/plugins/packages/index.json` (written by `mise run client-plugins:package`
 //! from the same packages the release uploads) and embeds only this metadata.
 //! Without it the catalog entry has no package and the app says the plugin is
 //! not available in this build. The catalog also embeds each plugin's
@@ -12,14 +12,14 @@
 
 use std::sync::{Arc, OnceLock};
 
+use client_plugin_host::manifest::{Manifest, ManifestSource, parse};
 use components::icon::IconName;
-use plugin_host::manifest::{Manifest, ManifestSource, parse};
 
 /// One official plugin's package, as built for this binary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PackageMeta {
     pub version: &'static str,
-    /// The `.parlaplugin` asset name of the release.
+    /// The `.parlaclientplugin` asset name of the release.
     pub file: &'static str,
     pub sha256: [u8; 32],
 }

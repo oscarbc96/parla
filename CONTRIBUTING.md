@@ -87,15 +87,15 @@ pre-commit hook and CI run it too.
 ## Official plugins
 
 The app carries no plugin code. The official GIPHY, KLIPY and GitHub plugins
-are built and packaged separately: `mise run plugins:build` builds their components and
-`mise run plugins:package` writes `target/plugins/packages/<id>-<version>.parlaplugin`
+are built and packaged separately: `mise run client-plugins:build` builds their components and
+`mise run client-plugins:package` writes `target/plugins/packages/<id>-<version>.parlaclientplugin`
 plus the `index.json` whose versions and SHA-256 checksums `crates/parla/build.rs`
 embeds at build time. The release build uploads exactly those package files to
 the app's release tag (`client-v<app version>`), and the app downloads and verifies the package when the user installs
 it.
 
-A debug build does not need a release. After `mise run plugins:package`, run
-`PARLA_OFFICIAL_PLUGINS_DIR=target/plugins/packages mise run run` to install
+A debug build does not need a release. After `mise run client-plugins:package`, run
+`PARLA_OFFICIAL_CLIENT_PLUGINS_DIR=target/plugins/packages mise run run` to install
 from the local packages instead of downloading them; the checksum is still
 verified.
 
@@ -148,12 +148,12 @@ version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
 When a Release PR merges, `release.yml` tags the commit, creates a draft
 release and dispatches only what released: `release-build.yml` on a
-`client-v` tag, and `release-plugin.yml` once per plugin tag. A plugin release
+`client-v` tag, and `release-client-plugin.yml` once per plugin tag. A plugin release
 checks its version (`mise run release:version-check -- client-plugin-<id>-vX.Y.Z`
 checks its crate, `plugin.toml` and lock entry), tests and packs only that
-plugin (`PARLA_PLUGIN=<id> mise run plugins:test` and `plugins:package`),
-signs the package with minisign and `PARLA_PLUGIN_INDEX_SECRET_KEY`
-(`mise run release:plugin-sign`), attests it and publishes the release with
+plugin (`PARLA_CLIENT_PLUGIN=<id> mise run client-plugins:test` and `client-plugins:package`),
+signs the package with minisign and `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`
+(`mise run release:client-plugin-sign`), attests it and publishes the release with
 its changelog section as notes, never as latest. The app still installs
 official plugins from the client release, so the client build keeps shipping
 the packages until the signed plugin index replaces that (PAR-020).

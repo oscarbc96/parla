@@ -1,6 +1,6 @@
 //! The example plugins build as a wasm32-wasip2 component that exports only
 //! what it declares. Reads `target/plugins/`, so run
-//! after `mise run plugins:build` (`mise run plugins:test` does).
+//! after `mise run client-plugins:build` (`mise run client-plugins:test` does).
 
 use std::path::PathBuf;
 
@@ -13,13 +13,17 @@ fn hello_wasm() -> PathBuf {
 #[test]
 fn hello_command_builds_for_wasip2() {
     let path = hello_wasm();
-    let bytes = std::fs::read(&path)
-        .unwrap_or_else(|_| panic!("{} missing: run `mise run plugins:build`", path.display()));
+    let bytes = std::fs::read(&path).unwrap_or_else(|_| {
+        panic!(
+            "{} missing: run `mise run client-plugins:build`",
+            path.display()
+        )
+    });
     assert_eq!(
         exports_of(&bytes),
         [
-            "parla:plugin/commands@0.1.0",
-            "parla:plugin/lifecycle@0.1.0"
+            "parla:client-plugin/commands@0.1.0",
+            "parla:client-plugin/lifecycle@0.1.0"
         ]
     );
 }
@@ -45,7 +49,7 @@ fn exports_of(bytes: &[u8]) -> Vec<String> {
 fn every_extension_point_exports_together() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../target/plugins/test_guest_sdk_all_exports.wasm");
-    let bytes = std::fs::read(&path).expect("run `mise run plugins:build` first");
+    let bytes = std::fs::read(&path).expect("run `mise run client-plugins:build` first");
     let exports = exports_of(&bytes);
     let want: Vec<String> = [
         "commands",
@@ -64,7 +68,7 @@ fn every_extension_point_exports_together() {
         "views",
     ]
     .iter()
-    .map(|i| format!("parla:plugin/{i}@0.1.0"))
+    .map(|i| format!("parla:client-plugin/{i}@0.1.0"))
     .collect();
     assert_eq!(exports, want);
 }

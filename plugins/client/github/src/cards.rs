@@ -1,7 +1,7 @@
 //! The preview cards: one view tree per kind of link, built from what
 //! `gh` printed. The host draws the frame, the plugin name and the URL.
 
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, CodeBlock, NodeKind, Span, Tone, avatar, badge, button, callout, caption,
     chip, code, column, heading, node, rich, row, span, text,
 };

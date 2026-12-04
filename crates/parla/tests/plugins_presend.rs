@@ -7,15 +7,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use client_plugin_host::backend::{ApiError, UiReply, UiRequest};
+use client_plugin_host::package::pack;
+use client_plugin_host::view::{InvokeContext, MessageRef};
 use futures::future::BoxFuture;
 use parla::plugins::manager::{
     ManagerConfig, PRESEND_BUDGET, PluginManager, PluginMessageAction, PresendCheck, within_budget,
 };
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::UiSink;
-use plugin_host::backend::{ApiError, UiReply, UiRequest};
-use plugin_host::package::pack;
-use plugin_host::view::{InvokeContext, MessageRef};
 use settings::{ConfigPaths, PluginsSettings, SettingsStore};
 use store::MemoryAppStore;
 use tokio::runtime::Runtime;
@@ -63,7 +63,7 @@ fn wasm(name: &str) -> PathBuf {
         .join(format!("{name}.wasm"));
     assert!(
         path.exists(),
-        "{}: missing; run `mise run plugins:build`",
+        "{}: missing; run `mise run client-plugins:build`",
         path.display()
     );
     path
@@ -75,7 +75,7 @@ fn package(dir: &Path, manifest: &str, wasm: &Path) -> PathBuf {
     std::fs::write(src.path().join("plugin.toml"), manifest).unwrap();
     std::fs::copy(wasm, src.path().join("plugin.wasm")).unwrap();
     std::fs::write(src.path().join("LICENSE"), "MIT").unwrap();
-    let path = dir.join("plugin.parlaplugin");
+    let path = dir.join("plugin.parlaclientplugin");
     std::fs::write(&path, pack(src.path()).unwrap()).unwrap();
     path
 }
@@ -292,15 +292,17 @@ fn a_plugin_message_action_is_listed_and_runs_with_the_message() {
 
 /// The hand-off of `ACTIONS_MANIFEST`'s action with `read` as the manifest's
 /// `workspace_read`, through the grant the install dialog gives.
-fn scoped(read: &str) -> plugin_view::ViewEvent {
+fn scoped(read: &str) -> client_plugin_view::ViewEvent {
     let manifest = ACTIONS_MANIFEST.replace(
         "[capabilities]\n",
         &format!("[capabilities]\nworkspace_read = [{read}]\n"),
     );
-    let manifest =
-        plugin_host::manifest::parse(&manifest, plugin_host::manifest::ManifestSource::Package)
-            .unwrap();
-    let grant = plugin_host::caps::Grant::from_manifest(&manifest);
+    let manifest = client_plugin_host::manifest::parse(
+        &manifest,
+        client_plugin_host::manifest::ManifestSource::Package,
+    )
+    .unwrap();
+    let grant = client_plugin_host::caps::Grant::from_manifest(&manifest);
     let full = parla::plugins::previews::message_handoff(
         parla::plugins::previews::MESSAGE_ACTION_FORM,
         "copy",
@@ -311,14 +313,14 @@ fn scoped(read: &str) -> plugin_view::ViewEvent {
     parla::plugins::manager::scoped_handoff(&grant, full)
 }
 
-fn fields(event: &plugin_view::ViewEvent) -> Vec<(String, String)> {
-    let plugin_view::ViewEvent::Submit { values, .. } = event else {
+fn fields(event: &client_plugin_view::ViewEvent) -> Vec<(String, String)> {
+    let client_plugin_view::ViewEvent::Submit { values, .. } = event else {
         panic!("a form submit, got {event:?}");
     };
     values
         .iter()
         .map(|(k, v)| match v {
-            plugin_view::FieldValue::Text(t) => (k.clone(), t.clone()),
+            client_plugin_view::FieldValue::Text(t) => (k.clone(), t.clone()),
             other => panic!("text fields only, got {other:?}"),
         })
         .collect()
@@ -431,7 +433,7 @@ fn a_view_event_of_a_disabled_plugin_builds_no_instance() {
     let result = rt.block_on(h.manager.view_event(
         &plugins,
         "views-test:1",
-        plugin_view::ViewEvent::Click("anything".to_owned()),
+        client_plugin_view::ViewEvent::Click("anything".to_owned()),
     ));
     assert_eq!(result, Ok(()));
     assert_eq!(h.manager.instance_count("views-test"), 0);
@@ -468,7 +470,7 @@ fn a_plugin_whose_activate_fails_is_blocked_after_the_crash_limit() {
     let view = rt.block_on(h.manager.view_event(
         &h.plugins(),
         "views-test:1",
-        plugin_view::ViewEvent::Click("x".to_owned()),
+        client_plugin_view::ViewEvent::Click("x".to_owned()),
     ));
     assert!(view.unwrap_err().contains("keeps crashing"));
     assert_eq!(h.manager.instance_count("views-test"), 0);

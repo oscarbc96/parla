@@ -12,8 +12,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-pub use plugin_host::install::ExecPathProblem;
-use plugin_host::install::{check_executable, resolve_on_path};
+pub use client_plugin_host::install::ExecPathProblem;
+use client_plugin_host::install::{check_executable, resolve_on_path};
 
 /// The result of reading a user-given path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,7 +177,7 @@ fn read_setting(file: &Path, plugin: &str, program: &str) -> Option<String> {
 }
 
 /// Turns a resolver into the closure the installer takes at consent.
-pub fn installer_resolver(resolver: ExecResolver) -> plugin_host::install::ExecResolver {
+pub fn installer_resolver(resolver: ExecResolver) -> client_plugin_host::install::ExecResolver {
     Box::new(move |program| resolver.resolve("github", program))
 }
 

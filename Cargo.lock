@@ -1141,6 +1141,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "client_plugin_host"
+version = "0.0.7"
+dependencies = [
+ "client_plugin_host",
+ "client_plugin_view",
+ "domain",
+ "flate2",
+ "futures",
+ "libc",
+ "parla_client_plugin_api",
+ "semver",
+ "serde",
+ "serde_json",
+ "settings",
+ "sha2 0.11.1",
+ "store",
+ "strum",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.2+spec-1.1.0",
+ "url",
+ "wait-timeout",
+ "wasm-encoder",
+ "wasmparser",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wasmtime-wasi-io",
+]
+
+[[package]]
+name = "client_plugin_view"
+version = "0.0.7"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1225,6 +1264,7 @@ dependencies = [
 name = "components"
 version = "0.0.7"
 dependencies = [
+ "client_plugin_view",
  "components",
  "dirs 7.0.0",
  "domain",
@@ -1245,7 +1285,6 @@ dependencies = [
  "objc2-core-media",
  "objc2-core-video",
  "objc2-foundation 0.3.2",
- "plugin_view",
  "settings",
  "store",
  "tempfile",
@@ -6707,6 +6746,8 @@ dependencies = [
  "auto-launch",
  "block2 0.6.2",
  "calls",
+ "client_plugin_host",
+ "client_plugin_view",
  "components",
  "dirs 7.0.0",
  "domain",
@@ -6728,8 +6769,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "parla",
- "plugin_host",
- "plugin_view",
  "png 0.18.1",
  "raw-window-handle",
  "redact",
@@ -6758,6 +6797,7 @@ dependencies = [
  "tray-icon",
  "url",
  "uuid",
+ "wasm-encoder",
  "wasmparser",
  "wiremock",
  "write_confirm",
@@ -6765,7 +6805,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "parla_plugin_api"
+name = "parla_client_plugin_api"
 version = "0.0.7"
 dependencies = [
  "wit-parser",
@@ -7110,45 +7150,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51bae2ac328883f7acdfea3d66a7c35751187f870bc81f94563733a154d7a670"
 dependencies = [
  "plotters-backend",
-]
-
-[[package]]
-name = "plugin_host"
-version = "0.0.7"
-dependencies = [
- "domain",
- "flate2",
- "futures",
- "libc",
- "parla_plugin_api",
- "plugin_host",
- "plugin_view",
- "semver",
- "serde",
- "serde_json",
- "settings",
- "sha2 0.11.1",
- "store",
- "strum",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml 1.2.2+spec-1.1.0",
- "url",
- "wait-timeout",
- "wasm-encoder",
- "wasmparser",
- "wasmtime",
- "wasmtime-wasi",
- "wasmtime-wasi-io",
-]
-
-[[package]]
-name = "plugin_view"
-version = "0.0.7"
-dependencies = [
- "serde_json",
 ]
 
 [[package]]
@@ -10170,6 +10171,7 @@ dependencies = [
  "ai",
  "anyhow",
  "calls",
+ "client_plugin_view",
  "components",
  "domain",
  "fontique",
@@ -10183,7 +10185,6 @@ dependencies = [
  "oxipng",
  "parla",
  "parley",
- "plugin_view",
  "semver",
  "settings",
  "skrifa 0.44.0",

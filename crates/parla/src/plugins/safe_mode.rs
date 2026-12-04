@@ -20,11 +20,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use client_plugin_host::install::{SettingsFile, SettingsWriter as _};
+use client_plugin_host::manifest::PluginId;
 use components::controls::{ButtonKind, button, on_activate_app};
 use components::icon::{Icon, IconName};
 use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*};
-use plugin_host::install::{SettingsFile, SettingsWriter as _};
-use plugin_host::manifest::PluginId;
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 /// The marker's file name in the data folder.

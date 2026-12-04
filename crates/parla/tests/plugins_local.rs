@@ -1,4 +1,4 @@
-//! "Install from file…": a local `.parlaplugin` is staged without a
+//! "Install from file…": a local `.parlaclientplugin` is staged without a
 //! checksum, shown as an unverified file with every capability, and only
 //! installed on Install. Malformed, oversized and official-id packages are
 //! refused before anything is written.
@@ -6,11 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use client_plugin_host::install::SourceChip;
+use client_plugin_host::package::pack;
 use parla::plugins::manager::{FileInstallError, ManagerConfig, PluginManager};
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::UiSink;
-use plugin_host::install::SourceChip;
-use plugin_host::package::pack;
 use settings::{ConfigPaths, SettingsStore};
 use store::{AppStore as _, MemoryAppStore};
 use tokio::runtime::Runtime;
@@ -125,7 +125,7 @@ impl Harness {
 #[test]
 fn stage_unverified_then_cancel_writes_nothing() {
     let h = Harness::new();
-    let file = h.package("standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = h.package("standup-notes-0.3.1.parlaclientplugin", LOCAL_MANIFEST);
     runtime().block_on(async {
         let consent = h.manager.prepare_file_install(&file).await.unwrap();
         assert_eq!(consent.source, SourceChip::UnverifiedFile);
@@ -142,12 +142,53 @@ fn stage_unverified_then_cancel_writes_nothing() {
     h.nothing_written();
 }
 
+/// A local plugin built for the old plugin API (`parla:plugin`) is not
+/// loaded after an update: it is marked incompatible with the reason, and its
+/// install stays so a rebuilt package can replace it.
+#[test]
+fn a_local_plugin_built_for_the_old_api_is_marked_incompatible() {
+    let h = Harness::new();
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("plugin.toml"), LOCAL_MANIFEST).unwrap();
+    std::fs::write(
+        src.path().join("plugin.wasm"),
+        crate::plugins_github::pre_rename_component(),
+    )
+    .unwrap();
+    std::fs::write(src.path().join("LICENSE"), "MIT").unwrap();
+    std::fs::write(src.path().join("icon.svg"), "<svg/>").unwrap();
+    let file = h.dir.path().join("standup-notes-0.3.1.parlaclientplugin");
+    std::fs::write(&file, pack(src.path()).unwrap()).unwrap();
+    runtime().block_on(async {
+        h.manager.prepare_file_install(&file).await.unwrap();
+        h.manager.commit_file_install(true).await.unwrap();
+    });
+
+    let fresh = Harness::manager(&h.paths, &h.store, "cache2");
+    let settings = SettingsStore::load(h.paths.clone()).current().clone();
+    runtime().block_on(fresh.refresh(&settings.plugins));
+
+    assert!(fresh.local_plugins().is_empty(), "not loaded");
+    let reason = fresh
+        .incompatible("standup-notes")
+        .expect("marked incompatible");
+    assert!(reason.contains("parla:plugin/host@0.1.0"), "{reason}");
+    assert!(
+        h.paths
+            .plugins_dir
+            .join("standup-notes/0.3.1/plugin.toml")
+            .is_file(),
+        "the install stays"
+    );
+    assert_eq!(runtime().block_on(h.store.plugins()).unwrap().len(), 1);
+}
+
 /// Install commits the staged package with the grant the dialog showed;
 /// the plugin is listed as local and loads again after a restart.
 #[test]
 fn accept_installs_and_the_plugin_loads() {
     let h = Harness::new();
-    let file = h.package("standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = h.package("standup-notes-0.3.1.parlaclientplugin", LOCAL_MANIFEST);
     runtime().block_on(async {
         h.manager.prepare_file_install(&file).await.unwrap();
         h.manager.commit_file_install(true).await.unwrap();
@@ -188,9 +229,9 @@ fn accept_installs_and_the_plugin_loads() {
 #[test]
 fn malformed_and_oversized_packages_are_refused() {
     let h = Harness::new();
-    let junk = h.dir.path().join("junk.parlaplugin");
+    let junk = h.dir.path().join("junk.parlaclientplugin");
     std::fs::write(&junk, b"not a gzip tarball").unwrap();
-    let big = h.dir.path().join("big.parlaplugin");
+    let big = h.dir.path().join("big.parlaclientplugin");
     std::fs::write(&big, vec![0u8; 6 * 1024 * 1024]).unwrap();
     let wrong = h.dir.path().join("plugin.zip");
     std::fs::write(&wrong, b"zip").unwrap();
@@ -220,7 +261,7 @@ fn a_package_with_an_official_id_is_refused() {
     let manifest = LOCAL_MANIFEST
         .replace("standup-notes", "giphy")
         .replace("standup_notes", "giphy");
-    let file = h.package("giphy-9.0.0.parlaplugin", &manifest);
+    let file = h.package("giphy-9.0.0.parlaclientplugin", &manifest);
     let err = runtime()
         .block_on(h.manager.prepare_file_install(&file))
         .unwrap_err();
@@ -234,7 +275,7 @@ fn a_package_with_an_official_id_is_refused() {
 #[test]
 fn an_installed_id_is_refused() {
     let h = Harness::new();
-    let file = h.package("standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = h.package("standup-notes-0.3.1.parlaclientplugin", LOCAL_MANIFEST);
     runtime().block_on(async {
         h.manager.prepare_file_install(&file).await.unwrap();
         h.manager.commit_file_install(true).await.unwrap();
@@ -255,7 +296,7 @@ fn a_package_that_runs_programs_is_refused() {
         "storage = true\n",
         "storage = true\n\n[[capabilities.exec]]\nprogram = \"gh\"\nallow = [[\"pr\", \"view\", \"*\"]]\n",
     );
-    let file = h.package("standup-notes-0.3.1.parlaplugin", &manifest);
+    let file = h.package("standup-notes-0.3.1.parlaclientplugin", &manifest);
     let err = runtime()
         .block_on(h.manager.prepare_file_install(&file))
         .unwrap_err();
@@ -272,12 +313,12 @@ impl UiSink for Stops {
     fn call(
         &self,
         _: &str,
-        _: plugin_host::backend::UiRequest,
+        _: client_plugin_host::backend::UiRequest,
     ) -> futures::future::BoxFuture<
         '_,
-        Result<plugin_host::backend::UiReply, plugin_host::backend::ApiError>,
+        Result<client_plugin_host::backend::UiReply, client_plugin_host::backend::ApiError>,
     > {
-        Box::pin(async { Err(plugin_host::backend::ApiError::Unsupported) })
+        Box::pin(async { Err(client_plugin_host::backend::ApiError::Unsupported) })
     }
 
     fn stopped(&self, plugin: &str) {
@@ -303,7 +344,7 @@ fn uninstall_tells_the_app_the_plugin_stopped() {
         secrets,
         Arc::new(parla::plugins::backend::HttpTransport::new()),
     );
-    let file = h.package("standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = h.package("standup-notes-0.3.1.parlaclientplugin", LOCAL_MANIFEST);
     let settings = SettingsStore::load(h.paths.clone()).current().clone();
     runtime().block_on(async {
         manager.prepare_file_install(&file).await.unwrap();

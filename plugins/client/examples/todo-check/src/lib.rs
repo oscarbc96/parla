@@ -4,8 +4,8 @@
 //! removes the word (with a `:` and the spaces after it). The host shows
 //! the first issue above the composer with Fix, Send anyway and Edit.
 
-use parla_plugin_sdk::transforms::{Issue, TransformResult};
-use parla_plugin_sdk::{Error, Plugin, export};
+use parla_client_plugin_sdk::transforms::{Issue, TransformResult};
+use parla_client_plugin_sdk::{Error, Plugin, export};
 
 pub struct TodoCheck;
 
@@ -63,7 +63,7 @@ export!(TodoCheck with [composer_transforms]);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parla_plugin_sdk::testing::FakeHost;
+    use parla_client_plugin_sdk::testing::FakeHost;
 
     fn check(draft: &str) -> Vec<(u32, u32, Option<String>)> {
         let _fake = FakeHost::from_manifest(include_str!("../plugin.toml"));

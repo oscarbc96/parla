@@ -7,7 +7,7 @@
 //! starts from the initial value.
 //!
 //! ```ignore
-//! parla_plugin_sdk::plugin_state!(static SEEN: Vec<String> = Vec::new());
+//! parla_client_plugin_sdk::plugin_state!(static SEEN: Vec<String> = Vec::new());
 //! SEEN.with(|seen| seen.push(id));
 //! ```
 

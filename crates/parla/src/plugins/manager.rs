@@ -4,7 +4,7 @@
 //! The app ships no plugin code. A catalog entry names the release package
 //! (`crate::plugins::official`); the user presses Install in the picker or
 //! Settings, the package is downloaded and checksum-verified, staged and
-//! committed through [`plugin_host::install::Installer`], and only then can
+//! committed through [`client_plugin_host::install::Installer`], and only then can
 //! its component run.
 //!
 //! - Created at startup as a GPUI global, doing no work then: no engine, no
@@ -26,26 +26,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use client_plugin_host::backend::{AppInfo, Appearance, Density};
+use client_plugin_host::cache::{
+    Compiler, CwasmHashes, MemoryCwasmHashes, PRECOMPILE_SUBCOMMAND, PrecompileCache,
+};
+use client_plugin_host::caps::Grant;
+use client_plugin_host::context::PluginContext;
+use client_plugin_host::engine::{PluginEngine, PluginInstance};
+use client_plugin_host::install::{
+    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, NoBlocklist, PluginSecrets,
+    PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
+};
+use client_plugin_host::lifecycle::{FailureReason, PluginState};
+use client_plugin_host::manifest::{Manifest, PluginId};
+use client_plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
+use client_plugin_host::wasmtime::component::Val;
 use components::gif_picker::folder::{FOLDER_LIMIT, MY_GIFS, filter, list_folder};
 use components::gif_picker::{
     GifError, GifItem, GifPage, GifSource, GifSources, GifTab, GifTabState,
 };
 use gpui::{App, Global, SharedString, Task};
-use plugin_host::backend::{AppInfo, Appearance, Density};
-use plugin_host::cache::{
-    Compiler, CwasmHashes, MemoryCwasmHashes, PRECOMPILE_SUBCOMMAND, PrecompileCache,
-};
-use plugin_host::caps::Grant;
-use plugin_host::context::PluginContext;
-use plugin_host::engine::{PluginEngine, PluginInstance};
-use plugin_host::install::{
-    Blocklist, ConsentRequest, Installer, InstallerConfig, NoBlocklist, PluginSecrets,
-    PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
-};
-use plugin_host::lifecycle::{FailureReason, PluginState};
-use plugin_host::manifest::{Manifest, PluginId};
-use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
-use plugin_host::wasmtime::component::Val;
 use settings::{ConfigPaths, GifSettings, PluginsSettings, Settings, SettingsStore};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -67,8 +67,8 @@ const CRASH_LIMIT: u32 = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 /// `activate`'s deadline (`lifecycle.activate` in the plugin API).
 const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
-/// Debug builds read packages from here when set (`mise run plugins:package`).
-const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_PLUGINS_DIR";
+/// Debug builds read packages from here when set (`mise run client-plugins:package`).
+const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_CLIENT_PLUGINS_DIR";
 /// How long [`PluginManager::program_found`] keeps its answer.
 pub const PROGRAM_FOUND_FOR: Duration = Duration::from_secs(30);
 /// Official plugins whose id changed, as (old, new). An install under the
@@ -348,7 +348,7 @@ impl Precompiler {
     fn new(cache: Arc<PrecompileCache>) -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<PrecompileJob>();
         std::thread::Builder::new()
-            .name("parla-plugin-precompile".into())
+            .name("parla-client-plugin-precompile".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     match job {
@@ -412,6 +412,9 @@ struct State {
     found: Mutex<Option<Found>>,
     /// One stop generation per plugin id that stopped or ran.
     gens: Mutex<HashMap<String, super::ui::StopGen>>,
+    /// Installed plugins the last load could not run, with the reason
+    /// (bounded by the installed plugins).
+    incompatible: Mutex<HashMap<String, String>>,
 }
 
 impl State {
@@ -520,7 +523,7 @@ pub enum InstallFailure {
 /// installed. The settings page words each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileInstallError {
-    /// Not a `.parlaplugin` file.
+    /// Not a `.parlaclientplugin` file.
     NotAPackage,
     /// Over the package size, file or folder limits.
     TooLarge,
@@ -582,6 +585,7 @@ impl PluginManager {
                 loaded: AtomicBool::new(false),
                 found: Mutex::new(None),
                 gens: Mutex::new(HashMap::new()),
+                incompatible: Mutex::new(HashMap::new()),
             }),
             secrets,
             secret_remover,
@@ -640,15 +644,80 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
-        installer
+        let outcomes = installer
             .load(plugins, Instant::now())
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
+        self.record_incompatible(&outcomes);
         let first = !self.state.loaded.swap(true, Ordering::Relaxed);
         drop(guard);
         if first {
             self.migrate_renamed(plugins).await;
+            self.reinstall_incompatible(plugins).await;
+        }
+        Ok(())
+    }
+
+    /// Replaces the incompatible set with the last load's.
+    fn record_incompatible(&self, outcomes: &[LoadOutcome]) {
+        let mut map = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        map.clear();
+        map.extend(outcomes.iter().filter_map(|o| match o {
+            LoadOutcome::Incompatible(id, reason) => Some((id.as_str().to_owned(), reason.clone())),
+            _ => None,
+        }));
+    }
+
+    /// Reinstalls each official plugin built for a plugin API this app no
+    /// longer provides with this build's package, keeping its data and the
+    /// user's `plugins.<id>` entry (on or off, settings, program paths). A
+    /// local one is only logged: the user installs a new build. A failed
+    /// reinstall (offline, no package) is logged and tried at the next launch.
+    async fn reinstall_incompatible(&self, plugins: &PluginsSettings) {
+        let found: Vec<(String, String)> = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, reason)| (id.clone(), reason.clone()))
+            .collect();
+        for (id, reason) in found {
+            if official::get(&id).is_none() {
+                crate::log::warn(&format!("plugin {id}: not loaded: {reason}"));
+                continue;
+            }
+            match self.reinstall(&id, plugins).await {
+                Ok(()) => {
+                    self.state
+                        .incompatible
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&id);
+                    crate::log::info(&format!("plugin {id}: reinstalled for this plugin API"));
+                }
+                Err(e) => crate::log::warn(&format!("plugin {id}: not reinstalled: {e}")),
+            }
+        }
+    }
+
+    async fn reinstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
+        let entry = plugins.entry(id).cloned().unwrap_or_default();
+        self.prepare_install(id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        self.commit_install(id, true)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // The install wrote `{ "enabled": true }`; the user's entry wins.
+        self.write_entry(id, &entry)?;
+        if !entry.enabled {
+            self.disable(id).await?;
         }
         Ok(())
     }
@@ -923,7 +992,7 @@ impl PluginManager {
         Ok(())
     }
 
-    /// Stages a `.parlaplugin` chosen with "Install from file…" and returns
+    /// Stages a `.parlaclientplugin` chosen with "Install from file…" and returns
     /// what the install dialog shows: an unverified file (no checksum) with
     /// every capability its manifest declares. Nothing is installed: the
     /// staged package waits for [`Self::commit_file_install`]. A package
@@ -934,7 +1003,8 @@ impl PluginManager {
         &self,
         path: &std::path::Path,
     ) -> Result<ConsentRequest, FileInstallError> {
-        if path.extension().and_then(|e| e.to_str()) != Some(plugin_host::package::EXTENSION) {
+        if path.extension().and_then(|e| e.to_str()) != Some(client_plugin_host::package::EXTENSION)
+        {
             return Err(FileInstallError::NotAPackage);
         }
         // An earlier staged file goes first: at most one waits.
@@ -1040,8 +1110,8 @@ impl PluginManager {
             .map(|(id, p)| LocalPlugin {
                 id: id.clone(),
                 name: match &p.manifest.name {
-                    plugin_host::manifest::LocalisedText::Literal(name) => name.clone(),
-                    plugin_host::manifest::LocalisedText::Key(_) => id.clone(),
+                    client_plugin_host::manifest::LocalisedText::Literal(name) => name.clone(),
+                    client_plugin_host::manifest::LocalisedText::Key(_) => id.clone(),
                 },
                 version: p.version.clone(),
             })
@@ -1474,7 +1544,11 @@ impl PluginManager {
 
     /// Lists `id` in the loading marker until the guard drops (no marker,
     /// no guard).
-    fn loading(&self, id: &str, name: &plugin_host::manifest::LocalisedText) -> Option<LoadGuard> {
+    fn loading(
+        &self,
+        id: &str,
+        name: &client_plugin_host::manifest::LocalisedText,
+    ) -> Option<LoadGuard> {
         let marker = self.state.config.loading_marker.as_ref()?;
         Some(marker.begin(id, &literal_or(name, id)))
     }
@@ -1650,7 +1724,7 @@ pub struct PresendCheck {
 pub struct PresendIssue {
     pub plugin: String,
     pub name: String,
-    pub issue: plugin_host::composer_checks::CheckIssue,
+    pub issue: client_plugin_host::composer_checks::CheckIssue,
 }
 
 /// One `[[message_actions]]` entry of an installed, enabled plugin.
@@ -1669,10 +1743,10 @@ fn manifest_name(id: &str, manifest: &Manifest) -> String {
     literal_or(&manifest.name, id)
 }
 
-fn literal_or(text: &plugin_host::manifest::LocalisedText, fallback: &str) -> String {
+fn literal_or(text: &client_plugin_host::manifest::LocalisedText, fallback: &str) -> String {
     match text {
-        plugin_host::manifest::LocalisedText::Literal(t) => t.clone(),
-        plugin_host::manifest::LocalisedText::Key(_) => fallback.to_owned(),
+        client_plugin_host::manifest::LocalisedText::Literal(t) => t.clone(),
+        client_plugin_host::manifest::LocalisedText::Key(_) => fallback.to_owned(),
     }
 }
 
@@ -1700,7 +1774,7 @@ impl PluginManager {
             .into_iter()
             .flat_map(|(id, m)| {
                 let name = manifest_name(&id, &m);
-                plugin_host::composer_checks::checks(&m)
+                client_plugin_host::composer_checks::checks(&m)
                     .map(|t| PresendCheck {
                         plugin: id.clone(),
                         name: name.clone(),
@@ -1739,11 +1813,12 @@ impl PluginManager {
         plugin: &str,
         check: &str,
         draft: &str,
-    ) -> Result<Vec<plugin_host::composer_checks::CheckIssue>, String> {
+    ) -> Result<Vec<client_plugin_host::composer_checks::CheckIssue>, String> {
         let (check, draft) = (check.to_owned(), draft.to_owned());
         self.with_instance(plugins, plugin, move |engine, instance| {
             Box::pin(async move {
-                plugin_host::composer_checks::check_draft(engine, instance, &check, &draft).await
+                client_plugin_host::composer_checks::check_draft(engine, instance, &check, &draft)
+                    .await
             })
         })
         .await
@@ -1796,9 +1871,9 @@ impl PluginManager {
         plugins: &PluginsSettings,
         plugin: &str,
         action: &str,
-        message: plugin_host::view::MessageRef,
-        context: plugin_host::view::InvokeContext,
-        handoff: Option<(String, plugin_view::ViewEvent)>,
+        message: client_plugin_host::view::MessageRef,
+        context: client_plugin_host::view::InvokeContext,
+        handoff: Option<(String, client_plugin_view::ViewEvent)>,
     ) -> Result<(), String> {
         let action = action.to_owned();
         // Message content only with the grant to read messages.
@@ -1809,16 +1884,16 @@ impl PluginManager {
         };
         self.with_instance(plugins, plugin, move |engine, instance| {
             Box::pin(async move {
-                plugin_host::message_actions::message_action(
+                client_plugin_host::message_actions::message_action(
                     engine, instance, &action, &message, &context,
                 )
                 .await?;
                 if let Some((view, event)) = handoff
                     && instance
-                        .export_func("parla:plugin/views@0.1.0", "view-event")
+                        .export_func("parla:client-plugin/views@0.1.0", "view-event")
                         .is_some()
                 {
-                    plugin_host::views::view_event(engine, instance, &view, &event).await?;
+                    client_plugin_host::views::view_event(engine, instance, &view, &event).await?;
                 }
                 Ok(())
             })
@@ -1831,21 +1906,26 @@ impl PluginManager {
 /// (and the link to it) only with `messages:read`; without it, only the
 /// `action` field, so the plugin learns which entry was picked and nothing
 /// of the message beyond the ids `message-action` already carries.
-pub fn scoped_handoff(grant: &Grant, handoff: plugin_view::ViewEvent) -> plugin_view::ViewEvent {
+pub fn scoped_handoff(
+    grant: &Grant,
+    handoff: client_plugin_view::ViewEvent,
+) -> client_plugin_view::ViewEvent {
     if grant
         .read
-        .contains(&plugin_host::manifest::ReadArea::Messages)
+        .contains(&client_plugin_host::manifest::ReadArea::Messages)
     {
         return handoff;
     }
     match handoff {
-        plugin_view::ViewEvent::Submit { form, values } => plugin_view::ViewEvent::Submit {
-            form,
-            values: values
-                .into_iter()
-                .filter(|(k, _)| k == super::previews::MESSAGE_ACTION_ID)
-                .collect(),
-        },
+        client_plugin_view::ViewEvent::Submit { form, values } => {
+            client_plugin_view::ViewEvent::Submit {
+                form,
+                values: values
+                    .into_iter()
+                    .filter(|(k, _)| k == super::previews::MESSAGE_ACTION_ID)
+                    .collect(),
+            }
+        }
         other => other,
     }
 }
@@ -1882,9 +1962,9 @@ pub async fn within_budget<T: Send + 'static>(
 
 /// What the settings page says about a refused file package. The error's
 /// own text (which can quote paths from the package) is not kept.
-fn file_install_error(e: plugin_host::install::InstallError) -> FileInstallError {
-    use plugin_host::install::InstallError as E;
-    use plugin_host::package::PackageError as P;
+fn file_install_error(e: client_plugin_host::install::InstallError) -> FileInstallError {
+    use client_plugin_host::install::InstallError as E;
+    use client_plugin_host::package::PackageError as P;
     match e {
         E::Package(P::TooLarge { .. } | P::TooManyFiles | P::TooManyDirs) => {
             FileInstallError::TooLarge
@@ -1908,8 +1988,8 @@ fn download_failure(e: &super::download::DownloadError) -> InstallFailure {
 
 /// What the settings page says about a failed stage, consent or commit; the
 /// error itself goes to the log.
-fn install_failure(id: &str, e: plugin_host::install::InstallError) -> InstallFailure {
-    use plugin_host::install::InstallError as E;
+fn install_failure(id: &str, e: client_plugin_host::install::InstallError) -> InstallFailure {
+    use client_plugin_host::install::InstallError as E;
     crate::log::warn(&format!("plugin {id}: install failed: {e}"));
     match e {
         E::Package(_) => InstallFailure::Verification,
@@ -1922,7 +2002,7 @@ fn install_failure(id: &str, e: plugin_host::install::InstallError) -> InstallFa
     }
 }
 
-fn install_error(e: plugin_host::install::InstallError) -> GifError {
+fn install_error(e: client_plugin_host::install::InstallError) -> GifError {
     // Paths and package details are diagnostics, never a key or a URL.
     GifError::Failed(e.to_string())
 }
@@ -1949,7 +2029,7 @@ fn entry_fingerprint(plugins: &PluginsSettings, id: &str) -> String {
 }
 
 fn set_enabled(file: &std::path::Path, id: &str, on: bool) -> Result<(), String> {
-    use plugin_host::install::SettingsWriter as _;
+    use client_plugin_host::install::SettingsWriter as _;
     SettingsFile(file.to_path_buf())
         .set_enabled(id, on)
         .map_err(|e| format!("cannot save the plugin setting: {e}"))
@@ -1965,7 +2045,7 @@ async fn activate(
     instance: &mut PluginInstance,
     id: &str,
 ) -> Result<(), GifError> {
-    let Some(func) = instance.export_func("parla:plugin/lifecycle@0.1.0", "activate") else {
+    let Some(func) = instance.export_func("parla:client-plugin/lifecycle@0.1.0", "activate") else {
         return Err(GifError::Failed("the provider has no lifecycle".to_owned()));
     };
     let mut results = [Val::Result(Err(None))];
@@ -2072,6 +2152,17 @@ impl PluginManager {
         found
     }
 
+    /// Why installed plugin `id` was not loaded, when it was built for a
+    /// plugin API this app no longer provides.
+    pub fn incompatible(&self, id: &str) -> Option<String> {
+        self.state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
     /// The installed manifest of `id`, when the package is loaded. The
     /// Settings card reads its capabilities and declared settings from here.
     pub fn installed_manifest(&self, id: &str) -> Option<Arc<Manifest>> {
@@ -2086,15 +2177,15 @@ impl PluginManager {
         plugins: &PluginsSettings,
         url: &str,
         view: &str,
-        context: plugin_host::view::InvokeContext,
-    ) -> Result<plugin_host::renderer::Rendered, String> {
+        context: client_plugin_host::view::InvokeContext,
+    ) -> Result<client_plugin_host::renderer::Rendered, String> {
         let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
         self.load_installed(plugins)
             .await
             .map_err(|e| format!("{e:?}"))?;
         let candidates = self.renderers(plugins);
         let Some((id, _manifest, renderer)) = candidates.iter().find_map(|(id, manifest)| {
-            plugin_host::renderer::renderer_for(manifest, &parsed)
+            client_plugin_host::renderer::renderer_for(manifest, &parsed)
                 .map(|r| (id.clone(), manifest.clone(), r.id.clone()))
         }) else {
             return Err("no renderer for this link".to_owned());
@@ -2112,7 +2203,7 @@ impl PluginManager {
             .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
-        let result = plugin_host::renderer::render(
+        let result = client_plugin_host::renderer::render(
             &self.state.engine,
             &mut loaded.instance,
             view,
@@ -2147,7 +2238,7 @@ impl PluginManager {
         &self,
         plugins: &PluginsSettings,
         view: &str,
-        event: plugin_view::ViewEvent,
+        event: client_plugin_view::ViewEvent,
     ) -> Result<(), String> {
         let Some(id) = view
             .split_once(':')
@@ -2184,9 +2275,13 @@ impl PluginManager {
             return Ok(());
         }
         let loaded = guard.as_mut().expect("prepared above");
-        let result =
-            plugin_host::views::view_event(&self.state.engine, &mut loaded.instance, view, &event)
-                .await;
+        let result = client_plugin_host::views::view_event(
+            &self.state.engine,
+            &mut loaded.instance,
+            view,
+            &event,
+        )
+        .await;
         match result {
             Ok(()) => {
                 slot.survived();
@@ -2219,7 +2314,7 @@ impl PluginManager {
             &'a mut PluginInstance,
         ) -> futures::future::BoxFuture<
             'a,
-            Result<T, plugin_host::guest::GuestError>,
+            Result<T, client_plugin_host::guest::GuestError>,
         >,
     ) -> Result<T, String> {
         if !enabled(plugins, id) {
@@ -2684,7 +2779,7 @@ mod tests {
     #[test]
     fn install_failures_keep_their_cause() {
         use super::super::download::DownloadError as D;
-        use plugin_host::install::InstallError as E;
+        use client_plugin_host::install::InstallError as E;
         assert_eq!(download_failure(&D::Offline), InstallFailure::Offline);
         assert_eq!(
             download_failure(&D::Status(404)),
@@ -2704,7 +2799,7 @@ mod tests {
         assert_eq!(
             install_failure(
                 id,
-                E::Package(plugin_host::package::PackageError::HashMismatch)
+                E::Package(client_plugin_host::package::PackageError::HashMismatch)
             ),
             InstallFailure::Verification
         );

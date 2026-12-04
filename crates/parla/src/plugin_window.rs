@@ -10,12 +10,12 @@
 //!
 //! One window per view; nothing here is timed or polled.
 
+use client_plugin_view::{ViewEvent, ViewId};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent, WindowChrome};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Global, IntoElement,
     Render, SharedString, Subscription, WeakEntity, Window, WindowHandle, div, prelude::*, size,
 };
-use plugin_view::{ViewEvent, ViewId};
 use themes::ActiveTheme as _;
 
 use crate::plugins::ui::{PluginUiEvent, PluginUiHandle};

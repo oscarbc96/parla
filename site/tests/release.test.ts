@@ -176,7 +176,7 @@ describe("isClientTag", () => {
       "klipy-v0.1.1",
       "github-v0.1.0",
       "plugin-sdk-v0.1.0",
-      "plugins-index",
+      "client-plugins-index",
       "client-plugin-giphy-v1.0.0",
       "client-v0.1",
       "client-0.1.0",
@@ -283,7 +283,7 @@ describe("releaseHistory", () => {
     await writeFile(
       file,
       JSON.stringify([
-        at("plugins-index", "2031-03-01T00:00:00Z"),
+        at("client-plugins-index", "2031-03-01T00:00:00Z"),
         at("giphy-v0.2.0", "2031-02-01T00:00:00Z"),
         at("v0.2.0", "2031-01-15T00:00:00Z"),
         at("plugin-sdk-v0.1.0", "2031-01-10T00:00:00Z"),

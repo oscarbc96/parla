@@ -6,11 +6,11 @@
 //! items endpoint resolves a saved GIF by slug. Media URLs are passed through
 //! as the API returns them.
 
-use parla_plugin_sdk::host::http::{self, Method, Request};
-use parla_plugin_sdk::host::secrets;
-use parla_plugin_sdk::host::{self, LogLevel};
-use parla_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
-use parla_plugin_sdk::{Error, Plugin, export};
+use parla_client_plugin_sdk::host::http::{self, Method, Request};
+use parla_client_plugin_sdk::host::secrets;
+use parla_client_plugin_sdk::host::{self, LogLevel};
+use parla_client_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
+use parla_client_plugin_sdk::{Error, Plugin, export};
 use serde_json::Value;
 
 const SERVICE: &str = "Klipy";

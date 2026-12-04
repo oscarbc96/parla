@@ -8,8 +8,8 @@
 //! known, so the board's Popular, New and Updated sorts are left out; the
 //! list keeps the catalog's order.
 
+use client_plugin_host::manifest::Manifest;
 use components::icon::IconName;
-use plugin_host::manifest::Manifest;
 use semver::Version;
 
 use super::official::OfficialKind;

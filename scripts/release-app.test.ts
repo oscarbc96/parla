@@ -111,7 +111,7 @@ exit 0
     // The task runs its notice and plugin steps itself (not as mise
     // dependencies), so the per-arch release jobs can skip them.
     mise: `case "$*" in
-  "run plugins:package")
+  "run client-plugins:package")
     mkdir -p target/plugins/packages
     printf '[]\\n' > target/plugins/packages/index.json
     ;;
@@ -246,7 +246,7 @@ describe("release app task", () => {
     const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
     expect(out.code, out.stderr).toBe(0);
     const calls = tools.calls();
-    const plugins = calls.indexOf("mise run plugins:package");
+    const plugins = calls.indexOf("mise run client-plugins:package");
     const notice = calls.indexOf("mise run release:notice");
     const build = calls.findIndex((l) => l.startsWith("cargo build "));
     expect(plugins).toBeGreaterThanOrEqual(0);
@@ -264,7 +264,7 @@ describe("release app task", () => {
     expect(calls.filter((l) => l.startsWith("cargo build "))).toEqual([
       "cargo build --release -p parla --target x86_64-apple-darwin",
     ]);
-    expect(calls).toContain("mise run plugins:package");
+    expect(calls).toContain("mise run client-plugins:package");
     for (const tool of ["lipo ", "ditto ", "cargo packager ", "mise run release:notice"]) {
       expect(calls.some((l) => l.startsWith(tool)), tool).toBe(false);
     }
@@ -289,7 +289,7 @@ describe("release app task", () => {
     const calls = tools.calls();
     expect(calls.some((l) => l.startsWith("cargo build "))).toBe(false);
     // The binaries already embed the plugin index; assembling never rebuilds it.
-    expect(calls).not.toContain("mise run plugins:package");
+    expect(calls).not.toContain("mise run client-plugins:package");
     // The notice is rendered once for the three apps.
     expect(calls.filter((l) => l === "mise run release:notice")).toHaveLength(1);
     // One lipo per variant: each single-architecture app, then the fat one.
@@ -335,21 +335,21 @@ describe("release app task", () => {
     expect(tools.calls().some((l) => l.startsWith("lipo "))).toBe(false);
   });
 
-  test("PARLA_PREBUILT_PLUGINS=1 uses the downloaded packages instead of rebuilding them", () => {
+  test("PARLA_PREBUILT_CLIENT_PLUGINS=1 uses the downloaded packages instead of rebuilding them", () => {
     const { repo, tools } = setup();
     mkdirSync(join(repo, "target/plugins/packages"), { recursive: true });
     writeFileSync(join(repo, "target/plugins/packages/index.json"), "[]\n");
     const out = run([join(root, "mise-tasks/release/app"), "--binary"], {
-      env: { ...tools.env, PARLA_PREBUILT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
+      env: { ...tools.env, PARLA_PREBUILT_CLIENT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
     });
     expect(out.code, out.stderr).toBe(0);
-    expect(tools.calls()).not.toContain("mise run plugins:package");
+    expect(tools.calls()).not.toContain("mise run client-plugins:package");
   });
 
-  test("PARLA_PREBUILT_PLUGINS=1 without the index fails before building", () => {
+  test("PARLA_PREBUILT_CLIENT_PLUGINS=1 without the index fails before building", () => {
     const { tools } = setup();
     const out = run([join(root, "mise-tasks/release/app"), "--binary"], {
-      env: { ...tools.env, PARLA_PREBUILT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
+      env: { ...tools.env, PARLA_PREBUILT_CLIENT_PLUGINS: "1", PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
     });
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("target/plugins/packages/index.json");

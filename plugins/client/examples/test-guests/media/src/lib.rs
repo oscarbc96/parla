@@ -12,11 +12,11 @@
 //! URL the test redirects, `http` fetches a plain-http URL, `header` adds a
 //! forbidden `Cookie` header, and `setting:<key>` reads one setting.
 
-use parla_plugin_sdk::host::http::{self, Method, Request};
-use parla_plugin_sdk::host::{secrets, settings};
-use parla_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
-use parla_plugin_sdk::types::Error;
-use parla_plugin_sdk::{Plugin, export};
+use parla_client_plugin_sdk::host::http::{self, Method, Request};
+use parla_client_plugin_sdk::host::{secrets, settings};
+use parla_client_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
+use parla_client_plugin_sdk::types::Error;
+use parla_client_plugin_sdk::{Plugin, export};
 
 struct Media;
 

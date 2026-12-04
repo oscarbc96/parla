@@ -244,7 +244,7 @@ async fn plugin_and_other_releases_are_not_updates() {
         "v0.6.0",
         "client-plugin-giphy-v1.0.0",
         "giphy-v1.0.0",
-        "plugins-index",
+        "client-plugins-index",
     ] {
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(200).set_body_json(release(

@@ -10,7 +10,7 @@ description = "Example Parla plugin: one command that shows a toast."
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-parla_plugin_sdk.workspace = true
+parla_client_plugin_sdk.workspace = true
 
 [dev-dependencies]
-parla_plugin_sdk = { workspace = true, features = ["testing"] }
+parla_client_plugin_sdk = { workspace = true, features = ["testing"] }

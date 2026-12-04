@@ -3,13 +3,15 @@
 //! scripted HTTP transport and an in-memory secret store.
 //!
 //! The packages come from `target/plugins/*.wasm` and `plugins/<id>/`, the
-//! same way `mise run plugins:package` builds them; without the wasm these
+//! same way `mise run client-plugins:package` builds them; without the wasm these
 //! tests skip with a note.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse};
+use client_plugin_host::package::pack_source;
 use components::gif_picker::GifError;
 use futures::future::BoxFuture;
 use parla::plugins::backend::Transport;
@@ -17,8 +19,6 @@ use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::manager::{ManagerConfig, PluginManager, ProviderState};
 use parla::plugins::official;
 use parla::plugins::secrets::{MemorySecrets, Secrets};
-use plugin_host::backend::{ApiError, HttpRequest, HttpResponse};
-use plugin_host::package::pack_source;
 use settings::{ConfigPaths, Settings, SettingsStore};
 use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
@@ -77,19 +77,19 @@ fn packages() -> Option<HashMap<&'static str, Vec<u8>>> {
     let mut out = HashMap::new();
     for id in ["giphy", "klipy"] {
         let Some(bytes) = built_package(id) else {
-            eprintln!("skipped: {id}.wasm is missing; run `mise run plugins:build`");
+            eprintln!("skipped: {id}.wasm is missing; run `mise run client-plugins:build`");
             return None;
         };
         let Some(package) = official::get(id).and_then(|o| o.package) else {
             eprintln!(
-                "skipped: {id} has no package in this build; run `mise run plugins:package` and rebuild"
+                "skipped: {id} has no package in this build; run `mise run client-plugins:package` and rebuild"
             );
             return None;
         };
         if sha256(&bytes) != package.sha256 {
             eprintln!(
                 "skipped: {id}'s built package differs from the checksum embedded in this binary; \
-                 run `mise run plugins:package` and rebuild"
+                 run `mise run client-plugins:package` and rebuild"
             );
             return None;
         }
@@ -124,7 +124,7 @@ impl ScriptedDownload {
         let version = official::get(id)
             .and_then(|o| o.package)
             .map_or("0.1.0", |p| p.version);
-        let file = format!("{id}-{version}.parlaplugin");
+        let file = format!("{id}-{version}.parlaclientplugin");
         self.answers.lock().unwrap().insert(file, answer);
     }
 

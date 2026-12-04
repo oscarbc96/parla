@@ -2,9 +2,9 @@
 //! SDK supports: `impl Plugin` plus `export!` with the one extension point
 //! its manifest declares.
 
-use parla_plugin_sdk::host::ui::{self, ToastKind};
-use parla_plugin_sdk::types::Context;
-use parla_plugin_sdk::{Error, Plugin, export};
+use parla_client_plugin_sdk::host::ui::{self, ToastKind};
+use parla_client_plugin_sdk::types::Context;
+use parla_client_plugin_sdk::{Error, Plugin, export};
 
 pub struct Hello;
 
@@ -22,7 +22,7 @@ export!(Hello with [commands]);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use parla_plugin_sdk::testing::FakeHost;
+    use parla_client_plugin_sdk::testing::FakeHost;
 
     fn ctx() -> Context {
         Context {

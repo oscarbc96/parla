@@ -2307,7 +2307,7 @@ fn settings_plugin_browser() {
                 enabled: true,
             });
             // Packaged or not, the golden is the same (CI's UI job does not
-            // run plugins:package before building).
+            // run client-plugins:package before building).
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let w = h.open_sized(

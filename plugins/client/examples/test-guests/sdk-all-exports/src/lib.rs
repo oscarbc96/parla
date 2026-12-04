@@ -1,7 +1,7 @@
 //! SDK test guest: every extension point through `export!`, so the SDK test
 //! checks that the per-interface worlds merge into one component.
 
-use parla_plugin_sdk::{Plugin, export};
+use parla_client_plugin_sdk::{Plugin, export};
 
 struct All;
 

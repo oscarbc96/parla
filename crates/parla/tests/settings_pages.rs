@@ -267,25 +267,29 @@ fn repo_root() -> PathBuf {
 /// `target/plugins`; `None` (skip) without a matching package.
 fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
     let Some(package) = parla::plugins::official::get("giphy").and_then(|o| o.package) else {
-        eprintln!("skipped: GIPHY has no package; run `mise run plugins:package`");
+        eprintln!("skipped: GIPHY has no package; run `mise run client-plugins:package`");
         return None;
     };
     let wasm = repo_root().join("target/plugins/giphy.wasm");
     if !wasm.is_file() {
-        eprintln!("skipped: giphy.wasm is missing; run `mise run plugins:build`");
+        eprintln!("skipped: giphy.wasm is missing; run `mise run client-plugins:build`");
         return None;
     }
-    let bytes =
-        match plugin_host::package::pack_source(&repo_root().join("plugins/client/giphy"), &wasm) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                eprintln!("skipped: cannot pack giphy: {e}");
-                return None;
-            }
-        };
+    let bytes = match client_plugin_host::package::pack_source(
+        &repo_root().join("plugins/client/giphy"),
+        &wasm,
+    ) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("skipped: cannot pack giphy: {e}");
+            return None;
+        }
+    };
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     if sha != package.sha256 {
-        eprintln!("skipped: giphy's package differs; run `mise run plugins:package` and rebuild");
+        eprintln!(
+            "skipped: giphy's package differs; run `mise run client-plugins:package` and rebuild"
+        );
         return None;
     }
     let secrets = Arc::new(MemorySecrets::new());
@@ -1533,7 +1537,7 @@ fn install_github(
     .ok()?;
     let wasm = repo_root().join("target/plugins/github.wasm");
     if !wasm.is_file() {
-        eprintln!("skipped: github.wasm is missing; run `mise run plugins:build`");
+        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:build`");
         return None;
     }
     let seed = serde_json::json!({
@@ -1716,7 +1720,7 @@ fn plugins_page_opens_the_plugins_folder(cx: &mut TestAppContext) {
 /// writes the same `enabled` key as the switch; Restart clears the stop.
 #[gpui::test]
 fn a_stopped_plugin_card_offers_view_log_disable_and_restart(cx: &mut TestAppContext) {
-    use plugin_host::lifecycle::FailureReason;
+    use client_plugin_host::lifecycle::FailureReason;
 
     let (_dir, paths) = setup(cx);
     std::fs::write(
@@ -1803,7 +1807,7 @@ fn install_from_file_opens_the_picker_and_lists_the_local_plugin(cx: &mut TestAp
     empty_plugin_manager(cx, &paths);
     let file = crate::plugins_local::write_package(
         dir.path(),
-        "standup-notes-0.3.1.parlaplugin",
+        "standup-notes-0.3.1.parlaclientplugin",
         crate::plugins_local::LOCAL_MANIFEST,
     );
     let (view, vcx) = open_on(cx, &paths, Page::Plugins);
@@ -1851,7 +1855,7 @@ fn the_store_installs_from_a_file_like_the_page(cx: &mut TestAppContext) {
     empty_plugin_manager(cx, &paths);
     let file = crate::plugins_local::write_package(
         dir.path(),
-        "standup-notes-0.3.1.parlaplugin",
+        "standup-notes-0.3.1.parlaclientplugin",
         crate::plugins_local::LOCAL_MANIFEST,
     );
     let (view, vcx) = open_on(cx, &paths, Page::Plugins);
@@ -1882,7 +1886,7 @@ fn the_store_installs_from_a_file_like_the_page(cx: &mut TestAppContext) {
 fn install_from_file_refuses_a_bad_package(cx: &mut TestAppContext) {
     let (dir, paths) = setup(cx);
     empty_plugin_manager(cx, &paths);
-    let junk = dir.path().join("junk.parlaplugin");
+    let junk = dir.path().join("junk.parlaclientplugin");
     std::fs::write(&junk, b"not a package").unwrap();
     let (view, vcx) = open_on(cx, &paths, Page::Plugins);
     vcx.update(|w, cx| w.draw(cx).clear(cx));

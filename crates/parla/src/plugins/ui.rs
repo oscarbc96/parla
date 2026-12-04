@@ -1,19 +1,19 @@
-//! The app side of `parla:plugin/ui` (spec 9.10).
+//! The app side of `parla:client-plugin/ui` (spec 9.10).
 //!
 //! Guest calls run off the UI thread; every UI request is carried to the main
 //! thread through one unbounded channel and answered through a oneshot. The
 //! [`PluginUi`] entity owns the panels and the refresh timers; the root view
 //! shows the open panel in its right column.
 
+use client_plugin_host::backend::{ApiError, ToastKind as PluginToastKind, UiReply, UiRequest};
+use client_plugin_host::caps::UrlPattern;
+use client_plugin_host::manifest::Manifest;
+use client_plugin_view::{NodeKind, ViewId, ViewTree};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, SharedString};
-use plugin_host::backend::{ApiError, ToastKind as PluginToastKind, UiReply, UiRequest};
-use plugin_host::caps::UrlPattern;
-use plugin_host::manifest::Manifest;
-use plugin_view::{NodeKind, ViewId, ViewTree};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -343,7 +343,7 @@ impl PluginUi {
                 return;
             };
             let mut merged = (**old).clone();
-            if plugin_view::apply_patch(&mut merged, node, tree).is_ok() {
+            if client_plugin_view::apply_patch(&mut merged, node, tree).is_ok() {
                 p.set_tree(Arc::new(merged), cx);
             }
         });

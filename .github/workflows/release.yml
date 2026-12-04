@@ -7,7 +7,7 @@
 # each released component's workflow on its tag, and only those:
 # release-build.yml on `client-vX.Y.Z` (build, sign, publish; the
 # `release-client` environment admits only tags `client-v*`) and
-# release-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
+# release-client-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
 # `release-client-plugin-<id>` environment admits only that plugin's tags).
 name: Release
 
@@ -74,14 +74,14 @@ jobs:
         if: needs.release-please.outputs.plugin_giphy_release_created == 'true'
         env:
           TAG: ${{ needs.release-please.outputs.plugin_giphy_tag_name }}
-        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+        run: gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
       - name: Dispatch the klipy plugin release on its tag
         if: needs.release-please.outputs.plugin_klipy_release_created == 'true'
         env:
           TAG: ${{ needs.release-please.outputs.plugin_klipy_tag_name }}
-        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+        run: gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
       - name: Dispatch the github plugin release on its tag
         if: needs.release-please.outputs.plugin_github_release_created == 'true'
         env:
           TAG: ${{ needs.release-please.outputs.plugin_github_tag_name }}
-        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+        run: gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

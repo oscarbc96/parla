@@ -10,9 +10,9 @@ description = "GIF search plugin for Parla: Giphy media provider."
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-parla_plugin_sdk.workspace = true
+parla_client_plugin_sdk.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-parla_plugin_sdk = { workspace = true, features = ["testing"] }
+parla_client_plugin_sdk = { workspace = true, features = ["testing"] }
 toml.workspace = true

@@ -3,8 +3,8 @@
 //! shape, the writes ([`pr_comment`], [`pr_review`], [`issue_create`]) a
 //! `write` shape, which the host runs only while a user action is handled.
 
-use parla_plugin_sdk::Error;
-use parla_plugin_sdk::host::exec;
+use parla_client_plugin_sdk::Error;
+use parla_client_plugin_sdk::host::exec;
 use serde_json::Value;
 
 use crate::target::Repo;

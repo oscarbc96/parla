@@ -5,7 +5,7 @@
 //!
 //! Also embeds the metadata of the packaged official plugins (their version,
 //! package file name and SHA-256) from `target/plugins/packages/index.json`,
-//! written by `mise run plugins:package`. The app carries no plugin code: the
+//! written by `mise run client-plugins:package`. The app carries no plugin code: the
 //! packages themselves are downloaded and installed by the user. Without an
 //! index the catalog entries have no package and the app says the plugin is
 //! not available in this build.

@@ -142,9 +142,9 @@ to report the CLI version.
 
 ## Development
 
-Build the guest with `mise run plugins:build`, test it with the SDK's fake
-host using `mise run plugins:test`, and package the three official plugins
-with `mise run plugins:package`. JSON fixtures under `tests/fixtures/` are
+Build the guest with `mise run client-plugins:build`, test it with the SDK's fake
+host using `mise run client-plugins:test`, and package the three official plugins
+with `mise run client-plugins:package`. JSON fixtures under `tests/fixtures/` are
 synthetic and contain no real repositories, people or credentials.
 
 Licence: `Apache-2.0 OR MIT`.

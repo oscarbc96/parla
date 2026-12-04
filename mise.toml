@@ -66,9 +66,9 @@ run = "scripts/dev-cert.sh"
 
 [tasks.test]
 description = "Run all tests with nextest (builds and packs the plugin guests first)"
-# plugins:package before the build: the app embeds the packages' checksums, and the
+# client-plugins:package before the build: the app embeds the packages' checksums, and the
 # install tests skip without them.
-depends = ["test:repo", "plugins:package", "plugins:test"]
+depends = ["test:repo", "client-plugins:package", "client-plugins:test"]
 run = "cargo nextest run --workspace --no-tests=pass"
 
 [tasks."test:affected"]
@@ -126,7 +126,7 @@ run = "bun scripts/perf-ab.ts"
 description = "Report the stripped release binary size"
 run = "cargo build --release -p parla && scripts/perf-size.sh target/release/parla"
 
-[tasks."plugins:build"]
+[tasks."client-plugins:build"]
 description = "Build the guest plugin workspace for wasm32-wasip2 into target/plugins"
 run = """
 set -euo pipefail
@@ -136,41 +136,41 @@ cp plugins/client/target/build/wasm32-wasip2/release/*.wasm target/plugins/
 ls -l target/plugins/*.wasm
 """
 
-[tasks."plugins:test"]
+[tasks."client-plugins:test"]
 description = "Test the guest plugin workspace with the SDK's fake host"
-depends = ["plugins:build"]
-# The engine test guests are wasm-only; plugin_host's tests run them.
-# PARLA_PLUGIN=<id> tests only that official plugin (release-plugin.yml).
+depends = ["client-plugins:build"]
+# The engine test guests are wasm-only; client_plugin_host's tests run them.
+# PARLA_CLIENT_PLUGIN=<id> tests only that official plugin (release-client-plugin.yml).
 run = """
 set -euo pipefail
-if [ -n "${PARLA_PLUGIN:-}" ]; then
-  set -- -p "$PARLA_PLUGIN"
+if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
+  set -- -p "$PARLA_CLIENT_PLUGIN"
 else
   set -- --workspace --exclude 'test-guest-*'
 fi
-cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_plugin_sdk/testing --target-dir plugins/client/target/test
+cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_client_plugin_sdk/testing --target-dir plugins/client/target/test
 """
 
-[tasks."plugins:package"]
+[tasks."client-plugins:package"]
 description = "Pack the official plugins and write target/plugins/packages/index.json"
-depends = ["plugins:build"]
+depends = ["client-plugins:build"]
 # The packer looks up `<manifest id>.wasm`; each crate is named after its id.
-# PARLA_PLUGIN=<id> packs only that official plugin (release-plugin.yml).
+# PARLA_CLIENT_PLUGIN=<id> packs only that official plugin (release-client-plugin.yml).
 run = """
 set -euo pipefail
 dirs="plugins/client/giphy plugins/client/klipy plugins/client/github"
-if [ -n "${PARLA_PLUGIN:-}" ]; then
-  dirs="plugins/client/$PARLA_PLUGIN"
+if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
+  dirs="plugins/client/$PARLA_CLIENT_PLUGIN"
 fi
 # shellcheck disable=SC2086 # one word per plugin directory
-cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
+cargo run -q -p client_plugin_host --bin parla-client-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
 """
 
 [tasks.clippy]
 description = "Clippy with warnings denied for the host and guest workspaces"
 run = [
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --all-targets --target-dir plugins/client/target/test -- -D warnings",
+  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_client_plugin_sdk/testing --all-targets --target-dir plugins/client/target/test -- -D warnings",
   "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build -- -D warnings",
 ]
 
@@ -338,7 +338,7 @@ run = "bun crates/providers/slack/markup/gen_emoji_table.ts"
 
 [tasks.bundle]
 description = "Build target/release/Parla.app signed with the dev identity (ad hoc without it)"
-depends = ["release:notice", "plugins:package"]
+depends = ["release:notice", "client-plugins:package"]
 run = [
   "cargo build --release -p parla",
   "cargo packager -p parla --release --formats app --out-dir target/release",

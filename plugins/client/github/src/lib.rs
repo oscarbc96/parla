@@ -13,12 +13,12 @@
 //! event, which names no node; losing it only stops a running workflow's
 //! card from refreshing itself.
 
-use parla_plugin_sdk::host::settings::{self, SettingValue};
-use parla_plugin_sdk::host::ui;
-use parla_plugin_sdk::renderer::Rendered;
-use parla_plugin_sdk::types::{Context, ViewId};
-use parla_plugin_sdk::view::{self, Event, FieldValue, ViewTree};
-use parla_plugin_sdk::{Error, Plugin, export, plugin_state};
+use parla_client_plugin_sdk::host::settings::{self, SettingValue};
+use parla_client_plugin_sdk::host::ui;
+use parla_client_plugin_sdk::renderer::Rendered;
+use parla_client_plugin_sdk::types::{Context, ViewId};
+use parla_client_plugin_sdk::view::{self, Event, FieldValue, ViewTree};
+use parla_client_plugin_sdk::{Error, Plugin, export, plugin_state};
 
 mod cards;
 mod gh;

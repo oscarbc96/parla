@@ -3,7 +3,7 @@
 //! markdown, drawn by [`crate::markdown`]. The Conversation tab ends with
 //! the reply form ([`compose`]): the only part of the plugin that writes.
 
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::view::{
     self, Builder, ButtonLook, DiffBlock, DiffHunk, DiffLine, DiffLineKind, NodeKind, Tone,
     TreeEntry, ViewTree, avatar, badge, button, callout, caption, column, divider, form, heading,
     input, label, node, row, tabs, text,

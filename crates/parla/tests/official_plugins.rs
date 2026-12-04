@@ -2,16 +2,16 @@
 //! built its packages: the hosts it advertises are the manifest's, and the
 //! package metadata embedded at build time matches the index it came from.
 //!
-//! The packages and the wasm are built by `mise run plugins:build` and
-//! `mise run plugins:package`; the wasm checks skip without the former.
+//! The packages and the wasm are built by `mise run client-plugins:build` and
+//! `mise run client-plugins:package`; the wasm checks skip without the former.
 
 use std::path::PathBuf;
 use std::process::Command;
 
+use client_plugin_host::cache::PRECOMPILE_SUBCOMMAND;
+use client_plugin_host::manifest::{ManifestSource, parse};
 use parla::plugins::official;
 use parla::settings_window::{github_exec_lines, github_pattern_lines};
-use plugin_host::cache::PRECOMPILE_SUBCOMMAND;
-use plugin_host::manifest::{ManifestSource, parse};
 use wasmparser::{ComponentExternalKind, Parser, Payload};
 
 fn repo_root() -> PathBuf {
@@ -21,7 +21,7 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-fn plugin_manifest(id: &str) -> plugin_host::manifest::Manifest {
+fn plugin_manifest(id: &str) -> client_plugin_host::manifest::Manifest {
     let path = repo_root()
         .join("plugins/client")
         .join(id)
@@ -121,7 +121,7 @@ fn embedded_packages_match_the_packages_index() {
         Ok(text) => text,
         Err(_) => {
             eprintln!(
-                "skipped: {} is missing; run `mise run plugins:package`",
+                "skipped: {} is missing; run `mise run client-plugins:package`",
                 index.display()
             );
             for o in official::all() {
@@ -134,7 +134,7 @@ fn embedded_packages_match_the_packages_index() {
     for o in official::all() {
         let Some(package) = o.package else {
             eprintln!(
-                "skipped: {} had no package at build time; rebuild after `mise run plugins:package`",
+                "skipped: {} had no package at build time; rebuild after `mise run client-plugins:package`",
                 o.id
             );
             continue;
@@ -152,7 +152,7 @@ fn embedded_packages_match_the_packages_index() {
         assert_eq!(package.version, version, "{}", o.id);
         assert_eq!(
             package.file,
-            format!("{}-{version}.parlaplugin", o.id),
+            format!("{}-{version}.parlaclientplugin", o.id),
             "{}",
             o.id
         );
@@ -168,7 +168,7 @@ fn the_precompile_subcommand_compiles_a_component() {
         Ok(bytes) => bytes,
         Err(_) => {
             eprintln!(
-                "skipped: {} is missing; run `mise run plugins:build`",
+                "skipped: {} is missing; run `mise run client-plugins:build`",
                 wasm_path.display()
             );
             return;
@@ -186,7 +186,8 @@ fn the_precompile_subcommand_compiles_a_component() {
     }
     assert!(
         exports.iter().any(|(name, kind)| {
-            *name == "parla:plugin/media-provider@0.1.0" && *kind == ComponentExternalKind::Instance
+            *name == "parla:client-plugin/media-provider@0.1.0"
+                && *kind == ComponentExternalKind::Instance
         }),
         "giphy: exports {exports:?}"
     );

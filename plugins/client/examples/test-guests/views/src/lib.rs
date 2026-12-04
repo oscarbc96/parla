@@ -18,15 +18,15 @@
 //!
 //! `message-action` copies `<id>:<workspace>:<conversation>/<message>`.
 
-use parla_plugin_sdk::host::exec;
-use parla_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
-use parla_plugin_sdk::renderer::Rendered;
-use parla_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::host::exec;
+use parla_client_plugin_sdk::host::ui::{self, ToastKind, WindowSpec};
+use parla_client_plugin_sdk::renderer::Rendered;
+use parla_client_plugin_sdk::types::{Context, Error, MessageRef, ViewId};
+use parla_client_plugin_sdk::view::{
     self, ButtonBlock, ButtonLook, Event, FieldValue, Node, NodeKind, ViewTree, button, caption,
     column, heading, image, text,
 };
-use parla_plugin_sdk::{Plugin, export};
+use parla_client_plugin_sdk::{Plugin, export};
 
 struct Views;
 

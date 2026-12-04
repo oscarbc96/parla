@@ -4,6 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
+use client_plugin_view::{Node, NodeKind, ViewEvent, ViewTree};
 use components::plugin_panel::{PluginPanel, PluginPanelEvent};
 use domain::test_support::{FakeFactory, FakeProvider, conv, member, uid};
 use futures::future::BoxFuture;
@@ -16,8 +18,6 @@ use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::{PluginUiHandle, StopGen, UiBridge, UiSink as _};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
-use plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
-use plugin_view::{Node, NodeKind, ViewEvent, ViewTree};
 use settings::ConfigPaths;
 use store::{MemoryStore, Store};
 
@@ -225,7 +225,7 @@ fn link(id: &str, url: &str) -> Node {
     Node {
         id: Some(id.into()),
         parent: Some(0),
-        kind: NodeKind::Text(vec![plugin_view::Span {
+        kind: NodeKind::Text(vec![client_plugin_view::Span {
             text: format!("Link {id}"),
             bold: false,
             italic: false,

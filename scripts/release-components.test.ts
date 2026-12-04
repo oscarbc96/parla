@@ -1,7 +1,7 @@
 // Covers the independent releases: the client and each official plugin are
 // separate release-please components (release-please-config.json, the
 // manifest), release.yml dispatches only the components that released,
-// release-plugin.yml builds and publishes one plugin, and
+// release-client-plugin.yml builds and publishes one plugin, and
 // release:version-check accepts each component's tag.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -163,14 +163,14 @@ describe("release.yml dispatch", () => {
   });
 
   for (const id of PLUGINS) {
-    test(`plugin ${id} reads its own path outputs and dispatches release-plugin.yml on its tag only`, () => {
+    test(`plugin ${id} reads its own path outputs and dispatches release-client-plugin.yml on its tag only`, () => {
       expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--release_created']`);
       expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--tag_name']`);
       const step = release.split("- name: ").find((s) => s.startsWith(`Dispatch the ${id} plugin release`));
       expect(step, id).toBeDefined();
       expect(step).toContain(`if: needs.release-please.outputs.plugin_${id}_release_created == 'true'`);
       expect(step).toContain(`TAG: \${{ needs.release-please.outputs.plugin_${id}_tag_name }}`);
-      expect(step).toContain('gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
+      expect(step).toContain('gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
       expect(step).not.toContain("release-build.yml");
     });
   }
@@ -180,8 +180,8 @@ describe("release.yml dispatch", () => {
   });
 });
 
-describe("release-plugin.yml", () => {
-  const wf = workflow("release-plugin.yml");
+describe("release-client-plugin.yml", () => {
+  const wf = workflow("release-client-plugin.yml");
   const job = (name: string) => {
     const start = wf.indexOf(`\n  ${name}:\n`);
     expect(start, name).toBeGreaterThan(-1);
@@ -199,15 +199,15 @@ describe("release-plugin.yml", () => {
   test("builds, tests and packs only that plugin", () => {
     const build = job("build");
     expect(build).toContain("runs-on: ubuntu-latest");
-    expect(build).toContain("mise run plugins:test");
-    expect(build).toContain("mise run plugins:package");
-    expect(build).toContain("PARLA_PLUGIN: ${{ steps.vars.outputs.id }}");
+    expect(build).toContain("mise run client-plugins:test");
+    expect(build).toContain("mise run client-plugins:package");
+    expect(build).toContain("PARLA_CLIENT_PLUGIN: ${{ steps.vars.outputs.id }}");
   });
 
   test("publishes from the plugin's own environment, signed, attested and never latest", () => {
     const publish = job("publish");
     expect(publish).toContain("environment: release-client-plugin-${{ needs.build.outputs.id }}");
-    expect(publish).toContain("secrets.PARLA_PLUGIN_INDEX_SECRET_KEY");
+    expect(publish).toContain("secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
     expect(publish).toContain("minisign");
     expect(publish).toContain("actions/attest-build-provenance@");
     expect(publish).toContain("--latest=false");
@@ -339,44 +339,44 @@ describe("release:changelog-section", () => {
   });
 });
 
-describe("release:plugin-sign", () => {
+describe("release:client-plugin-sign", () => {
   const minisign = Bun.which("minisign");
   if (!minisign) throw new Error("minisign is not installed; run `mise install` first");
-  const dir = mkdtempSync(join(tmpdir(), "plugin-sign-"));
+  const dir = mkdtempSync(join(tmpdir(), "client-plugin-sign-"));
   const pub = join(dir, "key.pub");
   const key = join(dir, "key.sec");
   expect(Bun.spawnSync([minisign, "-G", "-W", "-p", pub, "-s", key, "-f"]).exitCode).toBe(0);
   const pubKey = readFileSync(pub, "utf8").trim().split("\n").pop()!;
-  const pkg = join(dir, "giphy-0.2.0.parlaplugin");
+  const pkg = join(dir, "giphy-0.2.0.parlaclientplugin");
   writeFileSync(pkg, "package bytes");
 
   test("signs the package with a trusted comment naming the plugin, version and file", () => {
-    const r = task("plugin-sign", ["--", pkg, "giphy", "0.2.0"], {
-      PARLA_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
-      PARLA_PLUGIN_INDEX_PUBLIC_KEY: pubKey,
+    const r = task("client-plugin-sign", ["--", pkg, "giphy", "0.2.0"], {
+      PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
+      PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: pubKey,
     });
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
     const v = Bun.spawnSync([minisign, "-V", "-P", pubKey, "-m", pkg, "-x", `${pkg}.minisig`]);
     expect(v.exitCode).toBe(0);
-    expect(v.stdout.toString()).toContain("Trusted comment: parla-plugin giphy 0.2.0 giphy-0.2.0.parlaplugin");
+    expect(v.stdout.toString()).toContain("Trusted comment: parla-client-plugin giphy 0.2.0 giphy-0.2.0.parlaclientplugin");
   });
 
   test("refuses to publish unsigned: no secret key is an error", () => {
-    const r = task("plugin-sign", [pkg, "giphy", "0.2.0"]);
+    const r = task("client-plugin-sign", [pkg, "giphy", "0.2.0"]);
     expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain("PARLA_PLUGIN_INDEX_SECRET_KEY");
+    expect(r.stderr).toContain("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
   });
 
   test("a public key that does not match the secret fails and leaves no signature", () => {
     const other = join(dir, "other");
     Bun.spawnSync([minisign, "-G", "-W", "-p", `${other}.pub`, "-s", `${other}.sec`, "-f"]);
     const otherPub = readFileSync(`${other}.pub`, "utf8").trim().split("\n").pop()!;
-    const fresh = join(dir, "klipy-0.2.0.parlaplugin");
+    const fresh = join(dir, "klipy-0.2.0.parlaclientplugin");
     writeFileSync(fresh, "x");
-    const r = task("plugin-sign", [fresh, "klipy", "0.2.0"], {
-      PARLA_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
-      PARLA_PLUGIN_INDEX_PUBLIC_KEY: otherPub,
+    const r = task("client-plugin-sign", [fresh, "klipy", "0.2.0"], {
+      PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
+      PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: otherPub,
     });
     expect(r.code).not.toBe(0);
     expect(Bun.file(`${fresh}.minisig`).size).toBe(0);

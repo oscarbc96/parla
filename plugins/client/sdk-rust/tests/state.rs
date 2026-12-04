@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Barrier};
 
-parla_plugin_sdk::plugin_state!(static COUNT: u32 = 0);
+parla_client_plugin_sdk::plugin_state!(static COUNT: u32 = 0);
 
 fn bump() -> u32 {
     COUNT.with(|c| {

@@ -14,11 +14,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use client_plugin_host::install::PluginSecrets;
+use client_plugin_host::manifest::PluginId;
 use domain::SecretText;
 use futures::future::BoxFuture;
 use gpui::App;
-use plugin_host::install::PluginSecrets;
-use plugin_host::manifest::PluginId;
 
 use crate::dev_credentials::DevFile;
 use crate::secret_store::{DevFileSecrets, KeychainSecrets, RawError, RawSecrets, SecretBytes};
@@ -252,7 +252,7 @@ impl Secrets for PluginSecretStore {
     }
 }
 
-/// The uninstall hook of `plugin_host::install`. Blocking: the installer's
+/// The uninstall hook of `client_plugin_host::install`. Blocking: the installer's
 /// own docs require it off the main thread (a keychain request is answered by
 /// the main thread, so this must never run there).
 impl PluginSecrets for PluginSecretStore {

@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use parla_plugin_sdk::Error;
-use parla_plugin_sdk::host::LogLevel;
-use parla_plugin_sdk::host::http::Response;
-use parla_plugin_sdk::host::secrets;
-use parla_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
-use parla_plugin_sdk::testing::FakeHost;
+use parla_client_plugin_sdk::Error;
+use parla_client_plugin_sdk::host::LogLevel;
+use parla_client_plugin_sdk::host::http::Response;
+use parla_client_plugin_sdk::host::secrets;
+use parla_client_plugin_sdk::media::{ContentRating, MediaItem, MediaPage};
+use parla_client_plugin_sdk::testing::FakeHost;
 
 use super::*;
 

@@ -93,7 +93,7 @@ describe("licensing", () => {
     expect(pluginLicense).toBe("MPL-2.0");
 
     const permissive = new Set([
-      "crates/parla_plugin_api/Cargo.toml",
+      "crates/parla_client_plugin_api/Cargo.toml",
       "plugins/client/sdk-rust/Cargo.toml",
       "plugins/client/examples/hello-command/Cargo.toml",
       "plugins/client/examples/todo-check/Cargo.toml",

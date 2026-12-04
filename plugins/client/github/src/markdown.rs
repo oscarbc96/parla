@@ -30,7 +30,7 @@
 
 use std::mem;
 
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::view::{
     Builder, Span, Tone, callout, card, code, divider, heading, label, rich, span, table,
 };
 use pulldown_cmark::{
@@ -1148,7 +1148,7 @@ fn tidy(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use parla_plugin_sdk::view::{self, NodeKind, ViewTree, column};
+    use parla_client_plugin_sdk::view::{self, NodeKind, ViewTree, column};
 
     use super::*;
 

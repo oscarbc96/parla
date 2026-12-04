@@ -1,6 +1,6 @@
 //! Timestamps from GitHub (`2026-11-28T09:14:00Z`) against the host clock.
 
-use parla_plugin_sdk::host;
+use parla_client_plugin_sdk::host;
 
 use crate::strings;
 

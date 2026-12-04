@@ -1,13 +1,13 @@
-# parla_plugin_sdk
+# parla_client_plugin_sdk
 
 Rust guest SDK for Parla plugins. A plugin is a
 WebAssembly component built for `wasm32-wasip2` against the WIT package
-`parla:plugin@0.1.0` (`crates/parla_plugin_api/wit`).
+`parla:client-plugin@0.1.0` (`crates/parla_client_plugin_api/wit`).
 
 ```rust
-use parla_plugin_sdk::host::ui::{self, ToastKind};
-use parla_plugin_sdk::types::Context;
-use parla_plugin_sdk::{Error, Plugin, export};
+use parla_client_plugin_sdk::host::ui::{self, ToastKind};
+use parla_client_plugin_sdk::types::Context;
+use parla_client_plugin_sdk::{Error, Plugin, export};
 
 pub struct Hello;
 
@@ -54,7 +54,7 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
   `button(id, label).look(..)`, `input(id, label).placeholder(..)`, ...)
   that flatten to the WIT flat node list; `validate` and `size`, the rules
   and byte measure in `wit/view.wit`, tested against the shared vectors in
-  `crates/parla_plugin_api/tests/fixtures/view-trees/`.
+  `crates/parla_client_plugin_api/tests/fixtures/view-trees/`.
 - `testing::FakeHost` (feature `testing`, native targets): an in-memory
   host with the plugin's grants and the documented limits, so plugin logic
   runs under plain `cargo test`:
@@ -111,12 +111,12 @@ Both calls are user actions, so `ui.copy` and `ui.open-url` work there.
 ## In this repo
 
 The SDK lives in the guest workspace `plugins/client/`, which the host workspace
-never builds. `mise run plugins:build` builds every member for
-`wasm32-wasip2` into `target/plugins/`; `mise run plugins:test` runs the
+never builds. `mise run client-plugins:build` builds every member for
+`wasm32-wasip2` into `target/plugins/`; `mise run client-plugins:test` runs the
 guest tests natively with the fake host (part of `mise run test`), and
 `mise run clippy` checks both workspaces.
 
 ## Licence
 
-`Apache-2.0 OR MIT`, like `parla_plugin_api`, so plugin authors pick their
+`Apache-2.0 OR MIT`, like `parla_client_plugin_api`, so plugin authors pick their
 own licence.

@@ -1002,10 +1002,10 @@ settings-plugin-uninstall-failed = No se ha podido desinstalar el complemento. I
 settings-plugins-browse = Explorar complementos
 settings-plugins-install-file = Instalar desde archivo…
 settings-plugins-local-heading = Instalados desde archivos
-settings-plugins-local-desc = Complementos que instalaste desde un archivo .parlaplugin. No tienen la suma de comprobación verificada y nunca se actualizan solos.
+settings-plugins-local-desc = Complementos que instalaste desde un archivo .parlaclientplugin. No tienen la suma de comprobación verificada y nunca se actualizan solos.
 settings-plugins-local-source = Archivo local
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = Ese archivo no es un paquete de complemento de Parla (.parlaplugin).
+settings-plugins-file-not-package = Ese archivo no es un paquete de complemento de Parla (.parlaclientplugin).
 settings-plugins-file-too-large = Ese paquete de complemento supera el límite de tamaño.
 settings-plugins-file-invalid = Ese paquete de complemento está dañado o no es válido.
 settings-plugins-file-official = Ese paquete usa el id de un complemento oficial. Instala los complementos oficiales desde Explorar complementos.
@@ -1109,7 +1109,7 @@ plugin-denied-bare = { $name } intentó usar { $capability } (no permitido)
 plugin-denied-review = Revisar
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = Ver el nombre del espacio de trabajo y tu cuenta
 plugin-cap-conversations-read = Ver tus canales y conversaciones
 plugin-cap-messages-read = Leer los mensajes de las conversaciones que abras

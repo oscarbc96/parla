@@ -29,7 +29,7 @@ mkdir -p "$out"
 # release publishes) first, so every platform names the same packages;
 # locally they are built here.
 if [ ! -f target/plugins/packages/index.json ]; then
-  mise run plugins:package
+  mise run client-plugins:package
 fi
 
 # The hicolor icons (crates/parla/Cargo.toml) are the app PNGs, 16 to 512 px.

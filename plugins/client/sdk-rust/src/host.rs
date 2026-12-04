@@ -27,7 +27,7 @@ macro_rules! wrap {
     };
 }
 
-pub use crate::bindings::parla::plugin::host::LogLevel;
+pub use crate::bindings::parla::client_plugin::host::LogLevel;
 use crate::types::{AppInfo, Error, Timestamp, Version};
 
 // The `host` interface (always available): API version, app info, log,
@@ -89,7 +89,7 @@ pub mod workspace {
 
 /// Outbound HTTPS to granted hosts.
 pub mod http {
-    pub use crate::bindings::parla::plugin::http::{Method, Request, Response};
+    pub use crate::bindings::parla::client_plugin::http::{Method, Request, Response};
     use crate::types::Error;
     wrap!(http {
         fn fetch(request: &Request) -> Response;
@@ -98,7 +98,7 @@ pub mod http {
 
 /// The plugin's own key-value store.
 pub mod storage {
-    pub use crate::bindings::parla::plugin::storage::Scope;
+    pub use crate::bindings::parla::client_plugin::storage::Scope;
     use crate::types::{Error, KeyPage};
     wrap!(storage {
         fn get(scope: &Scope, key: &str) -> Option<Vec<u8>>;
@@ -121,7 +121,7 @@ pub mod secrets {
 
 /// The plugin's own settings, declared in its manifest.
 pub mod settings {
-    pub use crate::bindings::parla::plugin::settings::SettingValue;
+    pub use crate::bindings::parla::client_plugin::settings::SettingValue;
     use crate::types::Error;
     wrap!(settings {
         fn setting(key: &str) -> Option<SettingValue>;
@@ -130,7 +130,7 @@ pub mod settings {
 
 /// Panels, windows, toasts and navigation.
 pub mod ui {
-    pub use crate::bindings::parla::plugin::ui::{NotifyTarget, ToastKind, WindowSpec};
+    pub use crate::bindings::parla::client_plugin::ui::{NotifyTarget, ToastKind, WindowSpec};
     use crate::types::{Error, ViewId};
     use crate::view::ViewTree;
     wrap!(ui {
@@ -160,7 +160,7 @@ pub mod composer {
 
 /// Local programs with fixed commands (capability `exec`).
 pub mod exec {
-    pub use crate::bindings::parla::plugin::exec::ExecOutput;
+    pub use crate::bindings::parla::client_plugin::exec::ExecOutput;
     use crate::types::Error;
     wrap!(exec {
         fn run(program: &str, args: &[String]) -> ExecOutput;
@@ -173,14 +173,14 @@ pub mod exec {
 #[cfg(not(all(feature = "testing", not(target_arch = "wasm32"))))]
 mod lower {
     pub mod host {
-        pub use crate::bindings::parla::plugin::host::*;
+        pub use crate::bindings::parla::client_plugin::host::*;
         use crate::types::Error;
         pub fn t(key: &str, args: &[(&str, &str)]) -> Result<String, Error> {
             let args: Vec<(String, String)> = args
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
-            crate::bindings::parla::plugin::host::t(key, &args)
+            crate::bindings::parla::client_plugin::host::t(key, &args)
         }
     }
 
@@ -189,7 +189,7 @@ mod lower {
         ($iface:ident: $( fn $name:ident($($pre:ident: $pty:ty),*; $($post:ident: $qty:ty),*) -> $ret:ty; )*) => {
             $(
                 pub fn $name($($pre: $pty,)* cursor: Option<&str>, $($post: $qty),*) -> Result<$ret, Error> {
-                    crate::bindings::parla::plugin::$iface::$name($($pre,)* &cursor.map(str::to_owned), $($post),*)
+                    crate::bindings::parla::client_plugin::$iface::$name($($pre,)* &cursor.map(str::to_owned), $($post),*)
                 }
             )*
         };
@@ -197,7 +197,7 @@ mod lower {
 
     pub mod workspace {
         // The generated module also re-exports the types it uses.
-        pub use crate::bindings::parla::plugin::workspace::*;
+        pub use crate::bindings::parla::client_plugin::workspace::*;
         cursored!(workspace:
             fn list_conversations(ws: &str, filter: &ConversationFilter; limit: u32) -> ConversationPage;
             fn history(ws: &str, conversation: &str; limit: u32) -> MessagePage;
@@ -212,11 +212,11 @@ mod lower {
     }
 
     pub mod storage {
-        pub use crate::bindings::parla::plugin::storage::*;
+        pub use crate::bindings::parla::client_plugin::storage::*;
         cursored!(storage:
             fn keys(scope: &Scope, prefix: &str; limit: u32) -> KeyPage;
         );
     }
 
-    pub use crate::bindings::parla::plugin::{composer, exec, http, secrets, settings, ui};
+    pub use crate::bindings::parla::client_plugin::{composer, exec, http, secrets, settings, ui};
 }

@@ -1,8 +1,8 @@
 //! View builders: nested builders flatten into the WIT flat
 //! node list, and `validate` applies the host's eight tree rules.
 
-use parla_plugin_sdk::Error;
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::Error;
+use parla_client_plugin_sdk::view::{
     self, ButtonLook, NodeKind, Tone, ViewTree, button, callout, card, column, empty, heading,
     icon, image, input, list, node, row, split, stat, table, tabs, text, textarea,
 };

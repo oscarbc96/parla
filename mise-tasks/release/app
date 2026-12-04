@@ -40,14 +40,14 @@ esac
 if [ "$mode" != assemble ]; then
   # build.rs embeds the official plugin packages' hashes from this index. The
   # release workflow builds the packages once and every platform downloads
-  # them (PARLA_PREBUILT_PLUGINS=1), so all binaries name the published files.
-  if [ "${PARLA_PREBUILT_PLUGINS-}" = 1 ]; then
+  # them (PARLA_PREBUILT_CLIENT_PLUGINS=1), so all binaries name the published files.
+  if [ "${PARLA_PREBUILT_CLIENT_PLUGINS-}" = 1 ]; then
     if [ ! -f target/plugins/packages/index.json ]; then
-      echo "PARLA_PREBUILT_PLUGINS=1 but target/plugins/packages/index.json is missing" >&2
+      echo "PARLA_PREBUILT_CLIENT_PLUGINS=1 but target/plugins/packages/index.json is missing" >&2
       exit 1
     fi
   else
-    mise run plugins:package
+    mise run client-plugins:package
   fi
   for target in $targets; do
     cargo build --release -p parla --target "$target"

@@ -8,11 +8,11 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use client_plugin_view::{ViewEvent, ViewId, ViewTree};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
     Subscription, Window, div, prelude::*,
 };
-use plugin_view::{ViewEvent, ViewId, ViewTree};
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 use crate::icon::{Icon, IconName};

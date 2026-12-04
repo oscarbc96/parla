@@ -1002,10 +1002,10 @@ settings-plugin-uninstall-failed = No s'ha pogut desinstal·lar el connector. To
 settings-plugins-browse = Explora connectors
 settings-plugins-install-file = Instal·la des d'un fitxer…
 settings-plugins-local-heading = Instal·lats des de fitxers
-settings-plugins-local-desc = Connectors que has instal·lat des d'un fitxer .parlaplugin. No tenen la suma de comprovació verificada i mai s'actualitzen sols.
+settings-plugins-local-desc = Connectors que has instal·lat des d'un fitxer .parlaclientplugin. No tenen la suma de comprovació verificada i mai s'actualitzen sols.
 settings-plugins-local-source = Fitxer local
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = Aquest fitxer no és un paquet de connector de Parla (.parlaplugin).
+settings-plugins-file-not-package = Aquest fitxer no és un paquet de connector de Parla (.parlaclientplugin).
 settings-plugins-file-too-large = Aquest paquet de connector supera el límit de mida.
 settings-plugins-file-invalid = Aquest paquet de connector està malmès o no és vàlid.
 settings-plugins-file-official = Aquest paquet fa servir l'id d'un connector oficial. Instal·la els connectors oficials des d'Explora connectors.
@@ -1109,7 +1109,7 @@ plugin-denied-bare = { $name } ha intentat fer servir { $capability } (no permè
 plugin-denied-review = Revisa
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = Veure el nom de l'espai de treball i el teu compte
 plugin-cap-conversations-read = Veure els teus canals i converses
 plugin-cap-messages-read = Llegir els missatges de les converses que obris

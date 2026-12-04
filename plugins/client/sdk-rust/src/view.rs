@@ -3,7 +3,7 @@
 //! eight tree rules, so a plugin can check a tree in its own tests.
 //!
 //! ```ignore
-//! use parla_plugin_sdk::view::{button, column, heading, text};
+//! use parla_client_plugin_sdk::view::{button, column, heading, text};
 //! let tree = column()
 //!     .child(heading("Standup"))
 //!     .child(text("Ready?"))
@@ -11,7 +11,7 @@
 //!     .build();
 //! ```
 
-pub use crate::bindings::parla::plugin::view::*;
+pub use crate::bindings::parla::client_plugin::view::*;
 use crate::types::Error;
 
 /// Most nodes in one tree (rule 8).

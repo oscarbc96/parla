@@ -1019,10 +1019,10 @@ settings-plugin-uninstall-failed = Could not uninstall the plugin. Try again.
 settings-plugins-browse = Browse plugins
 settings-plugins-install-file = Install from file…
 settings-plugins-local-heading = Installed from files
-settings-plugins-local-desc = Plugins you installed from a .parlaplugin file. They are not checksum verified and never update on their own.
+settings-plugins-local-desc = Plugins you installed from a .parlaclientplugin file. They are not checksum verified and never update on their own.
 settings-plugins-local-source = Local file
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = That file is not a Parla plugin package (.parlaplugin).
+settings-plugins-file-not-package = That file is not a Parla plugin package (.parlaclientplugin).
 settings-plugins-file-too-large = That plugin package is over the size limit.
 settings-plugins-file-invalid = That plugin package is damaged or not valid.
 settings-plugins-file-official = That package uses the id of an official plugin. Install official plugins from Browse plugins.
@@ -1126,7 +1126,7 @@ plugin-denied-bare = { $name } tried to use { $capability } (not allowed)
 plugin-denied-review = Review
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = See the workspace's name and your account
 plugin-cap-conversations-read = See your channels and conversations
 plugin-cap-messages-read = Read messages in conversations you open

@@ -3,7 +3,7 @@
 //! the panel shows a form filled in from it, and only its **Create issue**
 //! button runs `gh issue create`, which the app asks the user about first.
 
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, Choice, Tone, button, callout, caption, column, form as form_node,
     heading, input, row, select, textarea,
 };

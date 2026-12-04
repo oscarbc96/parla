@@ -1,14 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use parla_plugin_sdk::Error;
-use parla_plugin_sdk::host::exec::ExecOutput;
-use parla_plugin_sdk::host::settings::SettingValue;
-use parla_plugin_sdk::host::ui::ToastKind;
-use parla_plugin_sdk::renderer::Rendered;
-use parla_plugin_sdk::testing::{FakeHost, Invocation, UiCall};
-use parla_plugin_sdk::types::Context;
-use parla_plugin_sdk::view::{
+use parla_client_plugin_sdk::Error;
+use parla_client_plugin_sdk::host::exec::ExecOutput;
+use parla_client_plugin_sdk::host::settings::SettingValue;
+use parla_client_plugin_sdk::host::ui::ToastKind;
+use parla_client_plugin_sdk::renderer::Rendered;
+use parla_client_plugin_sdk::testing::{FakeHost, Invocation, UiCall};
+use parla_client_plugin_sdk::types::Context;
+use parla_client_plugin_sdk::view::{
     self, ButtonLook, Event, FieldValue, IndexEvent, NodeKind, SubmitEvent, Tone, ViewTree,
 };
 

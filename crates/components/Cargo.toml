@@ -26,7 +26,7 @@ test-support = []
 
 [dependencies]
 domain.path = "../domain"
-plugin_view.path = "../plugin_view"
+client_plugin_view.path = "../client_plugin_view"
 zeroize.workspace = true
 themes.path = "../themes"
 gpui.workspace = true

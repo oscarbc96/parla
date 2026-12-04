@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use client_plugin_host::lifecycle::FailureReason;
 use components::Toasts;
 use domain::test_support::{FakeFactory, FakeProvider, conv, member, uid};
 use gpui::{TestAppContext, VisualTestContext};
@@ -13,7 +14,6 @@ use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::{UiBridge, UiSink as _};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
-use plugin_host::lifecycle::FailureReason;
 use settings::ConfigPaths;
 use store::{MemoryAppStore, MemoryStore, Store};
 

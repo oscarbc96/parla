@@ -47,7 +47,7 @@ interface HistoryPayload extends ReleasePayload {
  * Whether a release tag belongs to the Parla client: `client-v1.2.3` from
  * 0.0.8 on, `v1.2.3` before, optionally with a prerelease suffix such as
  * `-rc.1`. Plugin, SDK and index releases (`client-plugin-giphy-v1.0.0`,
- * `giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `plugins-index`) share the repository's
+ * `giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `client-plugins-index`) share the repository's
  * releases; the site lists only the client.
  */
 export function isClientTag(tag: string | undefined | null): boolean {

@@ -1,5 +1,5 @@
 [package]
-name = "parla_plugin_sdk"
+name = "parla_client_plugin_sdk"
 version.workspace = true
 edition.workspace = true
 # Permissive like the API crate, so plugin authors pick their own licence

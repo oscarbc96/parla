@@ -1,7 +1,7 @@
 //! The official GIF provider plugins, wired to the app: their catalog, the
 //! package download and the manager that installs and runs them.
 //!
-//! The app ships no plugin code. Only `parla` wires `plugin_host` to the app;
+//! The app ships no plugin code. Only `parla` wires `client_plugin_host` to the app;
 //! the core crates stay provider-neutral and the picker only sees
 //! [`components::gif_picker`].
 
@@ -18,7 +18,7 @@ pub mod safe_mode;
 pub mod secrets;
 pub mod ui;
 
-pub use plugin_host::lifecycle::FailureReason;
+pub use client_plugin_host::lifecycle::FailureReason;
 
 pub use manager::{
     GifSourceHandle, InstallFailure, ManagerConfig, PluginManager, PluginStop, ProviderInfo,

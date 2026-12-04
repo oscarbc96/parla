@@ -4,12 +4,13 @@
 //! the app downloads at runtime.
 //!
 //! The tests skip with a note when the package is missing or its checksum no
-//! longer matches the build's catalog (run `mise run plugins:package` and
+//! longer matches the build's catalog (run `mise run client-plugins:package` and
 //! rebuild).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
 use futures::future::BoxFuture;
 use parla::plugins::backend::Transport;
 use parla::plugins::download::{DownloadError, Downloader};
@@ -17,7 +18,6 @@ use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::official;
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::{OpenUrlHosts, ScopedUi, UiSink};
-use plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
 use settings::{ConfigPaths, SettingsStore};
 use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
@@ -305,7 +305,7 @@ fn build_manager_with(
     store: &Arc<MemoryAppStore>,
     ui: &Arc<RecordingUi>,
     secrets: &Arc<MemorySecrets>,
-    remover: Arc<dyn plugin_host::install::PluginSecrets>,
+    remover: Arc<dyn client_plugin_host::install::PluginSecrets>,
     package: &[u8],
     confirmer: Option<&Arc<ScriptedConfirmer>>,
 ) -> PluginManager {
@@ -528,7 +528,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
             &plugins,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap_or_else(|e| panic!("render: {e}"));
     assert!(rendered.cache_seconds >= 30);
@@ -537,7 +537,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
             .tree
             .nodes
             .iter()
-            .any(|n| plugin_view::kind_name(&n.kind) == "button"),
+            .any(|n| client_plugin_view::kind_name(&n.kind) == "button"),
         "the card has an action: {:?}",
         rendered.tree
     );
@@ -572,14 +572,14 @@ fn a_view_event_opens_a_panel_through_the_ui_sink() {
             &plugins,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     runtime()
         .block_on(h.manager.view_event(
             &plugins,
             VIEW,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
         ))
         .unwrap();
     let calls = h.ui.requests();
@@ -638,7 +638,7 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
             &h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     assert!(!rendered.tree.nodes.is_empty());
@@ -687,7 +687,7 @@ fn closing_the_picker_stops_nothing() {
             &h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     h.manager.closed();
@@ -712,7 +712,7 @@ fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
             &before,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let mut value: serde_json::Value =
@@ -720,7 +720,8 @@ fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
     value["plugins"][ID]["config"]["auto_expand"] = serde_json::Value::Bool(false);
     std::fs::write(&h.paths.settings, value.to_string()).unwrap();
     let after = h.plugins();
-    let click = || plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned());
+    let click =
+        || client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned());
     runtime()
         .block_on(h.manager.view_event(&after, VIEW, click()))
         .unwrap();
@@ -808,8 +809,8 @@ fn strings(list: &[&str]) -> Vec<String> {
 }
 
 /// Every text a tree shows.
-fn tree_texts(tree: &plugin_view::ViewTree) -> Vec<String> {
-    use plugin_view::NodeKind;
+fn tree_texts(tree: &client_plugin_view::ViewTree) -> Vec<String> {
+    use client_plugin_view::NodeKind;
     let mut out = Vec::new();
     for node in &tree.nodes {
         match &node.kind {
@@ -826,7 +827,7 @@ fn tree_texts(tree: &plugin_view::ViewTree) -> Vec<String> {
     out
 }
 
-fn has_node(tree: &plugin_view::ViewTree, id: &str) -> bool {
+fn has_node(tree: &client_plugin_view::ViewTree, id: &str) -> bool {
     tree.nodes.iter().any(|n| n.id.as_deref() == Some(id))
 }
 
@@ -835,7 +836,7 @@ fn toasts(ui: &RecordingUi) -> Vec<String> {
         .into_iter()
         .filter_map(|request| match request {
             UiRequest::Toast { text, kind } => {
-                assert_eq!(kind, plugin_host::backend::ToastKind::Success);
+                assert_eq!(kind, client_plugin_host::backend::ToastKind::Success);
                 Some(text)
             }
             _ => None,
@@ -844,7 +845,7 @@ fn toasts(ui: &RecordingUi) -> Vec<String> {
 }
 
 /// The last tree the plugin drew in the reply area of the panel.
-fn last_compose(ui: &RecordingUi) -> plugin_view::ViewTree {
+fn last_compose(ui: &RecordingUi) -> client_plugin_view::ViewTree {
     ui.requests()
         .into_iter()
         .rev()
@@ -877,7 +878,7 @@ impl Panel {
                 &plugins,
                 PR_URL,
                 VIEW,
-                plugin_host::view::InvokeContext::default(),
+                client_plugin_host::view::InvokeContext::default(),
             ))
             .unwrap_or_else(|e| panic!("render: {e}"));
         let panel = Self {
@@ -887,7 +888,7 @@ impl Panel {
         };
         panel.event_in(
             VIEW,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
         );
         let opened = panel.h.ui.requests();
         let Some(UiRequest::OpenPanel { tree, .. }) = opened.last() else {
@@ -899,7 +900,7 @@ impl Panel {
             assert!(has_node(tree, button), "{button}");
         }
         assert!(has_node(tree, "body") && has_node(tree, "compose"));
-        panel.event(plugin_view::ViewEvent::Tab {
+        panel.event(client_plugin_view::ViewEvent::Tab {
             node: "tab|northwind/parla|385".to_owned(),
             index: 3,
         });
@@ -907,31 +908,34 @@ impl Panel {
         Some(panel)
     }
 
-    fn event_in(&self, view: &str, event: plugin_view::ViewEvent) {
+    fn event_in(&self, view: &str, event: client_plugin_view::ViewEvent) {
         runtime()
             .block_on(self.h.manager.view_event(&self.h.plugins(), view, event))
             .unwrap_or_else(|e| panic!("view event: {e}"));
     }
 
-    fn event(&self, event: plugin_view::ViewEvent) {
+    fn event(&self, event: client_plugin_view::ViewEvent) {
         self.event_in(&self.view, event);
     }
 
     fn click(&self, node: &str) {
-        self.event(plugin_view::ViewEvent::Click(node.to_owned()));
+        self.event(client_plugin_view::ViewEvent::Click(node.to_owned()));
     }
 
     /// A press of `button` in the reply form with `text` in its field, as
     /// the window sends it: the field, then the pressed button.
     fn submit(&self, button: &str, text: &str) {
-        self.event(plugin_view::ViewEvent::Submit {
+        self.event(client_plugin_view::ViewEvent::Submit {
             form: FORM.to_owned(),
             values: vec![
                 (
                     "body".to_owned(),
-                    plugin_view::FieldValue::Text(text.to_owned()),
+                    client_plugin_view::FieldValue::Text(text.to_owned()),
                 ),
-                (button.to_owned(), plugin_view::FieldValue::Toggle(true)),
+                (
+                    button.to_owned(),
+                    client_plugin_view::FieldValue::Toggle(true),
+                ),
             ],
         });
     }
@@ -1077,7 +1081,7 @@ fn without_a_confirmer_nothing_is_posted() {
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let before = gh_calls(panel.dir.path()).len();
@@ -1085,14 +1089,17 @@ fn without_a_confirmer_nothing_is_posted() {
         .block_on(manager.view_event(
             &panel.h.plugins(),
             &panel.view,
-            plugin_view::ViewEvent::Submit {
+            client_plugin_view::ViewEvent::Submit {
                 form: FORM.to_owned(),
                 values: vec![
                     (
                         "body".to_owned(),
-                        plugin_view::FieldValue::Text("Hello".to_owned()),
+                        client_plugin_view::FieldValue::Text("Hello".to_owned()),
                     ),
-                    (REPLY.to_owned(), plugin_view::FieldValue::Toggle(true)),
+                    (
+                        REPLY.to_owned(),
+                        client_plugin_view::FieldValue::Toggle(true),
+                    ),
                 ],
             },
         ))
@@ -1125,7 +1132,7 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let calls = gh_calls(panel.dir.path());
@@ -1253,13 +1260,13 @@ fn a_write_never_runs_outside_a_user_action() {
     };
     // The panel's own refresh timer is no user action; rendering a link and
     // refreshing the panel never post, whatever was drawn before.
-    panel.event(plugin_view::ViewEvent::Refresh);
+    panel.event(client_plugin_view::ViewEvent::Refresh);
     runtime()
         .block_on(panel.h.manager.render(
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     // A click that names the form or one of its buttons posts nothing.
@@ -1280,7 +1287,7 @@ fn a_tab_change_runs_no_gh() {
     let before = gh_calls(panel.dir.path()).len();
     let drawn = panel.h.ui.requests().len();
     for index in [0, 1, 2, 3] {
-        panel.event(plugin_view::ViewEvent::Tab {
+        panel.event(client_plugin_view::ViewEvent::Tab {
             node: "tab|northwind/parla|385".to_owned(),
             index,
         });
@@ -1405,7 +1412,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
             &manager,
             &plugins,
             &last.view,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
             gpui::WeakEntity::new_invalid(),
             cx,
         )
@@ -1418,9 +1425,9 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
 }
 
 /// The message the timeline hands over for "Create issue from message".
-fn issue_draft_event() -> plugin_view::ViewEvent {
-    let text = |s: &str| plugin_view::FieldValue::Text(s.to_owned());
-    plugin_view::ViewEvent::Submit {
+fn issue_draft_event() -> client_plugin_view::ViewEvent {
+    let text = |s: &str| client_plugin_view::FieldValue::Text(s.to_owned());
+    client_plugin_view::ViewEvent::Submit {
         form: parla::plugins::previews::ISSUE_DRAFT_FORM.to_owned(),
         values: vec![
             (
@@ -1437,9 +1444,9 @@ fn issue_draft_event() -> plugin_view::ViewEvent {
 }
 
 /// A press in the issue form, as the window sends it.
-fn issue_submit(title: &str, body: &str, button: &str) -> plugin_view::ViewEvent {
-    use plugin_view::FieldValue::{Choice, Text, Toggle};
-    plugin_view::ViewEvent::Submit {
+fn issue_submit(title: &str, body: &str, button: &str) -> client_plugin_view::ViewEvent {
+    use client_plugin_view::FieldValue::{Choice, Text, Toggle};
+    client_plugin_view::ViewEvent::Submit {
         form: "issue-form".to_owned(),
         values: vec![
             ("issue-repo".to_owned(), Choice(SLUG.to_owned())),
@@ -1594,7 +1601,7 @@ fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
 fn legacy_package() -> Option<Vec<u8>> {
     let wasm = repo_root().join("target/plugins/github.wasm");
     if !wasm.is_file() {
-        eprintln!("skipped: github.wasm is missing; run `mise run plugins:package`");
+        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:package`");
         return None;
     }
     let src = repo_root().join("plugins/client").join(ID);
@@ -1606,27 +1613,131 @@ fn legacy_package() -> Option<Vec<u8>> {
         .unwrap()
         .replacen(r#"id = "github""#, r#"id = "github-previewer""#, 1);
     std::fs::write(dir.path().join("plugin.toml"), manifest).unwrap();
-    Some(plugin_host::package::pack_source(dir.path(), &wasm).unwrap())
+    Some(client_plugin_host::package::pack_source(dir.path(), &wasm).unwrap())
+}
+
+/// A component built against the plugin API before it was renamed: it
+/// imports `parla:plugin/host`, which this app no longer provides.
+pub fn pre_rename_component() -> Vec<u8> {
+    use wasm_encoder::{
+        Component, ComponentImportSection, ComponentTypeRef, ComponentTypeSection, InstanceType,
+    };
+    let mut types = ComponentTypeSection::new();
+    types.instance(&InstanceType::new());
+    let mut imports = ComponentImportSection::new();
+    imports.import("parla:plugin/host@0.1.0", ComponentTypeRef::Instance(0));
+    let mut component = Component::new();
+    component.section(&types);
+    component.section(&imports);
+    component.finish()
+}
+
+/// The github package as an app before the rename installed it: the same
+/// manifest, with a component that targets `parla:plugin`.
+fn pre_rename_package() -> Vec<u8> {
+    let src = repo_root().join("plugins/client").join(ID);
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "README.md",
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "icon.svg",
+        "plugin.toml",
+    ] {
+        std::fs::copy(src.join(name), dir.path().join(name)).unwrap();
+    }
+    let wasm_dir = tempfile::tempdir().unwrap();
+    let wasm = wasm_dir.path().join("github.wasm");
+    std::fs::write(&wasm, pre_rename_component()).unwrap();
+    client_plugin_host::package::pack_source(dir.path(), &wasm).unwrap()
+}
+
+/// An install of the official plugin built for the old plugin API is
+/// reinstalled from this build's package on launch, keeping the user's
+/// choices and its grant.
+#[test]
+fn an_official_plugin_built_for_the_old_api_is_reinstalled() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &pre_rename_package(), &gh);
+    let before = serde_json::json!({
+        "plugins": {
+            ID: {
+                "enabled": false,
+                "config": { "max_lines": 12 },
+                "exec": { "gh": gh.to_string_lossy() }
+            }
+        }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+    let rt = runtime();
+    let version = |h: &Harness| {
+        rt.block_on(h.store.plugins())
+            .unwrap()
+            .into_iter()
+            .find(|r| &*r.id == ID)
+            .map(|r| r.version.to_string())
+            .unwrap()
+    };
+    let wasm = |h: &Harness| {
+        std::fs::read(
+            h.paths
+                .plugins_dir
+                .join(ID)
+                .join(version(h))
+                .join("plugin.wasm"),
+        )
+        .unwrap()
+    };
+    let targets_old_api = |w: &[u8]| w.windows(13).any(|s| s == b"parla:plugin/");
+    assert!(targets_old_api(&wasm(&h)));
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    assert!(h.manager.installed_manifest(ID).is_some(), "reinstalled");
+    assert!(h.manager.incompatible(ID).is_none());
+    assert!(!targets_old_api(&wasm(&h)), "this build's component");
+    assert_eq!(row_ids(&h), [ID]);
+    assert!(!rt.block_on(h.store.grants(ID)).unwrap().is_empty());
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap();
+    assert_eq!(after["plugins"][ID]["enabled"], false, "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12);
+    assert_eq!(
+        after["plugins"][ID]["exec"]["gh"],
+        gh.to_string_lossy().as_ref()
+    );
+    assert!(h.manager.renderers(&h.plugins()).is_empty(), "it stays off");
+
+    // A new launch loads it as it is.
+    let again = h.relaunched();
+    rt.block_on(again.refresh(&h.plugins()));
+    assert!(again.installed_manifest(ID).is_some());
+    assert!(again.incompatible(ID).is_none());
 }
 
 struct NoSecrets;
 
-impl plugin_host::install::PluginSecrets for NoSecrets {
-    fn remove_all(&self, _id: &plugin_host::manifest::PluginId) -> Result<(), String> {
+impl client_plugin_host::install::PluginSecrets for NoSecrets {
+    fn remove_all(&self, _id: &client_plugin_host::manifest::PluginId) -> Result<(), String> {
         Ok(())
     }
 }
 
 struct NoPrecompile;
 
-impl plugin_host::install::PrecompileQueue for NoPrecompile {
-    fn queue(&self, _id: &plugin_host::manifest::PluginId, _version: &str, _wasm: PathBuf) {}
-    fn forget(&self, _id: &plugin_host::manifest::PluginId, _version: &str) {}
+impl client_plugin_host::install::PrecompileQueue for NoPrecompile {
+    fn queue(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str, _wasm: PathBuf) {}
+    fn forget(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str) {}
 }
 
 /// Installs `package` as an earlier app did, under its own id, with `gh`.
 fn install_as_before(paths: &ConfigPaths, store: &Arc<MemoryAppStore>, package: &[u8], gh: &Path) {
-    use plugin_host::install::{Installer, InstallerConfig, NoBlocklist, SettingsFile};
+    use client_plugin_host::install::{Installer, InstallerConfig, NoBlocklist, SettingsFile};
     let gh = gh.to_path_buf();
     let mut installer = Installer::new(InstallerConfig {
         plugins_dir: paths.plugins_dir.clone(),
@@ -1799,12 +1910,12 @@ fn a_left_over_old_id_goes_and_the_new_entry_keeps_its_own_settings() {
 /// Fails to clear the keychain of one plugin id.
 struct FailingRemover(Arc<MemorySecrets>, &'static str);
 
-impl plugin_host::install::PluginSecrets for FailingRemover {
-    fn remove_all(&self, id: &plugin_host::manifest::PluginId) -> Result<(), String> {
+impl client_plugin_host::install::PluginSecrets for FailingRemover {
+    fn remove_all(&self, id: &client_plugin_host::manifest::PluginId) -> Result<(), String> {
         if id.as_str() == self.1 {
             return Err("keychain locked".to_owned());
         }
-        plugin_host::install::PluginSecrets::remove_all(&*self.0, id)
+        client_plugin_host::install::PluginSecrets::remove_all(&*self.0, id)
     }
 }
 

@@ -11,13 +11,13 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use client_plugin_host::renderer::MIN_CACHE_SECONDS;
+use client_plugin_view::{ViewEvent, ViewId, ViewTree};
 use components::plugin_view::LinkGate;
 use components::timeline::{LinkPreview, LinkPreviewState};
 use domain::{Block, ContentParser, ConversationId, Inline, Message, MessageId};
 use gpui::{App, Global, SharedString, WeakEntity};
 use lru::LruCache;
-use plugin_host::renderer::MIN_CACHE_SECONDS;
-use plugin_view::{ViewEvent, ViewId, ViewTree};
 use settings::PluginsSettings;
 
 use super::PluginManager;
@@ -93,7 +93,7 @@ struct PluginCache {
 }
 
 impl PluginCache {
-    fn links(&mut self, manifest: &plugin_host::manifest::Manifest) -> LinkGate {
+    fn links(&mut self, manifest: &client_plugin_host::manifest::Manifest) -> LinkGate {
         self.links
             .get_or_insert_with(|| super::ui::OpenUrlHosts::from_manifest(manifest).gate())
             .clone()
@@ -222,13 +222,13 @@ fn unshown<'a>(
 
 /// The renderer plugin that draws `url`: its id and manifest.
 fn renderer_of<'a>(
-    renderers: &'a [(String, Arc<plugin_host::manifest::Manifest>)],
+    renderers: &'a [(String, Arc<client_plugin_host::manifest::Manifest>)],
     url: &str,
-) -> Option<&'a (String, Arc<plugin_host::manifest::Manifest>)> {
+) -> Option<&'a (String, Arc<client_plugin_host::manifest::Manifest>)> {
     let parsed = url::Url::parse(url).ok()?;
-    renderers
-        .iter()
-        .find(|(_, manifest)| plugin_host::renderer::renderer_for(manifest, &parsed).is_some())
+    renderers.iter().find(|(_, manifest)| {
+        client_plugin_host::renderer::renderer_for(manifest, &parsed).is_some()
+    })
 }
 
 #[derive(Default)]
@@ -493,7 +493,7 @@ impl LinkPreviews {
             .filter(|rule| rule.program == ISSUE_PROGRAM)
             .flat_map(|rule| &rule.write);
         let creates = writes.into_iter().any(|shape| {
-            use plugin_host::manifest::ArgPattern::Literal;
+            use client_plugin_host::manifest::ArgPattern::Literal;
             matches!(
                 shape.0.as_slice(),
                 [Literal(a), Literal(b), ..] if a == "issue" && b == "create"
@@ -543,7 +543,7 @@ impl LinkPreviews {
             .map(|s| s.current().plugins.clone())
             .unwrap_or_else(plugins_fallback);
         let service = self.clone();
-        let context = plugin_host::view::InvokeContext {
+        let context = client_plugin_host::view::InvokeContext {
             conversation: Some(conversation.0.as_ref().to_owned()),
             ..Default::default()
         };
@@ -574,7 +574,7 @@ impl LinkPreviews {
         id: &str,
         url: &str,
         view: &ViewId,
-        out: Result<plugin_host::renderer::Rendered, SharedString>,
+        out: Result<client_plugin_host::renderer::Rendered, SharedString>,
         this: WeakEntity<WorkspaceSession>,
         cx: &mut App,
     ) {
@@ -743,10 +743,10 @@ impl LinkPreviews {
 }
 
 /// The name on a card's plugin tag: the manifest's own, never the provider's.
-fn plugin_label(id: &str, manifest: &plugin_host::manifest::Manifest) -> SharedString {
+fn plugin_label(id: &str, manifest: &client_plugin_host::manifest::Manifest) -> SharedString {
     match &manifest.name {
-        plugin_host::manifest::LocalisedText::Literal(name) => name.clone().into(),
-        plugin_host::manifest::LocalisedText::Key(_) => id.to_owned().into(),
+        client_plugin_host::manifest::LocalisedText::Literal(name) => name.clone().into(),
+        client_plugin_host::manifest::LocalisedText::Key(_) => id.to_owned().into(),
     }
 }
 
@@ -783,7 +783,7 @@ pub fn message_handoff(
     link: Option<&str>,
     urls: &[SharedString],
 ) -> ViewEvent {
-    use plugin_view::FieldValue::Text;
+    use client_plugin_view::FieldValue::Text;
     let mut values = vec![
         (MESSAGE_ACTION_ID.to_owned(), Text(action.to_owned())),
         (ISSUE_DRAFT_TEXT.to_owned(), Text(text.to_owned())),
@@ -925,7 +925,7 @@ mod tests {
         }
         let mut m = domain::test_support::msg("C1", "1.000001", "<https://github.com/o/r/pull/1>");
         m.plain = "Crash on start\nhttps://github.com/o/r/pull/1".into();
-        let text = |s: &str| plugin_view::FieldValue::Text(s.to_owned());
+        let text = |s: &str| client_plugin_view::FieldValue::Text(s.to_owned());
         let ViewEvent::Submit { form, values } =
             issue_draft(&m, &Parser, Some("https://example.test/archives/C1/p1"))
         else {

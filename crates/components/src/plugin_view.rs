@@ -1,4 +1,4 @@
-//! Draws a plugin's view tree (`plugin_view::ViewTree`) with the app's own
+//! Draws a plugin's view tree (`client_plugin_view::ViewTree`) with the app's own
 //! components, so plugin UI follows the theme, the density and the code font.
 //!
 //! The tree is plain data: a flat node list in document order where every
@@ -17,16 +17,16 @@ use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use gpui::{
-    AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
-    InteractiveText, IntoElement, Role, SharedString, Stateful, StyledText, Subscription,
-    UnderlineStyle, Window, div, prelude::*, px, relative,
-};
-use plugin_view::{
+use client_plugin_view::{
     BadgeBlock, ButtonBlock, ButtonLook, CalloutBlock, CodeBlock, DiffBlock, DiffLineKind,
     EmptyBlock, FieldValue, IconBlock, ImageBlock, ListBlock, Node, NodeId, NodeKind, Picker,
     ProgressBlock, SelectInput, Span, StatBlock, TableBlock, TextInput as TextField, ToggleInput,
     Tone, TreeEntry, ViewEvent, ViewTree,
+};
+use gpui::{
+    AnyElement, App, AppContext as _, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
+    InteractiveText, IntoElement, Role, SharedString, Stateful, StyledText, Subscription,
+    UnderlineStyle, Window, div, prelude::*, px, relative,
 };
 use themes::{ActiveTheme as _, ParlaTokens, Theme, ThemeColors, metrics, parla_tokens};
 

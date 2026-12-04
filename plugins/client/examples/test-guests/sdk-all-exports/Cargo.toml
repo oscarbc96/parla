@@ -10,4 +10,4 @@ description = "SDK test guest: exports every extension point; see plugins/client
 crate-type = ["cdylib"]
 
 [dependencies]
-parla_plugin_sdk.workspace = true
+parla_client_plugin_sdk.workspace = true
