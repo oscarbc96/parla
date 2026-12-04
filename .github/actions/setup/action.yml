@@ -104,9 +104,9 @@ runs:
     # a cache restore of the same bytes is no faster and would take quota.
     # The loader goes into System32, where LoadLibrary finds it, rather than
     # on GITHUB_PATH (zizmor's github-env audit); an image that already
-    # ships one keeps its own. The ICD is registered under the loader's
-    # current (VK_DRIVER_FILES) and legacy (VK_ICD_FILENAMES) names, so an
-    # older loader finds it too.
+    # ships one keeps its own. The runner is elevated, and an elevated loader
+    # ignores VK_DRIVER_FILES and VK_ICD_FILENAMES, so the ICD is registered
+    # where an installed driver would be (HKLM Khronos\Vulkan\Drivers).
     - name: Install Windows software Vulkan driver
       if: inputs.rust == 'true' && inputs.vulkan == 'true' && runner.os == 'Windows'
       shell: bash
@@ -130,16 +130,14 @@ runs:
         7z e -y vulkan-rt.zip "$rt/vulkan-1.dll" "$rt/vulkaninfo.exe" > /dev/null
         rm mesa.7z vulkan-rt.zip
         icd="$(cygpath -w "$dir/lvp_icd.x86_64.json")"
-        export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+        # MSYS would rewrite the /v /t /d /f switches as paths.
+        MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' \
+          /v "$icd" /t REG_DWORD /d 0 /f
         sys32="$(cygpath -u "$SYSTEMROOT")/System32"
         if [ ! -f "$sys32/vulkan-1.dll" ]; then
           cp vulkan-1.dll "$sys32/vulkan-1.dll"
         fi
         ./vulkaninfo.exe --summary
-        {
-          echo "VK_DRIVER_FILES=$icd"
-          echo "VK_ICD_FILENAMES=$icd"
-        } >> "$GITHUB_ENV"
     # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.
     - name: Install Metal toolchain
       if: inputs.rust == 'true' && runner.os == 'macOS'

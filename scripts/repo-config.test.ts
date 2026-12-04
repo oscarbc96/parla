@@ -408,9 +408,10 @@ describe("setup action cache and packages", () => {
     expect(win.run).toContain("sdk.lunarg.com/sdk/download/$VULKAN_RT_VERSION/windows/");
     expect(win.run).toContain("sha256sum -c");
     expect(win.run.indexOf("sha256sum -c")).toBeLessThan(win.run.indexOf("7z e "));
-    // The ICD is registered for later steps, under the loader's current and legacy names.
-    expect(win.run).toContain("VK_DRIVER_FILES=");
-    expect(win.run).toContain("VK_ICD_FILENAMES=");
+    // The runner is elevated, and an elevated loader ignores VK_DRIVER_FILES and
+    // VK_ICD_FILENAMES: the ICD is registered where an installed driver would be.
+    expect(win.run).toContain("reg add 'HKLM\\SOFTWARE\\Khronos\\Vulkan\\Drivers'");
+    expect(win.run).not.toContain("GITHUB_ENV");
     // The loader goes where LoadLibrary finds it without a GITHUB_PATH write (zizmor github-env).
     expect(win.run).toMatch(/System32[\s\S]*cp vulkan-1\.dll/);
     expect(win.run).not.toContain("GITHUB_PATH");
