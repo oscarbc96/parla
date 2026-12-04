@@ -65,6 +65,17 @@ describe("nextest profiles", () => {
   });
 });
 
+describe("repo tooling tests", () => {
+  // The repo scripts are Unix tooling (fake `gh` shebang scripts, `:`-joined
+  // PATHs, GNU tar, the macOS release tasks), and the Linux job runs them, so
+  // the Windows test job skips them instead of failing on them.
+  test("test:repo runs bun test and skips itself on Windows", () => {
+    const task = (Bun.TOML.parse(read("mise.toml")) as any).tasks["test:repo"];
+    expect(task.run).toBe("bun test ./scripts");
+    expect(task.run_windows).toMatch(/^echo /);
+  });
+});
+
 describe("hooks", () => {
   test("lint leaves clippy to its own gate; the pre-commit clippy stays", () => {
     expect(read("mise.toml")).toContain('"hk check --all --skip-step cargo_clippy"');

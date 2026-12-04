@@ -185,6 +185,9 @@ run = "cargo run --release -p parla --features fixture -- --perf-scenario soak"
 [tasks."test:repo"]
 description = "Test the repo tooling and release scripts (scripts/*.test.ts)"
 run = "bun test ./scripts"
+# The scripts are Unix tooling and the Linux CI job tests them; on Windows
+# their fake `gh` scripts, `:` PATHs and GNU tar paths cannot work.
+run_windows = "echo test:repo skipped on Windows: the repo scripts are Unix tooling, tested on Linux"
 
 [tasks."docs:keymap"]
 description = "Rewrite the keymap action reference from the actions snapshot: docs:keymap -- [--check]"
