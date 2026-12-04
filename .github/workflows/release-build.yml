@@ -1,5 +1,5 @@
 # Builds, signs and publishes a release. Dispatched by release.yml on the tag
-# release-please creates. Configure the `release` environment to admit only
+# release-please creates. Configure the `release-client` environment to admit only
 # tags `v*` (deployment branch and tag rules).
 # Tag builds sign with the owner's Developer ID certificate and notarize the
 # app and the dmg when MACOS_DEVELOPER_ID_* and NOTARY_* are set (see
@@ -37,10 +37,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: build
-    runs-on: macos-15
-    timeout-minutes: 60
+  # The official plugin packages, built once on a cheap runner: every
+  # platform's build.rs embeds their hashes from index.json, and publish
+  # uploads these exact files, so all packages name the published plugins.
+  # The release checks run here too, so a bad tag fails in minutes instead of
+  # after the macOS build.
+  plugins:
+    name: plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -49,13 +54,13 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # Restores the Cargo cache CI's package job saves on main (same key). The
-      # signing jobs below use no caches.
+      # Saved only by a dispatch on main (the setup action saves on main);
+      # tag builds restore it or start cold.
       - name: Set up
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
+          rust-cache-key: release-plugins-${{ runner.os }}
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -63,10 +68,92 @@ jobs:
         run: mise run release:version-check -- "$TAG"
       - name: Check translations for release
         run: mise run i18n:check
-      - name: Build app
+      - name: Build plugin packages
+        run: mise run plugins:package
+      - name: Upload plugin packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-plugins
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            target/plugins/packages/*.parlaplugin
+            target/plugins/packages/index.json
+
+  # One macOS architecture per runner, in parallel: a fat-LTO release build of
+  # both on one runner took about 41 minutes back to back. Each target has its
+  # own Cargo cache entry (they share no build artifacts), saved only by a
+  # dispatch on main; tag builds restore it or start cold.
+  binary:
+    name: binary-${{ matrix.target }}
+    needs: plugins
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: release-${{ matrix.target }}
+      - name: Download plugin packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-plugins
+          path: target/plugins/packages
+      - name: Build binary
         env:
+          PARLA_RELEASE_TARGETS: ${{ matrix.target }}
+          PARLA_PREBUILT_PLUGINS: "1"
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
-        run: mise run release:app
+        run: mise run release:app -- --binary
+      - name: Upload binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-binary-${{ matrix.target }}
+          retention-days: 1
+          if-no-files-found: error
+          path: target/${{ matrix.target }}/release/parla
+
+  # Joins the two binaries into the universal Parla.app and uploads the same
+  # release-app artifact the signing jobs always took. Nothing compiles here,
+  # so there is no Cargo cache; lipo needs a Mac.
+  build:
+    name: build
+    needs: binary
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+      - name: Download aarch64 binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binary-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - name: Download x86_64 binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binary-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      - name: Assemble app
+        run: mise run release:app -- --assemble
       - name: Generate SBOM
         run: mise run release:sbom
       - name: Upload unsigned app
@@ -81,18 +168,6 @@ jobs:
           name: release-sbom
           retention-days: 7
           path: target/release-assets/Parla-*.cdx.json
-      # The exact files `crates/parla/build.rs` hashed into this app; the
-      # publish job uploads them unchanged to the tag's release. The linux and
-      # windows jobs build against the same index, so every platform names
-      # the published packages.
-      - name: Upload plugin packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-plugins
-          retention-days: 7
-          path: |
-            target/plugins/packages/*.parlaplugin
-            target/plugins/packages/index.json
 
   # The .deb and AppImage (x86_64), unsigned. Built on the oldest supported
   # Ubuntu LTS image so the binary runs on its glibc and newer.
@@ -100,7 +175,7 @@ jobs:
   # (publish skips the missing packages and says so in its summary).
   linux:
     name: linux
-    needs: build
+    needs: plugins
     continue-on-error: true
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -144,7 +219,7 @@ jobs:
   # Never built before: a failure here does not block the macOS release.
   windows:
     name: windows
-    needs: build
+    needs: plugins
     continue-on-error: true
     runs-on: windows-2025
     timeout-minutes: 75
@@ -201,7 +276,7 @@ jobs:
     runs-on: macos-15
     # Two notarizations (app, then dmg) can each wait up to 30 minutes.
     timeout-minutes: 90
-    environment: release
+    environment: release-client
     permissions:
       contents: read
     env:

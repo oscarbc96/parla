@@ -24,9 +24,9 @@ out="$root/target/release-assets"
 mkdir -p "$out"
 
 # build.rs embeds the official plugin packages' hashes from this index. The
-# release workflow downloads the macOS build's packages (the files it
-# publishes) first, so every platform names the same packages; locally they
-# are built here.
+# release workflow downloads the plugins job's packages (the files the
+# release publishes) first, so every platform names the same packages;
+# locally they are built here.
 if [ ! -f target/plugins/packages/index.json ]; then
   mise run plugins:package
 fi

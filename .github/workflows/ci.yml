@@ -4,10 +4,13 @@ name: CI
 # of the repo it touches (scripts/changes.ts) and every heavy job runs only
 # when its part changed. `ci-ok` always reports, so a required check can be
 # just `ci-ok`. Tools and caches come from .github/actions/setup.
+# A manual dispatch runs everything, like a push to main, plus the universal
+# release package build (see `package`).
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,14 +47,15 @@ jobs:
           tools: bun
       # Pull requests run only the parts their diff touches. Every push to main
       # runs everything: GitHub drops a pending main run when a newer one is
-      # queued, so a diff against the previous push could skip a change.
+      # queued, so a diff against the previous push could skip a change. A
+      # dispatch has no previous push; it runs everything too.
       - name: Map the diff to parts of the repo
         id: map
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = push ]; then
+          if [ "$EVENT" != pull_request ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all --github-output
           else
             bun scripts/changes.ts --base "$BASE_SHA" --github-output
@@ -74,10 +78,11 @@ jobs:
         uses: ./.github/actions/setup
         with:
           bun-install: site
-      # Only the files the change touches; each hk step has its own glob.
+      # Only the files the change touches; each hk step has its own glob. A
+      # dispatch (no previous push) lints its last commit.
       - name: Lint
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
         run: mise exec -- hk check --from-ref "$BASE_SHA" --to-ref HEAD --skip-step cargo_clippy
 
   deny:
@@ -192,15 +197,19 @@ jobs:
       - name: Translations in step with English
         working-directory: site
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/check-translations.ts --base "$BASE_SHA"
 
-  # Pull requests run only `fast` (Apple silicon, no LTO): it checks that the
-  # release profile compiles and that bundling, signing, the dmg and
-  # verification work. Main runs both: `release` is the real universal build
-  # and saves the cache the release build job restores (same key); `fast` saves
-  # the cache pull requests restore.
+  # Pushes to main and pull requests run only `fast` (Apple silicon, no LTO):
+  # it checks that the release profile compiles and that bundling, signing,
+  # the dmg and verification work, and main saves the cache pull requests
+  # restore. `release`, the real universal fat-LTO build (40 to 58 minutes),
+  # runs only on a manual dispatch: on every push to main it queued an hour of
+  # macOS time per merge, and the release-please PR is re-pushed after every
+  # merge, so gating on it would cost the same. The release build workflow
+  # builds the real universal app on the tag, with its own per-architecture
+  # cache entries.
   package:
     name: package-${{ matrix.variant }}
     needs: changes
@@ -212,15 +221,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ fromJSON(github.event_name == 'pull_request' && '["fast"]' || '["release","fast"]') }}
+        variant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["release","fast"]' || '["fast"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The release build job restores the release entry (same key).
       # Runs on pull requests only when a packaging input changed
-      # (scripts/changes.ts) and on every push to main.
+      # (scripts/changes.ts; the release PR always changes Cargo.toml) and on
+      # every push to main.
       - name: Set up
         uses: ./.github/actions/setup
         with:

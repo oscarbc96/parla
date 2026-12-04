@@ -6,9 +6,9 @@ description: >-
   dependency change starts a fresh entry. Only runs on main save the Cargo
   cache; pull requests and tags restore main's entry (the exact key, or the
   newest entry for the same toolchain when their lock file differs) and
-  rebuild only what they changed. The mise, Bun and Turborepo caches save on
-  every run, a PR's entries serving its next runs (GitHub scopes them to that
-  PR). GitHub evicts the least recently used entries past the repo quota;
+  rebuild only what they changed. The mise cache (full installs only), Bun
+  and Turborepo caches save on every run, a PR's entries serving its next runs
+  (GitHub scopes them to that PR). GitHub evicts the least recently used entries past the repo quota;
   main's, restored by every run, go last.
 
 inputs:
@@ -84,11 +84,16 @@ runs:
       if: inputs.rust == 'true' && runner.os == 'macOS'
       shell: bash
       run: xcodebuild -downloadComponent MetalToolchain || true
+    # mise-action hashes install_args into its cache key, so a partial install
+    # (`tools: bun`) saved a second entry per OS beside the full one. Only full
+    # installs cache now: one entry per runner image, which every Rust job
+    # restores. A partial install downloads mise and its few tools (seconds
+    # for bun) instead.
     - name: Set up tools
       uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       with:
         install_args: ${{ inputs.tools }}
-        cache: true
+        cache: ${{ inputs.tools == '' }}
     # rust-cache hashes every installed toolchain, and the runner image ships
     # its own `stable` beside mise's pinned Rust: the key would change (and
     # flap while an image rollout reaches runners) on every image update. mise

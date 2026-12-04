@@ -153,7 +153,7 @@ Control-click (right-click) Parla in Applications and choose **Open**, then
 ### Release signing with a Developer ID
 
 Needs a paid Apple Developer Program membership. All five secrets live in the
-tag-only `release` environment; never commit the files below or put them in the
+tag-only `release-client` environment; never commit the files below or put them in the
 repository.
 
 1. **Certificate.** In the Apple Developer portal (Certificates, Identifiers &
@@ -169,11 +169,11 @@ repository.
 3. **Secrets.**
 
    ```sh
-   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release
-   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release   # paste the .p12 password
-   gh secret set NOTARY_KEY_P8 --env release < AuthKey_<KEYID>.p8
-   gh secret set NOTARY_KEY_ID --env release --body "<KEYID>"
-   gh secret set NOTARY_ISSUER --env release --body "<issuer-id>"
+   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release-client
+   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release-client   # paste the .p12 password
+   gh secret set NOTARY_KEY_P8 --env release-client < AuthKey_<KEYID>.p8
+   gh secret set NOTARY_KEY_ID --env release-client --body "<KEYID>"
+   gh secret set NOTARY_ISSUER --env release-client --body "<issuer-id>"
    ```
 
    Then delete the local `.p12` and `.p8` copies, or keep them offline.
@@ -209,18 +209,18 @@ again. New installs open with no Gatekeeper prompt.
 The owner creates the self-signed certificate once with
 `mise run release:self-signed-cert -- <dir outside the repo>` and sets the
 `MACOS_SELF_SIGNED_P12` and `MACOS_SELF_SIGNED_PASSWORD` secrets it prints in
-the tag-only `release` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
+the tag-only `release-client` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
 into the app, so it is a repository variable:
 
 ```sh
 gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
-`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release` environment, read by
+`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
 the tag-only `sign` job:
 
 ```sh
-gh secret set PARLA_UPDATE_SECRET_KEY --env release
+gh secret set PARLA_UPDATE_SECRET_KEY --env release-client
 ```
 
 Together they sign and verify the in-app update.

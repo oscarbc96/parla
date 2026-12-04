@@ -163,11 +163,38 @@ describe("setup action", () => {
     expect(steps[prune].run).toMatch(/\[ -z "\$keep" \]/);
   });
 
+  test("only full installs use the mise cache, so each runner image has one entry", () => {
+    // mise-action hashes install_args into its key: a `tools: bun` job used to
+    // save a second, bun-only entry per OS beside the full one.
+    expect(steps[mise].with.install_args).toBe("${{ inputs.tools }}");
+    expect(steps[mise].with.cache).toBe("${{ inputs.tools == '' }}");
+  });
+
   test("it runs after mise installs the tools and before the Cargo cache", () => {
     expect(mise).toBeGreaterThan(-1);
     expect(cache).toBeGreaterThan(-1);
     expect(prune).toBeGreaterThan(mise);
     expect(prune).toBeLessThan(cache);
+  });
+});
+
+describe("ci package job", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+  const pkg = ci.jobs.package;
+  const variants = pkg.strategy.matrix.variant as string;
+
+  test("the universal release build runs only on dispatch, not on every main push or the release PR", () => {
+    expect(ci.on.workflow_dispatch === null || typeof ci.on.workflow_dispatch === "object").toBe(true);
+    expect(variants).not.toContain("release-please--");
+    expect(variants).toContain("github.event_name == 'workflow_dispatch'");
+    expect(variants).not.toContain("github.event_name == 'pull_request'");
+    // Exactly one fast-only and one release+fast list, chosen by that condition.
+    expect(variants).toMatch(/&& '\["release","fast"\]' \|\| '\["fast"\]'/);
+  });
+
+  test("a dispatch runs every part, like a push to main", () => {
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.run).toMatch(/\[ "\$EVENT" != pull_request \]/);
   });
 });
 

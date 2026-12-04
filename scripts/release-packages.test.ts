@@ -254,8 +254,8 @@ describe("release workflow", () => {
     expect(j).toContain("Parla-*-linux-amd64.deb");
     expect(j).toContain("Parla-*-linux-x86_64.AppImage");
     expect(j).toContain("Parla-*-x86_64-unknown-linux-gnu.cdx.json");
-    // The same plugin packages as the macOS build, which publishes them.
-    expect(j).toContain("needs: build");
+    // The same plugin packages as the macOS build; publish uploads them.
+    expect(j).toContain("needs: plugins");
     expect(j).toContain("name: release-plugins");
   });
 
@@ -268,11 +268,66 @@ describe("release workflow", () => {
     expect(j).toContain("name: release-windows");
     expect(j).toContain("Parla-*-windows-x64-setup.exe");
     expect(j).toContain("Parla-*-x86_64-pc-windows-msvc.cdx.json");
-    expect(j).toContain("needs: build");
+    expect(j).toContain("needs: plugins");
   });
 
-  test("the macOS build hands the plugin index to the other platforms", () => {
-    expect(job("build")).toContain("target/plugins/packages/index.json");
+  test("the plugins job hands the plugin index to every platform", () => {
+    expect(job("plugins")).toContain("mise run plugins:package");
+    expect(job("plugins")).toContain("target/plugins/packages/index.json");
+  });
+
+  describe("parallel macOS build", () => {
+    const jobs = (Bun.YAML.parse(wf) as any).jobs;
+    const uses = (j: any, action: string) => j.steps.filter((s: any) => (s.uses ?? "").startsWith(action));
+    const download = (j: any, name: string) =>
+      uses(j, "actions/download-artifact").find((s: any) => s.with.name === name);
+
+    test("plugins are built once, before every platform, and checked before compiling anything", () => {
+      const p = jobs.plugins;
+      expect(p.needs).toBeUndefined();
+      expect(p["runs-on"]).toStartWith("ubuntu-");
+      const runs = p.steps.map((s: any) => s.run ?? "").join("\n");
+      expect(runs).toContain("mise run release:version-check");
+      expect(runs).toContain("mise run i18n:check");
+      expect(uses(p, "actions/upload-artifact").map((s: any) => s.with.name)).toEqual(["release-plugins"]);
+      for (const name of ["binary", "linux", "windows"]) {
+        expect(jobs[name].needs, name).toBe("plugins");
+        expect(download(jobs[name], "release-plugins")?.with.path, name).toBe("target/plugins/packages");
+      }
+      expect(download(jobs.publish, "release-plugins")?.with.path).toBe("target/plugins/packages");
+    });
+
+    test("each architecture compiles on its own runner with its own Cargo cache", () => {
+      const b = jobs.binary;
+      expect(b.strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
+      const setup = b.steps.find((s: any) => s.uses === "./.github/actions/setup");
+      expect(setup.with["rust-cache-key"]).toContain("${{ matrix.target }}");
+      const build = b.steps.find((s: any) => /release:app/.test(s.run ?? ""));
+      expect(build.run).toBe("mise run release:app -- --binary");
+      expect(build.env.PARLA_RELEASE_TARGETS).toBe("${{ matrix.target }}");
+      expect(build.env.PARLA_PREBUILT_PLUGINS).toBe("1");
+      expect(build.env.PARLA_UPDATE_PUBLIC_KEY).toBe("${{ vars.PARLA_UPDATE_PUBLIC_KEY }}");
+      const up = uses(b, "actions/upload-artifact");
+      expect(up.map((s: any) => s.with.name)).toEqual(["release-binary-${{ matrix.target }}"]);
+      expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
+    });
+
+    test("build joins both binaries into the universal app the signing jobs download", () => {
+      const j = jobs.build;
+      expect(j.needs).toBe("binary");
+      for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
+        expect(download(j, `release-binary-${t}`)?.with.path, t).toBe(`target/${t}/release`);
+      }
+      const assemble = j.steps.find((s: any) => /release:app/.test(s.run ?? ""));
+      expect(assemble.run).toBe("mise run release:app -- --assemble");
+      expect(assemble.env?.PARLA_RELEASE_TARGETS ?? "aarch64-apple-darwin x86_64-apple-darwin").toBe(
+        "aarch64-apple-darwin x86_64-apple-darwin",
+      );
+      const names = uses(j, "actions/upload-artifact").map((s: any) => s.with.name);
+      expect(names).toEqual(["release-app", "release-sbom"]);
+      expect(jobs.sign.needs).toBe("build");
+      expect(jobs.unsigned.needs).toBe("build");
+    });
   });
 
   /** The `run:` script of a step of `jobName`, dedented. */

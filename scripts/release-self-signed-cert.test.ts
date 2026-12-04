@@ -130,10 +130,10 @@ describe("release self-signed certificate task", () => {
     const realOutDir = realpathSync(outDir);
     expect(out.stdout).toMatch(/[0-9A-F]{40}/);
     expect(out.stdout).toContain(
-      `gh secret set MACOS_SELF_SIGNED_P12 --env release < ${realOutDir}/parla-release.p12.b64`,
+      `gh secret set MACOS_SELF_SIGNED_P12 --env release-client < ${realOutDir}/parla-release.p12.b64`,
     );
     expect(out.stdout).toContain(
-      `gh secret set MACOS_SELF_SIGNED_PASSWORD --env release < ${realOutDir}/password.txt`,
+      `gh secret set MACOS_SELF_SIGNED_PASSWORD --env release-client < ${realOutDir}/password.txt`,
     );
     expect(out.stdout).toContain("password manager");
     expect(out.stdout).toContain("delete it from disk");

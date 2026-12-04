@@ -89,6 +89,6 @@ chmod 600 \
 fingerprint=$("$OPENSSL" x509 -in "$out_dir/parla-release.cer.pem" -noout -fingerprint -sha1 \
   | sed 's/^[^=]*=//; s/://g' | tr '[:lower:]' '[:upper:]')
 printf 'Certificate SHA-1 fingerprint: %s\n' "$fingerprint"
-printf 'gh secret set MACOS_SELF_SIGNED_P12 --env release < %s/parla-release.p12.b64\n' "$out_dir"
-printf 'gh secret set MACOS_SELF_SIGNED_PASSWORD --env release < %s/password.txt\n' "$out_dir"
+printf 'gh secret set MACOS_SELF_SIGNED_P12 --env release-client < %s/parla-release.p12.b64\n' "$out_dir"
+printf 'gh secret set MACOS_SELF_SIGNED_PASSWORD --env release-client < %s/password.txt\n' "$out_dir"
 printf 'Store %s in your password manager and delete it from disk.\n' "$out_dir"
