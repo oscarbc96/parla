@@ -1257,7 +1257,7 @@ impl Render for SignInPage {
         });
         let screen = sign_in.read(cx).step().clone();
         let n = match screen {
-            Step::Options | Step::Form(_) | Step::Email | Step::Code | Step::Waiting => 3,
+            Step::Options | Step::Form(_) | Step::Waiting => 3,
             Step::Pick(_) => 4,
             // The native workspace list keeps the flow's header (board
             // WorkspacePicker: "Step 4 of 6, Pick workspaces", no language

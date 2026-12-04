@@ -14,7 +14,6 @@ use gpui::{
 use settings::WorkspaceKey;
 use themes::ActiveTheme;
 
-use crate::code_sign_in::CodeSignIn;
 use crate::controls::{
     ButtonKind, IconButtonSize, button, button_frame, card, check_box, error_banner, field_frame,
     focus_style, icon_button_sized, no_focus_on_click, on_activate,
@@ -25,8 +24,6 @@ use crate::workspace_picker::{
     RefreshOutcome, RefreshStep, WorkspaceAdder, WorkspaceChoice, WorkspacePicker,
     WorkspacePickerEvent, WorkspacePickerModel,
 };
-
-mod code_view;
 
 /// Height of the browser bar kept above a provider window (lock, waiting state,
 /// private-window chip and Cancel), while the provider covers the rest.
@@ -210,11 +207,6 @@ pub trait SignIn: 'static {
     fn field_status(&self, _option: &str, _field: &str, _value: &str) -> Option<SignInText> {
         None
     }
-    /// The email-code sign-in, when the provider has one. `None` keeps the
-    /// options screen as it is.
-    fn email_code(&self) -> Option<Rc<dyn CodeSignIn>> {
-        None
-    }
     /// Deletes the stored secrets and the account row.
     fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>>;
 }
@@ -230,10 +222,6 @@ pub enum SignInEvent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Options,
-    /// The email-code sign-in: the address.
-    Email,
-    /// The email-code sign-in: the emailed code.
-    Code,
     /// The fields of one option.
     Form(String),
     /// A sign-in is running (for example the browser window).
@@ -265,8 +253,6 @@ pub struct SignInScreen {
     back_focus: FocusHandle,
     submit_focus: FocusHandle,
     copy_focus: FocusHandle,
-    /// The email-code steps, when the provider has a code sign-in.
-    code: Option<code_view::CodeScreen>,
     /// Height of the first-run header the host draws above this screen.
     page_header: f32,
     /// Width of the first-run side panel the host draws to its left (0 when
@@ -283,10 +269,7 @@ impl EventEmitter<SignInEvent> for SignInScreen {}
 impl SignInScreen {
     pub fn new(signin: Rc<dyn SignIn>, cx: &mut Context<Self>) -> Self {
         let notice = signin.notice();
-        let code = signin
-            .email_code()
-            .map(|c| code_view::CodeScreen::new(c, cx));
-        let mut this = Self {
+        Self {
             options: signin.options(),
             consented: notice.is_empty(),
             notice,
@@ -303,18 +286,11 @@ impl SignInScreen {
             back_focus: cx.focus_handle().tab_stop(true),
             submit_focus: cx.focus_handle().tab_stop(true),
             copy_focus: cx.focus_handle().tab_stop(true),
-            code,
             page_header: 0.0,
             page_aside: 0.0,
             revealed: HashSet::new(),
             field_actions: HashMap::new(),
-        };
-        // No consent step: the email step is the first screen.
-        if this.code.is_some() && this.consented {
-            this.step = Step::Email;
-            this.refocus = true;
         }
-        this
     }
 
     /// Refreshed workspaces reported so far by the running sign-in.
@@ -354,7 +330,6 @@ impl SignInScreen {
     /// Stops a running sign-in without reporting it, for a host that takes the
     /// user somewhere else (Back, or the manual form).
     pub fn abandon(&mut self, cx: &mut Context<Self>) {
-        self.forget_code();
         self.running = None;
         self.inputs.clear();
         self.picker = None;
@@ -576,10 +551,6 @@ impl SignInScreen {
     }
 
     fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(handle) = self.code_focus(cx) {
-            window.focus(&handle, cx);
-            return;
-        }
         let handle = match self.active_field().and_then(|f| self.inputs.get(&f)) {
             Some(i) => i.read(cx).focus_handle(cx),
             None => self.focus.clone(),
@@ -769,7 +740,6 @@ impl SignInScreen {
     /// Abandons a running sign-in (drops its task, which closes any window).
     /// Any refreshed workspaces already reported are restarted.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        self.forget_code();
         self.running = None;
         self.inputs.clear();
         self.picker = None;
@@ -797,9 +767,6 @@ impl SignInScreen {
     /// Keys the screen handles: Tab and Shift-Tab move through the controls,
     /// Enter submits the form and Escape leaves it.
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.step, Step::Email | Step::Code) {
-            return self.code_key_down(ev, window, cx);
-        }
         let k = &ev.keystroke;
         let m = &k.modifiers;
         if m.platform || m.control || m.alt {
@@ -1044,13 +1011,7 @@ impl Render for SignInScreen {
                 t!(cx, "sign-in-manual-title").into_owned()
             }
             Some(o) => o.label.resolve(&loc),
-            None => match self.code_title(cx) {
-                // The email and code steps name themselves.
-                Some(title) => title,
-                None => {
-                    t!(cx, "sign-in-title", provider = self.signin.provider_name()).into_owned()
-                }
-            },
+            None => t!(cx, "sign-in-title", provider = self.signin.provider_name()).into_owned(),
         };
         col = col.child(
             div()
@@ -1097,21 +1058,6 @@ impl Render for SignInScreen {
                         this.set_consent(on, cx);
                     }));
                 }
-                let with_code = self.code.is_some();
-                if with_code {
-                    col = col.child(on_activate(
-                        button(
-                            "opt-email-code",
-                            t!(cx, "sign-in-code-with-email").into_owned(),
-                            primary,
-                            self.consented,
-                            &colors,
-                        )
-                        .debug_selector(|| "sign-in-opt-email-code".into()),
-                        cx,
-                        |this, window, cx| this.start_email(window, cx),
-                    ));
-                }
                 for (n, o) in self.options.iter().enumerate() {
                     let id = o.id.clone();
                     let sel = format!("sign-in-opt-{}", o.id);
@@ -1119,11 +1065,7 @@ impl Render for SignInScreen {
                         button(
                             format!("opt-{}", o.id),
                             o.label.resolve(&loc),
-                            if n == 0 && !with_code {
-                                primary
-                            } else {
-                                secondary
-                            },
+                            if n == 0 { primary } else { secondary },
                             self.consented,
                             &colors,
                         )
@@ -1320,7 +1262,6 @@ impl Render for SignInScreen {
             }
             Step::Waiting => {}
             Step::PickWorkspaces(_) => {}
-            Step::Email | Step::Code => col = self.code_body(col, window, cx),
             Step::Pick(found) => {
                 col = col.child(
                     div()

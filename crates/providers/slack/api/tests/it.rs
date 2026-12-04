@@ -19,7 +19,6 @@ mod scheduled;
 mod search;
 mod secret;
 mod signin;
-mod signin_email_code;
 mod team;
 mod threads;
 mod usergroups;

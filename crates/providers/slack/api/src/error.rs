@@ -29,15 +29,6 @@ pub enum ApiError {
     TooLarge { max: u64 },
     #[error("local file error: {0}")]
     Io(String),
-    /// An email sign-in code was wrong; `attempts_left` when the service says.
-    #[error("the code is wrong")]
-    WrongCode { attempts_left: Option<u8> },
-    /// An email sign-in code expired; a new one has to be sent.
-    #[error("the code has expired")]
-    CodeExpired,
-    /// Too many wrong codes; a new one has to be sent later.
-    #[error("too many wrong codes")]
-    TooManyAttempts,
     #[error("{method}: cannot decode response at {pointer}: {message}")]
     Decode {
         method: &'static str,

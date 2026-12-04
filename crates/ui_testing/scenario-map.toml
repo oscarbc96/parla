@@ -111,10 +111,6 @@ glob = "crates/components/src/snippet.rs"
 scenarios = ["snippet_card*", "snippet_diff", "code_file_card", "composer_snippet_offer", "composer_snippet_languages", "composer_attachments"]
 
 [[map]]
-glob = "crates/components/src/{code_sign_in.rs,sign_in/code_view.rs}"
-scenarios = ["sign_in_email", "sign_in_email_invalid", "sign_in_email_sending", "sign_in_email_needs_browser", "sign_in_email_rate_limited", "sign_in_email_offline", "sign_in_email_en_xa", "sign_in_code", "sign_in_code_partial", "sign_in_code_verifying", "sign_in_code_wrong", "sign_in_code_expired", "sign_in_code_too_many", "sign_in_code_rate_limited", "sign_in_code_resend_wait", "sign_in_code_resent", "sign_in_code_wrong_en_xa"]
-
-[[map]]
 glob = "crates/components/src/{sign_in,workspace_picker}.rs"
 scenarios = ["sign_in*", "workspace_picker"]
 

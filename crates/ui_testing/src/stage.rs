@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Result;
-use components::code_sign_in::{CodeAlphabet, CodeError, CodeSent, CodeSignIn, CodeSpec};
 use components::media::{ImageCache, MediaError, MediaFetcher};
 use components::sign_in::{
     SignIn, SignInError, SignInOption, SignInResult, SignInScreen, SignInText,
@@ -27,7 +26,7 @@ use settings::{Clock, WorkspaceKey};
 use themes::{ActiveTheme as _, parla_tokens};
 
 use crate::harness::UiHarness;
-use crate::scenario::{Chrome, Scenario, SignInStage};
+use crate::scenario::{Chrome, Scenario};
 use crate::source::ScenarioSession;
 
 /// Draws a banner strip; the host supplies it because banners live in the app crate.
@@ -79,131 +78,11 @@ pub struct StageOptions {
 struct ExampleSignIn {
     /// Strings about 40% longer, as in a pseudo-locale.
     long: bool,
-    /// The email-code sign-in, for the `sign_in_stage` scenarios.
-    code: Option<Rc<ExampleCodeSignIn>>,
-}
-
-/// A scripted email-code sign-in: each call takes its answer; `None` never answers.
-struct ExampleCodeSignIn {
-    send: std::cell::RefCell<Option<Result<CodeSent, CodeError>>>,
-    confirm: std::cell::RefCell<Option<Result<SignInResult, CodeError>>>,
-}
-
-/// Six digits in two groups of three, as the Example service sends.
-fn example_spec() -> CodeSpec {
-    CodeSpec {
-        length: 6,
-        alphabet: CodeAlphabet::Digits,
-        group: Some(3),
-    }
-}
-
-fn example_sent(resend_after: u64) -> CodeSent {
-    CodeSent {
-        spec: example_spec(),
-        resend_after: std::time::Duration::from_secs(resend_after),
-    }
-}
-
-fn never<T: 'static>(cx: &mut App) -> Task<T> {
-    cx.spawn(async move |_| futures::future::pending::<T>().await)
-}
-
-impl CodeSignIn for ExampleCodeSignIn {
-    fn send_code(&self, _: &str, _: bool, cx: &mut App) -> Task<Result<CodeSent, CodeError>> {
-        match self.send.borrow_mut().take() {
-            Some(r) => Task::ready(r),
-            None => never(cx),
-        }
-    }
-    fn confirm_code(
-        &self,
-        _: &str,
-        _: domain::SecretText,
-        _: futures::channel::mpsc::UnboundedSender<RefreshStep>,
-        _: &mut Window,
-        cx: &mut App,
-    ) -> Task<Result<SignInResult, CodeError>> {
-        match self.confirm.borrow_mut().take() {
-            Some(r) => Task::ready(r),
-            None => never(cx),
-        }
-    }
-    fn forget(&self) {}
-}
-
-/// Drives a sign-in screen with a code sign-in to `stage`.
-fn stage_code(
-    screen: &Entity<SignInScreen>,
-    code: &ExampleCodeSignIn,
-    stage: SignInStage,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    use SignInStage::*;
-    const EMAIL: &str = "person@example.test";
-    let send = match stage {
-        EmailNeedsBrowser => Some(Err(CodeError::NeedsBrowser {
-            option: "window".into(),
-            reason: "This workspace signs in with single sign-on.".into(),
-        })),
-        EmailRateLimited => Some(Err(CodeError::RateLimited {
-            retry_after: Some(std::time::Duration::from_secs(150)),
-        })),
-        EmailOffline => Some(Err(CodeError::Offline)),
-        CodeResent => Some(Ok(example_sent(30))),
-        _ => None,
-    };
-    *code.send.borrow_mut() = send;
-    *code.confirm.borrow_mut() = match stage {
-        CodeWrong => Some(Err(CodeError::WrongCode {
-            attempts_left: Some(2),
-        })),
-        CodeExpired => Some(Err(CodeError::Expired)),
-        CodeTooMany => Some(Err(CodeError::TooManyAttempts)),
-        CodeRateLimited => Some(Err(CodeError::RateLimited {
-            retry_after: Some(std::time::Duration::from_secs(150)),
-        })),
-        _ => None,
-    };
-    screen.update(cx, |s, cx| {
-        s.set_consent(true, cx);
-        s.start_email(window, cx);
-        match stage {
-            Email => {}
-            EmailInvalid => {
-                s.set_code_email("person@example", cx);
-                s.submit_email(window, cx);
-            }
-            EmailSending | EmailNeedsBrowser | EmailRateLimited | EmailOffline => {
-                s.set_code_email(EMAIL, cx);
-                s.submit_email(window, cx);
-            }
-            Code | CodeResent => {
-                s.show_code(EMAIL, example_sent(0), cx);
-                if stage == CodeResent {
-                    s.resend(window, cx);
-                }
-            }
-            CodeResendWait => s.show_code(EMAIL, example_sent(30), cx),
-            CodePartial => {
-                s.show_code(EMAIL, example_sent(30), cx);
-                s.type_code("123", window, cx);
-            }
-            CodeVerifying | CodeWrong | CodeExpired | CodeTooMany | CodeRateLimited => {
-                s.show_code(EMAIL, example_sent(30), cx);
-                s.type_code("123456", window, cx);
-            }
-        }
-    });
 }
 
 impl SignIn for ExampleSignIn {
     fn provider_name(&self) -> String {
         "Example".into()
-    }
-    fn email_code(&self) -> Option<Rc<dyn CodeSignIn>> {
-        self.code.clone().map(|c| c as Rc<dyn CodeSignIn>)
     }
     fn notice(&self) -> Vec<SignInText> {
         vec![
@@ -625,24 +504,14 @@ impl Stage {
             }
         }
         if s.sign_in {
-            let code = s.sign_in_stage.map(|_| {
-                Rc::new(ExampleCodeSignIn {
-                    send: Default::default(),
-                    confirm: Default::default(),
-                })
-            });
             let screen = cx.new(|cx| {
                 SignInScreen::new(
                     Rc::new(ExampleSignIn {
                         long: s.sign_in_long,
-                        code: code.clone(),
                     }),
                     cx,
                 )
             });
-            if let (Some(stage), Some(code)) = (s.sign_in_stage, &code) {
-                stage_code(&screen, code, stage, window, cx);
-            }
             if s.sign_in_form || s.sign_in_error {
                 let option = if s.sign_in_form { "paste" } else { "window" };
                 screen.update(cx, |screen, cx| {

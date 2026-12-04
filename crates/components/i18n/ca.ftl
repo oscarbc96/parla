@@ -451,42 +451,6 @@ sign-in-aside-keeps-list = La teva llista d'espais de treball
 sign-in-aside-keeps-password = La teva contrasenya, mai
 sign-in-aside-info = La contrasenya es queda dins d'aquesta pàgina. Les credencials van directament al clauer del sistema, mai a un servidor nostre.
 sign-in-aside-manual = Entra manualment
-sign-in-code-with-email = Continua amb el correu
-sign-in-code-email-title = Inicia la sessió amb el teu correu
-sign-in-code-email-help = T'enviarem un codi per correu per iniciar la sessió. Sense contrasenya.
-sign-in-code-email-label = Adreça de correu
-sign-in-code-continue = Continua
-sign-in-code-sending = S'està enviant el codi...
-sign-in-code-title = Revisa el correu
-sign-in-code-sent-to = Hem enviat un codi a { $email }
-sign-in-code-label = Codi de confirmació
-sign-in-code-cells-value =
-    { $filled } de { $total } { $kind ->
-        [digits] dígits
-       *[other] caràcters
-    } escrits
-sign-in-code-verifying = S'està comprovant el codi...
-sign-in-code-resend = Torna a enviar el codi
-sign-in-code-resend-wait = Podràs demanar un codi nou d'aquí a { $seconds } s
-sign-in-code-resent = Hem enviat un codi nou.
-sign-in-code-different-email = Fes servir un altre correu
-sign-in-code-shield = La teva contrasenya no arriba mai a Parla.
-sign-in-code-browser = Continua a la finestra del navegador
-sign-in-code-error-invalid-email = Escriu una adreça de correu vàlida.
-sign-in-code-error-wrong = El codi no és correcte. Revisa'l i torna-ho a provar.
-sign-in-code-error-wrong-left =
-    El codi no és correcte. { $left ->
-        [one] Queda 1 intent.
-       *[other] Queden { $left } intents.
-    }
-sign-in-code-error-expired = Aquest codi ha caducat. Demana'n un de nou.
-sign-in-code-error-too-many = Massa codis incorrectes. Demana un codi nou.
-sign-in-code-error-rate-limited =
-    Massa sol·licituds. Torna-ho a provar d'aquí a { $minutes ->
-        [one] 1 minut.
-       *[other] { $minutes } minuts.
-    }
-sign-in-code-error-offline = Sembla que no tens connexió. Comprova-la i torna-ho a provar.
 
 ## Workspace rail
 rail-add-workspace = Afegeix un espai de treball

@@ -5,7 +5,6 @@ mod accounts;
 mod discover;
 mod error;
 mod manual;
-pub mod native;
 mod store;
 mod verify;
 
