@@ -7,9 +7,10 @@ description: >-
   cache; pull requests and tags restore main's entry (the exact key, or the
   newest entry for the same toolchain when their lock file differs) and
   rebuild only what they changed. The mise cache (full installs only), Bun
-  and Turborepo caches save on every run, a PR's entries serving its next runs
-  (GitHub scopes them to that PR). GitHub evicts the least recently used entries past the repo quota;
-  main's, restored by every run, go last.
+  download and Turborepo caches follow the same rule: only main saves, pull
+  requests and tags restore main's entries, so PR entries no longer push
+  main's out of the repo quota. GitHub evicts the least recently used entries
+  past the quota; main's, restored by every run, go last.
 
 inputs:
   tools:
@@ -105,6 +106,7 @@ runs:
       with:
         install_args: ${{ inputs.tools }}
         cache: ${{ inputs.tools == '' }}
+        cache_save: ${{ github.ref == 'refs/heads/main' }}
     # rust-cache hashes every installed toolchain, and the runner image ships
     # its own `stable` beside mise's pinned Rust: the key would change (and
     # flap while an image rollout reaches runners) on every image update. mise
@@ -154,10 +156,11 @@ runs:
         cache-bin: "false"
         save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
     # Keyed by the lock file only: the packages depend on nothing else, and
-    # Bun's download cache stays usable across Bun upgrades.
-    - name: Cache Bun downloads
+    # Bun's download cache stays usable across Bun upgrades. Only main saves.
+    - name: Restore Bun downloads
+      id: bun-cache
       if: inputs.bun-install != ''
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles(format('{0}/bun.lock', inputs.bun-install)) }}
@@ -167,3 +170,9 @@ runs:
       shell: bash
       working-directory: ${{ inputs.bun-install }}
       run: bun install --frozen-lockfile
+    - name: Save Bun downloads
+      if: inputs.bun-install != '' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ steps.bun-cache.outputs.cache-primary-key }}

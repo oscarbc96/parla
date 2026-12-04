@@ -203,9 +203,11 @@ jobs:
           tools: bun
           bun-install: site
       # Keyed by the lock file and turbo.json, then by the task inputs; a miss
-      # restores the newest entry for the same lock file.
-      - name: Cache Turborepo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # restores the newest entry for the same lock file. Only main saves, after
+      # a green build; pull requests and tags restore main's entry.
+      - name: Restore Turborepo
+        id: turbo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: site/.turbo/cache
           key: turbo-${{ runner.os }}-${{ hashFiles('site/bun.lock', 'site/turbo.json') }}-${{ hashFiles('site/src/**', 'site/content/**', 'site/public/**', 'site/tests/**', 'site/astro.config.mjs', 'site/lighthouserc.cjs', 'site/scripts/serve-dist.ts') }}
@@ -214,6 +216,12 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
+      - name: Save Turborepo
+        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: site/.turbo/cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       - name: Repo tooling tests
         run: mise run test:repo
       - name: Translations in step with English

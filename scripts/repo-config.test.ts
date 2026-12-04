@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -315,6 +315,41 @@ describe("ci matrices", () => {
     const filter: string = nextest.profile["ci-macos"]["default-filter"];
     const missing = packages.filter((p) => !filter.includes(`package(${p})`));
     expect(missing).toEqual([]);
+  });
+});
+
+// Only runs on main save a cache, like the Cargo cache: pull requests and tags
+// restore main's entries. A PR used to save its own mise, Bun and Turborepo
+// entries, which only served that PR and pushed main's out of the repo quota.
+describe("only main saves the mise, Bun and Turborepo caches", () => {
+  const MAIN = "${{ github.ref == 'refs/heads/main' }}";
+  const files = [".github/actions/setup/action.yml", ...readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`)];
+  const stepsOf = (doc: any): any[] =>
+    doc.runs ? doc.runs.steps : Object.values(doc.jobs ?? {}).flatMap((j: any) => j.steps ?? []);
+  const all = files.flatMap((f) => stepsOf(Bun.YAML.parse(read(f))).map((s: any) => [f, s] as const));
+  const uses = (prefix: string) => all.filter(([, s]) => (s.uses ?? "").startsWith(prefix));
+
+  test("no step uses actions/cache, which saves on every run", () => {
+    expect(uses("actions/cache@").map(([f, s]) => `${f}: ${s.name}`)).toEqual([]);
+  });
+
+  test("every cache save runs only on main", () => {
+    const saves = uses("actions/cache/save@");
+    expect(saves.length).toBe(2);
+    for (const [f, s] of saves) expect(`${f}: ${s.if}`).toContain("github.ref == 'refs/heads/main'");
+  });
+
+  test("Bun downloads and Turborepo restore before they save", () => {
+    const keyed = (path: string) => all.filter(([, s]) => s.with?.path === path).map(([, s]) => s.uses.split("@")[0]);
+    expect(keyed("~/.bun/install/cache")).toEqual(["actions/cache/restore", "actions/cache/save"]);
+    expect(keyed("site/.turbo/cache")).toEqual(["actions/cache/restore", "actions/cache/save"]);
+  });
+
+  test("mise-action saves its tool cache only on main", () => {
+    for (const [f, s] of uses("jdx/mise-action@")) {
+      if (s.with?.cache === false || s.with?.cache === "false") continue;
+      expect(`${f}: ${s.with?.cache_save}`).toBe(`${f}: ${MAIN}`);
+    }
   });
 });
 
