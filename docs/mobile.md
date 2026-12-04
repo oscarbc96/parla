@@ -116,7 +116,7 @@ cover the two native stores.
 
 - **iOS:** Xcode with an iOS simulator runtime. `rustup target add` happens in
   the task; `mise` provides XcodeGen.
-- **Android:** `mise install` provides JDK 17, Gradle 8.11.1 and the Android
+- **Android:** `mise install` provides JDK 25, Gradle 9.9.3 and the Android
   command-line tools. `mise run mobile:android-sdk` installs `platform-tools`,
   the platform, build-tools and NDK into the mise-owned SDK and sets
   `ANDROID_HOME`/`ANDROID_SDK_ROOT`. The package versions are the
