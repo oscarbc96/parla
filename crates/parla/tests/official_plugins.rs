@@ -61,12 +61,12 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
 /// The renderer's catalog card describes the packaged manifest: its exec
 /// shapes and URL patterns, but no API key or network host.
 #[test]
-fn the_github_previewer_card_matches_its_manifest() {
-    let o = official::get("github-previewer").expect("renderer plugin");
+fn the_github_card_matches_its_manifest() {
+    let o = official::get("github").expect("renderer plugin");
     assert_eq!(o.kind, official::OfficialKind::Renderer);
     assert!(o.key_url.is_none());
     assert!(o.hosts.is_empty());
-    let manifest = plugin_manifest("github-previewer");
+    let manifest = plugin_manifest("github");
     assert!(manifest.capabilities.network.is_empty());
     assert_eq!(manifest.contributions.media_providers.len(), 0);
     assert_eq!(manifest.contributions.renderers.len(), 1);
@@ -88,7 +88,7 @@ fn the_github_previewer_card_matches_its_manifest() {
             })
         })
         .collect();
-    let catalog_manifest = official::manifest("github-previewer").expect("catalog manifest");
+    let catalog_manifest = official::manifest("github").expect("catalog manifest");
     assert_eq!(shapes, github_exec_lines(&catalog_manifest));
 
     let patterns: Vec<&str> = manifest.contributions.renderers[0]
@@ -239,14 +239,14 @@ fn each_plugin_has_a_current_colour_icon() {
 }
 
 /// Each official plugin shows its own glyph on its store card and in the
-/// install dialog: GIF providers the GIF glyph, the GitHub previewer code.
+/// install dialog: GIF providers the GIF glyph, the GitHub plugin code.
 #[test]
 fn each_official_plugin_has_its_own_glyph() {
     use components::icon::IconName;
     assert_eq!(official::get("giphy").map(|o| o.glyph), Some(IconName::Gif));
     assert_eq!(official::get("klipy").map(|o| o.glyph), Some(IconName::Gif));
     assert_eq!(
-        official::get("github-previewer").map(|o| o.glyph),
+        official::get("github").map(|o| o.glyph),
         Some(IconName::Code)
     );
 }
@@ -256,7 +256,7 @@ fn each_official_plugin_has_its_own_glyph() {
 /// source have something to show.
 #[test]
 fn official_manifests_name_their_authors_and_repository() {
-    for id in ["giphy", "klipy", "github-previewer"] {
+    for id in ["giphy", "klipy", "github"] {
         let m = plugin_manifest(id);
         assert_eq!(m.authors, ["Parla contributors"], "{id}");
         assert_eq!(

@@ -1,4 +1,4 @@
-//! GitHub previewer: previews github.com links with the user's local
+//! GitHub: previews github.com links with the user's local
 //! GitHub CLI, through the host's `exec` API. The plugin has no network
 //! grant and never sees a token; every `gh` command it runs matches a shape
 //! in `plugin.toml`. All of them are reads but four, which only a submit of

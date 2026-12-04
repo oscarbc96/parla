@@ -345,8 +345,8 @@ fn manifest_declares_five_writes_apart_from_the_reads() {
 #[test]
 fn manifest_allow_shapes_are_only_reads() {
     let manifest = manifest();
-    assert_eq!(manifest["id"].as_str(), Some("github-previewer"));
-    assert_eq!(manifest["name"].as_str(), Some("GitHub previewer"));
+    assert_eq!(manifest["id"].as_str(), Some("github"));
+    assert_eq!(manifest["name"].as_str(), Some("GitHub"));
     let caps = manifest["capabilities"].as_table().unwrap();
     assert!(caps["network"].as_array().unwrap().is_empty());
     assert_eq!(caps["panel"].as_bool(), Some(true));
@@ -1220,7 +1220,7 @@ fn gh_missing_card() {
         assert_text(
             &rendered.tree,
             "The GitHub CLI was not found or has moved. You can set its path in \
-             Settings > Plugins > GitHub previewer.",
+             Settings > Plugins > GitHub.",
         );
         assert_eq!(
             buttons(&rendered.tree),
@@ -2964,7 +2964,7 @@ fn open_issue_form(
     let calls = on_gh(&fake, respond);
     fake.set_invocation(Invocation::UserAction);
     GithubPreviewer::view_event(
-        "github-previewer:9".into(),
+        "github:9".into(),
         draft_event(
             ISSUE_TEXT,
             ISSUE_PERMALINK,
@@ -3101,7 +3101,7 @@ fn a_message_without_github_links_asks_for_the_repository() {
     fake.set_invocation(Invocation::UserAction);
     let long = "x".repeat(400);
     GithubPreviewer::view_event(
-        "github-previewer:9".into(),
+        "github:9".into(),
         draft_event(&format!("\n\n{long}\nmore"), "", &[]),
     )
     .unwrap();

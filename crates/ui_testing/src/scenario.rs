@@ -1810,7 +1810,7 @@ fn plugin_link_previews() -> Scenario {
             ),
         ],
     );
-    let plugin = "GitHub previewer";
+    let plugin = "GitHub";
     let preview = |ts: &str, view, url, state| PluginPreview {
         ts: ts.into(),
         view,
@@ -1874,7 +1874,7 @@ fn plugin_panel() -> Scenario {
     );
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
-        plugin: "GitHub previewer",
+        plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
         tree: plugin_panel_tree(),
@@ -1977,7 +1977,7 @@ fn plugin_panel_conversation() -> Scenario {
     );
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
-        plugin: "GitHub previewer",
+        plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
         tree: plugin_panel_conversation_tree(),
@@ -2099,7 +2099,7 @@ fn plugin_panel_markdown() -> Scenario {
     );
     s.plugin_panel = Some(PluginPanel {
         view: "pull-request",
-        plugin: "GitHub previewer",
+        plugin: "GitHub",
         title: "#385 Parla Light and Parla Dark as defaults",
         subtitle: "northwind/parla",
         tree: plugin_panel_markdown_tree(),
@@ -2109,7 +2109,7 @@ fn plugin_panel_markdown() -> Scenario {
 }
 
 /// The tree of the PR panel's Files tab, for the plugin window scenario.
-/// The GitHub previewer's "New issue" panel as the plugin draws it after
+/// The GitHub plugin's "New issue" panel as the plugin draws it after
 /// "Create issue from message": the repository picker with the message's
 /// repositories, a field for another one, the title and the description
 /// filled in from the message, and Create issue.

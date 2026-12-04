@@ -1,6 +1,5 @@
-id = "github-previewer"
-name = "GitHub previewer"
-namespace = "github_previewer"
+id = "github"
+name = "GitHub"
 version = "0.1.0"
 api = "0.1"
 description = "Previews github.com links with your local GitHub CLI. Can comment on and review pull requests, and create an issue from a message, when you ask."

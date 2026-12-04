@@ -101,8 +101,8 @@ const DEFS: [Definition; 3] = [
         glyph: IconName::Gif,
     },
     Definition {
-        id: "github-previewer",
-        title: "GitHub previewer",
+        id: "github",
+        title: "GitHub",
         description_key: "",
         hosts: &[], // no network grant: every read goes through the local gh
         key_url: None,
@@ -194,12 +194,12 @@ mod tests {
             assert!(o.title == "GIPHY" || o.title == "KLIPY");
             assert!(!o.hosts.is_empty());
         }
-        let gh = get("github-previewer").expect("renderer plugin");
+        let gh = get("github").expect("renderer plugin");
         assert_eq!(gh.kind, OfficialKind::Renderer);
         assert_eq!(gh.key_url, None);
         assert!(gh.hosts.is_empty());
-        let manifest = manifest("github-previewer").expect("the catalog's manifest");
-        assert_eq!(manifest.id.as_str(), "github-previewer");
+        let manifest = manifest("github").expect("the catalog's manifest");
+        assert_eq!(manifest.id.as_str(), "github");
         assert_eq!(manifest.capabilities.exec.len(), 1);
         assert_eq!(manifest.settings.len(), 3);
         assert!(get("nope").is_none());

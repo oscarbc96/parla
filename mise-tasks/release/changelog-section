@@ -1,0 +1,33 @@
+#!/bin/sh
+#MISE description="Print one version's section of a release-please CHANGELOG.md (the release notes): changelog-section -- <changelog> <version>"
+set -eu
+
+for arg do
+  shift
+  [ "$arg" = "--" ] && continue
+  set -- "$@" "$arg"
+done
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: mise run release:changelog-section -- <changelog> <version>" >&2
+  exit 2
+fi
+
+# release-please writes `## [X.Y.Z](compare link) (date)`, or `## X.Y.Z (date)`
+# without a previous tag. The section runs to the next `## ` heading; the
+# heading itself is left out (the release title already names the version).
+awk -v v="$2" -v f="$1" '
+  /^## / {
+    if (found) exit
+    h = $2
+    sub(/^\[/, "", h)
+    sub(/\].*$/, "", h)
+    if (h == v) found = 1
+    next
+  }
+  found && (n || NF) { lines[++n] = $0; if (NF) last = n }
+  END {
+    if (!last) { printf "no section for %s in %s\n", v, f > "/dev/stderr"; exit 1 }
+    for (i = 1; i <= last; i++) print lines[i]
+  }
+' "$1"

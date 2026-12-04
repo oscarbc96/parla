@@ -26,7 +26,7 @@ use crate::plugins::browser::{
 use crate::plugins::exec::ExecResolver;
 use crate::plugins::official::{self, OfficialKind};
 
-const GH_PLUGIN: &str = "github-previewer";
+const GH_PLUGIN: &str = "github";
 const GH_PROGRAM: &str = "gh";
 
 /// The browser's state while it is open.
@@ -46,7 +46,7 @@ fn about(id: &str, l: &i18n::Localizer) -> String {
     match id {
         "giphy" => t!(l, "plugin-browser-about-giphy").into_owned(),
         "klipy" => t!(l, "plugin-browser-about-klipy").into_owned(),
-        GH_PLUGIN => t!(l, "plugin-browser-about-github-previewer").into_owned(),
+        GH_PLUGIN => t!(l, "plugin-browser-about-github").into_owned(),
         _ => String::new(),
     }
 }
@@ -85,7 +85,7 @@ fn chip_label(chip: &Chip, l: &i18n::Localizer) -> String {
 }
 
 /// The catalog as listings: installed versions from the manager (or a
-/// pinned GitHub previewer state), chips from the installed manifest, else
+/// pinned GitHub state), chips from the installed manifest, else
 /// the catalog's copy.
 pub(super) fn listings(
     settings_file: &std::path::Path,
@@ -132,7 +132,7 @@ pub(super) fn listings(
 
 /// The programs renderer plugin `id` declares (in the catalog's manifest)
 /// that do not resolve: the same check the page's own card and
-/// `PluginManager::prepare_install` make. A pinned GitHub previewer state
+/// `PluginManager::prepare_install` make. A pinned GitHub state
 /// answers for `gh` instead of the machine's `PATH`.
 fn missing_programs(
     id: &str,

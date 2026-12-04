@@ -654,13 +654,8 @@ mod tests {
             "--json",
             "title",
         ]);
-        let line = exec_log_line(
-            "github-previewer",
-            &exec_summary(&pr.program, &pr.args),
-            "exit 0",
-            12,
-        );
-        assert_eq!(line, "plugin exec: github-previewer gh pr view exit 0 12ms");
+        let line = exec_log_line("github", &exec_summary(&pr.program, &pr.args), "exit 0", 12);
+        assert_eq!(line, "plugin exec: github gh pr view exit 0 12ms");
         for data in [
             "385",
             "-R",
@@ -673,12 +668,12 @@ mod tests {
         let api = request(&["api", "repos/northwind/parla/commits/abc"]);
         assert_eq!(
             exec_log_line(
-                "github-previewer",
+                "github",
                 &exec_summary(&api.program, &api.args),
                 "exit 1",
                 7,
             ),
-            "plugin exec: github-previewer gh api exit 1 7ms"
+            "plugin exec: github gh api exit 1 7ms"
         );
         assert_eq!(
             exec_error_kind(&ApiError::Limit("exec time".into())),
@@ -693,11 +688,11 @@ mod tests {
         for (args, wanted) in [
             (
                 vec!["pr", "comment", "385", "-R", "northwind/parla", body],
-                "plugin exec: github-previewer gh pr comment exit 0 9ms",
+                "plugin exec: github gh pr comment exit 0 9ms",
             ),
             (
                 vec!["pr", "review", "385", "-R", "northwind/parla", "--approve"],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
             (
                 vec![
@@ -709,7 +704,7 @@ mod tests {
                     "--approve",
                     body,
                 ],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
             (
                 vec![
@@ -721,11 +716,11 @@ mod tests {
                     "--request-changes",
                     body,
                 ],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
         ] {
             let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
-            let line = exec_log_line("github-previewer", &exec_summary("gh", &args), "exit 0", 9);
+            let line = exec_log_line("github", &exec_summary("gh", &args), "exit 0", 9);
             assert_eq!(line, wanted);
             for data in [
                 "LGTM",

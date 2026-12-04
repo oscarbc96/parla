@@ -1,3 +1,6 @@
 {
-  ".": "0.0.7"
+  ".": "0.0.7",
+  "plugins/giphy": "0.1.0",
+  "plugins/klipy": "0.1.0",
+  "plugins/github": "0.1.0"
 }

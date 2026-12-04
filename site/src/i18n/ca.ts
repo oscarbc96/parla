@@ -178,6 +178,11 @@ export const ca: Ui = {
     lede: "Baixa la compilació autosignada per a macOS o compila Parla des del codi font.",
     macTitle: "macOS",
     downloadMac: "Baixa per a macOS",
+    downloadMacArm: "Baixa per a Apple silicon",
+    downloadMacIntel: "Baixa per a Intel",
+    downloadMacUniversal: "Baixa la universal",
+    macArchHint:
+      "Apple silicon és qualsevol Mac amb xip de la sèrie M; mira menú Apple, Quant a aquest Mac. La versió universal funciona en tots dos.",
     macRequirements: "macOS 14 o posterior, Apple silicon i Intel",
     latest: "Última",
     signed: "Autosignada",

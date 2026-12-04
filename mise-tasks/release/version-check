@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Check a release tag matches the workspace version and all members agree"
+#MISE description="Check a release tag matches its component's version: client-v<v> the workspace, client-plugin-<id>-v<v> that plugin"
 set -eu
 
 # Strip -- separator (mise forwards it).
@@ -17,11 +17,60 @@ fi
 
 # PARLA_CARGO_METADATA_FILE: read a saved `cargo metadata --no-deps` output
 # instead of running cargo (the repo tests reuse one run for every case).
-if [ -n "${PARLA_CARGO_METADATA_FILE:-}" ]; then
-  meta=$(cat "$PARLA_CARGO_METADATA_FILE")
-else
-  meta=$(cargo metadata --no-deps --format-version 1)
-fi
+metadata() {
+  if [ -n "${PARLA_CARGO_METADATA_FILE:-}" ]; then
+    cat "$PARLA_CARGO_METADATA_FILE"
+  else
+    cargo metadata --no-deps --format-version 1 "$@"
+  fi
+}
+
+# An official plugin's tag, client-plugin-<id>-v<version> (its own
+# release-please component): its crate, its plugin.toml and its
+# plugins/Cargo.lock entry must all carry <version>.
+case "$tag" in
+  client-plugin-*)
+    rest=${tag#client-plugin-}
+    id=${rest%-v*}
+    version=${rest##*-v}
+    if [ "$id" = "$rest" ] || [ -z "$version" ] || ! printf '%s' "$id" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$'; then
+      echo "malformed plugin tag $tag (want client-plugin-<id>-v<version>)" >&2
+      exit 1
+    fi
+    dir="plugins/$id"
+    if [ ! -f "$dir/plugin.toml" ]; then
+      echo "no plugin $id ($dir/plugin.toml missing)" >&2
+      exit 1
+    fi
+    # Top-level keys only: stop at the first [table].
+    top() { awk -v k="$1" '/^\[/ { exit } $1 == k && $2 == "=" { gsub(/"/, "", $3); print $3; exit }' "$2"; }
+    manifest_id=$(top id "$dir/plugin.toml")
+    manifest_version=$(top version "$dir/plugin.toml")
+    meta=$(metadata --manifest-path plugins/Cargo.toml)
+    crate=$(printf '%s\n' "$meta" | jq -r --arg m "/$dir/Cargo.toml" \
+      '[.packages[] | select(.manifest_path | endswith($m))][0] // empty | "\(.name) \(.version)"')
+    crate_name=${crate% *}
+    crate_version=${crate#* }
+    lock_version=$(awk -v n="$crate_name" '
+      /^\[\[package\]\]/ { name = ""; next }
+      $1 == "name" { gsub(/"/, "", $3); name = $3 }
+      $1 == "version" && name == n { gsub(/"/, "", $3); print $3; exit }' plugins/Cargo.lock)
+    fail=0
+    [ "$manifest_id" = "$id" ] || { echo "$dir/plugin.toml id $manifest_id != $id" >&2; fail=1; }
+    [ -n "$crate" ] || { echo "no crate at $dir/Cargo.toml in the plugins workspace" >&2; fail=1; }
+    for pair in "plugin.toml:$manifest_version" "Cargo.toml:$crate_version" "plugins/Cargo.lock:$lock_version"; do
+      if [ "${pair#*:}" != "$version" ]; then
+        echo "$dir ${pair%%:*} version ${pair#*:} != $version (tag $tag)" >&2
+        fail=1
+      fi
+    done
+    [ "$fail" -eq 0 ] || exit 1
+    echo "ok: $tag matches plugin $id $version"
+    exit 0
+    ;;
+esac
+
+meta=$(metadata)
 members=$(printf '%s\n' "$meta" | jq -r '.workspace_members[]')
 count=$(printf '%s\n' "$members" | wc -l | tr -d ' ')
 if [ "$count" -eq 0 ]; then
@@ -48,7 +97,8 @@ if [ "$lines" -ne 1 ]; then
   exit 1
 fi
 
-want="v${uniq}"
+# App release tags are client-v<version> (release-please-config.json).
+want="client-v${uniq}"
 if [ "$tag" != "$want" ]; then
   echo "tag $tag != $want" >&2
   exit 1

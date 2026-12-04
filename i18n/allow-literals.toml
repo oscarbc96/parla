@@ -642,7 +642,7 @@ reason = "command line built from a manifest exec shape and shown as monospace d
 
 [[allow]]
 path = "crates/parla/src/plugins/official.rs"
-literal = "GitHub previewer"
+literal = "GitHub"
 reason = "official plugin's name, an identifier; the settings card uses the localized title key"
 
 [[allow]]

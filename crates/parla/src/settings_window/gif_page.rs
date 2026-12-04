@@ -1,7 +1,7 @@
 //! The Plugins page of the Settings window: the official GIF search providers
 //! (GIPHY, KLIPY) with their switch, their API key and the hosts they talk to,
 //! plus the rating limit and how a picked GIF is sent. The same page also
-//! lists renderer plugins such as the GitHub previewer, with their own
+//! lists renderer plugins such as the GitHub plugin, with their own
 //! install controls and local executable paths.
 //!
 //! A provider runs only when it is on and has an `api_key`: the key lives in
@@ -34,7 +34,7 @@ use crate::plugins::{
 use components::gif_picker::folder::MY_GIFS;
 use plugin_host::lifecycle::FailureReason;
 
-const GH_PLUGIN: &str = "github-previewer";
+const GH_PLUGIN: &str = "github";
 const GH_PROGRAM: &str = "gh";
 
 /// Which card an install was started from (where its error shows).
@@ -271,7 +271,7 @@ pub enum PluginChange {
 
 impl PluginChange {
     /// Writes `plugins.<id>.exec.<program>`: the GitHub card uses
-    /// `github-previewer` and `gh`.
+    /// `github` and `gh`.
     pub fn exec(
         plugin: impl Into<String>,
         program: impl Into<String>,
@@ -370,7 +370,7 @@ pub(super) struct GifUi {
     inputs: BTreeMap<String, Entity<TextInput>>,
     /// Why the last Save or Remove failed, in the active language.
     error: Option<String>,
-    /// The GitHub previewer's `gh` path field, made once.
+    /// The GitHub plugin's `gh` path field, made once.
     gh: Option<Entity<TextInput>>,
     /// Why the last renderer Install or Uninstall failed, in the active language.
     plugin_error: Option<String>,
@@ -457,7 +457,7 @@ fn row_from_info(p: ProviderInfo, s: &Settings, m: &PluginManager) -> Row {
     }
 }
 
-/// The GitHub previewer's state. The manager's cached provider list is the
+/// The GitHub plugin's state. The manager's cached provider list is the
 /// source of truth for what is installed; it only lists `gifs.providers`, so
 /// ask it about this one plugin without changing that list. Without a manager
 /// (a bare settings window) the plugin's settings entry is the best guess.
@@ -1738,7 +1738,7 @@ impl SettingsView {
         input
     }
 
-    /// The GitHub previewer's card: install controls, the `gh` path and status,
+    /// The GitHub plugin's card: install controls, the `gh` path and status,
     /// the plugin's own settings once installed, and the permission block that
     /// is shown both before and after install. The manifest is the source of
     /// every shape, pattern, default and range on the card.

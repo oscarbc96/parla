@@ -268,13 +268,9 @@ fn plugin_denied_toast() {
         let opts = StageOptions {
             toasts: Some(Box::new(|cx| {
                 vec![
-                    parla::plugins::denied::toast(
-                        "github-previewer",
-                        "network: api.example.com",
-                        cx,
-                    )
-                    // The headless clock may run on while the frame settles.
-                    .timeout(std::time::Duration::from_secs(24 * 3600)),
+                    parla::plugins::denied::toast("github", "network: api.example.com", cx)
+                        // The headless clock may run on while the frame settles.
+                        .timeout(std::time::Duration::from_secs(24 * 3600)),
                 ]
             })),
             ..Default::default()
@@ -1577,8 +1573,8 @@ fn confirm_write_plugin_command() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let req = write_confirm::WriteRequest::command(
             write_confirm::Requester::Plugin {
-                id: Arc::from("github-previewer"),
-                name: Arc::from("GitHub previewer"),
+                id: Arc::from("github"),
+                name: Arc::from("GitHub"),
                 source: write_confirm::PluginSource::Registry,
             },
             "gh",
@@ -1630,7 +1626,7 @@ fn plugin_window() {
                 app.new(|cx| {
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
-                        "GitHub previewer".into(),
+                        "GitHub".into(),
                         "#385 Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
@@ -1656,7 +1652,7 @@ fn plugin_window() {
     }
 }
 
-/// The GitHub previewer's "New issue" panel, at the width of a side panel:
+/// The GitHub plugin's "New issue" panel, at the width of a side panel:
 /// the form "Create issue from message" opens, filled in from the message.
 #[test]
 fn plugin_panel_issue() {
@@ -1669,8 +1665,8 @@ fn plugin_panel_issue() {
             move |_, app| {
                 app.new(|cx| {
                     let mut panel = components::PluginPanel::new(
-                        "github-previewer:1".into(),
-                        "GitHub previewer".into(),
+                        "github:1".into(),
+                        "GitHub".into(),
                         "New issue".into(),
                         cx,
                     );
@@ -2074,7 +2070,7 @@ fn settings_github_previewer() {
     }
 }
 
-/// Settings › Plugins scrolled to the GitHub previewer's path field and
+/// Settings › Plugins scrolled to the GitHub plugin's path field and
 /// status line, with the card's `gh` facts pinned to `state`.
 fn github_card_scrolled(name: &str, state: parla::settings_window::GithubExecState) {
     for v in Variant::defaults() {
@@ -2179,7 +2175,7 @@ fn settings_github_previewer_stopped() {
                     enabled: true,
                 });
                 cx.set_global(parla::settings_window::PinnedPluginStops(vec![(
-                    "github-previewer".into(),
+                    "github".into(),
                     parla::plugins::PluginStop {
                         reason: parla::plugins::FailureReason::MemoryLimit,
                         memory_mb: 16,
@@ -2219,7 +2215,7 @@ fn settings_github_previewer_installed() {
 }
 
 /// Settings › Plugins scrolled to the GIF providers (board SettingsPlugins):
-/// the installed GitHub previewer's version, the tab order with My GIFs and
+/// the installed GitHub plugin's version, the tab order with My GIFs and
 /// its arrows, and the My GIFs folder. Every value is pinned: the previewer's
 /// state, the catalog, and a folder path in the seeded settings (no folder
 /// is read).
@@ -2296,7 +2292,7 @@ const SETTINGS_GIF_SCROLL: f32 = 1990.0;
 
 /// The plugin browser over Settings › Plugins on Discover (board
 /// PluginRegistry): the category nav with counts, the search field and one
-/// card per official plugin. The GitHub previewer is pinned as installed, so
+/// card per official plugin. The GitHub plugin is pinned as installed, so
 /// the golden shows both Install and Installed.
 #[test]
 fn settings_plugin_browser() {

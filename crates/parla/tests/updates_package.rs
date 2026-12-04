@@ -2,7 +2,8 @@ use std::io::Cursor;
 
 use parla::updates::ReleaseAsset;
 use parla::updates::package::{
-    DOWNLOAD_PREFIX, UpdatePackage, VerifyError, package_for, trusted_comment, update_public_key,
+    CLIENT_TAG_PREFIX, DOWNLOAD_PREFIX, UpdatePackage, VerifyError, client_tag, client_tag_version,
+    package_for, package_for_arch, release_download_url, trusted_comment, update_public_key,
     verify, verify_file,
 };
 
@@ -10,7 +11,7 @@ fn version() -> semver::Version {
     semver::Version::parse("0.6.0").unwrap()
 }
 
-const TAG: &str = "v0.6.0";
+const TAG: &str = "client-v0.6.0";
 const DMG: &str = "Parla-0.6.0-macos-universal.dmg";
 const SIG: &str = "Parla-0.6.0-macos-universal.dmg.minisig";
 
@@ -78,10 +79,78 @@ fn rejects_other_host_or_other_tag() {
     let mut list = assets();
     for a in &mut list {
         if a.name == SIG {
-            a.browser_download_url = format!("{DOWNLOAD_PREFIX}v0.5.0/{SIG}");
+            a.browser_download_url = format!("{DOWNLOAD_PREFIX}client-v0.5.0/{SIG}");
         }
     }
     assert!(package_for(&version(), TAG, &list).is_none());
+}
+
+#[test]
+fn client_tag_carries_its_version() {
+    assert_eq!(client_tag_version("client-v0.6.0"), Some(version()));
+}
+
+#[test]
+fn other_tags_are_not_client_releases() {
+    for tag in [
+        "v0.6.0",
+        "client-plugin-giphy-v1.0.0",
+        "giphy-v1.0.0",
+        "plugins-index",
+        "nightly",
+        "client-v",
+        "v",
+        "0.6.0",
+        "client-0.6.0",
+        "vv0.6.0",
+        "client-vv0.6.0",
+        "plugin-v1.0.0",
+    ] {
+        assert_eq!(client_tag_version(tag), None, "{tag}");
+    }
+}
+
+#[test]
+fn new_client_tags_use_the_one_prefix() {
+    assert_eq!(CLIENT_TAG_PREFIX, "client-v");
+    assert_eq!(client_tag(&version()), format!("{CLIENT_TAG_PREFIX}0.6.0"));
+    assert_eq!(client_tag_version(&client_tag(&version())), Some(version()));
+}
+
+#[test]
+fn plugin_packages_download_from_the_client_release() {
+    assert_eq!(
+        release_download_url("0.6.0", "giphy.wasm"),
+        format!("{DOWNLOAD_PREFIX}{CLIENT_TAG_PREFIX}0.6.0/giphy.wasm")
+    );
+}
+
+fn assets_under(tag: &str) -> Vec<ReleaseAsset> {
+    let mut list = assets();
+    for a in &mut list {
+        a.browser_download_url = format!("{DOWNLOAD_PREFIX}{tag}/{}", a.name);
+    }
+    list
+}
+
+#[test]
+fn assets_must_sit_under_the_release_own_tag() {
+    assert!(package_for(&version(), TAG, &assets_under("v0.6.0")).is_none());
+}
+
+#[test]
+fn no_package_for_a_tag_that_is_not_this_client_version() {
+    for tag in [
+        "client-plugin-giphy-v0.6.0",
+        "v0.6.0",
+        "client-v0.5.0",
+        "client-v0.7.0",
+    ] {
+        assert!(
+            package_for(&version(), tag, &assets_under(tag)).is_none(),
+            "{tag}"
+        );
+    }
 }
 
 struct Keys {
@@ -216,4 +285,98 @@ fn trusted_comment_format() {
 #[test]
 fn public_key_unset_in_tests() {
     assert_eq!(update_public_key(), None);
+}
+
+fn arch_assets() -> Vec<ReleaseAsset> {
+    let mut list = assets();
+    for variant in ["arm64", "x86_64"] {
+        list.push(asset(&format!("Parla-0.6.0-macos-{variant}.dmg")));
+        list.push(asset(&format!("Parla-0.6.0-macos-{variant}.dmg.minisig")));
+    }
+    list
+}
+
+#[test]
+fn picks_the_dmg_and_signature_of_the_running_architecture() {
+    for (arch, variant) in [("aarch64", "arm64"), ("x86_64", "x86_64")] {
+        let pkg = package_for_arch(&version(), TAG, &arch_assets(), arch).expect("package");
+        assert_eq!(
+            pkg.dmg.name,
+            format!("Parla-0.6.0-macos-{variant}.dmg"),
+            "{arch}"
+        );
+        assert_eq!(
+            pkg.signature.name,
+            format!("{}.minisig", pkg.dmg.name),
+            "{arch}"
+        );
+        assert_eq!(
+            pkg.dmg.url.as_str(),
+            format!("{DOWNLOAD_PREFIX}{TAG}/{}", pkg.dmg.name)
+        );
+    }
+}
+
+#[test]
+fn falls_back_to_universal_when_the_architecture_asset_is_missing() {
+    for arch in ["aarch64", "x86_64"] {
+        let pkg = package_for_arch(&version(), TAG, &assets(), arch).expect("package");
+        assert_eq!(pkg.dmg.name, DMG, "{arch}");
+        assert_eq!(pkg.signature.name, SIG, "{arch}");
+    }
+}
+
+#[test]
+fn falls_back_to_universal_when_only_the_architecture_signature_is_missing() {
+    // The signature must match the dmg it is offered with: never the arm64
+    // dmg with the universal signature.
+    let list: Vec<_> = arch_assets()
+        .into_iter()
+        .filter(|a| a.name != "Parla-0.6.0-macos-arm64.dmg.minisig")
+        .collect();
+    let pkg = package_for_arch(&version(), TAG, &list, "aarch64").expect("package");
+    assert_eq!(pkg.dmg.name, DMG);
+    assert_eq!(pkg.signature.name, SIG);
+    // The other architecture still gets its own.
+    let intel = package_for_arch(&version(), TAG, &list, "x86_64").expect("package");
+    assert_eq!(intel.dmg.name, "Parla-0.6.0-macos-x86_64.dmg");
+    assert_eq!(intel.signature.name, "Parla-0.6.0-macos-x86_64.dmg.minisig");
+}
+
+#[test]
+fn an_unknown_architecture_takes_the_universal_dmg() {
+    let pkg = package_for_arch(&version(), TAG, &arch_assets(), "riscv64").expect("package");
+    assert_eq!(pkg.dmg.name, DMG);
+}
+
+#[test]
+fn none_when_neither_the_architecture_nor_the_universal_package_is_complete() {
+    let list: Vec<_> = arch_assets()
+        .into_iter()
+        .filter(|a| a.name != SIG && a.name != "Parla-0.6.0-macos-arm64.dmg.minisig")
+        .collect();
+    assert!(package_for_arch(&version(), TAG, &list, "aarch64").is_none());
+}
+
+#[test]
+fn an_architecture_asset_from_another_host_falls_back_to_universal() {
+    let mut list = arch_assets();
+    for a in &mut list {
+        if a.name == "Parla-0.6.0-macos-arm64.dmg" {
+            a.browser_download_url =
+                format!("https://evil.example/releases/download/{TAG}/{}", a.name);
+        }
+    }
+    let pkg = package_for_arch(&version(), TAG, &list, "aarch64").expect("package");
+    assert_eq!(pkg.dmg.name, DMG);
+}
+
+#[test]
+fn the_signed_trusted_comment_must_name_the_chosen_dmg() {
+    // A signature made for the universal dmg does not verify the arm64 one.
+    let pkg = package_for_arch(&version(), TAG, &arch_assets(), "aarch64").expect("package");
+    assert_eq!(
+        trusted_comment(&pkg.version, &pkg.dmg.name),
+        "parla 0.6.0 Parla-0.6.0-macos-arm64.dmg"
+    );
 }

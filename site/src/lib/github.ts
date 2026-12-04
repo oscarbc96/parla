@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitHubChangelogEntry } from "@fumadocs/changelog/github";
-import { isClientTag } from "./release";
+import { clientVersion, isClientTag } from "./release";
 import { fromCommits, parseReleasePr, type Unreleased } from "./unreleased";
 
 /**
@@ -53,11 +53,15 @@ export function toEntry(raw: RawRelease): GitHubChangelogEntry | undefined {
     };
   }
   if (raw.draft) return undefined;
-  const title = (raw.name || raw.tag_name || "").trim();
+  // release-please names a client-v release "client: v0.0.8"; show the
+  // version as the older v tags did.
+  const title = clientVersion(
+    (raw.name || raw.tag_name || "").trim().replace(/^client:\s*/, ""),
+  );
   if (!title) return undefined;
   const dateText = raw.published_at ?? raw.created_at ?? "";
   return {
-    id: String(raw.tag_name ?? raw.id ?? title),
+    id: raw.tag_name ? clientVersion(raw.tag_name) : String(raw.id ?? title),
     title,
     date: dateText ? new Date(dateText) : new Date(0),
     url: raw.html_url ?? "",

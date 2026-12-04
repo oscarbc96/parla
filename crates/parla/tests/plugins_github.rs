@@ -1,4 +1,4 @@
-//! The GitHub previewer end to end: the real packaged guest, a scripted
+//! The GitHub plugin end to end: the real packaged guest, a scripted
 //! `gh` executable and a scripted UI sink. No network and no real GitHub CLI
 //! is used. The package comes from `target/plugins/packages`, the same one
 //! the app downloads at runtime.
@@ -23,9 +23,9 @@ use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
 use tokio::runtime::Runtime;
 
-const ID: &str = "github-previewer";
+const ID: &str = "github";
 const PR_URL: &str = "https://github.com/northwind/parla/pull/385";
-const VIEW: &str = "github-previewer:test";
+const VIEW: &str = "github:test";
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -926,7 +926,7 @@ impl Panel {
                 let write_confirm::WriteAction::RunCommand { text, .. } = &req.action else {
                     panic!("not a command: {:?}", req.action);
                 };
-                assert_eq!(req.requester.name(), "GitHub previewer");
+                assert_eq!(req.requester.name(), "GitHub");
                 assert!(req.requester.is_plugin());
                 // Every write asks: nothing is offered to be remembered.
                 assert_eq!(*req.remember_offer(), write_confirm::AllowOffer::None);
@@ -1357,7 +1357,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
     let first = collect(cx);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].url, PR_URL);
-    assert_eq!(first[0].plugin, "GitHub previewer");
+    assert_eq!(first[0].plugin, "GitHub");
     assert!(matches!(first[0].state, LinkPreviewState::Loading));
     let mut last = first[0].clone();
     for _ in 0..24_000 {
@@ -1376,7 +1376,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
         "{tree:?}"
     );
     assert_eq!(last.view, first[0].view, "the card keeps its view id");
-    assert_eq!(last.plugin, "GitHub previewer");
+    assert_eq!(last.plugin, "GitHub");
     assert_eq!(args_log(dir.path())[..3], strings(&["pr", "view", "385"]));
 
     // A click in the card reaches the plugin the same way.
@@ -1447,7 +1447,7 @@ fn the_menu_offers_create_issue_only_with_the_plugin_on_and_gh_found() {
     runtime().block_on(h.manager.refresh(&h.plugins()));
     assert_eq!(
         previews.issue_offer(&h.manager, &h.plugins()).as_deref(),
-        Some("GitHub previewer")
+        Some("GitHub")
     );
     // Turned off: no entry.
     let mut off = h.plugins();
@@ -1567,4 +1567,137 @@ fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
         "{texts:?}"
     );
     assert!(has_node(tree, "issue-form"));
+}
+
+/// The package of the plugin as it was named before it became `github`:
+/// the same component and manifest under the id `github-previewer`.
+fn legacy_package() -> Option<Vec<u8>> {
+    let wasm = repo_root().join("target/plugins/github.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: github.wasm is missing; run `mise run plugins:package`");
+        return None;
+    }
+    let src = repo_root().join("plugins").join(ID);
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["README.md", "LICENSE-APACHE", "LICENSE-MIT", "icon.svg"] {
+        std::fs::copy(src.join(name), dir.path().join(name)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(src.join("plugin.toml"))
+        .unwrap()
+        .replacen(r#"id = "github""#, r#"id = "github-previewer""#, 1);
+    std::fs::write(dir.path().join("plugin.toml"), manifest).unwrap();
+    Some(plugin_host::package::pack_source(dir.path(), &wasm).unwrap())
+}
+
+struct NoSecrets;
+
+impl plugin_host::install::PluginSecrets for NoSecrets {
+    fn remove_all(&self, _id: &plugin_host::manifest::PluginId) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct NoPrecompile;
+
+impl plugin_host::install::PrecompileQueue for NoPrecompile {
+    fn queue(&self, _id: &plugin_host::manifest::PluginId, _version: &str, _wasm: PathBuf) {}
+    fn forget(&self, _id: &plugin_host::manifest::PluginId, _version: &str) {}
+}
+
+/// Installs `package` as an earlier app did, under its own id, with `gh`.
+fn install_as_before(paths: &ConfigPaths, store: &Arc<MemoryAppStore>, package: &[u8], gh: &Path) {
+    use plugin_host::install::{Installer, InstallerConfig, NoBlocklist, SettingsFile};
+    let gh = gh.to_path_buf();
+    let mut installer = Installer::new(InstallerConfig {
+        plugins_dir: paths.plugins_dir.clone(),
+        app_version: semver::Version::new(0, 0, 7),
+        store: store.clone(),
+        settings: Arc::new(SettingsFile(paths.settings.clone())),
+        secrets: Arc::new(NoSecrets),
+        precompile: Arc::new(NoPrecompile),
+        blocklist: Arc::new(NoBlocklist),
+        resolve_exec: Box::new(move |_| Some(gh.clone())),
+    });
+    std::fs::create_dir_all(&paths.plugins_dir).unwrap();
+    let sha: [u8; 32] = Sha256::digest(package).into();
+    let staged = installer.stage_from_bytes(package, sha).unwrap();
+    let consent = runtime()
+        .block_on(installer.consent_request(&staged))
+        .unwrap();
+    runtime()
+        .block_on(installer.commit(staged, consent.grant))
+        .unwrap();
+}
+
+#[test]
+fn an_install_under_the_old_id_carries_over_to_github() {
+    const OLD: &str = "github-previewer";
+    let Some(package) = packaged() else {
+        return;
+    };
+    let Some(legacy) = legacy_package() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    // The user's choices under the old id: switched off, a setting changed
+    // and their own gh.
+    let before = serde_json::json!({
+        "plugins": {
+            OLD: {
+                "enabled": false,
+                "config": { "max_lines": 12 },
+                "exec": { "gh": gh.to_string_lossy() }
+            }
+        }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+    let rt = runtime();
+    assert!(
+        rt.block_on(h.store.plugins())
+            .unwrap()
+            .iter()
+            .any(|r| &*r.id == OLD)
+    );
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    let rows = rt.block_on(h.store.plugins()).unwrap();
+    let ids: Vec<&str> = rows.iter().map(|r| &*r.id).collect();
+    assert_eq!(ids, [ID], "the old row is gone, the new one installed");
+    assert!(h.manager.installed_manifest(ID).is_some());
+    assert!(h.manager.installed_manifest(OLD).is_none());
+    assert!(!h.paths.plugins_dir.join(OLD).exists());
+    assert!(rt.block_on(h.store.grants(OLD)).unwrap().is_empty());
+    let grant = rt.block_on(h.store.grants(ID)).unwrap();
+    assert!(!grant.is_empty(), "the new install has its grant");
+
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap();
+    assert_eq!(after["plugins"][ID]["enabled"], false);
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12);
+    assert_eq!(
+        after["plugins"][ID]["exec"]["gh"],
+        gh.to_string_lossy().as_ref()
+    );
+    assert!(after["plugins"].get(OLD).is_none(), "{after}");
+    let plugins = h.plugins();
+    assert!(
+        h.manager.renderers(&plugins).is_empty(),
+        "it stays off as it was"
+    );
+
+    // A new launch finds it as it left it and migrates nothing again.
+    let again = h.relaunched();
+    rt.block_on(again.refresh(&plugins));
+    assert!(again.installed_manifest(ID).is_some());
+    let ids: Vec<String> = rt
+        .block_on(h.store.plugins())
+        .unwrap()
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect();
+    assert_eq!(ids, [ID]);
 }

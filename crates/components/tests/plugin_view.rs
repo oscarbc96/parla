@@ -1216,8 +1216,8 @@ fn create_issue_sits_in_the_plugin_group_and_only_hands_the_message_over(cx: &mu
     });
 
     src.update(vcx, |s, cx| {
-        s.offer = Some("GitHub previewer".into());
-        s.issue = Some("GitHub previewer".into());
+        s.offer = Some("GitHub".into());
+        s.issue = Some("GitHub".into());
         cx.notify();
     });
     vcx.run_until_parked();
@@ -1267,7 +1267,7 @@ fn plugin_message_actions_join_the_plugin_group_and_run_by_index(cx: &mut TestAp
         label: label.to_owned().into(),
     };
     src.update(vcx, |s, cx| {
-        s.issue = Some("GitHub previewer".into());
+        s.issue = Some("GitHub".into());
         s.plugin_actions = vec![
             action("Lingo", "Translate with Lingo"),
             action("Standup helper", "Add to standup"),

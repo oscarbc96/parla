@@ -36,7 +36,7 @@ pub const NOT_SIGNED_IN_TEXT: &str =
 pub const LOGIN_COMMAND: &str = "gh auth login";
 pub const GH_MISSING_TITLE: &str = "gh was not found";
 pub const GH_MISSING_TEXT: &str = "The GitHub CLI was not found or has moved. \
-     You can set its path in Settings > Plugins > GitHub previewer.";
+     You can set its path in Settings > Plugins > GitHub.";
 pub const TOO_MANY: &str = "Too many requests, try again in a minute";
 pub const NOT_FOUND: &str = "Not found, or your gh account cannot see it";
 pub const TOO_LARGE: &str = "This is too large to preview";

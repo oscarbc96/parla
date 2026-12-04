@@ -992,7 +992,7 @@ settings-gif-uninstall-failed = No s'ha pogut desinstal·lar el complement. Torn
 # Previsualitzacions d'enllaços (la pàgina Connectors)
 settings-plugin-renderer-heading = Previsualitzacions d'enllaços
 settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Llegeixen els enllaços localment mitjançant els programes que autoritzes.
-settings-plugin-github-title = Previsualització de GitHub
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Mostra pull requests, incidències, commits i fitxers de GitHub com a previsualitzacions sota els missatges. Fa servir la teva comanda local gh i pot publicar una resposta o una revisió quan ho demanes.
 settings-plugin-enabled = Activa aquest connector
 settings-plugin-install = Instal·la
@@ -1049,7 +1049,7 @@ plugin-browser-installed-empty-title = No hi ha cap connector instal·lat
 plugin-browser-installed-empty-hint = Instal·la'n un des de Descobreix.
 plugin-browser-about-giphy = Cerca a GIPHY i envia GIF des de l'editor.
 plugin-browser-about-klipy = Cerca a KLIPY i envia GIF des de l'editor.
-plugin-browser-about-github-previewer = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
+plugin-browser-about-github = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
 plugin-browser-chip-network = { $count ->
     [one] xarxa · 1 amfitrió
    *[other] xarxa · { $count } amfitrions

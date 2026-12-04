@@ -6,8 +6,10 @@ set -eu
 # runner in parallel and join them on a third (.github/workflows/release-build.yml):
 #   (none)      build every target, lipo them, package and zip (local, CI)
 #   --binary    build every target only: target/<target>/release/parla
-#   --assemble  lipo the binaries --binary left (or their downloaded
-#               artifacts), then package and zip; nothing is compiled
+#   --assemble  package the binaries --binary left (or their downloaded
+#               artifacts) as one app per architecture plus the universal one,
+#               each zipped as target/release-assets/Parla-unsigned-<variant>.zip
+#               (variant arm64, x86_64 or universal); nothing is compiled
 mode=all
 for arg in "$@"; do
   case $arg in
@@ -68,16 +70,6 @@ done
 
 mkdir -p target/release-assets target/universal-apple-darwin/release
 
-# lipo accepts a single input too, so one target still produces the universal
-# path the packager reads.
-set --
-for target in $targets; do
-  set -- "$@" "target/$target/release/parla"
-done
-lipo -create "$@" -output target/universal-apple-darwin/release/parla
-# A downloaded artifact loses the executable bit; the app binary needs it.
-chmod +x target/universal-apple-darwin/release/parla
-
 # NOTICE, the packager resource.
 mise run release:notice
 
@@ -92,30 +84,78 @@ for px in 16 32 64 128 256 512 512@2x; do
   fi
 done
 
-# cargo-packager 0.11.8: package from the universal target so we never copy the
-# fat binary onto target/release/parla (that would taint target/release/deps
-# hardlinks and make later host builds and perf:size use the universal binary).
-cargo packager -p parla --release --formats app --target universal-apple-darwin --out-dir "$root/target/release-assets"
-
 app="target/release-assets/Parla.app"
-if [ ! -d "$app" ]; then
-  echo "expected $app after packaging" >&2
-  exit 1
+
+# Packages the given binaries (lipo accepts a single input too, so one target
+# still produces the universal path the packager reads) into $app and zips it
+# as $1.
+package_app() {
+  zip=$1
+  shift
+  lipo -create "$@" -output target/universal-apple-darwin/release/parla
+  # A downloaded artifact loses the executable bit; the app binary needs it.
+  chmod +x target/universal-apple-darwin/release/parla
+
+  # cargo-packager 0.11.8: package from the universal target so we never copy the
+  # fat binary onto target/release/parla (that would taint target/release/deps
+  # hardlinks and make later host builds and perf:size use the universal binary).
+  rm -rf "$app"
+  cargo packager -p parla --release --formats app --target universal-apple-darwin --out-dir "$root/target/release-assets"
+
+  if [ ! -d "$app" ]; then
+    echo "expected $app after packaging" >&2
+    exit 1
+  fi
+
+  # macOS 26 draws an icon without an asset catalog entry inside a grey frame.
+  # Info.plist names the icon (CFBundleIconName Parla); the catalog compiled from
+  # assets/icons/app/Parla.icon is committed because the runners' Xcode may not
+  # compile .icon bundles. Parla.icns stays as the fallback for older macOS.
+  car="assets/icons/app/Assets.car"
+  if [ ! -f "$car" ]; then
+    echo "$car is missing; run mise run assets:icons on a Mac with Xcode and commit it" >&2
+    exit 1
+  fi
+  mkdir -p "$app/Contents/Resources"
+  cp "$car" "$app/Contents/Resources/Assets.car"
+
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "wrote $zip"
+}
+
+if [ "$mode" = assemble ]; then
+  # One app per architecture, then the fat one when there are several. Each
+  # zip is made and its app removed before the next, so the signing jobs
+  # extract exactly one Parla.app.
+  for target in $targets; do
+    case $target in
+      aarch64-apple-darwin) variant=arm64 ;;
+      x86_64-apple-darwin) variant=x86_64 ;;
+      *)
+        echo "unknown target: $target (expected aarch64-apple-darwin or x86_64-apple-darwin)" >&2
+        exit 1
+        ;;
+    esac
+    package_app "target/release-assets/Parla-unsigned-$variant.zip" "target/$target/release/parla"
+    rm -rf "$app"
+  done
+  count=0
+  set --
+  for target in $targets; do
+    count=$((count + 1))
+    set -- "$@" "target/$target/release/parla"
+  done
+  if [ "$count" -gt 1 ]; then
+    package_app target/release-assets/Parla-unsigned-universal.zip "$@"
+    rm -rf "$app"
+  fi
+  exit 0
 fi
 
-# macOS 26 draws an icon without an asset catalog entry inside a grey frame.
-# Info.plist names the icon (CFBundleIconName Parla); the catalog compiled from
-# assets/icons/app/Parla.icon is committed because the runners' Xcode may not
-# compile .icon bundles. Parla.icns stays as the fallback for older macOS.
-car="assets/icons/app/Assets.car"
-if [ ! -f "$car" ]; then
-  echo "$car is missing; run mise run assets:icons on a Mac with Xcode and commit it" >&2
-  exit 1
-fi
-mkdir -p "$app/Contents/Resources"
-cp "$car" "$app/Contents/Resources/Assets.car"
-
-ditto -c -k --keepParent "$app" target/release-assets/Parla-unsigned.zip
+set --
+for target in $targets; do
+  set -- "$@" "target/$target/release/parla"
+done
+package_app target/release-assets/Parla-unsigned.zip "$@"
 
 echo "wrote $app"
-echo "wrote target/release-assets/Parla-unsigned.zip"

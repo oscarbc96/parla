@@ -71,6 +71,10 @@ const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
 const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_PLUGINS_DIR";
 /// How long [`PluginManager::program_found`] keeps its answer.
 pub const PROGRAM_FOUND_FOR: Duration = Duration::from_secs(30);
+/// Official plugins whose id changed, as (old, new). An install under the
+/// old id moves to the new one when the installed plugins load
+/// ([`PluginManager::migrate_renamed`]).
+const RENAMED: &[(&str, &str)] = &[("github-previewer", "github")];
 
 /// One answer of [`PluginManager::program_found`].
 struct Found {
@@ -641,7 +645,65 @@ impl PluginManager {
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
-        self.state.loaded.store(true, Ordering::Relaxed);
+        let first = !self.state.loaded.swap(true, Ordering::Relaxed);
+        drop(guard);
+        if first {
+            self.migrate_renamed(plugins).await;
+        }
+        Ok(())
+    }
+
+    /// Moves an install of an official plugin under its old id
+    /// ([`RENAMED`]) to the new id: the new package is installed with the
+    /// permissions the user already accepted for the same manifest, the
+    /// user's `plugins.<old>` entry (on or off, settings, program paths)
+    /// becomes `plugins.<new>`, and the old install and entry are removed.
+    /// When that fails (offline, no package in this build) the old install
+    /// stays and the next load tries again.
+    async fn migrate_renamed(&self, plugins: &PluginsSettings) {
+        for (old, new) in RENAMED {
+            if !self.state.is_installed(old) || self.state.is_installed(new) {
+                continue;
+            }
+            match self.migrate(old, new, plugins).await {
+                Ok(()) => crate::log::info(&format!("plugin {old}: moved to {new}")),
+                Err(e) => crate::log::warn(&format!("plugin {old}: not moved to {new}: {e}")),
+            }
+        }
+    }
+
+    async fn migrate(&self, old: &str, new: &str, plugins: &PluginsSettings) -> Result<(), String> {
+        let file = &self.state.config.settings_file;
+        let entry = plugins.entry(old).cloned().unwrap_or_default();
+        let json = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
+        let write = || {
+            settings::edit_file(file, &["plugins", new], &json)
+                .map_err(|e| format!("cannot save the plugin setting: {e}"))
+        };
+        // The new id resolves the user's program paths from its own entry.
+        write()?;
+        self.prepare_install(new)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        self.commit_install(new, true)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // The install wrote `{ "enabled": true }`; the user's entry wins.
+        write()?;
+        let new_id = PluginId::parse(new).ok_or_else(|| new.to_owned())?;
+        let old_id = PluginId::parse(old).ok_or_else(|| old.to_owned())?;
+        if !entry.enabled {
+            let mut guard = self.state.installer.lock().await;
+            let installer = guard.as_mut().ok_or("the installer is unavailable")?;
+            installer
+                .set_enabled(&new_id, false, Instant::now())
+                .await
+                .map_err(|e| e.to_string())?;
+            self.state.capture(installer);
+        }
+        self.remove(&old_id).await.map_err(|e| format!("{e:?}"))?;
+        settings::remove_key_in_file(file, &["plugins", old])
+            .map_err(|e| format!("cannot save the plugin setting: {e}"))?;
         Ok(())
     }
 
@@ -956,12 +1018,18 @@ impl PluginManager {
     pub async fn uninstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), GifError> {
         let plugin = PluginId::parse(id).ok_or(GifError::NeedsSetup)?;
         self.load_installed(plugins).await?;
+        self.remove(&plugin).await
+    }
+
+    /// [`Self::uninstall`] once the installed plugins are loaded.
+    async fn remove(&self, plugin: &PluginId) -> Result<(), GifError> {
+        let id = plugin.as_str();
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
         let removed = installer
-            .uninstall(&plugin, false)
+            .uninstall(plugin, false)
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
@@ -990,11 +1058,9 @@ impl PluginManager {
                 InstallFailure::Download
             });
         }
-        let url = format!(
-            "{}v{}/{}",
-            crate::updates::package::DOWNLOAD_PREFIX,
-            self.state.config.app_version,
-            package.file
+        let url = crate::updates::package::release_download_url(
+            &self.state.config.app_version,
+            package.file,
         );
         self.state.config.downloader.fetch(&url).await.map_err(|e| {
             crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
@@ -2559,7 +2625,7 @@ mod tests {
         );
         assert_eq!(download_failure(&D::Status(500)), InstallFailure::Download);
         assert_eq!(download_failure(&D::Invalid), InstallFailure::Download);
-        let id = "github-previewer";
+        let id = "github";
         assert_eq!(
             install_failure(id, E::ExecNotFound("gh".into())),
             InstallFailure::ProgramMissing("gh".into())

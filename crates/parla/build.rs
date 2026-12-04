@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The official plugins, in the order the settings page lists them.
-const OFFICIALS: &[&str] = &["giphy", "klipy", "github-previewer"];
+const OFFICIALS: &[&str] = &["giphy", "klipy", "github"];
 
 fn main() {
     println!("cargo:rerun-if-changed=macos/Info.plist");

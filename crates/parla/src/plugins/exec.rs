@@ -178,7 +178,7 @@ fn read_setting(file: &Path, plugin: &str, program: &str) -> Option<String> {
 
 /// Turns a resolver into the closure the installer takes at consent.
 pub fn installer_resolver(resolver: ExecResolver) -> plugin_host::install::ExecResolver {
-    Box::new(move |program| resolver.resolve("github-previewer", program))
+    Box::new(move |program| resolver.resolve("github", program))
 }
 
 #[cfg(test)]
@@ -205,21 +205,21 @@ mod tests {
         fs::write(
             &file,
             format!(
-                r#"{{"plugins":{{"github-previewer":{{"exec":{{"gh":{:?}}}}}}}}}"#,
+                r#"{{"plugins":{{"github":{{"exec":{{"gh":{:?}}}}}}}}}"#,
                 bin.to_string_lossy()
             ),
         )
         .unwrap();
         let resolver = ExecResolver::new(&file).with_path("");
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(fs::canonicalize(&bin).unwrap())
         );
         assert_eq!(
-            resolver.user_path("github-previewer", "gh"),
+            resolver.user_path("github", "gh"),
             UserPath::Found(fs::canonicalize(&bin).unwrap())
         );
-        assert_eq!(resolver.resolve("github-previewer", "other"), None);
+        assert_eq!(resolver.resolve("github", "other"), None);
 
         // A relative path, a directory and a non-executable file are all
         // "not found", not a fallback to PATH.
@@ -233,19 +233,19 @@ mod tests {
             fs::write(
                 &file,
                 serde_json::json!({
-                    "plugins": {"github-previewer": {"exec": {"gh": bad}}}
+                    "plugins": {"github": {"exec": {"gh": bad}}}
                 })
                 .to_string(),
             )
             .unwrap();
             assert_eq!(
-                resolver.resolve("github-previewer", "gh"),
+                resolver.resolve("github", "gh"),
                 None,
                 "{bad} must not be run"
             );
         }
         fs::write(&file, "{}").unwrap();
-        assert_eq!(resolver.user_path("github-previewer", "gh"), UserPath::None);
+        assert_eq!(resolver.user_path("github", "gh"), UserPath::None);
     }
 
     fn exe(path: &Path, body: &str) {
@@ -310,21 +310,21 @@ mod tests {
         fs::write(
             &file,
             serde_json::json!({
-                "plugins": {"github-previewer": {"exec": {"gh": root.join("shims/gh")}}}
+                "plugins": {"github": {"exec": {"gh": root.join("shims/gh")}}}
             })
             .to_string(),
         )
         .unwrap();
         let resolver = ExecResolver::new(&file).with_path("");
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(root.join("shims/gh"))
         );
         // And found on the PATH the same way.
         fs::write(&file, "{}").unwrap();
         let resolver = ExecResolver::new(&file).with_path(root.join("shims").into_os_string());
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(root.join("shims/gh"))
         );
     }
@@ -404,7 +404,7 @@ mod tests {
         let path = std::env::join_paths([&first, &second]).unwrap();
         let resolver = ExecResolver::new(&file).with_path(path.clone());
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(fs::canonicalize(first.join("gh")).unwrap())
         );
         let child_path = resolver.path();

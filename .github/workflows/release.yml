@@ -1,8 +1,14 @@
-# Keeps one Release PR open (release-please) and, when it merges, tags the
-# commit and creates a draft GitHub Release. A tag or Release made with
-# GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
-# release-build.yml on the tag (build, sign, publish; configure the `release`
-# environment to admit only tags `v*`).
+# Keeps one Release PR open per component (release-please,
+# release-please-config.json: the client `.` and each official plugin under
+# plugins/) and, when one merges, tags the commit and creates a draft GitHub
+# Release. A component releases only when its own files changed: the client
+# excludes plugins/, and each plugin is its own path. A tag or Release made
+# with GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
+# each released component's workflow on its tag, and only those:
+# release-build.yml on `client-vX.Y.Z` (build, sign, publish; the
+# `release-client` environment admits only tags `client-v*`) and
+# release-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
+# `release-client-plugin-<id>` environment admits only that plugin's tags).
 name: Release
 
 on:
@@ -24,10 +30,19 @@ jobs:
       contents: write
       pull-requests: write
       issues: write # its `autorelease:` labels
+    # The action names the root path's outputs bare and every other path's
+    # `<path>--<key>` (release-please-action v5.0.0 src/index.ts).
     outputs:
+      releases_created: ${{ steps.rp.outputs.releases_created }}
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
       version: ${{ steps.rp.outputs.version }}
+      plugin_giphy_release_created: ${{ steps.rp.outputs['plugins/giphy--release_created'] }}
+      plugin_giphy_tag_name: ${{ steps.rp.outputs['plugins/giphy--tag_name'] }}
+      plugin_klipy_release_created: ${{ steps.rp.outputs['plugins/klipy--release_created'] }}
+      plugin_klipy_tag_name: ${{ steps.rp.outputs['plugins/klipy--tag_name'] }}
+      plugin_github_release_created: ${{ steps.rp.outputs['plugins/github--release_created'] }}
+      plugin_github_tag_name: ${{ steps.rp.outputs['plugins/github--tag_name'] }}
     steps:
       - name: Release PR
         id: rp
@@ -37,17 +52,36 @@ jobs:
           manifest-file: .release-please-manifest.json
           token: ${{ github.token }}
 
+  # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
+  # is then the tag, which the environments' tag rules check.
   dispatch:
     name: dispatch
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.releases_created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
-      - name: Dispatch the release build on the tag
+      - name: Dispatch the client release build on its tag
+        if: needs.release-please.outputs.release_created == 'true'
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the giphy plugin release on its tag
+        if: needs.release-please.outputs.plugin_giphy_release_created == 'true'
+        env:
+          TAG: ${{ needs.release-please.outputs.plugin_giphy_tag_name }}
+        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the klipy plugin release on its tag
+        if: needs.release-please.outputs.plugin_klipy_release_created == 'true'
+        env:
+          TAG: ${{ needs.release-please.outputs.plugin_klipy_tag_name }}
+        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the github plugin release on its tag
+        if: needs.release-please.outputs.plugin_github_release_created == 'true'
+        env:
+          TAG: ${{ needs.release-please.outputs.plugin_github_tag_name }}
+        run: gh workflow run release-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

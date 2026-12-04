@@ -39,7 +39,7 @@ const MAX_ASKED: usize = 64;
 pub const MAX_URL_ENTRIES: usize = 512;
 
 /// The plugin that creates GitHub issues from a message, and its program.
-pub const ISSUE_PLUGIN: &str = "github-previewer";
+pub const ISSUE_PLUGIN: &str = "github";
 pub const ISSUE_PROGRAM: &str = "gh";
 /// What the app hands that plugin (its `issue-draft` form): the message's
 /// text, its link and each of its links.
@@ -476,7 +476,7 @@ impl LinkPreviews {
     }
 
     /// The name of the plugin that can create an issue from a message, for
-    /// the message's menu: the GitHub previewer, installed and on, with the
+    /// the message's menu: the GitHub plugin, installed and on, with the
     /// `gh issue create` write in its manifest (an older package has none)
     /// and a `gh` that can be run.
     pub fn issue_offer(
@@ -1000,11 +1000,11 @@ mod tests {
     #[test]
     fn view_ids_are_host_assigned_and_bounded() {
         let mut cache = PluginCache::default();
-        let first = cache.view("github-previewer");
-        assert!(first.starts_with("github-previewer:"), "{first}");
+        let first = cache.view("github");
+        assert!(first.starts_with("github:"), "{first}");
         for i in 0..MAX_PER_PLUGIN + 5 {
             let url = format!("https://example.test/{i}");
-            let view = cache.view("github-previewer");
+            let view = cache.view("github");
             cache.put(
                 &url,
                 Entry {
@@ -1099,17 +1099,17 @@ mod tests {
             crate::plugins::ui::install(cx);
         });
         let previews = cx.update(|cx| cx.global::<LinkPreviews>().clone());
-        seed(&previews, "github-previewer", PR);
+        seed(&previews, "github", PR);
         seed(&previews, "other-plugin", "https://example.test/1");
-        assert!(cached(&previews, "github-previewer", PR));
+        assert!(cached(&previews, "github", PR));
 
         // What the backend calls after `gh pr comment` exits 0.
         let bridge = cx.update(|cx| cx.global::<UiBridge>().clone());
-        bridge.wrote("github-previewer");
+        bridge.wrote("github");
         cx.run_until_parked();
 
         // The next draw finds no entry and renders the card again.
-        assert!(!cached(&previews, "github-previewer", PR));
+        assert!(!cached(&previews, "github", PR));
         assert!(cached(&previews, "other-plugin", "https://example.test/1"));
     }
 }

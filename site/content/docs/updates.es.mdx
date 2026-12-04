@@ -11,7 +11,14 @@ versión.
 ## Comprobación automática
 
 Con las comprobaciones activadas, Parla consulta GitHub Releases como mucho una
-vez cada 24 horas. Las versiones en borrador y las preliminares se ignoran.
+vez cada 24 horas. Las versiones en borrador y las preliminares se ignoran, y
+también las de los plugins: Parla solo busca versiones de la app, etiquetadas
+con `client-v` y la versión (por ejemplo `client-v0.0.8`).
+
+Parla 0.0.7 y anteriores buscan las etiquetas antiguas `v0.0.7`, así que no
+ofrecen la 0.0.8 ni posteriores. Descarga la nueva versión una vez desde la
+[página de descarga](/parla/es/downloads/); las siguientes actualizaciones se
+vuelven a ofrecer.
 
 Si hay una versión más nueva, Parla muestra un aviso con **Notas de la
 versión**, que abre la página de la versión, un **Descargar** relleno cuando Parla

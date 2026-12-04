@@ -281,14 +281,14 @@ memory limit, and the plugin's `plugin.toml`, read-only. **Install** in the
 dialog (or Enter) installs it with exactly those permissions; **Cancel** (or
 Escape) deletes the downloaded package and changes nothing.
 
-| Key                                | What it does                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------- |
-| `gifs.providers`                   | The picker's tabs, in order: official provider ids and `my-gifs`; others are skipped  |
-| `gifs.folder`                      | The folder the My GIFs tab lists, for example `~/Pictures/GIFs`; `null` for none      |
-| `plugins.<id>.enabled`             | Whether provider `<id>` runs. The official providers start off                        |
-| `plugins.github-previewer.exec.gh` | Absolute path (or `~/...`) to the local GitHub CLI to use instead of auto-detection   |
-| `gifs.rating`                      | Highest rating to show: `g`, `pg`, `pg-13` or `r`                                     |
-| `gifs.send_as`                     | `upload` (default) downloads the GIF and sends it as a file; `link` sends its address |
+| Key                      | What it does                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `gifs.providers`         | The picker's tabs, in order: official provider ids and `my-gifs`; others are skipped  |
+| `gifs.folder`            | The folder the My GIFs tab lists, for example `~/Pictures/GIFs`; `null` for none      |
+| `plugins.<id>.enabled`   | Whether provider `<id>` runs. The official providers start off                        |
+| `plugins.github.exec.gh` | Absolute path (or `~/...`) to the local GitHub CLI to use instead of auto-detection   |
+| `gifs.rating`            | Highest rating to show: `g`, `pg`, `pg-13` or `r`                                     |
+| `gifs.send_as`           | `upload` (default) downloads the GIF and sends it as a file; `link` sends its address |
 
 ## AI and MCP
 

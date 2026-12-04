@@ -36,25 +36,25 @@ fn manager(dir: &std::path::Path) -> PluginManager {
 fn a_memory_limit_stop_is_recorded_and_restart_clears_it() {
     let dir = tempfile::tempdir().unwrap();
     let m = manager(dir.path());
-    assert_eq!(m.last_stop("github-previewer"), None);
+    assert_eq!(m.last_stop("github"), None);
 
-    m.record_stop("github-previewer", FailureReason::MemoryLimit, 16);
-    let stop = m.last_stop("github-previewer").expect("recorded");
+    m.record_stop("github", FailureReason::MemoryLimit, 16);
+    let stop = m.last_stop("github").expect("recorded");
     assert_eq!(stop.reason, FailureReason::MemoryLimit);
     assert_eq!(stop.memory_mb, 16);
 
     // One entry per plugin: a later stop replaces the earlier one.
-    m.record_stop("github-previewer", FailureReason::Deadline, 16);
+    m.record_stop("github", FailureReason::Deadline, 16);
     assert_eq!(
-        m.last_stop("github-previewer").map(|s| s.reason),
+        m.last_stop("github").map(|s| s.reason),
         Some(FailureReason::Deadline)
     );
     // Only catalog plugins are kept, so the record stays bounded.
     m.record_stop("not-a-catalog-plugin", FailureReason::Crashed, 16);
     assert_eq!(m.last_stop("not-a-catalog-plugin"), None);
 
-    m.restart("github-previewer");
-    assert_eq!(m.last_stop("github-previewer"), None);
+    m.restart("github");
+    assert_eq!(m.last_stop("github"), None);
 }
 
 fn window(cx: &mut TestAppContext) -> (tempfile::TempDir, &mut VisualTestContext) {
@@ -101,11 +101,11 @@ async fn a_refused_call_shows_one_permission_toast_until_dismissed(cx: &mut Test
     draw(cx);
     // The plugin's backend reports the refusal off the UI thread.
     let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
-    bridge.denied("github-previewer", "network: api.example.com");
+    bridge.denied("github", "network: api.example.com");
     draw(cx);
     assert_eq!(
         titles(cx),
-        ["GitHub previewer tried to use network: api.example.com (not allowed)"]
+        ["GitHub tried to use network: api.example.com (not allowed)"]
     );
     assert!(
         cx.debug_bounds("toast-action-0").is_some(),
@@ -113,8 +113,8 @@ async fn a_refused_call_shows_one_permission_toast_until_dismissed(cx: &mut Test
     );
 
     // The plugin keeps trying: no second toast while the first is up.
-    bridge.denied("github-previewer", "network: api.example.com");
-    bridge.denied("github-previewer", "network: other.example.com");
+    bridge.denied("github", "network: api.example.com");
+    bridge.denied("github", "network: other.example.com");
     draw(cx);
     assert_eq!(titles(cx).len(), 1);
 
@@ -124,7 +124,7 @@ async fn a_refused_call_shows_one_permission_toast_until_dismissed(cx: &mut Test
     assert!(titles(cx).is_empty());
 
     // Dismissed: the next refusal is shown again.
-    bridge.denied("github-previewer", "network: api.example.com");
+    bridge.denied("github", "network: api.example.com");
     draw(cx);
     assert_eq!(titles(cx).len(), 1);
 }

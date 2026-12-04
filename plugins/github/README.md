@@ -1,4 +1,4 @@
-# GitHub previewer
+# GitHub
 
 A Parla renderer and side panel that previews github.com links with the
 **local GitHub CLI**. The plugin itself has no network grant (`network = []`)
@@ -34,7 +34,7 @@ refusal by gh shows gh's own first line above the form and keeps the text. Diffs
 the host's view limits of 2,000 nodes and 256 KB, with a note when files or
 lines were left out.
 
-**Create issue from message**, in the GitHub previewer section of a message's
+**Create issue from message**, in the GitHub section of a message's
 actions menu, hands the plugin the message's text, its link and its links (an
 `issue-draft` submit). The plugin only opens its **New issue** panel with a
 form filled in from them: the repositories of the message's GitHub links (or

@@ -992,7 +992,7 @@ settings-gif-uninstall-failed = No se ha podido desinstalar el complemento. Int�
 # Vistas previas de enlaces (la página Complementos)
 settings-plugin-renderer-heading = Vistas previas de enlaces
 settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Lean los enlaces localmente mediante los programas que autorizas.
-settings-plugin-github-title = Vista previa de GitHub
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Muestra pull requests, incidencias, confirmaciones y archivos de GitHub como vistas previas debajo de los mensajes. Usa tu comando local gh y puede publicar una respuesta o una revisión cuando lo pides.
 settings-plugin-enabled = Activar este complemento
 settings-plugin-install = Instalar
@@ -1049,7 +1049,7 @@ plugin-browser-installed-empty-title = No hay complementos instalados
 plugin-browser-installed-empty-hint = Instala uno desde Descubrir.
 plugin-browser-about-giphy = Busca en GIPHY y envía GIF desde el editor.
 plugin-browser-about-klipy = Busca en KLIPY y envía GIF desde el editor.
-plugin-browser-about-github-previewer = Muestra vistas previas de enlaces de GitHub con tu gh local.
+plugin-browser-about-github = Muestra vistas previas de enlaces de GitHub con tu gh local.
 plugin-browser-chip-network = { $count ->
     [one] red · 1 host
    *[other] red · { $count } hosts

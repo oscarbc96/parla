@@ -312,7 +312,7 @@ describe("release workflow", () => {
       expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
     });
 
-    test("build joins both binaries into the universal app the signing jobs download", () => {
+    test("build packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
       const j = jobs.build;
       expect(j.needs).toBe("binary");
       for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
@@ -324,9 +324,48 @@ describe("release workflow", () => {
         "aarch64-apple-darwin x86_64-apple-darwin",
       );
       const names = uses(j, "actions/upload-artifact").map((s: any) => s.with.name);
-      expect(names).toEqual(["release-app", "release-sbom"]);
+      expect(names).toEqual([
+        "release-app-arm64",
+        "release-app-x86_64",
+        "release-app-universal",
+        "release-sbom",
+      ]);
       expect(jobs.sign.needs).toBe("build");
       expect(jobs.unsigned.needs).toBe("build");
+    });
+
+    test("sign and unsigned run one job per variant, each with its own app, dmg and artifact", () => {
+      for (const name of ["sign", "unsigned"]) {
+        const j = jobs[name];
+        expect(j.strategy.matrix.variant, name).toEqual(["arm64", "x86_64", "universal"]);
+        expect(j.env.VARIANT, name).toBe("${{ matrix.variant }}");
+        expect(download(j, "release-app-${{ matrix.variant }}")?.with.path, name).toBe("target/release-assets");
+        const text = JSON.stringify(j.steps);
+        expect(text, name).toContain("Parla-unsigned-${VARIANT}.zip");
+        expect(text, name).not.toContain("macos-universal");
+        const dmg = j.steps.find((s: any) => /release:dmg/.test(s.run ?? ""));
+        expect(dmg.run, name).toContain('--variant "$VARIANT"');
+      }
+      const s = jobs.sign;
+      const signed = uses(s, "actions/upload-artifact");
+      expect(signed.map((u: any) => u.with.name)).toEqual(["release-signed-${{ matrix.variant }}"]);
+      expect(signed[0].with.path).toContain("Parla-*-macos-${{ matrix.variant }}.dmg.minisig");
+      for (const step of ["Notarize dmg", "Sign update", "Verify"]) {
+        const run = s.steps.find((x: any) => x.name === step).run;
+        expect(run, step).toContain("Parla-${VERSION}-macos-${VARIANT}.dmg");
+      }
+      const unsigned = uses(jobs.unsigned, "actions/upload-artifact");
+      expect(unsigned.map((u: any) => u.with.name)).toEqual(["release-unsigned-dmg-${{ matrix.variant }}"]);
+      expect(unsigned[0].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
+    });
+
+    test("publish downloads all three signed variants and still ships the plugin packages", () => {
+      const d = uses(jobs.publish, "actions/download-artifact").find((s: any) => s.with.pattern);
+      expect(d.with.pattern).toBe("release-signed-*");
+      expect(d.with["merge-multiple"]).toBe(true);
+      expect(d.with.path).toBe("target/release-assets");
+      const up = jobs.publish.steps.find((s: any) => s.name === "Upload release assets").run;
+      expect(up).toContain("target/plugins/packages/*.parlaplugin");
     });
   });
 
@@ -352,18 +391,21 @@ describe("release workflow", () => {
     expect(p).toMatch(/needs: \[sign, linux, windows\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
-      "if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success' }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.sign.result == 'success' }}",
     );
     for (const step of ["Download Linux packages", "Download Windows installer"]) {
       const at = p.indexOf(`- name: ${step}`);
       expect(p.slice(at, p.indexOf("uses:", at)), step).toContain("continue-on-error: true");
     }
-    // The macOS dmg and SBOM are always checksummed and uploaded; the other
-    // platforms come only from the list of packages that exist.
+    // The three macOS dmgs (and their update signatures) and the SBOM are
+    // always checksummed and uploaded; the other platforms come only from the
+    // list of packages that exist.
     for (const step of ["Generate checksums", "Upload release assets"]) {
       const script = stepScript("publish", step);
-      expect(script, step).toContain('dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"');
-      expect(script, step).toMatch(/set -- "\$dmg" "\$sbom"/);
+      expect(script, step).toContain("for variant in arm64 x86_64 universal; do");
+      expect(script, step).toContain('dmg="target/release-assets/Parla-${VERSION}-macos-${variant}.dmg"');
+      expect(script, step).toContain('"$dmg.minisig"');
+      expect(script, step).toContain('sbom="target/release-assets/Parla-${VERSION}.cdx.json"');
       expect(script, step).toContain('done < "$RUNNER_TEMP/platform-assets"');
       expect(script, step).not.toContain("linux-amd64.deb");
     }
@@ -405,6 +447,8 @@ describe("release workflow", () => {
     expect(r.assets).toEqual([...linuxFiles, ...windowsFiles].map((f) => `target/release-assets/${f}`));
     expect(r.output).toBe(
       "subjects<<EOF\n" +
+        "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
+        "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
         "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
         "target/release-assets/Parla-1.2.3-linux-amd64.deb\n" +
         "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n" +
@@ -417,7 +461,7 @@ describe("release workflow", () => {
   test("a failed platform is skipped and named in the summary; macOS is still attested", () => {
     const r = platformStep(linuxFiles);
     expect(r.assets).toEqual(linuxFiles.map((f) => `target/release-assets/${f}`));
-    expect(r.output).toContain("Parla-1.2.3-macos-universal.dmg");
+    for (const v of ["arm64", "x86_64", "universal"]) expect(r.output).toContain(`Parla-1.2.3-macos-${v}.dmg`);
     expect(r.output).not.toContain("windows");
     expect(r.summary).toContain("- linux: published");
     expect(r.summary).toMatch(/- windows: skipped \(missing: .*windows-x64-setup\.exe/);
@@ -432,7 +476,13 @@ describe("release workflow", () => {
   test("with neither platform built, only macOS is published", () => {
     const r = platformStep([]);
     expect(r.assets).toEqual([]);
-    expect(r.output).toBe("subjects<<EOF\ntarget/release-assets/Parla-1.2.3-macos-universal.dmg\nEOF\n");
+    expect(r.output).toBe(
+      "subjects<<EOF\n" +
+        "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
+        "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
+        "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
+        "EOF\n",
+    );
     expect(r.summary).toContain("- linux: skipped");
     expect(r.summary).toContain("- windows: skipped");
   });

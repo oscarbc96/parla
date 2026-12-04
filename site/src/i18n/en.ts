@@ -175,6 +175,11 @@ export const en: Ui = {
     lede: "Download the self-signed macOS build, or build Parla from source.",
     macTitle: "macOS",
     downloadMac: "Download for macOS",
+    downloadMacArm: "Download for Apple silicon",
+    downloadMacIntel: "Download for Intel",
+    downloadMacUniversal: "Download universal",
+    macArchHint:
+      "Apple silicon is every Mac with an M-series chip; check Apple menu, About This Mac. The universal build runs on both.",
     macRequirements: "macOS 14 or later, Apple silicon and Intel",
     latest: "Latest",
     signed: "Self-signed",

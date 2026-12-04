@@ -86,12 +86,12 @@ pre-commit hook and CI run it too.
 
 ## Official plugins
 
-The app carries no plugin code. The official GIPHY and KLIPY plugins are built
-and packaged separately: `mise run plugins:build` builds their components and
+The app carries no plugin code. The official GIPHY, KLIPY and GitHub plugins
+are built and packaged separately: `mise run plugins:build` builds their components and
 `mise run plugins:package` writes `target/plugins/packages/<id>-<version>.parlaplugin`
 plus the `index.json` whose versions and SHA-256 checksums `crates/parla/build.rs`
 embeds at build time. The release build uploads exactly those package files to
-the tag, and the app downloads and verifies the package when the user installs
+the app's release tag (`client-v<app version>`), and the app downloads and verifies the package when the user installs
 it.
 
 A debug build does not need a release. After `mise run plugins:package`, run
@@ -128,6 +128,41 @@ in `scripts/site-shots.config.json`: run `mise run site:shots` when one of them
 changes (`mise run site:check-shots`, part of `mise run lint`, fails otherwise).
 
 ## Releases
+
+The client and each official plugin release independently: each is its own
+release-please component (`release-please-config.json`, with
+`separate-pull-requests`), with its own Release PR, changelog, tag and
+environment, and it releases only when a commit touches its own files.
+
+| Component | Path | Tag | Changelog | Environment |
+| --- | --- | --- | --- | --- |
+| `client` | `.` (excludes `plugins/`) | `client-vX.Y.Z` | `CHANGELOG.md` | `release-client` |
+| `client-plugin-giphy` | `plugins/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
+| `client-plugin-klipy` | `plugins/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
+| `client-plugin-github` | `plugins/github` | `client-plugin-github-vX.Y.Z` | `plugins/github/CHANGELOG.md` | `release-client-plugin-github` |
+
+Each environment admits only its own tag pattern. The SDK and the examples
+under `plugins/` are not released: a change there releases nothing. A plugin
+has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
+version); its Release PR bumps both and its `plugins/Cargo.lock` entry.
+
+When a Release PR merges, `release.yml` tags the commit, creates a draft
+release and dispatches only what released: `release-build.yml` on a
+`client-v` tag, and `release-plugin.yml` once per plugin tag. A plugin release
+checks its version (`mise run release:version-check -- client-plugin-<id>-vX.Y.Z`
+checks its crate, `plugin.toml` and lock entry), tests and packs only that
+plugin (`PARLA_PLUGIN=<id> mise run plugins:test` and `plugins:package`),
+signs the package with minisign and `PARLA_PLUGIN_INDEX_SECRET_KEY`
+(`mise run release:plugin-sign`), attests it and publishes the release with
+its changelog section as notes, never as latest. The app still installs
+official plugins from the client release, so the client build keeps shipping
+the packages until the signed plugin index replaces that (PAR-020).
+
+`last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
+in-app updater, `mise run release:version-check` and the release workflows
+accept only `client-v` tags for the client, so apps at 0.0.7 or older do not
+offer the first `client-v` release; install it by hand once. The site lists
+both tag forms by version (`v0.0.8`) and never lists plugin releases.
 
 Release builds on a version tag pick one signing mode (`mise run
 release:signing-mode`, printed in the `sign` job summary):

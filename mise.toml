@@ -140,17 +140,30 @@ ls -l target/plugins/*.wasm
 description = "Test the guest plugin workspace with the SDK's fake host"
 depends = ["plugins:build"]
 # The engine test guests are wasm-only; plugin_host's tests run them.
-run = "cargo test --manifest-path plugins/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --target-dir plugins/target/test"
+# PARLA_PLUGIN=<id> tests only that official plugin (release-plugin.yml).
+run = """
+set -euo pipefail
+if [ -n "${PARLA_PLUGIN:-}" ]; then
+  set -- -p "$PARLA_PLUGIN"
+else
+  set -- --workspace --exclude 'test-guest-*'
+fi
+cargo test --manifest-path plugins/Cargo.toml --locked "$@" --features parla_plugin_sdk/testing --target-dir plugins/target/test
+"""
 
 [tasks."plugins:package"]
 description = "Pack the official plugins and write target/plugins/packages/index.json"
 depends = ["plugins:build"]
-# Cargo names a crate's wasm with underscores; the packer looks up the
-# manifest id (`github-previewer`), so provide that name too.
+# The packer looks up `<manifest id>.wasm`; each crate is named after its id.
+# PARLA_PLUGIN=<id> packs only that official plugin (release-plugin.yml).
 run = """
 set -euo pipefail
-cp target/plugins/github_previewer.wasm target/plugins/github-previewer.wasm
-cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins plugins/giphy plugins/klipy plugins/github-previewer
+dirs="plugins/giphy plugins/klipy plugins/github"
+if [ -n "${PARLA_PLUGIN:-}" ]; then
+  dirs="plugins/$PARLA_PLUGIN"
+fi
+# shellcheck disable=SC2086 # one word per plugin directory
+cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
 """
 
 [tasks.clippy]

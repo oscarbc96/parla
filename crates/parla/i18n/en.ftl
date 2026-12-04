@@ -1009,7 +1009,7 @@ settings-gif-uninstall-failed = Could not uninstall the plugin. Try again.
 # Link previews (the Plugins page)
 settings-plugin-renderer-heading = Link previews
 settings-plugin-renderer-desc = Plugins that add previews under messages. They read links locally through the programs you allow.
-settings-plugin-github-title = GitHub previewer
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Shows GitHub pull requests, issues, commits and files as previews under messages. It uses your local gh command, and can post a reply or a review when you ask.
 settings-plugin-enabled = Enable this plugin
 settings-plugin-install = Install
@@ -1066,7 +1066,7 @@ plugin-browser-installed-empty-title = No plugins installed
 plugin-browser-installed-empty-hint = Install one from Discover.
 plugin-browser-about-giphy = Search GIPHY and send GIFs from the composer.
 plugin-browser-about-klipy = Search KLIPY and send GIFs from the composer.
-plugin-browser-about-github-previewer = Previews pasted GitHub links with your local gh.
+plugin-browser-about-github = Previews pasted GitHub links with your local gh.
 plugin-browser-chip-network = { $count ->
     [one] network · 1 host
    *[other] network · { $count } hosts

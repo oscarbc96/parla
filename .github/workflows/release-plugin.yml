@@ -1,0 +1,158 @@
+# Builds, tests and publishes ONE official plugin release. release.yml
+# dispatches it on the `client-plugin-<id>-vX.Y.Z` tag release-please creates
+# for that plugin (its own component, changelog and Release PR), once per
+# plugin that released, so an unchanged plugin never runs. The client release
+# (release-build.yml) is separate: neither starts the other.
+# The publish job runs in the plugin's own environment,
+# `release-client-plugin-<id>`, which admits only tags `client-plugin-<id>-v*`
+# and holds PARLA_PLUGIN_INDEX_SECRET_KEY. It signs the package with minisign,
+# attests its provenance and publishes the release, never as latest (only
+# client releases are latest).
+# The app still installs official plugins from the client release (the
+# packages release-build.yml ships), not from these releases, until the
+# signed plugin index lands (PAR-020).
+# On a branch dispatch it only builds and tests: no environment, no secrets,
+# no release.
+name: Release plugin
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-plugin-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      id: ${{ steps.vars.outputs.id }}
+      version: ${{ steps.vars.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      # client-plugin-<id>-v<version>; on a branch, giphy at its own version
+      # (a build and test check only).
+      - name: Plugin and version
+        id: vars
+        env:
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          case "$REF" in
+            refs/tags/client-plugin-*-v*)
+              rest=${REF_NAME#client-plugin-}
+              id=${rest%-v*}
+              version=${rest##*-v}
+              ;;
+            *)
+              id=giphy
+              version=$(sed -n 's/^version = "\(.*\)"$/\1/p' plugins/giphy/plugin.toml | head -n 1)
+              ;;
+          esac
+          case "$id" in
+            *[!a-z0-9-]* | "") echo "bad plugin id: $id" >&2; exit 1 ;;
+          esac
+          { echo "id=$id"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: release-plugins-${{ runner.os }}
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/client-plugin-')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: mise run release:version-check -- "$TAG"
+      - name: Test plugin
+        env:
+          PARLA_PLUGIN: ${{ steps.vars.outputs.id }}
+        run: mise run plugins:test
+      - name: Pack plugin
+        env:
+          PARLA_PLUGIN: ${{ steps.vars.outputs.id }}
+          VERSION: ${{ steps.vars.outputs.version }}
+        run: |
+          mise run plugins:package
+          test -f "target/plugins/packages/$PARLA_PLUGIN-$VERSION.parlaplugin"
+      - name: Upload plugin package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-plugin
+          retention-days: 7
+          if-no-files-found: error
+          path: target/plugins/packages/${{ steps.vars.outputs.id }}-${{ steps.vars.outputs.version }}.parlaplugin
+
+  publish:
+    name: publish
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/client-plugin-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release-client-plugin-${{ needs.build.outputs.id }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      ID: ${{ needs.build.outputs.id }}
+      VERSION: ${{ needs.build.outputs.version }}
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up tools
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: aqua:jedisct1/minisign
+          cache: false
+      - name: Download plugin package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-plugin
+          path: target/release-assets
+      - name: Sign package
+        env:
+          PARLA_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_PLUGIN_INDEX_SECRET_KEY }}
+          PARLA_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: mise run release:plugin-sign -- "target/release-assets/$ID-$VERSION.parlaplugin" "$ID" "$VERSION"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/release-assets/${{ env.ID }}-${{ env.VERSION }}.parlaplugin
+      - name: Release notes
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: mise run release:changelog-section -- "plugins/$ID/CHANGELOG.md" "$VERSION" > "$RUNNER_TEMP/notes.md"
+      # release-please already made a draft release on the tag: fill it in and
+      # publish it. Create it when there is none (a re-tagged or hand-made
+      # release).
+      - name: Publish release
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          pkg="target/release-assets/$ID-$VERSION.parlaplugin"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$pkg" "$pkg.minisig" --clobber
+            gh release edit "$TAG" --draft=false --latest=false --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false \
+              --title "$ID plugin $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+      - name: TODO (PAR-020) update the signed plugin index
+        run: echo "The signed plugin index is not published yet; the app installs plugins from the client release."

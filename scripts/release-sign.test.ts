@@ -582,6 +582,34 @@ describe("release dmg task", () => {
     expect(existsSync(join(dir, "assets", "Parla-0.0.0-macos-universal.dmg"))).toBe(true);
   });
 
+  test("dmg names the image after its variant: arm64, x86_64 or universal by default", () => {
+    for (const [variant, name] of [
+      [undefined, "universal"],
+      ["universal", "universal"],
+      ["arm64", "arm64"],
+      ["x86_64", "x86_64"],
+    ] as const) {
+      const dir = makeTemp("parla-sign-");
+      const app = makeApp(dir);
+      const tools = fakeTools(dir, dmgTools({ codesign: codesignShim({ entitlements }) }));
+      const args = ["mise-tasks/release/dmg", "--", app, "1.2.3", ...(variant ? ["--variant", variant] : []), "--adhoc"];
+      const out = run(args, { env: dmgEnv(dir, tools) });
+      expect(out.code, out.stderr).toBe(0);
+      expect(existsSync(join(dir, "assets", `Parla-1.2.3-macos-${name}.dmg`)), `${variant}`).toBe(true);
+      expect(out.stdout).toContain(`Parla-1.2.3-macos-${name}.dmg`);
+    }
+  });
+
+  test("dmg rejects an unknown variant", () => {
+    const dir = makeTemp("parla-sign-");
+    const app = makeApp(dir);
+    const out = run(["mise-tasks/release/dmg", "--", app, "1.2.3", "--variant", "ppc", "--adhoc"], {
+      env: noSigningSecrets,
+    });
+    expect(out.code).toBe(2);
+    expect(out.stderr).toContain("unknown variant");
+  });
+
   test("dmg_layout_can_be_turned_off", () => {
     const dir = makeTemp("parla-sign-");
     const app = makeApp(dir);

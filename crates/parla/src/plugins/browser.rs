@@ -166,7 +166,7 @@ pub enum Action {
     /// This build has no package for it.
     Unavailable,
     /// Install or Update, but a program it declares does not resolve
-    /// (the GitHub previewer without gh): the button is disabled.
+    /// (the GitHub plugin without gh): the button is disabled.
     MissingProgram,
 }
 

@@ -280,7 +280,7 @@ describe("release app task", () => {
     expect(tools.calls().some((l) => l.startsWith("lipo "))).toBe(false);
   });
 
-  test("--assemble lipos the binaries already built, then packages and zips without compiling", () => {
+  test("--assemble builds the arm64, x86_64 and universal apps from the binaries already built, without compiling", () => {
     const { repo, tools } = setup();
     writeBinary(repo, "aarch64-apple-darwin");
     writeBinary(repo, "x86_64-apple-darwin");
@@ -290,17 +290,40 @@ describe("release app task", () => {
     expect(calls.some((l) => l.startsWith("cargo build "))).toBe(false);
     // The binaries already embed the plugin index; assembling never rebuilds it.
     expect(calls).not.toContain("mise run plugins:package");
-    expect(calls).toContain("mise run release:notice");
-    expect(calls.find((l) => l.startsWith("lipo -create "))).toBe(
+    // The notice is rendered once for the three apps.
+    expect(calls.filter((l) => l === "mise run release:notice")).toHaveLength(1);
+    // One lipo per variant: each single-architecture app, then the fat one.
+    expect(calls.filter((l) => l.startsWith("lipo -create "))).toEqual([
+      "lipo -create target/aarch64-apple-darwin/release/parla -output target/universal-apple-darwin/release/parla",
+      "lipo -create target/x86_64-apple-darwin/release/parla -output target/universal-apple-darwin/release/parla",
       "lipo -create target/aarch64-apple-darwin/release/parla " +
         "target/x86_64-apple-darwin/release/parla " +
         "-output target/universal-apple-darwin/release/parla",
-    );
-    expect(calls.some((l) => l.startsWith("cargo packager "))).toBe(true);
-    expect(calls.some((l) => l.startsWith("ditto -c "))).toBe(true);
+    ]);
+    expect(calls.filter((l) => l.startsWith("cargo packager "))).toHaveLength(3);
+    const zips = calls.filter((l) => l.startsWith("ditto -c "));
+    expect(zips.map((l) => l.split(" ").pop())).toEqual([
+      "target/release-assets/Parla-unsigned-arm64.zip",
+      "target/release-assets/Parla-unsigned-x86_64.zip",
+      "target/release-assets/Parla-unsigned-universal.zip",
+    ]);
+    // Each zip is made while its own app is in place, and none is left to
+    // collide with the next variant.
+    expect(existsSync(join(repo, "target/release-assets/Parla.app"))).toBe(false);
     // Artifacts drop the executable bit; the app's binary must keep it.
     const mode = statSync(join(repo, "target/universal-apple-darwin/release/parla")).mode;
     expect(mode & 0o111).not.toBe(0);
+  });
+
+  test("--assemble with one target builds only that architecture's app", () => {
+    const { repo, tools } = setup();
+    writeBinary(repo, "aarch64-apple-darwin");
+    const out = run([join(root, "mise-tasks/release/app"), "--assemble"], {
+      env: { ...tools.env, PARLA_RELEASE_TARGETS: "aarch64-apple-darwin" },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const zips = tools.calls().filter((l) => l.startsWith("ditto -c "));
+    expect(zips.map((l) => l.split(" ").pop())).toEqual(["target/release-assets/Parla-unsigned-arm64.zip"]);
   });
 
   test("--assemble fails naming a missing per-arch binary, before lipo", () => {

@@ -261,8 +261,8 @@ async fn a_plugin_command_is_asked_in_the_same_window_queue(cx: &mut TestAppCont
     let c = confirmer(cx);
     let command = write_confirm::WriteRequest::command(
         write_confirm::Requester::Plugin {
-            id: Arc::from("github-previewer"),
-            name: Arc::from("GitHub previewer"),
+            id: Arc::from("github"),
+            name: Arc::from("GitHub"),
             source: write_confirm::PluginSource::Registry,
         },
         "gh",
@@ -297,7 +297,7 @@ async fn a_plugin_command_is_asked_in_the_same_window_queue(cx: &mut TestAppCont
         let v = w.read(cx).unwrap();
         (v.title(&l), v.request().action.command_line())
     });
-    assert_eq!(title, "GitHub previewer wants to run gh");
+    assert_eq!(title, "GitHub wants to run gh");
     assert_eq!(
         line.as_deref(),
         Some("gh pr review 385 -R northwind/parla --approve --body=\u{2026}")
