@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
@@ -344,6 +345,24 @@ describe("visual baselines workflow", () => {
     expect(shots.if).toBe("runner.os == 'macOS'");
     const upload = render.steps.find((s: any) => s.name === "Upload changed baselines");
     expect(upload.with.name).toBe("baselines-${{ github.run_id }}-${{ runner.os }}");
+  });
+
+  test("collecting changed files keeps the last one in the list", () => {
+    // The action's list has no trailing newline; `while read` used to drop its last file.
+    const collect = render.steps.find((s: any) => s.name === "Collect changed files");
+    const dir = mkdtempSync(join(tmpdir(), "collect-"));
+    const temp = join(dir, "temp");
+    mkdirSync(join(dir, "b"), { recursive: true });
+    writeFileSync(join(dir, "b/one.png"), "1");
+    writeFileSync(join(dir, "b/two.png"), "2");
+    const r = Bun.spawnSync(["bash", "-c", collect.run], {
+      cwd: dir,
+      env: { ...process.env, CHANGED: "b/one.png b/two.png", RUNNER_TEMP: temp, GITHUB_OUTPUT: join(dir, "out"), GITHUB_STEP_SUMMARY: join(dir, "summary") },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(existsSync(join(temp, "baselines/b/one.png"))).toBe(true);
+    expect(existsSync(join(temp, "baselines/b/two.png"))).toBe(true);
+    expect(readFileSync(join(dir, "out"), "utf8")).toBe("count=2\n");
   });
 
   test("it restores the rust job's cache for its OS and never saves", () => {
