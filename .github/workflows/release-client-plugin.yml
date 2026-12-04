@@ -45,8 +45,9 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # client-plugin-<id>-v<version>; on a branch, giphy at its own version
-      # (a build and test check only).
+      # client-plugin-<id>-v<version>; on a branch, the first official plugin
+      # (plugins/client/*/plugin.toml) at its own version (a build and test
+      # check only).
       - name: Plugin and version
         id: vars
         env:
@@ -60,8 +61,9 @@ jobs:
               version=${rest##*-v}
               ;;
             *)
-              id=giphy
-              version=$(sed -n 's/^version = "\(.*\)"$/\1/p' plugins/client/giphy/plugin.toml | head -n 1)
+              manifest=$(find plugins/client -mindepth 2 -maxdepth 2 -name plugin.toml | sort | head -n 1)
+              id=$(basename "$(dirname "$manifest")")
+              version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
               ;;
           esac
           case "$id" in

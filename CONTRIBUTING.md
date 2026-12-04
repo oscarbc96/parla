@@ -177,7 +177,17 @@ version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
 When a Release PR merges, `release.yml` tags the commit, creates a draft
 release and dispatches only what released: `release-build.yml` on a
-`client-v` tag, and `release-client-plugin.yml` once per plugin tag. A plugin release
+`client-v` tag, and `release-client-plugin.yml` once per plugin tag (the
+plugins are found from release-please's `paths_released` output, so no
+workflow or task names a plugin; the official plugins are the directories
+under `plugins/client/` with a `plugin.toml`).
+
+A new official plugin needs its package in `release-please-config.json` and
+`.release-please-manifest.json` (component `client-plugin-<id>`;
+`scripts/release-components.test.ts` fails without them) and one manual
+step: create the GitHub environment `release-client-plugin-<id>` with the tag
+rule `client-plugin-<id>-v*` and the secret
+`PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`. A plugin release
 checks its version (`mise run release:version-check -- client-plugin-<id>-vX.Y.Z`
 checks its crate, `plugin.toml` and lock entry), tests and packs only that
 plugin (`PARLA_CLIENT_PLUGIN=<id> mise run client-plugins:test` and `client-plugins:package`),

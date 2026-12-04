@@ -4,7 +4,7 @@
 // release-client-plugin.yml builds and publishes one plugin, and
 // release:version-check accepts each component's tag.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,12 @@ const manifest = JSON.parse(read(".release-please-manifest.json"));
 const pluginsLock = Bun.TOML.parse(read("plugins/client/Cargo.lock")) as any;
 const workflow = (name: string) => read(join(".github/workflows", name));
 
-const PLUGINS = ["giphy", "klipy", "github"] as const;
+// Every official plugin: a directory under plugins/client/ with a plugin.toml.
+// Nothing else lists them, so a new plugin is picked up (and checked) here.
+const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(root, "plugins/client", d.name, "plugin.toml")))
+  .map((d) => d.name)
+  .sort();
 
 // The keys release-please's config schema allows
 // (googleapis/release-please schemas/config.json, ReleaserConfigOptions and
@@ -88,10 +93,13 @@ describe("release-please components", () => {
     }
   });
 
-  test("one Release PR per component, and exactly the client and the three plugins", () => {
+  test("one Release PR per component, and exactly the client and every plugin with a plugin.toml", () => {
+    expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
-    expect(Object.keys(config.packages).sort()).toEqual([".", "plugins/client/giphy", "plugins/client/github", "plugins/client/klipy"]);
-    expect(Object.keys(manifest).sort()).toEqual(Object.keys(config.packages).sort());
+    const expected = [".", ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
+    expect(Object.keys(config.packages).sort()).toEqual(expected);
+    expect(Object.keys(manifest).sort()).toEqual(expected);
+    for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
   });
 
   test("the client is component `client`, tags client-vX.Y.Z and ignores plugin commits", () => {
@@ -162,18 +170,28 @@ describe("release.yml dispatch", () => {
     expect(release).toContain('gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
   });
 
-  for (const id of PLUGINS) {
-    test(`plugin ${id} reads its own path outputs and dispatches release-client-plugin.yml on its tag only`, () => {
-      expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--release_created']`);
-      expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--tag_name']`);
-      const step = release.split("- name: ").find((s) => s.startsWith(`Dispatch the ${id} plugin release`));
-      expect(step, id).toBeDefined();
-      expect(step).toContain(`if: needs.release-please.outputs.plugin_${id}_release_created == 'true'`);
-      expect(step).toContain(`TAG: \${{ needs.release-please.outputs.plugin_${id}_tag_name }}`);
-      expect(step).toContain('gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
-      expect(step).not.toContain("release-build.yml");
-    });
-  }
+  test("released plugins come from release-please's paths_released, not a list of ids", () => {
+    const rp = Bun.YAML.parse(release) as any;
+    const job = rp.jobs["release-please"];
+    expect(job.outputs.plugin_tags).toBe("${{ steps.plugins.outputs.tags }}");
+    const step = job.steps.find((s: any) => s.id === "plugins");
+    expect(step.env.PATHS).toBe("${{ steps.rp.outputs.paths_released }}");
+    expect(step.env.OUTPUTS).toBe("${{ toJSON(steps.rp.outputs) }}");
+    expect(step.run).toContain('startswith("plugins/client/")');
+    expect(step.run).toContain('--tag_name"');
+    const loop = rp.jobs.dispatch.steps.find((s: any) => (s.run ?? "").includes("release-client-plugin.yml"));
+    expect(loop.env.PLUGIN_TAGS).toBe("${{ needs.release-please.outputs.plugin_tags }}");
+    expect(loop.run).toContain('gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"');
+    expect(loop.run).not.toContain("release-build.yml");
+  });
+
+  test("no workflow or mise task names a plugin", () => {
+    const files = readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`);
+    for (const f of [...files, "mise.toml"]) {
+      for (const id of PLUGINS) expect(read(f), `${f}: ${id}`).not.toContain(`plugins/client/${id}`);
+      expect(read(f), f).not.toMatch(/\bplugin_[a-z]+_(release_created|tag_name)\b/);
+    }
+  });
 
   test("the dispatch job runs when any component released", () => {
     expect(release).toContain("if: needs.release-please.outputs.releases_created == 'true'");

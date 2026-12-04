@@ -155,10 +155,14 @@ cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features pa
 description = "Pack the official plugins and write target/plugins/packages/index.json"
 depends = ["client-plugins:build"]
 # The packer looks up `<manifest id>.wasm`; each crate is named after its id.
+# The official plugins are the directories under plugins/client/ with a plugin.toml.
 # PARLA_CLIENT_PLUGIN=<id> packs only that official plugin (release-client-plugin.yml).
 run = """
 set -euo pipefail
-dirs="plugins/client/giphy plugins/client/klipy plugins/client/github"
+dirs=""
+for manifest in plugins/client/*/plugin.toml; do
+  dirs="$dirs ${manifest%/plugin.toml}"
+done
 if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
   dirs="plugins/client/$PARLA_CLIENT_PLUGIN"
 fi
