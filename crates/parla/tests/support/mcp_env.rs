@@ -37,10 +37,14 @@ pub fn start(cx: &mut TestAppContext, settings: &str) -> Mcp {
 
 pub fn start_with(cx: &mut TestAppContext, e: Env) -> Mcp {
     let w = workspaces(cx, &e);
-    let run = tempfile::Builder::new()
-        .prefix("t")
-        .tempdir_in("/tmp")
-        .unwrap();
+    let run = if cfg!(unix) {
+        tempfile::Builder::new()
+            .prefix("t")
+            .tempdir_in("/tmp")
+            .unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    };
     let socket = run.path().join("run").join("mcp.sock");
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

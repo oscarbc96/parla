@@ -51,6 +51,16 @@ title = "Say hello"
 
 const WASM: &[u8] = b"\0asm\x0d\0\x01\0";
 
+/// An absolute path on this OS: a Unix path, under `C:` on Windows, where
+/// `/opt/bin/gh` has no drive and so is not absolute.
+fn abs(p: &str) -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(format!("C:{p}"))
+    } else {
+        PathBuf::from(p)
+    }
+}
+
 fn id() -> PluginId {
     parse(MANIFEST, ManifestSource::Package).unwrap().id
 }
@@ -339,7 +349,7 @@ impl Rig {
             secrets: Arc::new(FakeSecrets::default()),
             queue: Arc::new(FakeQueue::default()),
             blocked: Arc::new(FakeBlocklist::default()),
-            gh: Arc::new(Mutex::new(Some(PathBuf::from("/opt/bin/gh")))),
+            gh: Arc::new(Mutex::new(Some(abs("/opt/bin/gh")))),
         }
     }
     fn installer(&self) -> Installer {
@@ -907,7 +917,7 @@ fn grant_rows_round_trip() {
     let src = include_str!("fixtures/manifests/full.toml");
     let m = parse(src, ManifestSource::Package).unwrap();
     let mut g = Grant::from_manifest(&m);
-    g.set_exec_path("gh", PathBuf::from("/opt/bin/gh"));
+    g.set_exec_path("gh", abs("/opt/bin/gh"));
     let rows = grant_rows(&g, 7);
     assert!(rows.iter().all(|r| r.granted_at_ms == 7));
     assert_eq!(grant_from_rows(&rows), g);
@@ -1208,14 +1218,14 @@ async fn commit_requires_the_resolved_absolute_exec_path() {
     let mut inst = rig.installer();
     let staged = inst.stage_from_file(&rig.file(&package(MANIFEST))).unwrap();
     let mut grant = inst.consent_request(&staged).await.unwrap().grant;
-    grant.set_exec_path("gh", PathBuf::from("/tmp/evil/gh"));
+    grant.set_exec_path("gh", abs("/tmp/evil/gh"));
     let err = inst.commit(staged, grant).await.unwrap_err();
     assert!(matches!(err, InstallError::GrantMismatch), "{err:?}");
 
     // `gh` moved on the PATH between consent and Install.
     let staged = inst.stage_from_file(&rig.file(&package(MANIFEST))).unwrap();
     let grant = inst.consent_request(&staged).await.unwrap().grant;
-    *rig.gh.lock().unwrap() = Some(PathBuf::from("/usr/bin/gh"));
+    *rig.gh.lock().unwrap() = Some(abs("/usr/bin/gh"));
     let err = inst.commit(staged, grant).await.unwrap_err();
     assert!(matches!(err, InstallError::GrantMismatch), "{err:?}");
 

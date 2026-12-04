@@ -511,7 +511,12 @@ mod tests {
         }
         let err = check(&c, "s", "n", &v(), &other, Tolerance::default()).unwrap_err();
         for kind in ["actual", "expected", "diff"] {
-            let p = c.out_root.join(format!("linux/s/n@2x-dark.{kind}.png"));
+            // One component per join: the report spells paths with the OS separator.
+            let p = c
+                .out_root
+                .join("linux")
+                .join("s")
+                .join(format!("n@2x-dark.{kind}.png"));
             assert!(p.exists(), "{kind}");
             assert!(err.contains(&p.display().to_string()), "{err}");
         }

@@ -120,6 +120,7 @@ fn install(d: &Dirs, store: &Arc<MemoryAppStore>) {
 /// The plugin is listed while it loads and taken off when the load returns
 /// (here with an error).
 #[test]
+#[cfg_attr(windows, ignore = "the spy compiler is a #!/bin/sh script")]
 fn a_load_is_listed_while_it_runs_and_cleared_when_it_returns() {
     let d = dirs();
     let store = Arc::new(MemoryAppStore::default());

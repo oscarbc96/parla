@@ -192,6 +192,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn a_user_path_wins_and_a_bad_one_is_not_found() {
         let dir = temp();
         let bin = dir.path().join("gh");
@@ -258,6 +259,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn a_user_path_says_why_it_is_invalid() {
         let dir = temp();
         let root = fs::canonicalize(dir.path()).unwrap();
@@ -384,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn searches_the_login_path_in_order() {
         let dir = temp();
         let first = dir.path().join("first");

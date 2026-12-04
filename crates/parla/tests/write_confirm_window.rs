@@ -148,10 +148,14 @@ async fn headless_confirmation_opens_only_the_prompt(cx: &mut TestAppContext) {
         .enable_all()
         .build()
         .unwrap();
-    let dir = tempfile::Builder::new()
-        .prefix("t")
-        .tempdir_in("/tmp")
-        .unwrap();
+    let dir = if cfg!(unix) {
+        tempfile::Builder::new()
+            .prefix("t")
+            .tempdir_in("/tmp")
+            .unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    };
     let socket = dir.path().join("run").join("mcp.sock");
     let handle = rt.handle().clone();
     cx.update(|cx| {

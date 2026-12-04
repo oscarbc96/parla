@@ -866,10 +866,11 @@ async fn a_lean_request_during_a_retry_is_kept(cx: &mut TestAppContext) {
         assert!(s.store_busy());
         s.set_lean(true, cx);
     });
-    settle(cx);
+    // The retry runs on a background thread: wait for it to finish, then
+    // check the lean request survived it.
+    settle_until(cx, |cx| s.read_with(cx, |s, _| !s.store_busy()));
     s.read_with(cx, |s, _| {
         assert!(s.is_lean(), "the lean request is not lost");
-        assert!(!s.store_busy());
     });
     // Lean means the store is closed again.
     settle_until(cx, |_| {

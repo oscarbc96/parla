@@ -147,10 +147,15 @@ fn shim_bin() -> PathBuf {
 
 /// `PARLA_DATA_DIR` for a short temp dir; the socket is `<dir>/run/mcp.sock`.
 fn data_dir() -> tempfile::TempDir {
-    tempfile::Builder::new()
-        .prefix("t")
-        .tempdir_in("/tmp")
-        .unwrap()
+    // Unix socket paths must fit `sun_path`; Windows uses named pipes.
+    if cfg!(unix) {
+        tempfile::Builder::new()
+            .prefix("t")
+            .tempdir_in("/tmp")
+            .unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    }
 }
 
 fn sock(dir: &Path) -> PathBuf {

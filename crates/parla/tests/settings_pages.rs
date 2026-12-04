@@ -1631,6 +1631,7 @@ fn github_card_pinned_installed_state_keeps_the_path_field_on_one_line(cx: &mut 
 }
 
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the fake gh is a #!/bin/sh script")]
 fn valid_gh_path_regrants_the_installed_plugin(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     let dir = tempfile::tempdir().unwrap();

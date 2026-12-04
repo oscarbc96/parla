@@ -528,6 +528,7 @@ fn temp_dir() -> tempfile::TempDir {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn install_grants_the_resolved_exec_path() {
     needs_package!();
     let dir = temp_dir();
@@ -548,6 +549,7 @@ fn install_grants_the_resolved_exec_path() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
     needs_package!();
     let dir = temp_dir();
@@ -592,6 +594,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_view_event_opens_a_panel_through_the_ui_sink() {
     needs_package!();
     let dir = temp_dir();
@@ -621,6 +624,7 @@ fn a_view_event_opens_a_panel_through_the_ui_sink() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
     needs_package!();
     let dir = temp_dir();
@@ -703,6 +707,7 @@ fn a_moved_grant_stops_the_plugin_once() {
 /// The picker closing drops the instances as it always did: it is not a stop,
 /// so no panel closes and no prompt is declined, for any loaded plugin.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn closing_the_picker_stops_nothing() {
     needs_package!();
     let dir = temp_dir();
@@ -727,6 +732,7 @@ fn closing_the_picker_stops_nothing() {
 /// closes the panels and the old instance's prompts, and is not delivered to
 /// the new instance; the next click is.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
     needs_package!();
     let dir = temp_dir();
@@ -987,6 +993,7 @@ impl Panel {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn an_allowed_reply_runs_gh_pr_comment_with_the_text() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1039,6 +1046,7 @@ fn an_allowed_reply_runs_gh_pr_comment_with_the_text() {
 /// No in the window (or no answer in time): gh never runs, nothing is read
 /// again, and the panel says so beside the untouched text field.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_declined_post_never_runs_gh() {
     use write_confirm::Confirmation;
     for (answer, button, text, command) in [
@@ -1093,6 +1101,7 @@ fn a_declined_post_never_runs_gh() {
 
 /// An app with no confirmation window refuses every write.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn without_a_confirmer_nothing_is_posted() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1133,6 +1142,7 @@ fn without_a_confirmer_nothing_is_posted() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_write_drops_the_cached_previews_and_a_read_does_not() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1176,6 +1186,7 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn approve_asks_in_the_window_and_runs_with_or_without_a_text() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1218,6 +1229,7 @@ fn approve_asks_in_the_window_and_runs_with_or_without_a_text() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn request_changes_needs_a_text_and_posts_it() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1254,6 +1266,7 @@ fn request_changes_needs_a_text_and_posts_it() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_refusal_by_gh_is_shown_in_the_panel() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1277,6 +1290,7 @@ fn a_refusal_by_gh_is_shown_in_the_panel() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_write_never_runs_outside_a_user_action() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1303,6 +1317,7 @@ fn a_write_never_runs_outside_a_user_action() {
 
 /// A tab change draws from what the panel already holds: gh is not run.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_tab_change_runs_no_gh() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1359,6 +1374,7 @@ fn settle_until(cx: &mut gpui::TestAppContext, what: &str, mut done: impl FnMut(
 /// so the installed set is read, the link rendered and a click delivered the
 /// way the app does all three.
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestAppContext) {
     use components::timeline::{LinkPreview, LinkPreviewState};
     use parla::plugins::previews::LinkPreviews;
@@ -1513,6 +1529,7 @@ fn the_menu_offers_create_issue_only_with_the_plugin_on_and_gh_found() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
     let Some(package) = packaged() else {
         return;
