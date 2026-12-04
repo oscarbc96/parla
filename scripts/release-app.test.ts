@@ -3,7 +3,7 @@
 // shims first on PATH that log their argv and write the files the task expects
 // next, so no Rust build happens here.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -77,6 +77,9 @@ ${body}
  * bundle the task checks for, and lipo writes its output.
  */
 function releaseTools(repo: string) {
+  // The compiled icon catalog is committed; the task copies it into the app.
+  mkdirSync(join(repo, "assets/icons/app"), { recursive: true });
+  writeFileSync(join(repo, "assets/icons/app/Assets.car"), "car");
   return fakeTools(repo, {
     git: `printf '%s\\n' ${sh(repo)}\n`,
     cargo: `if [ "$1" = "build" ]; then
@@ -89,7 +92,7 @@ function releaseTools(repo: string) {
   mkdir -p "target/$target/release"
   printf 'built %s\\n' "$target" > "target/$target/release/parla"
 elif [ "$1" = "packager" ]; then
-  mkdir -p target/release-assets/Parla.app/Contents/MacOS
+  mkdir -p target/release-assets/Parla.app/Contents/MacOS target/release-assets/Parla.app/Contents/Resources
   printf 'packaged\\n' > target/release-assets/Parla.app/Contents/MacOS/Parla
 fi
 exit 0
@@ -159,6 +162,28 @@ describe("release app task", () => {
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("PARLA_RELEASE_TARGETS");
     expect(tools.calls().some((l) => l.startsWith("cargo "))).toBe(false);
+  });
+
+  test("copies the compiled Assets.car into the packaged app before zipping", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    const tools = releaseTools(repo);
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code, out.stderr).toBe(0);
+    const car = join(repo, "target/release-assets/Parla.app/Contents/Resources/Assets.car");
+    expect(readFileSync(car, "utf8")).toBe("car");
+  });
+
+  test("fails when the compiled Assets.car is missing", () => {
+    const dir = makeTemp("parla-release-app-");
+    const repo = join(dir, "repo");
+    mkdirSync(repo, { recursive: true });
+    const tools = releaseTools(repo);
+    rmSync(join(repo, "assets/icons/app/Assets.car"));
+    const out = run([join(root, "mise-tasks/release/app")], { env: tools.env });
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain("Assets.car");
+    expect(tools.calls().some((l) => l.startsWith("ditto "))).toBe(false);
   });
 
   test("renders the app icons before packaging when one is missing", () => {
