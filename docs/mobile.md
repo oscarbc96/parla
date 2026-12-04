@@ -37,21 +37,25 @@ Generated files are gitignored and recreated by the tasks below:
 ## Tasks
 
 ```sh
-mise run mobile:test     # cargo test -p ffi + pipeline helper tests
+mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
 mise run mobile:check    # host build and both bindings, needs no SDKs
 mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings
-mise run mobile:ios:project   # regenerate the Xcode project
-mise run mobile:ios:app       # unsigned simulator build
-mise run mobile:android:app   # Gradle assembleDebug
-mise run mobile:android:release  # release APK and AAB (signed with keystore env)
-mise run mobile:ios:store     # archive + export IPA, upload with ASC_API_KEY_PATH
+mise run mobile:ios-project   # regenerate the Xcode project
+mise run mobile:ios-app       # unsigned simulator build
+mise run mobile:android-app   # Gradle assembleDebug
+mise run mobile:android-release  # release APK and AAB (signed with keystore env)
+mise run mobile:ios-store     # archive + export IPA, upload with ASC_API_KEY_PATH
 ```
 
 `mobile:check` is the quick loop while adding API. It is the only task the
 `bindings` CI job runs, and it fails before a slow runner starts if the bridge
 or either generator regresses.
+
+PR and development builds use the `mobile` Cargo profile (thin LTO). The store
+and GitHub release artifacts use `mobile-release` (fat LTO, one codegen unit);
+`mobile:android-release` and `mobile:ios-store` select it themselves.
 
 ## CI
 
@@ -113,7 +117,7 @@ cover the two native stores.
 - **iOS:** Xcode with an iOS simulator runtime. `rustup target add` happens in
   the task; `mise` provides XcodeGen.
 - **Android:** `mise install` provides JDK 17, Gradle 8.11.1 and the Android
-  command-line tools. `mise run mobile:android:sdk` installs `platform-tools`,
+  command-line tools. `mise run mobile:android-sdk` installs `platform-tools`,
   `platforms;android-35`, `build-tools;35.0.0` and NDK `27.2.12479018` into the
   mise-owned SDK and sets `ANDROID_HOME`/`ANDROID_SDK_ROOT`. Override
   `ANDROID_NDK_VERSION`, `ANDROID_PLATFORM` or `ANDROID_BUILD_TOOLS` when

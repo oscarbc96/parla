@@ -30,7 +30,7 @@ cargo-binstall = "1.28.0"
 # Signs every release .dmg for in-app update verification.
 "aqua:jedisct1/minisign" = "0.12"
 # Native mobile pipelines (apps/ios, apps/android). Java comes from mise too;
-# the Android command-line tools are a mise tool and `mobile:android:sdk`
+# the Android command-line tools are a mise tool and `mobile:android-sdk`
 # installs the platform, build-tools and NDK into it.
 java = "17.0.21+9"
 android-sdk = "24.0"
@@ -209,66 +209,10 @@ run = [
   "cargo clippy --target x86_64-pc-windows-msvc -p settings -p mcp --all-targets -- -D warnings",
 ]
 
-# Native clients. The Rust sources stay the implementation: these tasks only
-# cross-compile `crates/ffi`, generate UniFFI bindings and hand them to the
-# Swift and Kotlin shells in apps/.
-[tasks."mobile:test"]
-description = "Test the FFI bridge and the mobile pipeline helpers"
-run = ["cargo test -p ffi", "bun test scripts/mobile.test.ts"]
-
-[tasks."mobile:icons"]
-description = "Regenerate the iOS and Android app icons from the desktop brand assets"
-run = "bash scripts/mobile-icons.sh"
-
-[tasks."mobile:check"]
-description = "Build the FFI bridge and generate Swift and Kotlin bindings (no SDKs)"
-run = "bun scripts/mobile.ts check"
-
-[tasks."mobile:ios"]
-description = "Build the iOS XCFramework and Swift bindings"
-run = "bun scripts/mobile.ts ios"
-
-[tasks."mobile:ios:project"]
-description = "Generate apps/ios/Parla.xcodeproj from project.yml"
-dir = "apps/ios"
-run = "xcodegen generate"
-
-[tasks."mobile:ios:app"]
-description = "Build the placeholder iOS app for the simulator (unsigned)"
-depends = ["mobile:ios"]
-run = "bun scripts/mobile.ts ios-app"
-
-[tasks."mobile:android:sdk"]
-description = "Install the Android platform, build-tools and NDK with the mise SDK"
-run = """
-set -euo pipefail
-ndk="${ANDROID_NDK_VERSION:-27.2.12479018}"
-platform="${ANDROID_PLATFORM:-android-35}"
-build_tools="${ANDROID_BUILD_TOOLS:-35.0.0}"
-# cmdline-tools 24 removed `--licenses`; older SDKs still need it accepted.
-sdkmanager --licenses >/dev/null 2>&1 || true
-sdkmanager "platform-tools" "platforms;${platform}" "build-tools;${build_tools}" "ndk;${ndk}"
-"""
-
-[tasks."mobile:android"]
-description = "Build the Android .so per ABI and Kotlin bindings"
-depends = ["mobile:android:sdk"]
-run = "bun scripts/mobile.ts android"
-
-[tasks."mobile:android:app"]
-description = "Assemble the placeholder Android app"
-depends = ["mobile:android"]
-run = "bun scripts/mobile.ts android-app"
-
-[tasks."mobile:android:release"]
-description = "Build the release APK and AAB (signed when the keystore env is set)"
-depends = ["mobile:android"]
-run = "bun scripts/mobile.ts android-release"
-
-[tasks."mobile:ios:store"]
-description = "Archive and export the App Store IPA (needs Apple signing; uploads with ASC_API_KEY_PATH)"
-depends = ["mobile:ios"]
-run = "bun scripts/mobile.ts ios-store"
+# Native clients live in mise-tasks/mobile/: `mobile:check`, `mobile:ios`,
+# `mobile:ios-app`, `mobile:ios-store`, `mobile:android`, etc. The Rust sources
+# stay the implementation: those tasks cross-compile `crates/ffi`, generate the
+# UniFFI bindings and hand them to the Swift and Kotlin shells in apps/.
 
 [tasks.gates]
 description = "Run every local gate and write target/gates/summary.md: gates -- [--quick] [--only a,b] [--skip a,b] [--continue]"

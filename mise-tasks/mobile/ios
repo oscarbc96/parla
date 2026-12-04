@@ -1,0 +1,47 @@
+#!/bin/sh
+#MISE description="Build the iOS XCFramework and Swift bindings"
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+profile=${PARLA_MOBILE_PROFILE:-mobile}
+case "$profile" in
+  debug) dir=debug ;;
+  release) dir=release ;;
+  *) dir=$profile ;;
+esac
+
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+# Bindings come from a host build: the metadata is identical on every slice,
+# and a dylib is what `--library` reads most reliably.
+cargo build -p ffi --lib --profile "$dir"
+headers=target/mobile/ios/headers
+rm -rf "$headers"
+mkdir -p "$headers"
+cargo run -q -p ffi --features cli --bin uniffi-bindgen -- \
+  generate --library "target/$dir/libparla_ffi.dylib" --language swift --out-dir "$headers"
+
+sources=apps/ios/ParlaCore/Sources/ParlaKit
+mkdir -p "$sources"
+cp "$headers/ParlaKit.swift" "$sources/ParlaKit.swift"
+# SwiftPM only reads a binary target's clang module from `module.modulemap`.
+mv "$headers/ParlaFFI.modulemap" "$headers/module.modulemap"
+rm -f "$headers/ParlaKit.swift"
+
+for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
+  cargo build -p ffi --lib --profile "$dir" --target "$target"
+done
+
+mkdir -p target/mobile/ios
+lipo -create \
+  "target/aarch64-apple-ios-sim/$dir/libparla_ffi.a" \
+  "target/x86_64-apple-ios/$dir/libparla_ffi.a" \
+  -output target/mobile/ios/libparla_ffi-simulator.a
+
+framework=apps/ios/ParlaCore/ParlaFFI.xcframework
+rm -rf "$framework"
+xcodebuild -create-xcframework \
+  -library "target/aarch64-apple-ios/$dir/libparla_ffi.a" -headers "$headers" \
+  -library target/mobile/ios/libparla_ffi-simulator.a -headers "$headers" \
+  -output "$framework"
+echo "iOS: $framework"

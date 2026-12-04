@@ -1,0 +1,10 @@
+#!/bin/sh
+#MISE description="Assemble the placeholder Android app"
+#MISE depends=["mobile:android"]
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(awk -F'"' '/^\[workspace.package\]/{f=1} f&&/^version = /{print $2; exit}' Cargo.toml)
+gradle=${PARLA_GRADLE:-gradle}
+cd apps/android
+"$gradle" --no-daemon -PparlaVersion="$version" :app:assembleDebug

@@ -58,6 +58,8 @@ jobs:
     if: github.event_name == 'push' || inputs.store == false || inputs.platform == 'ios' || inputs.platform == 'both'
     runs-on: macos-15
     timeout-minutes: 45
+    env:
+      PARLA_MOBILE_PROFILE: mobile-release
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,7 +105,7 @@ jobs:
           rust: "true"
           rust-cache-key: mobile-android-${{ runner.os }}
       - name: Build the unsigned release APK and AAB
-        run: mise run mobile:android:release
+        run: mise run mobile:android-release
       - name: Upload the Android artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -168,7 +170,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           PARLA_BUILD_NUMBER: ${{ github.run_number }}
-        run: mise run mobile:ios:store
+        run: mise run mobile:ios-store
 
   android-store:
     name: android-store
@@ -201,7 +203,7 @@ jobs:
           PARLA_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           PARLA_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           PARLA_BUILD_NUMBER: ${{ github.run_number }}
-        run: mise run mobile:android:release
+        run: mise run mobile:android-release
       - name: Upload to Google Play
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:

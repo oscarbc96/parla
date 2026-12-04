@@ -1,0 +1,9 @@
+#!/bin/sh
+#MISE description="Install the Android platform, build-tools and NDK with the mise SDK"
+set -eu
+ndk=${ANDROID_NDK_VERSION:-27.2.12479018}
+platform=${ANDROID_PLATFORM:-android-35}
+build_tools=${ANDROID_BUILD_TOOLS:-35.0.0}
+# cmdline-tools 24 removed `--licenses`; older SDKs still need it accepted.
+sdkmanager --licenses >/dev/null 2>&1 || true
+sdkmanager "platform-tools" "platforms;${platform}" "build-tools;${build_tools}" "ndk;${ndk}"

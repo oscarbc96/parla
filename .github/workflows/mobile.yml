@@ -79,9 +79,9 @@ jobs:
       - name: Build the XCFramework and Swift bindings
         run: mise run mobile:ios
       - name: Generate the Xcode project
-        run: mise run mobile:ios:project
+        run: mise run mobile:ios-project
       - name: Build the app for the simulator
-        run: mise run mobile:ios:app
+        run: mise run mobile:ios-app
       - name: Upload the XCFramework
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -108,7 +108,7 @@ jobs:
           rust: "true"
           rust-cache-key: mobile-android-${{ runner.os }}
       - name: Build the libraries, Kotlin bindings and app
-        run: mise run mobile:android:app
+        run: mise run mobile:android-app
       - name: Upload the debug APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

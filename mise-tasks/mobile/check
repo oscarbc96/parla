@@ -1,0 +1,37 @@
+#!/bin/sh
+#MISE description="Build the FFI bridge and generate Swift and Kotlin bindings (no SDKs)"
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+profile=${PARLA_MOBILE_PROFILE:-mobile}
+case "$profile" in
+  debug) dir=debug ;;
+  release) dir=release ;;
+  *) dir=$profile ;;
+esac
+case "$(uname -s)" in
+  Darwin) ext=dylib ;;
+  *) ext=so ;;
+esac
+
+cargo build -p ffi --lib --profile "$dir"
+lib="target/$dir/libparla_ffi.$ext"
+rm -rf target/mobile/bindings/swift target/mobile/bindings/kotlin
+mkdir -p target/mobile/bindings/swift target/mobile/bindings/kotlin
+
+cargo run -q -p ffi --features cli --bin uniffi-bindgen -- \
+  generate --library "$lib" --language swift --out-dir target/mobile/bindings/swift
+cargo run -q -p ffi --features cli --bin uniffi-bindgen -- \
+  generate --library "$lib" --language kotlin --out-dir target/mobile/bindings/kotlin
+
+for file in \
+  target/mobile/bindings/swift/ParlaKit.swift \
+  target/mobile/bindings/swift/ParlaFFI.h \
+  target/mobile/bindings/kotlin/com/justparla/parla/core/parla.kt
+do
+  test -f "$file" || {
+    echo "uniffi-bindgen did not write $file" >&2
+    exit 1
+  }
+  echo "bindings: $file"
+done

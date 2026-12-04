@@ -149,3 +149,11 @@ inherits = "release"
 lto = "thin"
 codegen-units = 4
 strip = "debuginfo"
+
+# Store artifacts are built once per release, so they get fat LTO and one
+# codegen unit. CI's PR builds keep `mobile` (thin) for turnaround.
+[profile.mobile-release]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

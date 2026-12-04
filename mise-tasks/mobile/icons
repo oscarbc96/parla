@@ -1,18 +1,13 @@
-#!/usr/bin/env bash
-# Regenerates the native app icons from the Parla brand mark.
-#
-# The macOS Icon Composer source (`assets/icons/app/Parla.icon`) carries the
-# mark as a transparent SVG, so the iOS dark variant and the Android adaptive
-# foreground come from the same art as the desktop icon. `sips` is built into
-# macOS; no extra image tool is needed. Run with `mise run mobile:icons` after
-# the brand mark changes.
-set -euo pipefail
+#!/bin/sh
+#MISE description="Regenerate the iOS and Android app icons from the desktop brand mark"
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-mark="$root/assets/icons/app/Parla.icon/Assets/mark.svg"
-res="$root/apps/android/app/src/main/res"
-ios="$root/apps/ios/ParlaApp/Assets.xcassets/AppIcon.appiconset"
-tmp="$(mktemp -d)"
+mark=assets/icons/app/Parla.icon/Assets/mark.svg
+res=apps/android/app/src/main/res
+ios=apps/ios/ParlaApp/Assets.xcassets/AppIcon.appiconset
+tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 test -f "$mark"
@@ -24,7 +19,8 @@ mkdir -p "$ios" "$res"
 
 # A full-bleed square: the brand mark over a solid background.
 square() {
-  local background="$1" out="$2"
+  background=$1
+  out=$2
   {
     echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">'
     echo "<rect width=\"1024\" height=\"1024\" fill=\"$background\"/>"
@@ -37,7 +33,6 @@ square '#F8F7F5' "$tmp/light.svg"
 square '#121215' "$tmp/dark.svg"
 sips -s format png "$tmp/light.svg" --out "$tmp/light.png" >/dev/null
 sips -s format png "$tmp/dark.svg" --out "$tmp/dark.png" >/dev/null
-
 
 # Android adaptive icons keep the mark inside the 66dp safe circle: the raw
 # 1024 art reaches past the mask and its tail reads as a square at small sizes.
@@ -58,8 +53,8 @@ cp "$tmp/foreground.png" "$ios/AppIcon-Dark.png"
 
 # mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi -> 48dp launcher, 108dp adaptive foreground.
 for entry in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-  density="${entry%%:*}"
-  legacy="${entry##*:}"
+  density=${entry%%:*}
+  legacy=${entry##*:}
   adaptive=$((legacy * 108 / 48))
   rm -rf "$res/mipmap-$density" "$res/mipmap-night-$density"
   mkdir -p "$res/mipmap-$density" "$res/mipmap-night-$density"
