@@ -154,9 +154,25 @@ checks its crate, `plugin.toml` and lock entry), tests and packs only that
 plugin (`PARLA_CLIENT_PLUGIN=<id> mise run client-plugins:test` and `client-plugins:package`),
 signs the package with minisign and `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`
 (`mise run release:client-plugin-sign`), attests it and publishes the release with
-its changelog section as notes, never as latest. The app still installs
-official plugins from the client release, so the client build keeps shipping
-the packages until the signed plugin index replaces that (PAR-020).
+its changelog section as notes, never as latest.
+
+A separate `update-index` job then adds the release to the signed plugin
+index: `index.json` and `index.json.minisig` on the permanent release
+`client-plugins-index` (never latest), signed with the same key and the
+trusted comment `parla-client-plugin-index <sequence>`
+(`mise run release:client-plugin-index -- client-plugin-<id>-vX.Y.Z`). The task
+fetches the current index and verifies it against
+`PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY`, keeps the newest entry per plugin and
+api line (it never lowers a version), raises `sequence` by one, signs and
+uploads it, then reads it back. The job's concurrency group
+`client-plugins-index` (never cancelled in progress) runs one index update at
+a time across plugins; if the read-back shows another writer, the task retries
+from the fetch, up to five times, then fails. GitHub drops a pending run when
+a third one queues, so each run also adds any published plugin release newer
+than what the index holds: a cancelled or failed update heals on the next
+plugin release. The app still installs official plugins from the client
+release, so the client build keeps shipping the packages until the app reads
+the index (PAR-020).
 
 `last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
 in-app updater, `mise run release:version-check` and the release workflows

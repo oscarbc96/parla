@@ -213,8 +213,40 @@ describe("release-client-plugin.yml", () => {
     expect(publish).toContain("--latest=false");
     expect(publish).not.toContain("--latest ");
     expect(publish).toContain("CHANGELOG.md");
-    expect(publish).toMatch(/- name: TODO[^\n]*signed plugin index/);
+    expect(publish).not.toContain("TODO");
     expect(publish).toContain("if: startsWith(github.ref, 'refs/tags/client-plugin-')");
+  });
+
+  test("updates the signed index in its own serialized job after publish", () => {
+    const update = job("update-index");
+    expect(update).toMatch(/needs: \[build, publish\]/);
+    expect(update).toContain("if: startsWith(github.ref, 'refs/tags/client-plugin-')");
+    expect(update).toContain("environment: release-client-plugin-${{ needs.build.outputs.id }}");
+    expect(update).toMatch(/concurrency:\n {6}group: client-plugins-index\n {6}cancel-in-progress: false\n/);
+    expect(update).toMatch(/permissions:\n {6}contents: write\n {4}[a-z]/);
+    expect(update).toContain("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}");
+    expect(update).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    expect(update).toContain('mise run release:client-plugin-index -- "$TAG"');
+    expect(update).toContain("umask 077");
+    expect(update).toMatch(/keyfile=\$\(mktemp /);
+    expect(update).toContain(`trap 'rm -f "\${keyfile:?}"' EXIT`);
+    expect(update).toContain("env -u PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
+    // The key is never printed: no echo, no xtrace, no key in a command line.
+    for (const line of update.split("\n")) {
+      if (line.includes("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY") && /\b(echo|cat)\b/.test(line)) {
+        throw new Error(`echoes the key: ${line}`);
+      }
+    }
+    expect(update).not.toContain("set -x");
+    expect(update).not.toMatch(/--[a-z-]+[ =]"?\$\{?PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY/);
+    // The plugin's publish job no longer touches the index.
+    expect(job("publish")).not.toContain("client-plugins-index");
+  });
+
+  test("the index task runs the tested script", () => {
+    expect(read("mise.toml")).toMatch(
+      /\[tasks\."release:client-plugin-index"\]\n[^[]*run = "bun scripts\/client-plugin-index\.ts"/,
+    );
   });
 
   test("never touches the client build or the client environment", () => {

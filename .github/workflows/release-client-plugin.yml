@@ -8,9 +8,14 @@
 # and holds PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY. It signs the package with minisign,
 # attests its provenance and publishes the release, never as latest (only
 # client releases are latest).
-# The app still installs official plugins from the client release (the
-# packages release-build.yml ships), not from these releases, until the
-# signed plugin index lands (PAR-020).
+# The update-index job then adds the release to the signed plugin index
+# (`index.json` + `index.json.minisig` on the permanent release
+# `client-plugins-index`, `mise run release:client-plugin-index`). Its
+# job-level concurrency group serializes every plugin's index update; the
+# task also re-checks what it wrote and retries, and adds any published
+# plugin release the index is missing, so a cancelled update heals on the
+# next run. The app still installs official plugins from the client release
+# until it reads the index (PAR-020).
 # On a branch dispatch it only builds and tests: no environment, no secrets,
 # no release.
 name: Release plugin
@@ -154,5 +159,48 @@ jobs:
             gh release create "$TAG" "$pkg" "$pkg.minisig" --verify-tag --latest=false \
               --title "$ID plugin $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
-      - name: TODO (PAR-020) update the signed plugin index
-        run: echo "The signed plugin index is not published yet; the app installs plugins from the client release."
+
+  update-index:
+    name: update-index
+    needs: [build, publish]
+    if: startsWith(github.ref, 'refs/tags/client-plugin-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The index key lives in the plugin's environment.
+    environment: release-client-plugin-${{ needs.build.outputs.id }}
+    # One index writer at a time across all plugins; never cancel one
+    # mid-upload. A pending run GitHub replaces is healed by the next run.
+    concurrency:
+      group: client-plugins-index
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_AUTO_INSTALL: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - name: Set up tools
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install_args: bun aqua:jedisct1/minisign
+          cache: false
+      - name: Update the signed plugin index
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set +x
+          umask 077
+          keyfile=$(mktemp "$RUNNER_TEMP/client-plugin-index-key.XXXXXX")
+          trap 'rm -f "${keyfile:?}"' EXIT
+          printf '%s' "$PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY" > "$keyfile"
+          env -u PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY_FILE="$keyfile" \
+            mise run release:client-plugin-index -- "$TAG"

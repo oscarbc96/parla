@@ -355,6 +355,10 @@ run = "target/release/Parla.app/Contents/MacOS/parla"
 description = "Notarize and staple a Developer ID signed Parla.app or .dmg (developer-id mode only)"
 run = "sh scripts/release/notarize.sh"
 
+[tasks."release:client-plugin-index"]
+description = "Add a released plugin to the signed client plugin index and reconcile missed releases: release:client-plugin-index -- client-plugin-<id>-vX.Y.Z"
+run = "bun scripts/client-plugin-index.ts"
+
 [tasks."release:linux"]
 description = "Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
 depends = ["release:notice"]
