@@ -1,320 +1,248 @@
 ---
 title: Vistas previas de GitHub
-description: Vistas previas de pull requests, issues, commits y archivos de GitHub con tu GitHub CLI local; responde, revisa o crea una issue desde un mensaje.
+description: Previsualiza pull requests, issues, commits y archivos de GitHub con la API de GitHub, inicia sesión con un código y responde, revisa o crea un issue desde el panel.
 ---
 
-El complemento **GitHub** convierte los enlaces de GitHub en los mensajes en vistas
-previas. Es oficial, pero no forma parte de Parla: la aplicación
-solo incluye su ficha de catálogo. Habla con GitHub a través de tu `gh` local,
-con tu propia sesión, y Parla nunca ve ni guarda un token de GitHub.
+**GitHub** convierte los enlaces de GitHub de los mensajes en vistas
+previas. Es un complemento oficial, pero no viene incluido en Parla: la app solo
+lleva su entrada de catálogo. Habla con la API REST de GitHub por HTTPS con tu
+propio inicio de sesión mediante código de dispositivo. Parla guarda el token en
+el llavero del sistema y no ejecuta ningún programa local para ello.
 
 ## Instalarlo
 
 Abre **Ajustes > Complementos**, busca **GitHub** en la sección
-**Vistas previas de enlaces** y elige **Instalar**. Como con GIPHY y KLIPY, Parla
-busca el complemento en el índice firmado de complementos, descarga su paquete
-del lanzamiento propio del complemento en GitHub, comprueba su suma de
-verificación SHA-256 y solo entonces lo instala. Una descarga que no coincide no instala nada.
-Si no se encuentra `gh`, **Instalar** permanece desactivado hasta que instales la
-CLI de GitHub o indiques su ruta en la tarjeta.
+**Vistas previas de enlaces** y elige **Instalar**. Igual que con GIPHY y KLIPY,
+Parla busca el complemento en el índice firmado de complementos, descarga su
+paquete del lanzamiento propio del complemento en GitHub, comprueba su suma de
+verificación SHA-256 y solo entonces lo instala. Una descarga que no coincide no
+instala nada. No hace falta ningún `gh` local.
 
 La tarjeta muestra el mismo bloque de permisos antes y después de instalar:
 
-- **Este complemento puede ejecutar estos comandos como tú** — cada comando
-  `gh` con el que lee aparece en monoespacio, en el orden que declara el
-  complemento.
-- **También puede publicar en tu nombre, solo cuando pulsas un botón de su
-  panel o ventana. Parla pregunta antes de cada publicación:** — los cinco
-  comandos que escriben, en su propio grupo después de las lecturas.
-  `--body=<tu texto>` y `--title=<tu texto>` son el texto de los campos del
-  panel. Una versión del complemento con **Crear una incidencia a partir del
-  mensaje** añade `gh issue create` a este grupo, así que su tarjeta y su
-  diálogo de instalación muestran un comando más que antes.
-- **Se comunica con GitHub mediante gh, como tú. Parla nunca ve ni guarda un
-  token de GitHub.** — las vistas previas usan tu CLI de GitHub local y su
-  sesión, no una cuenta de Parla.
+- **Este complemento se comunica con GitHub por ti** — `api.github.com`,
+  `github.com` y `raw.githubusercontent.com`, solo por HTTPS.
 - **Muestra vistas previas de** — pull requests, issues, commits, enlaces a
-  archivos, ejecuciones de flujos de trabajo y gists, un patrón por línea. Los
-  enlaces `blob` de cualquier profundidad se muestran como
-  `github.com/*/*/blob/*`.
-- **Abre un panel lateral** — para los pull requests, con cuatro pestañas, y el
-  formulario **New issue**.
-- **Copia al portapapeles cuando pulsas un botón de copiar** — los comandos de
-  inicio de sesión y de checkout.
+  archivos, ejecuciones de workflow y gists, un patrón por línea. Los enlaces
+  blob de cualquier profundidad se muestran como `github.com/*/*/blob/*`.
+- **Abre un panel lateral** — para pull requests, con cuatro pestañas, el
+  formulario **Nuevo issue** y el panel de inicio de sesión.
+- **Copia al portapapeles cuando pulsas un botón de copiar** — el comando de
+  checkout y el código de dispositivo.
 
-La tarjeta también muestra la ruta absoluta de `gh` que Parla pedirá ejecutar.
-Esa ruta exacta es la que se autoriza: si más tarde cambias el ajuste para
-apuntar a otro ejecutable, Parla autoriza la nueva ruta antes de ejecutarlo.
-**Usar la ruta detectada** elimina tu ruta y vuelve a la detectada.
+## Iniciar sesión
 
-## Iniciar sesión con gh
+La primera vista previa, o el botón **Iniciar sesión con GitHub** de su tarjeta,
+abre el panel de inicio de sesión. El complemento oficial lleva el client ID de
+la app OAuth de GitHub de Parla. Es público y ya viene incluido: no hay nada que
+pegar ni configurar, y el complemento no acepta otro. El inicio de sesión usa el
+flujo de dispositivo de GitHub:
 
-Instala la [CLI de GitHub](https://cli.github.com/) y ejecuta `gh auth login` en
-un terminal una vez, antes de usar las vistas previas. Parla nunca pide un token
-de GitHub y nunca lo guarda. Un token que solo hayas definido en `GH_TOKEN` no
-funcionará: Parla limpia el entorno del proceso del complemento dejando solo
-`HOME`, `PATH`, `LANG`, `USER` y `XDG_*` antes de iniciar `gh`.
+1. El panel muestra un código. Abre [github.com/login/device](https://github.com/login/device),
+   introduce el código y autoriza a Parla.
+2. Parla vuelve a comprobarlo cada pocos segundos. Cuando GitHub acepta, el token
+   va al llavero del sistema y el panel muestra el estado de sesión iniciada.
 
-Parla busca `gh` en `PATH` y, en macOS y Linux, en `/opt/homebrew/bin`,
-`/usr/local/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, los shims
-de mise y asdf (`~/.local/share/mise/shims`, o `$MISE_DATA_DIR/shims`;
-`~/.asdf/shims`, o `$ASDF_DATA_DIR/shims`), Nix (`~/.nix-profile/bin`,
-`/run/current-system/sw/bin`, `/nix/var/nix/profiles/default/bin`), MacPorts
-(`/opt/local/bin`), `~/.cargo/bin` y `~/bin`, en ese orden. Una app abierta
-desde el Finder no ve el `PATH` de tu shell, así que estas carpetas se buscan
-aunque tu terminal encuentre `gh` en otro sitio. La ruta absoluta resuelta se
-muestra con la etiqueta **gh encontrado en**. Una ruta que definas en Ajustes
-prevalece sobre todas: `plugins.github.exec.gh` debe ser una ruta
-absoluta (un `~/` inicial es tu carpeta personal) a un archivo ejecutable; una
-ruta relativa, un archivo que no existe, una carpeta o un archivo que no sea
-ejecutable se rechaza con un error bajo el campo que dice cuál es el problema, y
-no se guarda nada. Una ruta guardada que deja de funcionar muestra el mismo
-motivo bajo el campo. Si la instalación falla, la tarjeta dice por qué: `gh` no
-encontrado, sin conexión, un paquete que falta en la versión publicada, un
-paquete que no supera la verificación o un cambio entre el diálogo e Instalar.
-Tras actualizar o mover la CLI de GitHub, Parla comprueba la ruta del ejecutable
-en cada ejecución y te pide confirmar su nueva ubicación en Ajustes antes de
-volver a ejecutarlo; una actualización de Homebrew cambia el archivo real detrás
-de `/opt/homebrew/bin/gh`.
+El código dura 15 minutos. Si caduca o cancelas, el panel ofrece **Reintentar**.
+**Cerrar sesión** borra el token del llavero; un token revocado o caducado hace
+volver la tarjeta de inicio de sesión. Una compilación de desarrollo sin el client
+ID de Parla muestra un mensaje de configuración.
 
-### gh instalado con mise, asdf o Nix
-
-Un `gh` instalado con Nix se encuentra en las carpetas del perfil de Nix de
-arriba. Con asdf se usa el shim de `~/.asdf/shims`. Con mise, haz de `gh` una
-herramienta global (`mise use -g gh`) para que su shim de
-`~/.local/share/mise/shims` lo ejecute desde cualquier carpeta: Parla inicia
-`gh` en una carpeta temporal vacía, así que una versión definida solo en el
-`mise.toml` de un proyecto no se aplica. Parla autoriza y ejecuta el propio
-shim, no el programa `mise` al que enlaza. En lugar del shim puedes indicar en
-Ajustes la ruta del archivo real (`mise which gh` la muestra); vuelve a
-indicarla después de actualizar `gh`.
-
-## Enlaces con vista previa
+## Enlaces que previsualiza
 
 - `github.com/<owner>/<repo>/pull/<n>` — título, estado, autor, rama base,
-  comprobaciones, decisión de revisión, cambios y etiquetas.
+  comprobaciones, decisión de revisión, recuento de cambios y etiquetas.
 - `github.com/<owner>/<repo>/issues/<n>` — título, estado, quién lo abrió y
   cuándo, número de comentarios y personas asignadas.
 - `github.com/<owner>/<repo>/commit/<sha>` — primera línea del mensaje, autor,
-  cuándo y cambios.
-- `github.com/<owner>/<repo>/blob/<ref>/<path>` — las líneas enlazadas, con
-  números de línea. Un fragmento como `#L40` o `#L40-L58` elige las líneas que
-  se muestran; se admiten hasta diez segmentos de ruta después de la ref.
-- `github.com/<owner>/<repo>/actions/runs/<id>` — flujo de trabajo, número de
-  ejecución, estado, rama, trabajos y sus duraciones.
-- `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripción,
-  propietario, nombres de archivo y el primero como código.
+  cuándo y recuento de cambios.
+- `github.com/<owner>/<repo>/blob/<ref>/<path>` — las líneas enlazadas con
+  números de línea. Un fragmento como `#L40` o `#L40-L58` elige las líneas; se
+  admiten hasta diez segmentos de ruta después de la ref.
+- `github.com/<owner>/<repo>/actions/runs/<id>` — workflow, número de ejecución,
+  estado, rama, jobs y sus duraciones.
+- `gist.github.com/<id>` o `gist.github.com/<owner>/<id>` — descripción, dueño,
+  nombres de archivo y el primer archivo como código.
 
-Cuando el complemento muestra una tarjeta para un enlace, la vista previa
-propia del espacio de trabajo para ese enlace se oculta, para que el mismo
-enlace no se previsualice dos veces. Mientras la tarjeta se carga, o si falla,
-la vista previa del espacio de trabajo se mantiene.
+Cuando el complemento muestra una tarjeta para un enlace, la vista previa propia
+del espacio de trabajo para ese enlace se oculta, para no previsualizarlo dos
+veces. Mientras la tarjeta carga, o si falla, se mantiene la vista previa del
+espacio de trabajo.
 
 La tarjeta de un enlace a un archivo tiene **Abrir en el visor de código** bajo
-el código. Abre las líneas que muestra la tarjeta en el visor de código de
-Parla, numeradas como en el archivo (un enlace a `#L40-L58` empieza en la línea
-40), con búsqueda, ajuste de línea y copia. No se vuelve a descargar nada: el
-visor muestra lo que la tarjeta ya cargó, así que una tarjeta recortada por
-**Max lines** se abre solo con esas líneas.
+su código. Abre las líneas que muestra la tarjeta en el visor de Parla,
+numeradas como en el archivo (un enlace a `#L40-L58` empieza en la línea 40), con
+buscar, ajustar y copiar. No se descarga nada otra vez: el visor muestra lo que
+la tarjeta ya cargó, así que una tarjeta recortada por **Máximo de líneas** se
+abre solo con esas líneas.
 
-Un mensaje muestra por sí solo tarjetas para sus tres primeros enlaces. Cuando
+Un mensaje muestra tarjetas para sus tres primeros enlaces por sí solo. Cuando
 tiene más enlaces de GitHub, su menú de acciones (**Más acciones** en la barra
-flotante, o Intro sobre un mensaje seleccionado) tiene una sección **GitHub**
-con **Mostrar las vistas previas de los enlaces**, que dibuja
-tarjetas también para los demás, hasta seis por mensaje. La opción solo aparece
-mientras el complemento está instalado y activado, y solo mientras un enlace
-que puede previsualizar no tiene tarjeta. La misma sección tiene
-[**Crear una incidencia a partir del mensaje**](#crear-una-issue-a-partir-de-un-mensaje).
+al pasar el ratón, o Intro en un mensaje seleccionado) tiene una sección
+**GitHub** con **Mostrar vistas previas de enlaces**, que dibuja
+también las demás, hasta seis por mensaje. La entrada solo aparece mientras el
+complemento está instalado y activo, y mientras un enlace que puede previsualizar
+no tiene tarjeta. La misma sección tiene
+[**Crear issue desde un mensaje**](#crear-un-issue-desde-un-mensaje).
 
 Los enlaces que abren los botones del complemento van solo a github.com y
 gist.github.com.
 
-Un enlace que no coincide con ningún formato muestra «Cannot preview this link»
-sin ejecutar `gh`. Si `gh` no está instalado o no tiene sesión, una tarjeta
-explica el motivo y ofrece **Reintentar**.
+Un enlace sin forma reconocida muestra "No se puede previsualizar este enlace"
+sin llamar a GitHub. Si no has iniciado sesión, una tarjeta lo explica y ofrece
+**Iniciar sesión con GitHub** y **Reintentar**. Si no se encuentra un repositorio
+privado de una organización porque restringe apps OAuth o exige SAML, la tarjeta
+ofrece **Gestionar acceso a GitHub**, que abre la página de la app autorizada
+donde pedir la aprobación de la organización o conceder SSO.
 
-## Comandos que ejecuta
+## La API que llama
 
-Todo pasa por tu propio `gh`; el complemento no tiene token ni acceso a la red
-propios. Parla rechaza todo lo que no esté en las dos listas siguientes. La
-primera solo lee, y puede ejecutarse siempre que se dibuja una vista previa o el
-panel:
-
-```text
-gh pr view <n> -R <owner>/<repo> --json <fields>
-gh pr diff <n> -R <owner>/<repo>
-gh issue view <n> -R <owner>/<repo> --json <fields>
-gh api repos/<owner>/<repo>/<rest>
-gh api gists/<id>
-gh api -X GET -H 'Accept: application/vnd.github.raw+json' repos/<owner>/<repo>/contents/<path> -f ref=<ref>
-gh auth status
-```
-
-`gh api` sin `-X` es una petición GET. El único comando con `-f ref` también
-fija el método a `GET`, así que la ref se envía como campo de consulta. Los
-propietarios, repositorios, números, refs, rutas, fragmentos e ids de gists se
-comprueban antes de llegar a un argumento; se rechazan las opciones inyectadas y
-los intentos de salir de la ruta. Ninguno de estos comandos escribe en GitHub.
-
-La segunda lista escribe. Consulta [Responder y revisar](#responder-y-revisar)
-y [Crear una issue a partir de un mensaje](#crear-una-issue-a-partir-de-un-mensaje)
-para saber cuándo se ejecutan estos cinco comandos:
+Las lecturas son GET y pueden ejecutarse siempre que se dibuja una vista previa
+o el panel:
 
 ```text
-gh pr comment <n> -R <owner>/<repo> --body=<your text>
-gh pr review <n> -R <owner>/<repo> --approve
-gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
-gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
-gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
+GET /repos/<owner>/<repo>/pulls/<n>
+GET /repos/<owner>/<repo>/pulls/<n>/files
+GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n> (diff unificado)
+GET /repos/<owner>/<repo>/issues/<n>
+GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/commits/<sha>/status
+GET /repos/<owner>/<repo>/commits/<sha>
+GET /repos/<owner>/<repo>/actions/runs/<id>
+GET /repos/<owner>/<repo>/actions/runs/<id>/jobs
+GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
+GET /gists/<id>
 ```
 
-## El panel del pull request
+Las tres escrituras se ejecutan solo después del paso de confirmación descrito
+más abajo:
+
+```text
+POST /repos/<owner>/<repo>/issues/<n>/comments
+POST /repos/<owner>/<repo>/pulls/<n>/reviews
+POST /repos/<owner>/<repo>/issues
+```
+
+Los propietarios, repositorios, números, shas, refs, rutas, fragmentos e ids de
+gist se comprueban antes de llegar a una URL; los flags inyectados y el path
+traversal se rechazan. El token viaja en la cabecera `Authorization`, nunca en
+una URL ni en una línea de log.
+
+## El panel de pull request
 
 **Abrir panel del PR** abre un panel lateral con cuatro pestañas: **Resumen**
 (resumen y cuerpo), **Archivos** (árbol de archivos y diff), **Comprobaciones**
-(una fila por comprobación) y **Conversación** (comentarios y revisiones, y
-debajo el formulario de respuesta). Nada del panel fusiona ni cierra un pull
+(una fila por comprobación) y **Conversación** (comentarios y revisiones, y el
+formulario de respuesta debajo). Nada en el panel fusiona ni cierra un pull
 request. Los diffs grandes se recortan para caber en la vista, con una nota
-cuando se omiten archivos o líneas. Cambiar de pestaña no vuelve a ejecutar
-`gh`: el panel muestra lo que ya cargó, y **Refresh** o una publicación vuelven
-a cargar el pull request.
+cuando se dejan archivos o líneas fuera. Cambiar de pestaña no llama a nada: el
+panel muestra lo que cargó, y **Actualizar** o una publicación vuelven a cargar
+el pull request.
 
 La descripción, los comentarios y las revisiones son markdown de GitHub y se
-dibujan como tal: títulos, negrita y cursiva, código en línea, bloques de código
-(las líneas largas se desplazan de lado), listas y listas de tareas, citas,
-alertas, tablas pequeñas y separadores. Las imágenes se muestran como su texto
-alternativo. Un enlace a github.com o gist.github.com se puede pulsar; un enlace
-a cualquier otro sitio se muestra como texto con su dirección detrás y no se
-puede pulsar, porque el complemento solo puede abrir esos dos sitios. Un texto
-muy largo se recorta, con un enlace **Show on GitHub**.
+dibujan como tal: encabezados, negrita y cursiva, código en línea, bloques de
+código (las líneas largas se desplazan en horizontal), listas y listas de tareas,
+citas, avisos, tablas pequeñas y separadores. Las imágenes se muestran como su
+texto alternativo. Un enlace a github.com o gist.github.com se puede pulsar; un
+enlace a otro sitio se muestra como texto con su dirección después y no se puede
+pulsar, porque el complemento solo puede abrir esos dos sitios. Un texto muy
+largo se recorta, con un enlace **Mostrar en GitHub**.
 
 ### En su propia ventana
 
-La cabecera del panel tiene un botón **Abrir en una ventana aparte**, a la
-izquierda de **Cerrar**. Mueve el pull request a una ventana propia y deja libre
-la columna derecha. La ventana muestra las mismas cuatro pestañas y funciona
-igual: el formulario de respuesta, **Actualizar**, los enlaces y los botones de
-copiar. Su cabecera nombra el complemento y el espacio de trabajo. Cerrar la
-ventana cierra la vista, como hace **Cerrar** en el panel. **Permisos**, en el
-panel y en la ventana, abre Ajustes, Complementos, donde la tarjeta del
-complemento indica lo que puede hacer.
+La cabecera del panel tiene un botón **Abrir en una ventana**, a la izquierda de
+**Cerrar**. Mueve el pull request a una ventana propia y libera la columna
+derecha. La ventana muestra las mismas cuatro pestañas y funciona igual: el
+formulario de respuesta, **Actualizar**, los enlaces y los botones de copiar. Su
+cabecera nombra el complemento y el espacio de trabajo. Cerrar la ventana cierra
+la vista, como **Cerrar** en el panel. **Permisos**, en el panel y en la ventana,
+abre Ajustes, Complementos, donde la tarjeta del complemento lista lo que puede
+hacer.
 
-Desactivar el complemento, desinstalarlo, cambiar lo que puede ejecutar o un fallo cierra al instante sus paneles y ventanas y cancela cualquier pregunta pendiente; nada de lo que dejó abierto puede publicar después. Una publicación que ya permitiste y que ya empezó termina igualmente. Cambiar los ajustes del propio complemento también cierra sus paneles y ventanas abiertos.
+Desactivar el complemento, desinstalarlo, cambiar a qué puede llegar o un fallo
+cierran sus paneles y ventanas de inmediato. Una publicación que ya confirmaste
+y que ha empezado termina igualmente. Cambiar los ajustes del complemento
+también cierra sus paneles y ventanas abiertos.
 
-**Copia al portapapeles** pone el comando `gh pr checkout <n>` del pull request
-en el portapapeles. Cuando `gh` no tiene sesión, su tarjeta también puede copiar
-`gh auth login`.
+**Copia al portapapeles** pone el comando `gh pr checkout <n>` de un pull request
+en el portapapeles. El panel de inicio de sesión también puede copiar el código
+de dispositivo.
 
 ## Responder y revisar
 
-La pestaña **Conversación** termina con un campo **Reply** (respuesta) y,
-debajo, los botones **Reply**, **Approve**, **Request changes** y **Open on
-GitHub**. Los tres primeros actúan en tu nombre, a través de tu propio `gh` y su
-sesión: lo que publican aparece en GitHub con tu cuenta, igual que si hubieras
-ejecutado el comando en una terminal.
+La pestaña **Conversación** termina con un campo **Responder** y, debajo, los
+botones **Responder**, **Aprobar**, **Solicitar cambios** y **Abrir en GitHub**.
+Los tres primeros actúan como tú mediante la API de GitHub: lo que publican
+aparece en GitHub con tu cuenta.
 
-- **Reply** publica el texto como comentario en el pull request. Con el campo
-  vacío no hace nada.
-- **Approve** aprueba el pull request. El texto del campo, si lo hay, se envía
+- **Responder** publica el texto como comentario en el pull request. Con el
+  campo vacío no hace nada.
+- **Aprobar** aprueba el pull request. El texto del campo, si lo hay, se envía
   como comentario de la revisión.
-- **Request changes** pide cambios. Necesita un texto: sin él, el panel muestra
-  «Write what should change first.» y no ejecuta nada.
+- **Solicitar cambios** pide cambios. Necesita un texto: sin él, el panel muestra
+  "Escribe primero qué debe cambiar." y no hace nada.
 
-Antes de ejecutar cualquiera de los tres, Parla te pregunta en su propia ventana
-de confirmación, la misma que usa para cada escritura que pide un cliente MCP o
-un complemento. Es una ventana de Parla, no algo que dibuje el complemento, y se
-abre por delante del panel o de la ventana del complemento. Muestra el nombre
-del complemento, el comando exacto sin tu texto (por ejemplo
-`gh pr review 385 -R owner/repo --approve`), que se ejecuta en tu nombre
-mediante `gh` en este equipo y, bajo **Texto exacto**, exactamente lo que se va
-a publicar. **Denegar** es la respuesta por defecto y Escape deniega.
-**Permitir** está bloqueado durante el primer segundo, para que un clic o una
-tecla sin querer no publiquen nada. Una ventana sin respuesta durante dos
-minutos se cierra y cuenta como un no. Cada publicación pregunta: no hay
-«permitir sin preguntar» para los comandos.
+La primera pulsación comprueba el texto y dibuja un paso de confirmación en el
+panel: **¿Publicar esto como tú?** con **Publicar** y **Seguir editando**.
+**Seguir editando** vuelve al formulario con tu texto todavía ahí. **Publicar**
+lo envía. Toda publicación pregunta: no hay "publicar sin preguntar".
 
-Si deniegas, `gh` no se ejecuta, el panel muestra «Not posted.» encima del
-campo y tu texto se queda donde estaba.
+Si eliges **Seguir editando**, no se envía nada. Si GitHub lo rechaza, el panel
+muestra el motivo sobre el campo (que GitHub no es accesible, que hubo demasiadas
+peticiones, que no se encontró el pull request, o la primera línea del mensaje de
+GitHub, como que no puedes aprobar tu propio pull request) y conserva tu texto.
 
-Cuando GitHub lo acepta, un aviso dice «Reply posted», «Pull request approved» o
-«Changes requested», el panel vuelve a cargar el pull request y el campo se
-vacía. La vista previa de ese pull request debajo del mensaje también se vuelve
-a obtener. Cuando no lo acepta, el panel muestra el motivo encima del campo (que
-`gh` no tiene sesión, que hubo demasiadas peticiones, que no se encontró el pull
-request, o la primera línea de lo que dijo `gh`, por ejemplo que no puedes
-aprobar tu propio pull request) y conserva tu texto.
+Cuando GitHub lo acepta, un aviso dice "Respuesta publicada", "Pull request
+aprobado" o "Cambios solicitados", el panel vuelve a cargar el pull request y el
+campo se vacía. La vista previa de ese pull request bajo el mensaje también se
+vuelve a cargar.
 
-Estos cuatro comandos, y `gh issue create` más abajo, son los únicos que
-escriben, y el texto es siempre el valor de `--body=` (o `--title=`), pasado
-como un solo argumento:
+Las escrituras nunca se ejecutan mientras se dibuja una vista previa, cuando una
+tarjeta se actualiza sola o en segundo plano. **Abrir en GitHub** abre el pull
+request en el navegador.
 
-```text
-gh pr comment <n> -R <owner>/<repo> --body=<your text>
-gh pr review <n> -R <owner>/<repo> --approve
-gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
-gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
-```
+## Crear un issue desde un mensaje
 
-Las escrituras solo se ejecutan cuando pulsas un botón y después permites la
-publicación. Parla ejecuta uno de estos comandos únicamente mientras el
-complemento atiende algo que acabas de hacer en su panel o ventana (pulsar uno
-de esos botones), nunca mientras se dibuja una vista previa, cuando una tarjeta
-se actualiza sola o en segundo plano, y pregunta por seis de ellos por minuto
-como máximo. **Open on GitHub** abre el pull request en tu navegador.
+El menú de acciones de un mensaje (**Más acciones** en la barra al pasar el ratón,
+o Intro en un mensaje seleccionado) tiene **Crear issue desde un mensaje** en su
+sección **GitHub**. La entrada solo aparece mientras el complemento
+está instalado y activo.
 
-## Crear una issue a partir de un mensaje
-
-El menú de acciones de un mensaje (**Más acciones** en la barra flotante, o
-Intro sobre un mensaje seleccionado) tiene **Crear una incidencia a partir del
-mensaje** en su sección **GitHub**. La opción solo aparece mientras el
-complemento está instalado y activado y Parla encuentra `gh`.
-
-Abre el panel **New issue**, rellenado a partir del mensaje. Todavía no se envía
+Abre el panel **Nuevo issue**, rellenado desde el mensaje. Todavía no se envía
 nada a GitHub:
 
-- **Repository** (repositorio) — los repositorios de los enlaces de GitHub del
-  mensaje, con el primero elegido. **Or another repository** acepta cualquier
-  otro, escrito como `owner/repo`; uno escrito tiene prioridad. Un mensaje sin
-  enlaces de GitHub solo tiene ese campo.
-- **Title** (título) — la primera línea del mensaje, hasta 256 caracteres.
-- **Description** (descripción) — el mensaje entero y, debajo, el enlace de
-  vuelta al mensaje.
+- **Repositorio** — los repositorios de los enlaces de GitHub del mensaje, el
+  primero elegido. **O otro repositorio** acepta cualquier otro, escrito como
+  `owner/repo`; el escrito gana. Un mensaje sin enlaces de GitHub solo tiene ese
+  campo.
+- **Título** — la primera línea del mensaje, hasta 256 caracteres.
+- **Descripción** — el mensaje completo y, debajo, el enlace de vuelta al
+  mensaje.
 
-Cambia lo que quieras y pulsa **Create issue**. Parla te pregunta antes en la
-misma ventana de confirmación que para una respuesta: el comando muestra el
-repositorio y el título enteros, por ejemplo
-`gh issue create -R owner/repo '--title=Crash on start' --body=…`, y la
-descripción aparece bajo **Texto exacto**. Solo después de **Permitir** Parla
-ejecuta:
+Cambia lo que quieras y pulsa **Crear issue**. El panel muestra **¿Crear este
+issue como tú?** con **Crear issue** y **Seguir editando**. Solo después de la
+segunda pulsación Parla envía el issue por POST. Sin repositorio, título o
+descripción, el panel dice qué falta y no envía nada.
 
-```text
-gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
-```
-
-El título y la descripción se pasan cada uno como un solo argumento, nunca a
-través de un shell, así que nada de lo que contienen se lee como otro argumento
-u otra orden. Sin repositorio, título o descripción, el panel dice lo que falta
-y no ejecuta nada.
-
-Cuando `gh` crea la issue, un aviso dice «Issue created» y el panel muestra la
-dirección de la nueva issue con **Open on GitHub**. Si deniegas, no se ejecuta
-nada y el panel dice «Not created.» con tu texto todavía en el formulario; si
-`gh` la rechaza, el panel muestra el motivo, como en una respuesta. **Cancel**
-cierra el panel y no ejecuta nada.
+Cuando GitHub crea el issue, un aviso dice "Issue creado" y el panel muestra la
+dirección del nuevo issue con **Abrir en GitHub**. Si GitHub lo rechaza, el panel
+muestra el motivo, como en una respuesta. **Cancelar** cierra el panel y no envía
+nada.
 
 ## Ajustes
 
 En **Ajustes > Complementos > Vistas previas de enlaces**, la tarjeta instalada
 tiene interruptores para **Expandir vistas previas automáticamente** y **Mostrar
-código de los archivos enlazados**, y un control de pasos para **Líneas máximas**.
-Los valores por defecto y el rango de 5 a 200 proceden del manifiesto del
-complemento:
+código en enlaces a archivos**, y un selector para **Máximo de líneas**. Los
+valores por defecto y el rango 5–200 vienen del manifiesto del complemento:
 
-| Clave                               | Qué hace                                                        |
-| ----------------------------------- | --------------------------------------------------------------- |
-| `plugins.github.config.auto_expand` | Activado por defecto; si se desactiva, muestra **Vista previa** |
-| `plugins.github.config.show_code`   | Activado por defecto; si se desactiva, muestra solo metadatos   |
-| `plugins.github.config.max_lines`   | Líneas mostradas a la vez, de 5 a 200; 40 por defecto           |
+| Clave                               | Qué hace                                                  |
+| ----------------------------------- | --------------------------------------------------------- |
+| `plugins.github.config.auto_expand` | Activo por defecto; si se apaga, muestra **Vista previa** |
+| `plugins.github.config.show_code`   | Activo por defecto; si se apaga, solo metadatos           |
+| `plugins.github.config.max_lines`   | Líneas mostradas a la vez, 5–200; 40 por defecto          |
 
 El id del complemento antes era `github-previewer`. Si lo instalaste con ese id,
 Parla lo pasa a `github` la próxima vez que carga tus complementos: instala el
@@ -322,22 +250,23 @@ paquete nuevo con los permisos que ya aceptaste, conserva tus ajustes, tu ruta
 de `gh` y si estaba activado, y quita el antiguo. Si la descarga falla, Parla lo
 vuelve a intentar en el siguiente arranque.
 
-## Desinstalarlo
+## Desinstalar
 
 Elige **Desinstalar** en el complemento en **Ajustes > Complementos**. Eso borra
-sus archivos, sus ajustes y la autorización. Si lo vuelves a instalar, Parla
-descarga el complemento de nuevo.
+sus archivos, sus ajustes y el permiso. Instalarlo otra vez vuelve a descargar el
+complemento. El token de GitHub es aparte: **Cerrar sesión** en su panel lo borra
+del llavero.
 
 ## Límites
 
-- El primer segmento de la ruta de un enlace `blob` es la ref: en
-  `blob/feature/foo/README.md` la ref es `feature`. No se admiten refs que
-  contengan `/`.
-- Las rutas de archivo con más de diez segmentos después de la ref no tienen
-  vista previa.
-- Una configuración que solo define `GH_TOKEN` no funciona. El proceso del
-  complemento recibe solo `HOME`, `PATH`, `LANG`, `USER` y `XDG_*`; inicia sesión
-  con `gh auth login` en un terminal.
+- El primer segmento de ruta de un enlace blob es la ref: en
+  `blob/feature/foo/README.md` la ref es `feature`. Las refs con `/` no son
+  compatibles.
+- Las rutas de archivo con más de diez segmentos después de la ref no se
+  previsualizan.
+- El client ID del complemento oficial es el de Parla y no se puede sustituir
+  desde la app. Una compilación de desarrollo sin él muestra un mensaje de
+  configuración.
+- Un token revocado o caducado hace volver la tarjeta de inicio de sesión.
 
-Consulta [Ajustes](/parla/es/docs/settings/) para ver todas las claves de los
-complementos.
+Consulta [Ajustes](/parla/docs/settings/) para todas las claves de complementos.

@@ -1,7 +1,7 @@
 //! "Create issue from message": the "New issue" panel. The app hands the
 //! plugin a message the user picked the action on ([`ids::ISSUE_DRAFT`]);
 //! the panel shows a form filled in from it, and only its **Create issue**
-//! button runs `gh issue create`, which the app asks the user about first.
+//! button draws a confirmation step, then creates the issue over the API.
 
 use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, Choice, Tone, button, callout, caption, column, form as form_node,
@@ -103,7 +103,31 @@ fn clip_bytes(text: &str, max: usize) -> &str {
 /// created. Every field keeps its id and the value the user left in it, so
 /// the host keeps what was typed when the form is drawn again.
 pub fn form(draft: &Draft, notice: Option<&Notice>) -> Builder {
-    let mut fields = form_node(ids::ISSUE_FORM);
+    column()
+        .id(ids::ISSUE_PANEL)
+        .child(heading(strings::ISSUE_HEADING))
+        .child(caption(strings::ISSUE_INTRO))
+        .children(notice.map(|notice| match notice {
+            Notice::Warning(text) => callout(Tone::Warning, text.clone()),
+            Notice::Error(text) => {
+                callout(Tone::Danger, text.clone()).title(strings::ISSUE_NOT_CREATED)
+            }
+        }))
+        .child(fields(draft, ids::ISSUE_FORM, false))
+}
+
+/// The confirmation step: the same fields and the same values, with Create
+/// issue posting and Keep editing going back to the form.
+pub fn confirm(draft: &Draft) -> Builder {
+    column()
+        .id(ids::ISSUE_PANEL)
+        .child(heading(strings::ISSUE_HEADING))
+        .child(callout(Tone::Warning, strings::CONFIRM_ISSUE).title(strings::ISSUE_CREATE_NOW))
+        .child(fields(draft, ids::ISSUE_CONFIRM_FORM, true))
+}
+
+fn fields(draft: &Draft, form_id: &str, confirming: bool) -> Builder {
+    let mut fields = form_node(form_id);
     let other = if draft.repos.is_empty() {
         strings::ISSUE_REPO_LABEL
     } else {
@@ -131,28 +155,26 @@ pub fn form(draft: &Draft, notice: Option<&Notice>) -> Builder {
                 .value(draft.typed.clone()),
         )
         .child(input(ids::ISSUE_TITLE, strings::ISSUE_TITLE_LABEL).value(draft.title.clone()))
-        .child(textarea(ids::ISSUE_BODY, strings::ISSUE_BODY_LABEL).value(draft.body.clone()))
-        .child(
+        .child(textarea(ids::ISSUE_BODY, strings::ISSUE_BODY_LABEL).value(draft.body.clone()));
+    if confirming {
+        fields.child(
+            row()
+                .child(
+                    button(ids::ISSUE_CONFIRM, strings::ISSUE_CREATE_NOW).look(ButtonLook::Primary),
+                )
+                .child(button(ids::ISSUE_BACK, strings::KEEP_EDITING).look(ButtonLook::Ghost)),
+        )
+    } else {
+        fields.child(
             row()
                 .child(button(ids::ISSUE_CREATE, strings::ISSUE_CREATE).look(ButtonLook::Primary))
                 .child(button(ids::ISSUE_CANCEL, strings::ISSUE_CANCEL).look(ButtonLook::Ghost)),
-        );
-    column()
-        .id(ids::ISSUE_PANEL)
-        .child(heading(strings::ISSUE_HEADING))
-        .child(caption(strings::ISSUE_INTRO))
-        .children(notice.map(|notice| match notice {
-            Notice::Warning(text) => callout(Tone::Warning, text.clone()),
-            Notice::Error(text) => {
-                callout(Tone::Danger, text.clone()).title(strings::ISSUE_NOT_CREATED)
-            }
-            Notice::Declined => callout(Tone::Muted, strings::ISSUE_NOT_CREATED_DECLINED),
-        }))
-        .child(fields)
+        )
+    }
 }
 
-/// The panel after gh created the issue: its address and a button that
-/// opens it, when gh printed one.
+/// The panel after GitHub created the issue: its address and a button that
+/// opens it, when the answer has one.
 pub fn created(url: Option<&str>) -> Builder {
     let mut actions = row();
     let mut panel = column()

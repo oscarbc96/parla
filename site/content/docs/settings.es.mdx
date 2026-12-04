@@ -296,14 +296,13 @@ Escribe), el límite de memoria y el `plugin.toml` del complemento, de solo
 lectura. **Instalar** en el diálogo (o Intro) lo instala con exactamente esos
 permisos; **Cancelar** (o Escape) borra el paquete descargado y no cambia nada.
 
-| Clave                    | Qué hace                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------ |
-| `gifs.providers`         | Las pestañas del selector, en orden: ids de proveedores oficiales y `my-gifs`; el resto se omite |
-| `gifs.folder`            | La carpeta que muestra la pestaña Mis GIF, por ejemplo `~/Pictures/GIFs`; `null` para ninguna    |
-| `plugins.<id>.enabled`   | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados                   |
-| `plugins.github.exec.gh` | Ruta absoluta (o `~/...`) a la CLI de GitHub local en lugar de detectarla                        |
-| `gifs.rating`            | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
-| `gifs.send_as`           | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
+| Clave                  | Qué hace                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `gifs.providers`       | Las pestañas del selector, en orden: ids de proveedores oficiales y `my-gifs`; el resto se omite |
+| `gifs.folder`          | La carpeta que muestra la pestaña Mis GIF, por ejemplo `~/Pictures/GIFs`; `null` para ninguna    |
+| `plugins.<id>.enabled` | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados                   |
+| `gifs.rating`          | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
+| `gifs.send_as`         | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
 
 ## IA y MCP
 

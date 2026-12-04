@@ -53,7 +53,7 @@ fn catalog() -> Vec<Listing> {
         listing(
             "github",
             "GitHub",
-            "Previews pasted github.com links with your local gh.",
+            "Previews pasted github.com links over the GitHub API.",
             OfficialKind::Renderer,
             Some("0.1.0"),
             Some("0.1.0"),
@@ -175,14 +175,7 @@ fn chips_come_from_the_manifest() {
     let gh = official::manifest("github").expect("the catalog's manifest");
     assert_eq!(
         chips(&gh),
-        [
-            Chip::Exec {
-                program: "gh".into(),
-                writes: true
-            },
-            Chip::Panel,
-            Chip::Clipboard,
-        ]
+        [Chip::Network { hosts: 3 }, Chip::Panel, Chip::Clipboard]
     );
 }
 

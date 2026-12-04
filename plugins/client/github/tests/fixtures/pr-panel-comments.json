@@ -1,0 +1,20 @@
+[
+  {
+    "id": "IC_1",
+    "user": {
+      "login": "atanaka"
+    },
+    "body": "Darker than the brand orange, but it passes 3:1. Fine by me.",
+    "created_at": "2026-11-28T08:14:00Z",
+    "html_url": "https://github.com/northwind/parla/pull/385#issuecomment-1"
+  },
+  {
+    "id": "IC_2",
+    "user": {
+      "login": "mvidal"
+    },
+    "body": "Docs still say Paper.",
+    "created_at": "2026-11-28T08:40:00Z",
+    "html_url": "https://github.com/northwind/parla/pull/385#issuecomment-2"
+  }
+]

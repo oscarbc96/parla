@@ -1,11 +1,11 @@
 //! What a github.com link points at. Every piece taken from the URL is
-//! checked here before it can reach a `gh` argument: nothing that is not a
+//! checked here before it can reach an API path: nothing that is not a
 //! [`Target`] is ever run.
 
 /// Longest URL the plugin looks at.
 const MAX_URL: usize = 2_048;
-/// Longest file path, so the `repos/.../contents/<path>` argument stays
-/// under the host's 1 KB argument cap.
+/// Longest file path, so a GitHub contents URL stays comfortably under the
+/// host's 8 KB URL cap.
 const MAX_PATH: usize = 800;
 const MAX_LINE: u32 = 10_000_000;
 

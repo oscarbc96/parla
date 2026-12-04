@@ -1599,24 +1599,26 @@ fn preview_actions() -> Arc<ViewTree> {
     t.arc()
 }
 
-/// The sign-in callout the previewer shows before it can use `gh`.
+/// The sign-in callout the previewer shows before it can use the API.
 fn preview_sign_in() -> Arc<ViewTree> {
     let mut t = TreeBuilder::new(ViewNodeKind::Column);
     t.add(
         0,
         ViewNodeKind::Callout(CalloutBlock {
             tone: Tone::Warning,
-            title: Some("gh is not signed in".into()),
-            text: "Previews use your local gh CLI. Parla never stores a GitHub token.".into(),
+            title: Some("Not signed in to GitHub".into()),
+            text: "Sign in with GitHub to preview links and post from the panel. \
+                   Parla keeps the token in your system keychain."
+                .into(),
         }),
     );
     let actions = t.add(0, ViewNodeKind::Row);
-    t.add(
+    t.id(
         actions,
-        ViewNodeKind::Text(vec![vcode_span("gh auth login")]),
+        "sign-in",
+        vbutton("Sign in to GitHub", ButtonLook::Primary),
     );
-    t.id(actions, "copy", vbutton("Copy", ButtonLook::Default));
-    t.id(actions, "retry", vbutton("Retry", ButtonLook::Ghost));
+    t.id(actions, "retry", vbutton("Retry", ButtonLook::Primary));
     t.arc()
 }
 

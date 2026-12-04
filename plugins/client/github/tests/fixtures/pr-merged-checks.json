@@ -1,0 +1,12 @@
+{
+  "total_count": 1,
+  "check_runs": [
+    {
+      "name": "build",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    }
+  ]
+}

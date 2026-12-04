@@ -1,6 +1,6 @@
-about = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
+about = Mostra previsualitzacions d'enllaços de GitHub amb l'API de GitHub.
 settings-title = GitHub
-settings-description = Mostra pull requests, incidències, commits i fitxers de GitHub com a previsualitzacions sota els missatges. Fa servir la teva comanda local gh i pot publicar una resposta o una revisió quan ho demanes.
+settings-description = Mostra pull requests, incidències, commits i fitxers de GitHub com a previsualitzacions sota els missatges. Fa servir l'API de GitHub amb el teu propi inici de sessió i pot publicar una resposta o una revisió després que ho confirmis.
 setting-auto-expand = Expandir les previsualitzacions automàticament
 setting-show-code = Mostrar el codi dels fitxers enllaçats
 setting-max-lines = Línies màximes
@@ -27,3 +27,6 @@ gh-your-text = el teu text
 gh-patterns-heading = Mostra previsualitzacions de
 gh-panel = Obre un panell lateral
 gh-clipboard = Copia al porta-retalls quan premes un botó de copiar
+network-heading = Aquest connector es comunica amb GitHub per tu
+network-line = Fa servir api.github.com i github.com per HTTPS amb el teu inici de sessió de GitHub. El testimó es queda al teu clauer del sistema.
+network-writes = Pot publicar en nom teu, només després d'una confirmació al seu propi panell.

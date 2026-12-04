@@ -64,38 +64,33 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
     assert!(official::get("nope").is_none());
 }
 
-/// The renderer's catalog card describes the packaged manifest: its exec
-/// shapes and URL patterns, but no API key or network host.
+/// The renderer's catalog card describes the packaged manifest: its network
+/// hosts and URL patterns, but no API key or local program.
 #[test]
 fn the_github_card_matches_its_manifest() {
     let o = official::get("github").expect("renderer plugin");
     assert_eq!(o.kind, official::OfficialKind::Renderer);
     assert!(o.key_url.is_none());
-    assert!(o.hosts.is_empty());
+    assert_eq!(
+        o.hosts,
+        ["api.github.com", "github.com", "raw.githubusercontent.com"]
+    );
     let manifest = plugin_manifest("github");
-    assert!(manifest.capabilities.network.is_empty());
+    assert!(manifest.capabilities.exec.is_empty());
+    let hosts: Vec<&str> = manifest
+        .capabilities
+        .network
+        .iter()
+        .map(|host| host.as_str())
+        .collect();
+    assert_eq!(
+        hosts,
+        ["api.github.com", "github.com", "raw.githubusercontent.com"]
+    );
     assert_eq!(manifest.contributions.media_providers.len(), 0);
     assert_eq!(manifest.contributions.renderers.len(), 1);
-
-    let shapes: Vec<String> = manifest
-        .capabilities
-        .exec
-        .iter()
-        .flat_map(|rule| {
-            assert_eq!(rule.program, "gh");
-            rule.allow.iter().map(|shape| {
-                let shape = shape
-                    .0
-                    .iter()
-                    .map(|part| part.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                format!("{} {}", rule.program, shape)
-            })
-        })
-        .collect();
     let catalog_manifest = official::manifest("github").expect("catalog manifest");
-    assert_eq!(shapes, github_exec_lines(&catalog_manifest));
+    assert!(github_exec_lines(&catalog_manifest).is_empty());
 
     let patterns: Vec<&str> = manifest.contributions.renderers[0]
         .patterns

@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -14,7 +14,6 @@ use gpui::{
 };
 use i18n::LocalePref;
 use parla::plugins::download::{DownloadError, Downloader};
-use parla::plugins::exec::ExecResolver;
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::official;
 
@@ -26,7 +25,7 @@ use parla::settings_window::{
     github_exec_write_lines, github_pattern_lines, mcp_client_config, step,
 };
 use settings::{ConfigPaths, JoinWith, SettingsStore, WorkspaceKey};
-use store::{AppStore as _, MemoryAppStore};
+use store::MemoryAppStore;
 
 fn setup(cx: &mut TestAppContext) -> (tempfile::TempDir, ConfigPaths) {
     let dir = tempfile::tempdir().unwrap();
@@ -420,40 +419,29 @@ fn plugin_browser_install_asks_for_consent_first(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("settings-gif-giphy-install").is_some());
 }
 
-/// Without gh the browser's GitHub card disables Install and says
-/// why, like the page's own card; with gh it is enabled.
+/// The GitHub previewer talks to the API, so Install does not wait for a
+/// local `gh`, even when one is not found on this machine.
 #[gpui::test]
-fn plugin_browser_disables_install_without_gh(cx: &mut TestAppContext) {
+fn plugin_browser_installs_the_github_previewer_without_gh(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     if official::get("github").is_none() {
         eprintln!("skipped: the GitHub plugin is not in the catalog");
         return;
     }
-    // The signed index lists the plugin, so the browser offers it.
+    // The signed test index lists the plugin, so the browser offers it.
     empty_plugin_manager(cx, &paths);
-    let pin = |cx: &mut gpui::App, detected: Option<PathBuf>| {
+    cx.update(|cx| {
         cx.set_global(GithubExecState {
-            detected,
+            detected: None,
             user_path: String::new(),
             path_problem: None,
             installed: false,
             enabled: false,
         });
-    };
-    cx.update(|cx| pin(cx, None));
+    });
     let (view, vcx) = open_on(cx, &paths, Page::Plugins);
     click(vcx, "settings-plugins-browse");
     assert!(vcx.update(|_, cx| view.read(cx).plugin_browser_open()));
-    assert!(
-        vcx.debug_bounds("plugin-browser-github-install-disabled")
-            .is_some()
-    );
-    assert!(vcx.debug_bounds("plugin-browser-github-missing").is_some());
-    assert!(vcx.debug_bounds("plugin-browser-github-install").is_none());
-
-    vcx.update(|_, cx| pin(cx, Some(PathBuf::from("/usr/local/bin/gh"))));
-    view.update(vcx, |_, cx| cx.notify());
-    draw(vcx);
     assert!(vcx.debug_bounds("plugin-browser-github-install").is_some());
     assert!(vcx.debug_bounds("plugin-browser-github-missing").is_none());
 }
@@ -1200,36 +1188,13 @@ fn github_plugin_settings_write_their_keys_and_bounds() {
 #[test]
 fn github_permission_block_comes_from_the_manifest() {
     let manifest = official::manifest("github").expect("catalog manifest");
-    let exec = github_exec_lines(&manifest);
-    assert_eq!(exec.len(), 7, "one line per allowed argv shape: {exec:?}");
-    assert!(exec.contains(&"gh pr view * -R * --json *".to_owned()));
-    assert!(exec.contains(&"gh auth status".to_owned()));
     assert!(
-        exec.iter().all(|line| line.starts_with("gh ")),
-        "no shape runs another program"
-    );
-
-    // What it can post is its own list, after the reads, with the free
-    // text spelled for a reader instead of `**`.
-    let writes = github_exec_write_lines(&manifest, "your text");
-    assert_eq!(
-        writes,
-        [
-            "gh pr comment * -R * --body=<your text>",
-            "gh pr review * -R * --approve",
-            "gh pr review * -R * --approve --body=<your text>",
-            "gh pr review * -R * --request-changes --body=<your text>",
-            "gh issue create -R * --title=<your text> --body=<your text>",
-        ]
+        github_exec_lines(&manifest).is_empty(),
+        "the plugin runs no local program"
     );
     assert!(
-        exec.iter().all(|line| !writes.contains(line)),
-        "no command is listed as both a read and a write"
-    );
-    assert!(
-        exec.iter()
-            .all(|line| !line.contains("comment") && !line.contains("review")),
-        "the read list holds no write: {exec:?}"
+        github_exec_write_lines(&manifest, "your text").is_empty(),
+        "the plugin posts over its network grant"
     );
 
     let patterns = github_pattern_lines(&manifest);
@@ -1252,19 +1217,28 @@ fn github_permission_block_comes_from_the_manifest() {
     );
     assert!(manifest.capabilities.panel);
     assert!(manifest.capabilities.clipboard_write);
-    assert!(manifest.capabilities.network.is_empty());
+    let hosts: Vec<&str> = manifest
+        .capabilities
+        .network
+        .iter()
+        .map(|host| host.as_str())
+        .collect();
+    assert_eq!(
+        hosts,
+        ["api.github.com", "github.com", "raw.githubusercontent.com"]
+    );
 
     let settings: Vec<_> = manifest.settings.iter().map(|s| s.key.as_str()).collect();
     assert_eq!(settings, ["auto_expand", "show_code", "max_lines"]);
 }
 
 #[gpui::test]
-fn github_card_layout_keeps_the_path_block_and_permission_card_readable(cx: &mut TestAppContext) {
+fn github_card_lists_the_network_grant_not_a_program_path(cx: &mut TestAppContext) {
     let (_dir, paths) = setup(cx);
     empty_plugin_manager(cx, &paths);
     std::fs::write(
         &paths.settings,
-        r#"{"plugins":{"github":{"enabled":true,"exec":{"gh":"/example/gh"}}}}"#,
+        r#"{"plugins":{"github":{"enabled":true}}}"#,
     )
     .unwrap();
     let (view, vcx) = open_on(cx, &paths, Page::Plugins);
@@ -1272,298 +1246,31 @@ fn github_card_layout_keeps_the_path_block_and_permission_card_readable(cx: &mut
     view.update(vcx, |_, cx| cx.notify());
     vcx.run_until_parked();
 
-    let mut bounds = |id| {
-        vcx.debug_bounds(id)
-            .unwrap_or_else(|| panic!("{id} is drawn"))
-    };
-    let card = bounds("settings-plugin-github-card");
-    let label = bounds("settings-plugin-gh-path-label");
-    let help = bounds("settings-plugin-gh-path-help");
-    let row = bounds("settings-plugin-gh-path-row");
-    let field = bounds("settings-plugin-gh-path");
-    let status = bounds("settings-plugin-gh-status");
-    let permissions = bounds("settings-plugin-gh-permissions");
-    let install = bounds("settings-plugin-github-install-disabled");
-    let writes = bounds("settings-plugin-gh-writes");
-
+    let card = vcx
+        .debug_bounds("settings-plugin-github-card")
+        .expect("the card is drawn");
+    let permissions = vcx
+        .debug_bounds("settings-plugin-gh-permissions")
+        .expect("the permission block is drawn");
     assert!(
-        writes.origin.y > permissions.origin.y && writes.bottom() <= permissions.bottom(),
-        "the write commands are a group inside the permission block"
+        permissions.size.height > px(60.0),
+        "the network grant and the patterns get their own lines"
     );
     assert!(
-        writes.size.height > px(60.0),
-        "the sentence and each of the four write commands get a line"
-    );
-    assert!(label.bottom() <= help.origin.y, "label is above its help");
-    assert!(help.bottom() <= row.origin.y, "both sit above the row");
-    assert!(
-        row.size.width > card.size.width * 0.8,
-        "the field, Save and Clear share a full-width row"
+        vcx.debug_bounds("settings-plugin-gh-path-row").is_none(),
+        "no program path is asked for"
     );
     assert!(
-        field.size.width > row.size.width * 0.45,
-        "the text field is not squeezed by the buttons"
+        vcx.debug_bounds("settings-plugin-gh-status").is_none(),
+        "no program status is shown"
     );
-    assert!(status.origin.y >= row.bottom(), "status follows the row");
-    assert!(
-        permissions.origin.y >= status.bottom(),
-        "the permission block follows the status"
-    );
-    assert!(
-        permissions.size.height > px(100.0),
-        "every command and pattern gets its own line"
-    );
+    let install = vcx
+        .debug_bounds("settings-plugin-github-install-enabled")
+        .expect("Install does not wait for a program");
     assert!(
         install.bottom() <= card.bottom(),
         "Install stays in the card"
     );
-}
-
-#[test]
-fn github_install_follows_the_resolved_gh_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = ConfigPaths::at(dir.path());
-
-    // A relative override is invalid: it cannot fall back to a different gh.
-    std::fs::write(
-        &paths.settings,
-        r#"{"plugins":{"github":{"exec":{"gh":"relative/gh"}}}}"#,
-    )
-    .unwrap();
-    assert!(
-        ExecResolver::new(&paths.settings)
-            .resolve("github", "gh")
-            .is_none()
-    );
-
-    let gh = dir.path().join("gh");
-    std::fs::write(&gh, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let found = serde_json::json!({
-        "plugins": {
-            "github": { "exec": { "gh": gh.to_string_lossy() } }
-        }
-    });
-    std::fs::write(&paths.settings, found.to_string()).unwrap();
-    assert_eq!(
-        ExecResolver::new(&paths.settings).resolve("github", "gh"),
-        Some(gh.canonicalize().unwrap())
-    );
-
-    // The manager agrees with the disabled button: without gh it stages no
-    // package at all.
-    if official::get("github").is_some() {
-        let missing = dir.path().join("settings-missing.json");
-        std::fs::write(
-            &missing,
-            r#"{"plugins":{"github":{"exec":{"gh":"relative/gh"}}}}"#,
-        )
-        .unwrap();
-        let config = ManagerConfig::new(paths.root.join("cache"), missing)
-            .with_plugins_dir(paths.plugins_dir.clone())
-            .with_store(Arc::new(MemoryAppStore::default()));
-        let manager = indexed_manager(config, &[], Vec::new());
-        // Refused before downloading, with the reason the card shows.
-        let err = futures::executor::block_on(manager.prepare_install("github")).unwrap_err();
-        assert_eq!(
-            err,
-            parla::plugins::InstallFailure::ProgramMissing("gh".into())
-        );
-    }
-}
-
-#[gpui::test]
-fn github_install_state_follows_the_resolved_gh(cx: &mut TestAppContext) {
-    if official::get("github").is_none() {
-        return;
-    }
-    let (_dir, paths) = setup(cx);
-    empty_plugin_manager(cx, &paths);
-    std::fs::write(
-        &paths.settings,
-        r#"{"plugins":{"github":{"exec":{"gh":"/example/gh"}}}}"#,
-    )
-    .unwrap();
-    let (view, vcx) = open_on(cx, &paths, Page::Plugins);
-    reload(vcx);
-    view.update(vcx, |_, cx| cx.notify());
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-install-disabled")
-            .is_some(),
-        "Install is disabled while gh cannot be resolved"
-    );
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-install-enabled")
-            .is_none()
-    );
-
-    let dir = tempfile::tempdir().unwrap();
-    let gh = dir.path().join("gh");
-    std::fs::write(&gh, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    std::fs::write(
-        &paths.settings,
-        serde_json::json!({
-            "plugins": { "github": { "exec": { "gh": gh.to_string_lossy() } } }
-        })
-        .to_string(),
-    )
-    .unwrap();
-    reload(vcx);
-    view.update(vcx, |_, cx| cx.notify());
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-install-enabled")
-            .is_some(),
-        "Install is enabled once the path resolves"
-    );
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-install-disabled")
-            .is_none()
-    );
-}
-
-#[gpui::test]
-fn invalid_gh_path_shows_an_error_and_writes_nothing(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("settings-plugin-gh-path-row").is_some());
-
-    click(vcx, "settings-plugin-gh-path");
-    vcx.simulate_input("relative/gh");
-    click(vcx, "settings-plugin-gh-save");
-    let text = std::fs::read_to_string(&paths.settings).unwrap_or_default();
-    assert!(
-        !text.contains("github"),
-        "an invalid path is not saved: {text}"
-    );
-    assert!(
-        vcx.debug_bounds("settings-plugin-gh-path-error").is_some(),
-        "the error is shown next to the field"
-    );
-}
-
-/// A saved path that cannot be used says why as soon as the page opens, and
-/// the status names the saved path, not a missing gh.
-#[gpui::test]
-fn a_saved_unusable_gh_path_says_why(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    empty_plugin_manager(cx, &paths);
-    std::fs::write(
-        &paths.settings,
-        r#"{"plugins":{"github":{"exec":{"gh":"relative/gh"}}}}"#,
-    )
-    .unwrap();
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    reload(vcx);
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("settings-plugin-gh-path-error").is_some(),
-        "the reason shows without pressing Save"
-    );
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-install-disabled")
-            .is_some()
-    );
-}
-
-/// The same with a pinned state, as the visual scenario draws it.
-#[gpui::test]
-fn a_pinned_path_problem_shows_its_reason(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    cx.update(|cx| {
-        cx.set_global(GithubExecState {
-            detected: None,
-            user_path: "gh".into(),
-            path_problem: Some(parla::plugins::exec::ExecPathProblem::NotAbsolute),
-            installed: false,
-            enabled: false,
-        })
-    });
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    reload(vcx);
-    assert!(vcx.debug_bounds("settings-plugin-gh-path-error").is_some());
-}
-
-/// Without gh the disabled Install explains itself: a wrapping line under
-/// the status says what to do, inside the card.
-#[gpui::test]
-fn a_missing_gh_explains_the_disabled_install(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    cx.update(|cx| {
-        cx.set_global(GithubExecState {
-            detected: None,
-            user_path: String::new(),
-            path_problem: None,
-            installed: false,
-            enabled: false,
-        })
-    });
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    reload(vcx);
-    let card = vcx
-        .debug_bounds("settings-plugin-github-card")
-        .expect("card");
-    let hint = vcx
-        .debug_bounds("settings-plugin-gh-missing-hint")
-        .expect("the missing gh hint is drawn");
-    assert!(
-        hint.right() <= card.right() && hint.origin.x >= card.origin.x,
-        "the hint wraps inside the card: {hint:?} in {card:?}"
-    );
-    let status = vcx.debug_bounds("settings-plugin-gh-status").unwrap();
-    assert!(status.right() <= card.right(), "{status:?} in {card:?}");
-}
-
-/// Installs the packaged previewer into a memory store with a scripted gh.
-/// Returns the store so a test can read the grant after a UI edit.
-fn install_github(
-    cx: &mut TestAppContext,
-    paths: &ConfigPaths,
-    gh: &Path,
-) -> Option<Arc<MemoryAppStore>> {
-    let wasm = repo_root().join("target/plugins/github.wasm");
-    if !wasm.is_file() {
-        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:build`");
-        return None;
-    }
-    let bytes =
-        client_plugin_host::package::pack_source(&repo_root().join("plugins/client/github"), &wasm)
-            .map_err(|e| eprintln!("skipped: cannot pack github: {e}"))
-            .ok()?;
-    let seed = serde_json::json!({
-        "plugins": {
-            "github": {
-                "enabled": true,
-                "exec": { "gh": gh.to_string_lossy() }
-            }
-        }
-    });
-    std::fs::write(&paths.settings, seed.to_string()).unwrap();
-    let store = Arc::new(MemoryAppStore::default());
-    let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
-        .with_plugins_dir(paths.plugins_dir.clone())
-        .with_store(store.clone());
-    let manager = indexed_manager(config, &[("github", &bytes)], Vec::new());
-    if let Err(e) = futures::executor::block_on(manager.install("github")) {
-        eprintln!("skipped: cannot install the previewer: {e:?}");
-        return None;
-    }
-    cx.update(|cx| {
-        cx.set_global(manager);
-        cx.global_mut::<SettingsStore>().reload();
-    });
-    Some(store)
 }
 
 #[gpui::test]
@@ -1583,113 +1290,15 @@ fn github_card_shows_a_pinned_state_without_a_resolver(cx: &mut TestAppContext) 
     assert!(
         vcx.debug_bounds("settings-plugin-github-install-enabled")
             .is_some(),
-        "a pinned detected path enables Install"
+        "Install is enabled without a program"
     );
     assert!(
         vcx.debug_bounds("settings-plugin-github-uninstall")
             .is_none()
     );
-    assert!(vcx.debug_bounds("settings-plugin-gh-status").is_some());
+    assert!(vcx.debug_bounds("settings-plugin-gh-status").is_none());
     assert!(vcx.debug_bounds("settings-plugin-gh-permissions").is_some());
     assert!(vcx.debug_bounds("settings-plugin-gh-auto_expand").is_none());
-}
-
-#[gpui::test]
-fn github_card_pinned_installed_state_keeps_the_path_field_on_one_line(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    let long = "/opt/tools/custom/previewers/stable/bin/gh";
-    cx.update(|cx| {
-        cx.set_global(GithubExecState {
-            detected: Some(PathBuf::from(long)),
-            user_path: long.into(),
-            path_problem: None,
-            installed: true,
-            enabled: true,
-        })
-    });
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    reload(vcx);
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-uninstall")
-            .is_some()
-    );
-    for id in [
-        "settings-plugin-gh-auto_expand",
-        "settings-plugin-gh-show_code",
-        "settings-plugin-gh-max-lines-dec",
-        "settings-plugin-gh-max-lines-inc",
-    ] {
-        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
-    }
-    let field = vcx
-        .debug_bounds("settings-plugin-gh-path")
-        .expect("the path field is drawn");
-    assert!(
-        field.size.height <= themes::metrics::LAYOUT_INPUT_MIN + px(1.0),
-        "a long path clips instead of wrapping: {field:?}"
-    );
-}
-
-#[gpui::test]
-#[cfg_attr(windows, ignore = "the fake gh is a #!/bin/sh script")]
-fn valid_gh_path_regrants_the_installed_plugin(cx: &mut TestAppContext) {
-    let (_dir, paths) = setup(cx);
-    let dir = tempfile::tempdir().unwrap();
-    let first = dir.path().join("gh");
-    std::fs::write(&first, "#!/bin/sh\nexit 0\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&first, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let Some(store) = install_github(cx, &paths, &first) else {
-        return;
-    };
-    let (_view, vcx) = open_on(cx, &paths, Page::Plugins);
-    vcx.run_until_parked();
-    assert!(
-        vcx.debug_bounds("settings-plugin-github-uninstall")
-            .is_some(),
-        "installed: Uninstall is offered"
-    );
-    for id in [
-        "settings-plugin-gh-auto_expand",
-        "settings-plugin-gh-show_code",
-        "settings-plugin-gh-max-lines-dec",
-        "settings-plugin-gh-max-lines-inc",
-    ] {
-        assert!(vcx.debug_bounds(id).is_some(), "{id} is drawn");
-    }
-
-    let moved = dir.path().join("moved-gh");
-    std::fs::write(&moved, "#!/bin/sh\nexit 1\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let moved_text = moved.to_string_lossy().into_owned();
-    let wanted = moved.canonicalize().unwrap().to_string_lossy().into_owned();
-    click(vcx, "settings-plugin-gh-path");
-    vcx.simulate_input(&moved_text);
-    click(vcx, "settings-plugin-gh-save");
-    support::settle_visual_until(vcx, move |_| {
-        futures::executor::block_on(store.grants("github"))
-            .map(|rows| format!("{rows:?}").contains(&wanted))
-            .unwrap_or(false)
-    });
-    reload(vcx);
-    assert_eq!(
-        live(vcx)
-            .plugins
-            .entry("github")
-            .and_then(|e| e.exec.get("gh").cloned()),
-        Some(moved_text)
-    );
-    assert!(
-        vcx.debug_bounds("settings-plugin-gh-status").is_some(),
-        "the resolved path is shown"
-    );
 }
 
 /// The Plugins page's "Open plugins folder" (board SettingsPlugins) is drawn;

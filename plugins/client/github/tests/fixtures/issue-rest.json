@@ -1,0 +1,29 @@
+{
+  "number": 391,
+  "title": "Focus ring fails 3:1 on the orange accent in dark mode",
+  "state": "open",
+  "user": {
+    "id": "U_synthetic04",
+    "is_bot": false,
+    "login": "praman",
+    "name": "Priya Raman"
+  },
+  "created_at": "2026-11-28T07:14:00Z",
+  "comments": 3,
+  "assignees": [
+    {
+      "id": "U_synthetic03",
+      "login": "mvidal",
+      "name": "Marta Vidal"
+    }
+  ],
+  "labels": [
+    {
+      "id": "LA_4",
+      "name": "accessibility",
+      "description": "",
+      "color": "d73a4a"
+    }
+  ],
+  "html_url": "https://github.com/northwind/parla/issues/391"
+}
