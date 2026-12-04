@@ -268,6 +268,9 @@ describe("ci matrices", () => {
     const test = ci.jobs.rust.steps.find((s: any) => s.name === "Test");
     expect(test.env.TEST_PROFILE).toBe("${{ matrix.test-profile }}");
     expect(test.run).toBe('mise run test -- --profile "$TEST_PROFILE" --locked');
+    // Windows runs steps in PowerShell, where "$TEST_PROFILE" is an empty
+    // PowerShell variable, not the env var: nextest then gets `--profile ''`.
+    expect(test.shell).toBe("bash");
   });
 
   test("ui renders on macOS and Linux", () => {

@@ -134,6 +134,9 @@ jobs:
       - name: Clippy
         run: mise run clippy
       - name: Test
+        # bash on every OS: PowerShell would read "$TEST_PROFILE" as its own
+        # (empty) variable and pass nextest `--profile ''`.
+        shell: bash
         env:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
