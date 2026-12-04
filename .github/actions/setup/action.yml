@@ -138,7 +138,7 @@ runs:
           cp vulkan-1.dll "$sys32/vulkan-1.dll"
         fi
         ./vulkaninfo.exe --summary
-    # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.
+    # macOS jobs run on macos-latest; its default Xcode is the one CI builds with.
     - name: Install Metal toolchain
       if: inputs.rust == 'true' && runner.os == 'macOS'
       shell: bash

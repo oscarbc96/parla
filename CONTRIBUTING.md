@@ -58,9 +58,9 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 | Job | Runners | Runs |
 | --- | --- | --- |
 | `rust` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
-| `rust` | `macos-15` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
+| `rust` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
 | `rust` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
-| `ui` | `macos-15`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
 
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,

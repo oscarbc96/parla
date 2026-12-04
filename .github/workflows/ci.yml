@@ -117,7 +117,7 @@ jobs:
         include:
           - os: ubuntu-latest
             test-profile: ci
-          - os: macos-15
+          - os: macos-latest
             test-profile: ci-macos
           - os: windows-latest
             test-profile: ci-windows
@@ -152,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-latest, windows-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     # Windows' default shell is PowerShell; every step here is POSIX shell.
     defaults:
       run:

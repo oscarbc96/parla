@@ -37,7 +37,7 @@ mise run test:visual -- --no-fail-fast        # list every failing scenario
 
 Without a local build, or for Linux baselines (they cannot be rendered on a
 Mac), render them on the runners: run the `Visual baselines` workflow (`gh
-workflow run visual-baselines.yml -f ref=<branch> [-f os=macos-15|ubuntu-latest]`,
+workflow run visual-baselines.yml -f ref=<branch> [-f os=macos-latest|ubuntu-latest]`,
 both OSes by default) or add the `update-baselines` label to a same-repository
 pull request. Each OS uploads its changed PNGs (baselines, and on macOS
 `site/public/shots`) as the artifact `baselines-<run id>-<macOS|Linux>` with
