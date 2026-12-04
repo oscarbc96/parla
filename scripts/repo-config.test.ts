@@ -394,6 +394,28 @@ describe("setup action cache and packages", () => {
     expect(apt.env.VULKAN).toBe("${{ inputs.vulkan }}");
   });
 
+  test("Windows gets a pinned, checksummed Vulkan loader and lavapipe only when a job asks for it", () => {
+    const win = step((s) => s.name === "Install Windows software Vulkan driver");
+    expect(win).toBeDefined();
+    expect(win.if).toBe("inputs.rust == 'true' && inputs.vulkan == 'true' && runner.os == 'Windows'");
+    expect(win.shell).toBe("bash");
+    // Exact versions and a SHA-256 for each download, checked before use.
+    expect(win.env.MESA_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(win.env.MESA_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(win.env.VULKAN_RT_VERSION).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    expect(win.env.VULKAN_RT_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(win.run).toContain("github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/");
+    expect(win.run).toContain("sdk.lunarg.com/sdk/download/$VULKAN_RT_VERSION/windows/");
+    expect(win.run).toContain("sha256sum -c");
+    expect(win.run.indexOf("sha256sum -c")).toBeLessThan(win.run.indexOf("7z e "));
+    // The ICD is registered for later steps, under the loader's current and legacy names.
+    expect(win.run).toContain("VK_DRIVER_FILES=");
+    expect(win.run).toContain("VK_ICD_FILENAMES=");
+    expect(win.run).toContain("GITHUB_PATH");
+    // Fails the job when the loader cannot see lavapipe, rather than at the first visual test.
+    expect(win.run).toContain("vulkaninfo");
+  });
+
   test("only the jobs that render install the Vulkan driver", () => {
     const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
     const visual = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
@@ -484,5 +506,12 @@ describe("release build cache warming", () => {
     expect(wf.jobs["macos-binary"].strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
     const setup = wf.jobs["macos-binary"].steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    // Linux and Windows build both architectures: one entry per target there too.
+    for (const job of ["linux-build", "windows-build"]) {
+      const targets = wf.jobs[job].strategy.matrix.include.map((m: any) => m.target);
+      expect(targets.length, job).toBe(2);
+      const s = wf.jobs[job].steps.find((x: any) => x.uses === "./.github/actions/setup");
+      expect(s.with["rust-cache-key"], job).toBe("release-${{ matrix.target }}");
+    }
   });
 });

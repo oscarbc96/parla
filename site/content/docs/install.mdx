@@ -121,7 +121,9 @@ Next: [Sign in](/parla/docs/sign-in/).
 ## Windows and Linux
 
 Each release on [GitHub Releases](https://github.com/oscarbc96/parla/releases)
-also has Linux and Windows packages for x86_64. They are not signed: there are
+also has Linux and Windows packages for x86_64 (Intel and AMD) and arm64 (ARM);
+pick the one for your machine (`uname -m` prints `x86_64`, or `aarch64` for
+arm64). They are not signed: there are
 no certificates for them yet. Check a download against `SHA256SUMS` from the
 same release (`sha256sum --check --ignore-missing SHA256SUMS` on Linux).
 macOS is the supported platform for now; on Windows and Linux some features
@@ -129,22 +131,26 @@ depend on macOS, and notifications and media playback can differ.
 
 ### Linux
 
-- Debian and Ubuntu: download `Parla-<version>-linux-amd64.deb` and install it
-  with `sudo apt install ./Parla-<version>-linux-amd64.deb`. It adds Parla to
-  the app menu (Network > Instant Messaging) with its icon.
-- Any other distribution: download `Parla-<version>-linux-x86_64.AppImage`,
-  make it executable (`chmod +x`) and run it.
+- Debian and Ubuntu: download `Parla-<version>-linux-x86_64.deb` (or
+  `Parla-<version>-linux-arm64.deb`) and install it with
+  `sudo apt install ./Parla-<version>-linux-x86_64.deb`. It adds Parla to the
+  app menu (Network > Instant Messaging) with its icon.
+- Any other distribution: download `Parla-<version>-linux-x86_64.AppImage` (or
+  `Parla-<version>-linux-arm64.AppImage`), make it executable (`chmod +x`) and
+  run it.
 
 The tray icon needs a status notifier host: KDE Plasma, or GNOME with the
 AppIndicator extension. Parla does not open conversation links on Linux yet.
 
 ### Windows
 
-Download `Parla-<version>-windows-x64-setup.exe` and run it. It installs Parla
+Download `Parla-<version>-windows-x86_64-setup.exe`, or
+`Parla-<version>-windows-arm64-setup.exe` on a Windows on ARM PC, and run it. It installs Parla
 for your user only, with no administrator prompt, and adds it to the Start menu.
 The installer is not signed, so Windows SmartScreen warns on the first run:
 click **More info**, then **Run anyway**. Uninstall it from Settings > Apps.
 
 To build either from source, follow [Build from source](#build-from-source) on
 that system and run `mise run release:linux` or `mise run release:windows`; the
-packages land in `target/release-assets`.
+packages land in `target/release-assets`. They build for the machine's own
+architecture.

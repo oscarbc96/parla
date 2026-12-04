@@ -66,7 +66,10 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
 `.github/actions/`, the manifests and `Cargo.lock`, `mise.toml`, the release
 workflows) runs `release-build.yml` instead, which builds, packages and
-self-signs every macOS variant and builds the Linux and Windows packages.
+self-signs every macOS variant and builds the Linux and Windows packages for
+x86_64 and arm64, each on a native runner (`ubuntu-22.04` and
+`ubuntu-22.04-arm`, `windows-2025` and `windows-11-arm`), with one release
+Cargo cache per target (`release-<target>`).
 
 A crate that gains `target_os = "macos"` code must join the `ci-macos`
 filter, and one that gains `cfg(windows)`, `cfg(unix)` (or `cfg!`,
@@ -165,11 +168,14 @@ A failing visual test writes `target/visual/<os>/` (expected, actual and diff
 images plus `report.md` and `report.html`). CI stores no artifacts: the `ui` job prints the
 report into its job summary. Run `mise run test:visual:update` only when
 the change is meant to alter pixels, then review the PNG diff before
-committing. CI renders macOS (Metal) and Linux (wgpu on Mesa's software
-Vulkan); Windows has no headless renderer yet. Linux baselines cannot be
-rendered on a Mac: run the `Visual baselines` workflow with `os: ubuntu-latest`
-(`gh workflow run visual-baselines.yml -f ref=<branch> -f os=ubuntu-latest`),
-download its `baselines-<run id>-Linux` artifact and commit the PNGs.
+committing. CI renders macOS (Metal), and Linux and Windows with wgpu on
+Mesa's software Vulkan driver (lavapipe): `apt` on Linux, and on Windows the
+setup action's pinned, checksummed lavapipe from mesa-dist-win with LunarG's
+Vulkan loader. Linux and Windows baselines cannot be rendered on a Mac: run
+the `Visual baselines` workflow with `os: ubuntu-latest` or
+`os: windows-latest` (`gh workflow run visual-baselines.yml -f ref=<branch>
+-f os=windows-latest`), download its `baselines-<run id>-Linux` or
+`baselines-<run id>-Windows` artifact and commit the PNGs.
 
 For PR evidence, run `mise run test:visual:shots` before and after the change:
 it renders every `FakeProvider` scenario, light and dark, to

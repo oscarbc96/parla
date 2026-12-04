@@ -129,7 +129,8 @@ exit 0
     const build = calls.findIndex((l) => l.startsWith("cargo build "));
     const pack = calls.findIndex((l) => l.startsWith("cargo packager "));
     expect(build).toBeLessThan(pack);
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-amd64.deb"))).toBe(true);
+    // Named like the macOS dmgs: Parla-<version>-<os>-<x86_64|arm64>.
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-x86_64.deb"))).toBe(true);
     expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage"))).toBe(true);
     expect(calls.some((l) => l.startsWith("mise "))).toBe(false);
   });
@@ -141,8 +142,11 @@ exit 0
       PARLA_LINUX_TARGET: "aarch64-unknown-linux-gnu",
     });
     expect(out.code, out.stderr).toBe(0);
+    expect(t.calls().filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-unknown-linux-gnu",
+    ]);
     expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-arm64.deb"))).toBe(true);
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-aarch64.AppImage"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-arm64.AppImage"))).toBe(true);
   });
 
   test("rejects a target it has no package names for, before building", () => {
@@ -181,8 +185,28 @@ describe("release:windows", () => {
     expect(calls.find((l) => l.startsWith("cargo packager "))).toBe(
       `cargo packager -p parla --release --formats nsis --target x86_64-pc-windows-msvc --out-dir ${t.repo}/target/release-assets`,
     );
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-x64-setup.exe"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe"))).toBe(true);
     expect(calls.some((l) => l.startsWith("cargo run "))).toBe(false);
+  });
+
+  test("PARLA_WINDOWS_TARGET=aarch64 builds and names the arm64 installer", () => {
+    const t = repoWithShims();
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], {
+      ...t.env,
+      PARLA_WINDOWS_TARGET: "aarch64-pc-windows-msvc",
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(t.calls().filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-pc-windows-msvc",
+    ]);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-arm64-setup.exe"))).toBe(true);
+  });
+
+  test("rejects a target it has no installer name for, before building", () => {
+    const t = repoWithShims();
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], { ...t.env, PARLA_WINDOWS_TARGET: "i686-pc-windows-msvc" });
+    expect(out.code).toBe(1);
+    expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
   test("renders the icons when icon.ico is missing (the installer and exe icon)", () => {
@@ -244,33 +268,63 @@ describe("release workflow", () => {
     return m![1];
   };
 
-  test("the linux-build job builds on Ubuntu with release:linux and uploads the packages and their SBOM", () => {
-    const j = job("linux-build");
-    expect(j).toContain("runs-on: ubuntu-");
-    expect(j).toContain("mise run release:linux");
-    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu");
-    expect(j).toContain("mise run release:sbom");
-    expect(j).toContain("name: release-linux");
-    expect(j).toContain("Parla-*-linux-amd64.deb");
-    expect(j).toContain("Parla-*-linux-x86_64.AppImage");
-    expect(j).toContain("Parla-*-x86_64-unknown-linux-gnu.cdx.json");
+  const jobs = (Bun.YAML.parse(wf) as any).jobs;
+
+  test("linux-build builds x86_64 and arm64 on native Ubuntu runners, each with its own cache and artifact", () => {
+    const j = jobs["linux-build"];
+    expect(j.name).toBe("linux-build-${{ matrix.arch }}");
+    expect(j.strategy["fail-fast"]).toBe(false);
+    expect(j.strategy.matrix.include).toEqual([
+      { arch: "x86_64", target: "x86_64-unknown-linux-gnu", runner: "ubuntu-22.04" },
+      { arch: "arm64", target: "aarch64-unknown-linux-gnu", runner: "ubuntu-22.04-arm" },
+    ]);
+    expect(j["runs-on"]).toBe("${{ matrix.runner }}");
+    const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    const build = j.steps.find((s: any) => /release:linux/.test(s.run ?? ""));
+    expect(build.run).toBe("mise run release:linux");
+    expect(build.env.PARLA_LINUX_TARGET).toBe("${{ matrix.target }}");
+    expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    const sbom = j.steps.find((s: any) => /release:sbom/.test(s.run ?? ""));
+    expect(sbom.env.PARLA_SBOM_TARGET).toBe("${{ matrix.target }}");
+    const up = j.steps.find((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(up.with.name).toBe("release-linux-${{ matrix.arch }}");
+    expect(up.with["if-no-files-found"]).toBe("error");
+    expect(up.with.path.trim().split("\n")).toEqual([
+      "target/release-assets/Parla-*-linux-${{ matrix.arch }}.deb",
+      "target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage",
+      "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
+    ]);
     // Nothing to wait for: plugins are not built into the app.
-    expect(j).not.toContain("needs:");
-    expect(j).not.toContain("release-client-plugins");
-    expect(j).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    expect(j.needs).toBeUndefined();
+    expect(JSON.stringify(j)).not.toContain("release-client-plugins");
   });
 
-  test("the windows-build job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
-    const j = job("windows-build");
-    expect(j).toContain("runs-on: windows-");
-    expect(j).toContain("mise run release:windows");
-    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-pc-windows-msvc");
-    expect(j).toContain("mise run release:sbom");
-    expect(j).toContain("name: release-windows");
-    expect(j).toContain("Parla-*-windows-x64-setup.exe");
-    expect(j).toContain("Parla-*-x86_64-pc-windows-msvc.cdx.json");
-    expect(j).not.toContain("needs:");
-    expect(j).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+  test("windows-build builds x86_64 and arm64 on native Windows runners, each with its own cache and artifact", () => {
+    const j = jobs["windows-build"];
+    expect(j.name).toBe("windows-build-${{ matrix.arch }}");
+    expect(j.strategy["fail-fast"]).toBe(false);
+    expect(j.strategy.matrix.include).toEqual([
+      { arch: "x86_64", target: "x86_64-pc-windows-msvc", runner: "windows-2025" },
+      { arch: "arm64", target: "aarch64-pc-windows-msvc", runner: "windows-11-arm" },
+    ]);
+    expect(j["runs-on"]).toBe("${{ matrix.runner }}");
+    const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    const build = j.steps.find((s: any) => /release:windows/.test(s.run ?? ""));
+    expect(build.run).toBe("mise run release:windows");
+    expect(build.env.PARLA_WINDOWS_TARGET).toBe("${{ matrix.target }}");
+    expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    const sbom = j.steps.find((s: any) => /release:sbom/.test(s.run ?? ""));
+    expect(sbom.env.PARLA_SBOM_TARGET).toBe("${{ matrix.target }}");
+    const up = j.steps.find((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(up.with.name).toBe("release-windows-${{ matrix.arch }}");
+    expect(up.with["if-no-files-found"]).toBe("error");
+    expect(up.with.path.trim().split("\n")).toEqual([
+      "target/release-assets/Parla-*-windows-${{ matrix.arch }}-setup.exe",
+      "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
+    ]);
+    expect(j.needs).toBeUndefined();
   });
 
   test("a client tag build fails early when the plugin index public key is empty", () => {
@@ -450,9 +504,17 @@ describe("release workflow", () => {
     expect(p).toContain(
       "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}",
     );
-    for (const step of ["Download Linux packages", "Download Windows installer"]) {
+    for (const step of ["Download Linux packages", "Download Windows installers"]) {
       const at = p.indexOf(`- name: ${step}`);
       expect(p.slice(at, p.indexOf("uses:", at)), step).toContain("continue-on-error: true");
+    }
+    // Every architecture's artifact, into one directory.
+    const downloads = jobs.publish.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/download-artifact"));
+    for (const pattern of ["release-linux-*", "release-windows-*"]) {
+      const d = downloads.find((s: any) => s.with.pattern === pattern);
+      expect(d, pattern).toBeDefined();
+      expect(d.with["merge-multiple"], pattern).toBe(true);
+      expect(d.with.path, pattern).toBe("target/release-assets");
     }
     // The three macOS dmgs (and their update signatures) and the SBOM are
     // always checksummed and uploaded; the other platforms come only from the
@@ -464,7 +526,7 @@ describe("release workflow", () => {
       expect(script, step).toContain('"$dmg.minisig"');
       expect(script, step).toContain('sbom="target/release-assets/Parla-${VERSION}.cdx.json"');
       expect(script, step).toContain('done < "$RUNNER_TEMP/platform-assets"');
-      expect(script, step).not.toContain("linux-amd64.deb");
+      expect(script, step).not.toContain("linux-x86_64.deb");
     }
     expect(p).toContain("subject-path: ${{ steps.platforms.outputs.subjects }}");
   });
@@ -492,56 +554,76 @@ describe("release workflow", () => {
     };
   }
 
-  const linuxFiles = [
-    "Parla-1.2.3-linux-amd64.deb",
-    "Parla-1.2.3-linux-x86_64.AppImage",
-    "Parla-1.2.3-x86_64-unknown-linux-gnu.cdx.json",
+  const linuxFiles = (arch: string, target: string) => [
+    `Parla-1.2.3-linux-${arch}.deb`,
+    `Parla-1.2.3-linux-${arch}.AppImage`,
+    `Parla-1.2.3-${target}.cdx.json`,
   ];
-  const windowsFiles = ["Parla-1.2.3-windows-x64-setup.exe", "Parla-1.2.3-x86_64-pc-windows-msvc.cdx.json"];
+  const windowsFiles = (arch: string, target: string) => [
+    `Parla-1.2.3-windows-${arch}-setup.exe`,
+    `Parla-1.2.3-${target}.cdx.json`,
+  ];
+  const linuxX64 = linuxFiles("x86_64", "x86_64-unknown-linux-gnu");
+  const linuxArm = linuxFiles("arm64", "aarch64-unknown-linux-gnu");
+  const windowsX64 = windowsFiles("x86_64", "x86_64-pc-windows-msvc");
+  const windowsArm = windowsFiles("arm64", "aarch64-pc-windows-msvc");
+  const macSubjects =
+    "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
+    "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
+    "target/release-assets/Parla-1.2.3-macos-universal.dmg\n";
 
   test("with every package built, publish lists, attests and reports them all", () => {
-    const r = platformStep([...linuxFiles, ...windowsFiles]);
-    expect(r.assets).toEqual([...linuxFiles, ...windowsFiles].map((f) => `target/release-assets/${f}`));
+    const all = [...linuxX64, ...linuxArm, ...windowsX64, ...windowsArm];
+    const r = platformStep(all);
+    expect(r.assets).toEqual(all.map((f) => `target/release-assets/${f}`));
     expect(r.output).toBe(
       "subjects<<EOF\n" +
-        "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
-        "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
-        "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
-        "target/release-assets/Parla-1.2.3-linux-amd64.deb\n" +
+        macSubjects +
+        "target/release-assets/Parla-1.2.3-linux-x86_64.deb\n" +
         "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n" +
-        "target/release-assets/Parla-1.2.3-windows-x64-setup.exe\n" +
+        "target/release-assets/Parla-1.2.3-linux-arm64.deb\n" +
+        "target/release-assets/Parla-1.2.3-linux-arm64.AppImage\n" +
+        "target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe\n" +
+        "target/release-assets/Parla-1.2.3-windows-arm64-setup.exe\n" +
         "EOF\n",
     );
-    expect(r.summary).toBe("- linux: published\n- windows: published\n");
+    expect(r.summary).toBe(
+      "- linux-x86_64: published\n- linux-arm64: published\n- windows-x86_64: published\n- windows-arm64: published\n",
+    );
   });
 
   test("a failed platform is skipped and named in the summary; macOS is still attested", () => {
-    const r = platformStep(linuxFiles);
-    expect(r.assets).toEqual(linuxFiles.map((f) => `target/release-assets/${f}`));
+    const r = platformStep([...linuxX64, ...linuxArm]);
+    expect(r.assets).toEqual([...linuxX64, ...linuxArm].map((f) => `target/release-assets/${f}`));
     for (const v of ["arm64", "x86_64", "universal"]) expect(r.output).toContain(`Parla-1.2.3-macos-${v}.dmg`);
     expect(r.output).not.toContain("windows");
-    expect(r.summary).toContain("- linux: published");
-    expect(r.summary).toMatch(/- windows: skipped \(missing: .*windows-x64-setup\.exe/);
+    expect(r.summary).toContain("- linux-x86_64: published");
+    expect(r.summary).toMatch(/- windows-x86_64: skipped \(missing: .*windows-x86_64-setup\.exe/);
+    expect(r.summary).toMatch(/- windows-arm64: skipped \(missing: .*windows-arm64-setup\.exe/);
+  });
+
+  test("a failed architecture is skipped alone; the other one of the platform still ships", () => {
+    const r = platformStep([...linuxX64, ...windowsX64, ...windowsArm]);
+    expect(r.assets.some((f) => f.includes("arm64") && f.includes("linux"))).toBe(false);
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.deb");
+    expect(r.summary).toContain("- linux-x86_64: published");
+    expect(r.summary).toMatch(/- linux-arm64: skipped \(missing: .*linux-arm64\.deb .*aarch64-unknown-linux-gnu\.cdx\.json\)/);
+    expect(r.summary).toContain("- windows-arm64: published");
   });
 
   test("a platform missing one of its files is skipped whole", () => {
-    const r = platformStep([linuxFiles[0], ...windowsFiles]);
+    const r = platformStep([linuxX64[0], ...windowsX64]);
     expect(r.assets.some((f) => f.includes("linux"))).toBe(false);
-    expect(r.summary).toMatch(/- linux: skipped \(missing: .*AppImage .*cdx\.json\)/);
+    expect(r.summary).toMatch(/- linux-x86_64: skipped \(missing: .*AppImage .*cdx\.json\)/);
   });
 
   test("with neither platform built, only macOS is published", () => {
     const r = platformStep([]);
     expect(r.assets).toEqual([]);
-    expect(r.output).toBe(
-      "subjects<<EOF\n" +
-        "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
-        "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
-        "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
-        "EOF\n",
-    );
-    expect(r.summary).toContain("- linux: skipped");
-    expect(r.summary).toContain("- windows: skipped");
+    expect(r.output).toBe("subjects<<EOF\n" + macSubjects + "EOF\n");
+    for (const p of ["linux-x86_64", "linux-arm64", "windows-x86_64", "windows-arm64"]) {
+      expect(r.summary).toContain(`- ${p}: skipped`);
+    }
   });
 
   test("pull requests that touch the Linux or Windows packaging run it", () => {
@@ -556,9 +638,13 @@ describe("release workflow", () => {
     for (const page of ["install.mdx", "install.es.mdx", "install.ca.mdx"]) {
       const text = read(`site/content/docs/${page}`);
       expect(text, page).toContain("Parla-");
-      expect(text, page).toMatch(/\.deb/);
-      expect(text, page).toMatch(/AppImage/);
-      expect(text, page).toMatch(/setup\.exe/);
+      // Every asset name the release uploads, both architectures.
+      for (const arch of ["x86_64", "arm64"]) {
+        expect(text, page).toContain(`-linux-${arch}.deb`);
+        expect(text, page).toContain(`-linux-${arch}.AppImage`);
+        expect(text, page).toContain(`-windows-${arch}-setup.exe`);
+      }
+      expect(text, page).not.toMatch(/linux-amd64|windows-x64/);
       expect(text, page).toMatch(/SmartScreen/);
     }
   });

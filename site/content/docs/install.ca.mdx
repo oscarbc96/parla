@@ -127,7 +127,9 @@ Següent: [Inicia la sessió](/parla/ca/docs/sign-in/).
 ## Windows i Linux
 
 Cada versió a [GitHub Releases](https://github.com/oscarbc96/parla/releases)
-també inclou paquets per a Linux i Windows en x86_64. No estan signats: encara
+també inclou paquets per a Linux i Windows en x86_64 (Intel i AMD) i arm64
+(ARM); tria el del teu ordinador (`uname -m` mostra `x86_64`, o `aarch64` per a
+arm64). No estan signats: encara
 no hi ha certificats per a ells. Comprova una baixada amb el `SHA256SUMS` de la
 mateixa versió (`sha256sum --check --ignore-missing SHA256SUMS` a Linux). Per
 ara, macOS és la plataforma amb suport; a Windows i Linux algunes funcions
@@ -136,11 +138,13 @@ diferents.
 
 ### Linux
 
-- Debian i Ubuntu: baixa `Parla-<versió>-linux-amd64.deb` i instal·la'l amb
-  `sudo apt install ./Parla-<versió>-linux-amd64.deb`. Afegeix Parla al menú
+- Debian i Ubuntu: baixa `Parla-<versió>-linux-x86_64.deb` (o
+  `Parla-<versió>-linux-arm64.deb`) i instal·la'l amb
+  `sudo apt install ./Parla-<versió>-linux-x86_64.deb`. Afegeix Parla al menú
   d'aplicacions (Internet > Missatgeria instantània) amb la seva icona.
-- Qualsevol altra distribució: baixa `Parla-<versió>-linux-x86_64.AppImage`,
-  fes-lo executable (`chmod +x`) i obre'l.
+- Qualsevol altra distribució: baixa `Parla-<versió>-linux-x86_64.AppImage` (o
+  `Parla-<versió>-linux-arm64.AppImage`), fes-lo executable (`chmod +x`) i
+  obre'l.
 
 La icona de la safata necessita un servidor d'icones d'estat: KDE Plasma, o
 GNOME amb l'extensió AppIndicator. Parla encara no obre enllaços de converses a
@@ -148,7 +152,8 @@ Linux.
 
 ### Windows
 
-Baixa `Parla-<versió>-windows-x64-setup.exe` i obre'l. Instal·la Parla només per
+Baixa `Parla-<versió>-windows-x86_64-setup.exe`, o
+`Parla-<versió>-windows-arm64-setup.exe` en un PC amb Windows en ARM, i obre'l. Instal·la Parla només per
 al teu usuari, sense demanar permisos d'administrador, i l'afegeix al menú
 Inici. L'instal·lador no està signat, així que Windows SmartScreen avisa en la
 primera execució: fes clic a **Més informació** i després a **Executa igualment**.
@@ -157,4 +162,4 @@ Desinstal·la'l des de Configuració > Aplicacions.
 Per compilar qualsevol dels dos des del codi font, segueix «Compilar des del codi
 font» en aquest sistema i executa
 `mise run release:linux` o `mise run release:windows`; els paquets queden a
-`target/release-assets`.
+`target/release-assets`. Es compilen per a l'arquitectura del mateix ordinador.

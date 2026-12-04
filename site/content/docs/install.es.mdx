@@ -130,7 +130,9 @@ Siguiente: [Iniciar sesión](/parla/es/docs/sign-in/).
 ## Windows y Linux
 
 Cada versión en [GitHub Releases](https://github.com/oscarbc96/parla/releases)
-también incluye paquetes para Linux y Windows en x86_64. No están firmados:
+también incluye paquetes para Linux y Windows en x86_64 (Intel y AMD) y arm64
+(ARM); elige el de tu equipo (`uname -m` muestra `x86_64`, o `aarch64` para
+arm64). No están firmados:
 todavía no hay certificados para ellos. Comprueba una descarga con el
 `SHA256SUMS` de la misma versión (`sha256sum --check --ignore-missing
 SHA256SUMS` en Linux). Por ahora, macOS es la plataforma con soporte; en Windows
@@ -139,11 +141,13 @@ reproducción multimedia pueden ser distintas.
 
 ### Linux
 
-- Debian y Ubuntu: descarga `Parla-<versión>-linux-amd64.deb` e instálalo con
-  `sudo apt install ./Parla-<versión>-linux-amd64.deb`. Añade Parla al menú de
+- Debian y Ubuntu: descarga `Parla-<versión>-linux-x86_64.deb` (o
+  `Parla-<versión>-linux-arm64.deb`) e instálalo con
+  `sudo apt install ./Parla-<versión>-linux-x86_64.deb`. Añade Parla al menú de
   aplicaciones (Internet > Mensajería instantánea) con su icono.
 - Cualquier otra distribución: descarga
-  `Parla-<versión>-linux-x86_64.AppImage`, hazlo ejecutable (`chmod +x`) y
+  `Parla-<versión>-linux-x86_64.AppImage` (o
+  `Parla-<versión>-linux-arm64.AppImage`), hazlo ejecutable (`chmod +x`) y
   ábrelo.
 
 El icono de la bandeja necesita un servidor de iconos de estado: KDE Plasma, o
@@ -152,7 +156,8 @@ conversaciones en Linux.
 
 ### Windows
 
-Descarga `Parla-<versión>-windows-x64-setup.exe` y ábrelo. Instala Parla solo
+Descarga `Parla-<versión>-windows-x86_64-setup.exe`, o
+`Parla-<versión>-windows-arm64-setup.exe` en un PC con Windows en ARM, y ábrelo. Instala Parla solo
 para tu usuario, sin pedir permisos de administrador, y lo añade al menú Inicio.
 El instalador no está firmado, así que Windows SmartScreen avisa en la primera
 ejecución: haz clic en **Más información** y luego en **Ejecutar de todas
@@ -161,4 +166,4 @@ formas**. Desinstálalo desde Configuración > Aplicaciones.
 Para compilar cualquiera de los dos desde el código fuente, sigue «Compilar desde
 el código fuente» en ese sistema y ejecuta
 `mise run release:linux` o `mise run release:windows`; los paquetes quedan en
-`target/release-assets`.
+`target/release-assets`. Se compilan para la arquitectura del propio equipo.

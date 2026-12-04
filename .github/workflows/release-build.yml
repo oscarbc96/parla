@@ -16,6 +16,9 @@
 # on its own: Parla-<version>-macos-arm64.dmg (Apple silicon),
 # Parla-<version>-macos-x86_64.dmg (Intel) and Parla-<version>-macos-universal.dmg
 # (both). The updater takes the one for the running architecture.
+# Linux and Windows ship x86_64 and arm64 packages, each built natively:
+# Parla-<version>-linux-<arch>.deb and .AppImage, and
+# Parla-<version>-windows-<arch>-setup.exe.
 # The Linux and Windows packages are not signed: there are no certificates for
 # them yet. The .deb and AppImage carry no signature, and Windows SmartScreen
 # warns on the first run of the setup .exe ("More info", then "Run anyway").
@@ -192,18 +195,31 @@ jobs:
           retention-days: 7
           path: target/release-assets/Parla-*.cdx.json
 
-  # The .deb and AppImage (x86_64), unsigned. Built on the oldest supported
-  # Ubuntu LTS image so the binary runs on its glibc and newer.
-  # Never built before: a failure here does not block the macOS release
-  # (publish skips the missing packages and says so in its summary).
+  # The .deb and AppImage, unsigned, for x86_64 and arm64, each built natively
+  # on its own runner (no cross toolchain). Built on the oldest supported
+  # Ubuntu LTS image so the binary runs on its glibc and newer. Assets are
+  # named like the dmgs: Parla-<version>-linux-<x86_64|arm64>.<deb|AppImage>.
+  # A failure here does not block the macOS release, nor the other
+  # architecture (publish skips the missing packages and says so in its
+  # summary).
   linux-build:
-    name: linux-build
+    name: linux-build-${{ matrix.arch }}
     if: github.event_name != 'push'
     continue-on-error: true
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,36 +242,50 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
+          rust-cache-key: release-${{ matrix.target }}
       - name: Build packages
         env:
+          PARLA_LINUX_TARGET: ${{ matrix.target }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
           PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:linux
       - name: Generate SBOM
         env:
-          PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu
+          PARLA_SBOM_TARGET: ${{ matrix.target }}
         run: mise run release:sbom
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           retention-days: 7
+          if-no-files-found: error
           path: |
-            target/release-assets/Parla-*-linux-amd64.deb
-            target/release-assets/Parla-*-linux-x86_64.AppImage
-            target/release-assets/Parla-*-x86_64-unknown-linux-gnu.cdx.json
+            target/release-assets/Parla-*-linux-${{ matrix.arch }}.deb
+            target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage
+            target/release-assets/Parla-*-${{ matrix.target }}.cdx.json
 
-  # The NSIS setup .exe (x64), unsigned: SmartScreen warns on first run.
-  # Never built before: a failure here does not block the macOS release.
+  # The NSIS setup .exe, unsigned (SmartScreen warns on first run), for x86_64
+  # and arm64, each built natively on its own runner:
+  # Parla-<version>-windows-<x86_64|arm64>-setup.exe. A failure here does not
+  # block the macOS release, nor the other architecture.
   windows-build:
-    name: windows-build
+    name: windows-build-${{ matrix.arch }}
     if: github.event_name != 'push'
     continue-on-error: true
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     defaults:
       run:
         shell: bash
@@ -283,24 +313,26 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
+          rust-cache-key: release-${{ matrix.target }}
       - name: Build installer
         env:
+          PARLA_WINDOWS_TARGET: ${{ matrix.target }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
           PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:windows
       - name: Generate SBOM
         env:
-          PARLA_SBOM_TARGET: x86_64-pc-windows-msvc
+          PARLA_SBOM_TARGET: ${{ matrix.target }}
         run: mise run release:sbom
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-windows
+          name: release-windows-${{ matrix.arch }}
           retention-days: 7
+          if-no-files-found: error
           path: |
-            target/release-assets/Parla-*-windows-x64-setup.exe
-            target/release-assets/Parla-*-x86_64-pc-windows-msvc.cdx.json
+            target/release-assets/Parla-*-windows-${{ matrix.arch }}-setup.exe
+            target/release-assets/Parla-*-${{ matrix.target }}.cdx.json
 
   # One packaging job per download, in parallel: arm64, x86_64 and universal.
   # On a client-v tag each signs its app, notarizes it and its dmg, and
@@ -526,21 +558,25 @@ jobs:
           pattern: release-signed-*
           merge-multiple: true
           path: target/release-assets
+      # Every architecture that built (release-linux-x86_64,
+      # release-linux-arm64, ...), into one directory.
       - name: Download Linux packages
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-linux
+          pattern: release-linux-*
+          merge-multiple: true
           path: target/release-assets
-      - name: Download Windows installer
+      - name: Download Windows installers
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-windows
+          pattern: release-windows-*
+          merge-multiple: true
           path: target/release-assets
-      # The Linux and Windows packages (unsigned) that were built: a platform
-      # is published only with all its files, and a skipped one is named in
-      # the job summary. The list goes to $RUNNER_TEMP/platform-assets for the
+      # The Linux and Windows packages (unsigned) that were built: each
+      # platform and architecture is published only with all its files, and a
+      # skipped one is named in the job summary. The list goes to $RUNNER_TEMP/platform-assets for the
       # checksum and upload steps, and to `subjects` for the attestation.
       - name: Platform packages
         id: platforms
@@ -551,17 +587,18 @@ jobs:
           list="$RUNNER_TEMP/platform-assets"
           : > "$list"
           subjects="$(printf '%s\n' "$a-macos-arm64.dmg" "$a-macos-x86_64.dmg" "$a-macos-universal.dmg")"
-          for platform in linux windows; do
+          for platform in linux-x86_64 linux-arm64 windows-x86_64 windows-arm64; do
             case $platform in
-              linux)
-                files="$a-linux-amd64.deb $a-linux-x86_64.AppImage $a-x86_64-unknown-linux-gnu.cdx.json"
-                packages="$a-linux-amd64.deb $a-linux-x86_64.AppImage"
-                ;;
-              windows)
-                files="$a-windows-x64-setup.exe $a-x86_64-pc-windows-msvc.cdx.json"
-                packages="$a-windows-x64-setup.exe"
-                ;;
+              linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+              linux-arm64) target=aarch64-unknown-linux-gnu ;;
+              windows-x86_64) target=x86_64-pc-windows-msvc ;;
+              windows-arm64) target=aarch64-pc-windows-msvc ;;
             esac
+            case $platform in
+              linux-*) packages="$a-$platform.deb $a-$platform.AppImage" ;;
+              windows-*) packages="$a-$platform-setup.exe" ;;
+            esac
+            files="$packages $a-$target.cdx.json"
             missing=
             for f in $files; do
               [ -f "$f" ] || missing="$missing $f"

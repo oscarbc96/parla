@@ -367,11 +367,11 @@ description = "Add a released plugin to the signed client plugin index and recon
 run = "bun scripts/client-plugin-index.ts"
 
 [tasks."release:linux"]
-description = "Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
+description = "Build the Linux packages (.deb and AppImage; x86_64, or PARLA_LINUX_TARGET) into target/release-assets"
 depends = ["release:notice"]
 run = "sh scripts/release/linux.sh"
 
 [tasks."release:windows"]
-description = "Build the Windows installer (NSIS setup .exe, x64) into target/release-assets"
+description = "Build the Windows installer (NSIS setup .exe; x86_64, or PARLA_WINDOWS_TARGET) into target/release-assets"
 depends = ["release:notice"]
 run = "sh scripts/release/windows.sh"
