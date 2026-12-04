@@ -172,7 +172,7 @@ reason = "HTTP User-Agent header value, not user-facing prose"
 
 [[allow]]
 path = "crates/parla/src/updates/package.rs"
-literal = "Parla-{version}-macos-universal.dmg"
+literal = "Parla-{version}-macos-{variant}.dmg"
 reason = "release asset file name, not user-facing prose"
 
 [[allow]]

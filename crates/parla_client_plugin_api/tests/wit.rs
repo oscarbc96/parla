@@ -127,7 +127,7 @@ fn wit_package_parses() {
     let (resolve, pkg) = load();
     let name = &resolve.packages[pkg].name;
     assert_eq!(name.namespace, "parla");
-    assert_eq!(name.name, "plugin");
+    assert_eq!(name.name, "client-plugin");
     let version = name.version.as_ref().expect("versioned package");
     assert_eq!(version.to_string(), "0.1.0");
     let (major, minor) = API_VERSION;
