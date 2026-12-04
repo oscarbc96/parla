@@ -47,9 +47,13 @@ pub fn index_url(file: &str) -> String {
     )
 }
 
-/// The trusted comment the index signature carries.
+/// The first word of the index signature's trusted comment.
+const TRUSTED_COMMENT_TAG: &str = "parla-client-plugin-index";
+
+/// The trusted comment the index signature carries: the tag, a space and
+/// the sequence (a wire format, not text for people).
 pub fn trusted_comment(sequence: u64) -> String {
-    format!("parla-client-plugin-index {sequence}")
+    [TRUSTED_COMMENT_TAG, &sequence.to_string()].join(" ")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
