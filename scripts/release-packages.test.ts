@@ -271,6 +271,30 @@ describe("release workflow", () => {
     expect(j).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
   });
 
+  test("a client tag build fails early when the plugin index public key is empty", () => {
+    // Without the key the app could never verify the plugin index, so a
+    // release would ship with no way to install official plugins.
+    const jobs = (Bun.YAML.parse(wf) as any).jobs;
+    for (const name of ["macos-binary", "linux-build", "windows-build"]) {
+      const steps = jobs[name].steps as any[];
+      const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
+      expect(guard, name).toBeGreaterThan(-1);
+      const step = steps[guard];
+      expect(step.if, name).toBe("startsWith(github.ref, 'refs/tags/client-v')");
+      expect(step.shell, name).toBe("bash");
+      expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY, name).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+      expect(step.run, name).toContain('[ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]');
+      const build = steps.findIndex((s) => /release:(app|linux|windows)/.test(s.run ?? ""));
+      expect(guard, name).toBeLessThan(build);
+      const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+      expect(empty.exitCode, name).not.toBe(0);
+      const set = Bun.spawnSync(["bash", "-c", step.run], {
+        env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: "RWQkey" },
+      });
+      expect(set.exitCode, name).toBe(0);
+    }
+  });
+
   describe("parallel macOS build", () => {
     const jobs = (Bun.YAML.parse(wf) as any).jobs;
     const uses = (j: any, action: string) => j.steps.filter((s: any) => (s.uses ?? "").startsWith(action));

@@ -80,6 +80,18 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -188,6 +200,18 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -233,6 +257,18 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:

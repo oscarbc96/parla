@@ -208,6 +208,22 @@ describe("release-client-plugin.yml", () => {
     return next === -1 ? rest : rest.slice(0, next + 1);
   };
 
+  test("publish fails first thing when the plugin index secret key is empty", () => {
+    const steps = (Bun.YAML.parse(wf) as any).jobs.publish.steps as any[];
+    const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
+    // Right after checkout, before any tool install or download.
+    expect(guard).toBe(1);
+    const step = steps[guard];
+    expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY).toBe("${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}");
+    const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+    expect(empty.exitCode).not.toBe(0);
+    const set = Bun.spawnSync(["bash", "-c", step.run], {
+      env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: "secret" },
+    });
+    expect(set.exitCode).toBe(0);
+    expect(set.stdout.toString() + set.stderr.toString()).not.toContain("secret");
+  });
+
   test("runs on dispatch, derives the plugin id and version from a client-plugin tag", () => {
     expect(wf).toMatch(/\non:\n {2}workflow_dispatch:/);
     expect(wf).toContain("refs/tags/client-plugin-");

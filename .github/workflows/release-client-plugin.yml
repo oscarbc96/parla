@@ -123,6 +123,15 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A plugin release is never published unsigned: stop before any work.
+      - name: Require the plugin index key
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY is empty; a plugin release is never published unsigned"
+            exit 1
+          fi
       - name: Set up tools
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
