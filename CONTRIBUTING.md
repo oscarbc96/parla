@@ -234,8 +234,14 @@ accept only `client-v` tags for the client, so apps at 0.0.7 or older do not
 offer the first `client-v` release; install it by hand once. The site lists
 both tag forms by version (`v0.0.8`) and never lists plugin releases.
 
+`release-build.yml` packages each macOS variant (arm64, x86_64, universal) in
+one `macos-package` matrix job. On a `client-v` tag it runs in the
+`release-client` environment and signs, notarizes and update-signs the dmg;
+anywhere else it has no environment and no secrets, signs with a throwaway
+self-signed certificate and uploads the dmg as `release-unsigned-dmg-<variant>`.
+
 Release builds on a version tag pick one signing mode (`mise run
-release:signing-mode`, printed in the `macos-sign` job summary):
+release:signing-mode`, printed in the `macos-package` job summary):
 
 - **developer-id** when `MACOS_DEVELOPER_ID_P12` and
   `MACOS_DEVELOPER_ID_PASSWORD` are set (it wins over self-signed). The app and
@@ -283,7 +289,7 @@ repository.
 
    Then delete the local `.p12` and `.p8` copies, or keep them offline.
 
-The `macos-sign` job then imports the certificate into a temporary keychain, with
+On a tag, the `macos-package` job then imports the certificate into a temporary keychain, with
 Apple's Developer ID G2 intermediate so codesign can build the chain even when
 the `.p12` holds only the leaf. `release:keychain` downloads it from
 <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and fails the
@@ -322,7 +328,8 @@ gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
 `PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
-the tag-only `macos-sign` job:
+the `macos-package` job, which enters that environment only on a `client-v`
+tag:
 
 ```sh
 gh secret set PARLA_UPDATE_SECRET_KEY --env release-client

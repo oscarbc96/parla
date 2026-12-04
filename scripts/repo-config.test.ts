@@ -406,8 +406,7 @@ describe("release build cache warming", () => {
     expect(wf.jobs.plugins).toBeUndefined();
     expect(wf.jobs["macos-binary"].if).toBeUndefined();
     // Downstream jobs need macos-build (skipped on push) or are tag-only.
-    expect(wf.jobs["macos-unsigned"].needs).toBe("macos-build");
-    expect(wf.jobs["macos-sign"].if).toContain("refs/tags/client-v");
+    expect(wf.jobs["macos-package"].needs).toBe("macos-build");
     expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
   });
 

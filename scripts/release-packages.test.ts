@@ -235,6 +235,8 @@ describe("windows build environment", () => {
 
 describe("release workflow", () => {
   const wf = read(".github/workflows/release-build.yml");
+  const TAG = "startsWith(github.ref, 'refs/tags/client-v')";
+  const NOT_TAG = "${{ !startsWith(github.ref, 'refs/tags/client-v') }}";
   /** The text of one job, from its key to the next top-level job key. */
   const job = (name: string) => {
     const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`));
@@ -351,33 +353,67 @@ describe("release workflow", () => {
         "release-app-universal",
         "release-sbom",
       ]);
-      expect(jobs["macos-sign"].needs).toBe("macos-build");
-      expect(jobs["macos-unsigned"].needs).toBe("macos-build");
+      expect(jobs["macos-package"].needs).toBe("macos-build");
+      expect(jobs["macos-sign"]).toBeUndefined();
+      expect(jobs["macos-unsigned"]).toBeUndefined();
     });
 
-    test("macos-sign and macos-unsigned run one job per variant, each with its own app, dmg and artifact", () => {
-      for (const name of ["macos-sign", "macos-unsigned"]) {
-        const j = jobs[name];
-        expect(j.strategy.matrix.variant, name).toEqual(["arm64", "x86_64", "universal"]);
-        expect(j.env.VARIANT, name).toBe("${{ matrix.variant }}");
-        expect(download(j, "release-app-${{ matrix.variant }}")?.with.path, name).toBe("target/release-assets");
-        const text = JSON.stringify(j.steps);
-        expect(text, name).toContain("Parla-unsigned-${VARIANT}.zip");
-        expect(text, name).not.toContain("macos-universal");
-        const dmg = j.steps.find((s: any) => /release:dmg/.test(s.run ?? ""));
-        expect(dmg.run, name).toContain('--variant "$VARIANT"');
-      }
-      const s = jobs["macos-sign"];
-      const signed = uses(s, "actions/upload-artifact");
-      expect(signed.map((u: any) => u.with.name)).toEqual(["release-signed-${{ matrix.variant }}"]);
-      expect(signed[0].with.path).toContain("Parla-*-macos-${{ matrix.variant }}.dmg.minisig");
+    test("macos-package runs one job per variant, each with its own app, dmg and artifact", () => {
+      const j = jobs["macos-package"];
+      expect(j.name).toBe("macos-package-${{ matrix.variant }}");
+      expect(j.strategy.matrix.variant).toEqual(["arm64", "x86_64", "universal"]);
+      expect(j.env.VARIANT).toBe("${{ matrix.variant }}");
+      expect(download(j, "release-app-${{ matrix.variant }}")?.with.path).toBe("target/release-assets");
+      const text = JSON.stringify(j.steps);
+      expect(text).toContain("Parla-unsigned-${VARIANT}.zip");
+      expect(text).not.toContain("macos-universal");
+      const dmg = j.steps.filter((s: any) => /release:dmg/.test(s.run ?? ""));
+      expect(dmg.length).toBe(1);
+      expect(dmg[0].run).toContain('--variant "$VARIANT"');
+      expect(dmg[0].if).toBeUndefined();
       for (const step of ["Notarize dmg", "Sign update", "Verify"]) {
-        const run = s.steps.find((x: any) => x.name === step).run;
+        const run = j.steps.find((x: any) => x.name === step).run;
         expect(run, step).toContain("Parla-${VERSION}-macos-${VARIANT}.dmg");
       }
-      const unsigned = uses(jobs["macos-unsigned"], "actions/upload-artifact");
-      expect(unsigned.map((u: any) => u.with.name)).toEqual(["release-unsigned-dmg-${{ matrix.variant }}"]);
-      expect(unsigned[0].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
+      const up = uses(j, "actions/upload-artifact");
+      expect(up.map((u: any) => u.with.name)).toEqual([
+        "release-signed-${{ matrix.variant }}",
+        "release-unsigned-dmg-${{ matrix.variant }}",
+      ]);
+      expect(up[0].with.path).toContain("Parla-*-macos-${{ matrix.variant }}.dmg.minisig");
+      expect(up[0].if).toBe(TAG);
+      expect(up[1].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
+      expect(up[1].if).toBe(NOT_TAG);
+    });
+
+    test("macos-package signs, notarizes and update-signs only on client-v tags, in the release-client environment", () => {
+      const j = jobs["macos-package"];
+      expect(j.if).toBeUndefined();
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      const step = (name: string) => {
+        const s = j.steps.find((x: any) => x.name === name);
+        expect(s, name).toBeDefined();
+        return s;
+      };
+      for (const name of [
+        "Signing mode",
+        "Create signing keychain",
+        "Notarize app",
+        "Notarize dmg",
+        "Sign update",
+      ]) {
+        expect(step(name).if, name).toBe(TAG);
+      }
+      expect(step("Create throwaway self-signed certificate").if).toBe(NOT_TAG);
+      expect(step("Create throwaway signing keychain").if).toBe(NOT_TAG);
+      // Every step that reads a secret runs on a tag only.
+      for (const s of j.steps) {
+        if (JSON.stringify(s).includes("secrets.")) expect(s.if, s.name).toBe(TAG);
+      }
+      for (const name of ["Signing arguments", "Sign app", "Create dmg", "Verify", "Cleanup signing material"]) {
+        expect(step(name).if ?? "", name).not.toContain("refs/tags");
+      }
+      expect(step("Signing arguments").env.PARLA_SIGNING_MODE).toBe("${{ steps.mode.outputs.mode || 'self-signed' }}");
     });
 
     test("publish downloads all three signed variants and ships no plugin packages", () => {
@@ -409,10 +445,10 @@ describe("release workflow", () => {
     expect(job("linux-build")).toContain("continue-on-error: true");
     expect(job("windows-build")).toContain("continue-on-error: true");
     const p = job("publish");
-    expect(p).toMatch(/needs: \[macos-sign, linux-build, windows-build\]/);
+    expect(p).toMatch(/needs: \[macos-package, linux-build, windows-build\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
-      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-sign.result == 'success' }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}",
     );
     for (const step of ["Download Linux packages", "Download Windows installer"]) {
       const at = p.indexOf(`- name: ${step}`);

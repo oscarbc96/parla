@@ -292,16 +292,19 @@ jobs:
             target/release-assets/Parla-*-windows-x64-setup.exe
             target/release-assets/Parla-*-x86_64-pc-windows-msvc.cdx.json
 
-  # One signing job per download, in parallel: arm64, x86_64 and universal each
-  # sign their own app, notarize it and its dmg, and update-sign the dmg.
-  macos-sign:
-    name: macos-sign-${{ matrix.variant }}
+  # One packaging job per download, in parallel: arm64, x86_64 and universal.
+  # On a client-v tag each signs its app, notarizes it and its dmg, and
+  # update-signs the dmg in the release-client environment. Anywhere else
+  # (pull requests, dispatches) it signs with a throwaway self-signed
+  # certificate, no environment and no secrets, to prove the dmg path works.
+  macos-package:
+    name: macos-package-${{ matrix.variant }}
     needs: macos-build
-    if: startsWith(github.ref, 'refs/tags/client-v')
     runs-on: macos-15
     # Two notarizations (app, then dmg) can each wait up to 30 minutes.
-    timeout-minutes: 90
-    environment: release-client
+    timeout-minutes: ${{ startsWith(github.ref, 'refs/tags/client-v') && 90 || 30 }}
+    # An empty name means no environment: only a tag waits for release-client.
+    environment: ${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}
     permissions:
       contents: read
     strategy:
@@ -318,20 +321,31 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
       - name: Release vars
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
           echo "VERSION=${REF_NAME#client-v}" >> "$GITHUB_ENV"
+      - name: Development version
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        run: echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
       - name: Set up tools
+        if: startsWith(github.ref, 'refs/tags/client-v')
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
+      - name: Set up mise
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: false
       # developer-id (MACOS_DEVELOPER_ID_* and NOTARY_*) wins over
       # self-signed (MACOS_SELF_SIGNED_*); neither means ad hoc.
       - name: Signing mode
         id: mode
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           MACOS_DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
           MACOS_DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
@@ -351,6 +365,7 @@ jobs:
       - name: Extract app
         run: ditto -x -k "target/release-assets/Parla-unsigned-${VARIANT}.zip" target/release-assets
       - name: Create signing keychain
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
@@ -359,11 +374,30 @@ jobs:
           MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
           MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
         run: mise run release:keychain
+      # The same task the owner uses for the real self-signed certificate.
+      - name: Create throwaway self-signed certificate
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          d="$RUNNER_TEMP/throwaway-cert"
+          mise run release:self-signed-cert -- "$d"
+          printf '::add-mask::%s\n' "$(cat "$d/parla-release.p12.b64")" "$(cat "$d/password.txt")"
+          printf 'MACOS_SELF_SIGNED_P12=%s\n' "$(cat "$d/parla-release.p12.b64")" >> "$GITHUB_ENV"
+          printf 'MACOS_SELF_SIGNED_PASSWORD=%s\n' "$(cat "$d/password.txt")" >> "$GITHUB_ENV"
+      - name: Create throwaway signing keychain
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          PARLA_SIGNING_MODE: self-signed
+        run: mise run release:keychain
       # The mode decides the flags once; sign, dmg and verify reuse them.
+      # Off a tag there is no mode step: the throwaway certificate is
+      # self-signed.
       - name: Signing arguments
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode || 'self-signed' }}
         run: |
           id="$RUNNER_TEMP/parla-signing-identity"
           case "$PARLA_SIGNING_MODE" in
@@ -381,6 +415,7 @@ jobs:
       # then the dmg, so the app copied out of the image carries its own
       # ticket. The dmg is stapled before the update signature covers it.
       - name: Notarize app
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
@@ -393,6 +428,7 @@ jobs:
           # shellcheck disable=SC2086 # the args hold one or two words on purpose
           mise run release:dmg -- target/release-assets/Parla.app "$VERSION" --variant "$VARIANT" $SIGN_ARGS
       - name: Notarize dmg
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
@@ -401,6 +437,7 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
         run: mise run release:notarize -- "target/release-assets/Parla-${VERSION}-macos-${VARIANT}.dmg"
       - name: Sign update
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           PARLA_UPDATE_SECRET_KEY: ${{ secrets.PARLA_UPDATE_SECRET_KEY }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
@@ -413,8 +450,11 @@ jobs:
         if: always()
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:cleanup
+        run: |
+          mise run release:cleanup
+          rm -rf "$RUNNER_TEMP/throwaway-cert"
       - name: Upload signed dmg
+        if: startsWith(github.ref, 'refs/tags/client-v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-signed-${{ matrix.variant }}
@@ -422,75 +462,8 @@ jobs:
           path: |
             target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg
             target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg.minisig
-
-  macos-unsigned:
-    name: macos-unsigned-${{ matrix.variant }}
-    needs: macos-build
-    if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
-    runs-on: macos-15
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    strategy:
-      matrix:
-        variant: [arm64, x86_64, universal]
-    env:
-      VERSION: 0.0.0-dev
-      VARIANT: ${{ matrix.variant }}
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
-      MISE_AUTO_INSTALL: "false"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.ref }}
-          persist-credentials: false
-      - name: Set up tools
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
-        with:
-          install: false
-      - name: Download build artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-app-${{ matrix.variant }}
-          path: target/release-assets
-      - name: Extract app
-        run: ditto -x -k "target/release-assets/Parla-unsigned-${VARIANT}.zip" target/release-assets
-      # The same task the owner uses for the real self-signed certificate.
-      - name: Create throwaway self-signed certificate
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: |
-          d="$RUNNER_TEMP/throwaway-cert"
-          mise run release:self-signed-cert -- "$d"
-          printf '::add-mask::%s\n' "$(cat "$d/parla-release.p12.b64")" "$(cat "$d/password.txt")"
-          printf 'MACOS_SELF_SIGNED_P12=%s\n' "$(cat "$d/parla-release.p12.b64")" >> "$GITHUB_ENV"
-          printf 'MACOS_SELF_SIGNED_PASSWORD=%s\n' "$(cat "$d/password.txt")" >> "$GITHUB_ENV"
-      - name: Create signing keychain
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-          PARLA_SIGNING_MODE: self-signed
-        run: mise run release:keychain
-      - name: Self-signed sign
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:sign -- target/release-assets/Parla.app --identity-file "$RUNNER_TEMP/parla-signing-identity"
-      - name: Create self-signed dmg
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:dmg -- target/release-assets/Parla.app "$VERSION" --variant "$VARIANT" --identity-file "$RUNNER_TEMP/parla-signing-identity"
-      - name: Verify
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:verify -- target/release-assets/Parla.app "target/release-assets/Parla-${VERSION}-macos-${VARIANT}.dmg" --self-signed "$(cat "$RUNNER_TEMP/parla-signing-identity")"
-      - name: Cleanup signing material
-        if: always()
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: |
-          mise run release:cleanup
-          rm -rf "$RUNNER_TEMP/throwaway-cert"
       - name: Upload self-signed dmg
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-unsigned-dmg-${{ matrix.variant }}
@@ -501,8 +474,8 @@ jobs:
     name: publish
     # Waits for linux-build and windows-build to finish, but only the three signed
     # macOS builds are required: their packages are published when they exist.
-    needs: [macos-sign, linux-build, windows-build]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-sign.result == 'success' }}
+    needs: [macos-package, linux-build, windows-build]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
