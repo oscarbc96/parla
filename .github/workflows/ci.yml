@@ -200,7 +200,9 @@ jobs:
       - name: Set up
         uses: ./.github/actions/setup
         with:
-          tools: bun
+          # The repo tooling tests also sign with minisign; cargo comes from
+          # the runner image (they only run `cargo metadata`).
+          tools: bun aqua:jedisct1/minisign
           bun-install: site
       # Keyed by the lock file and turbo.json, then by the task inputs; a miss
       # restores the newest entry for the same lock file. Only main saves, after
@@ -223,6 +225,10 @@ jobs:
           path: site/.turbo/cache
           key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       - name: Repo tooling tests
+        # Only the tools set up above: `mise run` would otherwise install every
+        # tool in mise.toml here, Rust and the cargo-binstall ones included.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run test:repo
       - name: Translations in step with English
         working-directory: site
