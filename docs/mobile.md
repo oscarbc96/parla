@@ -114,7 +114,7 @@ cover the two native stores.
 
 ## Prerequisites
 
-- **iOS:** Xcode 26.6+ with an iOS simulator runtime and Swift 6 (the app and package use Swift 6 language mode). `rustup target add` happens in
+- **iOS:** Xcode 16+ with an iOS simulator runtime and Swift 6 (the app and package use Swift 6 language mode). `rustup target add` happens in
   the task; `mise` provides XcodeGen.
 - **Android:** `mise install` provides JDK 25, Gradle 9.9.3 and the Android
   command-line tools. `mise run mobile:android-sdk` installs `platform-tools`,
