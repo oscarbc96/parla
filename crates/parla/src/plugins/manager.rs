@@ -542,6 +542,9 @@ pub enum InstallFailure {
     ProgramMissing(String),
     /// This build carries no package for the plugin.
     NotInBuild,
+    /// The plugin index could not be loaded (offline, nothing cached, or
+    /// refused), so whether a package exists is unknown.
+    IndexUnavailable,
     /// The download could not reach the server.
     Offline,
     /// The release has no such package (HTTP 404).
@@ -703,15 +706,26 @@ impl PluginManager {
         drop(guard);
         if first {
             self.migrate_renamed(plugins).await;
-            // The network only when an official plugin is installed or needs
-            // a reinstall; otherwise the cached index is enough until the
-            // Plugins page opens or an install starts.
-            if self.official_installed_or_incompatible() {
-                self.refresh_index().await;
+            // The cached index right away. A plugin built for an old plugin
+            // API cannot run until it is reinstalled, so that waits (the
+            // install fetches the index first). Otherwise the network only
+            // when an official plugin is installed, and in the background: a
+            // slow or stuck fetch must not hold the plugins back.
+            self.read_index_cache();
+            if self.official_incompatible() {
+                self.reinstall_incompatible(plugins).await;
             } else {
-                self.read_index_cache();
+                if self.official_installed() {
+                    let this = self.clone();
+                    let run = async move { this.refresh_index().await };
+                    match tokio::runtime::Handle::try_current() {
+                        Ok(handle) => drop(handle.spawn(run)),
+                        Err(_) => run.await,
+                    }
+                }
+                // Only third-party ones, which are logged, not reinstalled.
+                self.reinstall_incompatible(plugins).await;
             }
-            self.reinstall_incompatible(plugins).await;
         }
         Ok(())
     }
@@ -952,6 +966,10 @@ impl PluginManager {
         // An install start reads the newest index (or keeps the cached one).
         self.refresh_index().await;
         let Some(package) = self.package(id) else {
+            if self.index_expected_but_missing() {
+                crate::log::warn(&format!("plugin {id}: the plugin index is not loaded"));
+                return Err(InstallFailure::IndexUnavailable);
+            }
             crate::log::warn(&format!("plugin {id}: no package in the plugin index"));
             return Err(InstallFailure::NotInBuild);
         };
@@ -1302,21 +1320,40 @@ impl PluginManager {
         }
     }
 
-    /// Whether an official plugin is installed or failed to load for its
-    /// plugin API (and needs a reinstall from the index).
-    fn official_installed_or_incompatible(&self) -> bool {
+    /// Whether an official plugin is installed.
+    fn official_installed(&self) -> bool {
+        official::all().any(|o| self.state.is_installed(o.id))
+    }
+
+    /// Whether an official plugin failed to load for its plugin API (and
+    /// needs a reinstall from the index).
+    fn official_incompatible(&self) -> bool {
         let incompatible = self
             .state
             .incompatible
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        official::all().any(|o| self.state.is_installed(o.id) || incompatible.contains_key(o.id))
+        official::all().any(|o| incompatible.contains_key(o.id))
+    }
+
+    /// Whether this build has an index key but holds no index (offline with
+    /// nothing cached, or every copy refused).
+    fn index_expected_but_missing(&self) -> bool {
+        let config = &self.state.config;
+        config.local_packages.is_none()
+            && !config.index_keys.is_empty()
+            && self
+                .state
+                .index
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none()
     }
 
     /// Fetches the signed plugin index once, verifies it and keeps it (in
     /// memory and in the cache folder) unless it is older than the one held.
-    /// Called at launch with an official plugin installed, when the Plugins
-    /// page opens and when an install starts; never on a timer. Offline or
+    /// Called in the background at launch with an official plugin installed
+    /// and when an install starts; never on a timer. Offline or
     /// on a bad index the last good one stays. Without a key nothing is
     /// fetched.
     pub async fn refresh_index(&self) {
@@ -1359,16 +1396,21 @@ impl PluginManager {
             crate::log::warn("plugin index: the signature is not text");
             return;
         };
-        match self.accept_index(&bytes, &sig) {
-            Ok(true) => self.write_index_cache(&bytes, &sig),
-            Ok(false) => {}
-            Err(e) => crate::log::warn(&format!("plugin index: refused: {e}")),
+        if let Err(e) = self.accept_index(&bytes, &sig, true) {
+            crate::log::warn(&format!("plugin index: refused: {e}"));
         }
     }
 
     /// Verifies an index and keeps it unless it is older than the one held.
-    /// `Ok(true)` when it was kept.
-    fn accept_index(&self, bytes: &[u8], sig: &str) -> Result<bool, super::index::IndexError> {
+    /// With `persist`, a kept index is also written to the cache folder while
+    /// the index lock is held, so two refreshes cannot leave the older one on
+    /// disk. `Ok(true)` when it was kept.
+    fn accept_index(
+        &self,
+        bytes: &[u8],
+        sig: &str,
+        persist: bool,
+    ) -> Result<bool, super::index::IndexError> {
         let index = super::index::verify(bytes, sig, &self.state.config.index_keys)?;
         let mut current = self
             .state
@@ -1384,6 +1426,9 @@ impl PluginManager {
             return Ok(false);
         }
         *current = Some(Arc::new(CurrentIndex::Signed(index)));
+        if persist {
+            self.write_index_cache(bytes, sig);
+        }
         Ok(true)
     }
 
@@ -1411,23 +1456,32 @@ impl PluginManager {
         ) else {
             return;
         };
-        if let Err(e) = self.accept_index(&bytes, &sig) {
+        if let Err(e) = self.accept_index(&bytes, &sig, false) {
             crate::log::warn(&format!("plugin index: the cached copy is refused: {e}"));
         }
     }
 
     /// Keeps the index and its signature for offline launches. Each file is
-    /// replaced whole; a pair torn by a crash fails verification and is
-    /// ignored.
+    /// replaced whole through its own temporary file (unique per process and
+    /// write, so another launch writing at once never shares it); a pair
+    /// torn by a crash fails verification and is ignored. Called only with
+    /// the index lock held.
     fn write_index_cache(&self, bytes: &[u8], sig: &str) {
+        static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let Some(dir) = &self.state.config.index_cache_dir else {
             return;
         };
         let write = |name: &str, data: &[u8]| -> std::io::Result<()> {
             std::fs::create_dir_all(dir)?;
-            let tmp = dir.join(format!("{name}.tmp"));
-            std::fs::write(&tmp, data)?;
-            std::fs::rename(&tmp, dir.join(name))
+            let n = WRITES.fetch_add(1, Ordering::Relaxed);
+            let tmp = dir.join(format!("{name}.{}.{n}.tmp", std::process::id()));
+            // A failed write removes its temporary file: names never repeat,
+            // so a leftover would stay for good.
+            std::fs::write(&tmp, data)
+                .and_then(|()| std::fs::rename(&tmp, dir.join(name)))
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(&tmp);
+                })
         };
         if let Err(e) = write(super::index::INDEX_FILE, bytes)
             .and_then(|()| write(super::index::SIG_FILE, sig.as_bytes()))

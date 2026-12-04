@@ -1033,6 +1033,7 @@ plugin-browser-program-missing = No se ha encontrado { $program }. Instálalo o 
 plugin-browser-install-failed = No se ha podido instalar el complemento. Inténtalo de nuevo; el registro tiene los detalles.
 settings-plugin-install-program-missing = No se ha encontrado { $program }. Instálalo o indica su ruta abajo.
 plugin-install-error-not-in-build = Este complemento no está disponible en esta versión de Parla.
+plugin-install-error-index-unavailable = No se ha podido cargar de GitHub la lista de complementos oficiales. Comprueba la conexión e inténtalo de nuevo.
 plugin-install-error-offline = No se ha podido conectar con GitHub para descargar el complemento. Comprueba la conexión e inténtalo de nuevo.
 plugin-install-error-not-published = No se ha encontrado en GitHub el paquete del complemento para esta versión de Parla.
 plugin-install-error-download = La descarga del complemento ha fallado. Inténtalo más tarde.

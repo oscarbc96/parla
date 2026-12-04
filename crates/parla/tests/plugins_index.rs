@@ -116,6 +116,8 @@ fn index(sequence: u64, package: &[u8], version: &str) -> Vec<u8> {
 struct Net {
     answers: Mutex<HashMap<String, Result<Vec<u8>, DownloadError>>>,
     requests: Mutex<Vec<String>>,
+    /// The index requests never answer (a slow or stuck network).
+    hang: std::sync::atomic::AtomicBool,
 }
 
 impl Net {
@@ -149,6 +151,11 @@ impl Net {
 impl Downloader for Net {
     fn fetch<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<Vec<u8>, DownloadError>> {
         self.requests.lock().unwrap().push(url.to_owned());
+        if self.hang.load(std::sync::atomic::Ordering::Relaxed)
+            && (url == index_url(INDEX_FILE) || url == index_url(SIG_FILE))
+        {
+            return Box::pin(futures::future::pending());
+        }
         let answer = self
             .answers
             .lock()
@@ -165,6 +172,8 @@ struct Harness {
     paths: ConfigPaths,
     data: PathBuf,
     net: Arc<Net>,
+    /// Shared by every manager, like the app's store across launches.
+    store: Arc<MemoryAppStore>,
 }
 
 impl Harness {
@@ -179,13 +188,14 @@ impl Harness {
             paths,
             data,
             net: Arc::new(Net::default()),
+            store: Arc::new(MemoryAppStore::default()),
         }
     }
 
     fn manager(&self, keys: &[&Keys]) -> PluginManager {
         let config = ManagerConfig::new(self.paths.root.join("cache"), self.paths.settings.clone())
             .with_plugins_dir(self.paths.plugins_dir.clone())
-            .with_store(Arc::new(MemoryAppStore::default()))
+            .with_store(self.store.clone())
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
             .with_downloader(self.net.clone())
             .with_index_keys(keys.iter().map(|k| k.pk.clone()).collect())
@@ -348,6 +358,55 @@ fn launch_without_official_plugins_fetches_nothing() {
     let plugins = settings::PluginsSettings::default();
     runtime().block_on(m.refresh(&plugins));
     assert!(h.net.requests().is_empty(), "{:?}", h.net.requests());
+}
+
+/// Launch with an official plugin installed does not wait for the plugin
+/// index: a stuck network must not hold the plugins back.
+#[test]
+fn launch_with_an_official_plugin_does_not_wait_for_the_index() {
+    let h = Harness::new();
+    let k = keys();
+    let pkg = package(&manifest("0.2.0"));
+    h.net.serve_index(&k, index(1, &pkg, "0.2.0"), 1);
+    h.net.serve(PACKAGE_URL, Ok(pkg));
+    let first = h.manager(&[&k]);
+    let rt = runtime();
+    rt.block_on(first.prepare_install("giphy")).unwrap();
+    rt.block_on(first.commit_install("giphy", true)).unwrap();
+    h.net.hang.store(true, std::sync::atomic::Ordering::Relaxed);
+    let before = h.net.requests().len();
+    let relaunched = h.manager(&[&k]);
+    let plugins = settings::PluginsSettings::default();
+    let loaded = rt.block_on(async {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            relaunched.refresh(&plugins),
+        )
+        .await
+    });
+    assert!(loaded.is_ok(), "launch waited for the plugin index");
+    // It did start the fetch (an official plugin is installed).
+    let index = index_url(INDEX_FILE);
+    rt.block_on(tokio::task::yield_now());
+    assert!(
+        h.net.requests()[before..].contains(&index),
+        "{:?}",
+        h.net.requests()
+    );
+    // The cached index is there right away.
+    assert_eq!(version_of(&relaunched).as_deref(), Some("0.2.0"));
+}
+
+/// With a key but no index (offline, nothing cached) the install says the
+/// index could not be loaded, not that the build lacks the plugin.
+#[test]
+fn an_install_without_any_index_says_the_index_is_unavailable() {
+    let h = Harness::new();
+    let k = keys();
+    h.net.offline();
+    let m = h.manager(&[&k]);
+    let err = runtime().block_on(m.prepare_install("giphy")).unwrap_err();
+    assert_eq!(err, InstallFailure::IndexUnavailable);
 }
 
 /// Debug builds read the packer's local, unsigned index from a folder.

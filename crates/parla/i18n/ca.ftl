@@ -1033,6 +1033,7 @@ plugin-browser-program-missing = No s'ha trobat { $program }. Instal·la'l o ind
 plugin-browser-install-failed = No s'ha pogut instal·lar el connector. Torna-ho a provar; el registre té els detalls.
 settings-plugin-install-program-missing = No s'ha trobat { $program }. Instal·la'l o indica'n la ruta a continuació.
 plugin-install-error-not-in-build = Aquest connector no està disponible en aquesta versió de Parla.
+plugin-install-error-index-unavailable = No s'ha pogut carregar de GitHub la llista de connectors oficials. Comprova la connexió i torna-ho a provar.
 plugin-install-error-offline = No s'ha pogut connectar amb GitHub per baixar el connector. Comprova la connexió i torna-ho a provar.
 plugin-install-error-not-published = No s'ha trobat a GitHub el paquet del connector per a aquesta versió de Parla.
 plugin-install-error-download = La baixada del connector ha fallat. Torna-ho a provar més tard.

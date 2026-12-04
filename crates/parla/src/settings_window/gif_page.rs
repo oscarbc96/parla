@@ -125,6 +125,7 @@ pub(crate) fn install_failure_text(
             )
         }
         InstallFailure::NotInBuild => t!(l, "plugin-install-error-not-in-build"),
+        InstallFailure::IndexUnavailable => t!(l, "plugin-install-error-index-unavailable"),
         InstallFailure::Offline => t!(l, "plugin-install-error-offline"),
         InstallFailure::NotPublished => t!(l, "plugin-install-error-not-published"),
         InstallFailure::Download => t!(l, "plugin-install-error-download"),
@@ -2785,9 +2786,10 @@ impl SettingsView {
             let future = async move {
                 // An install from a previous session lives in the plugins
                 // folder; open it so the page offers Uninstall, not Install.
+                // Launch refreshes the plugin index when an official plugin
+                // is installed, and an install fetches it first: no second
+                // fetch here.
                 manager.refresh(&plugins).await;
-                // Opening the page reads the newest plugin index.
-                manager.refresh_index().await;
                 manager.prime_keys().await;
             };
             match handle {
@@ -2830,6 +2832,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for f in [
             InstallFailure::NotInBuild,
+            InstallFailure::IndexUnavailable,
             InstallFailure::Offline,
             InstallFailure::NotPublished,
             InstallFailure::Download,
