@@ -118,10 +118,11 @@ cover the two native stores.
   the task; `mise` provides XcodeGen.
 - **Android:** `mise install` provides JDK 17, Gradle 8.11.1 and the Android
   command-line tools. `mise run mobile:android-sdk` installs `platform-tools`,
-  `platforms;android-35`, `build-tools;35.0.0` and NDK `27.2.12479018` into the
-  mise-owned SDK and sets `ANDROID_HOME`/`ANDROID_SDK_ROOT`. Override
-  `ANDROID_NDK_VERSION`, `ANDROID_PLATFORM` or `ANDROID_BUILD_TOOLS` when
-  needed.
+  the platform, build-tools and NDK into the mise-owned SDK and sets
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT`. The package versions are the
+  `ANDROID_NDK_VERSION`, `ANDROID_PLATFORM` and `ANDROID_BUILD_TOOLS` values in
+  `mise.toml` `[env]`; override them there (or in the environment) when they
+  need to move.
 
 ## Adding API
 

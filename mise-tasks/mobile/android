@@ -16,8 +16,9 @@ rustup target add \
 
 ndk=${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}
 if [ -z "$ndk" ]; then
+  : "${ANDROID_NDK_VERSION:?set in mise.toml [env]}"
   sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}
-  ndk=$sdk/ndk/${ANDROID_NDK_VERSION:-27.2.12479018}
+  ndk=$sdk/ndk/$ANDROID_NDK_VERSION
 fi
 test -d "$ndk" || {
   echo "Android NDK not found. Set ANDROID_NDK_HOME or run mobile:android-sdk." >&2
