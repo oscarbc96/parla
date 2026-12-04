@@ -604,6 +604,7 @@ search-sort-within-loaded = Ordenado dentro de los resultados cargados
 search-offline-note = Sin conexión: solo se muestran los mensajes guardados en el dispositivo.
 search-warning-unknown = Sin coincidencias para { $names }, así que se ignoró.
 search-remote-error = La búsqueda en el servidor falló; se muestran los resultados guardados en el dispositivo.
+search-more-error = No se pudieron cargar más resultados. Se muestran los ya cargados; usa «Mostrar más resultados» para reintentar.
 search-more = Mostrar más resultados
 search-clear = Borrar la búsqueda
 search-copy-link = Copiar enlace

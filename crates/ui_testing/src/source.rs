@@ -132,6 +132,7 @@ pub struct ScenarioSession {
     collections: Option<crate::scenario::Collections>,
     search: components::SearchResults,
     remote_search: bool,
+    server_sorts: bool,
     own_presence: Option<domain::PresenceSetting>,
     can_start_huddle: bool,
     in_call: bool,
@@ -368,6 +369,7 @@ impl ScenarioSession {
                 .map(|x| x.results.clone())
                 .unwrap_or_default(),
             remote_search: s.search.as_ref().is_some_and(|x| x.remote),
+            server_sorts: s.search.as_ref().is_some_and(|x| x.server_sorts),
             own_presence,
             can_start_huddle: s.start_huddle,
             in_call: s.call.is_some(),
@@ -881,6 +883,17 @@ impl components::SearchSource for ScenarioSession {
     }
     fn remote_search(&self) -> bool {
         self.remote_search
+    }
+    fn server_sorts(&self) -> &[domain::SearchSort] {
+        if self.server_sorts {
+            &[
+                domain::SearchSort::Relevant,
+                domain::SearchSort::Newest,
+                domain::SearchSort::Oldest,
+            ]
+        } else {
+            &[]
+        }
     }
     fn provider_name(&self) -> &str {
         "Example"

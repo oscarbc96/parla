@@ -1922,7 +1922,8 @@ impl WorkspaceSession {
         let ask = q.clone();
         // A failed "more" request puts this cursor back so the button can retry.
         let retry = cursor.clone();
-        self.run(
+        let (lost_q, lost_retry) = (q.clone(), cursor.clone());
+        self.run_or(
             cx,
             async move { p.search_messages(&ask, cursor, PAGE).await },
             move |s, r, cx| {
@@ -1945,17 +1946,34 @@ impl WorkspaceSession {
                         s.search_results.more = page.next.is_some();
                         s.search_next = page.next.map(|c| (q, c));
                     }
-                    Err(_) => {
-                        s.search_results.remote_error = true;
-                        if let Some(c) = retry {
-                            s.search_results.more = true;
-                            s.search_next = Some((q, c));
-                        }
-                    }
+                    Err(_) => s.search_page_failed(q, retry),
                 }
                 cx.notify();
             },
+            move |s, cx| {
+                // The task was lost: same as a failed request.
+                if s.search_seq != seq {
+                    return;
+                }
+                s.search_results.pending = false;
+                s.search_page_failed(lost_q, lost_retry);
+                cx.notify();
+            },
         );
+    }
+
+    /// A page request failed. A later page keeps the loaded hits and puts its
+    /// cursor back so "Show more results" retries; the first page marks the
+    /// whole server search as failed.
+    fn search_page_failed(&mut self, q: SearchQuery, cursor: Option<Arc<str>>) {
+        match cursor {
+            Some(c) => {
+                self.search_results.more_error = true;
+                self.search_results.more = true;
+                self.search_next = Some((q, c));
+            }
+            None => self.search_results.remote_error = true,
+        }
     }
 
     /// Asks the server for the next page of the current message search.
@@ -1963,6 +1981,7 @@ impl WorkspaceSession {
         if let Some((q, cursor)) = self.search_next.take() {
             self.search_results.pending = true;
             self.search_results.more = false;
+            self.search_results.more_error = false;
             let seq = self.search_seq;
             self.search_remote_messages(seq, q, Some(cursor), cx);
             cx.notify();

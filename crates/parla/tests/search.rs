@@ -404,6 +404,121 @@ async fn a_failed_show_more_keeps_the_button_and_the_next_try_appends(cx: &mut T
     assert!(!r.more);
 }
 
+async fn paged_session(
+    cx: &mut TestAppContext,
+) -> (Arc<FakeProvider>, gpui::Entity<WorkspaceSession>) {
+    let p = searching_provider();
+    p.set_search_hits(
+        (0..25)
+            .map(|i| remote_hit("C1", &format!("17000{i:05}.000000"), &format!("deploy {i}")))
+            .collect(),
+    );
+    let s = search_session(cx, &p, memory_with(vec![]).await);
+    (p, s)
+}
+
+fn more_and_wait(cx: &mut TestAppContext, s: &gpui::Entity<WorkspaceSession>) {
+    s.update(cx, |s, cx| s.search_more(cx));
+    settle_app(cx, |cx| s.read_with(cx, |s, _| !s.search_results().pending));
+}
+
+#[gpui::test]
+async fn a_failed_show_more_is_not_a_failed_search(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (p, s) = paged_session(cx).await;
+    let first = run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    more_and_wait(cx, &s);
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert!(r.more_error && !r.remote_error, "{r:?}");
+    assert!(r.more, "the button stays: {r:?}");
+    assert_eq!(r.remote, first.remote, "the loaded hits are kept");
+    assert_eq!(r.rows, first.rows);
+}
+
+#[gpui::test]
+async fn a_successful_retry_appends_and_clears_the_show_more_error(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (p, s) = paged_session(cx).await;
+    let first = run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    more_and_wait(cx, &s);
+    more_and_wait(cx, &s);
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert!(!r.more_error && !r.remote_error, "{r:?}");
+    assert!(!r.more, "the last page has no next: {r:?}");
+    assert_eq!(r.remote.len(), first.remote.len() + 5, "{r:?}");
+    assert_eq!(r.remote[..first.remote.len()], first.remote[..]);
+}
+
+#[gpui::test]
+async fn starting_a_retry_clears_the_show_more_error(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (p, s) = paged_session(cx).await;
+    run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    more_and_wait(cx, &s);
+    p.hold(Op::SearchMessages);
+    s.update(cx, |s, cx| s.search_more(cx));
+    cx.run_until_parked();
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert!(r.pending && !r.more_error, "{r:?}");
+    p.release();
+    settle_app(cx, |cx| s.read_with(cx, |s, _| !s.search_results().pending));
+}
+
+#[gpui::test]
+async fn a_new_search_clears_the_show_more_error(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (p, s) = paged_session(cx).await;
+    run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    more_and_wait(cx, &s);
+    assert!(s.read_with(cx, |s, _| s.search_results().more_error));
+    let r = run_search(cx, &s, SearchScope::Messages, "deploy now").await;
+    assert!(!r.more_error && !r.remote_error, "{r:?}");
+}
+
+#[gpui::test]
+async fn a_late_show_more_failure_of_an_older_query_is_dropped(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (p, s) = paged_session(cx).await;
+    run_search(cx, &s, SearchScope::Messages, "deploy").await;
+    // The old query's page two will fail, but only after the new query answers.
+    p.fail_next(Op::SearchMessages, ProviderError::Network("down".into()));
+    p.hold(Op::SearchMessages);
+    s.update(cx, |s, cx| s.search_more(cx));
+    cx.run_until_parked();
+    // The new query matches a single hit and succeeds first.
+    p.set_search_hits(vec![remote_hit("C1", "1700099999.000000", "deploy now")]);
+    s.update(cx, |s, cx| {
+        s.search(SearchScope::Messages, "deploy now".into(), cx)
+    });
+    cx.run_until_parked();
+    p.release_newest();
+    let want: Arc<str> = Arc::from("deploy now");
+    settle_app(cx, |cx| {
+        s.read_with(cx, |s, _| {
+            let r = s.search_results();
+            r.query == want && !r.pending
+        })
+    });
+    let new = s.read_with(cx, |s, _| s.search_results().clone());
+    assert_eq!(new.remote.len(), 1, "{new:?}");
+    assert!(!new.more, "{new:?}");
+    // Now the stale failure lands.
+    p.release();
+    cx.run_until_parked();
+    let r = s.read_with(cx, |s, _| s.search_results().clone());
+    assert_eq!(r, new, "the stale failure changed nothing");
+    assert!(!r.more_error && !r.remote_error && !r.more && !r.pending);
+    // No stale cursor was restored: Show more does nothing.
+    let before = p.request_count();
+    s.update(cx, |s, cx| s.search_more(cx));
+    cx.run_until_parked();
+    assert_eq!(p.request_count(), before, "no cursor to retry");
+}
+
 #[gpui::test]
 async fn empty_query_never_queries_the_server(cx: &mut TestAppContext) {
     let _dir = init(cx);

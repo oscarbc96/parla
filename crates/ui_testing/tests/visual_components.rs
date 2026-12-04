@@ -676,6 +676,7 @@ plain_tests!(
     search_preview,
     search_sort_menu,
     search_sorted_oldest,
+    search_more_error,
 );
 
 #[test]

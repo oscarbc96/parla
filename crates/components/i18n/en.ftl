@@ -608,6 +608,7 @@ search-sort-within-loaded = Sorted within loaded results
 search-offline-note = Offline: showing only messages stored on device.
 search-warning-unknown = No match for { $names }, so it was ignored.
 search-remote-error = The server search failed, showing results stored on device.
+search-more-error = Couldn't load more results. Showing the ones already loaded; use "Show more results" to try again.
 search-more = Show more results
 search-clear = Clear search
 search-copy-link = Copy link

@@ -604,6 +604,7 @@ search-sort-within-loaded = Ordenat dins dels resultats carregats
 search-offline-note = Sense connexió: només es mostren els missatges desats al dispositiu.
 search-warning-unknown = Cap coincidència per a { $names }, així que s'ha ignorat.
 search-remote-error = La cerca al servidor ha fallat; es mostren els resultats desats al dispositiu.
+search-more-error = No s'han pogut carregar més resultats. Es mostren els ja carregats; fes servir «Mostra més resultats» per tornar-ho a provar.
 search-more = Mostra més resultats
 search-clear = Esborra la cerca
 search-copy-link = Copia l'enllaç

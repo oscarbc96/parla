@@ -536,6 +536,14 @@ impl FakeProvider {
         }
     }
 
+    /// Lets only the newest held answer through (the older ones keep waiting,
+    /// so a stale answer can land after a newer one).
+    pub fn release_newest(&self) {
+        if let Some(tx) = self.lock().waiting.pop() {
+            tx.send(()).ok();
+        }
+    }
+
     /// Make every bootstrap call hang forever (a stalled connection).
     /// The bootstrap stops listing `c` (the provider still has it).
     pub fn hide_from_bootstrap(&self, c: ConversationId) {

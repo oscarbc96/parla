@@ -10,6 +10,7 @@ use domain::test_support::{cid, mid, uid};
 use gpui::{App, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 struct Src {
+    more_calls: usize,
     calls: Vec<(SearchScope, String)>,
     results: SearchResults,
     remote: bool,
@@ -18,6 +19,9 @@ struct Src {
 impl SearchSource for Src {
     fn search(&mut self, scope: SearchScope, input: String, _: domain::SearchSort, _: &mut App) {
         self.calls.push((scope, input));
+    }
+    fn more(&mut self, _: &mut App) {
+        self.more_calls += 1;
     }
     fn search_results(&self) -> &SearchResults {
         &self.results
@@ -51,6 +55,7 @@ fn setup<'a>(
         components::init(cx);
     });
     let src = cx.new(|_| Src {
+        more_calls: 0,
         calls: vec![],
         results: SearchResults::default(),
         remote,
@@ -130,6 +135,156 @@ fn remote_failure_keeps_local_rows_and_says_so(cx: &mut TestAppContext) {
     let notes = view.read_with(vcx, |v, cx| v.notes(cx));
     assert!(notes[0].contains("server search failed"), "{notes:?}");
     assert_eq!(view.read_with(vcx, |v, cx| v.hits(cx).len()), 1);
+}
+
+#[gpui::test]
+fn a_failed_show_more_says_so_next_to_the_button(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| {
+        s.results = SearchResults {
+            query: "x".into(),
+            remote: vec![row("1.000001", "server")],
+            more: true,
+            more_error: true,
+            ..Default::default()
+        }
+    });
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    let text = view
+        .read_with(vcx, |v, cx| v.more_note(cx))
+        .expect("a note");
+    assert!(text.contains("Couldn't load more results"), "{text}");
+    assert!(!text.contains("stored on device"), "{text}");
+    // It is not a note under the field, and it is drawn above the button.
+    let notes = view.read_with(vcx, |v, cx| v.notes(cx));
+    assert!(!notes.contains(&text), "{notes:?}");
+    let note = vcx.debug_bounds("search-more-error").expect("note drawn");
+    let button = vcx.debug_bounds("search-more").expect("button drawn");
+    assert!(note.bottom() <= button.top(), "{note:?} {button:?}");
+}
+
+#[gpui::test]
+fn show_more_is_a_labelled_tab_stop_that_enter_activates(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| {
+        s.results = SearchResults {
+            query: "x".into(),
+            remote: vec![row("1.000001", "server")],
+            more: true,
+            ..Default::default()
+        }
+    });
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("search-more").is_some());
+    // Walk the tab order backwards from the field (`focus_prev` is what
+    // Shift+Tab's action calls; the app binds it, this harness does not),
+    // pressing Space on each stop until the button asks for the next page:
+    // it is reachable, and nothing before it asked for it. (Enter is not
+    // pressed on the way: on other stops it opens menus.)
+    assert_eq!(src.read_with(vcx, |s, _| s.more_calls), 0);
+    let mut reached = false;
+    for _ in 0..30 {
+        vcx.update(|w, cx| w.focus_prev(cx));
+        vcx.simulate_keystrokes("space");
+        if src.read_with(vcx, |s, _| s.more_calls) > 0 {
+            reached = true;
+            break;
+        }
+    }
+    assert!(reached, "the button is not reachable with Tab");
+    // The focus is on the button now: Enter activates it too.
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(
+        src.read_with(vcx, |s, _| s.more_calls),
+        2,
+        "Enter does not activate the focused button"
+    );
+}
+
+#[gpui::test]
+fn a_failed_page_after_a_long_list_scrolls_the_note_into_view(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    let many = |more_error: bool, more: bool| SearchResults {
+        query: "x".into(),
+        remote: (0..40)
+            .map(|i| row(&format!("1.{i:06}"), "server hit"))
+            .collect(),
+        more,
+        more_error,
+        ..Default::default()
+    };
+    src.update(vcx, |s, _| s.results = many(false, true));
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    let list = vcx.debug_bounds("search-results").expect("list drawn");
+    // The list is longer than its viewport: scroll to the end.
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-100_000.))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    let button = vcx.debug_bounds("search-more").expect("button drawn");
+    assert!(button.bottom() <= list.bottom(), "{button:?} {list:?}");
+    vcx.simulate_click(button.center(), gpui::Modifiers::none());
+    assert_eq!(src.read_with(vcx, |s, _| s.more_calls), 1);
+    // The button goes while the page loads, then the page fails.
+    src.update(vcx, |s, cx| {
+        s.results = many(false, false);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    src.update(vcx, |s, cx| {
+        s.results = many(true, true);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.run_until_parked();
+    let note = vcx.debug_bounds("search-more-error").expect("note drawn");
+    let button = vcx.debug_bounds("search-more").expect("button drawn");
+    for b in [note, button] {
+        assert!(
+            b.top() >= list.top() && b.bottom() <= list.bottom(),
+            "{b:?} outside {list:?}"
+        );
+    }
+    // The user scrolls back up to read the hits; a later change of the
+    // session (here the same failure again) must not pull the list down.
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: list.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(100_000.))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    let top_hit = vcx.debug_bounds("search-more").expect("button drawn");
+    assert!(top_hit.top() > list.bottom(), "scrolled up: {top_hit:?}");
+    src.update(vcx, |s, cx| {
+        s.results = many(true, true);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.run_until_parked();
+    let after = vcx.debug_bounds("search-more").expect("button drawn");
+    assert!(after.top() > list.bottom(), "pulled down again: {after:?}");
+}
+
+#[gpui::test]
+fn no_show_more_note_without_a_failure(cx: &mut TestAppContext) {
+    let (src, view, vcx, _) = setup(cx, true, None);
+    src.update(vcx, |s, _| {
+        s.results = SearchResults {
+            query: "x".into(),
+            remote: vec![row("1.000001", "server")],
+            more: true,
+            ..Default::default()
+        }
+    });
+    view.update(vcx, |v, cx| v.set_query("x", cx));
+    vcx.run_until_parked();
+    assert!(view.read_with(vcx, |v, cx| v.more_note(cx)).is_none());
+    assert!(vcx.debug_bounds("search-more-error").is_none());
 }
 
 #[gpui::test]

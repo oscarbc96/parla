@@ -118,6 +118,9 @@ pub struct SearchResults {
     pub more: bool,
     /// The server could not answer; `rows` are still valid.
     pub remote_error: bool,
+    /// Loading a further page failed; the loaded hits are kept and
+    /// "Show more results" tries again.
+    pub more_error: bool,
     /// The connection is down, so only the device was searched.
     pub offline: bool,
     /// The server has not answered yet.
@@ -383,6 +386,10 @@ pub struct SearchPanel<S: SearchSource + 'static> {
     selected: usize,
     /// Query whose results `selected` was last reset for.
     seen: Arc<str>,
+    /// "Show more results" was activated and has not answered yet.
+    more_requested: bool,
+    /// The last observed `more_error`, to act on its rising edge only.
+    more_error_seen: bool,
     pending: Option<Task<()>>,
     /// The query field: caret, selection, IME and clipboard come from it.
     input: Entity<TextInput>,
@@ -415,6 +422,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
     pub fn new(session: Entity<S>, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |this, _, cx| {
             this.reorder(cx);
+            this.reveal_more_error(cx);
             this.sync_selection(cx);
             this.refresh_preview(cx);
             cx.notify();
@@ -441,6 +449,8 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             scope: SearchScope::Messages,
             selected: 0,
             seen: Arc::from(""),
+            more_requested: false,
+            more_error_seen: false,
             pending: None,
             input,
             _input_sub,
@@ -584,6 +594,22 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
         out
     }
 
+    /// The note above "Show more results" when loading a further page
+    /// failed. It sits after the hits, so it is not one of [`notes`](Self::notes)
+    /// and does not shift [`reveal_selected`](Self::reveal_selected)'s lead.
+    pub fn more_note(&self, cx: &App) -> Option<String> {
+        let r = self.session.read(cx).search_results();
+        r.more_error
+            .then(|| t!(cx, "search-more-error").into_owned())
+    }
+
+    /// "Show more results" was activated (click, Enter or Space).
+    fn show_more(&mut self, cx: &mut Context<Self>) {
+        // Remember it, so a failed page scrolls the note into view.
+        self.more_requested = true;
+        self.session.update(cx, |s, cx| s.more(cx));
+    }
+
     /// Text in the field.
     pub fn query(&self) -> &str {
         &self.query
@@ -631,6 +657,20 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
             .update(cx, |s, cx| s.search(scope, q, sort, cx));
     }
 
+    /// When a page the user asked for fails, scrolls to the end so the note
+    /// and "Show more results" are seen: the button was gone while the page
+    /// loaded, which clamped the offset. Only on that transition.
+    fn reveal_more_error(&mut self, cx: &App) {
+        let err = self.session.read(cx).search_results().more_error;
+        if err && !self.more_error_seen && self.more_requested {
+            self.scroll.scroll_to_bottom();
+        }
+        if err {
+            self.more_requested = false;
+        }
+        self.more_error_seen = err;
+    }
+
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
         let r = self.session.read(cx).search_results();
         if r.query != self.seen {
@@ -650,6 +690,7 @@ impl<S: SearchSource + 'static> SearchPanel<S> {
                 && self.selected >= r.rows.len()
                 && !r.remote.is_empty(),
         );
+        // The "more results" failure note sits after the hits: not in the lead.
         let lead = self.notes(cx).len() + 1;
         self.scroll.scroll_to_item(lead + self.selected + header);
     }
@@ -819,6 +860,7 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
         };
         let mut body = div()
             .id("search-results")
+            .debug_selector(|| "search-results".into())
             .gap(SPACE_4)
             .pt(SPACE_4)
             .pb(SPACE_4)
@@ -956,21 +998,37 @@ impl<S: SearchSource + 'static> Render for SearchPanel<S> {
                     );
                 body = body.child(el);
             }
-            if results.more {
+            if let Some(text) = self.more_note(cx) {
                 body = body.child(
+                    note(&text, colors.text_muted)
+                        .id("search-more-error")
+                        .debug_selector(|| "search-more-error".into())
+                        .role(gpui::Role::Status)
+                        .aria_label(text.clone()),
+                );
+            }
+            if results.more {
+                let more_label = t!(cx, "search-more").into_owned();
+                body = body.child(crate::controls::on_activate(
                     div()
                         .id("search-more")
+                        .debug_selector(|| "search-more".into())
+                        .role(gpui::Role::Button)
+                        .aria_label(more_label.clone())
+                        .tab_stop(true)
+                        .focusable()
+                        .focus_visible(crate::controls::focus_style(colors))
+                        .rounded(m::RADIUS_SM)
                         .px(SPACE_6)
                         .py(SPACE_4)
                         .text_size(FONT_SIZE_XS)
                         .font_weight(FONT_WEIGHT_MEDIUM)
                         .cursor_pointer()
                         .text_color(colors.text_accent)
-                        .child(t!(cx, "search-more").into_owned())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.session.update(cx, |s, cx| s.more(cx));
-                        })),
-                );
+                        .child(more_label),
+                    cx,
+                    |this, _, cx| this.show_more(cx),
+                ));
             }
         }
         let mut tabs = div()
