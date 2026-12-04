@@ -146,7 +146,7 @@ fn bundle_has_an_lproj_per_locale() {
 }
 
 #[test]
-fn entitlements_are_exactly_audio_and_camera() {
+fn entitlements_are_exactly_audio_camera_and_plugin_code() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("macos/Parla.entitlements");
     let ent = std::fs::read_to_string(&path).expect("Parla.entitlements missing");
     assert!(
@@ -157,8 +157,14 @@ fn entitlements_are_exactly_audio_and_camera() {
         ent.contains("<key>com.apple.security.device.camera</key>"),
         "{ent}"
     );
+    // wasmtime maps plugin code with mmap and mprotect, not MAP_JIT, so the
+    // hardened runtime kills the process without this one.
+    assert!(
+        ent.contains("<key>com.apple.security.cs.allow-unsigned-executable-memory</key>"),
+        "{ent}"
+    );
     let keys = ent.matches("<key>").count();
-    assert_eq!(keys, 2, "expected exactly two entitlement keys: {ent}");
+    assert_eq!(keys, 3, "expected exactly three entitlement keys: {ent}");
     assert!(!ent.contains("com.apple.security.get-task-allow"), "{ent}");
 }
 
