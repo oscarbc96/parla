@@ -4153,9 +4153,11 @@ fn picture_avatar_corners_are_rounded() {
 
 /// Counts the blue corner patches of the test pictures (`edge-*` in the
 /// stage's fetcher) that stay square: a patch whose bounding box has all four
-/// corners blue was not clipped by the avatar's rounded edge. Returns
-/// `(patches, square_patches)`.
-fn square_picture_corners(img: &image::RgbaImage) -> (usize, usize) {
+/// corners blue was not clipped by the avatar's rounded edge. Patches under
+/// 10 logical square pixels (40 device pixels at 2x, 10 at 1x) are noise.
+/// Returns `(patches, square_patches)`.
+fn square_picture_corners(img: &image::RgbaImage, scale: f32) -> (usize, usize) {
+    let min_pixels = (10.0 * scale * scale) as usize;
     let blue = |x: u32, y: u32| {
         let p = img.get_pixel(x, y).0;
         p[2] > 90 && p[2] < 150 && p[0] < 30 && p[1] < 30
@@ -4188,7 +4190,7 @@ fn square_picture_corners(img: &image::RgbaImage) -> (usize, usize) {
                     }
                 }
             }
-            if n < 40 {
+            if n < min_pixels {
                 continue;
             }
             patches += 1;
@@ -4205,7 +4207,7 @@ fn pictures_stay_inside_their_corners(name: &str, at_least: usize) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(name).unwrap_or_else(|| panic!("no scenario {name}"));
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
-        let (patches, square) = square_picture_corners(&img);
+        let (patches, square) = square_picture_corners(&img, v.scale);
         assert!(
             patches >= at_least,
             "{name}: only {patches} picture patches drawn"
