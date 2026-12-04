@@ -234,7 +234,7 @@ describe("windows build environment", () => {
       "OPENSSL_SRC_PERL=C:\\Strawberry\\perl\\bin\\perl.exe",
     );
     const wf = read(".github/workflows/release-build.yml");
-    expect(wf.slice(wf.indexOf("\n  windows:\n"))).toContain("uses: ./.github/actions/setup");
+    expect(wf.slice(wf.indexOf("\n  windows-build:\n"))).toContain("uses: ./.github/actions/setup");
   });
 });
 
@@ -247,8 +247,8 @@ describe("release workflow", () => {
     return m![1];
   };
 
-  test("the linux job builds on Ubuntu with release:linux and uploads the packages and their SBOM", () => {
-    const j = job("linux");
+  test("the linux-build job builds on Ubuntu with release:linux and uploads the packages and their SBOM", () => {
+    const j = job("linux-build");
     expect(j).toContain("runs-on: ubuntu-");
     expect(j).toContain("mise run release:linux");
     expect(j).toContain("PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu");
@@ -262,8 +262,8 @@ describe("release workflow", () => {
     expect(j).toContain("name: release-client-plugins");
   });
 
-  test("the windows job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
-    const j = job("windows");
+  test("the windows-build job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
+    const j = job("windows-build");
     expect(j).toContain("runs-on: windows-");
     expect(j).toContain("mise run release:windows");
     expect(j).toContain("PARLA_SBOM_TARGET: x86_64-pc-windows-msvc");
@@ -293,7 +293,7 @@ describe("release workflow", () => {
       expect(runs).toContain("mise run release:version-check");
       expect(runs).toContain("mise run i18n:check");
       expect(uses(p, "actions/upload-artifact").map((s: any) => s.with.name)).toEqual(["release-client-plugins"]);
-      for (const name of ["binary", "linux", "windows"]) {
+      for (const name of ["macos-binary", "linux-build", "windows-build"]) {
         expect(jobs[name].needs, name).toBe("plugins");
         expect(download(jobs[name], "release-client-plugins")?.with.path, name).toBe("target/plugins/packages");
       }
@@ -301,7 +301,7 @@ describe("release workflow", () => {
     });
 
     test("each architecture compiles on its own runner with its own Cargo cache", () => {
-      const b = jobs.binary;
+      const b = jobs["macos-binary"];
       expect(b.strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
       const setup = b.steps.find((s: any) => s.uses === "./.github/actions/setup");
       expect(setup.with["rust-cache-key"]).toContain("${{ matrix.target }}");
@@ -315,9 +315,9 @@ describe("release workflow", () => {
       expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
     });
 
-    test("build packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
-      const j = jobs.build;
-      expect(j.needs).toBe("binary");
+    test("macos-build packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
+      const j = jobs["macos-build"];
+      expect(j.needs).toBe("macos-binary");
       for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
         expect(download(j, `release-binary-${t}`)?.with.path, t).toBe(`target/${t}/release`);
       }
@@ -333,12 +333,12 @@ describe("release workflow", () => {
         "release-app-universal",
         "release-sbom",
       ]);
-      expect(jobs.sign.needs).toBe("build");
-      expect(jobs.unsigned.needs).toBe("build");
+      expect(jobs["macos-sign"].needs).toBe("macos-build");
+      expect(jobs["macos-unsigned"].needs).toBe("macos-build");
     });
 
-    test("sign and unsigned run one job per variant, each with its own app, dmg and artifact", () => {
-      for (const name of ["sign", "unsigned"]) {
+    test("macos-sign and macos-unsigned run one job per variant, each with its own app, dmg and artifact", () => {
+      for (const name of ["macos-sign", "macos-unsigned"]) {
         const j = jobs[name];
         expect(j.strategy.matrix.variant, name).toEqual(["arm64", "x86_64", "universal"]);
         expect(j.env.VARIANT, name).toBe("${{ matrix.variant }}");
@@ -349,7 +349,7 @@ describe("release workflow", () => {
         const dmg = j.steps.find((s: any) => /release:dmg/.test(s.run ?? ""));
         expect(dmg.run, name).toContain('--variant "$VARIANT"');
       }
-      const s = jobs.sign;
+      const s = jobs["macos-sign"];
       const signed = uses(s, "actions/upload-artifact");
       expect(signed.map((u: any) => u.with.name)).toEqual(["release-signed-${{ matrix.variant }}"]);
       expect(signed[0].with.path).toContain("Parla-*-macos-${{ matrix.variant }}.dmg.minisig");
@@ -357,7 +357,7 @@ describe("release workflow", () => {
         const run = s.steps.find((x: any) => x.name === step).run;
         expect(run, step).toContain("Parla-${VERSION}-macos-${VARIANT}.dmg");
       }
-      const unsigned = uses(jobs.unsigned, "actions/upload-artifact");
+      const unsigned = uses(jobs["macos-unsigned"], "actions/upload-artifact");
       expect(unsigned.map((u: any) => u.with.name)).toEqual(["release-unsigned-dmg-${{ matrix.variant }}"]);
       expect(unsigned[0].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
     });
@@ -388,13 +388,13 @@ describe("release workflow", () => {
   };
 
   test("a Linux or Windows failure never blocks the macOS release", () => {
-    expect(job("linux")).toContain("continue-on-error: true");
-    expect(job("windows")).toContain("continue-on-error: true");
+    expect(job("linux-build")).toContain("continue-on-error: true");
+    expect(job("windows-build")).toContain("continue-on-error: true");
     const p = job("publish");
-    expect(p).toMatch(/needs: \[sign, linux, windows\]/);
+    expect(p).toMatch(/needs: \[macos-sign, linux-build, windows-build\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
-      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.sign.result == 'success' }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-sign.result == 'success' }}",
     );
     for (const step of ["Download Linux packages", "Download Windows installer"]) {
       const at = p.indexOf(`- name: ${step}`);

@@ -1886,9 +1886,9 @@ describe("developer-id tasks never print signing secrets", () => {
   });
 });
 
-describe("release workflow sign job", () => {
+describe("release workflow macos-sign job", () => {
   const workflow = readFileSync(join(root, ".github/workflows/release-build.yml"), "utf8");
-  const sign = workflow.slice(workflow.indexOf("\n  sign:\n"), workflow.indexOf("\n  unsigned:\n"));
+  const sign = workflow.slice(workflow.indexOf("\n  macos-sign:\n"), workflow.indexOf("\n  macos-unsigned:\n"));
 
   function stepIndex(name: string) {
     const i = sign.indexOf(`- name: ${name}\n`);

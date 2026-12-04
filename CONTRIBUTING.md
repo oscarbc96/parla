@@ -70,7 +70,7 @@ per OS for the debug builds (the `rust` job saves it; `ui` and the
 one per macOS target for the release build (`release-<target>`). A push to
 `main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin
 in `mise.toml`, Cargo config, the setup action) runs `release-build.yml`'s
-`plugins` and `binary` jobs only, so a release tag restores warm per-target
+`plugins` and `macos-binary` jobs only, so a release tag restores warm per-target
 caches instead of building fat LTO from cold. GitHub evicts the least recently
 used entries past the 10 GB repo quota.
 
@@ -220,7 +220,7 @@ offer the first `client-v` release; install it by hand once. The site lists
 both tag forms by version (`v0.0.8`) and never lists plugin releases.
 
 Release builds on a version tag pick one signing mode (`mise run
-release:signing-mode`, printed in the `sign` job summary):
+release:signing-mode`, printed in the `macos-sign` job summary):
 
 - **developer-id** when `MACOS_DEVELOPER_ID_P12` and
   `MACOS_DEVELOPER_ID_PASSWORD` are set (it wins over self-signed). The app and
@@ -268,7 +268,7 @@ repository.
 
    Then delete the local `.p12` and `.p8` copies, or keep them offline.
 
-The `sign` job then imports the certificate into a temporary keychain, with
+The `macos-sign` job then imports the certificate into a temporary keychain, with
 Apple's Developer ID G2 intermediate so codesign can build the chain even when
 the `.p12` holds only the leaf. `release:keychain` downloads it from
 <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and fails the
@@ -307,7 +307,7 @@ gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
 `PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
-the tag-only `sign` job:
+the tag-only `macos-sign` job:
 
 ```sh
 gh secret set PARLA_UPDATE_SECRET_KEY --env release-client

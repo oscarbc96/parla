@@ -24,7 +24,7 @@ name: Release build
 
 # A push to main that changes a build input (the lock files, the manifests'
 # profiles and workspace dependencies, the Rust pin in mise.toml, Cargo
-# config, the setup action) runs only `plugins` and `binary`, to save the
+# config, the setup action) runs only `plugins` and `macos-binary`, to save the
 # per-target Cargo caches the tag build restores: a cold fat-LTO build hit the
 # 60 minute timeout on 0.0.7. Nothing else builds, signs or publishes on a push.
 on:
@@ -108,8 +108,8 @@ jobs:
   # own Cargo cache entry (they share no build artifacts), saved by main runs
   # (a push that changes a build input, or a dispatch); tag builds restore the
   # same key.
-  binary:
-    name: binary-${{ matrix.target }}
+  macos-binary:
+    name: macos-binary-${{ matrix.target }}
     needs: plugins
     runs-on: macos-15
     timeout-minutes: 60
@@ -154,10 +154,10 @@ jobs:
   # one, and uploads each unsigned zip as its own release-app-<variant>
   # artifact for the signing jobs. Nothing compiles here, so there is no Cargo
   # cache; lipo needs a Mac.
-  build:
-    name: build
+  macos-build:
+    name: macos-build
     if: github.event_name != 'push'
-    needs: binary
+    needs: macos-binary
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -216,8 +216,8 @@ jobs:
   # Ubuntu LTS image so the binary runs on its glibc and newer.
   # Never built before: a failure here does not block the macOS release
   # (publish skips the missing packages and says so in its summary).
-  linux:
-    name: linux
+  linux-build:
+    name: linux-build
     if: github.event_name != 'push'
     needs: plugins
     continue-on-error: true
@@ -261,8 +261,8 @@ jobs:
 
   # The NSIS setup .exe (x64), unsigned: SmartScreen warns on first run.
   # Never built before: a failure here does not block the macOS release.
-  windows:
-    name: windows
+  windows-build:
+    name: windows-build
     if: github.event_name != 'push'
     needs: plugins
     continue-on-error: true
@@ -310,9 +310,9 @@ jobs:
 
   # One signing job per download, in parallel: arm64, x86_64 and universal each
   # sign their own app, notarize it and its dmg, and update-sign the dmg.
-  sign:
-    name: sign-${{ matrix.variant }}
-    needs: build
+  macos-sign:
+    name: macos-sign-${{ matrix.variant }}
+    needs: macos-build
     if: startsWith(github.ref, 'refs/tags/client-v')
     runs-on: macos-15
     # Two notarizations (app, then dmg) can each wait up to 30 minutes.
@@ -439,9 +439,9 @@ jobs:
             target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg
             target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg.minisig
 
-  unsigned:
-    name: unsigned-${{ matrix.variant }}
-    needs: build
+  macos-unsigned:
+    name: macos-unsigned-${{ matrix.variant }}
+    needs: macos-build
     if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
     runs-on: macos-15
     timeout-minutes: 30
@@ -515,10 +515,10 @@ jobs:
 
   publish:
     name: publish
-    # Waits for linux and windows to finish, but only the three signed macOS
-    # builds are required: their packages are published when they exist.
-    needs: [sign, linux, windows]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.sign.result == 'success' }}
+    # Waits for linux-build and windows-build to finish, but only the three signed
+    # macOS builds are required: their packages are published when they exist.
+    needs: [macos-sign, linux-build, windows-build]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-sign.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
