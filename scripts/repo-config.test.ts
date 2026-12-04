@@ -60,7 +60,7 @@ describe("nextest profiles", () => {
     expect(cfg.profile.ci["fail-fast"]).toBe(false);
     expect(cfg.profile.perf["test-threads"]).toBe(1);
     expect(read("mise.toml")).toContain("--profile perf --run-ignored ignored-only");
-    expect(read(".github/workflows/ci.yml")).toContain("mise run test -- --profile ci --locked");
+    expect(read(".github/workflows/ci.yml")).toContain(`mise run test -- --profile "$TEST_PROFILE" --locked`);
   });
 });
 
@@ -227,5 +227,136 @@ describe("site turbo tasks", () => {
     const key = read(".github/workflows/ci.yml").match(/key: turbo-.*/)![0];
     expect(key).toContain("'site/lighthouserc.cjs'");
     expect(key).toContain("'site/scripts/serve-dist.ts'");
+  });
+});
+
+describe("ci matrices", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+  const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
+
+  test("rust runs the full suite on Linux and Windows, and only the macOS-specific crates on macOS", () => {
+    const include = ci.jobs.rust.strategy.matrix.include as { os: string; "test-profile": string }[];
+    expect(ci.jobs.rust.strategy.matrix.os).toBeUndefined();
+    expect(include).toEqual([
+      { os: "ubuntu-latest", "test-profile": "ci" },
+      { os: "macos-15", "test-profile": "ci-macos" },
+      { os: "windows-latest", "test-profile": "ci" },
+    ]);
+    const steps = ci.jobs.rust.steps.map((s: any) => s.run ?? "");
+    expect(steps).toContain("mise run clippy");
+    const test = ci.jobs.rust.steps.find((s: any) => s.name === "Test");
+    expect(test.env.TEST_PROFILE).toBe("${{ matrix.test-profile }}");
+    expect(test.run).toBe('mise run test -- --profile "$TEST_PROFILE" --locked');
+  });
+
+  test("ui renders on macOS and Linux", () => {
+    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-15", "ubuntu-latest"]);
+  });
+
+  test("ui restores the rust job's Cargo cache for its OS and never saves its own", () => {
+    // One debug entry per OS: rust (a superset of what ui builds) saves it.
+    expect(setupOf(ci.jobs.rust).with["rust-cache-key"]).toBeUndefined();
+    expect(setupOf(ci.jobs.ui).with["rust-cache-key"]).toBe("rust");
+    expect(setupOf(ci.jobs.ui).with["rust-cache-save"]).toBe("false");
+  });
+
+  test("ci-macos reports every failure and is killed when hung, like ci", () => {
+    const p = nextest.profile["ci-macos"];
+    expect(p["fail-fast"]).toBe(false);
+    expect(p["slow-timeout"]).toEqual(nextest.profile.ci["slow-timeout"]);
+  });
+
+  test("ci-macos runs every crate with macOS-only code, so no test runs nowhere", () => {
+    const { execSync } = require("node:child_process") as typeof import("node:child_process");
+    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml'`, { cwd: root, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean)
+      .filter((f) => read(f).includes('target_os = "macos"'));
+    const crateOf = (f: string) => f.match(/^(crates\/(?:providers\/[^/]+\/)?[^/]+)\//)![1];
+    const packages = [...new Set(files.map(crateOf))].map(
+      (dir) => (Bun.TOML.parse(read(`${dir}/Cargo.toml`)) as any).package.name as string,
+    );
+    expect(packages.length).toBeGreaterThan(0);
+    const filter: string = nextest.profile["ci-macos"]["default-filter"];
+    const missing = packages.filter((p) => !filter.includes(`package(${p})`));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("setup action cache and packages", () => {
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const step = (pred: (s: any) => boolean) => action.runs.steps.find(pred);
+
+  test("only main saves, and a job can opt out to restore another job's entry", () => {
+    expect(action.inputs["rust-cache-save"].default).toBe("true");
+    const cache = step((s) => (s.uses ?? "").startsWith("Swatinem/rust-cache"));
+    expect(cache.with["save-if"]).toBe("${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}");
+  });
+
+  test("Linux gets a software Vulkan driver for the headless visual renderer", () => {
+    const apt = step((s) => s.name === "Install Linux system packages");
+    expect(apt.run).toContain("mesa-vulkan-drivers");
+  });
+
+  test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {
+    const win = step((s) => s.name === "Windows settings");
+    expect(win.if).toBe("inputs.rust == 'true' && runner.os == 'Windows'");
+    expect(win.run).toContain("MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash");
+    expect(win.run).toContain("OPENSSL_SRC_PERL=");
+  });
+});
+
+describe("visual baselines workflow", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
+  const render = wf.jobs.render;
+
+  test("renders each OS in one matrix, one OS when the dispatch names it", () => {
+    expect(wf.on.workflow_dispatch.inputs.os.options).toEqual(["all", "macos-15", "ubuntu-latest"]);
+    expect(render["runs-on"]).toBe("${{ matrix.os }}");
+    expect(render.strategy.matrix.os).toContain("fromJSON(");
+    expect(render.strategy.matrix.os).toContain('["macos-15","ubuntu-latest"]');
+  });
+
+  test("site shots come from the macOS baselines only, and each OS uploads its own artifact", () => {
+    const shots = render.steps.find((s: any) => s.name === "Render site shots");
+    expect(shots.if).toBe("runner.os == 'macOS'");
+    const upload = render.steps.find((s: any) => s.name === "Upload changed baselines");
+    expect(upload.with.name).toBe("baselines-${{ github.run_id }}-${{ runner.os }}");
+  });
+
+  test("it restores the rust job's cache for its OS and never saves", () => {
+    const setup = render.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("rust");
+    expect(setup.with["rust-cache-save"]).toBe("false");
+  });
+});
+
+describe("release build cache warming", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+
+  test("main warms the per-target release caches when a build input changes", () => {
+    expect(wf.on.push.branches).toEqual(["main"]);
+    for (const p of ["Cargo.lock", "Cargo.toml", "mise.toml", ".cargo/**", ".github/actions/setup/**"]) {
+      expect(wf.on.push.paths).toContain(p);
+    }
+  });
+
+  test("a push runs only plugins and binary; nothing else builds, signs or publishes", () => {
+    for (const job of ["build", "linux", "windows"]) {
+      expect(wf.jobs[job].if, job).toBe("github.event_name != 'push'");
+    }
+    expect(wf.jobs.plugins.if).toBeUndefined();
+    expect(wf.jobs.binary.if).toBeUndefined();
+    // Downstream jobs need build (skipped on push) or are tag-only.
+    expect(wf.jobs.unsigned.needs).toBe("build");
+    expect(wf.jobs.sign.if).toContain("refs/tags/client-v");
+    expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
+  });
+
+  test("one Cargo cache entry per target, the same key on main and tags", () => {
+    expect(wf.jobs.binary.strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
+    const setup = wf.jobs.binary.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
   });
 });

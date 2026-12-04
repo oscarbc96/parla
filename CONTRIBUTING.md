@@ -43,10 +43,36 @@ Never copy code from GPL-licensed projects such as Zed.
    contributors are merged after the maintainer's review; the maintainer
    self-merges features once they are green locally (squash merge, signed
    commits).
-5. CI re-runs the checks on macOS and Linux; `mise run check:windows` covers
-   the Windows-only code locally. A red run is fixed forward.
+5. CI re-runs the checks on Linux, macOS and Windows (see "CI" below);
+   `mise run check:windows` covers the Windows-only code locally. A red run
+   is fixed forward.
 
 Small fixes and docs may go straight to `main` for the maintainer.
+
+### CI
+
+`ci.yml` maps the diff to the parts of the repo it touches and runs only
+those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
+(`scripts/repo-config.test.ts` asserts their shape):
+
+| Job | Runners | Runs |
+| --- | --- | --- |
+| `rust` | `ubuntu-latest`, `windows-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
+| `rust` | `macos-15` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
+| `ui` | `macos-15`, `ubuntu-latest` | `mise run test:visual` and `mise run test:e2e` |
+
+A crate that gains `target_os = "macos"` code must join the `ci-macos`
+filter; the repo test fails otherwise, so no test runs on no runner.
+
+Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
+per OS for the debug builds (the `rust` job saves it; `ui` and the
+`Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
+one per macOS target for the release build (`release-<target>`). A push to
+`main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin
+in `mise.toml`, Cargo config, the setup action) runs `release-build.yml`'s
+`plugins` and `binary` jobs only, so a release tag restores warm per-target
+caches instead of building fat LTO from cold. GitHub evicts the least recently
+used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
 the synthetic fixture and saves a PNG of its window under `target/shots/`
@@ -112,8 +138,11 @@ A failing visual test writes `target/visual/<os>/` (expected, actual and diff
 images plus `report.md` and `report.html`). CI stores no artifacts: the `ui` job prints the
 report into its job summary. Run `mise run test:visual:update` only when
 the change is meant to alter pixels, then review the PNG diff before
-committing. CI covers macOS for now; other platforms' baselines are added once
-their capture works.
+committing. CI renders macOS (Metal) and Linux (wgpu on Mesa's software
+Vulkan); Windows has no headless renderer yet. Linux baselines cannot be
+rendered on a Mac: run the `Visual baselines` workflow with `os: ubuntu-latest`
+(`gh workflow run visual-baselines.yml -f ref=<branch> -f os=ubuntu-latest`),
+download its `baselines-<run id>-Linux` artifact and commit the PNGs.
 
 For PR evidence, run `mise run test:visual:shots` before and after the change:
 it renders every `FakeProvider` scenario, light and dark, to

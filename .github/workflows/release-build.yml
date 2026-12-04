@@ -22,7 +22,23 @@
 # Their checksums are in SHA256SUMS and their build provenance is attested.
 name: Release build
 
+# A push to main that changes a build input (the lock files, the manifests'
+# profiles and workspace dependencies, the Rust pin in mise.toml, Cargo
+# config, the setup action) runs only `plugins` and `binary`, to save the
+# per-target Cargo caches the tag build restores: a cold fat-LTO build hit the
+# 60 minute timeout on 0.0.7. Nothing else builds, signs or publishes on a push.
 on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**/Cargo.toml
+      - plugins/client/Cargo.lock
+      - mise.toml
+      - .cargo/**
+      - .github/actions/setup/**
+      - .github/workflows/release-build.yml
   workflow_dispatch:
   pull_request:
     paths:
@@ -61,8 +77,8 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # Saved only by a dispatch on main (the setup action saves on main);
-      # tag builds restore it or start cold.
+      # Saved by main runs (a build input push or a dispatch); tag builds
+      # restore it.
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -89,8 +105,9 @@ jobs:
 
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
   # both on one runner took about 41 minutes back to back. Each target has its
-  # own Cargo cache entry (they share no build artifacts), saved only by a
-  # dispatch on main; tag builds restore it or start cold.
+  # own Cargo cache entry (they share no build artifacts), saved by main runs
+  # (a push that changes a build input, or a dispatch); tag builds restore the
+  # same key.
   binary:
     name: binary-${{ matrix.target }}
     needs: plugins
@@ -123,7 +140,9 @@ jobs:
           PARLA_PREBUILT_CLIENT_PLUGINS: "1"
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
         run: mise run release:app -- --binary
+      # A push only warms the cache; nothing downstream runs.
       - name: Upload binary
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-${{ matrix.target }}
@@ -137,6 +156,7 @@ jobs:
   # cache; lipo needs a Mac.
   build:
     name: build
+    if: github.event_name != 'push'
     needs: binary
     runs-on: macos-15
     timeout-minutes: 20
@@ -198,6 +218,7 @@ jobs:
   # (publish skips the missing packages and says so in its summary).
   linux:
     name: linux
+    if: github.event_name != 'push'
     needs: plugins
     continue-on-error: true
     runs-on: ubuntu-22.04
@@ -242,6 +263,7 @@ jobs:
   # Never built before: a failure here does not block the macOS release.
   windows:
     name: windows
+    if: github.event_name != 'push'
     needs: plugins
     continue-on-error: true
     runs-on: windows-2025
@@ -251,14 +273,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # The release tasks are POSIX sh scripts; run mise file tasks with Git
-      # for Windows' bash instead of cmd.
-      MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS: bash
-      # The vendored OpenSSL (openssl-src) must be configured with a native
-      # Perl: Git for Windows' Perl lacks core modules (v0.0.4's build failed
-      # in Params/Check.pm). Strawberry Perl ships on the Windows images.
-      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    # The setup action runs mise file tasks with bash and points the vendored
+    # OpenSSL at Strawberry Perl on Windows.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

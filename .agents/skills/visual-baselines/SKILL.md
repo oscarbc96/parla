@@ -35,11 +35,13 @@ mise run test:visual -- --no-fail-fast        # list every failing scenario
 
 ## Regenerate in CI (no local build)
 
-Without a Mac or a local build, render them on the macOS runner: run the
-`Visual baselines` workflow (`gh workflow run visual-baselines.yml -f
-ref=<branch>`) or add the `update-baselines` label to a same-repository pull
-request. It uploads the changed PNGs (baselines and `site/public/shots`) as
-the artifact `baselines-<run id>` with `CHANGED.txt`, kept for 3 days. Download
+Without a local build, or for Linux baselines (they cannot be rendered on a
+Mac), render them on the runners: run the `Visual baselines` workflow (`gh
+workflow run visual-baselines.yml -f ref=<branch> [-f os=macos-15|ubuntu-latest]`,
+both OSes by default) or add the `update-baselines` label to a same-repository
+pull request. Each OS uploads its changed PNGs (baselines, and on macOS
+`site/public/shots`) as the artifact `baselines-<run id>-<macOS|Linux>` with
+`CHANGED.txt`, kept for 3 days. Download
 it (`gh run download <run id>`), check the list holds only the scenarios you
 meant to change, copy the files over the tree and commit them in your own
 signed commit; the workflow never pushes, because a commit from its token

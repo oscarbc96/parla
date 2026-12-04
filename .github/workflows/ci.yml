@@ -101,11 +101,48 @@ jobs:
       - name: Cargo deny
         run: mise exec -- cargo deny check
 
-  # Clippy and tests share one runner and one Cargo cache per OS. Windows is
-  # not in the matrix; `mise run check:windows` compile-checks the
-  # Windows-only code from any host.
+  # Clippy and tests share one runner and one Cargo cache per OS (the ui job
+  # restores the same entry). Linux and Windows run the whole suite; macOS
+  # runs clippy and only the crates with macOS-only code (the nextest
+  # `ci-macos` profile's default filter), since the rest is the same code
+  # Linux already tests.
   rust:
     name: rust-${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            test-profile: ci
+          - os: macos-15
+            test-profile: ci-macos
+          - os: windows-latest
+            test-profile: ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+      - name: Clippy
+        run: mise run clippy
+      - name: Test
+        env:
+          TEST_PROFILE: ${{ matrix.test-profile }}
+        run: mise run test -- --profile "$TEST_PROFILE" --locked
+
+  # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
+  # Vulkan (lavapipe) on Linux. Each OS compares with its own baselines.
+  # Windows has no headless renderer yet.
+  ui:
+    name: ui-${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
@@ -123,32 +160,10 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-      - name: Clippy
-        run: mise run clippy
-      - name: Test
-        run: mise run test -- --profile ci --locked
-
-  # The visual baselines render on Metal, so macOS only for now.
-  ui:
-    name: ui-${{ matrix.os }}
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up
-        uses: ./.github/actions/setup
-        with:
-          rust: "true"
-          rust-cache-key: visual-${{ runner.os }}
+          # The rust job's entry for this OS: it builds every crate ui
+          # builds, so one entry per OS serves both and only rust saves it.
+          rust-cache-key: rust
+          rust-cache-save: "false"
       - name: Visual tests
         run: mise run test:visual
       - name: E2E tests
