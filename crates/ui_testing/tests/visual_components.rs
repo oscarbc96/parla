@@ -4142,8 +4142,10 @@ fn picture_avatar_corners_are_rounded() {
         h.settle();
         let img = h.capture(w.into()).unwrap();
         let centre = *img.get_pixel(img.width() / 2, img.height() / 2);
-        // Inside the corner arc, where a square-clipped picture still reaches.
-        let corner = *img.get_pixel(8, 8);
+        // Inside the corner arc, where a square-clipped picture still reaches:
+        // 4 logical pixels in, at the variant's scale (2x on macOS, 1x on Linux).
+        let probe = (4.0 * v.scale) as u32;
+        let corner = *img.get_pixel(probe, probe);
         assert_eq!(centre, Rgba([200, 90, 60, 255]), "picture at the centre");
         assert_ne!(corner, centre, "the picture must not reach the corner");
     }

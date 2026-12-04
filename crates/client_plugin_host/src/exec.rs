@@ -9,7 +9,9 @@
 //! afterwards. The program runs in its own process group, which is killed
 //! when the run takes too long, writes too much, or is abandoned.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
+#[cfg(unix)]
+use std::ffi::OsString;
 use std::time::Duration;
 
 use crate::backend::{ApiError, ExecOutput, ExecRequest};
@@ -45,6 +47,7 @@ impl Default for ExecLimits {
 }
 
 /// Whether the program may see the app's variable `name`.
+#[cfg(unix)]
 fn env_allowed(name: &str) -> bool {
     matches!(name, "HOME" | "PATH" | "LANG" | "USER") || name.starts_with("XDG_")
 }
