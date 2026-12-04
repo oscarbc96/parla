@@ -706,6 +706,24 @@ fn apply_op(c: &Connection, codec: &Codec, op: PersistOp) -> Result<(), StoreErr
     Ok(())
 }
 
+fn latest_rows(c: &Connection) -> Result<HashMap<ConversationId, MessageTs>, StoreError> {
+    let mut st = c
+        .prepare_cached(crate::store_impl::latest_sql())
+        .map_err(db)?;
+    let mut rows = st.query([]).map_err(db)?;
+    let mut out = HashMap::new();
+    while let Some(r) = rows.next().map_err(db)? {
+        let Some(ts) = r.get::<_, Option<String>>(1).map_err(db)? else {
+            continue;
+        };
+        out.insert(
+            ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
+            mts(ts),
+        );
+    }
+    Ok(out)
+}
+
 impl Store for SqliteStore {
     fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> BoxFuture<'_, Result<(), StoreError>> {
         self.write(ws, move |c, codec| apply_op(c, codec, op))
@@ -805,23 +823,15 @@ impl Store for SqliteStore {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>> {
-        self.read(ws, |c, _| {
-            let mut st = c
-                .prepare_cached(crate::store_impl::latest_sql())
-                .map_err(db)?;
-            let mut rows = st.query([]).map_err(db)?;
-            let mut out = HashMap::new();
-            while let Some(r) = rows.next().map_err(db)? {
-                let Some(ts) = r.get::<_, Option<String>>(1).map_err(db)? else {
-                    continue;
-                };
-                out.insert(
-                    ConversationId(Arc::from(r.get::<_, String>(0).map_err(db)?)),
-                    mts(ts),
-                );
-            }
-            Ok(out)
-        })
+        self.read(ws, |c, _| latest_rows(c))
+    }
+
+    /// Same query, on the writer thread: queued behind the writes before it.
+    fn latest_all_ordered(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>> {
+        self.write(ws, |c, _| latest_rows(c))
     }
 
     fn gaps(

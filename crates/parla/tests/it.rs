@@ -72,6 +72,7 @@ mod print_actions;
 mod privacy_doc;
 mod profile_wiring;
 mod provider_text;
+mod reconnect_gap;
 mod reload;
 mod reminder_alerts;
 mod reminders_local;

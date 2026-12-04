@@ -228,9 +228,20 @@ pub struct WorkspaceSession {
     loading_older: HashSet<ConversationId>,
     /// Feeds the one task that applies persists in emit order (see
     /// `persist`); created on the first persist.
-    persist_tx: Option<
-        futures::channel::mpsc::UnboundedSender<(settings::WorkspaceKey, domain::PersistOp)>,
-    >,
+    persist_tx: Option<futures::channel::mpsc::UnboundedSender<PersistItem>>,
+    /// Where the next catch-up starts, per conversation: the oldest of what
+    /// was stored before this connection's writes (the cache read at startup
+    /// and each sync's ordered read, min-merged). An entry goes only once
+    /// `counts` answered and its plan was made, so a failed counts or job
+    /// leaves the old start for the next reconnect. Bounded by the
+    /// conversations with stored messages; reset with the store.
+    catch_up_from: HashMap<ConversationId, MessageTs>,
+    /// Moves with every adopted store: an answer that began under an older
+    /// one (a sync in flight when the cache was cleared) is dropped.
+    store_gen: u64,
+    /// The read queued when the socket went down is still unanswered (a
+    /// repeated `Disconnected` queues no second one).
+    disconnect_read: bool,
     /// The same for draft and sidebar fold writes (see `queue_write`).
     writes_tx: Option<futures::channel::mpsc::UnboundedSender<StoreWrite>>,
     /// Conversations whose first history page failed to load (cleared by a
@@ -547,6 +558,9 @@ impl WorkspaceSession {
             opened_marker: None,
             loading_older: HashSet::new(),
             persist_tx: None,
+            catch_up_from: HashMap::new(),
+            store_gen: 0,
+            disconnect_read: false,
             writes_tx: None,
             history_failed: HashSet::new(),
             replies_failed: HashSet::new(),
@@ -668,11 +682,14 @@ impl WorkspaceSession {
                     b.members.len(),
                     b.members.iter().filter(|m| m.avatar.is_some()).count()
                 ));
+                // The read of what is stored is queued before anything this
+                // connection brings is persisted; the counts answer later, to
+                // a state that has the bootstrap applied.
+                s.sync(cx);
                 s.apply(Input::Bootstrapped(b), cx);
                 s.reopen_last(cx);
                 s.load_outbox(cx);
                 s.load_local_schedules(cx);
-                s.sync(cx);
             }
             Err(ProviderError::SessionExpired) => {
                 s.note_sync(|p| p.failed = true, cx);
@@ -729,6 +746,9 @@ impl WorkspaceSession {
         }
         let (Some(sqlite), true) = (self.sqlite.clone(), self.health == StoreHealth::Ok) else {
             self.apply(Input::SetLean(lean), cx);
+            if !lean && self.bootstrapped && !self.catch_up_from.is_empty() {
+                self.sync(cx);
+            }
             cx.notify();
             return;
         };
@@ -772,6 +792,11 @@ impl WorkspaceSession {
                         cx.emit(SessionEvent::Store);
                     }
                     s.apply(Input::SetLean(false), cx);
+                    // Starts kept while lean (a reconnect or the socket going
+                    // down) are caught up now that the store is open.
+                    if s.bootstrapped && !s.catch_up_from.is_empty() {
+                        s.sync(cx);
+                    }
                     cx.notify();
                 },
             );
@@ -836,9 +861,9 @@ impl WorkspaceSession {
                 let members = st.members(&ws).await.unwrap_or_default();
                 let latest = st.latest_all(&ws).await.unwrap_or_default();
                 let conversation = latest
-                    .into_iter()
-                    .max_by(|a, b| a.1.cmp(&b.1))
-                    .map(|(c, _)| c);
+                    .iter()
+                    .max_by(|a, b| a.1.cmp(b.1))
+                    .map(|(c, _)| c.clone());
                 let mut messages = match &conversation {
                     Some(c) => st
                         .messages_before(&ws, c, None, window)
@@ -856,9 +881,20 @@ impl WorkspaceSession {
                     messages,
                     drafts,
                     groups,
+                    latest,
                 )
             },
-            move |s, (conversations, members, conversation, messages, drafts, groups), cx| {
+            move |s,
+                  (conversations, members, conversation, messages, drafts, groups, latest),
+                  cx| {
+                // What was stored before this connection wrote anything: the
+                // first sync starts there even when a conversation is opened
+                // (and its newest page stored) while the bootstrap runs.
+                // Only the startup read: a later one (after Try again) is not
+                // ordered with the live connection's writes; `sync` reads.
+                if bootstrap {
+                    s.note_catch_up_from(&latest);
+                }
                 crate::log::info(&format!(
                     "cache painted: {} conversations, {} members",
                     conversations.len(),
@@ -893,61 +929,163 @@ impl WorkspaceSession {
 
     /// Catch-up: asks the provider what moved, then pages each conversation
     /// that did, one at a time, within `domain::sync`'s bound. Never notifies.
-    fn sync(&self, cx: &mut Context<Self>) {
-        let (p, st, ws) = (
-            self.provider.clone(),
-            self.store.clone(),
-            self.state.workspace.clone(),
-        );
+    fn sync(&mut self, cx: &mut Context<Self>) {
+        // The read of what is stored is queued behind every persist already
+        // queued and ahead of every later one, here, in the same update that
+        // starts this connection's effects: a live post, a queued send's echo
+        // or the refetched newest page can then never move where the catch-up
+        // starts. A closed queue or a failed read answers `None` and the
+        // remembered starts stand in; nothing waits on it but this sync.
+        let latest = self.queue_latest(cx);
+        let generation = self.store_gen;
+        // This sync's own starts: what was remembered when it began. If the
+        // cache is cleared meanwhile the sync still finishes from these (its
+        // fetched messages fill the open window), and never touches the new
+        // generation's `catch_up_from`.
+        let mut local = self.catch_up_from.clone();
         self.run(
             cx,
-            async move {
-                // Read what is stored before the network call: a live post (or
-                // the echo of a queued send) that lands while counts is in
-                // flight must not move where the catch-up starts, or whatever
-                // was posted while offline below it is never fetched.
-                let stored = st.latest_all(&ws).await.unwrap_or_default();
-                let counts = p.counts().await?;
-                Ok::<_, ProviderError>((counts, stored))
+            async move { latest.await.ok().flatten() },
+            move |s, stored, cx| {
+                if let Some(stored) = &stored {
+                    merge_min(&mut local, stored);
+                    if s.store_gen == generation {
+                        s.note_catch_up_from(stored);
+                    }
+                }
+                s.sync_counts(local, generation, cx);
             },
-            |s, r, cx| {
-                let Ok((counts, stored)) = r else {
-                    // No counts, nothing to catch up: the first sync ends here.
-                    s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
+        );
+    }
+
+    /// Min-merges `stored` into [`catch_up_from`](Self::catch_up_from).
+    fn note_catch_up_from(&mut self, stored: &HashMap<ConversationId, MessageTs>) {
+        merge_min(&mut self.catch_up_from, stored);
+    }
+
+    /// The socket went down but HTTP may still work (opening a channel stores
+    /// its newest page): read what is stored now, ordered before any later
+    /// persist, and min-merge it, so the reconnect starts below that page.
+    /// One read at a time; a repeated event moves no start (min-merge).
+    fn note_start_on_disconnect(&mut self, cx: &mut Context<Self>) {
+        if !self.bootstrapped || self.state.lean || self.disconnect_read {
+            return;
+        }
+        self.disconnect_read = true;
+        let latest = self.queue_latest(cx);
+        let generation = self.store_gen;
+        self.run_or(
+            cx,
+            async move { latest.await.ok().flatten() },
+            move |s, stored, _| {
+                // A stale answer leaves the flag: `adopt_store` reset it and a
+                // newer read may own it now.
+                if s.store_gen != generation {
                     return;
-                };
-                let jobs = sync::plan_retrying(
-                    &stored,
-                    &counts,
-                    |c| s.state.conversations.get(c).is_some_and(|c| c.is_member),
-                    &s.state.failed_catch_up,
-                );
-                let planned = jobs.len();
-                s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
+                }
+                s.disconnect_read = false;
+                if let Some(stored) = &stored {
+                    s.note_catch_up_from(stored);
+                }
+            },
+            move |s, _| {
+                if s.store_gen == generation {
+                    s.disconnect_read = false;
+                }
+            },
+        );
+    }
+
+    /// Where the next catch-up of `c` starts, when something is remembered.
+    #[doc(hidden)]
+    pub fn catch_up_start(&self, c: &ConversationId) -> Option<MessageTs> {
+        self.catch_up_from.get(c).cloned()
+    }
+
+    /// Second half of [`sync`](Self::sync): the counts, and a catch-up from
+    /// `local`, this sync's own starts. When the store was replaced since
+    /// `generation` (the cache cleared or retried) the sync still plans from
+    /// `local` and applies its results to the open window and the new store,
+    /// but it leaves `catch_up_from` and the sync progress to the new
+    /// generation. What it persists is real fetched history (messages, and
+    /// gaps only for the range it did not fetch), so the rebuilt store gains
+    /// no coverage it lacks.
+    fn sync_counts(
+        &self,
+        local: HashMap<ConversationId, MessageTs>,
+        generation: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let p = self.provider.clone();
+        self.run(cx, async move { p.counts().await }, move |s, r, cx| {
+            let stale = s.store_gen != generation;
+            let Ok(counts) = r else {
+                // No counts, nothing to catch up: the first sync ends here
+                // and the starts stay for the next reconnect.
+                if !stale {
+                    s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
+                }
+                return;
+            };
+            if !stale {
+                // This connection's own starts again: an overlapping sync's
+                // plan may have taken the entry since it was merged.
+                s.note_catch_up_from(&local);
+            }
+            if s.state.lean {
+                // The store is closed: what a job fetched now would be lost.
+                // The starts stay and the wake syncs once (`set_lean`).
+                if !stale {
+                    s.note_sync(|p| p.catch_up = Some((0, 0)), cx);
+                }
                 s.apply(Input::CountsLoaded(counts), cx);
-                let p = s.provider.clone();
-                let handle = crate::runtime::handle(cx);
-                cx.spawn(async move |this, cx| {
-                    for job in jobs {
-                        let (conversation, after) = (job.conversation.clone(), job.after.clone());
-                        let p = p.clone();
-                        let fut = async move { sync::run(&*p, job).await };
-                        let out = match &handle {
-                            Some(h) => h.spawn(fut).await.ok(),
-                            None => Some(fut.await),
-                        };
-                        // Every job counts towards the first sync, a failed one too.
-                        let alive = this.update(cx, |s, cx| {
-                            match out {
-                                Some(Ok(r)) => s.apply(Input::CaughtUp(r), cx),
-                                _ => s.apply(
-                                    Input::CatchUpFailed {
-                                        conversation: conversation.clone(),
-                                        after: after.clone(),
-                                    },
-                                    cx,
-                                ),
-                            }
+                return;
+            }
+            let member_of =
+                |c: &ConversationId| s.state.conversations.get(c).is_some_and(|c| c.is_member);
+            let starts = if stale { &local } else { &s.catch_up_from };
+            let jobs = sync::plan_retrying(starts, &counts, member_of, &s.state.failed_catch_up);
+            // Planned: from here a failed job is `failed_catch_up`'s.
+            // Only where `latest` is known: without it nothing was planned.
+            if !stale {
+                for c in counts
+                    .iter()
+                    .filter(|c| c.latest.is_some() && member_of(&c.conversation))
+                {
+                    s.catch_up_from.remove(&c.conversation);
+                }
+            }
+            let planned = jobs.len();
+            if !stale {
+                s.note_sync(|p| p.catch_up = Some((0, planned)), cx);
+            }
+            s.apply(Input::CountsLoaded(counts), cx);
+            let p = s.provider.clone();
+            let handle = crate::runtime::handle(cx);
+            cx.spawn(async move |this, cx| {
+                for job in jobs {
+                    let (conversation, after) = (job.conversation.clone(), job.after.clone());
+                    let p = p.clone();
+                    let fut = async move { sync::run(&*p, job).await };
+                    let out = match &handle {
+                        Some(h) => h.spawn(fut).await.ok(),
+                        None => Some(fut.await),
+                    };
+                    // Every job counts towards the first sync, a failed one too.
+                    // A dropped session stops the remaining jobs.
+                    let alive = this.update(cx, |s, cx| {
+                        match out {
+                            Some(Ok(r)) => s.apply(Input::CaughtUp(r), cx),
+                            _ => s.apply(
+                                Input::CatchUpFailed {
+                                    conversation: conversation.clone(),
+                                    after: after.clone(),
+                                },
+                                cx,
+                            ),
+                        }
+                        // The progress is the current generation's.
+                        if s.store_gen == generation {
                             s.note_sync(
                                 |p| {
                                     if let Some((done, _)) = &mut p.catch_up {
@@ -956,15 +1094,15 @@ impl WorkspaceSession {
                                 },
                                 cx,
                             );
-                        });
-                        if alive.is_err() {
-                            break;
                         }
+                    });
+                    if alive.is_err() {
+                        break;
                     }
-                })
-                .detach();
-            },
-        );
+                }
+            })
+            .detach();
+        });
     }
 
     /// The provider's display name, for banners.
@@ -1039,6 +1177,10 @@ impl WorkspaceSession {
     fn adopt_store(&mut self, new: Arc<dyn Store>, stale: Stale, cx: &mut Context<Self>) {
         self.store = new;
         self.persist_tx = None;
+        // Starts read from the old store say nothing about the new one.
+        self.catch_up_from.clear();
+        self.store_gen += 1;
+        self.disconnect_read = false;
         self.writes_tx = None;
         let ws = self.state.workspace.clone();
         // Rows memory dropped while the store was away go first, so nothing
@@ -1271,6 +1413,12 @@ impl WorkspaceSession {
                         let stale = s.stale_rows(disk);
                         s.adopt_store(Arc::new(opened), stale, cx);
                         s.health = StoreHealth::Ok;
+                        // The socket is live and the cache read below is not
+                        // ordered with its writes: read in order now, and
+                        // catch up what the disk missed.
+                        if s.bootstrapped {
+                            s.sync(cx);
+                        }
                         // The first bootstrap already ran against memory.
                         s.load_from_store(false, !own.2, !own.3, cx);
                         if !own.0 {
@@ -2625,6 +2773,7 @@ impl WorkspaceSession {
             }
             Input::Provider(ProviderEvent::Disconnected) => {
                 crate::log::info("realtime disconnected");
+                self.note_start_on_disconnect(cx);
             }
             // Left or archived: nothing staged for it can be sent any more.
             Input::Provider(ProviderEvent::ConversationMetaChanged(meta))
@@ -2733,6 +2882,7 @@ impl WorkspaceSession {
         for c in &dropped {
             self.prune_conversation(c, cx);
             self.drafts.retain(|k, _| &k.conversation != c);
+            self.catch_up_from.remove(c);
         }
         self.sync_presence_watch(cx);
         if let Some((c, next)) = gone
@@ -2995,9 +3145,35 @@ impl WorkspaceSession {
     /// order (a delete before its insert, an older edit over a newer one).
     fn persist(&mut self, op: domain::PersistOp, cx: &mut Context<Self>) {
         let ws = self.state.workspace.clone();
+        if let Some(tx) = self.persist_queue(cx) {
+            let _ = tx.unbounded_send(PersistItem::Op(ws, Box::new(op)));
+        }
+    }
+
+    /// Queues a read of the latest stored message per conversation behind
+    /// every persist queued so far (on the writer thread, see
+    /// `Store::latest_all_ordered`). `None` answers when the queue is closed,
+    /// the task is lost or the read fails.
+    fn queue_latest(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> futures::channel::oneshot::Receiver<Option<HashMap<ConversationId, MessageTs>>> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        let ws = self.state.workspace.clone();
+        if let Some(q) = self.persist_queue(cx) {
+            // A send that fails drops `tx`: the receiver sees it closed.
+            let _ = q.unbounded_send(PersistItem::Latest(ws, tx));
+        }
+        rx
+    }
+
+    /// The persist queue, starting its task when there is none.
+    fn persist_queue(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<&futures::channel::mpsc::UnboundedSender<PersistItem>> {
         if self.persist_tx.is_none() {
-            let (tx, rx) =
-                futures::channel::mpsc::unbounded::<(settings::WorkspaceKey, domain::PersistOp)>();
+            let (tx, rx) = futures::channel::mpsc::unbounded::<PersistItem>();
             let store = self.store.clone();
             // The semantic indexer hears about stored messages; while it is
             // off this costs one flag read per write.
@@ -3005,9 +3181,11 @@ impl WorkspaceSession {
                 .try_global::<crate::semantic_index::SemanticWake>()
                 .map(|w| w.0.clone());
             let work = async move {
-                use futures::StreamExt as _;
+                use futures::{FutureExt as _, StreamExt as _};
                 let mut rx = rx.fuse();
-                let mut inflight = futures::stream::FuturesUnordered::new();
+                let mut inflight: futures::stream::FuturesUnordered<
+                    futures::future::BoxFuture<'_, Result<(), store::StoreError>>,
+                > = futures::stream::FuturesUnordered::new();
                 let failed = |r: Result<(), store::StoreError>| {
                     if r.is_err() {
                         crate::log::warn("store persist failed");
@@ -3018,28 +3196,44 @@ impl WorkspaceSession {
                 // wait for the results, and the writer keeps batching.
                 loop {
                     futures::select_biased! {
-                        m = rx.select_next_some() => {
-                            let texts = matches!(
-                                m.1,
-                                domain::PersistOp::Messages { .. }
-                                    | domain::PersistOp::Page { .. }
-                                    | domain::PersistOp::ReplaceMessage(_)
-                                    | domain::PersistOp::EditMessage { .. }
-                            );
-                            // Off: one flag read, no clone, no allocation.
-                            let wake = wake
-                                .as_ref()
-                                .filter(|w| texts && w.is_on())
-                                .map(|w| (w.clone(), m.0.clone()));
-                            let applied = store.apply(&m.0, m.1);
-                            inflight.push(async move {
-                                let r = applied.await;
-                                if let (Ok(()), Some((w, ws))) = (&r, wake) {
-                                    w.messages(&ws);
-                                }
-                                r
-                            });
-                        }
+                        m = rx.select_next_some() => match m {
+                            PersistItem::Op(ws, op) => {
+                                let texts = matches!(
+                                    *op,
+                                    domain::PersistOp::Messages { .. }
+                                        | domain::PersistOp::Page { .. }
+                                        | domain::PersistOp::ReplaceMessage(_)
+                                        | domain::PersistOp::EditMessage { .. }
+                                );
+                                // Off: one flag read, no clone.
+                                let wake = wake
+                                    .as_ref()
+                                    .filter(|w| texts && w.is_on())
+                                    .map(|w| (w.clone(), ws.clone()));
+                                let applied = store.apply(&ws, *op);
+                                inflight.push(
+                                    async move {
+                                        let r = applied.await;
+                                        if let (Ok(()), Some((w, ws))) = (&r, wake) {
+                                            w.messages(&ws);
+                                        }
+                                        r
+                                    }
+                                    .boxed(),
+                                );
+                            }
+                            PersistItem::Latest(ws, answer) => {
+                                // Queued now, so behind the writes before it.
+                                let read = store.latest_all_ordered(&ws);
+                                inflight.push(
+                                    async move {
+                                        let _ = answer.send(read.await.ok());
+                                        Ok(())
+                                    }
+                                    .boxed(),
+                                );
+                            }
+                        },
                         r = inflight.select_next_some() => failed(r),
                         complete => break,
                     }
@@ -3053,9 +3247,7 @@ impl WorkspaceSession {
             }
             self.persist_tx = Some(tx);
         }
-        if let Some(tx) = &self.persist_tx {
-            let _ = tx.unbounded_send((ws, op));
-        }
+        self.persist_tx.as_ref()
     }
 
     /// Asks the provider, one channel at a time, whether each cached channel
@@ -5749,6 +5941,35 @@ pub(crate) struct DiskLoaded {
     pub(crate) schedules: bool,
     pub(crate) reminders: bool,
     pub(crate) drafts: bool,
+}
+
+/// Min-merges `from` into `into`: the older start wins.
+fn merge_min(
+    into: &mut HashMap<ConversationId, MessageTs>,
+    from: &HashMap<ConversationId, MessageTs>,
+) {
+    for (c, ts) in from {
+        match into.entry(c.clone()) {
+            std::collections::hash_map::Entry::Occupied(mut e) => {
+                if ts < e.get() {
+                    e.insert(ts.clone());
+                }
+            }
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(ts.clone());
+            }
+        }
+    }
+}
+
+/// What the persist task takes, in order: a write, or the read of what is
+/// stored (answered once every earlier write is queued, `None` on a failure).
+enum PersistItem {
+    Op(settings::WorkspaceKey, Box<domain::PersistOp>),
+    Latest(
+        settings::WorkspaceKey,
+        futures::channel::oneshot::Sender<Option<HashMap<ConversationId, MessageTs>>>,
+    ),
 }
 
 /// Disk rows memory no longer has: they are deleted when the store is adopted.

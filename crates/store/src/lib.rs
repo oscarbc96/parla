@@ -134,6 +134,15 @@ pub trait Store: Send + Sync + 'static {
         &self,
         ws: &WorkspaceKey,
     ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>>;
+    /// [`latest_all`](Self::latest_all) ordered with the writes: it sees every
+    /// `apply` made before the call and none made after. A store with a writer
+    /// queue runs it there; the default (one without) is `latest_all`.
+    fn latest_all_ordered(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> BoxFuture<'_, Result<HashMap<ConversationId, MessageTs>, StoreError>> {
+        self.latest_all(ws)
+    }
     fn gaps(
         &self,
         ws: &WorkspaceKey,

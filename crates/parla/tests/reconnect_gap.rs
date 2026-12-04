@@ -1,0 +1,530 @@
+//! A reconnect refetches the newest page of the open conversation while the
+//! catch-up reads what the store holds to know where to start. Whatever this
+//! connection persists must not move that start: with more messages missed
+//! than one page, the ones between would never be fetched and no gap would
+//! mark them. The store here answers `latest_all` only when the test lets it,
+//! so the refetched page is on screen and on disk first.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::support::{settle, settle_until};
+use domain::test_support::{FakeProvider, Op, cid, conv, member, msg, ts, uid};
+use domain::{
+    ChatProvider, ClientMsgId, Conversation, ConversationCounts, ConversationId, DraftKey, Gap,
+    Member, Message, MessageId, MessageTs, OutboxItem, PersistOp, ProviderError, ProviderEvent,
+    SearchHit,
+};
+use futures::channel::oneshot;
+use futures::future::BoxFuture;
+use gpui::{AppContext as _, Entity, TestAppContext};
+use parla::session::WorkspaceSession;
+use settings::WorkspaceKey;
+use store::{Draft, MemoryStore, Store, StoreError};
+
+type R<'a, T> = BoxFuture<'a, Result<T, StoreError>>;
+
+/// A `MemoryStore` whose reads of the latest messages can wait for the test or
+/// fail. Two flavours, like a store with a writer queue and readers:
+/// `latest_all` is a reader, whose snapshot is taken only once the gate opens
+/// (a read that reaches the database late); `latest_all_ordered` is queued
+/// behind the writes before it, so its snapshot is taken when it is called
+/// and only its answer waits for the gate.
+struct GateStore {
+    inner: MemoryStore,
+    gate: Mutex<Option<oneshot::Receiver<()>>>,
+    fail_latest_all: AtomicBool,
+}
+
+impl GateStore {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: MemoryStore::default(),
+            gate: Mutex::new(None),
+            fail_latest_all: AtomicBool::new(false),
+        })
+    }
+
+    /// The next read of the latest messages waits until the returned sender fires.
+    fn arm(&self) -> oneshot::Sender<()> {
+        let (tx, rx) = oneshot::channel();
+        *self.gate.lock().unwrap() = Some(rx);
+        tx
+    }
+
+    fn read(&self, ws: &WorkspaceKey, late: bool) -> R<'_, HashMap<ConversationId, MessageTs>> {
+        if self.fail_latest_all.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(StoreError::Closed) });
+        }
+        let gate = self.gate.lock().unwrap().take();
+        if late {
+            let (inner, ws) = (&self.inner, ws.clone());
+            Box::pin(async move {
+                if let Some(rx) = gate {
+                    rx.await.ok();
+                }
+                // The snapshot is taken once the gate opens.
+                inner.latest_all(&ws).await
+            })
+        } else {
+            // `MemoryStore` answers from a snapshot taken here.
+            let snapshot = self.inner.latest_all(ws);
+            Box::pin(async move {
+                if let Some(rx) = gate {
+                    rx.await.ok();
+                }
+                snapshot.await
+            })
+        }
+    }
+}
+
+impl Store for GateStore {
+    fn apply(&self, ws: &WorkspaceKey, op: PersistOp) -> R<'_, ()> {
+        self.inner.apply(ws, op)
+    }
+    fn conversations(&self, ws: &WorkspaceKey) -> R<'_, Vec<Conversation>> {
+        self.inner.conversations(ws)
+    }
+    fn members(&self, ws: &WorkspaceKey) -> R<'_, Vec<Member>> {
+        self.inner.members(ws)
+    }
+    fn messages_before(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        before: Option<MessageTs>,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.messages_before(ws, c, before, limit)
+    }
+    fn message(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        t: &MessageTs,
+    ) -> R<'_, Option<Message>> {
+        self.inner.message(ws, c, t)
+    }
+    fn latest_ts(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Option<MessageTs>> {
+        self.inner.latest_ts(ws, c)
+    }
+    fn thread(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        root: &MessageTs,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.thread(ws, c, root, limit)
+    }
+    fn latest_all(&self, ws: &WorkspaceKey) -> R<'_, HashMap<ConversationId, MessageTs>> {
+        self.read(ws, true)
+    }
+    fn latest_all_ordered(&self, ws: &WorkspaceKey) -> R<'_, HashMap<ConversationId, MessageTs>> {
+        self.read(ws, false)
+    }
+    fn gaps(&self, ws: &WorkspaceKey, c: &ConversationId) -> R<'_, Vec<Gap>> {
+        self.inner.gaps(ws, c)
+    }
+    fn outbox(&self, ws: &WorkspaceKey) -> R<'_, Vec<OutboxItem>> {
+        self.inner.outbox(ws)
+    }
+    fn outbox_put(&self, ws: &WorkspaceKey, item: OutboxItem) -> R<'_, ()> {
+        self.inner.outbox_put(ws, item)
+    }
+    fn outbox_remove(&self, ws: &WorkspaceKey, id: &ClientMsgId) -> R<'_, ()> {
+        self.inner.outbox_remove(ws, id)
+    }
+    fn drafts(&self, ws: &WorkspaceKey) -> R<'_, Vec<Draft>> {
+        self.inner.drafts(ws)
+    }
+    fn draft_put(
+        &self,
+        ws: &WorkspaceKey,
+        key: DraftKey,
+        body: Option<domain::ComposedText>,
+        edited: i64,
+    ) -> R<'_, ()> {
+        self.inner.draft_put(ws, key, body, edited)
+    }
+    fn search(&self, ws: &WorkspaceKey, q: &str, limit: usize) -> R<'_, Vec<SearchHit>> {
+        self.inner.search(ws, q, limit)
+    }
+    fn messages_by_ids(&self, ws: &WorkspaceKey, ids: &[MessageId]) -> R<'_, Vec<Message>> {
+        self.inner.messages_by_ids(ws, ids)
+    }
+    fn local_notify_prefs(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, HashMap<ConversationId, domain::ConversationPrefs>> {
+        self.inner.local_notify_prefs(ws)
+    }
+    fn local_notify_extras(
+        &self,
+        ws: &WorkspaceKey,
+    ) -> R<'_, HashMap<ConversationId, domain::NotifyExtras>> {
+        self.inner.local_notify_extras(ws)
+    }
+    fn local_starred(&self, ws: &WorkspaceKey) -> R<'_, std::collections::HashSet<ConversationId>> {
+        self.inner.local_starred(ws)
+    }
+    fn last_open(&self, ws: &WorkspaceKey) -> R<'_, Option<ConversationId>> {
+        self.inner.last_open(ws)
+    }
+    fn last_open_put(&self, ws: &WorkspaceKey, conversation: Option<ConversationId>) -> R<'_, ()> {
+        self.inner.last_open_put(ws, conversation)
+    }
+    fn sidebar_collapsed(&self, ws: &WorkspaceKey) -> R<'_, std::collections::BTreeSet<String>> {
+        self.inner.sidebar_collapsed(ws)
+    }
+    fn sidebar_collapsed_put(
+        &self,
+        ws: &WorkspaceKey,
+        section: String,
+        collapsed: bool,
+    ) -> R<'_, ()> {
+        self.inner.sidebar_collapsed_put(ws, section, collapsed)
+    }
+    fn local_reminders(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::Reminder>> {
+        self.inner.local_reminders(ws)
+    }
+    fn local_schedules(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::LocalSchedule>> {
+        self.inner.local_schedules(ws)
+    }
+    fn messages_after(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        after: &MessageTs,
+        limit: usize,
+    ) -> R<'_, Vec<Message>> {
+        self.inner.messages_after(ws, c, after, limit)
+    }
+    fn recent_emoji(&self, ws: &WorkspaceKey, limit: usize) -> R<'_, Vec<domain::EmojiRef>> {
+        self.inner.recent_emoji(ws, limit)
+    }
+    fn emoji_used(&self, ws: &WorkspaceKey, e: domain::EmojiRef, at_ms: i64) -> R<'_, ()> {
+        self.inner.emoji_used(ws, e, at_ms)
+    }
+    fn search_filtered(
+        &self,
+        ws: &WorkspaceKey,
+        q: &domain::SearchQuery,
+        limit: usize,
+    ) -> R<'_, Vec<domain::MessageHit>> {
+        self.inner.search_filtered(ws, q, limit)
+    }
+    fn user_groups(&self, ws: &WorkspaceKey) -> R<'_, Vec<domain::UserGroup>> {
+        self.inner.user_groups(ws)
+    }
+    fn conversation_files(
+        &self,
+        ws: &WorkspaceKey,
+        c: &ConversationId,
+        before: Option<MessageTs>,
+        limit: usize,
+    ) -> R<'_, domain::Page<domain::FileHit>> {
+        self.inner.conversation_files(ws, c, before, limit)
+    }
+    fn wipe(&self, ws: &WorkspaceKey) -> R<'_, ()> {
+        self.inner.wipe(ws)
+    }
+}
+
+fn ws() -> WorkspaceKey {
+    WorkspaceKey::new("fake", "w1")
+}
+
+fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+    futures::executor::block_on(f)
+}
+
+fn t(n: u32) -> String {
+    format!("{n}.000000")
+}
+
+fn counts(latest: u32) -> Vec<ConversationCounts> {
+    vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: Some(ts(&t(latest))),
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]
+}
+
+struct Rig {
+    provider: Arc<FakeProvider>,
+    store: Arc<GateStore>,
+    session: Entity<WorkspaceSession>,
+}
+
+/// A session with C1 open and its first message stored, after the first sync.
+fn rig(cx: &mut TestAppContext) -> Rig {
+    cx.executor().allow_parking();
+    let provider = Arc::new(FakeProvider::new("w1", uid("u1")));
+    provider.add_conversation(conv("C1", "general"));
+    provider.add_member(member("u1", "Me"));
+    provider.add_message(msg("C1", &t(1), "hi"));
+    let store = GateStore::new();
+    let (p, st): (Arc<dyn ChatProvider>, Arc<dyn Store>) = (provider.clone(), store.clone());
+    let session = cx.new(|cx| WorkspaceSession::new(p, st, cx));
+    settle_until(cx, |cx| {
+        session.read_with(cx, |s, _| s.sync_progress().done() && !s.connecting())
+    });
+    session.update(cx, |s, cx| s.open(cid("C1"), cx));
+    settle_until(cx, |_| {
+        block(store.message(&ws(), &cid("C1"), &ts(&t(1))))
+            .unwrap()
+            .is_some()
+    });
+    Rig {
+        provider,
+        store,
+        session,
+    }
+}
+
+fn window_newest(cx: &mut TestAppContext, r: &Rig) -> Option<MessageTs> {
+    r.session.read_with(cx, |s, _| {
+        s.state()
+            .windows
+            .get(&cid("C1"))
+            .and_then(|w| w.newest_ts().cloned())
+    })
+}
+
+/// Every message from 2 to `last` is stored or inside a recorded gap.
+fn nothing_lost(r: &Rig, last: u32) -> bool {
+    let gaps = block(r.store.gaps(&ws(), &cid("C1"))).unwrap();
+    (2..=last).all(|n| {
+        let at = ts(&t(n));
+        block(r.store.message(&ws(), &cid("C1"), &at))
+            .unwrap()
+            .is_some()
+            || gaps.iter().any(|g| g.after < at && at < g.before)
+    })
+}
+
+fn add_missed(r: &Rig, last: u32) {
+    for n in 2..=last {
+        r.provider.add_message(msg("C1", &t(n), "missed"));
+    }
+    r.provider.set_counts(counts(last));
+}
+
+fn stored(r: &Rig, n: u32) -> bool {
+    block(r.store.message(&ws(), &cid("C1"), &ts(&t(n))))
+        .unwrap()
+        .is_some()
+}
+
+fn reconnect(r: &Rig) {
+    r.provider
+        .push(ProviderEvent::Connected { reconnect: true });
+}
+
+fn start_of_c1(cx: &mut TestAppContext, r: &Rig) -> Option<MessageTs> {
+    r.session.read_with(cx, |s, _| s.catch_up_start(&cid("C1")))
+}
+
+/// More than a page was missed. The reconnect's refetched newest page is
+/// stored before the plain read of what is stored can run (the gate holds the
+/// read until the page is on disk, and it then snapshots 61). Reading there
+/// starts the catch-up at 61, so 2..=60 are neither fetched nor in a gap. The
+/// read queued behind the writes snapshots at its place in the queue, before
+/// the page, whatever the delay of its answer.
+#[gpui::test]
+async fn the_refetched_page_does_not_move_where_the_catch_up_starts(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    let open = r.store.arm();
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        window_newest(cx, &r) == Some(ts(&t(61))) && stored(&r, 61)
+    });
+    open.send(()).ok();
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+/// The same with a live post as the first write of the connection.
+#[gpui::test]
+async fn a_live_post_before_the_read_does_not_move_where_the_catch_up_starts(
+    cx: &mut TestAppContext,
+) {
+    let r = rig(cx);
+    add_missed(&r, 62);
+    let open = r.store.arm();
+    reconnect(&r);
+    r.provider
+        .push(ProviderEvent::MessagePosted(msg("C1", &t(62), "live")));
+    settle_until(cx, |cx| {
+        window_newest(cx, &r) == Some(ts(&t(62))) && stored(&r, 62)
+    });
+    open.send(()).ok();
+    settle_until(cx, |_| nothing_lost(&r, 62));
+}
+
+/// A store that cannot answer the read blocks neither the refetch nor what
+/// the connection persists.
+#[gpui::test]
+async fn a_failing_read_still_refetches_and_persists(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.store.fail_latest_all.store(true, Ordering::SeqCst);
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        window_newest(cx, &r) == Some(ts(&t(61))) && stored(&r, 61)
+    });
+    r.session.read_with(cx, |s, _| assert!(!s.connecting()));
+}
+
+/// Counts fails on the first reconnect: nothing was planned, so the start is
+/// kept and the next reconnect, which reads a store that now holds the newest
+/// page, still catches up from the old start.
+#[gpui::test]
+async fn a_failed_counts_keeps_the_start_for_the_next_reconnect(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.provider
+        .fail_next(Op::Counts, ProviderError::Network("down".into()));
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        stored(&r, 61) && start_of_c1(cx, &r) == Some(ts(&t(1)))
+    });
+    settle(cx);
+    assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "nothing was planned");
+    assert!(!nothing_lost(&r, 61), "the failed counts fetched nothing");
+    reconnect(&r);
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+/// A failed counts, then a reconnect whose read fails: the remembered start
+/// stands in for it.
+#[gpui::test]
+async fn a_failed_read_falls_back_to_the_remembered_start(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.provider
+        .fail_next(Op::Counts, ProviderError::Network("down".into()));
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        stored(&r, 61) && start_of_c1(cx, &r) == Some(ts(&t(1)))
+    });
+    settle(cx);
+    r.store.fail_latest_all.store(true, Ordering::SeqCst);
+    reconnect(&r);
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+/// Two reconnects overlap: the first one's answer is delayed, the second one's
+/// read is answered at once with the store as it is then (the newest page
+/// already in). The starts are min-merged, whichever plan takes the entry first.
+#[gpui::test]
+async fn two_overlapping_reconnects_both_catch_up(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    let first = r.store.arm();
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        window_newest(cx, &r) == Some(ts(&t(61))) && stored(&r, 61)
+    });
+    reconnect(&r);
+    settle(cx);
+    first.send(()).ok();
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+/// A conversation the counts do not mention is not planned, so its start
+/// survives the plan: a later reconnect, which reads a store that now holds
+/// the newest page, still catches up from it.
+#[gpui::test]
+async fn a_start_not_planned_survives_for_a_later_reconnect(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.provider.set_counts(vec![]);
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        stored(&r, 61) && start_of_c1(cx, &r) == Some(ts(&t(1)))
+    });
+    settle(cx);
+    assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "C1 was not planned");
+    assert!(!nothing_lost(&r, 61));
+    r.provider.set_counts(counts(61));
+    reconnect(&r);
+    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |cx| start_of_c1(cx, &r).is_none());
+}
+
+/// The socket drops while HTTP still works: the newest page of a channel
+/// opened meanwhile is stored before the reconnect. The start is read when the
+/// socket goes down, ahead of that write, and a repeated `Disconnected` moves
+/// none (the second read already sees 61).
+#[gpui::test]
+async fn a_page_stored_while_disconnected_does_not_move_where_the_catch_up_starts(
+    cx: &mut TestAppContext,
+) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.provider.push(ProviderEvent::Disconnected);
+    settle_until(cx, |cx| start_of_c1(cx, &r) == Some(ts(&t(1))));
+    // The page a channel opened while offline would store.
+    block(r.store.apply(
+        &ws(),
+        PersistOp::Messages {
+            conversation: cid("C1"),
+            messages: vec![msg("C1", &t(61), "newest")],
+        },
+    ))
+    .unwrap();
+    r.provider.push(ProviderEvent::Disconnected);
+    settle(cx);
+    assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "min-merged");
+    reconnect(&r);
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
+
+/// Lean mode closes the store: a reconnect then plans nothing and keeps the
+/// starts, and the wake catches up once.
+#[gpui::test]
+async fn a_reconnect_while_lean_catches_up_on_wake(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.session.update(cx, |s, cx| s.set_lean(true, cx));
+    settle(cx);
+    reconnect(&r);
+    settle(cx);
+    assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "kept while lean");
+    assert!(!nothing_lost(&r, 61), "no job ran while lean");
+    r.session.update(cx, |s, cx| s.set_lean(false, cx));
+    settle_until(cx, |_| nothing_lost(&r, 61));
+    settle_until(cx, |cx| start_of_c1(cx, &r).is_none());
+}
+
+/// Counts that do not know the newest message of a conversation plan nothing
+/// for it, so its start is kept.
+#[gpui::test]
+async fn a_start_whose_latest_is_unknown_survives(cx: &mut TestAppContext) {
+    let r = rig(cx);
+    add_missed(&r, 61);
+    r.provider.set_counts(vec![ConversationCounts {
+        conversation: cid("C1"),
+        latest: None,
+        last_read: None,
+        unread: false,
+        mentions: 0,
+        thread_mentions: 0,
+    }]);
+    reconnect(&r);
+    settle_until(cx, |cx| {
+        stored(&r, 61) && start_of_c1(cx, &r) == Some(ts(&t(1)))
+    });
+    settle(cx);
+    assert_eq!(start_of_c1(cx, &r), Some(ts(&t(1))), "latest was unknown");
+    r.provider.set_counts(counts(61));
+    reconnect(&r);
+    settle_until(cx, |_| nothing_lost(&r, 61));
+}
