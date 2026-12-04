@@ -55,6 +55,18 @@ if [ ! -d "$app" ]; then
   exit 1
 fi
 
+# macOS 26 draws an icon without an asset catalog entry inside a grey frame.
+# Info.plist names the icon (CFBundleIconName Parla); the catalog compiled from
+# assets/icons/app/Parla.icon is committed because the runners' Xcode may not
+# compile .icon bundles. Parla.icns stays as the fallback for older macOS.
+car="assets/icons/app/Assets.car"
+if [ ! -f "$car" ]; then
+  echo "$car is missing; run mise run assets:icons on a Mac with Xcode and commit it" >&2
+  exit 1
+fi
+mkdir -p "$app/Contents/Resources"
+cp "$car" "$app/Contents/Resources/Assets.car"
+
 ditto -c -k --keepParent "$app" target/release-assets/Parla-unsigned.zip
 
 echo "wrote $app"

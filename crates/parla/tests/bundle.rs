@@ -77,6 +77,39 @@ fn info_plist_has_call_usage_strings() {
     assert!(!plist.to_lowercase().contains(&FORBIDDEN.to_lowercase()));
 }
 
+#[test]
+fn macos_icon_is_an_asset_catalog_icon_named_parla() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let plist = std::fs::read_to_string(crate_dir.join("macos/Info.plist")).unwrap();
+    assert!(
+        plist.contains("<key>CFBundleIconName</key>\n  <string>Parla</string>"),
+        "Info.plist has no CFBundleIconName Parla: {plist}"
+    );
+    let app = crate_dir.join("../../assets/icons/app");
+    assert!(
+        app.join("Assets.car").is_file(),
+        "Assets.car is not committed"
+    );
+    let icon_json = std::fs::read_to_string(app.join("Parla.icon/icon.json")).unwrap();
+    assert!(icon_json.contains("mark.svg"), "{icon_json}");
+    let mark = std::fs::read_to_string(app.join("Parla.icon/Assets/mark.svg")).unwrap();
+    let logo = std::fs::read_to_string(crate_dir.join("../../assets/brand/logo-dark.svg")).unwrap();
+    let want: String = logo
+        .lines()
+        .filter(|l| !l.contains("class=\"bg\""))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(
+        mark, want,
+        "mark.svg is not logo-dark.svg minus the bg rect"
+    );
+    assert!(logo.contains("fill=\"#121215\""));
+    assert!(
+        icon_json.contains("srgb:0.07059,0.07059,0.08235"),
+        "icon.json fill does not match the logo bg #121215: {icon_json}"
+    );
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn binary_embeds_info_plist() {
@@ -286,6 +319,8 @@ fn dev_bundle_script_makes_a_bundle_with_an_identifier() {
         "bundle has no CFBundleIconFile: {plist}"
     );
     assert!(app.join("Contents/Resources/AppIcon.icns").is_file());
+    assert!(app.join("Contents/Resources/Assets.car").is_file());
+    assert!(plist.contains("CFBundleIconName"), "{plist}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

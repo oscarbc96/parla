@@ -55,6 +55,8 @@ SIZES
   iconutil -c icns "$set_dir" -o "$icns"
   rm -rf "$(dirname "$set_dir")"
 fi
+# macOS 26 icon (see mise-tasks/release/app); the .icns above is the fallback.
+cp "$icons/Assets.car" "$app/Contents/Resources/Assets.car"
 plist="$app/Contents/Info.plist"
 cp "$plist_src" "$plist"
 pb=/usr/libexec/PlistBuddy
