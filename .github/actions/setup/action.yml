@@ -97,16 +97,19 @@ runs:
             exit 1
             ;;
         esac
-    # mise file tasks are POSIX sh scripts: run them with Git for Windows'
-    # bash instead of cmd. The vendored OpenSSL (openssl-src) needs a native
-    # Perl: Git for Windows' Perl lacks core modules (v0.0.4's build failed in
-    # Params/Check.pm). Strawberry Perl ships on the Windows images.
+    # mise file tasks are POSIX sh scripts, and inline tasks use sh quoting
+    # (clippy's `--exclude 'test-guest-*'`): run both with Git for Windows'
+    # bash instead of cmd, with errexit like mise's Unix default. The vendored
+    # OpenSSL (openssl-src) needs a native Perl: Git for Windows' Perl lacks
+    # core modules (v0.0.4's build failed in Params/Check.pm). Strawberry Perl
+    # ships on the Windows images.
     - name: Windows settings
       if: inputs.rust == 'true' && runner.os == 'Windows'
       shell: bash
       run: |
         {
           echo "MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash"
+          echo "MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c -o errexit"
           echo 'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe'
         } >> "$GITHUB_ENV"
     # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.

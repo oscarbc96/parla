@@ -325,6 +325,9 @@ describe("setup action cache and packages", () => {
     const win = step((s) => s.name === "Windows settings");
     expect(win.if).toBe("inputs.rust == 'true' && runner.os == 'Windows'");
     expect(win.run).toContain("MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash");
+    // Inline tasks too: cmd keeps single quotes, so clippy's
+    // `--exclude 'test-guest-*'` matched nothing on Windows.
+    expect(win.run).toContain("MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c -o errexit");
     expect(win.run).toContain("OPENSSL_SRC_PERL=");
   });
 });
