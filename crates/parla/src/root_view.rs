@@ -690,10 +690,11 @@ impl RootView {
         // plugin UI entity; the root shows that panel in the right column.
         if let Some(handle) = cx.try_global::<crate::plugins::ui::PluginUiHandle>() {
             let ui = handle.0.clone();
-            this._plugin_ui_sub = Some(cx.subscribe(
+            this._plugin_ui_sub = Some(cx.subscribe_in(
                 &ui,
-                |this, ui, event: &crate::plugins::ui::PluginUiEvent, cx| {
-                    this.on_plugin_ui(&ui, event, cx);
+                window,
+                |this, ui, event: &crate::plugins::ui::PluginUiEvent, window, cx| {
+                    this.on_plugin_ui(ui, event, window, cx);
                 },
             ));
         }
@@ -803,6 +804,7 @@ impl RootView {
         &mut self,
         ui: &Entity<crate::plugins::ui::PluginUi>,
         event: &crate::plugins::ui::PluginUiEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use crate::plugins::ui::PluginUiEvent;
@@ -867,7 +869,16 @@ impl RootView {
                 if close == Some(true)
                     && let Some(ready) = self.ready.as_mut()
                 {
+                    // The panel had the keyboard: the composer takes it
+                    // back, so typing goes on where the user was.
+                    let had_focus = ready
+                        .right
+                        .as_ref()
+                        .is_some_and(|r| r.focus_handle(cx).contains_focused(window, cx));
                     ready.right = None;
+                    if had_focus {
+                        self.focus_chat_or_root(window, cx);
+                    }
                 }
                 cx.notify();
             }

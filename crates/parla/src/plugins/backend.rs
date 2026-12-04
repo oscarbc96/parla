@@ -33,7 +33,7 @@ use url::{Host, Url};
 
 use super::exec::ExecResolver;
 use super::secrets::Secrets;
-use super::ui::{OpenUrlHosts, ScopedUi, UiSink};
+use super::ui::{OpenUrlHosts, ScopedUi, StopGuard, UiSink};
 
 /// `User-Agent` of every plugin request; the plugin id is appended.
 const USER_AGENT: &str = "Parla-Plugin";
@@ -245,6 +245,11 @@ pub struct AppBackend {
     plugins: PluginsSettings,
     exec: Arc<ExecResolver>,
     ui: Arc<dyn UiSink>,
+    /// The app's sink, before it is scoped to this plugin.
+    raw_ui: Arc<dyn UiSink>,
+    /// The stop generation this instance was made in: once the plugin
+    /// stops, its panels cannot open and no write it asked for runs.
+    guard: StopGuard,
     /// Who asks the user before a write runs; without one no write runs.
     confirmer: Option<Arc<dyn write_confirm::Confirmer>>,
 }
@@ -261,6 +266,7 @@ impl AppBackend {
     ) -> Self {
         // The manifest is installed with the instance: scope its UI calls
         // here so no button can open a page the plugin did not declare.
+        let raw_ui = ui.clone();
         let ui: Arc<dyn UiSink> =
             Arc::new(ScopedUi::new(ui, OpenUrlHosts::from_manifest(&manifest)));
         Self {
@@ -271,8 +277,24 @@ impl AppBackend {
             plugins,
             exec,
             ui,
+            raw_ui,
+            guard: StopGuard::default(),
             confirmer: None,
         }
+    }
+
+    /// The stop generation of this instance (see [`StopGuard`]). Without
+    /// one (the default) the backend never goes stale.
+    pub fn with_guard(mut self, guard: StopGuard) -> Self {
+        self.ui = Arc::new(
+            ScopedUi::new(
+                self.raw_ui.clone(),
+                OpenUrlHosts::from_manifest(&self.manifest),
+            )
+            .with_guard(guard.clone()),
+        );
+        self.guard = guard;
+        self
     }
 
     /// Who asks the user before a write runs. Without one (the default)
@@ -421,6 +443,9 @@ impl HostBackend for AppBackend {
     ) -> BoxFuture<'_, Result<(), ApiError>> {
         let plugin = plugin.as_str().to_owned();
         let summary = exec_summary(&write.program, &write.args);
+        if let Err(e) = self.guard.check() {
+            return Box::pin(async move { Err(e) });
+        }
         let Some(confirmer) = self.confirmer.clone() else {
             crate::log::warn(&exec_log_line(&plugin, &summary, "no confirmer", 0));
             return Box::pin(async {
@@ -436,12 +461,20 @@ impl HostBackend for AppBackend {
             write.text.as_deref(),
         );
         let started = Instant::now();
+        let guard = self.guard.clone();
+        let live: write_confirm::Liveness = {
+            let guard = guard.clone();
+            Arc::new(move || guard.is_live())
+        };
         Box::pin(async move {
-            let answer =
-                tokio::time::timeout(write_confirm::CONFIRM_TIMEOUT, confirmer.confirm(request))
-                    .await;
+            let answer = tokio::time::timeout(
+                write_confirm::CONFIRM_TIMEOUT,
+                confirmer.confirm_while(request, live),
+            )
+            .await;
             match answer {
-                Ok(write_confirm::Confirmation::Approved { .. }) => Ok(()),
+                // An approval that arrives after the plugin stopped is void.
+                Ok(write_confirm::Confirmation::Approved { .. }) => guard.check(),
                 _ => {
                     crate::log::warn(&exec_log_line(
                         &plugin,
@@ -465,7 +498,12 @@ impl HostBackend for AppBackend {
         let summary = exec_summary(&request.program, &request.args);
         let write = is_write(&self.manifest, &request.program, &request.args);
         let started = Instant::now();
+        let guard = self.guard.clone();
         Box::pin(async move {
+            // Last look before the program starts: a plugin that stopped
+            // (disabled, uninstalled, regranted, crashed) runs nothing, not
+            // even a write the user had already approved.
+            guard.check()?;
             let result = run_process_with_path(
                 request,
                 plugin_host::exec::ExecLimits {
@@ -735,6 +773,182 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
             "--body=x".to_owned(),
         ];
         assert!(!is_write(&manifest, "git", &args));
+    }
+
+    // ----------------------------------------------------- stopped plugins
+
+    use super::super::ui::StopGen;
+    use plugin_host::backend::{Appearance, Density};
+
+    struct NoNet;
+
+    impl Transport for NoNet {
+        fn fetch<'a>(
+            &'a self,
+            _plugin: &str,
+            _request: HttpRequest,
+            _max_body: usize,
+        ) -> BoxFuture<'a, Result<HttpResponse, ApiError>> {
+            Box::pin(async { Err(ApiError::Offline) })
+        }
+    }
+
+    /// Counts the `ui` calls it receives.
+    #[derive(Default)]
+    struct CountingUi(std::sync::atomic::AtomicUsize);
+
+    impl UiSink for CountingUi {
+        fn call(
+            &self,
+            _plugin: &str,
+            _request: UiRequest,
+        ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Ok(UiReply::Done) })
+        }
+    }
+
+    /// Approves every write; `stop` runs while the prompt is "open".
+    struct Approves {
+        asked: std::sync::atomic::AtomicUsize,
+        stop: Option<StopGen>,
+    }
+
+    impl write_confirm::Confirmer for Approves {
+        fn confirm(
+            &self,
+            _req: write_confirm::WriteRequest,
+        ) -> BoxFuture<'static, write_confirm::Confirmation> {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(stop) = &self.stop {
+                stop.bump();
+            }
+            Box::pin(async { write_confirm::Confirmation::Approved { remember: false } })
+        }
+    }
+
+    fn stoppable(
+        generation: &StopGen,
+        ui: Arc<CountingUi>,
+        stop_while_asking: bool,
+    ) -> (AppBackend, Arc<Approves>) {
+        let manifest = Arc::new(
+            plugin_host::manifest::parse(
+                "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n",
+                plugin_host::manifest::ManifestSource::Package,
+            )
+            .expect("a valid manifest"),
+        );
+        let confirmer = Arc::new(Approves {
+            asked: Default::default(),
+            stop: stop_while_asking.then(|| generation.clone()),
+        });
+        let backend = AppBackend::new(
+            manifest,
+            Arc::new(NoNet),
+            Arc::new(super::super::secrets::MemorySecrets::new()),
+            PluginsSettings::default(),
+            AppInfo {
+                app_version: "0".into(),
+                platform: "test".into(),
+                locale: "en".into(),
+                appearance: Appearance::Light,
+                density: Density::Cozy,
+            },
+            Arc::new(ExecResolver::new("settings.json")),
+            ui,
+        )
+        .with_confirmer(Some(confirmer.clone()))
+        .with_guard(generation.guard());
+        (backend, confirmer)
+    }
+
+    fn write_run() -> WriteRun {
+        WriteRun {
+            program: "gh".into(),
+            args: vec!["pr".into(), "comment".into()],
+            text: Some("hi".into()),
+        }
+    }
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+    }
+
+    fn id() -> PluginId {
+        PluginId::parse("writer").unwrap()
+    }
+
+    #[test]
+    fn a_late_open_panel_and_a_late_confirm_after_stop_are_refused() {
+        let generation = StopGen::default();
+        let ui = Arc::new(CountingUi::default());
+        let (backend, confirmer) = stoppable(&generation, ui.clone(), false);
+        let open = || UiRequest::OpenPanel {
+            panel_id: "p".into(),
+            tree: plugin_view::ViewTree { nodes: vec![] },
+        };
+        rt().block_on(async {
+            assert!(backend.ui(&id(), open()).await.is_ok());
+            generation.bump();
+            assert_eq!(backend.ui(&id(), open()).await, Err(ApiError::Cancelled));
+            assert_eq!(
+                backend.exec_confirm(&id(), write_run()).await,
+                Err(ApiError::Cancelled)
+            );
+        });
+        assert_eq!(ui.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            confirmer.asked.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "nobody is asked on behalf of a stopped plugin"
+        );
+    }
+
+    #[test]
+    fn an_approval_that_lands_after_the_stop_is_void() {
+        let generation = StopGen::default();
+        let (backend, confirmer) = stoppable(&generation, Arc::default(), true);
+        let answer = rt().block_on(backend.exec_confirm(&id(), write_run()));
+        assert_eq!(answer, Err(ApiError::Cancelled));
+        assert_eq!(confirmer.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_approved_write_does_not_run_once_the_plugin_stopped() {
+        let generation = StopGen::default();
+        let (backend, _) = stoppable(&generation, Arc::default(), false);
+        let request = || ExecRequest {
+            program: "gh".into(),
+            path: PathBuf::from("/definitely/not/a/program"),
+            args: vec!["pr".into(), "comment".into()],
+        };
+        rt().block_on(async {
+            assert_eq!(backend.exec_confirm(&id(), write_run()).await, Ok(()));
+            generation.bump();
+            // Refused before any process is started: a spawn of this path
+            // would fail differently.
+            assert_eq!(
+                backend.exec_run(&id(), request()).await,
+                Err(ApiError::Cancelled)
+            );
+        });
+    }
+
+    #[test]
+    fn a_re_enabled_plugin_asks_and_runs_again() {
+        let generation = StopGen::default();
+        generation.bump();
+        // The instance made after the stop has a guard of the new generation.
+        let (backend, confirmer) = stoppable(&generation, Arc::default(), false);
+        assert_eq!(
+            rt().block_on(backend.exec_confirm(&id(), write_run())),
+            Ok(())
+        );
+        assert_eq!(confirmer.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     #[test]

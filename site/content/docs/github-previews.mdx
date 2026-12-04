@@ -183,6 +183,8 @@ and the workspace. Closing the window closes the view, as **Close** does in the
 panel. **Permissions**, in the panel and the window, opens Settings, Plugins,
 where the plugin's card lists what it may do.
 
+Turning the plugin off, uninstalling it, changing what it may run or a crash closes its panels and windows at once and cancels any question it was waiting on; nothing it had open can post afterwards. A post you already allowed and that has started still finishes. Changing the plugin's own settings closes its open panels and windows too.
+
 **Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
 request on the clipboard. When `gh` is signed out, its card can also copy
 `gh auth login` for you.

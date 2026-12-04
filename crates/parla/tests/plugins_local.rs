@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use parla::plugins::manager::{FileInstallError, ManagerConfig, PluginManager};
 use parla::plugins::secrets::MemorySecrets;
+use parla::plugins::ui::UiSink;
 use plugin_host::install::SourceChip;
 use plugin_host::package::pack;
 use settings::{ConfigPaths, SettingsStore};
@@ -261,4 +262,60 @@ fn a_package_that_runs_programs_is_refused() {
     assert_eq!(err, FileInstallError::RunsPrograms);
     assert!(!h.manager.file_install_pending());
     h.nothing_written();
+}
+
+/// Records which plugins the manager says stopped.
+#[derive(Default)]
+struct Stops(std::sync::Mutex<Vec<String>>);
+
+impl UiSink for Stops {
+    fn call(
+        &self,
+        _: &str,
+        _: plugin_host::backend::UiRequest,
+    ) -> futures::future::BoxFuture<
+        '_,
+        Result<plugin_host::backend::UiReply, plugin_host::backend::ApiError>,
+    > {
+        Box::pin(async { Err(plugin_host::backend::ApiError::Unsupported) })
+    }
+
+    fn stopped(&self, plugin: &str) {
+        self.0.lock().unwrap().push(plugin.to_owned());
+    }
+}
+
+/// Uninstalling a plugin tells the app, which closes the panels it left
+/// open and declines its pending write prompts. Other plugins are not named.
+#[test]
+fn uninstall_tells_the_app_the_plugin_stopped() {
+    let h = Harness::new();
+    let stops = Arc::new(Stops::default());
+    let config = ManagerConfig::new(h.paths.root.join("cache-stops"), h.paths.settings.clone())
+        .with_plugins_dir(h.paths.plugins_dir.clone())
+        .with_store(h.store.clone())
+        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_ui(stops.clone());
+    let secrets = Arc::new(MemorySecrets::new());
+    let manager = PluginManager::with_parts(
+        config,
+        secrets.clone(),
+        secrets,
+        Arc::new(parla::plugins::backend::HttpTransport::new()),
+    );
+    let file = h.package("standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let settings = SettingsStore::load(h.paths.clone()).current().clone();
+    runtime().block_on(async {
+        manager.prepare_file_install(&file).await.unwrap();
+        manager.commit_file_install(true).await.unwrap();
+        assert!(
+            stops.0.lock().unwrap().is_empty(),
+            "an install stops nothing"
+        );
+        manager
+            .uninstall("standup-notes", &settings.plugins)
+            .await
+            .unwrap();
+    });
+    assert_eq!(*stops.0.lock().unwrap(), vec!["standup-notes".to_owned()]);
 }

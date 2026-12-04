@@ -261,7 +261,18 @@ pub enum Confirmation {
 /// time; the caller drops it at [`CONFIRM_TIMEOUT`].
 pub trait Confirmer: Send + Sync + 'static {
     fn confirm(&self, req: WriteRequest) -> BoxFuture<'static, Confirmation>;
+
+    /// [`Self::confirm`] for a request that stops being worth asking about
+    /// once `live` answers false (its requester was stopped): the prompt is
+    /// declined instead of shown or approved. The default asks regardless.
+    fn confirm_while(&self, req: WriteRequest, live: Liveness) -> BoxFuture<'static, Confirmation> {
+        let _ = live;
+        self.confirm(req)
+    }
 }
+
+/// Whether the requester of a prompt is still running.
+pub type Liveness = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Declines every write; for tests and for when no UI exists.
 pub struct DenyAllConfirmer;

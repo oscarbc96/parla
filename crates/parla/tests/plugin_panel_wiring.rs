@@ -13,7 +13,7 @@ use parla::plugins::backend::Transport;
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::previews::LinkPreviews;
 use parla::plugins::secrets::MemorySecrets;
-use parla::plugins::ui::{PluginUiHandle, UiBridge, UiSink as _};
+use parla::plugins::ui::{PluginUiHandle, StopGen, UiBridge, UiSink as _};
 use parla::providers::ProviderRegistry;
 use parla::root_view::RootView;
 use plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
@@ -89,9 +89,14 @@ fn open_panel(cx: &mut VisualTestContext) -> String {
 }
 
 fn open_panel_with(tree: ViewTree, cx: &mut VisualTestContext) -> String {
+    open_panel_of(PLUGIN, tree, cx)
+}
+
+/// `open_panel_with` for a plugin of the test's choosing.
+fn open_panel_of(plugin: &str, tree: ViewTree, cx: &mut VisualTestContext) -> String {
     let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
     let call = bridge.call(
-        PLUGIN,
+        plugin,
         UiRequest::OpenPanel {
             panel_id: "pull-request".into(),
             tree,
@@ -561,4 +566,151 @@ async fn a_link_in_the_plugin_window_opens_only_on_the_plugins_hosts(cx: &mut Te
         assert_eq!(wcx.opened_url().is_some(), opens, "{node}");
     }
     assert_eq!(wcx.opened_url().as_deref(), Some(GOOD));
+}
+
+/// A plugin that is disabled (the settings switch) or goes away (uninstall,
+/// crash: the manager's `stopped`) loses the panel it left open, docked or
+/// popped out, without being told; a panel of another plugin stays, and a
+/// late `update` of the closed view opens nothing.
+#[gpui::test]
+async fn stopping_a_plugin_closes_its_panels_and_keeps_another_plugins(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (view, cx) = window(cx);
+    let seen = observe(cx);
+    let (popped_id, _panel, _) = pop_out(&view, cx);
+    let docked_id = open_panel(cx);
+    let other_id = open_panel_of("standup-notes", tree(), cx);
+    assert!(has_panel(&docked_id, cx) && has_panel(&other_id, cx));
+    assert!(popped(&popped_id, cx).is_some());
+
+    // The other plugin's panel is the one docked now; stopping the first
+    // plugin closes its window and its (undocked) panel, not this one.
+    cx.update(|_, cx| parla::plugins::ui::stop_plugin(PLUGIN, cx));
+    cx.run_until_parked();
+    assert!(popped(&popped_id, cx).is_none(), "the window went");
+    assert!(!has_panel(&popped_id, cx));
+    assert!(!has_panel(&docked_id, cx));
+    assert!(has_panel(&other_id, cx), "another plugin's panel stays");
+    let shown_panel = shown(&view, cx).expect("the other plugin's panel stays docked");
+    assert_eq!(
+        shown_panel.read_with(cx, |p, _| p.view_id().clone()),
+        other_id
+    );
+    assert_eq!(cx.update(|_, cx| cx.windows().len()), 1);
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0, "nobody is told");
+
+    // A late update from the old instance does not bring the view back.
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let call = bridge.call(
+        PLUGIN,
+        UiRequest::Update {
+            view: popped_id.clone(),
+            tree: tree(),
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(call), Ok(UiReply::Done));
+    assert!(!has_panel(&popped_id, cx));
+
+    // The manager's `stopped` (uninstall, crash, reload) reaches the same.
+    bridge.stopped("standup-notes");
+    cx.run_until_parked();
+    assert!(!has_panel(&other_id, cx));
+    assert!(shown(&view, cx).is_none());
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
+}
+
+/// A call of an instance made before the plugin stopped is refused on the UI
+/// thread too, where the stop is applied: no panel opens afterwards. A new
+/// instance (re-enabled plugin) has a fresh guard and opens panels again.
+#[gpui::test]
+async fn a_late_open_panel_of_a_stopped_instance_is_refused(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_view, cx) = window(cx);
+    let generation = StopGen::default();
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    let open = |guard| {
+        bridge.call_guarded(
+            PLUGIN,
+            UiRequest::OpenPanel {
+                panel_id: "pull-request".into(),
+                tree: tree(),
+            },
+            guard,
+        )
+    };
+    let old = generation.guard();
+    let call = open(old.clone());
+    cx.run_until_parked();
+    let Ok(UiReply::View(first)) = futures::executor::block_on(call) else {
+        panic!("a live instance opens its panel");
+    };
+    assert!(has_panel(&first, cx));
+
+    generation.bump();
+    let late = open(old);
+    cx.run_until_parked();
+    assert_eq!(futures::executor::block_on(late), Err(ApiError::Cancelled));
+
+    let again = open(generation.guard());
+    cx.run_until_parked();
+    assert!(matches!(
+        futures::executor::block_on(again),
+        Ok(UiReply::View(_))
+    ));
+}
+
+/// Turning a plugin off by editing `settings.json` (the entry says
+/// `enabled: false`, or is gone) closes its panels like the switch does;
+/// another plugin's stay, and turning it on again works.
+#[gpui::test]
+async fn editing_the_settings_file_to_disable_a_plugin_closes_its_panels(cx: &mut TestAppContext) {
+    let dir = init(cx);
+    let (_view, cx) = window(cx);
+    let file = ConfigPaths::at(dir.path()).settings;
+    let write = |plugins: serde_json::Value, cx: &mut VisualTestContext| {
+        std::fs::write(&file, serde_json::json!({ "plugins": plugins }).to_string()).unwrap();
+        cx.update(|_, cx| {
+            cx.global_mut::<settings::SettingsStore>().reload();
+        });
+        cx.run_until_parked();
+    };
+    let on =
+        serde_json::json!({ PLUGIN: { "enabled": true }, "standup-notes": { "enabled": true } });
+    write(on.clone(), cx);
+    let mine = open_panel(cx);
+    let other = open_panel_of("standup-notes", tree(), cx);
+    assert!(has_panel(&mine, cx) && has_panel(&other, cx));
+
+    write(
+        serde_json::json!({ PLUGIN: { "enabled": false }, "standup-notes": { "enabled": true } }),
+        cx,
+    );
+    assert!(!has_panel(&mine, cx), "disabled in the file");
+    assert!(has_panel(&other, cx), "another plugin stays");
+
+    // A missing entry counts as disabled.
+    write(serde_json::json!({ PLUGIN: { "enabled": true } }), cx);
+    let again = open_panel(cx);
+    assert!(has_panel(&again, cx), "enabled again, it opens panels");
+    write(serde_json::json!({}), cx);
+    assert!(!has_panel(&again, cx));
+    assert!(!has_panel(&other, cx));
+}
+
+/// The manager's `reloaded` closes a plugin's panels without telling the
+/// plugin (declining stale write prompts is covered in `write_confirm_window`).
+#[gpui::test]
+async fn a_reload_closes_the_plugins_panels(cx: &mut TestAppContext) {
+    let _dir = init(cx);
+    let (_view, cx) = window(cx);
+    let seen = observe(cx);
+    let mine = open_panel(cx);
+    let other = open_panel_of("standup-notes", tree(), cx);
+    let bridge = cx.update(|_, cx| cx.global::<UiBridge>().clone());
+    bridge.reloaded(PLUGIN);
+    cx.run_until_parked();
+    assert!(!has_panel(&mine, cx));
+    assert!(has_panel(&other, cx));
+    assert_eq!(events_of(&seen, &ViewEvent::Closed), 0);
 }

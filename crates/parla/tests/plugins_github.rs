@@ -132,9 +132,22 @@ struct RecordingUi {
     opened: Mutex<u32>,
     /// The plugins whose cached previews the app was told to drop.
     wrote: Mutex<Vec<String>>,
+    /// The plugins the manager said stopped (panels closed, prompts declined).
+    stopped: Mutex<Vec<String>>,
+    /// The plugins whose instance was rebuilt for a settings change (panels
+    /// closed, prompts of the old instance declined).
+    reloaded: Mutex<Vec<String>>,
 }
 
 impl RecordingUi {
+    fn stopped(&self) -> Vec<String> {
+        self.stopped.lock().unwrap().clone()
+    }
+
+    fn reloaded(&self) -> Vec<String> {
+        self.reloaded.lock().unwrap().clone()
+    }
+
     fn requests(&self) -> Vec<UiRequest> {
         self.requests.lock().unwrap().clone()
     }
@@ -160,6 +173,14 @@ impl UiSink for RecordingUi {
 
     fn wrote(&self, plugin: &str) {
         self.wrote.lock().unwrap().push(plugin.to_owned());
+    }
+
+    fn stopped(&self, plugin: &str) {
+        self.stopped.lock().unwrap().push(plugin.to_owned());
+    }
+
+    fn reloaded(&self, plugin: &str) {
+        self.reloaded.lock().unwrap().push(plugin.to_owned());
     }
 }
 
@@ -549,6 +570,98 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
         ))
         .unwrap();
     assert!(!rendered.tree.nodes.is_empty());
+}
+
+/// A regrant that moves the grant stops the plugin (its panels and prompts
+/// belong to the old grant); one that changes nothing does not.
+#[test]
+fn a_moved_grant_stops_the_plugin_once() {
+    needs_package!();
+    let dir = temp_dir();
+    let first = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(packaged().unwrap(), &first);
+    h.install();
+    h.set_exec(&first);
+    let regrant = || {
+        runtime()
+            .block_on(
+                h.manager
+                    .regrant_exec(ID, "gh", &h.plugins(), 1_700_000_000_000),
+            )
+            .unwrap()
+    };
+    assert!(!regrant());
+    assert!(h.ui.stopped().is_empty(), "nothing moved, nothing stops");
+    let moved = dir.path().join("moved-gh");
+    std::fs::copy(&first, &moved).unwrap();
+    h.set_exec(&moved);
+    assert!(regrant());
+    assert_eq!(h.ui.stopped(), vec![ID.to_owned()], "stopped once");
+    assert!(h.ui.reloaded().is_empty());
+}
+
+/// The picker closing drops the instances as it always did: it is not a stop,
+/// so no panel closes and no prompt is declined, for any loaded plugin.
+#[test]
+fn closing_the_picker_stops_nothing() {
+    needs_package!();
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(packaged().unwrap(), &gh);
+    h.install();
+    h.set_exec(&gh);
+    runtime()
+        .block_on(h.manager.render(
+            &h.plugins(),
+            PR_URL,
+            VIEW,
+            plugin_host::view::InvokeContext::default(),
+        ))
+        .unwrap();
+    h.manager.closed();
+    assert!(h.ui.stopped().is_empty(), "no panel closes, no prompt goes");
+    assert!(h.ui.reloaded().is_empty());
+}
+
+/// A click that finds the instance made for older settings rebuilds it,
+/// closes the panels and the old instance's prompts, and is not delivered to
+/// the new instance; the next click is.
+#[test]
+fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
+    needs_package!();
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(packaged().unwrap(), &gh);
+    h.install();
+    h.set_exec(&gh);
+    let before = h.plugins();
+    runtime()
+        .block_on(h.manager.render(
+            &before,
+            PR_URL,
+            VIEW,
+            plugin_host::view::InvokeContext::default(),
+        ))
+        .unwrap();
+    let mut value: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap();
+    value["plugins"][ID]["config"]["auto_expand"] = serde_json::Value::Bool(false);
+    std::fs::write(&h.paths.settings, value.to_string()).unwrap();
+    let after = h.plugins();
+    let click = || plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned());
+    runtime()
+        .block_on(h.manager.view_event(&after, VIEW, click()))
+        .unwrap();
+    assert!(h.ui.requests().is_empty(), "the click was not delivered");
+    assert_eq!(h.ui.reloaded(), vec![ID.to_owned()]);
+    assert!(h.ui.stopped().is_empty(), "a reload is not a stop");
+    runtime()
+        .block_on(h.manager.view_event(&after, VIEW, click()))
+        .unwrap();
+    assert!(matches!(
+        h.ui.requests().as_slice(),
+        [UiRequest::OpenPanel { .. }]
+    ));
 }
 
 // Replies and reviews from the panel.

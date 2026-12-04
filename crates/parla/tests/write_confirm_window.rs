@@ -202,9 +202,13 @@ async fn the_idle_lock_declines_the_open_and_the_queued_prompts(cx: &mut TestApp
 }
 
 fn plugin_request(text: &str) -> write_confirm::WriteRequest {
+    plugin_request_of("standup-bot", text)
+}
+
+fn plugin_request_of(id: &str, text: &str) -> write_confirm::WriteRequest {
     write_confirm::WriteRequest::new(
         write_confirm::Requester::Plugin {
-            id: Arc::from("standup-bot"),
+            id: Arc::from(id),
             name: Arc::from("Standup Bot"),
             source: write_confirm::PluginSource::Registry,
         },
@@ -318,4 +322,178 @@ async fn a_plugin_command_is_asked_in_the_same_window_queue(cx: &mut TestAppCont
     // Dropping the wait (the caller's timeout) withdraws a prompt.
     drop(again);
     assert!(window(cx).is_none());
+}
+
+/// A plugin that is disabled or uninstalled while its write prompt is open
+/// (or queued) can no longer be approved: the prompt closes, the request is
+/// declined, and another requester's prompt moves up.
+#[gpui::test]
+async fn a_stopped_plugins_prompts_are_declined_and_others_stay(cx: &mut TestAppContext) {
+    let c = confirmer(cx);
+    let mut plugin = write_confirm::Confirmer::confirm(&c, plugin_request("from the plugin"));
+    let mut queued_plugin =
+        write_confirm::Confirmer::confirm(&c, plugin_request("also from the plugin"));
+    let mut mcp = Confirmer::confirm(&c, request("from mcp"));
+    settle(cx);
+    assert_eq!(prompt_text(cx), "from the plugin");
+    assert_eq!(cx.update(|cx| ConfirmQueue::waiting(cx)), 2);
+
+    cx.update(|cx| parla::write_confirm_window::decline_plugin("standup-bot", cx));
+    settle(cx);
+    assert!(matches!(
+        (&mut plugin).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert!(matches!(
+        (&mut queued_plugin).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    // The MCP prompt is the one on screen now, and can still be approved.
+    assert_eq!(prompt_text(cx), "from mcp");
+    assert!((&mut mcp).now_or_never().is_none());
+    assert_eq!(cx.update(|cx| ConfirmQueue::waiting(cx)), 0);
+}
+
+/// Another plugin's prompt is not touched.
+#[gpui::test]
+async fn stopping_one_plugin_keeps_another_plugins_prompt(cx: &mut TestAppContext) {
+    let c = confirmer(cx);
+    let mut plugin = write_confirm::Confirmer::confirm(&c, plugin_request("from the plugin"));
+    settle(cx);
+    cx.update(|cx| parla::write_confirm_window::decline_plugin("another-plugin", cx));
+    settle(cx);
+    assert_eq!(prompt_text(cx), "from the plugin");
+    assert!((&mut plugin).now_or_never().is_none());
+}
+
+/// An approval that comes after the requester stopped is a no, a queued
+/// prompt of a stopped requester is never shown, and another plugin's prompt
+/// is shown next and can still be approved.
+#[gpui::test]
+async fn a_stopped_requesters_prompts_are_never_approved_and_others_are(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let c = confirmer(cx);
+    let live = Arc::new(AtomicBool::new(true));
+    let watch = |live: &Arc<AtomicBool>| -> write_confirm::Liveness {
+        let live = live.clone();
+        Arc::new(move || live.load(Ordering::SeqCst))
+    };
+    let mut first =
+        write_confirm::Confirmer::confirm_while(&c, plugin_request("one"), watch(&live));
+    let mut queued =
+        write_confirm::Confirmer::confirm_while(&c, plugin_request("two"), watch(&live));
+    let mut other = write_confirm::Confirmer::confirm_while(
+        &c,
+        plugin_request_of("another-plugin", "three"),
+        Arc::new(|| true),
+    );
+    settle(cx);
+    assert_eq!(prompt_text(cx), "one");
+
+    live.store(false, Ordering::SeqCst);
+    arm(cx);
+    answer(cx, ApproveWrite);
+    assert!(matches!(
+        (&mut first).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert!(matches!(
+        (&mut queued).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert_eq!(prompt_text(cx), "three", "the other plugin is next");
+    arm(cx);
+    answer(cx, ApproveWrite);
+    assert!(matches!(
+        (&mut other).now_or_never(),
+        Some(write_confirm::Confirmation::Approved { .. })
+    ));
+}
+
+/// A prompt of the live generation, queued before the stop of the old one is
+/// handled, stays; the old generation's prompt is declined.
+#[gpui::test]
+async fn a_stop_declines_only_prompts_of_a_gone_instance(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let c = confirmer(cx);
+    let old = Arc::new(AtomicBool::new(false));
+    let new = Arc::new(AtomicBool::new(true));
+    let watch = |live: &Arc<AtomicBool>| -> write_confirm::Liveness {
+        let live = live.clone();
+        Arc::new(move || live.load(Ordering::SeqCst))
+    };
+    let mut stale = write_confirm::Confirmer::confirm_while(&c, plugin_request("old"), watch(&old));
+    let mut live = write_confirm::Confirmer::confirm_while(&c, plugin_request("new"), watch(&new));
+    settle(cx);
+    cx.update(|cx| parla::write_confirm_window::decline_plugin("standup-bot", cx));
+    settle(cx);
+    assert!(matches!(
+        (&mut stale).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert_eq!(prompt_text(cx), "new");
+    assert!((&mut live).now_or_never().is_none());
+    arm(cx);
+    answer(cx, ApproveWrite);
+    assert!(matches!(
+        (&mut live).now_or_never(),
+        Some(write_confirm::Confirmation::Approved { .. })
+    ));
+}
+
+/// The manager's `reloaded` and `stopped` both close the plugin's views and
+/// decline the prompts of the instance that is gone (its liveness is false),
+/// keep a live instance's prompt and another plugin's.
+#[gpui::test]
+async fn a_reload_and_a_stop_decline_stale_prompts(cx: &mut TestAppContext) {
+    use parla::plugins::ui::{UiBridge, UiSink as _};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let c = confirmer(cx);
+    cx.update(parla::plugins::ui::install);
+    let bridge = cx.update(|cx| cx.global::<UiBridge>().clone());
+    let flag = |on: bool| Arc::new(AtomicBool::new(on));
+    let watch = |live: &Arc<AtomicBool>| -> write_confirm::Liveness {
+        let live = live.clone();
+        Arc::new(move || live.load(Ordering::SeqCst))
+    };
+    let old = flag(true);
+    let mut plugin =
+        write_confirm::Confirmer::confirm_while(&c, plugin_request("mine"), watch(&old));
+    let mut other = write_confirm::Confirmer::confirm_while(
+        &c,
+        plugin_request_of("another-plugin", "theirs"),
+        Arc::new(|| true),
+    );
+    settle(cx);
+    // Reload: the old instance's generation went stale first.
+    old.store(false, Ordering::SeqCst);
+    let mut fresh =
+        write_confirm::Confirmer::confirm_while(&c, plugin_request("fresh"), Arc::new(|| true));
+    bridge.reloaded("standup-bot");
+    settle(cx);
+    assert!(matches!(
+        (&mut plugin).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert_eq!(prompt_text(cx), "theirs");
+    assert!((&mut fresh).now_or_never().is_none());
+
+    // A stop of a plugin whose prompt is stale declines it too.
+    let gone = flag(false);
+    let mut stale =
+        write_confirm::Confirmer::confirm_while(&c, plugin_request("stale"), watch(&gone));
+    settle(cx);
+    bridge.stopped("standup-bot");
+    settle(cx);
+    assert!(matches!(
+        (&mut stale).now_or_never(),
+        Some(write_confirm::Confirmation::Declined)
+    ));
+    assert_eq!(prompt_text(cx), "theirs");
+    arm(cx);
+    answer(cx, ApproveWrite);
+    assert!(matches!(
+        (&mut other).now_or_never(),
+        Some(write_confirm::Confirmation::Approved { .. })
+    ));
 }

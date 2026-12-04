@@ -243,6 +243,8 @@ struct Loaded {
     entry: String,
     /// The installed version it was built from.
     version: String,
+    /// The stop generation it was made in; a stale one is rebuilt.
+    guard: super::ui::StopGuard,
 }
 
 /// Three crashes in a row within a minute stop the retries.
@@ -404,9 +406,21 @@ struct State {
     loaded: AtomicBool,
     /// The last answer of [`PluginManager::program_found`]. One entry.
     found: Mutex<Option<Found>>,
+    /// One stop generation per plugin id that stopped or ran.
+    gens: Mutex<HashMap<String, super::ui::StopGen>>,
 }
 
 impl State {
+    /// `id`'s stop generation, made on first use.
+    fn stop_gen(&self, id: &str) -> super::ui::StopGen {
+        self.gens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(id.to_owned())
+            .or_default()
+            .clone()
+    }
+
     fn installed(&self, id: &str) -> Option<InstalledPlugin> {
         self.installed
             .lock()
@@ -563,6 +577,7 @@ impl PluginManager {
                 stops: Mutex::new(HashMap::new()),
                 loaded: AtomicBool::new(false),
                 found: Mutex::new(None),
+                gens: Mutex::new(HashMap::new()),
             }),
             secrets,
             secret_remover,
@@ -772,12 +787,18 @@ impl PluginManager {
             return Err(InstallFailure::Failed);
         };
         let _loading = self.loading(id, &staged.manifest().name);
+        let replaces = self.state.is_installed(id);
         installer
             .commit(staged, grant)
             .await
             .map_err(|e| install_failure(id, e))?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
+        if replaces {
+            // The new package replaces the running one: its views and
+            // prompts belong to code that is gone.
+            self.stop(id);
+        }
         self.drop_slot(id);
         Ok(())
     }
@@ -871,12 +892,17 @@ impl PluginManager {
             return Err(FileInstallError::Failed);
         };
         let _loading = self.loading(&installed_id, &staged.manifest().name);
+        let replaces = self.state.is_installed(&installed_id);
         installer
             .commit(staged, grant)
             .await
             .map_err(file_install_error)?;
         self.state.capture(installer);
         self.state.loaded.store(true, Ordering::Relaxed);
+        if replaces {
+            // The new package replaces the running one.
+            self.stop(&installed_id);
+        }
         self.drop_slot(&installed_id);
         Ok(())
     }
@@ -942,6 +968,8 @@ impl PluginManager {
         self.state.remove_installed(id);
         self.forget_stop(id);
         self.drop_slot(id);
+        // Its open panels and pending write prompts go with it.
+        self.stop(id);
         self.state
             .keys
             .lock()
@@ -1142,7 +1170,7 @@ impl PluginManager {
         let mut guard = slot.loaded.lock().await;
         if guard
             .as_ref()
-            .is_none_or(|loaded| loaded.instance.trapped())
+            .is_none_or(|loaded| loaded.instance.trapped() || !loaded.guard.is_live())
         {
             *guard = None;
         }
@@ -1152,6 +1180,7 @@ impl PluginManager {
         {
             // The plugin's settings changed: a new instance reads them.
             *guard = None;
+            self.reload(id);
         }
         if guard.is_none() {
             match self.build(id, &installed, plugins).await {
@@ -1201,6 +1230,7 @@ impl PluginManager {
                 self.note_failure(id, &loaded.instance);
                 if trapped {
                     *guard = None;
+                    self.stop(id);
                 }
                 let mapped = map_error(id, e);
                 if trapped {
@@ -1254,7 +1284,31 @@ impl PluginManager {
     /// and any instance, so the next use loads the plugin fresh.
     pub fn restart(&self, id: &str) {
         self.forget_stop(id);
+        self.stop(id);
         self.drop_slot(id);
+    }
+
+    /// Bumps `id`'s stop generation: what its running instance still has in
+    /// flight (a panel to open, a write already approved) is refused from now
+    /// on. Nothing is told to the UI.
+    pub fn bump_stop(&self, id: &str) {
+        self.state.stop_gen(id).bump();
+    }
+
+    /// `id` stopped: its generation is bumped, then the app closes its panels
+    /// and declines its write prompts. The bump comes first, so a call that
+    /// races the UI hop is already stale.
+    fn stop(&self, id: &str) {
+        self.bump_stop(id);
+        self.state.config.ui.stopped(id);
+    }
+
+    /// `id`'s instance is rebuilt for a settings change: the generation is
+    /// bumped, its panels close and the write prompts of the old instance are
+    /// declined (they can no longer be approved).
+    fn reload(&self, id: &str) {
+        self.bump_stop(id);
+        self.state.config.ui.reloaded(id);
     }
 
     /// Drops `id`'s instance, crash counter and block.
@@ -1398,6 +1452,8 @@ impl PluginManager {
                 crate::log::warn(&format!("gif plugin {id}: {e}"));
                 GifError::Failed(format!("{e}"))
             })?;
+        // Taken before the instance exists: a stop from here on makes it stale.
+        let guard = self.state.stop_gen(id).guard();
         let backend = Arc::new(
             AppBackend::new(
                 manifest.clone(),
@@ -1408,7 +1464,8 @@ impl PluginManager {
                 Arc::new(ExecResolver::new(&self.state.config.settings_file)),
                 self.state.config.ui.clone(),
             )
-            .with_confirmer(self.state.config.confirmer.clone()),
+            .with_confirmer(self.state.config.confirmer.clone())
+            .with_guard(guard.clone()),
         );
         let context = PluginContext::new(
             manifest.id.clone(),
@@ -1433,6 +1490,7 @@ impl PluginManager {
             instance,
             entry: entry_fingerprint(plugins, id),
             version: installed.version.clone(),
+            guard,
         })
     }
 }
@@ -1917,7 +1975,8 @@ impl PluginManager {
             .installed(&id)
             .ok_or_else(|| "the plugin is not installed".to_owned())?;
         let mut guard = slot.loaded.lock().await;
-        self.prepare(&slot, Some(&installed), &id, plugins, &mut guard)
+        let _ = self
+            .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
         let result = plugin_host::renderer::render(
@@ -1942,6 +2001,8 @@ impl PluginManager {
                 if trapped {
                     *guard = None;
                     slot.crash();
+                    // Its views talk to an instance that is gone.
+                    self.stop(&id);
                 }
                 Err(e.to_string())
             }
@@ -1966,6 +2027,10 @@ impl PluginManager {
         if !enabled(plugins, &id) {
             return Ok(());
         }
+        // The event was made for the plugin as it is now: one that waits for
+        // the slot while the plugin stops or reloads is of an old settings
+        // snapshot and neither rebuilds nor acts.
+        let asked_in = self.state.stop_gen(&id).guard();
         let slot = self.slot(&id);
         if slot.blocked() {
             return Err(format!("the {id} plugin keeps crashing"));
@@ -1974,8 +2039,17 @@ impl PluginManager {
             return Ok(());
         };
         let mut guard = slot.loaded.lock().await;
-        self.prepare(&slot, Some(&installed), &id, plugins, &mut guard)
+        if !asked_in.is_live() {
+            return Ok(());
+        }
+        let reloaded = self
+            .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
+        if reloaded {
+            // The panel this click was made on closed with the old
+            // instance; the click is not delivered to the new one.
+            return Ok(());
+        }
         let loaded = guard.as_mut().expect("prepared above");
         let result =
             plugin_host::views::view_event(&self.state.engine, &mut loaded.instance, view, &event)
@@ -1993,6 +2067,8 @@ impl PluginManager {
                 if trapped {
                     *guard = None;
                     slot.crash();
+                    // Its views talk to an instance that is gone.
+                    self.stop(&id);
                 }
                 Err(e.to_string())
             }
@@ -2022,7 +2098,8 @@ impl PluginManager {
         }
         let installed = self.state.installed(id);
         let mut guard = slot.loaded.lock().await;
-        self.prepare(&slot, installed.as_ref(), id, plugins, &mut guard)
+        let _ = self
+            .prepare(&slot, installed.as_ref(), id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
         match call(&self.state.engine, &mut loaded.instance).await {
@@ -2038,6 +2115,8 @@ impl PluginManager {
                 if trapped {
                     *guard = None;
                     slot.crash();
+                    // Its views talk to an instance that is gone.
+                    self.stop(id);
                 }
                 Err(e.to_string())
             }
@@ -2052,15 +2131,23 @@ impl PluginManager {
         id: &str,
         plugins: &PluginsSettings,
         guard: &mut Option<Loaded>,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let installed = installed.ok_or_else(|| "the plugin is not installed".to_owned())?;
-        if guard.as_ref().is_none_or(|l| l.instance.trapped()) {
+        let mut reloaded = false;
+        if guard
+            .as_ref()
+            .is_none_or(|l| l.instance.trapped() || !l.guard.is_live())
+        {
             *guard = None;
         }
         if guard.as_ref().is_some_and(|l| {
             l.entry != entry_fingerprint(plugins, id) || l.version != installed.version
         }) {
             *guard = None;
+            reloaded = true;
+            // A reload: the old instance's views and write prompts are stale
+            // (the new one may open its own).
+            self.reload(id);
         }
         if guard.is_none() {
             // A build that fails (`activate` traps, the code does not load)
@@ -2073,7 +2160,7 @@ impl PluginManager {
                 }
             }
         }
-        Ok(())
+        Ok(reloaded)
     }
 
     /// Stores a freshly resolved `exec` path in the grant (§7.4). `now_ms`
@@ -2114,10 +2201,18 @@ impl PluginManager {
             .map_err(|e| e.to_string())?;
         // The installer reloads grants from app.db on the next `load`.
         self.state.loaded.store(false, Ordering::Relaxed);
-        if let Some(slot) = self.slot_of(id) {
-            *slot.loaded.lock().await = None;
+        // First, and without the slot: a pending write prompt of the old
+        // grant holds the slot's lock until it is answered, and stopping
+        // declines it.
+        self.stop(id);
+        match self.slot_of(id) {
+            Some(slot) => {
+                let mut loaded = slot.loaded.lock().await;
+                self.state.capture_installed_grant(id, grant);
+                *loaded = None;
+            }
+            None => self.state.capture_installed_grant(id, grant),
         }
-        self.state.capture_installed_grant(id, grant);
         Ok(true)
     }
 }
