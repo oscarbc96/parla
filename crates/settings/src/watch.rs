@@ -207,6 +207,8 @@ mod tests {
     #[test]
     fn next_batch_flushes_by_a_deadline_under_a_steady_stream_of_irrelevant_events() {
         let (tx, rx) = channel();
+        let writer_done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = writer_done.clone();
         let writer = std::thread::spawn(move || {
             // The relevant event opens the batch, so a slow runner (a gap over
             // the quiet window between writes) cannot close an empty batch first.
@@ -217,17 +219,17 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
         });
-        let started = std::time::Instant::now();
         let paths = ConfigPaths::at("/cfg");
         let batch = next_batch(&rx, QUIET, MAX_BATCH, |p| classify(&paths, p)).unwrap();
-        let elapsed = started.elapsed();
+        // The deadline closed the batch while the stream was still running.
+        // That is independent of machine load, unlike a wall-clock limit:
+        // the stream never goes quiet, so only the deadline can end it.
+        let stream_over = writer_done.load(std::sync::atomic::Ordering::SeqCst);
         drop(rx);
         writer.join().unwrap();
-        assert!(
-            elapsed < Duration::from_millis(600),
-            "batch took {elapsed:?}"
-        );
+        assert!(!stream_over, "the batch only ended with the stream");
         assert_eq!(batch, vec![ChangedFile::Settings]);
     }
 

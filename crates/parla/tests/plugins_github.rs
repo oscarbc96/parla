@@ -229,6 +229,58 @@ struct Harness {
     confirmer: Arc<ScriptedConfirmer>,
 }
 
+/// A compiler program that serves the `.cwasm` of a wasm it already built
+/// from a directory shared by every test process, and otherwise runs the
+/// app's precompile child once and keeps its output. Each test has its own
+/// plugin cache, and a debug build takes 10 s or more to compile the guest,
+/// so without this every test paid for it and a loaded run reached its
+/// timeouts. The key holds the wasm and the app binary (its length and
+/// mtime), so a rebuilt engine never reuses an old file.
+fn shared_compiler(dir: &Path) -> PathBuf {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_parla"));
+    let meta = std::fs::metadata(&exe).expect("the app binary");
+    let stamp = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let shared = repo_root().join("target/plugins/test-cwasm");
+    std::fs::create_dir_all(&shared).expect("shared cwasm dir");
+    std::fs::create_dir_all(dir).unwrap();
+    let script = dir.join("precompile.sh");
+    // $1 is the subcommand, $2 the wasm, $3 the output.
+    let body = format!(
+        r#"#!/bin/sh
+key="$(cksum < "$2" | tr ' ' -)-{len}-{stamp}"
+hit={shared}/"$key".cwasm
+# One process compiles; the others wait for its file instead of loading
+# the machine with the same compile.
+until [ -f "$hit" ]; do
+  if mkdir "$hit.lock" 2>/dev/null; then
+    {exe} "$@" || {{ rmdir "$hit.lock"; exit 1; }}
+    cp "$3" "$hit.$$" && mv "$hit.$$" "$hit"
+    rmdir "$hit.lock"
+  elif [ -n "$(find "$hit.lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
+    rmdir "$hit.lock"
+  else
+    sleep 0.2
+  fi
+done
+cp "$hit" "$3"
+"#,
+        len = meta.len(),
+        shared = quote(&shared),
+        exe = quote(&exe),
+    );
+    std::fs::write(&script, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    script
+}
+
 fn build_manager(
     paths: &ConfigPaths,
     store: &Arc<MemoryAppStore>,
@@ -240,7 +292,7 @@ fn build_manager(
     let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(store.clone())
-        .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
+        .with_compiler_program(shared_compiler(&paths.root))
         .with_downloader(Arc::new(ScriptedDownload {
             bytes: Mutex::new(Some(package.to_vec())),
         }))
