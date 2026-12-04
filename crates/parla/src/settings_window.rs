@@ -871,6 +871,15 @@ impl SettingsView {
                 {
                     previews.forget_plugin(id, cx);
                 }
+                // Turning a plugin off closes what it left open (panels in
+                // every window, write prompts) so nothing stale can act.
+                if let [plugins, id, enabled] = path.as_slice()
+                    && plugins.as_str() == "plugins"
+                    && enabled.as_str() == "enabled"
+                    && change.raw_json() == "false"
+                {
+                    crate::plugins::ui::disable_plugin(id, cx);
+                }
                 self.pending
                     .retain(|p| p.generation == generation && p.path != path);
                 if Self::store_error(cx).is_none() {

@@ -30,10 +30,69 @@ pub fn next_view_id(plugin: &str) -> ViewId {
     format!("{}:{}", plugin, NEXT_VIEW.fetch_add(1, Ordering::Relaxed))
 }
 
+/// One plugin's stop generation: bumped each time the plugin stops (disabled,
+/// uninstalled, crashed, regranted, reloaded, replaced). Every instance
+/// carries a [`StopGuard`] of the generation it was made in, so what a stopped
+/// instance still has in flight (a panel to open, a write already approved)
+/// is refused afterwards. A re-enabled plugin gets a fresh instance, hence a
+/// fresh guard.
+#[derive(Clone, Debug, Default)]
+pub struct StopGen(Arc<AtomicU64>);
+
+impl StopGen {
+    /// The plugin stopped: every earlier guard is stale from now on.
+    pub fn bump(&self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A guard for the generation now running.
+    pub fn guard(&self) -> StopGuard {
+        StopGuard {
+            cell: self.0.clone(),
+            seen: self.0.load(Ordering::SeqCst),
+        }
+    }
+}
+
+/// The generation an instance was made in; see [`StopGen`].
+#[derive(Clone, Debug, Default)]
+pub struct StopGuard {
+    cell: Arc<AtomicU64>,
+    seen: u64,
+}
+
+impl StopGuard {
+    /// Whether the plugin has not stopped since this guard was made.
+    pub fn is_live(&self) -> bool {
+        self.cell.load(Ordering::SeqCst) == self.seen
+    }
+
+    /// `Ok` while live, else the refusal a stale call gets.
+    pub fn check(&self) -> Result<(), ApiError> {
+        if self.is_live() {
+            Ok(())
+        } else {
+            Err(ApiError::Cancelled)
+        }
+    }
+}
+
 /// How a plugin's `ui` call reaches the app. The manager gives one to every
 /// backend; the real one hops to the UI thread, tests script it.
 pub trait UiSink: Send + Sync {
     fn call(&self, plugin: &str, request: UiRequest) -> BoxFuture<'_, Result<UiReply, ApiError>>;
+
+    /// [`Self::call`] for an instance with a stop `guard`: the app checks it
+    /// again on the UI thread, where a stop is applied, so a call that raced
+    /// a stop opens nothing. The default ignores the guard.
+    fn call_guarded(
+        &self,
+        plugin: &str,
+        request: UiRequest,
+        _guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        self.call(plugin, request)
+    }
 
     /// A write `plugin` ran through `exec` succeeded (a comment was posted,
     /// a review submitted): what the app cached from it is stale. The app
@@ -43,6 +102,16 @@ pub trait UiSink: Send + Sync {
     /// A host call of `plugin` was refused (`what` is `network: <host>`):
     /// the app shows the permission toast. The default does nothing.
     fn denied(&self, _plugin: &str, _what: &str) {}
+
+    /// `plugin` stopped (disabled, uninstalled, crashed, regranted,
+    /// replaced): the app closes its panels in every window and declines its
+    /// pending write prompts. The default does nothing.
+    fn stopped(&self, _plugin: &str) {}
+
+    /// `plugin`'s instance was rebuilt for a settings change: the app closes
+    /// its panels (the new instance does not know them) and declines the
+    /// write prompts of the old instance. The default does nothing.
+    fn reloaded(&self, _plugin: &str) {}
 }
 
 /// The hosts a plugin may open from a button: the hosts of its renderer
@@ -115,6 +184,7 @@ impl OpenUrlHosts {
 pub struct ScopedUi {
     inner: Arc<dyn UiSink>,
     hosts: Arc<OpenUrlHosts>,
+    guard: StopGuard,
 }
 
 impl ScopedUi {
@@ -122,7 +192,14 @@ impl ScopedUi {
         Self {
             inner,
             hosts: Arc::new(hosts),
+            guard: StopGuard::default(),
         }
+    }
+
+    /// Refuses every call once the plugin stopped since `guard` was made.
+    pub fn with_guard(mut self, guard: StopGuard) -> Self {
+        self.guard = guard;
+        self
     }
 }
 
@@ -133,7 +210,10 @@ impl UiSink for ScopedUi {
         {
             return Box::pin(async { Err(e) });
         }
-        self.inner.call(plugin, request)
+        if let Err(e) = self.guard.check() {
+            return Box::pin(async { Err(e) });
+        }
+        self.inner.call_guarded(plugin, request, self.guard.clone())
     }
 
     fn wrote(&self, plugin: &str) {
@@ -142,6 +222,14 @@ impl UiSink for ScopedUi {
 
     fn denied(&self, plugin: &str, what: &str) {
         self.inner.denied(plugin, what);
+    }
+
+    fn stopped(&self, plugin: &str) {
+        self.inner.stopped(plugin);
+    }
+
+    fn reloaded(&self, plugin: &str) {
+        self.inner.reloaded(plugin);
     }
 }
 
@@ -162,7 +250,8 @@ pub enum PluginUiEvent {
     Open(ViewId),
     /// A panel changed; redraw.
     Changed(ViewId),
-    /// A panel was closed by the plugin; remove it from the right column.
+    /// A panel was closed (by the plugin, by the user, or because the plugin
+    /// stopped); remove it from the right column. The plugin is not told.
     Closed(ViewId),
     /// A one-shot refresh came due; send `ViewEvent::Refresh` to the plugin.
     Refresh(ViewId),
@@ -267,6 +356,52 @@ impl PluginUi {
             cx.emit(PluginUiEvent::Closed(view.clone()));
         }
     }
+
+    /// Closes every view of `plugin` (its panels, docked or popped out, in
+    /// every window) without telling it: the plugin is disabled, gone or
+    /// restarted, so a stale panel must not act. Other plugins' views stay.
+    /// Answers how many were closed.
+    pub fn close_plugin(&mut self, plugin: &str, cx: &mut Context<Self>) -> usize {
+        let mut views: Vec<ViewId> = self
+            .panels
+            .keys()
+            .filter(|view| view.split_once(':').is_some_and(|(id, _)| id == plugin))
+            .cloned()
+            .collect();
+        views.sort();
+        for view in &views {
+            self.close(view, cx);
+        }
+        views.len()
+    }
+}
+
+/// `plugin` is disabled, uninstalled, crashed, replaced or reloaded: closes
+/// its views in every window and declines its pending write prompts of an
+/// instance that is gone, so nothing it left open can be approved or clicked.
+/// A prompt of the live instance and other plugins are untouched.
+pub fn stop_plugin(plugin: &str, cx: &mut App) {
+    close_views(plugin, cx);
+    crate::write_confirm_window::decline_plugin(plugin, cx);
+}
+
+/// Closes `plugin`'s views in every window.
+fn close_views(plugin: &str, cx: &mut App) {
+    if let Some(handle) = cx.try_global::<PluginUiHandle>().cloned() {
+        handle.0.update(cx, |ui, cx| {
+            ui.close_plugin(plugin, cx);
+        });
+    }
+}
+
+/// The user (or the settings file) turned `plugin` off: its generation is
+/// bumped at once, so what its instance has in flight is refused, and its
+/// views and prompts close now, on this thread.
+pub fn disable_plugin(plugin: &str, cx: &mut App) {
+    if let Some(manager) = cx.try_global::<super::PluginManager>() {
+        manager.bump_stop(plugin);
+    }
+    stop_plugin(plugin, cx);
 }
 
 fn tree_title(tree: &ViewTree) -> SharedString {
@@ -290,12 +425,15 @@ enum UiJob {
     Call(
         String,
         UiRequest,
+        Option<StopGuard>,
         oneshot::Sender<Result<UiReply, ApiError>>,
     ),
     /// [`UiSink::wrote`].
     Wrote(String),
     /// [`UiSink::denied`]: the plugin and the denial text.
     Denied(String, String),
+    /// [`UiSink::stopped`] or [`UiSink::reloaded`].
+    Stopped(String),
 }
 
 /// Carries UI calls to the main thread. Installed once, lazily, at startup.
@@ -308,17 +446,16 @@ impl Global for UiBridge {}
 
 impl UiSink for UiBridge {
     fn call(&self, plugin: &str, request: UiRequest) -> BoxFuture<'_, Result<UiReply, ApiError>> {
-        let (tx, rx) = oneshot::channel();
-        let sent = self
-            .tx
-            .unbounded_send(UiJob::Call(plugin.to_owned(), request, tx))
-            .is_ok();
-        Box::pin(async move {
-            if !sent {
-                return Err(ApiError::Unsupported);
-            }
-            rx.await.unwrap_or(Err(ApiError::Unsupported))
-        })
+        self.send(plugin, request, None)
+    }
+
+    fn call_guarded(
+        &self,
+        plugin: &str,
+        request: UiRequest,
+        guard: StopGuard,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        self.send(plugin, request, Some(guard))
     }
 
     fn wrote(&self, plugin: &str) {
@@ -331,6 +468,35 @@ impl UiSink for UiBridge {
             .tx
             .unbounded_send(UiJob::Denied(plugin.to_owned(), what.to_owned()));
     }
+
+    fn stopped(&self, plugin: &str) {
+        let _ = self.tx.unbounded_send(UiJob::Stopped(plugin.to_owned()));
+    }
+
+    fn reloaded(&self, plugin: &str) {
+        let _ = self.tx.unbounded_send(UiJob::Stopped(plugin.to_owned()));
+    }
+}
+
+impl UiBridge {
+    fn send(
+        &self,
+        plugin: &str,
+        request: UiRequest,
+        guard: Option<StopGuard>,
+    ) -> BoxFuture<'_, Result<UiReply, ApiError>> {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .tx
+            .unbounded_send(UiJob::Call(plugin.to_owned(), request, guard, tx))
+            .is_ok();
+        Box::pin(async move {
+            if !sent {
+                return Err(ApiError::Unsupported);
+            }
+            rx.await.unwrap_or(Err(ApiError::Unsupported))
+        })
+    }
 }
 
 /// Creates the UI entity and the bridge to it. Cheap and idempotent.
@@ -340,13 +506,19 @@ pub fn install(cx: &mut App) {
     }
     let ui = cx.new(|_| PluginUi::new());
     cx.set_global(PluginUiHandle(ui.clone()));
+    watch_enabled(cx);
     let (tx, mut rx) = mpsc::unbounded::<UiJob>();
     cx.set_global(UiBridge { tx });
     cx.spawn(async move |cx| {
         while let Some(job) = rx.next().await {
             match job {
-                UiJob::Call(plugin, request, reply) => {
-                    let answer = cx.update(|cx| apply(&plugin, request, cx));
+                UiJob::Call(plugin, request, guard, reply) => {
+                    // A stop is applied on this thread in order: a call that
+                    // raced one is refused here, after the views closed.
+                    let answer = match guard.as_ref().map(StopGuard::check) {
+                        Some(Err(e)) => Err(e),
+                        _ => cx.update(|cx| apply(&plugin, request, cx)),
+                    };
                     let _ = reply.send(answer);
                 }
                 // The cards under the messages are fetched again the next
@@ -360,8 +532,40 @@ pub fn install(cx: &mut App) {
                 UiJob::Denied(plugin, what) => {
                     cx.update(|cx| super::denied::notify(&plugin, &what, cx))
                 }
+                UiJob::Stopped(plugin) => cx.update(|cx| stop_plugin(&plugin, cx)),
             }
         }
+    })
+    .detach();
+}
+
+/// Plugins whose `enabled` is true in the current settings.
+fn enabled_ids(cx: &App) -> std::collections::HashSet<String> {
+    cx.try_global::<settings::SettingsStore>()
+        .map(|store| {
+            store
+                .current()
+                .plugins
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.enabled)
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Turning a plugin off anywhere, including by editing `settings.json`,
+/// stops it. A missing entry counts as off. The observer lives as long as
+/// the app; it does no work while the settings do not change.
+fn watch_enabled(cx: &mut App) {
+    let mut was = enabled_ids(cx);
+    cx.observe_global::<settings::SettingsStore>(move |cx| {
+        let now = enabled_ids(cx);
+        for id in was.difference(&now) {
+            disable_plugin(id, cx);
+        }
+        was = now;
     })
     .detach();
 }

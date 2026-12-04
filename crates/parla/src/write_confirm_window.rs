@@ -26,11 +26,16 @@ use crate::mcp_backend::Hop;
 struct Pending {
     id: u64,
     req: WriteRequest,
+    /// False once the requester was stopped: the prompt is declined.
+    live: Option<write_confirm::Liveness>,
     tx: oneshot::Sender<Confirmation>,
 }
 
 struct Active {
     id: u64,
+    /// The plugin that asked, when a plugin did.
+    plugin: Option<std::sync::Arc<str>>,
+    live: Option<write_confirm::Liveness>,
     window: AnyWindowHandle,
     tx: oneshot::Sender<Confirmation>,
     _subs: Vec<Subscription>,
@@ -100,12 +105,30 @@ impl mcp::confirm::Confirmer for WindowConfirmer {
 
 impl Confirmer for WindowConfirmer {
     fn confirm(&self, req: WriteRequest) -> BoxFuture<'static, Confirmation> {
+        self.ask(req, None)
+    }
+
+    fn confirm_while(
+        &self,
+        req: WriteRequest,
+        live: write_confirm::Liveness,
+    ) -> BoxFuture<'static, Confirmation> {
+        self.ask(req, Some(live))
+    }
+}
+
+impl WindowConfirmer {
+    fn ask(
+        &self,
+        req: WriteRequest,
+        live: Option<write_confirm::Liveness>,
+    ) -> BoxFuture<'static, Confirmation> {
         let (tx, rx) = oneshot::channel();
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.hop.run(move |cx| {
             cx.default_global::<ConfirmQueue>()
                 .pending
-                .push_back(Pending { id, req, tx });
+                .push_back(Pending { id, req, live, tx });
             pump(cx);
         });
         let guard = Withdraw {
@@ -141,12 +164,20 @@ fn pump(cx: &mut App) {
         if p.tx.is_canceled() {
             continue;
         }
+        if p.live.as_ref().is_some_and(|live| !live()) {
+            let _ = p.tx.send(Confirmation::Declined);
+            continue;
+        }
         open(cx, p);
     }
 }
 
 fn open(cx: &mut App, p: Pending) {
-    let Pending { id, req, tx } = p;
+    let Pending { id, req, live, tx } = p;
+    let plugin = match &req.requester {
+        write_confirm::Requester::Plugin { id, .. } => Some(id.clone()),
+        _ => None,
+    };
     let l = i18n::gpui::localizer(cx);
     let title = components::confirm_write::request_title(&l, &req);
     let bounds = Bounds::centered(
@@ -202,6 +233,8 @@ fn open(cx: &mut App, p: Pending) {
     }
     cx.global_mut::<ConfirmQueue>().active = Some(Active {
         id,
+        plugin,
+        live,
         window: handle.into(),
         tx,
         _subs: subs,
@@ -218,6 +251,13 @@ fn finish(cx: &mut App, id: u64, answer: Confirmation) {
     let q = cx.global_mut::<ConfirmQueue>();
     if q.active.as_ref().is_some_and(|a| a.id == id) {
         let a = q.active.take().expect("checked");
+        // An approval of a requester that was stopped meanwhile is a no.
+        let answer = match answer {
+            Confirmation::Approved { .. } if a.live.as_ref().is_some_and(|live| !live()) => {
+                Confirmation::Declined
+            }
+            other => other,
+        };
         let _ = a.tx.send(answer);
         let _ = a.window.update(cx, |_, window, _| window.remove_window());
         drop(a._subs);
@@ -244,4 +284,38 @@ pub fn decline_all(cx: &mut App) {
         let _ = a.window.update(cx, |_, window, _| window.remove_window());
         drop(a._subs);
     }
+}
+
+/// Declines the open prompt and the queued ones of plugin `id` that belong to
+/// an instance that is gone (its liveness answers false, or it has none): it
+/// was disabled, uninstalled, stopped or reloaded, so those can no longer be
+/// approved. A prompt of the live generation (a new instance asked before the
+/// stop was handled here) stays, as do other requesters' prompts, in order.
+pub fn decline_plugin(id: &str, cx: &mut App) {
+    if !cx.has_global::<ConfirmQueue>() {
+        return;
+    }
+    let stale = |live: &Option<write_confirm::Liveness>| live.as_ref().is_none_or(|live| !live());
+    let mine = |req: &WriteRequest| matches!(&req.requester, write_confirm::Requester::Plugin { id: of, .. } if &**of == id);
+    let q = cx.global_mut::<ConfirmQueue>();
+    let (gone, kept): (Vec<Pending>, Vec<Pending>) = q
+        .pending
+        .drain(..)
+        .partition(|p| mine(&p.req) && stale(&p.live));
+    q.pending = kept.into();
+    for p in gone {
+        let _ = p.tx.send(Confirmation::Declined);
+    }
+    // The shown prompt keeps its request in the view only: its owner is the
+    // one recorded beside it.
+    if q.active
+        .as_ref()
+        .is_some_and(|a| a.plugin.as_deref() == Some(id) && stale(&a.live))
+    {
+        let a = q.active.take().expect("checked");
+        let _ = a.tx.send(Confirmation::Declined);
+        let _ = a.window.update(cx, |_, window, _| window.remove_window());
+        drop(a._subs);
+    }
+    pump(cx);
 }
