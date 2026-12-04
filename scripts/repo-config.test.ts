@@ -266,17 +266,47 @@ describe("ci matrices", () => {
   const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
   const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
 
-  test("rust runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
-    const include = ci.jobs.rust.strategy.matrix.include as { os: string; "test-profile": string }[];
-    expect(ci.jobs.rust.strategy.matrix.os).toBeUndefined();
+  test("the Rust job is `test` (legs test-<os>) and the dependency job is `deps`", () => {
+    expect(ci.jobs.rust).toBeUndefined();
+    expect(ci.jobs.deny).toBeUndefined();
+    expect(ci.jobs.test.name).toBe("test-${{ matrix.os }}");
+    expect(ci.jobs.deps.name).toBe("deps-${{ matrix.ecosystem }}");
+    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site"]);
+    expect(read(".github/workflows/ci.yml")).not.toContain("cargo-deny");
+  });
+
+  test("deps runs one leg per changed ecosystem, listed by changes", () => {
+    expect(ci.jobs.changes.outputs.deps).toBe("${{ steps.map.outputs.deps }}");
+    expect(ci.jobs.deps.strategy.matrix.ecosystem).toBe("${{ fromJSON(needs.changes.outputs.deps) }}");
+    // An empty matrix is an error, so no leg means no job.
+    expect(ci.jobs.deps.if).toBe("needs.changes.outputs.deps != '[]'");
+    const step = (n: string) => ci.jobs.deps.steps.find((s: any) => s.name === n);
+    expect(step("Cargo deny").if).toBe("matrix.ecosystem == 'rust'");
+    expect(step("Cargo deny").run).toBe("mise exec -- cargo deny check");
+    expect(step("Site audit and licenses").if).toBe("matrix.ecosystem == 'site'");
+    expect(step("Site audit and licenses").run).toBe("mise run deny:site");
+  });
+
+  test("deny:site audits, installs and checks every npm license against deny.toml", () => {
+    const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
+    expect(tasks["deny:site"].depends).toEqual(["site:install"]);
+    expect(tasks["deny:site"].run[0]).toMatch(/^bun audit/);
+    expect(tasks["deny:site"].run[1]).toBe("bun pm licenses --json | bun ../scripts/site-licenses.ts");
+    expect(tasks["deny:rust"].run).toBe("cargo deny check");
+    expect(tasks.deny.depends).toEqual(["deny:rust", "deny:site"]);
+  });
+
+  test("test runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
+    const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
+    expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
     expect(include).toEqual([
       { os: "ubuntu-latest", "test-profile": "ci" },
       { os: "macos-latest", "test-profile": "ci-macos" },
       { os: "windows-latest", "test-profile": "ci-windows" },
     ]);
-    const steps = ci.jobs.rust.steps.map((s: any) => s.run ?? "");
+    const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
     expect(steps).toContain("mise run clippy");
-    const test = ci.jobs.rust.steps.find((s: any) => s.name === "Test");
+    const test = ci.jobs.test.steps.find((s: any) => s.name === "Test");
     expect(test.env.TEST_PROFILE).toBe("${{ matrix.test-profile }}");
     expect(test.run).toBe('mise run test -- --profile "$TEST_PROFILE" --locked');
     // Windows runs steps in PowerShell, where "$TEST_PROFILE" is an empty
@@ -288,9 +318,10 @@ describe("ci matrices", () => {
     expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-latest", "ubuntu-latest", "windows-latest"]);
   });
 
-  test("ui restores the rust job's Cargo cache for its OS and never saves its own", () => {
-    // One debug entry per OS: rust (a superset of what ui builds) saves it.
-    expect(setupOf(ci.jobs.rust).with["rust-cache-key"]).toBeUndefined();
+  test("ui restores the test job's Cargo cache for its OS and never saves its own", () => {
+    // One debug entry per OS: test (a superset of what ui builds) saves it,
+    // under the key `rust` (the job's old id) so main's entries still serve.
+    expect(setupOf(ci.jobs.test).with["rust-cache-key"]).toBe("rust");
     expect(setupOf(ci.jobs.ui).with["rust-cache-key"]).toBe("rust");
     expect(setupOf(ci.jobs.ui).with["rust-cache-save"]).toBe("false");
   });
@@ -477,7 +508,7 @@ describe("visual baselines workflow", () => {
     expect(readFileSync(join(dir, "out"), "utf8")).toBe("count=2\n");
   });
 
-  test("it restores the rust job's cache for its OS and never saves", () => {
+  test("it restores the test job's cache for its OS and never saves", () => {
     const setup = render.steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("rust");
     expect(setup.with["rust-cache-save"]).toBe("false");

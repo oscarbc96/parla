@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { ALL, classify, decide, prePushTasks } from "./changes";
+import { ALL, classify, decide, githubOutput, prePushTasks } from "./changes";
 
 const tasks = (files: string[]) => prePushTasks(classify(files), files);
 
 describe("classify", () => {
   test("a site-only change runs no Rust work", () => {
     const c = classify(["site/src/components/Home.astro", "site/content/docs/index.mdx"]);
-    expect(c).toEqual({ rust: false, site: true, deps: false });
+    expect(c).toEqual({ rust: false, site: true, deps: [] });
   });
   test("a Rust-only change runs no site work", () => {
     const c = classify(["crates/store/src/lib.rs", "crates/parla/src/main.rs"]);
@@ -15,17 +15,17 @@ describe("classify", () => {
   });
   test("a docs-only change runs neither", () => {
     const c = classify(["docs/licensing.md", "README.md"]);
-    expect(c).toEqual({ rust: false, site: false, deps: false });
+    expect(c).toEqual({ rust: false, site: false, deps: [] });
   });
   test("catalogs and the lockfile reach both sides", () => {
     expect(classify(["crates/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
-    expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: true });
-    expect(classify(["site/bun.lock"])).toMatchObject({ rust: false, deps: true });
+    expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: ["rust"] });
+    expect(classify(["site/bun.lock"])).toMatchObject({ rust: false, deps: ["site"] });
   });
   test("packaging is not a CI output: release-build.yml's path filter runs it", () => {
     expect(Object.keys(classify(["crates/parla/macos/Info.plist"])).sort()).toEqual(["deps", "rust", "site"]);
     expect(classify(["mise-tasks/release/app"])).toMatchObject({ rust: true });
-    expect(classify(["Cargo.toml"])).toMatchObject({ rust: true, deps: true });
+    expect(classify(["Cargo.toml"])).toMatchObject({ rust: true, deps: ["rust"] });
     expect(classify(["mise.toml"])).toMatchObject({ rust: true, site: true });
   });
   test("renovate.json runs the repo checks, not the Rust jobs", () => {
@@ -59,6 +59,33 @@ describe("classify", () => {
   test("an unknown path or an empty diff fails safe to the Rust checks", () => {
     expect(classify(["somewhere/new.bin"]).rust).toBe(true);
     expect(classify([])).toEqual(ALL);
+  });
+});
+
+describe("deps legs", () => {
+  // The deps job is a matrix over these legs; each runs only when its inputs change.
+  test("Rust manifests and deny.toml run the rust leg", () => {
+    for (const f of ["Cargo.lock", "Cargo.toml", "crates/store/Cargo.toml", "plugins/client/Cargo.lock"]) {
+      expect(classify([f]).deps, f).toEqual(["rust"]);
+    }
+  });
+  test("the site lock file, manifest, exceptions and checker run the site leg", () => {
+    for (const f of ["site/bun.lock", "site/package.json", "site/license-exceptions.json", "scripts/site-licenses.ts"]) {
+      expect(classify([f]).deps, f).toEqual(["site"]);
+    }
+  });
+  test("deny.toml holds both allowlists, so it runs both legs", () => {
+    expect(classify(["deny.toml"]).deps).toEqual(["rust", "site"]);
+  });
+  test("other changes run no leg", () => {
+    expect(classify(["crates/store/src/lib.rs", "site/src/a.ts", "scripts/changes.ts"]).deps).toEqual([]);
+  });
+  test("everything runs both legs", () => {
+    expect(ALL.deps).toEqual(["rust", "site"]);
+  });
+  test("the GitHub output is a JSON list for the matrix", () => {
+    expect(githubOutput({ rust: true, site: false, deps: ["site"] })).toEqual(["rust=true", "site=false", 'deps=["site"]']);
+    expect(githubOutput({ rust: false, site: false, deps: [] })).toEqual(["rust=false", "site=false", "deps=[]"]);
   });
 });
 

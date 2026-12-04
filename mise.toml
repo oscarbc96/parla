@@ -234,6 +234,26 @@ description = "Install the docs site dependencies"
 dir = "site"
 run = "bun install --frozen-lockfile"
 
+[tasks.deny]
+description = "Check every dependency's advisories and licenses (Rust and site)"
+depends = ["deny:rust", "deny:site"]
+
+[tasks."deny:rust"]
+description = "Check the Rust dependencies' advisories, bans, licenses and sources (deny.toml)"
+run = "cargo deny check"
+
+[tasks."deny:site"]
+description = "Audit the site's npm packages and check their licenses against deny.toml's allowlist"
+depends = ["site:install"]
+dir = "site"
+# --audit-level=high: the moderate advisories open today are in dev-only
+# tools (glob and minimatch under linkinator and lighthouse), never shipped.
+# `bun pm licenses` reads node_modules, hence the install first.
+run = [
+  "bun audit --audit-level=high",
+  "bun pm licenses --json | bun ../scripts/site-licenses.ts",
+]
+
 [tasks."site:shots"]
 description = "Render the site screenshots from the visual baselines in scripts/site-shots.config.json"
 depends = ["site:install"]

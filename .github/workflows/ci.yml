@@ -60,7 +60,7 @@ jobs:
             bun scripts/changes.ts --base "$BASE_SHA" --github-output
           fi
 
-  # OS-independent checks run once. Clippy runs per OS (in `rust`) so
+  # OS-independent checks run once. Clippy runs per OS (in `test`) so
   # platform-specific cfg code is linted too.
   lint:
     name: lint
@@ -84,12 +84,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
         run: mise exec -- hk check --from-ref "$BASE_SHA" --to-ref HEAD --skip-step cargo_clippy
 
-  deny:
-    name: cargo-deny
+  # One leg per ecosystem, and only the legs whose inputs changed (`changes`
+  # lists them: Cargo manifests for rust; site/bun.lock, site/package.json,
+  # site/license-exceptions.json and scripts/site-licenses.ts for site;
+  # deny.toml, which holds the license allowlist, for both).
+  deps:
+    name: deps-${{ matrix.ecosystem }}
     needs: changes
-    if: needs.changes.outputs.deps == 'true'
+    if: needs.changes.outputs.deps != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ecosystem: ${{ fromJSON(needs.changes.outputs.deps) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,16 +105,28 @@ jobs:
           persist-credentials: false
       - name: Set up
         uses: ./.github/actions/setup
+        with:
+          tools: ${{ matrix.ecosystem == 'site' && 'bun' || '' }}
+          bun-install: ${{ matrix.ecosystem == 'site' && 'site' || '' }}
       - name: Cargo deny
+        if: matrix.ecosystem == 'rust'
         run: mise exec -- cargo deny check
+      # bun audit, then every npm license (prod and dev) against deny.toml's
+      # allowlist and site/license-exceptions.json.
+      - name: Site audit and licenses
+        if: matrix.ecosystem == 'site'
+        # Only bun, set up above: `mise run` would otherwise install every tool.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run deny:site
 
   # Clippy and tests share one runner and one Cargo cache per OS (the ui job
   # restores the same entry). Linux runs the whole suite; macOS and Windows
   # run clippy and only the crates with code for their OS (the nextest
   # `ci-macos` and `ci-windows` profiles' default filters), since the rest is
   # the same code Linux already tests.
-  rust:
-    name: rust-${{ matrix.os }}
+  test:
+    name: test-${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
@@ -130,6 +150,9 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          # The Cargo cache entry keeps the job's old id, so main's saved
+          # entries still serve after the rename from `rust` to `test`.
+          rust-cache-key: rust
       - name: Clippy
         run: mise run clippy
       - name: Test
@@ -166,8 +189,8 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          # The rust job's entry for this OS: it builds every crate ui
-          # builds, so one entry per OS serves both and only rust saves it.
+          # The test job's entry for this OS: it builds every crate ui
+          # builds, so one entry per OS serves both and only test saves it.
           rust-cache-key: rust
           rust-cache-save: "false"
           vulkan: "true"
@@ -240,7 +263,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deny, rust, ui, site]
+    needs: [changes, lint, deps, test, ui, site]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

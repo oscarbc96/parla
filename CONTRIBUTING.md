@@ -57,10 +57,18 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 
 | Job | Runners | Runs |
 | --- | --- | --- |
-| `rust` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
-| `rust` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
-| `rust` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
+| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
+| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
 | `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
+| `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
+
+Jobs show as `test-<os>`, `ui-<os>` and `deps-<leg>`; a push to `main` or a
+manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
+A site package whose license is outside the allowlist goes in
+`site/license-exceptions.json` with its exact license string and a reason
+(a trailing `*` covers a family of platform packages).
 
 `ci.yml` does not package the app. A pull request that changes a packaging
 input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
@@ -79,7 +87,7 @@ Windows without a cfg (path separators, drive letters) is tested only where
 its crate is in the filter.
 
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
-per OS for the debug builds (the `rust` job saves it; `ui` and the
+per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` and the
 `Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
 one per macOS target for the release build (`release-<target>`). A push to
 `main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin

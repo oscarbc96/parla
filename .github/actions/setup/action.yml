@@ -29,7 +29,7 @@ inputs:
     description: >-
       `false` restores the Cargo cache but never saves it, for a job that
       builds a subset of what another job with the same key builds (the ui
-      job restores the rust job's entry for its OS).
+      job restores the test job's entry for its OS).
     default: "true"
   vulkan:
     description: >-

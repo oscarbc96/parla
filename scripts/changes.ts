@@ -10,21 +10,24 @@
  * `--all` marks every part changed (CI uses it for pushes to main: a pending
  * main run can be replaced by a newer one, so each main run checks everything).
  *
- * Outputs: rust, site, deps ("true" or "false"). Packaging is not here:
+ * Outputs: rust, site ("true" or "false") and deps, the JSON list of deps
+ * job legs whose inputs changed (`["rust","site"]`, or `[]`). Packaging is not here:
  * release-build.yml's pull_request path filter runs it. An empty or
  * unreadable diff, or a path nobody claims, runs the Rust checks (fail safe).
  */
 import { appendFileSync } from "node:fs";
 import { git as libGit } from "./lib";
 
+/** A leg of the CI `deps` job: cargo-deny, or the site's npm audit and licenses. */
+export type DepsLeg = "rust" | "site";
+
 export type Changes = {
   rust: boolean;
   site: boolean;
-  deps: boolean;
+  deps: DepsLeg[];
 };
 
-const NONE: Changes = { rust: false, site: false, deps: false };
-export const ALL: Changes = { rust: true, site: true, deps: true };
+export const ALL: Changes = { rust: true, site: true, deps: ["rust", "site"] };
 
 const starts = (f: string, ...p: string[]) => p.some((x) => f.startsWith(x));
 const isMarkdown = (f: string) => f.endsWith(".md");
@@ -58,15 +61,37 @@ const isSite = (f: string) =>
   /^crates\/.*\/i18n\//.test(f) ||
   starts(f, "i18n/");
 
+// deny.toml holds the license allowlist both legs check.
+const isRustDeps = (f: string) => /(^|\/)(Cargo\.toml|Cargo\.lock)$/.test(f) || f === "deny.toml";
+const SITE_DEPS = new Set([
+  "site/bun.lock",
+  "site/package.json",
+  "site/license-exceptions.json",
+  "scripts/site-licenses.ts",
+  "deny.toml",
+]);
+
 export function classify(files: string[]): Changes {
   if (files.length === 0) return { ...ALL };
-  const out = { ...NONE };
+  let rust = false;
+  let site = false;
+  let rustDeps = false;
+  let siteDeps = false;
   for (const f of files) {
-    if (isRust(f)) out.rust = true;
-    if (isSite(f)) out.site = true;
-    if (/(^|\/)(Cargo\.toml|Cargo\.lock|deny\.toml|bun\.lock|package\.json)$/.test(f)) out.deps = true;
+    if (isRust(f)) rust = true;
+    if (isSite(f)) site = true;
+    if (isRustDeps(f)) rustDeps = true;
+    if (SITE_DEPS.has(f)) siteDeps = true;
   }
-  return out;
+  const deps: DepsLeg[] = [];
+  if (rustDeps) deps.push("rust");
+  if (siteDeps) deps.push("site");
+  return { rust, site, deps };
+}
+
+/** `key=value` lines for $GITHUB_OUTPUT; deps is JSON, read by the deps job's matrix. */
+export function githubOutput(c: Changes): string[] {
+  return [`rust=${c.rust}`, `site=${c.site}`, `deps=${JSON.stringify(c.deps)}`];
 }
 
 /** The mise tasks a push must run for these changes, in order. */
@@ -113,7 +138,7 @@ function main() {
   const files = changedFiles(base, opt("--head") ?? "HEAD");
   const c = decide(files, a.includes("--all"));
   if (a.includes("--github-output")) {
-    const lines = Object.entries(c).map(([k, v]) => `${k}=${v}`);
+    const lines = githubOutput(c);
     console.log(lines.join("\n"));
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");
     return;

@@ -50,6 +50,16 @@ and chime provenance is asserted by the commits that introduced them (the icon
 set and the chime generator); the licensing check in `scripts/licensing.test.ts`
 fails on a Slack path or name under `assets/` or `site/public/`.
 
+## Site dependencies
+
+`mise run deny:site` (CI's `deps-site` leg) runs `bun audit --audit-level=high`
+in `site/` and checks every installed npm package, prod and dev, against the
+same `deny.toml` allow list (`scripts/site-licenses.ts`). Packages outside it
+are listed in `site/license-exceptions.json`, each with its exact licence and a
+reason: BlueOak-1.0.0 helpers, the OFL-1.1 fonts, sharp's LGPL libvips (build
+time only), and the dev-only Lighthouse tooling (FSL-1.1-Apache-2.0,
+PSF-2.0).
+
 ## Rust dependencies
 
 `cargo deny check` passes `advisories`, `bans`, `licenses` and `sources` for
