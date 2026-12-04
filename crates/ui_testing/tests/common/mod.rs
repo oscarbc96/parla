@@ -95,11 +95,11 @@ pub fn rows() -> Vec<SidebarRow> {
 pub use ui_testing::text_system as platform_text_system;
 
 /// Real text system plus the platform's headless renderer (Metal on macOS,
-/// wgpu on Linux; `None` on Windows at this rev).
+/// wgpu on Linux and Windows).
 pub fn new_cx() -> HeadlessAppContext {
     let cx =
         HeadlessAppContext::with_platform(platform_text_system(), Arc::new(ProbeAssets), || {
-            gpui_platform::current_headless_renderer()
+            ui_testing::headless_renderer()
         });
     cx.text_system()
         .add_fonts(vec![

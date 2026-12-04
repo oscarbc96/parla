@@ -10179,6 +10179,7 @@ dependencies = [
  "futures",
  "gpui-fast",
  "gpui-fast-platform",
+ "gpui-fast-wgpu",
  "i18n",
  "image",
  "jiff",

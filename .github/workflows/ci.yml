@@ -141,8 +141,8 @@ jobs:
         run: mise run test -- --profile "$TEST_PROFILE" --locked
 
   # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
-  # Vulkan (lavapipe) on Linux. Each OS compares with its own baselines.
-  # Windows has no headless renderer yet.
+  # Vulkan (lavapipe) on Linux, wgpu on Direct3D 12 (WARP, the software
+  # adapter) on Windows. Each OS compares with its own baselines.
   ui:
     name: ui-${{ matrix.os }}
     needs: changes
@@ -152,7 +152,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-latest]
+        os: [macos-15, ubuntu-latest, windows-latest]
+    # Windows' default shell is PowerShell; every step here is POSIX shell.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

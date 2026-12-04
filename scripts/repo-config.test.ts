@@ -284,8 +284,8 @@ describe("ci matrices", () => {
     expect(test.shell).toBe("bash");
   });
 
-  test("ui renders on macOS and Linux", () => {
-    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-15", "ubuntu-latest"]);
+  test("ui renders on macOS, Linux and Windows", () => {
+    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-15", "ubuntu-latest", "windows-latest"]);
   });
 
   test("ui restores the rust job's Cargo cache for its OS and never saves its own", () => {
@@ -362,10 +362,10 @@ describe("visual baselines workflow", () => {
   const render = wf.jobs.render;
 
   test("renders each OS in one matrix, one OS when the dispatch names it", () => {
-    expect(wf.on.workflow_dispatch.inputs.os.options).toEqual(["all", "macos-15", "ubuntu-latest"]);
+    expect(wf.on.workflow_dispatch.inputs.os.options).toEqual(["all", "macos-15", "ubuntu-latest", "windows-latest"]);
     expect(render["runs-on"]).toBe("${{ matrix.os }}");
     expect(render.strategy.matrix.os).toContain("fromJSON(");
-    expect(render.strategy.matrix.os).toContain('["macos-15","ubuntu-latest"]');
+    expect(render.strategy.matrix.os).toContain('["macos-15","ubuntu-latest","windows-latest"]');
   });
 
   test("site shots come from the macOS baselines only, and each OS uploads its own artifact", () => {

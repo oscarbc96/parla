@@ -1,5 +1,4 @@
 //! one golden image per component state, light and dark.
-#![cfg(not(target_os = "windows"))]
 
 use gpui::{AnyElement, AppContext as _, IntoElement as _, ParentElement as _, Styled as _};
 use themes::ActiveTheme as _;

@@ -38,6 +38,11 @@ fontique = { version = "0.12.0", default-features = false, features = ["std"] }
 skrifa = { version = "0.44.0", default-features = false, features = ["std"] }
 swash = "0.2.10"
 
+# GPUI's Windows platform has no headless renderer at this rev: the visual
+# tests draw with the Linux wgpu renderer over Direct3D 12 there.
+[target.'cfg(windows)'.dependencies]
+gpui_wgpu = { package = "gpui-fast-wgpu", version = "=0.1.19", default-features = false, features = ["test-support"] }
+
 [dev-dependencies]
 ai = { path = "../ai" }
 smallvec = "1"

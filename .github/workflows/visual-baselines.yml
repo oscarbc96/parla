@@ -17,7 +17,7 @@ on:
       os:
         description: Runner to render on
         type: choice
-        options: [all, macos-15, ubuntu-latest]
+        options: [all, macos-15, ubuntu-latest, windows-latest]
         default: all
   pull_request:
     types: [labeled]
@@ -45,7 +45,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event.inputs.os == '' || github.event.inputs.os == 'all') && '["macos-15","ubuntu-latest"]' || format('["{0}"]', github.event.inputs.os)) }}
+        os: ${{ fromJSON((github.event.inputs.os == '' || github.event.inputs.os == 'all') && '["macos-15","ubuntu-latest","windows-latest"]' || format('["{0}"]', github.event.inputs.os)) }}
+    # Windows' default shell is PowerShell; every step here is POSIX shell.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

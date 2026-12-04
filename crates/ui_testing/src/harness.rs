@@ -34,6 +34,22 @@ pub struct UiHarness {
     retention: bool,
 }
 
+/// The platform's headless renderer: Metal on macOS and wgpu on Linux, from
+/// `gpui_platform`. GPUI's Windows platform has none at this rev, so Windows
+/// uses the same wgpu renderer as Linux over Direct3D 12; a runner without a
+/// GPU gets Microsoft's software adapter (WARP).
+pub fn headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::PlatformHeadlessRenderer>>> {
+    #[cfg(windows)]
+    {
+        gpui_wgpu::WgpuHeadlessRenderer::new()
+            .map(|r| Some(Box::new(r) as Box<dyn gpui::PlatformHeadlessRenderer>))
+    }
+    #[cfg(not(windows))]
+    {
+        gpui_platform::current_headless_renderer()
+    }
+}
+
 /// Parley shaping and Swash rasterisation over the bundled fonts, so text
 /// renders identically on every OS. It needs no platform, so the harness runs
 /// on any thread.
@@ -83,11 +99,7 @@ impl UiHarness {
     pub fn with_catalogs(variant: Variant, extra: &[&'static i18n::Catalog]) -> Result<Self> {
         let mut catalogs = vec![components::catalog()];
         catalogs.extend_from_slice(extra);
-        let cx = HeadlessAppContext::with_platform(
-            text_system(),
-            Arc::new(()),
-            gpui_platform::current_headless_renderer,
-        );
+        let cx = HeadlessAppContext::with_platform(text_system(), Arc::new(()), headless_renderer);
         cx.text_system().add_fonts(vec![
             Cow::Borrowed(INTER_REGULAR),
             Cow::Borrowed(INTER_ITALIC),
