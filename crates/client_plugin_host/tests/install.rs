@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use client_plugin_host::caps::Grant;
 use client_plugin_host::install::{
     Blocklist, InstallError, InstallSource, Installer, InstallerConfig, LoadOutcome, PluginSecrets,
-    PrecompileQueue, SettingsWriter, SourceChip, grant_from_rows, grant_rows, resolve_on_path,
+    PrecompileQueue, SettingsWriter, SourceChip, grant_from_rows, grant_rows,
 };
 use client_plugin_host::lifecycle::{BlockEntry, Event, FailureReason, PluginState};
 use client_plugin_host::manifest::{ManifestSource, PluginId, parse};
@@ -1229,6 +1229,7 @@ async fn commit_requires_the_resolved_absolute_exec_path() {
 #[cfg(unix)]
 #[test]
 fn resolve_on_path_contract() {
+    use client_plugin_host::install::resolve_on_path;
     use std::os::unix::fs::{PermissionsExt, symlink};
     let d = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(d.path()).unwrap();

@@ -680,11 +680,11 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<(String, bool)>) -> Result<(), Pac
     Ok(())
 }
 
-#[cfg(test)]
+// Symlinks need privileges on Windows; the only test here is Unix-only.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn read_no_follow_refuses_a_symlink() {
         let d = tempfile::tempdir().unwrap();
