@@ -60,7 +60,7 @@ pub mod bindings {
     //! plugin's component exports what its `export!` call lists.
     wit_bindgen::generate!({
         world: "parla:plugin/plugin",
-        path: "../../crates/parla_plugin_api/wit",
+        path: "../../../crates/parla_plugin_api/wit",
         pub_export_macro: true,
         default_bindings_module: "parla_plugin_sdk::bindings",
         export_macro_name: "export_base",
@@ -78,7 +78,7 @@ pub mod ext {
 
     pub mod deactivation {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-deactivation { export parla:plugin/deactivation@0.1.0; }",
             world: "parla:sdk/ext-deactivation",
             pub_export_macro: true,
@@ -92,7 +92,7 @@ pub mod ext {
 
     pub mod migration {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-migration { export parla:plugin/migration@0.1.0; }",
             world: "parla:sdk/ext-migration",
             pub_export_macro: true,
@@ -106,7 +106,7 @@ pub mod ext {
 
     pub mod commands {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-commands { export parla:plugin/commands@0.1.0; }",
             world: "parla:sdk/ext-commands",
             pub_export_macro: true,
@@ -120,7 +120,7 @@ pub mod ext {
 
     pub mod slash_commands {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-slash-commands { export parla:plugin/slash-commands@0.1.0; }",
             world: "parla:sdk/ext-slash-commands",
             pub_export_macro: true,
@@ -135,7 +135,7 @@ pub mod ext {
 
     pub mod message_actions {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-message-actions { export parla:plugin/message-actions@0.1.0; }",
             world: "parla:sdk/ext-message-actions",
             pub_export_macro: true,
@@ -149,7 +149,7 @@ pub mod ext {
 
     pub mod event_hooks {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-event-hooks { export parla:plugin/event-hooks@0.1.0; }",
             world: "parla:sdk/ext-event-hooks",
             pub_export_macro: true,
@@ -163,7 +163,7 @@ pub mod ext {
 
     pub mod notification_filter {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-notification-filter { export parla:plugin/notification-filter@0.1.0; }",
             world: "parla:sdk/ext-notification-filter",
             pub_export_macro: true,
@@ -177,7 +177,7 @@ pub mod ext {
 
     pub mod composer_transforms {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-composer-transforms { export parla:plugin/composer-transforms@0.1.0; }",
             world: "parla:sdk/ext-composer-transforms",
             pub_export_macro: true,
@@ -191,7 +191,7 @@ pub mod ext {
 
     pub mod renderer {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-renderer { export parla:plugin/renderer@0.1.0; }",
             world: "parla:sdk/ext-renderer",
             pub_export_macro: true,
@@ -206,7 +206,7 @@ pub mod ext {
 
     pub mod views {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-views { export parla:plugin/views@0.1.0; }",
             world: "parla:sdk/ext-views",
             pub_export_macro: true,
@@ -221,7 +221,7 @@ pub mod ext {
 
     pub mod settings_listener {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-settings-listener { export parla:plugin/settings-listener@0.1.0; }",
             world: "parla:sdk/ext-settings-listener",
             pub_export_macro: true,
@@ -235,7 +235,7 @@ pub mod ext {
 
     pub mod mcp_tools {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-mcp-tools { export parla:plugin/mcp-tools@0.1.0; }",
             world: "parla:sdk/ext-mcp-tools",
             pub_export_macro: true,
@@ -249,7 +249,7 @@ pub mod ext {
 
     pub mod media_provider {
         wit_bindgen::generate!({
-            path: "../../crates/parla_plugin_api/wit",
+            path: "../../../crates/parla_plugin_api/wit",
             inline: "package parla:sdk; world ext-media-provider { export parla:plugin/media-provider@0.1.0; }",
             world: "parla:sdk/ext-media-provider",
             pub_export_macro: true,

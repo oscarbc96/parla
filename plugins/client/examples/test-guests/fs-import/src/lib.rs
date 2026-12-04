@@ -1,7 +1,7 @@
 //! Engine test guest that imports `wasi:filesystem` (through `std::fs`), which
 //! the host never links: loading it must fail.
 
-wit_bindgen::generate!({ world: "parla:plugin/plugin", path: "../../../../crates/parla_plugin_api/wit" });
+wit_bindgen::generate!({ world: "parla:plugin/plugin", path: "../../../../../crates/parla_plugin_api/wit" });
 
 use exports::parla::plugin::lifecycle::{ActivateReason, Guest};
 use parla::plugin::types::Error;

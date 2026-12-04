@@ -275,13 +275,14 @@ fn giphy_manager(paths: &ConfigPaths) -> Option<PluginManager> {
         eprintln!("skipped: giphy.wasm is missing; run `mise run plugins:build`");
         return None;
     }
-    let bytes = match plugin_host::package::pack_source(&repo_root().join("plugins/giphy"), &wasm) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            eprintln!("skipped: cannot pack giphy: {e}");
-            return None;
-        }
-    };
+    let bytes =
+        match plugin_host::package::pack_source(&repo_root().join("plugins/client/giphy"), &wasm) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                eprintln!("skipped: cannot pack giphy: {e}");
+                return None;
+            }
+        };
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     if sha != package.sha256 {
         eprintln!("skipped: giphy's package differs; run `mise run plugins:package` and rebuild");

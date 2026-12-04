@@ -12,16 +12,16 @@ it.
 | --- | --- | --- |
 | App and host-side crates (`crates/`, 24 crates) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
 | Plugin API (`crates/parla_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Plugin SDK (`plugins/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Example plugins (`plugins/examples/hello-command`, `plugins/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Test-only plugin guests (`plugins/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
+| Plugin SDK (`plugins/client/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Example plugins (`plugins/client/examples/hello-command`, `plugins/client/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Test-only plugin guests (`plugins/client/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |
 | Incoming huddle chime | `CC0-1.0` | `assets/sounds/README.md`, `NOTICE` |
 | Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/ui_testing/fonts/` |
 | Third-party crates and native libraries | permissive licences only | `deny.toml`, `NOTICE`, release `NOTICE` |
 
-Both Cargo workspaces (`/` and `plugins/`) inherit `license = "MPL-2.0"`;
+Both Cargo workspaces (`/` and `plugins/client/`) inherit `license = "MPL-2.0"`;
 only the three permissive plugin crates override it. No crate is missing a
 licence field.
 
@@ -53,7 +53,7 @@ fails on a Slack path or name under `assets/` or `site/public/`.
 ## Rust dependencies
 
 `cargo deny check` passes `advisories`, `bans`, `licenses` and `sources` for
-the root workspace and for the `plugins/` workspace (the latter reads the root
+the root workspace and for the `plugins/client/` workspace (the latter reads the root
 `deny.toml`, which cargo-deny finds by walking up).
 
 The root graph has 1,110 packages: 24 local crates and 1,086 from crates.io.

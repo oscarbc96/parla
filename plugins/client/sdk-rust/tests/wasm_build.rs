@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 fn hello_wasm() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/plugins/hello_command.wasm")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target/plugins/hello_command.wasm")
 }
 
 /// The component exists and exports `lifecycle` plus `commands`, the one
@@ -44,7 +44,7 @@ fn exports_of(bytes: &[u8]) -> Vec<String> {
 #[test]
 fn every_extension_point_exports_together() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/plugins/test_guest_sdk_all_exports.wasm");
+        .join("../../../target/plugins/test_guest_sdk_all_exports.wasm");
     let bytes = std::fs::read(&path).expect("run `mise run plugins:build` first");
     let exports = exports_of(&bytes);
     let want: Vec<String> = [

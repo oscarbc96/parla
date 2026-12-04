@@ -3,7 +3,7 @@
 //! only while a call is in flight, the WASI allow list and the bounded precompile
 //! cache compiled in a child process.
 //!
-//! The guests under `plugins/examples/test-guests/` are built into
+//! The guests under `plugins/client/examples/test-guests/` are built into
 //! `target/plugins/` by `mise run plugins:build` (a dependency of
 //! `mise run test`).
 

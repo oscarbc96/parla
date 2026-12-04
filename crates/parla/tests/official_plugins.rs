@@ -22,7 +22,10 @@ fn repo_root() -> PathBuf {
 }
 
 fn plugin_manifest(id: &str) -> plugin_host::manifest::Manifest {
-    let path = repo_root().join("plugins").join(id).join("plugin.toml");
+    let path = repo_root()
+        .join("plugins/client")
+        .join(id)
+        .join("plugin.toml");
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
     parse(&src, ManifestSource::Package).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
@@ -229,7 +232,7 @@ fn the_precompile_subcommand_fails_on_a_bad_file() {
 #[test]
 fn each_plugin_has_a_current_colour_icon() {
     for id in ["giphy", "klipy"] {
-        let path = repo_root().join("plugins").join(id).join("icon.svg");
+        let path = repo_root().join("plugins/client").join(id).join("icon.svg");
         let svg = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
         assert!(svg.contains("currentColor"), "{id}: {}", path.display());
         let lower = svg.to_ascii_lowercase();

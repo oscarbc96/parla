@@ -12,7 +12,7 @@ const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const config = JSON.parse(read("release-please-config.json"));
 const manifest = JSON.parse(read(".release-please-manifest.json"));
-const pluginsLock = Bun.TOML.parse(read("plugins/Cargo.lock")) as any;
+const pluginsLock = Bun.TOML.parse(read("plugins/client/Cargo.lock")) as any;
 const workflow = (name: string) => read(join(".github/workflows", name));
 
 const PLUGINS = ["giphy", "klipy", "github"] as const;
@@ -90,7 +90,7 @@ describe("release-please components", () => {
 
   test("one Release PR per component, and exactly the client and the three plugins", () => {
     expect(config["separate-pull-requests"]).toBe(true);
-    expect(Object.keys(config.packages).sort()).toEqual([".", "plugins/giphy", "plugins/github", "plugins/klipy"]);
+    expect(Object.keys(config.packages).sort()).toEqual([".", "plugins/client/giphy", "plugins/client/github", "plugins/client/klipy"]);
     expect(Object.keys(manifest).sort()).toEqual(Object.keys(config.packages).sort());
   });
 
@@ -109,7 +109,7 @@ describe("release-please components", () => {
 
   for (const id of PLUGINS) {
     describe(`plugin ${id}`, () => {
-      const path = `plugins/${id}`;
+      const path = `plugins/client/${id}`;
       const pkg = config.packages[path];
 
       test("is component client-plugin-<id>, tagged client-plugin-<id>-vX.Y.Z, never the latest release", () => {
@@ -127,13 +127,13 @@ describe("release-please components", () => {
         expect(pkg["changelog-path"]).toBe("CHANGELOG.md");
       });
 
-      test("bumps its crate, its plugin.toml and its plugins/Cargo.lock entry", () => {
+      test("bumps its crate, its plugin.toml and its plugins/client/Cargo.lock entry", () => {
         expect(pkg["extra-files"]).toEqual([
           { type: "toml", path: "Cargo.toml", jsonpath: "$.package.version" },
           { type: "toml", path: "plugin.toml", jsonpath: "$.version" },
           {
             type: "toml",
-            path: "/plugins/Cargo.lock",
+            path: "/plugins/client/Cargo.lock",
             // release-please parses TOML into tagged values: `.value` holds the string.
             jsonpath: `$.package[?(@.name.value == '${id}')].version`,
           },
@@ -164,8 +164,8 @@ describe("release.yml dispatch", () => {
 
   for (const id of PLUGINS) {
     test(`plugin ${id} reads its own path outputs and dispatches release-plugin.yml on its tag only`, () => {
-      expect(release).toContain(`steps.rp.outputs['plugins/${id}--release_created']`);
-      expect(release).toContain(`steps.rp.outputs['plugins/${id}--tag_name']`);
+      expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--release_created']`);
+      expect(release).toContain(`steps.rp.outputs['plugins/client/${id}--tag_name']`);
       const step = release.split("- name: ").find((s) => s.startsWith(`Dispatch the ${id} plugin release`));
       expect(step, id).toBeDefined();
       expect(step).toContain(`if: needs.release-please.outputs.plugin_${id}_release_created == 'true'`);
@@ -233,20 +233,20 @@ describe("release:version-check per component", () => {
   // the cases need no cargo run.
   function tree(opts: { crate: string; manifest: string; lock: string; id?: string }) {
     const dir = mkdtempSync(join(tmpdir(), "version-check-plugin-"));
-    mkdirSync(join(dir, "plugins", "giphy"), { recursive: true });
+    mkdirSync(join(dir, "plugins", "client", "giphy"), { recursive: true });
     writeFileSync(
-      join(dir, "plugins/giphy/plugin.toml"),
+      join(dir, "plugins/client/giphy/plugin.toml"),
       `id = "${opts.id ?? "giphy"}"\nname = "GIF search: Giphy"\nversion = "${opts.manifest}"\napi = "0.1"\n\n[grants]\nversion = "9.9.9"\n`,
     );
     writeFileSync(
-      join(dir, "plugins/Cargo.lock"),
+      join(dir, "plugins/client/Cargo.lock"),
       `version = 4\n\n[[package]]\nname = "giphy"\nversion = "${opts.lock}"\n\n[[package]]\nname = "klipy"\nversion = "7.7.7"\n`,
     );
     const meta = {
-      workspace_members: ["path+file:///x/plugins/giphy#0.0.0", "path+file:///x/plugins/klipy#0.0.0"],
+      workspace_members: ["path+file:///x/plugins/client/giphy#0.0.0", "path+file:///x/plugins/client/klipy#0.0.0"],
       packages: [
-        { id: "path+file:///x/plugins/giphy#0.0.0", name: "giphy", version: opts.crate, manifest_path: "/x/plugins/giphy/Cargo.toml" },
-        { id: "path+file:///x/plugins/klipy#0.0.0", name: "klipy", version: "7.7.7", manifest_path: "/x/plugins/klipy/Cargo.toml" },
+        { id: "path+file:///x/plugins/client/giphy#0.0.0", name: "giphy", version: opts.crate, manifest_path: "/x/plugins/client/giphy/Cargo.toml" },
+        { id: "path+file:///x/plugins/client/klipy#0.0.0", name: "klipy", version: "7.7.7", manifest_path: "/x/plugins/client/klipy/Cargo.toml" },
       ],
     };
     const saved = join(dir, "metadata.json");

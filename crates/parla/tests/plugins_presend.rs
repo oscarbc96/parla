@@ -1,5 +1,5 @@
 //! Pre-send checks and plugin message actions through the plugin manager,
-//! with real guests installed from file: `plugins/examples/todo-check` (a
+//! with real guests installed from file: `plugins/client/examples/todo-check` (a
 //! `kind = "check"` composer transform) and the `views` test guest (a
 //! `[[message_actions]]` entry that copies what it was handed).
 
@@ -20,7 +20,7 @@ use settings::{ConfigPaths, PluginsSettings, SettingsStore};
 use store::MemoryAppStore;
 use tokio::runtime::Runtime;
 
-const TODO_MANIFEST: &str = include_str!("../../../plugins/examples/todo-check/plugin.toml");
+const TODO_MANIFEST: &str = include_str!("../../../plugins/client/examples/todo-check/plugin.toml");
 
 /// The `views` test guest's contributions, without `exec` (a file install
 /// refuses programs).

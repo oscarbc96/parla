@@ -2,7 +2,7 @@
 //! the app embeds at build time: `mise run plugins:package`.
 //!
 //! Usage: `parla-plugin-pack --out <dir> --wasm-dir <dir> <plugin-dir>...`
-//! Each plugin folder is `plugins/<id>` (its `plugin.toml` names the id and
+//! Each plugin folder is `plugins/client/<id>` (its `plugin.toml` names the id and
 //! version); its component is `<wasm-dir>/<id>.wasm`.
 
 use std::path::{Path, PathBuf};

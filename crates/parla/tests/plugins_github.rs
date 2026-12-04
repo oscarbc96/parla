@@ -59,7 +59,7 @@ fn packaged() -> Option<Vec<u8>> {
 
 fn fixture_path(name: &str) -> PathBuf {
     repo_root()
-        .join("plugins")
+        .join("plugins/client")
         .join(ID)
         .join("tests/fixtures")
         .join(name)
@@ -1597,7 +1597,7 @@ fn legacy_package() -> Option<Vec<u8>> {
         eprintln!("skipped: github.wasm is missing; run `mise run plugins:package`");
         return None;
     }
-    let src = repo_root().join("plugins").join(ID);
+    let src = repo_root().join("plugins/client").join(ID);
     let dir = tempfile::tempdir().unwrap();
     for name in ["README.md", "LICENSE-APACHE", "LICENSE-MIT", "icon.svg"] {
         std::fs::copy(src.join(name), dir.path().join(name)).unwrap();

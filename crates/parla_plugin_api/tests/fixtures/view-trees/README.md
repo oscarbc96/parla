@@ -1,7 +1,7 @@
 # View-tree test vectors
 
 Shared by every implementation of the view rules in `wit/view.wit`: the
-guest SDK (`plugins/sdk-rust/tests/view_vectors.rs`) and the host
+guest SDK (`plugins/client/sdk-rust/tests/view_vectors.rs`) and the host
 validator (`plugin_host::view`, plan M8 Task E1). Each `*.json` file is one
 case:
 

@@ -410,7 +410,7 @@ fn official_plugin_packing_is_deterministic_and_opens() {
             );
             continue;
         }
-        let dir = repo.join("plugins").join(id);
+        let dir = repo.join("plugins/client").join(id);
         let first = pack_source(&dir, &wasm).unwrap_or_else(|e| panic!("{id}: {e}"));
         let second = pack_source(&dir, &wasm).unwrap_or_else(|e| panic!("{id}: {e}"));
         assert_eq!(first, second, "{id}: deterministic");

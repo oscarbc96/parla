@@ -7,11 +7,11 @@ other prose files) is licensed under the Creative Commons Attribution 4.0
 International licence (CC-BY-4.0). See LICENSE-DOCS.
 
 The plugin API (crates/parla_plugin_api), the plugin SDK
-(plugins/sdk-rust) and the first-party example plugin
-(plugins/examples/hello-command) are licensed under either of the Apache
+(plugins/client/sdk-rust) and the first-party example plugin
+(plugins/client/examples/hello-command) are licensed under either of the Apache
 License, version 2.0 (LICENSE-APACHE) or the MIT licence (LICENSE-MIT), at
 your option (`Apache-2.0 OR MIT`). The test-only guest crates under
-plugins/examples/test-guests stay MPL-2.0.
+plugins/client/examples/test-guests stay MPL-2.0.
 
 Not created by, affiliated with, or supported by Slack Technologies, LLC.
 

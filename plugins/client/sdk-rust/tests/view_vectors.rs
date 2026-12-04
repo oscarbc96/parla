@@ -10,7 +10,7 @@ use serde_json::Value;
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../crates/parla_plugin_api/tests/fixtures/view-trees")
+        .join("../../../crates/parla_plugin_api/tests/fixtures/view-trees")
 }
 
 fn s(v: &Value, k: &str) -> String {

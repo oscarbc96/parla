@@ -1,6 +1,6 @@
 //! Shared helpers for the plugin host API and media tests.
 //!
-//! The guests under `plugins/examples/test-guests/` are built into
+//! The guests under `plugins/client/examples/test-guests/` are built into
 //! `target/plugins/` by `mise run plugins:build` (a dependency of
 //! `mise run test`).
 
@@ -30,7 +30,7 @@ pub fn guest(name: &str) -> PathBuf {
     path
 }
 
-/// The built example plugin `plugins/examples/<name>`.
+/// The built example plugin `plugins/client/examples/<name>`.
 pub fn example(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/plugins")

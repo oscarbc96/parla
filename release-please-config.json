@@ -33,7 +33,7 @@
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
       ]
     },
-    "plugins/giphy": {
+    "plugins/client/giphy": {
       "package-name": "client-plugin-giphy",
       "component": "client-plugin-giphy",
       "include-component-in-tag": true,
@@ -42,10 +42,10 @@
       "extra-files": [
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'giphy')].version" }
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'giphy')].version" }
       ]
     },
-    "plugins/klipy": {
+    "plugins/client/klipy": {
       "package-name": "client-plugin-klipy",
       "component": "client-plugin-klipy",
       "include-component-in-tag": true,
@@ -54,10 +54,10 @@
       "extra-files": [
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'klipy')].version" }
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'klipy')].version" }
       ]
     },
-    "plugins/github": {
+    "plugins/client/github": {
       "package-name": "client-plugin-github",
       "component": "client-plugin-github",
       "include-component-in-tag": true,
@@ -66,7 +66,7 @@
       "extra-files": [
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'github')].version" }
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'github')].version" }
       ]
     }
   }

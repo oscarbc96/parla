@@ -42,7 +42,7 @@ fn repo_root() -> PathBuf {
 
 fn fixture(plugin: &str, name: &str) -> Vec<u8> {
     let path = repo_root()
-        .join("plugins")
+        .join("plugins/client")
         .join(plugin)
         .join("tests/fixtures")
         .join(name);
@@ -57,7 +57,7 @@ fn built_package(id: &str) -> Option<Vec<u8>> {
     if !wasm.is_file() {
         return None;
     }
-    let dir = repo_root().join("plugins").join(id);
+    let dir = repo_root().join("plugins/client").join(id);
     match pack_source(&dir, &wasm) {
         Ok(bytes) => Some(bytes),
         Err(e) => {

@@ -137,14 +137,14 @@ environment, and it releases only when a commit touches its own files.
 | Component | Path | Tag | Changelog | Environment |
 | --- | --- | --- | --- | --- |
 | `client` | `.` (excludes `plugins/`) | `client-vX.Y.Z` | `CHANGELOG.md` | `release-client` |
-| `client-plugin-giphy` | `plugins/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
-| `client-plugin-klipy` | `plugins/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
-| `client-plugin-github` | `plugins/github` | `client-plugin-github-vX.Y.Z` | `plugins/github/CHANGELOG.md` | `release-client-plugin-github` |
+| `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
+| `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
+| `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
 
 Each environment admits only its own tag pattern. The SDK and the examples
-under `plugins/` are not released: a change there releases nothing. A plugin
+under `plugins/client/` are not released: a change there releases nothing. A plugin
 has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
-version); its Release PR bumps both and its `plugins/Cargo.lock` entry.
+version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
 When a Release PR merges, `release.yml` tags the commit, creates a draft
 release and dispatches only what released: `release-build.yml` on a

@@ -23,7 +23,7 @@ const mise = (task: string): string[] => ["mise", "run", task];
 export const STEPS: Step[] = [
   { name: "build", cmd: mise("build"), quick: true },
   { name: "lint", cmd: mise("lint"), quick: true },
-  // Host and guest (plugins/) workspaces, warnings denied (mise.toml).
+  // Host and guest (plugins/client/) workspaces, warnings denied (mise.toml).
   { name: "clippy", cmd: mise("clippy"), quick: true },
   { name: "test", cmd: mise("test"), quick: true },
   { name: "test:visual", cmd: mise("test:visual"), quick: false },

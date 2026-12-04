@@ -555,7 +555,7 @@ pub fn pack(dir: &Path) -> Result<Vec<u8>, PackageError> {
     Ok(bytes)
 }
 
-/// Packs a plugin source folder (`plugins/<id>`: `plugin.toml`, `README.md`,
+/// Packs a plugin source folder (`plugins/client/<id>`: `plugin.toml`, `README.md`,
 /// `LICENSE` or `LICENSE-MIT` + `LICENSE-APACHE`, `icon.svg`) and its built
 /// component into `.parlaplugin` bytes. The result is deterministic and
 /// accepted by [`Package::open_bytes`] with a registry source.

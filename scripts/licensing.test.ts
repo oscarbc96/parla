@@ -22,8 +22,8 @@ function filesUnder(dir: string): string[] {
 // Every workspace manifest: root workspace members plus the guest plugin
 // workspace, which has its own Cargo.toml.
 function manifests(): { path: string; license: string }[] {
-  const paths: string[] = ["Cargo.toml", "plugins/Cargo.toml"];
-  for (const top of ["crates", "plugins/sdk-rust", "plugins/examples"]) {
+  const paths: string[] = ["Cargo.toml", "plugins/client/Cargo.toml"];
+  for (const top of ["crates", "plugins/client/sdk-rust", "plugins/client/examples"]) {
     for (const file of filesUnder(top)) {
       if (file.endsWith("Cargo.toml")) paths.push(file);
     }
@@ -88,20 +88,20 @@ describe("licensing", () => {
 
   test("crate manifests agree with the licence map", () => {
     const rootLicense = read("Cargo.toml").match(/^license\s*=\s*"([^"]+)"/m)?.[1];
-    const pluginLicense = read("plugins/Cargo.toml").match(/^license\s*=\s*"([^"]+)"/m)?.[1];
+    const pluginLicense = read("plugins/client/Cargo.toml").match(/^license\s*=\s*"([^"]+)"/m)?.[1];
     expect(rootLicense).toBe("MPL-2.0");
     expect(pluginLicense).toBe("MPL-2.0");
 
     const permissive = new Set([
       "crates/parla_plugin_api/Cargo.toml",
-      "plugins/sdk-rust/Cargo.toml",
-      "plugins/examples/hello-command/Cargo.toml",
-      "plugins/examples/todo-check/Cargo.toml",
+      "plugins/client/sdk-rust/Cargo.toml",
+      "plugins/client/examples/hello-command/Cargo.toml",
+      "plugins/client/examples/todo-check/Cargo.toml",
     ]);
     for (const { path, license } of manifests()) {
       if (path === "Cargo.toml") continue;
       const resolved = license === "workspace"
-        ? path.startsWith("plugins/") && !path.startsWith("plugins/examples/hello-command")
+        ? path.startsWith("plugins/") && !path.startsWith("plugins/client/examples/hello-command")
           ? pluginLicense
           : rootLicense
         : license;

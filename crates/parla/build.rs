@@ -75,7 +75,10 @@ fn embed_official_manifests() {
     let crate_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let mut rows: Vec<String> = Vec::new();
     for id in OFFICIALS {
-        let path = crate_dir.join("../../plugins").join(id).join("plugin.toml");
+        let path = crate_dir
+            .join("../../plugins/client")
+            .join(id)
+            .join("plugin.toml");
         println!("cargo:rerun-if-changed={}", path.display());
         match std::fs::read_to_string(&path) {
             Ok(text) => rows.push(format!("    ({:?}, {:?}),\n", id, text)),

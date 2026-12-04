@@ -1,5 +1,5 @@
 //! Pre-send checks through the host with a real guest
-//! (`plugins/examples/todo-check`): the draft goes to the guest's
+//! (`plugins/client/examples/todo-check`): the draft goes to the guest's
 //! `composer-transforms` export and the issues come back checked.
 
 use crate::common;
@@ -9,7 +9,7 @@ use plugin_host::composer_checks::{CheckIssue, MAX_DRAFT_BYTES, check_draft, che
 use plugin_host::engine::{PluginEngine, PluginInstance};
 use plugin_host::guest::GuestError;
 
-const MANIFEST: &str = include_str!("../../../plugins/examples/todo-check/plugin.toml");
+const MANIFEST: &str = include_str!("../../../plugins/client/examples/todo-check/plugin.toml");
 
 async fn instance(engine: &PluginEngine) -> PluginInstance {
     let m = common::manifest(MANIFEST);

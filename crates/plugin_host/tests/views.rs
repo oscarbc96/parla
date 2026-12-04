@@ -1,5 +1,5 @@
 //! Renderers, view events, message actions, `exec` and `ui` through the
-//! host with a real guest (`plugins/examples/test-guests/views`): the guest
+//! host with a real guest (`plugins/client/examples/test-guests/views`): the guest
 //! runs `echo` through `exec.run` and calls `ui`, the host checks every
 //! call and every tree, and the scripted backend records what got through.
 

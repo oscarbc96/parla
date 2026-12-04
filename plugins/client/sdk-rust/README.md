@@ -22,7 +22,7 @@ export!(Hello with [commands]);
 
 Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
 `target/wasm32-wasip2/release/` is the component. See
-`plugins/examples/hello-command` for the whole plugin with its manifest.
+`plugins/client/examples/hello-command` for the whole plugin with its manifest.
 
 ## What is in it
 
@@ -83,7 +83,7 @@ At most 50 issues; a `Replace` answer, a range off a character boundary or
 more issues are refused. The call has 100 ms, and the app waits at most
 400 ms for every check together: a check that is late or fails is skipped
 and the message can still be sent. The install dialog lists a check as
-"Read your draft before it is sent". `plugins/examples/todo-check` is a
+"Read your draft before it is sent". `plugins/client/examples/todo-check` is a
 complete check that flags a `TODO` left in a message:
 
 ```toml
@@ -110,7 +110,7 @@ Both calls are user actions, so `ui.copy` and `ui.open-url` work there.
 
 ## In this repo
 
-The SDK lives in the guest workspace `plugins/`, which the host workspace
+The SDK lives in the guest workspace `plugins/client/`, which the host workspace
 never builds. `mise run plugins:build` builds every member for
 `wasm32-wasip2` into `target/plugins/`; `mise run plugins:test` runs the
 guest tests natively with the fake host (part of `mise run test`), and

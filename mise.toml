@@ -130,9 +130,9 @@ run = "cargo build --release -p parla && scripts/perf-size.sh target/release/par
 description = "Build the guest plugin workspace for wasm32-wasip2 into target/plugins"
 run = """
 set -euo pipefail
-cargo build --manifest-path plugins/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/target/build
+cargo build --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build
 mkdir -p target/plugins
-cp plugins/target/build/wasm32-wasip2/release/*.wasm target/plugins/
+cp plugins/client/target/build/wasm32-wasip2/release/*.wasm target/plugins/
 ls -l target/plugins/*.wasm
 """
 
@@ -148,7 +148,7 @@ if [ -n "${PARLA_PLUGIN:-}" ]; then
 else
   set -- --workspace --exclude 'test-guest-*'
 fi
-cargo test --manifest-path plugins/Cargo.toml --locked "$@" --features parla_plugin_sdk/testing --target-dir plugins/target/test
+cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_plugin_sdk/testing --target-dir plugins/client/target/test
 """
 
 [tasks."plugins:package"]
@@ -158,9 +158,9 @@ depends = ["plugins:build"]
 # PARLA_PLUGIN=<id> packs only that official plugin (release-plugin.yml).
 run = """
 set -euo pipefail
-dirs="plugins/giphy plugins/klipy plugins/github"
+dirs="plugins/client/giphy plugins/client/klipy plugins/client/github"
 if [ -n "${PARLA_PLUGIN:-}" ]; then
-  dirs="plugins/$PARLA_PLUGIN"
+  dirs="plugins/client/$PARLA_PLUGIN"
 fi
 # shellcheck disable=SC2086 # one word per plugin directory
 cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
@@ -170,8 +170,8 @@ cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/pack
 description = "Clippy with warnings denied for the host and guest workspaces"
 run = [
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo clippy --manifest-path plugins/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --all-targets --target-dir plugins/target/test -- -D warnings",
-  "cargo clippy --manifest-path plugins/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/target/build -- -D warnings",
+  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --all-targets --target-dir plugins/client/target/test -- -D warnings",
+  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build -- -D warnings",
 ]
 
 [tasks."perf:soak"]

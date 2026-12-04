@@ -1,4 +1,4 @@
-//! The example plugins in `plugins/examples/` (each with a `plugin.toml`):
+//! The example plugins in `plugins/client/examples/` (each with a `plugin.toml`):
 //! the manifest parses, and the built component (`target/plugins/`, from
 //! `mise run plugins:build`) exports exactly the interfaces its
 //! contributions need, as the install check will require.
@@ -69,7 +69,7 @@ fn crate_name(cargo_toml: &str) -> String {
 fn example_exports_match_their_manifests() {
     let engine = Engine::new(&plugin_host::engine::config()).unwrap();
     let mut checked = 0;
-    let mut dirs: Vec<_> = std::fs::read_dir(repo().join("plugins/examples"))
+    let mut dirs: Vec<_> = std::fs::read_dir(repo().join("plugins/client/examples"))
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.join("plugin.toml").is_file())

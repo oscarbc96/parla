@@ -1,6 +1,6 @@
 # Keeps one Release PR open per component (release-please,
 # release-please-config.json: the client `.` and each official plugin under
-# plugins/) and, when one merges, tags the commit and creates a draft GitHub
+# plugins/client/) and, when one merges, tags the commit and creates a draft GitHub
 # Release. A component releases only when its own files changed: the client
 # excludes plugins/, and each plugin is its own path. A tag or Release made
 # with GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
@@ -37,12 +37,12 @@ jobs:
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
       version: ${{ steps.rp.outputs.version }}
-      plugin_giphy_release_created: ${{ steps.rp.outputs['plugins/giphy--release_created'] }}
-      plugin_giphy_tag_name: ${{ steps.rp.outputs['plugins/giphy--tag_name'] }}
-      plugin_klipy_release_created: ${{ steps.rp.outputs['plugins/klipy--release_created'] }}
-      plugin_klipy_tag_name: ${{ steps.rp.outputs['plugins/klipy--tag_name'] }}
-      plugin_github_release_created: ${{ steps.rp.outputs['plugins/github--release_created'] }}
-      plugin_github_tag_name: ${{ steps.rp.outputs['plugins/github--tag_name'] }}
+      plugin_giphy_release_created: ${{ steps.rp.outputs['plugins/client/giphy--release_created'] }}
+      plugin_giphy_tag_name: ${{ steps.rp.outputs['plugins/client/giphy--tag_name'] }}
+      plugin_klipy_release_created: ${{ steps.rp.outputs['plugins/client/klipy--release_created'] }}
+      plugin_klipy_tag_name: ${{ steps.rp.outputs['plugins/client/klipy--tag_name'] }}
+      plugin_github_release_created: ${{ steps.rp.outputs['plugins/client/github--release_created'] }}
+      plugin_github_tag_name: ${{ steps.rp.outputs['plugins/client/github--tag_name'] }}
     steps:
       - name: Release PR
         id: rp

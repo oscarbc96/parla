@@ -138,8 +138,8 @@ runs:
         shared-key: ${{ inputs.rust-cache-key }}
         workspaces: |
           . -> target
-          plugins -> target/build
-          plugins -> target/test
+          plugins/client -> target/build
+          plugins/client -> target/test
         cache-bin: "false"
         save-if: ${{ github.ref == 'refs/heads/main' }}
     # Keyed by the lock file only: the packages depend on nothing else, and
