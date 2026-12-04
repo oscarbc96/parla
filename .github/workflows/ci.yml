@@ -164,6 +164,7 @@ jobs:
           # builds, so one entry per OS serves both and only rust saves it.
           rust-cache-key: rust
           rust-cache-save: "false"
+          vulkan: "true"
       - name: Visual tests
         run: mise run test:visual
       - name: E2E tests
@@ -249,7 +250,11 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: ${{ matrix.variant == 'fast' && 'package-fast' || 'release' }}-${{ runner.os }}
+          # The release variant restores the release build workflow's arm64
+          # entry (main keeps it warm) and saves nothing: a third release
+          # entry would only crowd the repo's 10 GB cache quota.
+          rust-cache-key: ${{ matrix.variant == 'fast' && 'package-fast-macOS' || 'release-aarch64-apple-darwin' }}
+          rust-cache-save: ${{ matrix.variant == 'fast' }}
           release-profile: ${{ matrix.variant == 'fast' && 'fast' || '' }}
       - name: Build app
         env:

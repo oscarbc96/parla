@@ -58,6 +58,7 @@ jobs:
           rust: "true"
           rust-cache-key: rust
           rust-cache-save: "false"
+          vulkan: "true"
       - name: Render baselines
         run: mise run test:visual:update
       - name: Render site shots

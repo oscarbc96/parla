@@ -192,6 +192,14 @@ describe("ci package job", () => {
     expect(variants).toMatch(/&& '\["release","fast"\]' \|\| '\["fast"\]'/);
   });
 
+  test("the dispatch-only release variant restores the arm64 release entry and saves none of its own", () => {
+    const setup = pkg.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe(
+      "${{ matrix.variant == 'fast' && 'package-fast-macOS' || 'release-aarch64-apple-darwin' }}",
+    );
+    expect(setup.with["rust-cache-save"]).toBe("${{ matrix.variant == 'fast' }}");
+  });
+
   test("a dispatch runs every part, like a push to main", () => {
     const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
     expect(map.run).toMatch(/\[ "\$EVENT" != pull_request \]/);
@@ -294,9 +302,22 @@ describe("setup action cache and packages", () => {
     expect(cache.with["save-if"]).toBe("${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}");
   });
 
-  test("Linux gets a software Vulkan driver for the headless visual renderer", () => {
+  test("Linux gets a software Vulkan driver only when a job asks for it", () => {
     const apt = step((s) => s.name === "Install Linux system packages");
     expect(apt.run).toContain("mesa-vulkan-drivers");
+    expect(action.inputs.vulkan.default).toBe("false");
+    expect(apt.env.VULKAN).toBe("${{ inputs.vulkan }}");
+  });
+
+  test("only the jobs that render install the Vulkan driver", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    const visual = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
+    const setups = (wf: any) =>
+      Object.entries(wf.jobs).flatMap(([name, job]: [string, any]) =>
+        (job.steps ?? []).filter((s: any) => s.uses === "./.github/actions/setup").map((s: any) => [name, s.with?.vulkan]),
+      );
+    const vulkan = [...setups(ci), ...setups(visual)].filter(([, v]) => v === "true").map(([n]) => n);
+    expect(vulkan.sort()).toEqual(["render", "ui"]);
   });
 
   test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {
