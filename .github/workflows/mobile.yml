@@ -1,0 +1,117 @@
+# Native mobile clients: Rust FFI -> UniFFI -> Swift (iOS) and Kotlin
+# (Android/Jetpack Compose). The apps are placeholder shells; the pipeline proves
+# the Rust core cross-compiles, the bindings generate and both native projects
+# assemble them. Run on PRs that touch the bridge, the native shells or this
+# workflow; a manual dispatch always runs everything.
+name: Mobile
+
+on:
+  pull_request:
+    paths:
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "apps/**"
+      - "scripts/mobile*"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - ".github/actions/setup/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "apps/**"
+      - "scripts/mobile*"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - ".github/actions/setup/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Host-only: the FFI crate's tests and both binding generators. Says nothing
+  # about Xcode or the NDK, so a quick failure shows up without either runner.
+  bindings:
+    name: bindings
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: mobile-bindings-${{ runner.os }}
+      - name: Test the bridge and pipeline helpers
+        run: mise run mobile:test
+      - name: Generate Swift and Kotlin bindings
+        run: mise run mobile:check
+
+  ios:
+    name: ios
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: mobile-ios-${{ runner.os }}
+      - name: Build the XCFramework and Swift bindings
+        run: mise run mobile:ios
+      - name: Generate the Xcode project
+        run: mise run mobile:ios:project
+      - name: Build the app for the simulator
+        run: mise run mobile:ios:app
+      - name: Upload the XCFramework
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ParlaFFI.xcframework
+          path: apps/ios/ParlaCore/ParlaFFI.xcframework
+          retention-days: 7
+
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: "27.2.12479018"
+      ANDROID_PLATFORM: "android-35"
+      ANDROID_BUILD_TOOLS: "35.0.0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: mobile-android-${{ runner.os }}
+      - name: Build the libraries, Kotlin bindings and app
+        run: mise run mobile:android:app
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parla-android-debug.apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7

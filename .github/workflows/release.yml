@@ -87,3 +87,9 @@ jobs:
           jq -r '.[]' <<< "${PLUGIN_TAGS:-[]}" | while read -r tag; do
             gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
           done
+      # A tag created with GITHUB_TOKEN starts no workflow of its own, so the
+      # mobile artifacts are built the same way as the desktop release.
+      - name: Dispatch the mobile release on the tag
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

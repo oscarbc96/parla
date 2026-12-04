@@ -1,0 +1,32 @@
+name: Parla
+options:
+  bundleIdPrefix: com.justparla
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  ParlaKit:
+    path: ParlaCore
+
+targets:
+  Parla:
+    type: application
+    platform: iOS
+    sources:
+      - ParlaApp
+    dependencies:
+      - package: ParlaKit
+        product: ParlaKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.justparla.parla
+        MARKETING_VERSION: "0.0.7"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Parla
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
