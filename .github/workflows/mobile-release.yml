@@ -51,7 +51,7 @@ jobs:
   ios:
     name: ios
     if: github.event_name == 'push' || inputs.store == false || inputs.platform == 'ios' || inputs.platform == 'both'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       PARLA_MOBILE_PROFILE: mobile-release
@@ -60,6 +60,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Use the latest Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
       - name: Set up
         uses: ./.github/actions/setup
         with:
@@ -135,7 +139,7 @@ jobs:
     name: ios-store
     needs: ios
     if: inputs.store && (inputs.platform == 'ios' || inputs.platform == 'both')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     environment: app-store
     steps:
@@ -144,6 +148,10 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+      - name: Use the latest Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
       - name: Set up
         uses: ./.github/actions/setup
         with:
