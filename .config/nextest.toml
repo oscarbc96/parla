@@ -42,7 +42,7 @@ fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 5 }
 default-filter = """
 package(ai) | package(calls) | package(client_plugin_host) | package(components)
-| package(mcp) | package(parla) | package(recon) | package(redact)
+| package(mcp) | package(native) | package(parla) | package(recon) | package(redact)
 | package(settings) | package(slack_api) | package(slack_auth)
 | package(store_sqlite) | package(ui_testing)
 """

@@ -46,6 +46,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           cache: true
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       # WebAssembly: one bundle serves every server architecture.
       - name: Build the guest join page
         run: mise run server:guest-page
@@ -83,8 +84,9 @@ jobs:
       - name: Set up tools
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install_args: rust jq cargo:cargo-cyclonedx
+          install_args: rust aqua:jqlang/jq github:CycloneDX/cyclonedx-rust-cargo
           cache: true
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/server-v')
         env:
@@ -139,6 +141,7 @@ jobs:
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install: false
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Download server builds
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

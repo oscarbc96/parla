@@ -638,7 +638,9 @@ describe("server release", () => {
   test("has no additional-paths (release-please ignores it): a stamp file under the package carries the inputs", () => {
     expect(server["additional-paths"]).toBeUndefined();
     expect(existsSync(join(root, SERVER_APP, "inputs.sha256"))).toBe(true);
-    expect(read("hk.pkl")).toContain("scripts/server-input-stamp.ts --check");
+    const hk = read("hk.pkl");
+    const step = hk.slice(hk.indexOf('["server_stamp"]'));
+    expect(step).toContain('check = "mise run server:stamp-check"');
   });
   test("bumps its workspace version and each server crate's lock entry", () => {
     const files = server["extra-files"];

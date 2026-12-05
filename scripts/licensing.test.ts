@@ -94,6 +94,8 @@ describe("licensing", () => {
 
     const permissive = new Set([
       "crates/plugins/parla_client_plugin_api/Cargo.toml",
+      "crates/core/protocol/Cargo.toml",
+      "crates/core/call_crypto/Cargo.toml",
       "plugins/client/sdk-rust/Cargo.toml",
       "plugins/client/examples/hello-command/Cargo.toml",
       "plugins/client/examples/todo-check/Cargo.toml",
@@ -101,6 +103,8 @@ describe("licensing", () => {
     expect(manifests().map((m) => m.path)).toContain("apps/desktop/Cargo.toml");
     for (const { path, license } of manifests()) {
       if (path === "Cargo.toml") continue;
+      // The server crates are Elastic-2.0, their own workspace (docs/server).
+      if (path.startsWith("crates/server/")) continue;
       const resolved = license === "workspace"
         ? path.startsWith("plugins/") && !path.startsWith("plugins/client/examples/hello-command")
           ? pluginLicense
