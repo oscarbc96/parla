@@ -8,7 +8,25 @@ glue and no second implementation of the model.
 
 The screens are placeholders on purpose. The pipeline, the headers, the
 generated bindings and the two app projects are wired; filling them in is the
-next slice.
+next slice. Both shells open on the animated brand mark: the Lottie intro in
+`assets/brand/parla-logo-intro.json` plays once while the core starts, on the
+light or dark brand background.
+
+## Splash
+
+The splash is the same animation on both platforms. It plays the `intro` marker
+(frames 0-120, two seconds at 60 fps) and stops before the `idle` loop, so the
+hand-off to the first screen is equally long on every launch. The core starts
+in parallel and the app waits for whichever takes longer, with a 2.2 second
+minimum.
+
+`mobile:lottie` derives the dark variant from the light source: bubble
+`#211F47`, rim `#3A3A78` and the dark accent palette, plus the `#121215`
+background. The light variant stays byte-for-byte the brand file and uses the
+`#F8F7F5` background. iOS reads `BrandBackground` from the asset catalog;
+Android uses `parla_background` in `values` and `values-night`. The generated
+`parla-logo-intro*.json` files are committed, and `test:repo` fails when they
+drift from the source.
 
 ## Layout
 
@@ -39,6 +57,7 @@ Generated files are gitignored and recreated by the tasks below:
 ```sh
 mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
+mise run mobile:lottie   # sync the brand intro animation into both apps
 mise run mobile:check    # host build and both bindings, needs no SDKs
 mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings
