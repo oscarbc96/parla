@@ -518,20 +518,17 @@ describe("visual baselines workflow", () => {
 describe("release build cache warming", () => {
   const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
 
-  test("main warms the per-target release caches when a build input changes", () => {
-    expect(wf.on.push.branches).toEqual(["main"]);
-    for (const p of ["Cargo.lock", "Cargo.toml", "mise.toml", ".cargo/**", ".github/actions/setup/**"]) {
-      expect(wf.on.push.paths).toContain(p);
-    }
+  test("no push trigger: a dispatch on main warms the release caches", () => {
+    expect(wf.on.push).toBeUndefined();
+    expect(wf.on).toHaveProperty("workflow_dispatch");
+    // Cold fat-LTO builds need the headroom when nothing warmed the cache.
+    expect(wf.jobs["macos-build"]["timeout-minutes"]).toBe(90);
   });
 
-  test("a push runs only macos-build; nothing else builds, signs or publishes", () => {
-    for (const job of ["macos-bundle", "linux-build", "windows-build"]) {
-      expect(wf.jobs[job].if, job).toBe("github.event_name != 'push'");
-    }
+  test("no job branches on a push event", () => {
+    const text = read(".github/workflows/release-build.yml");
+    expect(text).not.toContain("github.event_name != 'push'");
     expect(wf.jobs.plugins).toBeUndefined();
-    expect(wf.jobs["macos-build"].if).toBeUndefined();
-    // Downstream jobs need macos-bundle (skipped on push) or are tag-only.
     expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
     expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
   });

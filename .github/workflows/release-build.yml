@@ -28,22 +28,11 @@
 # provenance is attested.
 name: Release build
 
-# A push to main that changes a build input (the lock files, the manifests'
-# profiles and workspace dependencies, the Rust pin in mise.toml, Cargo
-# config, the setup action) runs only `macos-build`, to save the
-# per-target Cargo caches the tag build restores: a cold fat-LTO build hit the
-# 60 minute timeout on 0.0.7. Nothing else builds, signs or publishes on a push.
+# No push trigger: tag builds restore the per-target Cargo caches that runs on
+# main save, so dispatch this workflow on main after a build input changes
+# (the lock files, the Rust pin, Cargo config, the setup action) to warm them
+# before a release. Cold fat-LTO builds fit in macos-build's 90 minutes.
 on:
-  push:
-    branches: [main]
-    paths:
-      - Cargo.lock
-      - Cargo.toml
-      - crates/**/Cargo.toml
-      - mise.toml
-      - .cargo/**
-      - .github/actions/setup/**
-      - .github/workflows/release-build.yml
   workflow_dispatch:
   # A pull request that changes a packaging input (the app bundle, its icons,
   # the release tasks, the manifests and lock file, the actions and the
@@ -75,7 +64,7 @@ jobs:
   # One macOS architecture per runner, in parallel: a fat-LTO release build of
   # both on one runner took about 41 minutes back to back. Each target has its
   # own Cargo cache entry (they share no build artifacts), saved by main runs
-  # (a push that changes a build input, or a dispatch); tag builds restore the
+  # (a dispatch on main); tag builds restore the
   # same key. The release checks run first, so a bad tag fails in minutes
   # instead of after the build.
   # Official plugins are not part of the app: it installs them from the
@@ -84,7 +73,7 @@ jobs:
   macos-build:
     name: macos-build-${{ matrix.arch }}
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -130,9 +119,7 @@ jobs:
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
           PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:app -- --binary
-      # A push only warms the cache; nothing downstream runs.
       - name: Upload binary
-        if: github.event_name != 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-binary-${{ matrix.target }}
@@ -146,7 +133,6 @@ jobs:
   # cache; lipo needs a Mac.
   macos-bundle:
     name: macos-bundle
-    if: github.event_name != 'push'
     needs: macos-build
     runs-on: macos-latest
     timeout-minutes: 20
@@ -211,7 +197,6 @@ jobs:
   # summary).
   linux-build:
     name: linux-build-${{ matrix.arch }}
-    if: github.event_name != 'push'
     continue-on-error: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -277,7 +262,6 @@ jobs:
   # block the macOS release, nor the other architecture.
   windows-build:
     name: windows-build-${{ matrix.arch }}
-    if: github.event_name != 'push'
     continue-on-error: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
@@ -530,7 +514,7 @@ jobs:
   package-sign:
     name: package-sign
     needs: [linux-build, windows-build]
-    if: ${{ always() && github.event_name != 'push' }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # An empty name means no environment: only a tag waits for release-client.
