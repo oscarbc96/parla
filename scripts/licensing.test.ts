@@ -23,7 +23,7 @@ function filesUnder(dir: string): string[] {
 // workspace, which has its own Cargo.toml.
 function manifests(): { path: string; license: string }[] {
   const paths: string[] = ["Cargo.toml", "plugins/client/Cargo.toml"];
-  for (const top of ["crates", "plugins/client/sdk-rust", "plugins/client/examples"]) {
+  for (const top of ["apps/desktop", "crates", "plugins/client/sdk-rust", "plugins/client/examples"]) {
     for (const file of filesUnder(top)) {
       if (file.endsWith("Cargo.toml")) paths.push(file);
     }
@@ -98,6 +98,7 @@ describe("licensing", () => {
       "plugins/client/examples/hello-command/Cargo.toml",
       "plugins/client/examples/todo-check/Cargo.toml",
     ]);
+    expect(manifests().map((m) => m.path)).toContain("apps/desktop/Cargo.toml");
     for (const { path, license } of manifests()) {
       if (path === "Cargo.toml") continue;
       const resolved = license === "workspace"

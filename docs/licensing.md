@@ -10,7 +10,7 @@ it.
 
 | What | Licence | Where it is stated |
 | --- | --- | --- |
-| App and host-side crates (`crates/`, 24 crates) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
+| App and host-side crates (`apps/desktop`, the app binary, plus the 27 crates under `crates/`) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
 | Plugin API (`crates/plugins/parla_client_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Plugin SDK (`plugins/client/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Example plugins (`plugins/client/examples/hello-command`, `plugins/client/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |

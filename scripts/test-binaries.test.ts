@@ -9,7 +9,8 @@ import { dirname, join } from "node:path";
 // running.
 const root = join(import.meta.dir, "..");
 
-const crates = [...new Bun.Glob("crates/**/tests/it.rs").scanSync({ cwd: root })]
+const crates = ["crates/**/tests/it.rs", "apps/*/tests/it.rs"]
+  .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })])
   .filter((f) => !f.includes("/target/"))
   .map((f) => dirname(dirname(f)))
   .sort();
@@ -19,6 +20,7 @@ type Target = { name?: string; path?: string };
 describe("integration test binaries", () => {
   test("the crates with a tests/it.rs are found", () => {
     expect(crates.length).toBeGreaterThan(0);
+    expect(crates).toContain("apps/desktop");
   });
 
   for (const crate of crates) {

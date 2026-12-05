@@ -219,34 +219,83 @@ fn every_member_inherits_the_workspace_version() {
         .as_array()
         .expect("workspace members");
     assert!(!members.is_empty());
+    let mut checked = 0usize;
     for member in members {
         let pattern = member.as_str().unwrap();
-        let path = root.join(pattern);
-        let manifests: Vec<std::path::PathBuf> = if pattern.contains('*') {
-            std::fs::read_dir(path.parent().unwrap_or(&root))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path().join("Cargo.toml"))
-                .filter(|p| p.exists())
-                .collect()
-        } else {
-            vec![path.join("Cargo.toml")]
-        };
+        let manifests = expand_member(&root, pattern);
+        assert!(
+            !manifests.is_empty(),
+            "member pattern {pattern} matches no manifest"
+        );
         for manifest in manifests {
-            if !manifest.exists() {
-                continue;
-            }
             let m: toml::Table = std::fs::read_to_string(&manifest).unwrap().parse().unwrap();
-            let Some(pkg) = m.get("package") else {
-                continue;
-            };
+            let pkg = m
+                .get("package")
+                .unwrap_or_else(|| panic!("{} has no [package]", manifest.display()));
             let ver = &pkg["version"];
             assert!(
                 ver.get("workspace").and_then(|v| v.as_bool()) == Some(true),
                 "{} does not use version.workspace = true: {ver}",
                 manifest.display()
             );
+            checked += 1;
+        }
+    }
+    let mut on_disk = Vec::new();
+    for top in ["apps", "crates"] {
+        find_manifests(&root.join(top), &mut on_disk);
+    }
+    assert_eq!(
+        checked,
+        on_disk.len(),
+        "members checked must equal the packages on disk: {on_disk:?}"
+    );
+}
+
+/// Expands a workspace member pattern whose segments are literal or a bare `*`.
+fn expand_member(root: &Path, pattern: &str) -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![root.to_path_buf()];
+    for segment in pattern.split('/') {
+        let mut next = Vec::new();
+        for dir in &dirs {
+            if segment == "*" {
+                let mut subs: Vec<_> = std::fs::read_dir(dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                subs.sort();
+                next.extend(subs);
+            } else {
+                next.push(dir.join(segment));
+            }
+        }
+        dirs = next;
+    }
+    dirs.into_iter()
+        .map(|d| d.join("Cargo.toml"))
+        .filter(|p| p.exists())
+        .collect()
+}
+
+fn find_manifests(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path
+            .file_name()
+            .is_some_and(|n| n == "target" || n == "node_modules" || n == "fuzz")
+        {
+            continue;
+        }
+        if path.is_dir() {
+            find_manifests(&path, out);
+        } else if path.file_name().is_some_and(|n| n == "Cargo.toml") {
+            out.push(path);
         }
     }
 }
