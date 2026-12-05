@@ -105,7 +105,7 @@ changelogs and tags:
 | iOS | `apps/ios` | `apps/ios/version.txt` | `apps/ios/CHANGELOG.md` | `ios-vX.Y.Z` |
 | Android | `apps/android` | `apps/android/version.txt` | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
-`apps/` and `crates/ffi` are excluded from the client release-please package,
+`apps/` and `crates/ffi` are excluded from the desktop release-please package,
 so a mobile commit does not bump the desktop version. In the other direction,
 each app package lists the bridge (`crates/ffi`, `crates/settings`,
 `crates/i18n` and the compiled-in settings and locale files) in

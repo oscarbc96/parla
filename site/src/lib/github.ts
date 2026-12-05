@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { GitHubChangelogEntry } from "@fumadocs/changelog/github";
-import { clientVersion, isClientTag } from "./release";
+import { desktopVersion, isDesktopTag } from "./release";
 import { fromCommits, parseReleasePr, type Unreleased } from "./unreleased";
 
 /**
@@ -40,14 +40,14 @@ export interface RawRelease {
 /**
  * A changelog entry plus the release's raw tag. `id` is the version the page
  * shows and anchors (`v0.0.8`); `tag` is what the API and compare URLs need
- * (`client-v0.0.8`).
+ * (`desktop-v0.0.8`).
  */
 export type ChangelogEntry = GitHubChangelogEntry & { tag?: string };
 
 export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
-  // Plugin, SDK and index releases share the repository; keep the client's.
+  // Plugin, SDK and index releases share the repository; keep the desktop app's.
   const tag = raw.tag_name ?? (typeof raw.id === "string" ? raw.id : undefined);
-  if (tag != null && !isClientTag(tag)) return undefined;
+  if (tag != null && !isDesktopTag(tag)) return undefined;
   if ("title" in raw || "content" in raw) {
     const date = raw.date ? new Date(raw.date) : new Date(0);
     return {
@@ -61,15 +61,17 @@ export function toEntry(raw: RawRelease): ChangelogEntry | undefined {
     };
   }
   if (raw.draft) return undefined;
-  // release-please names a client-v release "client: v0.0.8"; show the
+  // release-please names a desktop-v release "desktop: v0.0.8"; show the
   // version as the older v tags did.
-  const title = clientVersion(
-    (raw.name || raw.tag_name || "").trim().replace(/^client:\s*/, ""),
+  const title = desktopVersion(
+    (raw.name || raw.tag_name || "")
+      .trim()
+      .replace(/^(?:desktop|client):\s*/, ""),
   );
   if (!title) return undefined;
   const dateText = raw.published_at ?? raw.created_at ?? "";
   return {
-    id: raw.tag_name ? clientVersion(raw.tag_name) : String(raw.id ?? title),
+    id: raw.tag_name ? desktopVersion(raw.tag_name) : String(raw.id ?? title),
     tag: tag ?? undefined,
     title,
     date: dateText ? new Date(dateText) : new Date(0),
@@ -203,9 +205,9 @@ async function api<T>(path: string): Promise<T | undefined> {
   return (await res.json()) as T;
 }
 
-/** The head branch of the client's Release PR (`separate-pull-requests`). */
-export const clientReleaseBranch =
-  "release-please--branches--main--components--client";
+/** The head branch of the desktop app's Release PR (`separate-pull-requests`). */
+export const desktopReleaseBranch =
+  "release-please--branches--main--components--desktop";
 
 export interface PullSummary {
   title?: string;
@@ -216,15 +218,15 @@ export interface PullSummary {
 }
 
 /**
- * The client's open Release PR. Plugin Release PRs carry the same
- * `autorelease: pending` label; only the client's head branch counts.
+ * The desktop app's open Release PR. Plugin Release PRs carry the same
+ * `autorelease: pending` label; only the desktop app's head branch counts.
  */
-export function clientReleasePr(
+export function desktopReleasePr(
   pulls: PullSummary[] | undefined,
 ): PullSummary | undefined {
   return pulls?.find(
     (pull) =>
-      pull.head?.ref === clientReleaseBranch &&
+      pull.head?.ref === desktopReleaseBranch &&
       (pull.labels ?? []).some(
         (label) => label.name === "autorelease: pending",
       ),
@@ -257,11 +259,11 @@ async function fetchUnreleased(): Promise<Unreleased | undefined> {
   const released = await readReleasesFile(file);
   if (!released) return undefined;
 
-  // 1. The client's open release-please PR carries the proposed version and notes.
+  // 1. The desktop app's open release-please PR carries the proposed version and notes.
   const pulls = await api<PullSummary[]>(
-    `/pulls?state=open&head=${owner}:${clientReleaseBranch}&per_page=5`,
+    `/pulls?state=open&head=${owner}:${desktopReleaseBranch}&per_page=5`,
   );
-  const pr = clientReleasePr(pulls);
+  const pr = desktopReleasePr(pulls);
   if (pr) {
     const parsed = parseReleasePr(pr);
     if (parsed) return parsed;

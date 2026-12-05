@@ -226,7 +226,7 @@ pub fn update_ready_card(cx: &App, notice: &UpdateNotice) -> impl IntoElement {
     let theme = cx.theme();
     let colors = *theme.colors();
     let tokens = parla_tokens(theme);
-    let version = crate::updates::package::client_tag_version(&notice.tag)
+    let version = crate::updates::package::desktop_tag_version(&notice.tag)
         .map_or_else(|| notice.tag.clone(), |v| v.to_string());
     let button = |id: &'static str, label: String, primary: bool| {
         components::controls::compact(components::controls::button(

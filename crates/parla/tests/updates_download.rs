@@ -55,7 +55,7 @@ fn package(server: &MockServer, size: u64) -> UpdatePackage {
     };
     UpdatePackage {
         version: version(),
-        tag: "client-v0.6.0".to_string(),
+        tag: "desktop-v0.6.0".to_string(),
         dmg: asset(DMG, size),
         signature: asset(SIG, 0),
     }

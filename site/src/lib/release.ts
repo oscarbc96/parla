@@ -44,25 +44,25 @@ interface HistoryPayload extends ReleasePayload {
 }
 
 /**
- * Whether a release tag belongs to the Parla client: `client-v1.2.3` from
- * 0.0.8 on, `v1.2.3` before, optionally with a prerelease suffix such as
+ * Whether a release tag belongs to the Parla desktop app: `desktop-v1.2.3`, or the older
+ * `client-v1.2.3` and `v1.2.3`, optionally with a prerelease suffix such as
  * `-rc.1`. Plugin, SDK and index releases (`client-plugin-giphy-v1.0.0`,
  * `giphy-v0.2.0`, `plugin-sdk-v0.1.0`, `client-plugins-index`) share the repository's
- * releases; the site lists only the client.
+ * releases; the site lists only the desktop app.
  */
-export function isClientTag(tag: string | undefined | null): boolean {
+export function isDesktopTag(tag: string | undefined | null): boolean {
   return (
     typeof tag === "string" &&
-    /^(?:client-)?v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
+    /^(?:desktop-|client-)?v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)
   );
 }
 
 /**
- * The version a client tag shows on the site, `v1.2.3` for both tag forms;
+ * The version a desktop tag shows on the site, `v1.2.3` for both tag forms;
  * any other text is returned as is.
  */
-export function clientVersion(tag: string): string {
-  return isClientTag(tag) ? tag.replace(/^client-/, "") : tag;
+export function desktopVersion(tag: string): string {
+  return isDesktopTag(tag) ? tag.replace(/^(?:desktop|client)-/, "") : tag;
 }
 
 /** File name of the DMG in `dmgUrl`. */
@@ -134,10 +134,10 @@ export async function releaseHistory(path?: string): Promise<ReleaseEntry[]> {
     for (const entry of raw.flat() as HistoryPayload[]) {
       if (!entry || entry.draft || entry.prerelease) continue;
       const tag = entry.tag_name ?? entry.id;
-      if (tag !== undefined && !isClientTag(tag)) continue;
+      if (tag !== undefined && !isDesktopTag(tag)) continue;
       const name = entry.tag_name ?? entry.name ?? entry.id ?? entry.title;
       if (!name) continue;
-      const version = clientVersion(name);
+      const version = desktopVersion(name);
       const assets = Array.isArray(entry.assets) ? entry.assets : [];
       entries.push({
         version,
@@ -167,7 +167,7 @@ export async function releaseHistory(path?: string): Promise<ReleaseEntry[]> {
  * Latest installable macOS release, or `null` when none is available.
  * Reads `PARLA_RELEASE_FILE`, then `.release.json` in the current working
  * directory. Returns `null` for a missing file, a draft or pre-release, a
- * release that is not the client's, or a release without a universal DMG.
+ * release that is not the desktop app's, or a release without a universal DMG.
  */
 export async function latestRelease(
   path?: string,
@@ -180,10 +180,11 @@ export async function latestRelease(
     const raw = await readFile(file, "utf8");
     const data = JSON.parse(raw) as ReleasePayload;
     if (data.draft || data.prerelease) return null;
-    if (data.tag_name !== undefined && !isClientTag(data.tag_name)) return null;
+    if (data.tag_name !== undefined && !isDesktopTag(data.tag_name))
+      return null;
     const name = data.tag_name ?? data.name;
     if (!name) return null;
-    const version = clientVersion(name);
+    const version = desktopVersion(name);
     const assets = Array.isArray(data.assets) ? data.assets : [];
     const dmgs = pickDmgs(assets);
     const dmgUrl = dmgs.universal;

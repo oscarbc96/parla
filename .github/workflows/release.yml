@@ -1,12 +1,12 @@
 # Keeps one Release PR open per component (release-please,
-# release-please-config.json: the client `.` and each official plugin under
+# release-please-config.json: the desktop app `.` and each official plugin under
 # plugins/client/) and, when one merges, tags the commit and creates a draft GitHub
-# Release. A component releases only when its own files changed: the client
+# Release. A component releases only when its own files changed: the desktop app
 # excludes plugins/, and each plugin is its own path. A tag or Release made
 # with GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
 # each released component's workflow on its tag, and only those:
-# release-build.yml on `client-vX.Y.Z` (build, sign, publish; the
-# `release-client` environment admits only tags `client-v*`) and
+# release-build.yml on `desktop-vX.Y.Z` (build, sign, publish; the
+# `release-desktop` environment admits only tags `desktop-v*`) and
 # release-client-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
 # `release-client-plugin-<id>` environment admits only that plugin's tags).
 # The native apps are separate packages too: `ios-vX.Y.Z` starts ios-release.yml
@@ -97,7 +97,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Dispatch the client release build on its tag
+      - name: Dispatch the desktop release build on its tag
         if: needs.release-please.outputs.release_created == 'true'
         env:
           TAG: ${{ needs.release-please.outputs.tag_name }}

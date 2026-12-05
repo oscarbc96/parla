@@ -214,14 +214,14 @@ changes (`mise run site:check-shots`, part of `mise run lint`, fails otherwise).
 
 ## Releases
 
-The client and each official plugin release independently: each is its own
+The desktop app and each official plugin release independently: each is its own
 release-please component (`release-please-config.json`, with
 `separate-pull-requests`), with its own Release PR, changelog, tag and
 environment, and it releases only when a commit touches its own files.
 
 | Component | Path | Tag | Changelog | Environment |
 | --- | --- | --- | --- | --- |
-| `client` | `.` (excludes `plugins/`) | `client-vX.Y.Z` | `CHANGELOG.md` | `release-client` |
+| `desktop` | `.` (excludes `plugins/`) | `desktop-vX.Y.Z` | `CHANGELOG.md` | `release-desktop` |
 | `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
 | `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
@@ -233,7 +233,7 @@ version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
 
 When a Release PR merges, `release.yml` tags the commit, creates a draft
 release and dispatches only what released: `release-build.yml` on a
-`client-v` tag, and `release-client-plugin.yml` once per plugin tag (the
+`desktop-v` tag, and `release-client-plugin.yml` once per plugin tag (the
 plugins are found from release-please's `paths_released` output, so no
 workflow or task names a plugin; the official plugins are the directories
 under `plugins/client/` with a `plugin.toml`).
@@ -266,17 +266,17 @@ from the fetch, up to five times, then fails. GitHub drops a pending run when
 a third one queues, so each run also adds any published plugin release newer
 than what the index holds: a cancelled or failed update heals on the next
 plugin release. The app installs official plugins only from this index, so
-publish a plugin release before a client that offers it ships.
+publish a plugin release before a desktop app release that offers it ships.
 
 `last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
 in-app updater, `mise run release:version-check` and the release workflows
-accept only `client-v` tags for the client, so apps at 0.0.7 or older do not
-offer the first `client-v` release; install it by hand once. The site lists
+accept only `desktop-v` tags for the desktop app, so apps at 0.0.7 or older do not
+offer the first `desktop-v` release; install it by hand once. The site lists
 both tag forms by version (`v0.0.8`) and never lists plugin releases.
 
 `release-build.yml` packages each macOS variant (arm64, x86_64, universal) in
-one `macos-package` matrix job. On a `client-v` tag it runs in the
-`release-client` environment and signs, notarizes and update-signs the dmg;
+one `macos-package` matrix job. On a `desktop-v` tag it runs in the
+`release-desktop` environment and signs, notarizes and update-signs the dmg;
 anywhere else it has no environment and no secrets, signs with a throwaway
 self-signed certificate and uploads the dmg as `release-unsigned-dmg-<variant>`.
 
@@ -304,7 +304,7 @@ Control-click (right-click) Parla in Applications and choose **Open**, then
 ### Release signing with a Developer ID
 
 Needs a paid Apple Developer Program membership. All five secrets live in the
-tag-only `release-client` environment; never commit the files below or put them in the
+tag-only `release-desktop` environment; never commit the files below or put them in the
 repository.
 
 1. **Certificate.** In the Apple Developer portal (Certificates, Identifiers &
@@ -320,11 +320,11 @@ repository.
 3. **Secrets.**
 
    ```sh
-   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release-client
-   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release-client   # paste the .p12 password
-   gh secret set NOTARY_KEY_P8 --env release-client < AuthKey_<KEYID>.p8
-   gh secret set NOTARY_KEY_ID --env release-client --body "<KEYID>"
-   gh secret set NOTARY_ISSUER --env release-client --body "<issuer-id>"
+   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release-desktop
+   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release-desktop   # paste the .p12 password
+   gh secret set NOTARY_KEY_P8 --env release-desktop < AuthKey_<KEYID>.p8
+   gh secret set NOTARY_KEY_ID --env release-desktop --body "<KEYID>"
+   gh secret set NOTARY_ISSUER --env release-desktop --body "<issuer-id>"
    ```
 
    Then delete the local `.p12` and `.p8` copies, or keep them offline.
@@ -360,19 +360,19 @@ again. New installs open with no Gatekeeper prompt.
 The owner creates the self-signed certificate once with
 `mise run release:self-signed-cert -- <dir outside the repo>` and sets the
 `MACOS_SELF_SIGNED_P12` and `MACOS_SELF_SIGNED_PASSWORD` secrets it prints in
-the tag-only `release-client` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
+the tag-only `release-desktop` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
 into the app, so it is a repository variable:
 
 ```sh
 gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
-`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
+`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-desktop` environment, read by
 the `macos-package` and `package-sign` jobs, which enter that environment only
-on a `client-v` tag:
+on a `desktop-v` tag:
 
 ```sh
-gh secret set PARLA_UPDATE_SECRET_KEY --env release-client
+gh secret set PARLA_UPDATE_SECRET_KEY --env release-desktop
 ```
 
 Together they sign and verify the in-app update. The same key signs the Linux

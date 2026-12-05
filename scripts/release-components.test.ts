@@ -1,4 +1,4 @@
-// Covers the independent releases: the client and each official plugin are
+// Covers the independent releases: the desktop app and each official plugin are
 // separate release-please components (release-please-config.json, the
 // manifest), release.yml dispatches only the components that released,
 // release-client-plugin.yml builds and publishes one plugin, and
@@ -136,7 +136,7 @@ describe("release-please components", () => {
     }
   });
 
-  test("one Release PR per component: the client, every plugin and both mobile apps", () => {
+  test("one Release PR per component: the desktop app, every plugin and both mobile apps", () => {
     expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
     const expected = [".", ...MOBILE_APPS, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
@@ -206,7 +206,7 @@ describe("release-please components", () => {
         PATHS: JSON.stringify(["apps/ios", "."]),
         OUTPUTS: JSON.stringify({
           "apps/ios--tag_name": "ios-v0.0.1",
-          ".--tag_name": "client-v0.0.2",
+          ".--tag_name": "desktop-v0.0.2",
           "apps/android--tag_name": "android-v0.0.1",
         }),
       },
@@ -228,9 +228,9 @@ describe("release-please components", () => {
     expect(existsSync(join(root, ".github/workflows/mobile-release.yml"))).toBe(false);
   });
 
-  test("the client is component `client`, tags client-vX.Y.Z and ignores plugin commits", () => {
+  test("the desktop app is component `desktop`, tags desktop-vX.Y.Z and ignores plugin commits", () => {
     const app = config.packages["."];
-    expect(app.component).toBe("client");
+    expect(app.component).toBe("desktop");
     expect(app["include-component-in-tag"]).toBe(true);
     expect(app["exclude-paths"]).toEqual([
       "plugins",
@@ -302,7 +302,7 @@ describe("release-please components", () => {
 describe("release.yml dispatch", () => {
   const release = workflow("release.yml");
 
-  test("the client build runs only when the client released, on its tag", () => {
+  test("the desktop build runs only when the desktop app released, on its tag", () => {
     expect(release).toContain("if: needs.release-please.outputs.release_created == 'true'");
     expect(release).toContain('gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
   });
@@ -420,13 +420,13 @@ describe("release-client-plugin.yml", () => {
     );
   });
 
-  test("never touches the client build or the client environment", () => {
+  test("never touches the desktop build or the desktop environment", () => {
     const code = wf
       .split("\n")
       .filter((l) => !l.trimStart().startsWith("#"))
       .join("\n");
     expect(code).not.toContain("release-build.yml");
-    expect(code).not.toContain("environment: release-client\n");
+    expect(code).not.toContain("environment: release-desktop\n");
     expect(code).not.toContain("PARLA_UPDATE_SECRET_KEY");
   });
 });

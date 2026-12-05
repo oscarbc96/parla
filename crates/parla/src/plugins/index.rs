@@ -593,7 +593,7 @@ mod tests {
         );
         assert_eq!(tag_version("giphy", "client-plugin-giphy-v1.2"), None);
         assert_eq!(tag_version("giphy", "client-plugin-giphy-v1.2.3+b"), None);
-        assert_eq!(tag_version("giphy", "client-v1.2.3"), None);
+        assert_eq!(tag_version("giphy", "desktop-v1.2.3"), None);
     }
 
     #[test]

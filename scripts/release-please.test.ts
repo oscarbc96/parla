@@ -23,12 +23,12 @@ describe("release-please config", () => {
       .sort();
     expect(hidden).toEqual(["build", "chore", "ci", "refactor", "test"]);
   });
-  test("app tags are client-vX.Y.Z; draft and force-tag-creation are on", () => {
+  test("app tags are desktop-vX.Y.Z; draft and force-tag-creation are on", () => {
     expect(config["release-type"]).toBe("simple");
     expect(config["include-v-in-tag"]).toBe(true);
     expect(config["include-component-in-tag"]).toBeUndefined();
     const app = config.packages["."];
-    expect(app.component).toBe("client");
+    expect(app.component).toBe("desktop");
     expect(app["include-component-in-tag"]).toBe(true);
     expect(config["tag-separator"] ?? "-").toBe("-");
     expect(config.draft).toBe(true);
@@ -69,8 +69,8 @@ describe("release-please config", () => {
   test("no bootstrap-sha: the repo has no earlier release history to skip", () => {
     expect(config["bootstrap-sha"]).toBeUndefined();
   });
-  test("last-release-sha is the v0.0.7 release commit, the last one before client-v tags", () => {
-    // release-please finds no earlier client-v tag, so it starts the
+  test("last-release-sha is the v0.0.7 release commit, the last one before desktop-v tags", () => {
+    // release-please finds no earlier desktop-v tag, so it starts the
     // changelog after this commit (chore(main): release 0.0.7, #299).
     expect(config["last-release-sha"]).toBe("7ac63580418fa9fc7653cb3f0033abc20b2e368c");
   });

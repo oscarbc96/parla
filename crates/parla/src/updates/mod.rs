@@ -236,7 +236,7 @@ impl UpdateChecker {
         if !release.html_url.starts_with(RELEASES_PAGE_PREFIX) {
             return UpdateStatus::UpToDate;
         }
-        let Some(version) = package::client_tag_version(&release.tag_name) else {
+        let Some(version) = package::desktop_tag_version(&release.tag_name) else {
             crate::log::debug(&format!(
                 "update check: latest release {} is not an app release",
                 release.tag_name
@@ -265,9 +265,9 @@ pub fn should_show_available(version: &semver::Version, skip: Option<&str>) -> b
     match skip {
         None => true,
         Some(tag) => {
-            // Settings written before the `client-v` tags hold `v0.6.0`.
-            let skipped = tag
-                .strip_prefix(package::CLIENT_TAG_PREFIX)
+            // Settings written before the `desktop-v` tags hold `client-v0.6.0`
+            // or `v0.6.0`.
+            let skipped = package::strip_tag_prefix(tag)
                 .or_else(|| tag.strip_prefix('v'))
                 .unwrap_or(tag);
             match semver::Version::parse(skipped) {
@@ -759,7 +759,7 @@ pub fn notice_for(
         download_label: t!(l, "update-download").into_owned(),
         skip_label: t!(l, "update-skip").into_owned(),
         url: url.to_string(),
-        tag: package::client_tag(version),
+        tag: package::desktop_tag(version),
         phase,
         install_label,
         restart_label,

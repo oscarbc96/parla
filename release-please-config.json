@@ -58,7 +58,7 @@
   "packages": {
     ".": {
       "package-name": "parla",
-      "component": "client",
+      "component": "desktop",
       "include-component-in-tag": true,
       "initial-version": "0.0.1",
       "changelog-path": "CHANGELOG.md",
