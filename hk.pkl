@@ -21,6 +21,9 @@ exclude = List(
   // Verbatim upstream texts.
   "LICENSE",
   "CODE_OF_CONDUCT.md",
+  // A patch's blank context lines and a schema snapshot keep their exact bytes.
+  "apps/server/guest-page/patches/*.patch",
+  "apps/server/tests/fixtures/schema/sqlite.txt",
 )
 
 local steps_all = new Mapping<String, Step> {

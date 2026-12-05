@@ -245,6 +245,12 @@ fn every_member_inherits_the_workspace_version() {
     for top in ["apps", "crates"] {
         find_manifests(&root.join(top), &mut on_disk);
     }
+    // The server (and its guest page, extension and conformance crates) is its
+    // own cargo workspace with its own version, lockfile and release.
+    on_disk.retain(|m| {
+        let rel = m.strip_prefix(&root).unwrap_or(m);
+        !(rel.starts_with("apps/server") || rel.starts_with("crates/server"))
+    });
     assert_eq!(
         checked,
         on_disk.len(),

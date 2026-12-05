@@ -865,7 +865,8 @@ mod tests {
     #[test]
     fn every_socket_event_has_a_scope() {
         let src = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/core/protocol/src/realtime.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../crates/core/protocol/src/realtime.rs"),
         )
         .unwrap();
         let events = &src[src.find("Event / KnownEvent").unwrap()

@@ -549,7 +549,7 @@ impl ChatProvider for NativeProvider {
             Ok(HistoryPage {
                 messages: page.messages.into_iter().map(|m| self.msg(m)).collect(),
                 has_more: page.has_more,
-            thread_read: None,
+                thread_read: None,
             })
         })
     }

@@ -100,6 +100,9 @@ fn rust_and_data_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Provider folders whose name is an ordinary word core legitimately uses.
+const GENERIC_CODENAMES: [&str; 1] = ["native"];
+
 #[test]
 fn core_names_no_provider() {
     // The unofficial notice lives only in the provider catalog, so nothing in
@@ -115,6 +118,12 @@ fn core_names_no_provider() {
         if entry.path().is_dir() {
             codenames += 1;
             let name = entry.file_name().to_string_lossy().to_lowercase();
+            // Parla's own server provider is codenamed with a plain word that
+            // core uses for the in-process call surface (`NativeCallJoin`,
+            // `join_with: native`); only third-party brands are needles.
+            if GENERIC_CODENAMES.contains(&name.as_str()) {
+                continue;
+            }
             if !needles.contains(&name) {
                 needles.push(name);
             }

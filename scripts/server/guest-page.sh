@@ -44,7 +44,6 @@ CARGO=${CARGO:-cargo}
 PROFILE=${PARLA_GUEST_PAGE_PROFILE:-release}
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-server=$repo/apps/server
 page=$repo/apps/server/guest-page
 up=${PARLA_GUEST_UPSTREAM_DIR:-$page/.upstream/$REV}
 dist=$page/dist

@@ -41,7 +41,7 @@ if [ ! -f "$dist/index.html" ]; then
 fi
 
 version=$(awk '
-  /^\[package\]/ { p = 1; next }
+  /^\[(workspace\.)?package\]/ { p = 1; next }
   /^\[/ { p = 0 }
   p && /^version = / { v = $3; gsub(/"/, "", v); print v; exit }
 ' "$server/Cargo.toml")
@@ -51,9 +51,9 @@ if [ -z "$version" ]; then
 fi
 
 base="parla-server-${version}-${target}"
-out="$apps/server/target/release-assets"
+out="$server/target/release-assets"
 stage="$out/$base"
-targetdir=${CARGO_TARGET_DIR:-$apps/server/target}
+targetdir=${CARGO_TARGET_DIR:-$server/target}
 
 run() {
   if [ "$dry" = "1" ]; then
@@ -68,7 +68,7 @@ run mkdir -p "$out"
 
 run rm -rf "$stage"
 run mkdir -p "$stage"
-run cp "$targetdir/$target/release/parla-server" "$apps/server/LICENSE" "$stage/"
+run cp "$targetdir/$target/release/parla-server" "$server/LICENSE" "$stage/"
 run tar -C "$out" -czf "$out/$base.tar.gz" "$base/parla-server" "$base/LICENSE"
 run rm -rf "$stage"
 
