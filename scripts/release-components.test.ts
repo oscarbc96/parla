@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -25,11 +25,51 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 // The native apps are independent release-please components too.
 const MOBILE_APPS = ["apps/ios", "apps/android"];
 
+// Everything the FFI bridge compiles in: its crate and in-workspace
+// dependencies (walked from Cargo.toml path dependencies) plus every file those
+// crates pull in with include_str!/include_bytes!.
+function bridgeCrates(): string[] {
+  const seen = new Set<string>();
+  const visit = (dir: string) => {
+    if (seen.has(dir)) return;
+    seen.add(dir);
+    const toml = Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any;
+    const deps = { ...toml.dependencies, ...toml["build-dependencies"] };
+    for (const d of Object.values<any>(deps)) {
+      const path = typeof d === "object" ? d.path : undefined;
+      if (path) visit(normalize(join(dir, path)));
+    }
+  };
+  visit("crates/ffi");
+  return [...seen].sort();
+}
+function includedFiles(crates: string[]): string[] {
+  const out = new Set<string>();
+  const walk = (dir: string) => {
+    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".rs")) {
+        for (const m of read(p).matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g)) {
+          const target = normalize(join(dirname(p), m[1]));
+          if (!target.startsWith(`${dir.split("/").slice(0, 2).join("/")}/`)) out.add(target);
+        }
+      }
+    }
+  };
+  for (const c of crates) walk(join(c, "src"));
+  return [...out].sort();
+}
+const BRIDGE_CRATES = bridgeCrates();
+const BRIDGE_FILES = includedFiles(BRIDGE_CRATES);
+const BRIDGE_PATHS = [...BRIDGE_CRATES, ...BRIDGE_FILES];
+
 // The keys release-please's config schema allows
 // (googleapis/release-please schemas/config.json, ReleaserConfigOptions and
 // the top level), plus `component` and `package-name`, which the manifest
 // releaser reads per package but the schema does not list.
 const PACKAGE_KEYS = new Set([
+  "additional-paths",
   "always-update",
   "bump-minor-pre-major",
   "bump-patch-for-minor-pre-major",
@@ -101,7 +141,9 @@ describe("release-please components", () => {
     expect(config["separate-pull-requests"]).toBe(true);
     const expected = [".", ...MOBILE_APPS, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
-    expect(Object.keys(manifest).sort()).toEqual(expected);
+    // The apps are new packages: absent from the manifest, they start at
+    // `initial-version` with no compare link to a release that never existed.
+    expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !MOBILE_APPS.includes(p)));
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
   });
 
@@ -118,9 +160,17 @@ describe("release-please components", () => {
         expect(pkg["make-latest"]).toBe(false);
       });
 
+      test("is a new package: first release is 0.0.1 with no manifest entry", () => {
+        expect(manifest[path]).toBeUndefined();
+        expect(pkg["initial-version"]).toBe("0.0.1");
+      });
+
+      test("bridge crates and the files they compile in count as app changes", () => {
+        expect(pkg["additional-paths"]).toEqual(BRIDGE_PATHS);
+      });
+
       test("version file, manifest and changelog agree", () => {
         const version = read(`${path}/version.txt`).trim();
-        expect(version).toBe(manifest[path]);
         expect(version).toMatch(/^\d+\.\d+\.\d+$/);
         expect(existsSync(join(root, path, "CHANGELOG.md"))).toBe(true);
       });
@@ -533,5 +583,78 @@ describe("release:client-plugin-sign", () => {
     });
     expect(r.code).not.toBe(0);
     expect(Bun.file(`${fresh}.minisig`).size).toBe(0);
+  });
+});
+
+describe("mobile pipeline", () => {
+  const wf = (name: string) => Bun.YAML.parse(workflow(name)) as any;
+  const triggerPaths = (name: string) => {
+    const on = wf(name).on;
+    return [on.pull_request.paths, on.push.paths] as string[][];
+  };
+
+  test("the bridge's include_str! inputs are found", () => {
+    expect(BRIDGE_CRATES).toEqual(["crates/ffi", "crates/i18n", "crates/settings"]);
+    expect(BRIDGE_FILES).toContain("assets/settings/default.json");
+    expect(BRIDGE_FILES).toContain("assets/settings/initial_user_settings.jsonc");
+    expect(BRIDGE_FILES).toContain("i18n/locales.toml");
+  });
+
+  for (const name of ["ios.yml", "android.yml", "mobile-bindings.yml"]) {
+    test(`${name} runs when a bridge crate or compiled-in file changes`, () => {
+      for (const list of triggerPaths(name)) {
+        for (const c of BRIDGE_CRATES) expect(list, `${name}: ${c}`).toContain(`${c}/**`);
+        for (const f of BRIDGE_FILES) expect(list, `${name}: ${f}`).toContain(f);
+      }
+    });
+  }
+
+  test("mobile-bindings.yml lints the bridge with clippy, warnings denied", () => {
+    const runs = wf("mobile-bindings.yml").jobs.bindings.steps.map((s: any) => s.run ?? "");
+    expect(runs.some((r: string) => r.includes("mobile:clippy"))).toBe(true);
+    const task = read("mise-tasks/mobile/clippy");
+    expect(task).toContain("cargo clippy -p ffi --all-targets --all-features --locked -- -D warnings");
+  });
+
+  const stores = [
+    { file: "ios-release.yml", job: "ios-store", env: "release-ios", prefix: "ios-v" },
+    { file: "android-release.yml", job: "android-store", env: "release-android", prefix: "android-v" },
+  ];
+  for (const { file, job, env, prefix } of stores) {
+    describe(file, () => {
+      const w = wf(file);
+
+      test(`${job} runs only on a ${prefix}* tag with store set, never from a branch`, () => {
+        const j = w.jobs[job];
+        expect(j.environment).toBe(env);
+        expect(j.if).toBe(`inputs.store && startsWith(github.ref, 'refs/tags/${prefix}')`);
+      });
+
+      test(`${job} checks out the ref that passed the environment rule, not inputs.tag`, () => {
+        const checkout = w.jobs[job].steps.find((s: any) => (s.uses ?? "").startsWith("actions/checkout"));
+        expect(checkout.with.ref).toBe("${{ github.ref }}");
+      });
+
+      test("publish un-drafts the release without making it latest", () => {
+        const run = w.jobs.publish.steps.map((s: any) => s.run ?? "").join("\n");
+        expect(run).toContain('gh release edit "$TAG" --draft=false --latest=false');
+        expect(w.jobs.publish.permissions.contents).toBe("write");
+      });
+    });
+  }
+
+  test("iOS uploads its assets before un-drafting", () => {
+    const run = wf("ios-release.yml").jobs.publish.steps.map((s: any) => s.run ?? "").join("\n");
+    expect(run.indexOf("gh release upload")).toBeGreaterThanOrEqual(0);
+    expect(run.indexOf("gh release upload")).toBeLessThan(run.indexOf("gh release edit"));
+  });
+
+  test("Android never attaches unsigned APK/AAB to a release", () => {
+    const w = wf("android-release.yml");
+    const text = workflow("android-release.yml");
+    expect(w.jobs.publish.steps.map((s: any) => s.run ?? "").join("\n")).not.toContain("gh release upload");
+    const uploads = w.jobs.android.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(uploads).toEqual([]);
+    expect(text).not.toContain("download-artifact");
   });
 });

@@ -1,6 +1,7 @@
 # iOS releases are independent from the desktop client and Android: a tag
 # `ios-vX.Y.Z` (release-please package apps/ios) builds the XCFramework and
-# attaches it to that release. Manual dispatch can also upload to TestFlight.
+# attaches it to that release and publishes it. Manual dispatch on a tag can
+# also upload to TestFlight.
 name: iOS release
 
 on:
@@ -89,19 +90,23 @@ jobs:
           merge-multiple: true
       - name: Attach them to the release
         run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+      # release-please made the release as a draft; nothing else publishes it.
+      - name: Publish release
+        run: gh release edit "$TAG" --draft=false --latest=false --repo "$GITHUB_REPOSITORY"
 
   ios-store:
     name: ios-store
     needs: ios
-    if: inputs.store
+    # Only a tag run reaches the environment (its tag rule admits ios-v* only).
+    if: inputs.store && startsWith(github.ref, 'refs/tags/ios-v')
     runs-on: xcode-27
     timeout-minutes: 60
-    environment: app-store
+    environment: release-ios
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.ref }}
           persist-credentials: false
       - name: Use the latest Xcode
         run: |

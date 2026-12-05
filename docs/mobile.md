@@ -82,7 +82,10 @@ and GitHub release artifacts use `mobile-release` (fat LTO, one codegen unit);
 The app workflows are path-scoped and independent:
 
 - `.github/workflows/mobile-bindings.yml` runs only when the bridge or its
-  shared settings/i18n inputs change: `mobile:test` plus both generators.
+  shared settings/i18n inputs change (including the files they compile in:
+  `assets/settings/default.json`, `assets/settings/initial_user_settings.jsonc`,
+  `i18n/locales.toml`): `mobile:test`, `mobile:clippy` (clippy on `ffi`, warnings
+  denied) plus both generators. `ios.yml` and `android.yml` share those filters.
 - `.github/workflows/ios.yml` runs only for iOS changes and builds the
   XCFramework and simulator app.
 - `.github/workflows/android.yml` runs only for Android changes and builds the
@@ -103,28 +106,40 @@ changelogs and tags:
 | Android | `apps/android` | `apps/android/version.txt` | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
 `apps/` and `crates/ffi` are excluded from the client release-please package,
-so a mobile commit does not bump the desktop version. `release.yml` dispatches
+so a mobile commit does not bump the desktop version. In the other direction,
+each app package lists the bridge (`crates/ffi`, `crates/settings`,
+`crates/i18n` and the compiled-in settings and locale files) in
+`additional-paths`, so a bridge change releases both apps. Neither app is in
+`.release-please-manifest.json`: release-please treats them as new packages and
+starts at `initial-version` 0.0.1 without a compare link. `release.yml` dispatches
 `.github/workflows/ios-release.yml` or
 `.github/workflows/android-release.yml` only when that app's package released.
 The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
-Android release attaches the release APK and AAB. A tag made with
+Android release attaches nothing yet, because the tag build is unsigned and an
+unsigned APK/AAB is never published (the signed AAB goes to Google Play, see
+Stores). Both workflows publish the release (`gh release edit --draft=false
+--latest=false`) once their assets are uploaded, so a mobile release never stays
+a draft and never becomes the repository's latest release. A tag made with
 `GITHUB_TOKEN` starts no workflow of its own, so the dispatch is explicit.
 
 ## Stores
 
 Store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
-Play track. The store jobs use the approved `app-store` and `play-store`
-environments, so a branch or tag release never publishes by accident.
+Play track. The store jobs use the approved `release-ios` and `release-android`
+environments, which hold the store secrets and admit only `ios-v*` and
+`android-v*` tags (deployment tag rules). The store jobs also run only when
+`store` is set and the run's ref is such a tag, and they check out that ref, so
+a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 
 ### Apple App Store / TestFlight
 
 1. A paid Apple Developer team and an App Store Connect record for
    `com.justparla.parla`.
 2. An App Store Connect API key with App Manager access, stored in the
-   `app-store` environment as `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `release-ios` environment as `ASC_KEY_ID`, `ASC_ISSUER_ID`,
    `ASC_PRIVATE_KEY` (the `.p8` contents) and `APPLE_TEAM_ID`.
-3. Dispatch **iOS release** with `store: true`. It archives the Release build,
+3. Dispatch **iOS release** on an `ios-v*` tag with `store: true`. It archives the Release build,
    exports an App Store IPA with automatic signing through the API key and
    uploads it to TestFlight with `altool`. The first build needs the App Store
    listing (screenshots, privacy answers, age rating) before it can be
@@ -134,11 +149,11 @@ environments, so a branch or tag release never publishes by accident.
 
 1. A Play Console app for `com.justparla.parla` and a service account with
    release permissions.
-2. A release keystore, stored in the `play-store` environment as
+2. A release keystore, stored in the `release-android` environment as
    `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
-3. Dispatch **Android release** with `store: true` and a track. It builds a
+3. Dispatch **Android release** on an `android-v*` tag with `store: true` and a track. It builds a
    signed AAB (`versionCode` from the workflow run number) and uploads it with
    the upload-google-play action. The first release also needs the Play store
    listing and a manual rollout.

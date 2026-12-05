@@ -166,7 +166,15 @@
       "changelog-path": "CHANGELOG.md",
       "initial-version": "0.0.1",
       "make-latest": false,
-      "version-file": "version.txt"
+      "version-file": "version.txt",
+      "additional-paths": [
+        "crates/ffi",
+        "crates/i18n",
+        "crates/settings",
+        "assets/settings/default.json",
+        "assets/settings/initial_user_settings.jsonc",
+        "i18n/locales.toml"
+      ]
     },
     "apps/android": {
       "package-name": "android-app",
@@ -175,7 +183,15 @@
       "changelog-path": "CHANGELOG.md",
       "initial-version": "0.0.1",
       "make-latest": false,
-      "version-file": "version.txt"
+      "version-file": "version.txt",
+      "additional-paths": [
+        "crates/ffi",
+        "crates/i18n",
+        "crates/settings",
+        "assets/settings/default.json",
+        "assets/settings/initial_user_settings.jsonc",
+        "i18n/locales.toml"
+      ]
     }
   }
 }
