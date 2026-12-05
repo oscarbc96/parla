@@ -123,9 +123,21 @@ Next: [Sign in](/parla/docs/sign-in/).
 Each release on [GitHub Releases](https://github.com/oscarbc96/parla/releases)
 also has Linux and Windows packages for x86_64 (Intel and AMD) and arm64 (ARM);
 pick the one for your machine (`uname -m` prints `x86_64`, or `aarch64` for
-arm64). They are not signed: there are
+arm64). They are not code-signed: there are
 no certificates for them yet. Check a download against `SHA256SUMS` from the
 same release (`sha256sum --check --ignore-missing SHA256SUMS` on Linux).
+
+Each package also has a [minisign](https://jedisct1.github.io/minisign/)
+signature next to it, `<package>.minisig`, made with the same key that signs
+the macOS updates. Download both and run:
+
+```sh
+minisign -V -P RWSzNEMEjHkKwHSSKFDbNnymnw3Jupp1Ih/aXOQXkoGSyOTqLHRk+geH -m Parla-<version>-linux-x86_64.deb
+```
+
+It prints `Signature and comment signature verified` and a trusted comment
+`parla <version> <file name>`; check that it names the file you downloaded.
+
 macOS is the supported platform for now; on Windows and Linux some features
 depend on macOS, and notifications and media playback can differ.
 

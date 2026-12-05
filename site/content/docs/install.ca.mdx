@@ -129,9 +129,24 @@ Següent: [Inicia la sessió](/parla/ca/docs/sign-in/).
 Cada versió a [GitHub Releases](https://github.com/oscarbc96/parla/releases)
 també inclou paquets per a Linux i Windows en x86_64 (Intel i AMD) i arm64
 (ARM); tria el del teu ordinador (`uname -m` mostra `x86_64`, o `aarch64` per a
-arm64). No estan signats: encara
+arm64). No tenen signatura de codi: encara
 no hi ha certificats per a ells. Comprova una baixada amb el `SHA256SUMS` de la
-mateixa versió (`sha256sum --check --ignore-missing SHA256SUMS` a Linux). Per
+mateixa versió (`sha256sum --check --ignore-missing SHA256SUMS` a Linux).
+
+Cada paquet té també al costat una signatura de
+[minisign](https://jedisct1.github.io/minisign/), `<paquet>.minisig`, feta amb
+la mateixa clau que signa les actualitzacions de macOS. Baixa els dos i
+executa:
+
+```sh
+minisign -V -P RWSzNEMEjHkKwHSSKFDbNnymnw3Jupp1Ih/aXOQXkoGSyOTqLHRk+geH -m Parla-<versió>-linux-x86_64.deb
+```
+
+Mostra `Signature and comment signature verified` i un comentari de confiança
+`parla <versió> <nom del fitxer>`; comprova que anomena el fitxer que has
+baixat.
+
+Per
 ara, macOS és la plataforma amb suport; a Windows i Linux algunes funcions
 depenen de macOS i les notificacions i la reproducció multimèdia poden ser
 diferents.

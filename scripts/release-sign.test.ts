@@ -1,9 +1,9 @@
 // Covers the release signing tasks: signing-mode, keychain, sign, dmg, verify,
-// sums, update-sign and cleanup. The tasks run for real; the tools they call
+// sums, update-sign, package-sign and cleanup. The tasks run for real; the tools they call
 // (codesign, security, hdiutil, ...) are shims first on PATH that log their
 // argv and print the minimal output each task parses.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1304,6 +1304,167 @@ exit 0
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("trusted comment mismatch");
     expect(existsSync(`${dmg}.minisig`)).toBe(false);
+  });
+
+  test("a dmg needs the app, to check that it embeds the public key", () => {
+    const dir = makeTemp("parla-update-sign-");
+    const dmg = join(dir, "Parla-1.2.3-macos-universal.dmg");
+    writeFileSync(dmg, "dmg payload");
+    const tools = minisignShim(dir, "parla 1.2.3 Parla-1.2.3-macos-universal.dmg");
+    const out = run(["mise-tasks/release/update-sign", "--", dmg, "1.2.3"], {
+      env: { ...tools.env, PARLA_UPDATE_SECRET_KEY: "secret-key", PARLA_UPDATE_PUBLIC_KEY: "public-key" },
+    });
+    expect(out.code).toBe(2);
+    expect(out.stderr).toContain("usage:");
+    expect(tools.calls()).toEqual([]);
+  });
+
+  test("the key file is private and removed after signing", () => {
+    const dir = makeTemp("parla-update-sign-");
+    const tmp = join(dir, "tmp");
+    mkdirSync(tmp);
+    const pkg = join(dir, "Parla-1.2.3-linux-x86_64.deb");
+    writeFileSync(pkg, "deb payload");
+    const mode = join(dir, "observed-mode");
+    const tools = fakeTools(dir, {
+      minisign: `if [ "$1" = "-S" ]; then
+  key= out= prev=
+  for a in "$@"; do
+    [ "$prev" = "-s" ] && key=$a
+    [ "$prev" = "-x" ] && out=$a
+    prev=$a
+  done
+  ls -l "$key" | cut -c1-10 > ${sh(mode)}
+  printf 'untrusted comment: signature\\n' > "$out"
+  exit 0
+fi
+printf '%s\\n' 'Trusted comment: parla 1.2.3 Parla-1.2.3-linux-x86_64.deb'
+`,
+    });
+    const out = run(["mise-tasks/release/update-sign", "--", pkg, "1.2.3"], {
+      env: { ...tools.env, TMPDIR: tmp, PARLA_UPDATE_SECRET_KEY: "secret-key", PARLA_UPDATE_PUBLIC_KEY: "public-key" },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(readFileSync(mode, "utf8").trim()).toBe("-rw-------");
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+});
+
+describe("release package-sign", () => {
+  function minisign() {
+    const p = Bun.which("minisign");
+    if (!p) throw new Error("minisign is not installed; run `mise install` first");
+    return p;
+  }
+
+  function keyPair(dir: string) {
+    const pub = join(dir, "key.pub");
+    const key = join(dir, "key.key");
+    const gen = Bun.spawnSync([minisign(), "-G", "-W", "-p", pub, "-s", key, "-f"], { stdout: "pipe", stderr: "pipe" });
+    expect(gen.exitCode).toBe(0);
+    return { secret: readFileSync(key, "utf8"), publicKey: readFileSync(pub, "utf8").trim().split("\n")[1] };
+  }
+
+  const packages = [
+    "Parla-1.2.3-linux-x86_64.deb",
+    "Parla-1.2.3-linux-x86_64.AppImage",
+    "Parla-1.2.3-linux-arm64.deb",
+    "Parla-1.2.3-linux-arm64.AppImage",
+    "Parla-1.2.3-windows-x86_64-setup.exe",
+    "Parla-1.2.3-windows-arm64-setup.exe",
+  ];
+  const others = ["Parla-1.2.3-x86_64-unknown-linux-gnu.cdx.json", "Parla-9.9.9-linux-x86_64.deb", "notes.txt"];
+
+  function assets(dir: string) {
+    const d = join(dir, "assets");
+    mkdirSync(d);
+    for (const f of [...packages, ...others]) writeFileSync(join(d, f), `payload of ${f}`);
+    return d;
+  }
+
+  test("signs every Linux and Windows package of the version, and nothing else", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const tmp = join(dir, "tmp");
+    mkdirSync(tmp);
+    const { secret, publicKey } = keyPair(dir);
+    const d = assets(dir);
+    const out = run(["mise-tasks/release/package-sign", "--", d, "1.2.3"], {
+      env: { TMPDIR: tmp, PARLA_UPDATE_SECRET_KEY: secret, PARLA_UPDATE_PUBLIC_KEY: publicKey },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    for (const f of packages) {
+      const sig = join(d, `${f}.minisig`);
+      expect(existsSync(sig), f).toBe(true);
+      const v = Bun.spawnSync([minisign(), "-V", "-P", publicKey, "-m", join(d, f), "-x", sig], { stdout: "pipe", stderr: "pipe" });
+      expect(v.exitCode, f).toBe(0);
+      expect(new TextDecoder().decode(v.stdout), f).toContain(`Trusted comment: parla 1.2.3 ${f}`);
+    }
+    for (const f of others) expect(existsSync(join(d, `${f}.minisig`)), f).toBe(false);
+    expect(out.stdout).toContain("signed 6 packages");
+    expect(out.stdout + out.stderr).not.toContain(secret.trim().split("\n")[1]);
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  test("without a version it signs every package with the version in its name", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const { secret, publicKey } = keyPair(dir);
+    const d = assets(dir);
+    const out = run(["mise-tasks/release/package-sign", "--", d], {
+      env: { PARLA_UPDATE_SECRET_KEY: secret, PARLA_UPDATE_PUBLIC_KEY: publicKey },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toContain("signed 7 packages");
+    const old = "Parla-9.9.9-linux-x86_64.deb";
+    expect(readFileSync(join(d, `${old}.minisig`), "utf8")).toContain(`trusted comment: parla 9.9.9 ${old}\n`);
+    expect(readFileSync(join(d, `${packages[4]}.minisig`), "utf8")).toContain(`trusted comment: parla 1.2.3 ${packages[4]}\n`);
+  });
+
+  test("a signature of one package does not verify another", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const { secret, publicKey } = keyPair(dir);
+    const d = assets(dir);
+    const out = run(["mise-tasks/release/package-sign", "--", d, "1.2.3"], {
+      env: { PARLA_UPDATE_SECRET_KEY: secret, PARLA_UPDATE_PUBLIC_KEY: publicKey },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    const v = Bun.spawnSync(
+      [minisign(), "-V", "-P", publicKey, "-m", join(d, packages[0]), "-x", join(d, `${packages[1]}.minisig`)],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(v.exitCode).not.toBe(0);
+  });
+
+  test("without the secret key it signs nothing and says so", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const d = assets(dir);
+    const out = run(["mise-tasks/release/package-sign", "--", d, "1.2.3"], {
+      env: { PARLA_UPDATE_SECRET_KEY: "", PARLA_UPDATE_PUBLIC_KEY: "" },
+    });
+    expect(out.code).toBe(0);
+    expect(out.stderr).toContain("no update signing key");
+    expect(readdirSync(d).filter((f) => f.endsWith(".minisig"))).toEqual([]);
+  });
+
+  test("with no packages it exits 0 and says so", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const d = join(dir, "empty");
+    mkdirSync(d);
+    const out = run(["mise-tasks/release/package-sign", "--", d, "1.2.3"], {
+      env: { PARLA_UPDATE_SECRET_KEY: "x", PARLA_UPDATE_PUBLIC_KEY: "y" },
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(out.stdout).toContain("no Linux or Windows packages");
+  });
+
+  test("a wrong public key fails the run", () => {
+    const dir = makeTemp("parla-package-sign-");
+    const { secret } = keyPair(dir);
+    const other = keyPair(makeTemp("parla-package-sign-other-"));
+    const d = assets(dir);
+    const out = run(["mise-tasks/release/package-sign", "--", d, "1.2.3"], {
+      env: { PARLA_UPDATE_SECRET_KEY: secret, PARLA_UPDATE_PUBLIC_KEY: other.publicKey },
+    });
+    expect(out.code).toBe(1);
   });
 });
 

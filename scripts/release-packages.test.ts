@@ -4,7 +4,7 @@
 // build happens), the packager config they rely on, and the release workflow
 // jobs that run them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -495,16 +495,100 @@ describe("release workflow", () => {
       .join("\n");
   };
 
+  describe("package-sign", () => {
+    const j = jobs["package-sign"] ?? { steps: [] };
+    const uses = (job: any, action: string) => job.steps.filter((s: any) => (s.uses ?? "").startsWith(action));
+    const step = (name: string) => {
+      const s = j.steps.find((x: any) => x.name === name);
+      expect(s, name).toBeDefined();
+      return s;
+    };
+
+    test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-client only on a tag", () => {
+      expect(j.needs).toEqual(["linux-build", "windows-build"]);
+      expect(j.if).toBe("${{ always() && github.event_name != 'push' }}");
+      expect(j["runs-on"]).toBe("ubuntu-latest");
+      expect(j.permissions).toEqual({ contents: "read" });
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      for (const pattern of ["release-linux-*", "release-windows-*"]) {
+        const d = uses(j, "actions/download-artifact").find((s: any) => s.with.pattern === pattern);
+        expect(d, pattern).toBeDefined();
+        expect(d["continue-on-error"], pattern).toBe(true);
+        expect(d.with["merge-multiple"], pattern).toBe(true);
+        expect(d.with.path, pattern).toBe("target/release-assets");
+      }
+      const setup = uses(j, "jdx/mise-action")[0];
+      expect(setup.with.install_args).toBe("aqua:jedisct1/minisign");
+    });
+
+    test("the build jobs stay secret-free and outside any environment (they run on pull requests)", () => {
+      for (const name of ["linux-build", "windows-build"]) {
+        expect(jobs[name].environment, name).toBeUndefined();
+        expect(JSON.stringify(jobs[name]), name).not.toContain("secrets.");
+      }
+    });
+
+    test("the update key is read on a tag only; elsewhere a throwaway key signs", () => {
+      for (const s of j.steps) {
+        if (JSON.stringify(s).includes("secrets.")) expect(s.if, s.name).toBe(TAG);
+      }
+      const real = step("Sign packages");
+      expect(real.if).toBe(TAG);
+      expect(real.env.PARLA_UPDATE_SECRET_KEY).toBe("${{ secrets.PARLA_UPDATE_SECRET_KEY }}");
+      expect(real.env.PARLA_UPDATE_PUBLIC_KEY).toBe("${{ vars.PARLA_UPDATE_PUBLIC_KEY }}");
+      expect(real.run).toBe('mise run release:package-sign -- target/release-assets "$VERSION"');
+      const throwaway = step("Sign packages with a throwaway key");
+      expect(throwaway.if).toBe(NOT_TAG);
+      expect(JSON.stringify(throwaway)).not.toContain("secrets.");
+      expect(throwaway.run).toContain("minisign -G -W");
+      expect(throwaway.run).toContain("trap");
+      expect(throwaway.run).toContain("mise run release:package-sign -- target/release-assets");
+      const up = uses(j, "actions/upload-artifact");
+      expect(up.map((u: any) => u.with.name)).toEqual(["release-package-signatures"]);
+      expect(up[0].if).toBe(TAG);
+      expect(up[0].with.path).toBe("target/release-assets/*.minisig");
+    });
+
+    test("the throwaway step signs every package and leaves no key behind", () => {
+      const dir = mkdtempSync(join(tmpdir(), "parla-throwaway-sign-"));
+      const assets = join(dir, "target/release-assets");
+      mkdirSync(assets, { recursive: true });
+      const names = ["Parla-0.0.7-linux-x86_64.deb", "Parla-0.0.7-linux-x86_64.AppImage", "Parla-0.0.7-windows-arm64-setup.exe"];
+      for (const f of names) writeFileSync(join(assets, f), f);
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      // `mise run release:<task> -- args` runs the task file directly.
+      writeFileSync(join(bin, "mise"), `#!/bin/sh\nshift\ntask=$1\nshift\nexec sh ${sh(root)}/mise-tasks/release/\${task#release:} "$@"\n`);
+      chmodSync(join(bin, "mise"), 0o755);
+      const runnerTemp = join(dir, "runner");
+      mkdirSync(runnerTemp);
+      const script = join(dir, "step.sh");
+      writeFileSync(script, stepScript("package-sign", "Sign packages with a throwaway key"));
+      const p = Bun.spawnSync(["bash", "-eo", "pipefail", script], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: runnerTemp, TMPDIR: runnerTemp },
+      });
+      const err = new TextDecoder().decode(p.stderr);
+      expect(p.exitCode, err).toBe(0);
+      for (const f of names) {
+        expect(readFileSync(join(assets, `${f}.minisig`), "utf8"), f).toContain(`trusted comment: parla 0.0.7 ${f}\n`);
+      }
+      expect(readdirSync(runnerTemp)).toEqual([]);
+    });
+  });
+
   test("a Linux or Windows failure never blocks the macOS release", () => {
     expect(job("linux-build")).toContain("continue-on-error: true");
     expect(job("windows-build")).toContain("continue-on-error: true");
     const p = job("publish");
-    expect(p).toMatch(/needs: \[macos-package, linux-build, windows-build\]/);
+    expect(p).toMatch(/needs: \[macos-package, linux-build, windows-build, package-sign\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
       "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}",
     );
-    for (const step of ["Download Linux packages", "Download Windows installers"]) {
+    for (const step of ["Download Linux packages", "Download Windows installers", "Download package signatures"]) {
       const at = p.indexOf(`- name: ${step}`);
       expect(p.slice(at, p.indexOf("uses:", at)), step).toContain("continue-on-error: true");
     }
@@ -572,10 +656,15 @@ describe("release workflow", () => {
     "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
     "target/release-assets/Parla-1.2.3-macos-universal.dmg\n";
 
+  /** The update signatures package-sign writes for the packages in `files`. */
+  const sigsOf = (files: string[]) => files.filter((f) => !f.endsWith(".cdx.json")).map((f) => `${f}.minisig`);
+
   test("with every package built, publish lists, attests and reports them all", () => {
     const all = [...linuxX64, ...linuxArm, ...windowsX64, ...windowsArm];
-    const r = platformStep(all);
-    expect(r.assets).toEqual(all.map((f) => `target/release-assets/${f}`));
+    const r = platformStep([...all, ...sigsOf(all)]);
+    // Each platform's files, then its packages' signatures.
+    const expected = [linuxX64, linuxArm, windowsX64, windowsArm].flatMap((p) => [...p, ...sigsOf(p)]);
+    expect(r.assets).toEqual(expected.map((f) => `target/release-assets/${f}`));
     expect(r.output).toBe(
       "subjects<<EOF\n" +
         macSubjects +
@@ -611,6 +700,17 @@ describe("release workflow", () => {
     expect(r.summary).toContain("- windows-arm64: published");
   });
 
+  test("a package without its signature is still published, with a warning in the summary", () => {
+    const r = platformStep([...linuxX64, ...sigsOf(linuxX64).slice(0, 1), ...windowsX64, ...sigsOf(windowsX64)]);
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.deb.minisig");
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.AppImage");
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe.minisig");
+    expect(r.summary).toContain("- linux-x86_64: published, no .minisig for: target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n");
+    expect(r.summary).toContain("- windows-x86_64: published\n");
+    // Signatures are not attestation subjects.
+    expect(r.output).not.toContain(".minisig");
+  });
+
   test("a platform missing one of its files is skipped whole", () => {
     const r = platformStep([linuxX64[0], ...windowsX64]);
     expect(r.assets.some((f) => f.includes("linux"))).toBe(false);
@@ -632,9 +732,10 @@ describe("release workflow", () => {
     expect(paths).toContain("crates/parla/windows/**");
   });
 
-  test("the release notes say the Linux and Windows packages are not signed", () => {
+  test("the release notes say the Linux and Windows packages carry no code signature, only the update one", () => {
     const notes = wf.match(/^# [\s\S]*?\n(?=name:)/)![0];
-    expect(notes).toMatch(/Linux and Windows packages are not signed/);
+    expect(notes).toMatch(/Linux and Windows packages are not code-signed/);
+    expect(notes).toMatch(/\.minisig/);
     for (const page of ["install.mdx", "install.es.mdx", "install.ca.mdx"]) {
       const text = read(`site/content/docs/${page}`);
       expect(text, page).toContain("Parla-");
@@ -646,6 +747,9 @@ describe("release workflow", () => {
       }
       expect(text, page).not.toMatch(/linux-amd64|windows-x64/);
       expect(text, page).toMatch(/SmartScreen/);
+      // How to check a download's update signature, with the published key.
+      expect(text, page).toContain("minisign -V -P RWSzNEMEjHkKwHSSKFDbNnymnw3Jupp1Ih/aXOQXkoGSyOTqLHRk+geH");
+      expect(text, page).toContain(".minisig");
     }
   });
 });

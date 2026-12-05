@@ -353,14 +353,26 @@ gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
 `PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
-the `macos-package` job, which enters that environment only on a `client-v`
-tag:
+the `macos-package` and `package-sign` jobs, which enter that environment only
+on a `client-v` tag:
 
 ```sh
 gh secret set PARLA_UPDATE_SECRET_KEY --env release-client
 ```
 
-Together they sign and verify the in-app update.
+Together they sign and verify the in-app update. The same key signs the Linux
+and Windows packages: `linux-build` and `windows-build` run on pull requests
+too, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
+`mise run release:package-sign -- <dir> <version>`, which writes
+`<package>.minisig` next to every `.deb`, `.AppImage` and `-setup.exe` through
+`release:update-sign` (key in a umask 077 temporary file removed on exit,
+trusted comment `parla <version> <file name>`, checked with `minisign -V`
+before it is kept). `publish` uploads each signature next to its package and
+lists it in `SHA256SUMS`; a package without one is still published and named
+in the job summary. Off a tag, `package-sign` signs the same packages with a
+throwaway key and uploads nothing. The in-app updater does not download on
+Linux or Windows (it links to the release page), so these signatures are for
+users, as the install page explains.
 
 ## Rules
 
