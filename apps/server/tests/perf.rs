@@ -535,7 +535,7 @@ async fn server_performance_budgets() {
     for n in &notes {
         md.push_str(&format!("- {n}\n"));
     }
-    let out: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "target", "perf"]
+    let out: PathBuf = [env!("CARGO_MANIFEST_DIR"), "target", "perf"]
         .iter()
         .collect();
     std::fs::create_dir_all(&out).unwrap();

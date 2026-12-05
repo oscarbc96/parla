@@ -1,0 +1,132 @@
+---
+title: Deployment
+description: Reverse proxy and TLS, the public URL and path prefix, trusted proxies, a service manager and shutdown.
+---
+
+The server speaks plain HTTP on `server.listen` (default `127.0.0.1:8085`).
+Put a reverse proxy in front of it that terminates TLS (1.2 or newer), and run
+it under a service manager.
+
+## Public URL
+
+`server.public_url` is the address clients use. The server tells clients this
+address (in discovery, upload links and as the sign-in issuer), passkeys are
+bound to its host, and browser form posts must come from it. Behind a reverse
+proxy, set it to the proxy's address, with the path prefix if there is one:
+
+```toml
+[server]
+listen = "127.0.0.1:8085"
+public_url = "https://chat.example.org/parla"
+```
+
+`parla-server doctor` fails on plain `http` for a host that is not loopback:
+terminate TLS at the proxy. Without a public URL the server uses
+`http://<listen>`, which only suits a local test.
+
+With a path prefix, the server answers under the prefix and also at the root,
+so the proxy may keep or strip the prefix. Do not rewrite other paths.
+
+## Reverse proxy requirements
+
+- **WebSocket upgrade.** The event socket (`/v1/workspaces/{w}/events`) and,
+  with the media relay, call media (`/v1/media/{call}`) are WebSockets: pass
+  the `Upgrade` and `Connection` headers and use a read timeout longer than
+  the server's keepalive and a quiet call (several minutes at least).
+- **Request bodies.** Allow uploads up to your file limit and avoid buffering
+  them to disk.
+- **No caching** of `/v1/` responses. Pass `X-Request-Id` through unchanged.
+- **Browser headers.** Pass the browser's `Origin`, `Referer` and `Sec-Fetch-*`
+  headers unchanged: the sign-in and account pages refuse a form post whose
+  `Origin` is not the public URL's.
+- **Guest join page.** With guest links and a path prefix, also pass the two
+  root paths `/mic_encoder_worklet.js` and `/mic_encoder_bg.wasm` to the
+  server (see [Calls](/parla/docs/server/calls/#guest-links-and-the-join-page)).
+- **WebTransport** for calls uses its own UDP port and does not go through the
+  proxy.
+
+Caddy, with the server at the root of a host:
+
+```text
+chat.example.org {
+    reverse_proxy 127.0.0.1:8085
+}
+```
+
+nginx, with a `/parla` prefix:
+
+```nginx
+location /parla/ {
+    proxy_pass http://127.0.0.1:8085;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    client_max_body_size 100m;
+}
+```
+
+## Trusted proxies
+
+Sign-in throttling and rate limiting by address use the client's address. Behind
+a proxy every request comes from the proxy, so list the proxy's addresses in
+`server.trusted_proxies` (CIDR ranges); the server then believes the
+`X-Forwarded-For` header they send. With the list empty (the default) the
+header is ignored.
+
+```toml
+[server]
+trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
+```
+
+## Run under a service manager
+
+Run the server as its own user, under a service manager that confines it. The
+server reads the text of uploaded files for file search in a short-lived,
+resource-limited child process of the same binary, so confining the whole
+service confines that child too. A hardened systemd unit, as a starting point:
+
+```ini
+[Service]
+User=parla
+ExecStart=/usr/local/bin/parla-server --config /etc/parla/parla-server.toml serve
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/parla
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=2G
+TasksMax=256
+```
+
+Set `ReadWritePaths` to the data directory, and add `AF_UNIX` to
+`RestrictAddressFamilies` if the server talks to a local database or relay over
+a Unix socket.
+
+## Shutdown and drain
+
+`SIGTERM` and `SIGINT` start a drain:
+
+1. `/readyz` answers `503`, so a load balancer stops sending traffic.
+2. The listener stops accepting connections.
+3. Every event socket is closed with code `4010` ("going away"); clients
+   reconnect and resume where they left off.
+4. Requests in flight get `server.drain_seconds` (default 20) to finish.
+
+The exit status is `0` after a clean stop. Run one server process per data
+directory or database: two processes on one database, or on one SQLite file,
+are not supported.
+
+## Outbound access
+
+The server fetches the links people post to show previews, so it needs
+outbound network access. The fetcher never connects to private, loopback or
+link-local addresses unless you name the host in `previews.allow_hosts`, and
+only to ports 80 and 443 unless you add ports in `previews.allow_ports`. Set
+`previews.enabled = false` for a server without outbound access.

@@ -855,6 +855,7 @@ fn header_shows_the_live_huddle_pill_and_join_huddle(cx: &mut TestAppContext) {
             started: 0,
             created_by: None,
             is_dm: false,
+            webinar: None,
         },
     );
     let actions = components::HeaderActions {

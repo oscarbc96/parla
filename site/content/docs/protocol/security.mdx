@@ -1,0 +1,81 @@
+---
+title: "Hosting and security"
+description: "What the protocol guarantees for deployment, and its security considerations."
+---
+
+## 14. Hosting notes [#hosting-notes]
+
+Things the protocol guarantees so both deployment styles work.
+
+**Self-hosted**
+
+- Works on a single origin with a path prefix, behind any reverse proxy
+  that passes WebSocket upgrades. No wildcard DNS or certificate is needed.
+- Works with a private certificate authority: the client uses the operating
+  system's trust store.
+- Works with no outbound internet access. Link previews and email invites
+  are optional features that degrade, not requirements.
+- http is accepted for loopback only, so local evaluation needs no
+  certificate.
+- Disk-backed file storage needs no second service: upload and download
+  URLs point back at the API.
+
+**Moving and load shedding**
+
+- `api_url`, `events_url`, the OAuth endpoints, upload URLs, file redirects
+  and call join URLs may each be on different hosts, so the operator can
+  split identity, API, sockets and storage, or move the server to a new
+  address by changing its discovery document. Clients re-read discovery on
+  start, on a `421` response, on close code `4010`, and after repeated
+  connection failures, with the reconnect backoff as the limit.
+- `429` with `Retry-After`, `4008` and `4010` let the operator shed load or
+  restart the process without the client treating it as an error.
+
+## 15. Security considerations [#security-considerations]
+
+- TLS 1.2 or newer everywhere except loopback. The client does not offer a
+  "trust this certificate anyway" button.
+- The bearer token is sent only to `api_url`'s and `events_url`'s origin,
+  never in a URL and never across a redirect. The client refuses an
+  `events_url` that is not `wss` (loopback may use `ws`), and a later discovery
+  (after a `4010` close or a long outage) may move it only to the host and
+  port of the server address or to the host and port the first discovery
+  named. "Loopback" means the exact name `localhost` or an address that parses
+  as an IP address in a loopback range (`127.0.0.0/8`, `::1`); a name that
+  merely starts with `127.` is not loopback.
+- Client note on token storage: the provider hands renewed tokens to an
+  app-supplied sink. A sink failure is only logged: the tokens in memory stay
+  in use, and the provider's `tokens_unsaved()` turns `true` (nothing else
+  tells the app, and no core event carries it). The app MUST read
+  `tokens_unsaved()` when it registers the provider and after a renewal, and
+  ask the person to sign in again at the next start if tokens were not saved.
+- OAuth: PKCE `S256`, `state` and the `iss` check are mandatory. Endpoints
+  come from the issuer's own metadata, which defeats mix-up between servers
+  that share the public `client_id`. The loopback listener binds `127.0.0.1`
+  only, ignores anything but a `/callback` with the right `state`, and
+  closes after it or after a timeout.
+- Link previews make the server fetch URLs chosen by users. The fetcher
+  MUST refuse private, loopback and link-local addresses (including after
+  redirects and DNS resolution) unless the operator allows named hosts, and
+  MUST cap size and time.
+  Concretely: only `http` and `https`; ports 80 and 443 unless the operator
+  allows more; no credentials in the URL; resolve the name itself and connect
+  to the vetted address (no second resolution); refuse loopback, private,
+  link-local, shared (100.64.0.0/10), multicast, unspecified, reserved,
+  documentation and unique-local addresses, IPv6 forms that embed an IPv4
+  address, and the server's own addresses; check again at every redirect (at
+  most 3); send no cookies and no request body, with a user agent that names
+  the product and "link preview"; cap the time for the whole fetch, the
+  response size, and the content type (HTML for pages, PNG, JPEG, GIF or WebP
+  for images).
+- The server authorises every request and every delivered event; hiding a
+  control in the client is never the enforcement.
+- `404 not_found` instead of `403` where existence is private (private
+  channel ids, other users' files).
+- Content from the server is data: clients MUST NOT execute or load remote
+  content from message fields other than image and file URLs under
+  `api_url`, and link-preview images through the server's proxy
+  (`card.image_url` is always a server URL).
+- Rich text has no HTML anywhere.
+- End-to-end encryption is not in version 1. It is reserved as the
+  extension `dev.parla.e2ee`, which will carry its own fields ([§13](/parla/docs/protocol/extensions/)).

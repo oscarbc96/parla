@@ -7,7 +7,7 @@ publish = false
 description = "Parla chat server core"
 
 [features]
-# Embeds the call guest join page (S 8.6.10) from `server/guest-page/dist`
+# Embeds the call guest join page (S 8.6.10) from `apps/call-guest/dist`
 # (or `PARLA_GUEST_PAGE_DIST`), built by `mise run server:guest-page`.
 # Without it the server builds without the wasm toolchain and has no guest
 # links.

@@ -189,6 +189,7 @@ fn huddle() -> Huddle {
         started: 0,
         created_by: Some(uid("u2")),
         is_dm: false,
+        webinar: None,
     }
 }
 

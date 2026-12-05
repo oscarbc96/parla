@@ -1,0 +1,35 @@
+---
+title: "Extensions"
+description: "Namespaced endpoints, events, policies and errors added without changing the protocol."
+---
+
+An extension adds endpoints, events, policies, capabilities or error codes
+without changing this document. It is how features developed outside the
+reference server reach clients.
+
+- **Name.** Reverse-DNS style, owned by whoever controls the domain, for
+  example `com.example.wiki`. Names without a dot are
+  reserved for the core.
+- **Discovery.** Listed in `extensions` as `{ name, version, url }`. `url`
+  is the base for the extension's HTTP endpoints and MAY be on another host.
+  Conventionally it is `{api_url}/v1/ext/{name}`.
+- **Events.** Types are prefixed with the name:
+  `{"seq": 9, "type": "com.example.wiki/page_updated", ...}`. Unknown types are
+  ignored (R5), so an extension can ship before any client knows it.
+- **Policies, capabilities and extra fields** on core objects are prefixed
+  the same way (`com.example.wiki/can_edit`, `dev.parla.e2ee`,
+  a message field `dev.parla.e2ee/enc`). Core clients ignore them.
+- **Errors** use `{name}/{code}`.
+- **Authentication.** Extension endpoints on the API origin accept the same
+  bearer token. An extension on another origin MUST use its own token,
+  obtained from an endpoint on the API origin; the client never sends the
+  chat token elsewhere.
+- **What an extension MUST NOT do:** change the meaning of a core field,
+  endpoint or event; require a core client to understand it in order to
+  read or send ordinary messages; or make a core capability depend on it.
+  A client that knows no extensions is always a complete chat client.
+
+The reference server exposes matching seams: sign-in
+back ends (invisible to the protocol, R2), policy providers ([§7.2](/parla/docs/protocol/workspace/#bootstrap)), event
+observers, message hooks (which surface as ordinary errors and
+`message_deleted`) and extension routers (this section).

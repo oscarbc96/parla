@@ -217,6 +217,7 @@ async fn answered_elsewhere_stops_everything(cx: &mut TestAppContext) {
         started: 0,
         created_by: Some(uid("u2")),
         is_dm: true,
+        webinar: None,
     }));
     cx.run_until_parked();
     assert!(!active(cx));

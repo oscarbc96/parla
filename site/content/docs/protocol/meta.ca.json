@@ -1,0 +1,33 @@
+{
+  "title": "Protocol",
+  "description": "El protocol obert de Parla: com parla un client amb un servidor.",
+  "icon": "Network",
+  "root": true,
+  "pages": [
+    "index",
+    "discovery",
+    "versions",
+    "authentication",
+    "conventions",
+    "workspace",
+    "conversations-and-messages",
+    "people",
+    "files-and-search",
+    "kept-lists",
+    "calls",
+    "drafts-sidebar-sharing",
+    "automation",
+    "documents",
+    "clips-polls-lists",
+    "workflows",
+    "apps",
+    "activity-and-settings",
+    "email-and-access-logs",
+    "realtime",
+    "administration",
+    "capabilities",
+    "extensions",
+    "security",
+    "conformance"
+  ]
+}

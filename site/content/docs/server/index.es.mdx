@@ -1,0 +1,47 @@
+---
+title: Parla Server
+description: Un servidor de chat que ejecutas tú mismo, con la aplicación de escritorio Parla como cliente.
+---
+
+Parla Server es un servidor de chat que alojas en tu propia máquina. Reúne los
+espacios de trabajo, canales, mensajes directos, hilos, archivos, llamadas y
+aplicaciones de una organización en un solo proceso, con sus datos en un
+directorio que tú controlas (SQLite por defecto, PostgreSQL si lo prefieres).
+
+La aplicación de escritorio Parla se conecta a él como un proveedor más, junto a
+Slack. En Parla, elige **Añadir espacio de trabajo** (o la pantalla de inicio de
+sesión en el primer inicio), selecciona **Iniciar sesión en un servidor de Parla**
+y escribe la dirección del servidor, por ejemplo `chat.example.org`. Tu
+navegador abre la propia página de inicio de sesión del servidor, donde
+introduces tu contraseña y cualquier segundo paso; Parla nunca los ve. Una
+dirección de loopback como `127.0.0.1:8085` puede usar `http` sin cifrar;
+cualquier otra dirección debe ser `https`.
+
+Parla Server tiene el código fuente disponible bajo la Elastic License 2.0. El
+[protocolo de comunicación](/parla/es/docs/protocol/) es abierto, así que cualquiera puede escribir clientes
+y servidores para él.
+
+## Páginas
+
+- [Instalación y primer inicio](/parla/es/docs/server/install/): compila y
+  ejecuta el binario, crea el primer propietario, la línea de comandos y sus
+  códigos de salida.
+- [Configuración](/parla/es/docs/server/configuration/): el archivo, el entorno
+  y cada clave con su valor predeterminado.
+- [Despliegue](/parla/es/docs/server/deployment/): proxy inverso y TLS, la URL
+  pública, los proxies de confianza, un gestor de servicios y el apagado.
+- [Copias de seguridad y actualizaciones](/parla/es/docs/server/backup/): el
+  directorio de datos, la copia de seguridad, la restauración, las
+  actualizaciones y `doctor`.
+- [Almacenamiento](/parla/es/docs/server/storage/): PostgreSQL, almacenamiento de
+  objetos para los archivos y cifrado en reposo.
+- [Monitorización](/parla/es/docs/server/monitoring/): comprobaciones de estado,
+  métricas, registros e identificadores de petición.
+- [Inicio de sesión](/parla/es/docs/server/sign-in/): contraseñas, llaves de
+  acceso, tokens y los permisos de los bots y las aplicaciones.
+- [Llamadas](/parla/es/docs/server/calls/): el relé de medios, sus transportes,
+  los enlaces de invitado y el cifrado de extremo a extremo.
+- [Correo electrónico](/parla/es/docs/server/email/): el correo saliente y la
+  publicación por correo electrónico.
+- [Importación y exportación](/parla/es/docs/server/import-export/): el formato
+  de archivo y la importación de una exportación de chat genérica.

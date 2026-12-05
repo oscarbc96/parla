@@ -1,0 +1,158 @@
+---
+title: "Espacio de trabajo"
+description: "Los objetos de conversación y de miembro, y la llamada de arranque que carga un espacio de trabajo."
+---
+
+Todas las rutas de abajo están bajo `{api_url}/v1/workspaces/{workspace_id}` salvo
+que empiecen por `/v1`.
+
+## 7.1 Objetos [#objects]
+
+```json
+// Conversation
+{
+  "id": "c_01JD...",
+  "kind": "channel",
+  "name": "general",
+  "topic": "",
+  "purpose": "",
+  "is_member": true,
+  "is_archived": false,
+  "is_open": true,
+  "is_muted": false,
+  "peer": null,
+  "member_ids": [],
+  "member_count": 42,
+  "notify_level": "default",
+  "policies": null,
+  "group_id": null,
+  "created": 1763640000000000,
+  "last_read": 1763640100000000,
+  "latest": 1763640200000000,
+  "unread": true,
+  "mentions": 1
+}
+```
+
+`kind` es `channel`, `private`, `direct` o `group`. `peer` es el otro
+usuario de un `direct`. `member_ids` solo se rellena para `group`. `group_id`
+sitúa la conversación en un grupo de conversaciones (una carpeta o equipo, [§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations));
+`null` significa nivel superior. `policies`, cuando está presente, sustituye
+claves de las políticas del espacio de trabajo ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)) solo para esta conversación, por ejemplo un
+`retention_days` distinto o `can.upload` (una clave presente en el `can` de la
+sustitución, true o false, reemplaza el valor del espacio de trabajo; una clave
+ausente se hereda); el cliente aplica las mismas reglas con los valores
+sustituidos. `notify_level` es `default`, `all`, `mentions` o `none`. Los
+cuatro últimos campos son el estado de lectura del usuario que ha iniciado
+sesión: `latest` es el mensaje de nivel superior o de difusión más reciente,
+`unread` es `latest > last_read`, y las respuestas de hilo que no se difundieron
+no mueven ninguno de los dos (cuentan en el estado de no leído propio del hilo,
+[§8.4](/parla/es/docs/protocol/conversations-and-messages/#threads)). `mentions` es
+el número de mensajes desde `last_read` que mencionan al usuario ([§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text)),
+incluidas las respuestas de hilo, y se registra sean cuales sean los ajustes de
+silencio y de `notify_level` del usuario: esos solo indican al cliente qué
+mostrar. `is_general` (omitido cuando es false) marca el canal predeterminado
+de todo el espacio de trabajo, el único lugar donde funciona una mención
+`everyone` ([§8.7](/parla/es/docs/protocol/conversations-and-messages/#rich-text)).
+
+Los datos de directorio (los miembros, su estado y su no molestar) pertenecen a
+la organización; las conversaciones, incluidas las directas, pertenecen a un
+espacio de trabajo. Un cambio a nivel de organización se escribe en el registro
+de eventos de cada espacio de trabajo en el que está el usuario afectado.
+
+```json
+// Member
+{
+  "id": "u_01JD...",
+  "handle": "ada",
+  "display_name": "Ada",
+  "real_name": "Ada Lovelace",
+  "avatar_url": null,
+  "is_bot": false,
+  "deleted": false,
+  "role": "member",
+  "status": { "emoji": ":palm_tree:", "text": "Away", "expires": null },
+  "tz": "Europe/Madrid",
+  "in_call": false
+}
+```
+
+`role` es `owner`, `admin`, `member` o `guest`, o el nombre de un rol
+personalizado; el cliente trata los roles desconocidos como `member` para
+mostrarlos y se apoya en las políticas y en los errores del servidor para los
+permisos.
+
+**Roles.** Cada espacio de trabajo tiene exactamente un _propietario principal_,
+que puede transferirse ([§11](/parla/es/docs/protocol/administration/)), cualquier número de otros propietarios,
+administradores, miembros e invitados. Solo hay un tipo de invitado. Los
+propietarios y los administradores son administradores (`can.manage_workspace`);
+solo los propietarios ascienden y
+degradan a administradores, solo el propietario principal nombra o retira
+propietarios, los administradores gestionan miembros e invitados, nadie puede
+degradar, desactivar ni eliminar al propietario principal, y el último
+propietario no puede irse. Un invitado solo ve las conversaciones a las que se
+le añadió y puede tener fecha de caducidad ([§11](/parla/es/docs/protocol/administration/)).
+
+**Los espacios de trabajo están separados.** Un espacio de trabajo en el que una
+persona no está no existe para ella: cada llamada bajo él responde `404 not_found`, no
+`403`. Un id de un espacio de trabajo nunca se resuelve en otro, y los eventos
+nunca cruzan.
+
+## 7.2 Arranque [#bootstrap]
+
+`GET /bootstrap` devuelve todo lo necesario para pintar el espacio de trabajo:
+
+```json
+{
+  "self": "u_01JD...",
+  "workspace": { "id": "w_01JD...", "name": "Engineering", "icon_url": null },
+  "conversations": [ ... ],
+  "members": [ ... ],
+  "groups": [ { "id": "g_01JD...", "name": "Platform", "position": 0 } ],
+  "capabilities": ["threads", "edit", "delete", "typing", "presence", "search"],
+  "policies": {
+    "can": {
+      "create_channel": true, "create_private": true, "invite": false,
+      "delete_any": false, "upload": true, "use_broadcast": true,
+      "manage_workspace": false
+    },
+    "edit_window_s": null,
+    "delete_own": true,
+    "retention_days": null,
+    "history_days": null,
+    "external_links": "allow"
+  },
+  "prefs": { "dnd": { "enabled": false, "next_start": null, "next_end": null, "snooze_until": null, "schedule": null } },
+  "epoch": "e_01JD...",
+  "seq": 48213
+}
+```
+
+- `conversations` contiene todas las conversaciones en las que está el usuario,
+  más las conversaciones directas y de grupo abiertas. Los canales públicos a
+  los que el usuario no se ha unido se listan con `GET /conversations?filter=joinable`.
+- `members` PUEDE ser parcial en espacios de trabajo grandes (las personas que el
+  usuario probablemente verá primero). El resto se obtiene por id ([§9.1](/parla/es/docs/protocol/people/)) cuando el servidor
+  tiene la capacidad `member_lookup`; sin ella, `members` está completo.
+- `capabilities` es el conjunto efectivo para este usuario y este espacio de trabajo.
+- `policies` indica al cliente qué ofrecer. `can` contiene booleanos ya
+  resueltos **para este usuario**, así que el cliente no necesita conocer los
+  roles, personalizados o no; las demás claves son valores (`null` significa
+  «sin límite»). El cliente oculta o desactiva lo que una política prohíbe; el
+  servidor lo aplica de todos modos. **Las políticas son el punto de unión para
+  las reglas de la organización**: un servidor con reglas de retención, pérdida
+  de datos o tratamiento de enlaces las comunica aquí y el cliente no necesita
+  saber de dónde vienen. Las claves desconocidas se ignoran.
+- `history_days`, cuando está definido, es hasta dónde atrás permite leer el
+  servidor a este usuario. Las llamadas de historial no devuelven nada más
+  antiguo e informan de `has_more: false`; el cliente muestra que los mensajes
+  más antiguos no están disponibles y no lo trata como un hueco. Los mensajes en
+  caché más antiguos que la ventana se ocultan, no se eliminan.
+- `retention_days`, cuando está definido, es también un deber: el cliente DEBE
+  eliminar los mensajes y archivos en caché más antiguos que ese valor, y DEBE
+  eliminar el contenido en caché en `message_deleted` y `file_deleted`.
+- `epoch` nombra el registro de eventos al que pertenece este `seq` ([§10.2](/parla/es/docs/protocol/realtime/#the-log)).
+- `seq` es la posición del registro de eventos que refleja esta instantánea ([§10.2](/parla/es/docs/protocol/realtime/#the-log)): la
+  instantánea contiene el efecto de todos los eventos hasta `seq` y de ninguno
+  posterior. El cliente abre el socket de eventos con `after={seq}` y no se
+  pierde nada.

@@ -51,9 +51,9 @@ if [ -z "$version" ]; then
 fi
 
 base="parla-server-${version}-${target}"
-out="$server/target/release-assets"
+out="$apps/server/target/release-assets"
 stage="$out/$base"
-targetdir=${CARGO_TARGET_DIR:-$server/target}
+targetdir=${CARGO_TARGET_DIR:-$apps/server/target}
 
 run() {
   if [ "$dry" = "1" ]; then

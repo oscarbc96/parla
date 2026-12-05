@@ -1,0 +1,14 @@
+---
+title: "Versions and compatibility"
+description: "Integer protocol versions, additive changes and what a client does without a shared version."
+---
+
+- The protocol version is an integer. All HTTP paths in this document are
+  under `{api_url}/v1`; the event socket is under `{events_url}/v1`.
+- A breaking change makes version 2 under `/v2`. A server MAY serve several
+  versions; the client picks the highest it shares with
+  `protocol.versions`.
+- Within a version, changes are additive only (R5). New optional behaviour is
+  always announced by a new capability string.
+- A client that shares no version with the server shows "this server needs a
+  newer Parla" (or older) and stops.

@@ -1,0 +1,75 @@
+---
+title: Monitorización
+description: Comprobaciones de estado y de disponibilidad, métricas de Prometheus, registros e identificadores de petición.
+---
+
+## Estado y disponibilidad
+
+| Ruta           | Respuesta                                                                                                                                 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz` | `200` mientras el proceso está en marcha.                                                                                                 |
+| `GET /readyz`  | `200` cuando la base de datos responde y las migraciones están al nivel de este binario; `503` durante el vaciado o cuando no está listo. |
+
+Apunta un balanceador de carga a `/readyz`, y un supervisor de procesos o una
+sonda de actividad a `/healthz`.
+
+## Métricas
+
+`/metrics` sirve texto de Prometheus. Está desactivado salvo que definas una de
+estas claves:
+
+- Solo `metrics.token`: `/metrics` se sirve en el listener principal y requiere
+  `Authorization: Bearer <token>`.
+- `metrics.listen`: un segundo listener en esa dirección sirve `/metrics`,
+  `/healthz` y `/readyz` (solo requiere el token si hay uno definido), y el
+  listener principal responde `404` para `/metrics`. Vincúlalo a una interfaz
+  privada.
+
+```toml
+[metrics]
+listen = "127.0.0.1:9185"
+```
+
+Series:
+
+| Serie                                              | Significado                                                                            |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `parla_http_requests_total{route,status}`          | Peticiones por plantilla de ruta y estado.                                             |
+| `parla_http_request_duration_seconds`              | Histograma de duración de las peticiones por plantilla de ruta.                        |
+| `parla_open_sockets`                               | Sockets de eventos conectados.                                                         |
+| `parla_events_appended_total`                      | Eventos escritos en el registro.                                                       |
+| `parla_fanout_queue_depth`                         | Tramas en cola para los sockets.                                                       |
+| `parla_slow_consumer_cuts_total`                   | Sockets cerrados porque el cliente era demasiado lento.                                |
+| `parla_db_busy_total`                              | Operaciones de base de datos que fallaron porque la base de datos siguió ocupada.      |
+| `parla_blob_bytes`                                 | Bytes de los archivos almacenados.                                                     |
+| `parla_jobs_pending`                               | Tareas en segundo plano a la espera de ejecutarse.                                     |
+| `parla_job_runs_total`, `parla_job_failures_total` | Ejecuciones y fallos de las tareas en segundo plano.                                   |
+| `parla_auth_failures_total`                        | Eventos de autenticación e inicio de sesión fallidos.                                  |
+| `parla_security_events_total{event}`               | Eventos de seguridad del inicio de sesión por tipo.                                    |
+| `parla_link_previews_attached_total`               | Tarjetas de previsualización de enlaces adjuntadas.                                    |
+| `parla_link_preview_queue_dropped_total`           | Mensajes cuyas previsualizaciones de enlaces se omitieron porque la cola estaba llena. |
+| `parla_draining`                                   | `1` mientras el servidor se vacía.                                                     |
+
+Las etiquetas son solo plantillas de ruta, códigos de estado y tipos de evento;
+ningún identificador.
+
+## Registros
+
+Los registros van a la salida de error estándar. `log.format = "text"` (por
+defecto) escribe líneas legibles; `log.format = "json"` escribe un objeto por
+línea con `ts`, `level`, `msg` y campos. `log.level` es `error`, `warn`, `info`
+(por defecto) o `debug`.
+
+- Una línea de petición tiene el método, la plantilla de ruta, el estado, la
+  duración y el identificador de petición. Las líneas de petición son `info`;
+  las peticiones de estado y de métricas son `debug`.
+- Los eventos de seguridad del inicio de sesión van al mismo flujo con `msg`
+  definido como `security` y el tipo en el campo `event`.
+- Los registros nunca contienen el texto de los mensajes, nombres de archivo,
+  tokens, direcciones de correo electrónico ni cadenas de consulta.
+
+## Identificadores de petición
+
+Cada respuesta lleva una cabecera `X-Request-Id` con el identificador que
+también aparece en su línea de registro, para poder relacionar el informe de un
+usuario con la línea. Deja que el proxy inverso pase la cabecera sin cambios.

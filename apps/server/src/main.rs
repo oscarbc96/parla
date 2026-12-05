@@ -1,5 +1,5 @@
 //! `parla-server`: serves one organisation from a data directory. See
-//! `parla-server --help` and `server/docs/operations.md`.
+//! `parla-server --help` and `docs/server/operations.md`.
 
 use std::process::ExitCode;
 

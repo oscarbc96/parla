@@ -1,0 +1,98 @@
+---
+title: Storage
+description: PostgreSQL instead of SQLite, object storage for files, and encryption at rest.
+---
+
+By default the server keeps its database in a SQLite file and uploaded files
+in the data directory. Either can move: the database to PostgreSQL, the files
+to an S3-compatible object store.
+
+## PostgreSQL
+
+```toml
+[storage]
+backend = "postgres"
+postgres_url_file = "/etc/parla/postgres-url"
+postgres_pool = 8
+postgres_tls = "require"
+```
+
+`storage.backend = "postgres"` keeps the database in PostgreSQL 15 or newer.
+Every feature works on it, and full-text search uses PostgreSQL's own text
+search. `storage.postgres_url` is the connection string
+(`postgresql://user:password@host:5432/dbname`); read it from a file with
+`postgres_url_file`. `postgres_tls = "require"` verifies the database's
+certificate against the system roots; `disable` is only for a trusted network.
+
+- `parla-server migrate` and `parla-server doctor` work on PostgreSQL too; the
+  schema is migrated when `serve` starts, unless you pass `--no-migrate`.
+- Back up and restore the database with PostgreSQL's own tools (`pg_dump` and
+  `pg_restore`, or physical backups). `parla-server backup` and `restore`
+  handle only SQLite and refuse with PostgreSQL storage.
+- `parla-server export` and `import` work on both, so they move an
+  organisation from SQLite to PostgreSQL or back; see
+  [Import and export](/parla/docs/server/import-export/).
+- Run one server process on a database: two processes on one database are not
+  supported.
+
+## Object storage for files
+
+```toml
+[blobs]
+backend = "s3"
+s3_endpoint = "https://objects.example.org"
+s3_region = "us-east-1"
+s3_bucket = "parla"
+s3_prefix = "parla/"
+s3_access_key_file = "/etc/parla/s3-access-key"
+s3_secret_key_file = "/etc/parla/s3-secret-key"
+```
+
+`blobs.backend = "s3"` keeps file contents in any S3-compatible object store.
+The bucket must exist. `s3_path_style` (default `true`) addresses the bucket as
+`endpoint/bucket/key`; set it to `false` for `bucket.endpoint/key`. `s3_sse`
+asks the store to encrypt as well. Large files and export archives are
+uploaded in parts of `s3_part_size_mib` MiB. Run `parla-server doctor` to check
+that the bucket answers and the credentials are accepted. Encryption at rest
+applies on top of either back end, with the same keys.
+
+## Encryption at rest
+
+Off unless `encryption.master_key` is set (`doctor` says which). With a key,
+the server encrypts uploaded files, seals the secrets it must read back (such
+as authenticator-app secrets and the signing secrets of event subscriptions)
+and adds a pepper to password hashes. The database itself (message text,
+names, the search index, including the text read out of files) is not
+encrypted by the server: put it on an encrypted volume for that.
+
+1. Make a key and keep it outside the data directory, with a copy somewhere
+   else. Without it the files cannot be read.
+
+   ```sh
+   head -c 32 /dev/urandom | base64 > /etc/parla/master.key
+   chmod 600 /etc/parla/master.key
+   ```
+
+2. Set `encryption.master_key_file = "/etc/parla/master.key"` (or
+   `PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`).
+3. For data written before the key existed: stop the server and run
+   `parla-server admin rotate-key`. It seals the plaintext secrets, encrypts the
+   older files and vacuums the database so the old plaintext is gone from the
+   file. Until then both kinds are read as they are (`doctor` shows the mix),
+   and password hashes are upgraded one by one at the next sign-in.
+
+Back up the key separately from backups of the data: a backup holds the
+encrypted files and the wrapped data keys, and is useless without the key. A
+wrong or missing key stops the server at start with an error that names the
+setting and never prints the key.
+
+### Rotating the master key
+
+1. Put the new key in `encryption.master_key` and the old one in
+   `encryption.previous_master_keys`.
+2. Stop the server and run `parla-server admin rotate-key`. It re-wraps the
+   data keys under the new key and rewrites no file.
+3. Remove the old key from the configuration.
+
+`rotate-key --new-data-key` also starts a new data key generation: new files
+and secrets use it, older ones are still read with theirs.

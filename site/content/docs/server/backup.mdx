@@ -1,0 +1,82 @@
+---
+title: Backup and upgrades
+description: The data directory, backups, restores, upgrades and doctor.
+---
+
+## Data directory
+
+`server.data_dir` (default `parla-data`, relative to the configuration file)
+holds everything the server keeps with the default SQLite storage:
+
+```text
+parla-data/                0700
+  parla-server.lock        process lock (serve, migrate, restore, admin, import)
+  org.db                   the organisation's SQLite database (WAL mode)
+  org.db-wal, org.db-shm   SQLite's journal; never copy these by hand
+  files/                   uploaded files, named by their SHA-256, and temporary files
+  preview-images/          link preview images fetched by the server (a cache)
+```
+
+Keep the directory at mode 0700. Do not copy it while the server runs: use
+`parla-server backup`. With PostgreSQL storage or object storage the database
+or the files live elsewhere; see [Storage](/parla/docs/server/storage/).
+
+## Backup
+
+```sh
+parla-server backup /backups/parla-2026-11-20                # database and files
+parla-server backup /backups/parla-2026-11-20 --blobs list   # database, list of files only
+parla-server backup /backups/parla-2026-11-20 --blobs skip   # database only
+```
+
+- The database is copied with SQLite's online backup API: the copy is
+  consistent and the backup is safe while the server is serving. Each copy is
+  checked with `PRAGMA integrity_check`.
+- `manifest.json` in the backup records the format, the schema level, and the
+  size and SHA-256 of every database.
+- Files never change once written and are named by their hash. With
+  `--blobs copy` (the default) they are copied after the database snapshot, so
+  every file the snapshot refers to is there. With `--blobs list` the bytes are
+  not copied; `blobs.list` lists each path and size, so a file-level tool
+  (rsync, filesystem snapshots, object store versioning) can carry them.
+- The target must not exist or must be empty; it is created with mode 0700.
+
+A sensible schedule is daily, kept for 30 days, with a copy on another machine.
+Test a restore from time to time. With encryption at rest, back up the master
+key separately: a backup without it cannot be read.
+
+## Restore
+
+```sh
+parla-server restore /backups/parla-2026-11-20           # into an empty data directory
+parla-server restore /backups/parla-2026-11-20 --force   # replace what is there
+```
+
+Stop the server first. Restore checks every database against the manifest (a
+damaged backup is refused), takes the data directory's lock (a running server
+refuses it) and refuses a data directory that is not empty unless you pass
+`--force`. Connected clients then reset and reload, because the history they
+hold may no longer match. After a `--blobs list` or `--blobs skip` backup, put
+the files back under `files/` before you start the server.
+
+## Upgrade
+
+1. `parla-server backup` the current data.
+2. Replace the binary and restart. Migrations run at start.
+3. To know beforehand, run `parla-server migrate --check`: exit `0` when the
+   database is current, `4` when migrations are pending, `1` when the database
+   is newer than the binary.
+
+Patch and minor versions are compatible on disk within a major version. A
+database written by a newer binary is refused; going back to an older version
+means restoring a backup taken before the upgrade. For deployments that run
+migrations as a separate step, `parla-server migrate` applies them and
+`serve --no-migrate` refuses to start while any are pending.
+
+## Doctor
+
+`parla-server doctor` checks the configuration, the data directory and its
+permissions, database integrity and the migration level, encryption at rest,
+the blob store, the mail settings (without connecting), the clock and the
+public URL. It prints one line per check and exits non-zero when something is
+wrong. Run it after every configuration change and after an upgrade.

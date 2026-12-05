@@ -1,0 +1,170 @@
+---
+title: "Llistes que l'usuari desa"
+description: "Elements desats, fixats, marcadors, estrelles, recordatoris, missatges programats i paraules clau."
+---
+
+| Funcionalitat         | Capacitat        | Crides                                                                                                            |
+| --------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Fixats                | `pins`           | `GET /conversations/{c}/pins`, `PUT`/`DELETE /conversations/{c}/pins/{ts}`                                        |
+| Marcadors             | `bookmarks`      | `GET`/`POST /conversations/{c}/bookmarks`, `PATCH`/`DELETE .../{id}`                                              |
+| Desats per a més tard | `saved`          | `GET /saved`, `PUT`/`DELETE /saved/{c}/{ts}`                                                                      |
+| Missatges programats  | `scheduled_send` | `GET`/`POST /scheduled`, `PATCH`/`DELETE /scheduled/{id}`, `POST /scheduled/{id}/send`                            |
+| Recordatoris          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
+| Emoji personalitzat   | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
+
+Formes (les llistes fan servir [§6.6](/parla/ca/docs/protocol/conventions/#pagination); les crides de creació porten `idempotency_key`):
+
+- Fixat: `{ message, pinned_by, pinned_at }`.
+- Marcador: `{ id, title, url, emoji, position }`; la creació i l'edició porten
+  `title`, `url`, `emoji`, `position`.
+- Element desat: `{ message, saved_at, due, state }` amb `state` `open`,
+  `done` o `archived`; `PUT` porta `{ due, state }`.
+- Programat: `{ id, conversation, thread_root, content, text, post_at, failed, failure }`;
+  la creació porta el cos de `POST .../messages` més `conversation` i
+  `post_at`.
+- Recordatori: `{ id, text, at, recurrence, creator, user, complete, message }`
+  (`complete` és un booleà);
+  la creació porta `{ text, at, recurrence, user, message }` on `at` és un
+  `ts` (el client resol "demà a les 9" ell mateix), `recurrence` és `null`,
+  `daily`, `weekdays`, `weekly`, `monthly` o `yearly`, i `message` és un
+  `{ conversation, ts }` opcional.
+- Emoji: `{ name, url, alias_for, creator }`; la creació porta
+  `{ name, file }` o `{ name, alias_for }`.
+
+## 9.4.1 Regles de les llistes desades [#kept-list-rules]
+
+Allà on la taula anterior no diu res, els servidors es comporten així.
+
+- **Fixats.** `PUT` i `DELETE /conversations/{c}/pins/{ts}` responen `204`,
+  requereixen pertinença (`403 not_member` en un canal públic, `404` en un de
+  privat) i `policies.can.pin` (`403`, `detail.policy` `pin`; els convidats no
+  la tenen); també són idempotents: fixar el que ja està fixat, o desfixar el que
+  no ho està, no canvia res i no envia res. Només es poden fixar missatges
+  d'usuari i de webhook (`400` en cas contrari); un missatge inexistent o
+  eliminat és `404`. Una conversa té com a màxim 100 fixats (`413 too_large`).
+  Fixar publica un missatge de sistema ("X ha fixat un missatge en aquesta
+  conversa."); desfixar no en publica cap. Tots dos envien `message_updated`
+  (el missatge sencer, amb `pinned` canviat) i `pins_changed` a la conversa.
+  `GET .../pins` és obert a qualsevol que pugui llegir la conversa i llista els
+  fixats del més nou al més antic (`limit` per defecte 50, com a màxim 200,
+  `cursor` opac). Eliminar un missatge fixat en treu el fixat i envia
+  `pins_changed`. `Message.pinned` és cert per a cada lector d'un missatge
+  fixat; `Message.saved` és el del mateix lector.
+- **Marcadors.** Els membres afegeixen, editen, reordenen i eliminen marcadors
+  (`201` en crear, `404` per a un identificador desconegut); els lectors els
+  llisten. `title` fa d'1 a 100 caràcters, `url` és una adreça `http`, `https`
+  o `mailto` de com a màxim 2000 caràcters sense espais, i `emoji` és un emoji
+  d'estil reacció. Les posicions són denses des de 0: un marcador nou va al
+  final tret que `position` digui el contrari, i un `PATCH` amb `position` el
+  mou (això és el reordenament). Una conversa en té com a màxim 100 (`413`).
+  Cada canvi envia `bookmarks_changed` a la conversa.
+- **Venciment dels desats.** Un element desat amb `due` i estat `open` arriba
+  al seu moment de venciment una vegada: els sòcols del propietari reben
+  `saved_due` (`{ conversation, ts, due }`, durador, només per a aquell
+  usuari) i s'afegeix un element d'activitat de tipus `reminder`
+  ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity)). Completar l'element, eliminar-lo, o canviar o
+  buidar `due` cancel·la l'avís pendent; un `due` nou n'arma un de nou. Un
+  `due` en el passat es dispara de seguida.
+- **Desats per a més tard.** Qualsevol que pugui llegir un missatge el pot
+  desar; `PUT` crea o actualitza l'element i respon `200` amb l'element desat
+  (`state` `open` per a un de nou; si `due` i `state` no hi són, conserven els
+  seus valors; `due: null` esborra l'hora; un `state` desconegut és `400`).
+  `DELETE` respon `204` i és idempotent. Un usuari desa com a màxim 1000
+  elements (`413`). `GET /saved` pren `state`, `limit` (per defecte 50, com a
+  màxim 200) i `cursor`, llista primer els desats més nous i deixa fora els
+  elements el missatge dels quals ja no hi és o la conversa dels quals l'usuari
+  ja no pot llegir. `saved_changed` va només als sòcols del mateix usuari;
+  eliminar un missatge treu l'element de tothom per a aquell missatge i ho diu
+  a cada propietari. `has=pin` i `is=saved` de la cerca segueixen aquestes
+  llistes.
+- **Emoji personalitzat.** Un `name` fa d'1 a 64 caràcters de `a-z`, `0-9`,
+  `_`, `+` i `-`, escrit sense dos punts a `/emoji` i amb dos punts a les
+  reaccions i als emojis en línia `emoji` (`:name:`). `POST /emoji` respon
+  `201` i envia `emoji_changed` a l'espai de treball; els convidats no poden
+  afegir emoji. `file` és una de les pujades completades del mateix
+  sol·licitant: PNG, GIF, JPEG o WebP, com a màxim 256 KiB i 512 per 512
+  píxels (`413` per sobre, `400` per a un altre tipus); un fitxer serveix per a
+  un emoji. `alias_for` anomena un emoji personalitzat existent; un àlies d'un
+  àlies apunta a l'original. Un nom ja ocupat és `409`. `url` és l'URL de
+  contingut de la imatge sota `api_url` (un àlies té la del seu objectiu); cada
+  membre de l'espai de treball la pot baixar. `DELETE /emoji/{name}` (`204`)
+  és per al creador o un administrador, elimina els àlies de l'emoji i esborra
+  la seva imatge. `GET /emoji` llista per nom (`limit` per defecte 50, com a
+  màxim 200, `cursor`). Una reacció pot fer servir qualsevol nom de la sintaxi
+  de reacció, definit o no; els clients mostren un nom no definit com a text.
+  Els avatars es serveixen de la mateixa manera: `Member.avatar_url` és l'URL
+  de contingut de `avatar_file` amb `?w=64`, i cada membre de l'espai de
+  treball la pot obtenir.
+- **Missatges programats.** `post_at` és com a mínim 5 segons i com a màxim
+  120 dies a partir d'ara (`400`, `detail.field` `post_at`); el cos és el d'una
+  publicació (text, content, `thread_root`, `broadcast`, fitxers), i un
+  usuari en té com a màxim 100 (`413`). Només l'autor els llista, els edita
+  (`PATCH` amb `text`, `content` o `post_at`), els elimina (`204`) o n'envia
+  un ara (`POST .../scheduled/{id}/send`, `201` amb el missatge publicat); els
+  altres reben `404`. El lliurament és una publicació normal de l'autor a
+  `post_at`. Si no es pot fer (la conversa es va arxivar, l'autor va deixar
+  la conversa o l'espai de treball, el compte es va desactivar) l'element es queda
+  a la llista amb `failed: true` i `failure` en paraules, i
+  `scheduled_changed` ho diu a l'autor; no es reintenta fins que l'autor
+  l'edita (un `post_at` nou el torna a armar) o l'elimina. Cada canvi, i cada
+  lliurament, envia `scheduled_changed` només a l'autor.
+- **Recordatoris.** `text` fa d'1 a 1000 caràcters i `at` és un moment futur.
+  `message` ha de ser llegible pel sol·licitant. Un recordatori és per al
+  sol·licitant tret que anomeni algú altre (capacitat `reminders_for_others`):
+  `user` (un altre membre de l'espai de treball, `404` per a qualsevol altre) o
+  `conversation` (un canal on és el sol·licitant; `user` i `conversation`
+  alhora són `400`). Els convidats només es poden recordar a si mateixos
+  (`403`). Un recordatori de canal és només per a un canal públic o privat
+  (una conversa directa o de grup és `400`) i necessita drets de publicació
+  allà (`403`, `detail.policy` `post`; `409` per a un canal arxivat; `404` per
+  a un canal privat on no és el sol·licitant). El `message` d'un recordatori
+  per a algú altre ha de ser llegible per aquella persona, i el `message` d'un
+  recordatori de canal ha de ser en aquell canal (`404` en cas contrari). Un
+  usuari té com a màxim 500 recordatoris oberts (`413`) i en posa com a màxim
+  100 d'oberts per a altres persones o canals (`413`); crear aquests també té
+  límit de freqüència per a cada posador (`429`). Un recordatori porta `creator`
+  (el qui el posa) i `user` (l'objectiu); un recordatori de canal porta
+  `conversation` i té el qui el posa com a `user`. El servidor el dispara a
+  `at`: un recordatori personal o per a algú envia als sòcols de l'objectiu
+  `reminder_due` (el recordatori sencer, i la notificació del client) i
+  `reminders_changed`; un recordatori de canal publica en canvi un missatge de
+  sistema "Recordatori de @setter: text" al canal (no es publica res si el qui
+  el va posar va deixar el canal, el canal està arxivat o ja no es permet
+  publicar) i llavors queda complet. Un recordatori posat per a algú altre, o
+  per a un canal, viu només mentre el qui el va posar és membre actiu de
+  l'espai de treball: quan es dispara després que el qui el va posar hagi estat
+  desactivat o eliminat, es descarta sense arribar a ningú. Eliminar un canal
+  elimina els recordatoris posats per a ell, els recurrents inclosos.
+  L'objectiu el llista a `GET /reminders`, el completa (`POST .../complete`,
+  `200`, idempotent), l'ajorna o el descarta (`DELETE`, `204`). El qui l'ha
+  posat llista el que ha posat per a altres amb
+  `GET /reminders?set=by_me` i el pot eliminar (`DELETE`, `204`); no el pot
+  completar ni ajornar (`404`) i les dues bandes reben `reminders_changed`. Un
+  recordatori puntual es queda llistat, no complet, fins que es completa o
+  s'elimina. `POST .../snooze` amb `{ "at": ts }` el mou a un moment posterior
+  i el reobre. Un recordatori recurrent passa a la seva següent ocurrència quan
+  es dispara (mai més d'un dispar per moment, per molt temps que el servidor
+  hagi estat aturat), a la mateixa hora de rellotge en el `tz` de l'objectiu
+  (UTC si no hi és) de manera que un canvi d'horari d'estiu mou l'instant, no
+  l'hora; `weekdays` salta dissabte i diumenge i `monthly` s'ajusta a l'últim
+  dia d'un mes curt. Completar un recordatori recurrent acaba la sèrie. Un
+  recordatori l'objectiu del qual ha deixat l'espai de treball es descarta quan
+  es dispara.
+- **Retenció.** Una política de l'espai de treball `retention_days` i el
+  `policies.retention_days` propi d'una conversa (que substitueix el valor de
+  l'espai de treball per a aquella conversa; si no hi és, s'hereta) fan que el
+  servidor elimini els missatges més antics que això, amb els seus fitxers,
+  fixats, elements desats, reaccions i registres de menció. Una arrel de fil
+  que encara té respostes més noves es queda com a làpida. El servidor anuncia
+  una purga amb un `conversation_updated` per cada conversa afectada i cap
+  `message_deleted` ni `file_deleted` per missatge; els clients apliquen la
+  mateixa retenció a les seves pròpies memòries cau ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)), així que no
+  necessiten cap esdeveniment per missatge.
+- **Converses arxivades** també són de només lectura per a aquestes llistes:
+  editar, eliminar (excepte per a algú amb `can.delete_any`), reaccionar,
+  fixar, desfixar i els canvis de marcadors són `409 conflict`; la lectura i la
+  cerca funcionen.
+- **Convidats** veuen a `GET /members`, a les consultes de membres, als perfils
+  de membres i a `members` de l'arrencada només les persones que comparteixen
+  una conversa amb ells (i ells mateixos); els altres no es llisten i un perfil
+  és `404`.

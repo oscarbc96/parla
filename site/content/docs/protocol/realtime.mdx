@@ -1,0 +1,176 @@
+---
+title: "Realtime"
+description: "The event socket: connection, the resumable log, reset, client frames, keepalive and durable events."
+---
+
+## 10.1 Connection [#connection]
+
+```http
+GET {events_url}/v1/workspaces/{workspace_id}/events?after={seq}&epoch={epoch}
+Authorization: Bearer ...
+Upgrade: websocket
+```
+
+One socket per workspace, one log per workspace. Text frames, one JSON
+object each. The WebSocket
+upgrade runs over HTTP/1.1. `permessage-deflate` SHOULD be offered.
+
+## 10.2 The log [#the-log]
+
+Every durable change a user could observe is recorded once per workspace
+with a `seq`, a positive integer below 2^53 that only increases.
+
+**Ordering rule.** A server MUST NOT deliver an event, or report a `seq` in
+bootstrap or `hello`, while an event with a lower `seq` could still become
+visible. Allocating `seq` inside a transaction is not enough, because a
+later number can commit first. A server either serialises commits per
+workspace (the reference server: a workspace write lock held from
+allocation to commit) or delivers only up to the lowest in-flight `seq`.
+The same lock gives `ts` its order ([§6.3](/parla/docs/protocol/conventions/#time-and-message-identity)). The `seq` values one user
+receives have gaps (events they may not see); the client only compares and
+stores them.
+
+Server frames:
+
+```json
+{ "type": "hello", "seq": 48213, "epoch": "e_01JD..." }
+{ "seq": 48214, "type": "message_posted", "message": { ... } }
+{ "type": "typing", "conversation": "c_01JD...", "user": "u_01JD...", "thread_root": null }
+{ "type": "reset", "reason": "log_trimmed" }
+```
+
+- Frames with `seq` are durable events. The client stores the last `seq`
+  it has **applied** and passes it as `after` on the next connect.
+- Frames without `seq` are ephemeral (typing, presence) and are never
+  replayed.
+- After `hello` (whose `seq` is the current head) the server sends either
+  `reset` ([§10.3](/parla/docs/protocol/realtime/#reset)) or every durable event with `seq > after` that the user
+  may see **as of now** (membership at replay time), then live events.
+  Joining a conversation produces `conversation_updated` and the client
+  loads history; replay never reveals more than bootstrap plus history
+  would.
+- Events about the user's own membership (`conversation_removed`, removal
+  from the workspace) are always delivered to that user, whatever their
+  membership is at replay time.
+- Delivery is at-least-once. Applying an event twice MUST be harmless; every
+  event carries the full new state of what it changes, not a delta.
+- A replayed event carries the state **at delivery time**, not at the time
+  it was recorded. Content that has since been deleted is never sent again;
+  the client sees only the deletion.
+
+## 10.3 Reset [#reset]
+
+If the client's `epoch` is not the server's (the server was restored from a
+backup or the organisation was re-imported, so `seq` and `ts` values the
+client holds may no longer mean the same thing), if `after` is older than the retained log (`limits.event_log` events, or a
+time window the operator sets), or the server cannot resume for any other
+reason, it sends `reset` instead of events. The client then calls
+`/bootstrap`, replaces conversation and member state, **discards its cached
+messages for the workspace** (edits, deletes and retention removals it
+missed cannot be recovered any other way), refills the visible windows from
+history, and reconnects with the new `seq`. A client that has been offline
+for a long time takes this path; it is correct, just slower.
+
+## 10.4 Client frames [#client-frames]
+
+```json
+{ "type": "presence_subscribe", "users": ["u_01JD...", "u_01JE..."] }
+{ "type": "ping" }
+{ "type": "active" }
+```
+
+`active` says the person is using this device ([§9.60.3](/parla/docs/protocol/activity-and-settings/#push)). It also keeps the
+person from going idle ([§9.1](/parla/docs/protocol/people/) Presence): the idle job of the person moves to
+ten minutes after the written report. The server keeps one
+last-active time per device and accepts at most one write per 30 seconds per
+device; frames inside that span are ignored without a database write and
+without an answer, so a client may send it on every input burst or about every
+30 seconds while it has focus. It has no body and needs no capability; older
+servers ignore it.
+
+`presence_subscribe` replaces the set of users whose presence this socket
+receives (at most 500; capability `presence_watch`; a longer list is ignored
+and the set stays). The server answers with one `presence` frame per listed
+workspace member and then sends changes only to subscribers. The server answers a
+`ping` with `{ "type": "pong" }`. Everything else a client does goes over
+HTTP, so that it gets a status and an error body.
+
+## 10.5 Keepalive and closing [#keepalive-and-closing]
+
+- Either side MAY send a WebSocket ping after `limits.keepalive_s` (default 60) seconds without traffic and SHOULD NOT send one sooner. A side that
+  sees no traffic for two and a half times that treats the socket as dead.
+  Operators behind a proxy set its idle read timeout above the keepalive
+  (many proxies default to exactly 60 s) or lower `keepalive_s`.
+- The client reconnects with jittered exponential backoff from 1 s to 60 s.
+- Close codes: `4001` token expired (refresh, reconnect), `4003` token
+  revoked or membership removed (stop, show sign-in or remove the
+  workspace), `4008` slow consumer (reconnect with `after`), `4010` server
+  going away (re-read discovery, then reconnect; MAY carry a `retry_after`
+  reason).
+  `1008` is sent to a client that exceeded the per-socket frame limit ([§6.7](/parla/docs/protocol/conventions/#rate-limits)).
+  The media socket of a call ([§9.5.1](/parla/docs/protocol/calls/#the-media-relay)) has its own codes, `4020` to `4023`.
+
+## 10.6 Durable events [#durable-events]
+
+| `type`                                                    | Payload                                                                                        | Notes                                                                                                                                                                                                                   |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `message_posted`                                          | `message`                                                                                      |                                                                                                                                                                                                                         |
+| `message_updated`                                         | `message`                                                                                      | Edit, link preview, file change, pin flag: always the whole message                                                                                                                                                     |
+| `message_deleted`                                         | `conversation`, `ts`                                                                           | Not sent for retention removals ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules))                                                                                                                            |
+| `reaction_changed`                                        | `conversation`, `ts`, `reaction` (the whole entry: `emoji`, `count`, `users`), `user`, `added` | State, not a delta: `count` 0 removes the entry. `user` and `added` say what happened, for the client's own `me` flag and for notifications                                                                             |
+| `thread_updated`                                          | `conversation`, `root_ts`, `reply_count`, `latest_reply`, `reply_users`                        |                                                                                                                                                                                                                         |
+| `read_marker`                                             | `conversation`, `ts`, `unread`, `mentions`                                                     | The user's own marker, from any device                                                                                                                                                                                  |
+| `mentions_changed`                                        | `conversation`, `mentions`, `ts`                                                               | Sent only to the mentioned user when their mention count for a conversation changes; the client never works out group or broadcast mentions itself. Plain unread state needs no event: it follows from `message_posted` |
+| `thread_inbox_changed`                                    | -                                                                                              | Client refetches `/threads` when the view is open                                                                                                                                                                       |
+| `thread_read_marker`                                      | `conversation`, `root_ts`, `ts`                                                                |                                                                                                                                                                                                                         |
+| `conversation_updated`                                    | `conversation`                                                                                 | Created, renamed, archived, joined; whole object                                                                                                                                                                        |
+| `conversation_removed`                                    | `conversation` (id)                                                                            | Left, removed from, or deleted. The provider maps it to the conversation with `is_member` false, or drops it                                                                                                            |
+| `workspace_updated`                                       | `workspace`                                                                                    | Name or icon changed                                                                                                                                                                                                    |
+| `member_updated`                                          | `member`                                                                                       | Profile, status, role, deactivation, and `in_call` going true or false (sent when a person joins a call and when they leave or the call ends)                                                                           |
+| `group_updated`, `group_removed`                          | `group` / id                                                                                   |                                                                                                                                                                                                                         |
+| `prefs_changed`                                           | `conversation`, `prefs`                                                                        | Mute and notification level                                                                                                                                                                                             |
+| `dnd_changed`                                             | `user`, `dnd`                                                                                  |                                                                                                                                                                                                                         |
+| `emoji_changed`                                           | -                                                                                              | Client refetches `/emoji`                                                                                                                                                                                               |
+| `user_groups_changed`                                     | -                                                                                              | Client refetches `/user-groups`                                                                                                                                                                                         |
+| `file_deleted`                                            | `file` (id)                                                                                    |                                                                                                                                                                                                                         |
+| `file_updated`                                            | `file` (id)                                                                                    | A file's title changed ([§9.2.1](/parla/docs/protocol/files-and-search/#file-rules)); the File itself is read with `GET /files/{f}`                                                                                     |
+| `preferences_changed`                                     | `preferences`                                                                                  | The user's synced preferences changed; to that user's sockets only ([§9.1](/parla/docs/protocol/people/))                                                                                                               |
+| `pins_changed`, `bookmarks_changed`                       | `conversation`                                                                                 | Client refetches when the panel is open                                                                                                                                                                                 |
+| `saved_changed`, `scheduled_changed`, `reminders_changed` | -                                                                                              | Same; sent to the owning user only                                                                                                                                                                                      |
+| `reminder_due`                                            | `reminder`                                                                                     | A reminder reached its time; to its user only ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules))                                                                                                              |
+| `saved_due`                                               | `conversation`, `ts`, `due`                                                                    | A saved item reached its due time; to its user only ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules))                                                                                                        |
+| `activity_added`                                          | `item`                                                                                         | A new activity item, built for the viewer; to that user only ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity))                                                                                          |
+| `activity_read`                                           | `ids?`, `all?`, `unread`                                                                       | Items were marked read; to that user only                                                                                                                                                                               |
+| `notification_settings_changed`                           | `settings`                                                                                     | Account notification settings changed; to that user only ([§9.60.2](/parla/docs/protocol/activity-and-settings/#notification-settings))                                                                                 |
+| `invite_request_added`                                    | `id`                                                                                           | A member asked to invite; to admins ([§9.60.4](/parla/docs/protocol/activity-and-settings/#invite-requests))                                                                                                            |
+| `invite_request_decided`                                  | `id`, `state`                                                                                  | A request was approved or denied; to the requester and admins                                                                                                                                                           |
+| `integration_request_added`                               | `id`                                                                                           | A member asked for an app; to admins ([§9.13](/parla/docs/protocol/apps/#installable-integrations))                                                                                                                     |
+| `integration_request_decided`                             | `id`, `state`                                                                                  | An app request was approved or denied; to the requester and admins                                                                                                                                                      |
+| `call_started`, `call_updated`                            | `call`                                                                                         | The whole call ([§9.5](/parla/docs/protocol/calls/)); to the conversation                                                                                                                                               |
+| `call_ended`                                              | `conversation`, `call_id`, `ended` (a time)                                                    |                                                                                                                                                                                                                         |
+| `draft_changed`                                           | `conversation`, `thread_root`, `draft` (or `null`)                                             | To the author only ([§9.6](/parla/docs/protocol/drafts-sidebar-sharing/#drafts))                                                                                                                                        |
+| `stars_changed`                                           | `starred`                                                                                      | To the user only ([§9.7](/parla/docs/protocol/drafts-sidebar-sharing/#sidebar))                                                                                                                                         |
+| `sections_changed`                                        | `sections`                                                                                     | To the user only                                                                                                                                                                                                        |
+| `sidebar_prefs_changed`                                   | `sidebar`                                                                                      | To the user only                                                                                                                                                                                                        |
+| `keywords_changed`                                        | `keywords`                                                                                     | To the user only ([§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing))                                                                                                                                         |
+| `email_prefs_changed`                                     | `email`                                                                                        | To the user only                                                                                                                                                                                                        |
+| `call_ring`, `call_ring_cancelled`                        | `conversation`, `call_id`, `from`                                                              |                                                                                                                                                                                                                         |
+| `policies_changed`                                        | `policies`                                                                                     | An admin changed a rule; the client updates what it offers                                                                                                                                                              |
+| `capabilities_changed`                                    | `capabilities`                                                                                 | Same, for capabilities                                                                                                                                                                                                  |
+| `commands_changed`                                        | -                                                                                              | Client refetches `/commands` ([§9.9.2](/parla/docs/protocol/automation/#slash-commands))                                                                                                                                |
+| `subscription_disabled`                                   | `subscription`, `bot`, `reason`                                                                | To the bot's owner only ([§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions))                                                                                                           |
+| `document_updated`                                        | `document`                                                                                     | The summary; to everyone who can read it ([§9.10](/parla/docs/protocol/documents/))                                                                                                                                     |
+| `document_removed`                                        | `document` (id)                                                                                | To those who lost access ([§9.10](/parla/docs/protocol/documents/))                                                                                                                                                     |
+| `shortcuts_changed`                                       | -                                                                                              | Client refetches `/shortcuts` ([§9.12](/parla/docs/protocol/apps/#bot-surfaces))                                                                                                                                        |
+| `workflow_changed`                                        | `workflow` (id)                                                                                | To the owner ([§9.11](/parla/docs/protocol/workflows/#workflows))                                                                                                                                                       |
+| `list_updated`, `list_removed`                            | `list`                                                                                         | Like the document events ([§9.40.5](/parla/docs/protocol/clips-polls-lists/#lists))                                                                                                                                     |
+| `list_row_comment`                                        | `list`, `row`, `action`, `comment`, `comment_count`                                            | To everyone who can read the list ([§9.40.5](/parla/docs/protocol/clips-polls-lists/#lists))                                                                                                                            |
+| `templates_changed`                                       | -                                                                                              | Client refetches `/templates` ([§9.40.6](/parla/docs/protocol/clips-polls-lists/#templates))                                                                                                                            |
+
+Ephemeral: `typing` (`conversation`, `user`, `thread_root`; expires after
+5 s on the client), `presence` (`user`, `active`), `call_state` (`call`,
+`conversation`, `user`, `muted`, `camera`, `screen`, `hand`; [§9.5](/parla/docs/protocol/calls/)),
+`ephemeral_message` (`conversation`, `thread_ts`, `bot`, `text`, `content`; to one user, [§9.9.2](/parla/docs/protocol/automation/#slash-commands)),
+`command_invoked` and `interaction` (to a bot, [§9.9.2](/parla/docs/protocol/automation/#slash-commands), [§9.9.4](/parla/docs/protocol/automation/#interactive-messages)),
+`form_opened`, `form_errors`, `form_updated` and `form_closed` (to one user, [§9.11](/parla/docs/protocol/workflows/#workflows), [§9.12](/parla/docs/protocol/apps/#bot-surfaces)), `home_opened`
+(to a bot, [§9.12](/parla/docs/protocol/apps/#bot-surfaces)) and `document_presence` (`document`, `user`, `state`; [§9.10](/parla/docs/protocol/documents/)).

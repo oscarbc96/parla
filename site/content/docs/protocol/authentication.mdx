@@ -1,0 +1,459 @@
+---
+title: "Authentication"
+description: "OAuth with PKCE in the system browser, tokens, scopes, sessions and other credentials."
+---
+
+## 5.1 Flow [#flow]
+
+OAuth 2 authorisation code with PKCE for a public native client (RFC 6749,
+RFC 7636 with `S256`, RFC 8252 loopback redirect, practice per RFC 9700).
+
+0. The client fetches the issuer's metadata (RFC 8414). If the issuer's host
+   differs from the server address the user typed, the sign-in screen shows
+   that host before the browser opens.
+1. The client listens on `http://127.0.0.1:{random port}/callback` and opens
+   the system browser at the issuer's `authorization_endpoint` with `response_type=code`,
+   `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`,
+   `state` and `scope`.
+2. The user signs in on the server's pages, by whatever method the server
+   offers (R2). The protocol does not describe those pages.
+3. The browser is redirected to the loopback address with `code`, `state`
+   and `iss` (RFC 9207). The client MUST check that `iss` equals
+   `auth.issuer` and that `state` matches, and MUST ignore any other request
+   to the listener (other paths, a wrong `state`) without ending the flow.
+4. The client posts to the issuer's `token_endpoint` (`grant_type=authorization_code`,
+   `code`, `code_verifier`, `redirect_uri`, `client_id`, plus `device_name`
+   and `device_kind`) and receives:
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "...",
+  "scope": "chat",
+  "device_id": "dev_01JD...",
+  "user_id": "u_01JD..."
+}
+```
+
+The server MUST accept any loopback port for the registered client
+(RFC 8252 [§7.3](/parla/docs/protocol/workspace/)) and MUST reject non-loopback redirect URIs for it.
+
+## 5.2 Tokens [#tokens]
+
+- Tokens are opaque to the client. Servers are free to use random strings or
+  signed tokens.
+- The access token is sent as `Authorization: Bearer ...` on every HTTP
+  request and on the WebSocket upgrade request. It is never put in a URL.
+- Refresh: `grant_type=refresh_token`. Refresh tokens rotate on every use;
+  reuse of an old one revokes the device (RFC 9700).
+- The issuer's `revocation_endpoint` (RFC 7009) signs the device out.
+- When a device, a user or a membership is revoked by any means (sign-out,
+  an admin, a provisioning system), the server MUST reject its access
+  tokens at once and close its open event sockets with `4003`. Access tokens
+  are therefore checked against server state, or are short enough lived
+  that the operator accepts the gap; the reference server checks.
+- The OAuth endpoints follow RFC 6749 for their own request and error
+  formats (`{"error": "invalid_grant", "error_description": ...}`); [§6.4](/parla/docs/protocol/conventions/#errors)
+  does not apply to them. A sign-in the server refuses for policy reasons
+  (for example "use your company sign-in") is an `invalid_grant` or
+  `access_denied` with a description the client shows.
+- A token belongs to one user in one organisation and covers every
+  workspace the user belongs to there.
+
+## 5.3 Scopes [#scopes]
+
+| Scope        | Grants                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `chat`       | Everything a member can do in the client                                                         |
+| `admin`      | Admin endpoints ([§11](/parla/docs/protocol/administration/)), still limited by the user's role  |
+| `read`       | Read-only: what `chat` may read, no changes (`chat` covers it)                                   |
+| named scopes | Bot tokens and integration clients ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes)) |
+
+The desktop client requests `chat admin`; the server grants what the user's
+role allows and returns the granted scope.
+
+### 5.3.1 Named scopes (capability `named_scopes`) [#named-scopes]
+
+Bot tokens, integration clients and personal access tokens carry fine-grained
+named scopes. The server stores and returns them by name; every route a token
+can reach checks exactly one of them (or none, for the caller's own identity
+and state), from one table in the server. A call outside the token's scopes is
+`403 forbidden` with `detail.scope` naming the missing scope and the message
+`This token lacks the `\<scope>` scope.`; `admin` covers every scope.
+
+| Scope                                 | Allows                                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `history_read`                        | Messages and threads of the conversations the bot is in, and searching them                                                                |
+| `channels_read`                       | The conversation list and conversation metadata, members, bookmarks, calls, workflows                                                      |
+| `channels_manage`                     | Create, rename, archive, set topic, add and remove members, bookmarks, where the bot's rights allow                                        |
+| `chat_write`                          | Post, edit and delete its own messages, ephemeral messages, polls, scheduled sends, calls, acting on its own account and bots              |
+| `reactions_read`, `reactions_write`   | See reactions; add and remove its own                                                                                                      |
+| `pins_read`, `pins_write`             | See pins; pin and unpin                                                                                                                    |
+| `users_read`                          | The member directory and profiles, without email addresses                                                                                 |
+| `users_email_read`                    | Email addresses in profile payloads (needs `users_read` to read profiles)                                                                  |
+| `usergroups_read`, `usergroups_write` | See user groups; create and change them and their members                                                                                  |
+| `files_read`, `files_write`           | See and download files and documents; upload, change and delete files                                                                      |
+| `documents_write`                     | Create and change documents and snippets                                                                                                   |
+| `emoji_write`                         | Add and remove custom emoji                                                                                                                |
+| `profile_write`                       | Change the caller's own profile, status, presence, preferences and account settings                                                        |
+| `reminders_write`                     | Reminders                                                                                                                                  |
+| `emoji_read`                          | The custom emoji list                                                                                                                      |
+| `dnd_read`                            | Do not disturb state of members                                                                                                            |
+| `commands`                            | Register and remove commands and shortcuts, answer through response handles                                                                |
+| `subscriptions`                       | Manage event subscriptions (and each event needs its read scope, [§9.9.6](/parla/docs/protocol/automation/#more-events-for-subscriptions)) |
+| `views_write`                         | Open forms and views, set the app home                                                                                                     |
+| `workflow_steps`                      | Register workflow steps, complete or fail runs, manage workflows                                                                           |
+| `lists_read`, `lists_write`           | See lists and rows; change them                                                                                                            |
+
+**Names.** A token or a client is made with the names of this table and, where
+allowed, `admin`, which also brings every `*_read` scope except
+`users_email_read`. Any other name, including the sign-in scopes `chat` and
+`read` of [§5.3](/parla/docs/protocol/authentication/#scopes), is `400`. Each event type is subscribed with its own scope
+(`file_shared` needs `files_write`, `link_shared` needs `chat_write`).
+
+**Emails.** `email` appears in profile payloads to a token only with
+`users_email_read` (a member's own session always sees what the workspace
+setting `hide_member_email` allows).
+
+**Narrowing.** `PATCH /bots/{id}` with `scopes` and `PATCH
+/integrations/clients/{id}` with `{ scopes }` keep only the scopes named: every
+live token of the bot (of the client's installations) loses the others at
+once, a token left with none is revoked, and an installation keeps what is
+left. Naming a scope the bot or client does not hold is `400`; adding scopes
+takes the install approval (a new token by an owner, or a new install). A
+subscription whose bot no longer holds the read scope of an event stops
+receiving it. A token that lives on with fewer scopes has its open event
+sockets closed with `4010` (it reconnects, and the socket route checks
+`history_read` again); a revoked token's close with `4003`.
+
+**Minting.** A token (a personal token with `chat_write`, or a bot's) never
+mints a bot token with a scope it does not hold itself: `403` with
+`detail.scope` naming the first one missing (`admin` covers every scope but is
+never given to a bot token). A person's session mints any scope.
+
+**What a token's event socket hears.** The socket route needs `history_read`;
+a personal or bot token is then sent, live and when it resumes, only the
+durable events its scopes cover: messages, threads, read markers, saved,
+scheduled and reminder events, activity and templates need `history_read`;
+`reaction_changed` `reactions_read`; conversations, groups, bookmarks, calls,
+commands and workflows `channels_read`; `member_updated` `users_read`;
+`dnd_changed` `dnd_read`; `emoji_changed` `emoji_read`; `user_groups_changed`
+`usergroups_read`; `pins_changed` `pins_read`; file and document events
+`files_read`; list events `lists_read`. The member's own state (drafts, stars,
+sections, sidebar and notification settings, preferences, call rings, invite
+requests) reaches every token. Ephemeral frames (typing, presence, call state)
+are not filtered.
+
+App user tokens (`parla_ut_`, [§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)) have their own scope set.
+Installing one app in several workspaces of the organisation is not done for
+now.
+
+## 5.4 Session [#session]
+
+`GET /v1/session` returns who the token is and where it can go. It is the
+first call after sign-in and after every start.
+
+```json
+{
+  "user": { "id": "u_01JD...", "handle": "ada", "display_name": "Ada" },
+  "device_id": "dev_01JD...",
+  "scope": "chat admin",
+  "workspaces": [
+    {
+      "id": "w_01JD...",
+      "name": "Engineering",
+      "icon_url": null,
+      "role": "member"
+    }
+  ]
+}
+```
+
+The client creates one workspace entry per element. `GET /v1/devices` lists
+the user's devices as `{ id, name, kind, created, last_seen, current }`; `DELETE /v1/devices/{id}` signs one out.
+
+## 5.5 Other credentials [#other-credentials]
+
+- **Personal access tokens** are created by a user in settings, carry a
+  scope and an optional expiry, and are used as bearer tokens. They cannot
+  open the OAuth endpoints. Scope is `read` or `chat`; `admin` only if the
+  creator is an admin and the `allow_admin_tokens` policy permits it.
+- **Development tokens** (`dev_tokens: true`): static bearer tokens
+  configured on the server, for tests and local work. The client offers a
+  "paste a token" field only when discovery says so.
+- **Incoming webhooks** post a message to one conversation:
+  `POST {webhook_url}` with `text` or `content`. The message has
+  `kind: "webhook"`, the webhook's own name and icon, and never a user as
+  author. `broadcast` mentions are dropped unless the webhook was created
+  with permission to use them. The URL is a secret; servers SHOULD also
+  accept the secret in a header so it stays out of proxy logs, and MUST let
+  an admin rotate it.
+
+### 5.5.1 Personal access tokens [#personal-access-tokens]
+
+- **Scopes.** A personal access token carries one or more named scopes
+  ([§5.3.1](/parla/docs/protocol/authentication/#named-scopes)) and may carry `admin` (the administration calls of [§11](/parla/docs/protocol/administration/), and
+  everything else; it brings every `*_read` scope except
+  `users_email_read`). An unknown name is `400`. A call outside the token's scopes is
+  `403 forbidden` with `detail.scope` naming the scope it needed.
+- **Calls.** `POST /v1/me/tokens` takes `{ name, scopes, expires_in_s? }`
+  (name 1 to 100 characters, a lifetime of 60 s to 366 days) and returns
+  `201` with `{ id, name, prefix, scopes, created, expires, last_used,
+token }`. `token` (`parla_pat_` and 43 random characters) is shown once and
+  stored only as a hash; `prefix` is its first 13 characters, which is not
+  secret. `GET /v1/me/tokens` lists `{ items }` without the secret;
+  `DELETE /v1/me/tokens/{id}` revokes (`204`; another user's token is
+  `404`) and closes the token's open sockets with `4003`. A token cannot
+  create or revoke tokens. At most 50 live tokens per user (`409`). While the
+  organisation sets `session_lifetime_hours` ([§11](/parla/docs/protocol/administration/)), a token needs an
+  `expires_in_s` no longer than that lifetime (`400` otherwise) and the
+  caller's password in `password` (or, for an account without a password, a
+  second-factor `code`; `403` when wrong). An account with neither (it signs in
+  with a passkey or an emailed code) proves itself by a sign-in, by any method,
+  or a password confirmation within the last ten minutes, else `403`, so
+  a session near its end cannot leave a token that outlives the cap. Bot and
+  integration tokens are made by admins on their own routes and are not
+  affected.
+- **Admin tokens.** `admin` needs a creator who is an owner or admin of some
+  workspace (`403`, `detail.scope` `admin`) and the organisation setting
+  `allow_admin_tokens`, off by default (`403`, `detail.policy`
+  `allow_admin_tokens`). `GET`/`PATCH /v1/admin/org` (organisation owners,
+  scope `admin`) read and change `{ allow_admin_tokens, members_create_workspaces, email_code_sign_in }`. A token is only as strong as its user: an
+  admin token of a demoted admin stops working for admin calls.
+- **Expiry and revocation** answer `401 token_expired` and `401
+token_revoked`, also when the owner is deactivated. `last_used` is
+  recorded at most once an hour, so it is accurate to the hour.
+
+### 5.5.1a Passkeys [#passkeys]
+
+Servers that offer `passkey` in `auth.methods` (a secure context only)
+support WebAuthn credentials of the signed-in user. All binary fields are
+base64url without padding. Not available to personal access tokens.
+
+- `POST /v1/me/passkeys/options` returns `{ challenge, public_key }`, the
+  options for `navigator.credentials.create` (`public_key.challenge` equals
+  `challenge`). The challenge is single use, lives about two minutes and is
+  bound to the calling token's device.
+- `POST /v1/me/passkeys` takes `{ id, client_data_json,
+attestation_object, name? }` and answers `201` with `{ id, name, created,
+last_used, user_verified }`. Only `none` attestation and ES256 are accepted;
+  the server checks challenge, origin and relying party id and requires user
+  verification. `401` for a failed ceremony, `409` when the credential id is
+  already registered, `413` `too_large` past 20 passkeys per user.
+- `GET /v1/me/passkeys` lists `{ items }`; `PATCH /v1/me/passkeys/{id}` with
+  `{ name }` renames; `DELETE /v1/me/passkeys/{id}` removes (`204`, `404`
+  for another user's, `409` when it is the last way to sign in).
+- `POST /v1/me/passkeys/link` returns `{ url, expires_in_s }`: a single-use
+  link (valid 2 minutes) to a browser page that manages passkeys.
+- Registering a passkey (`POST /v1/me/passkeys/options`, `POST
+/v1/me/passkeys`) and minting the link need a recent sign-in: the device
+  signed in, or `POST /v1/me/reauth` with `{ password }` succeeded, within the
+  last 10 minutes; otherwise `403 forbidden`. `reauth` answers `204`, `403`
+  for a wrong password (it counts as a failed attempt), and is refused for
+  personal access tokens. When the server can send mail, the owner is mailed
+  whenever a passkey is added. When the table of pending ceremonies is full of
+  live ones, new options are `503 unavailable` (no pending ceremony is evicted).
+- Sign-in with a passkey happens in the server's browser pages, not in the
+  API (`POST /webauthn/options`, `POST /webauthn/assert`); a passkey assertion
+  with user verification is a complete sign-in and satisfies a second factor.
+  An account that has any second factor, a confirmed authenticator or a
+  passkey, is asked for a second step after its password or an emailed code
+  (the authenticator or recovery code, or a passkey); a password alone never
+  gives a session to such an account.
+
+### 5.5.2 Webhook administration [#webhook-administration]
+
+- `POST /v1/workspaces/{w}/webhooks` takes `{ conversation, name,
+avatar_file?, can_broadcast? }` and returns `201` with `{ id,
+conversation, name, avatar_url, can_broadcast, created_by, created,
+last_used, url }`. `url` (`{api_url}/v1/hooks/{id}/{secret}`) is shown once,
+  at creation and at rotation. `GET` lists `{ items }` without it (an admin
+  sees every webhook of the workspace, a member their own); `PATCH
+.../{id}` renames; `DELETE .../{id}` revokes (`204`); `POST
+.../{id}/rotate` issues a new secret and the old URL stops at once.
+- Creating needs `policies.can.create_webhooks` (admins by default;
+  `403`, `detail.policy` `create_webhooks`) and a conversation the creator
+  can see (`404` otherwise; a channel, not a direct or group conversation,
+  `400`; an archived one, `409`). Only an admin may set `can_broadcast`.
+  `avatar_file` is one of the creator's uploaded files.
+- **Posting.** `POST {api_url}/v1/hooks/{id}/{secret}`, or `POST
+{api_url}/v1/hooks/{id}` with the secret in `Authorization: Bearer` or
+  `X-Parla-Webhook-Secret`, with `{ text }` or `{ content }` (rich text). No
+  user token is involved. An unknown, wrong or revoked secret is `404
+not_found` (the cases are not told apart); a body over the server's cap
+  (64 KiB by default) is `413 too_large`; an archived conversation is `409
+conflict`; a webhook over its own rate limit is `429` ([§6.7](/parla/docs/protocol/conventions/#rate-limits)). The result
+  is `201` with `{ conversation, ts, uuid }`. Without `can_broadcast` a
+  `broadcast` inline is posted as plain `@channel` text and mentions
+  nobody. A webhook posts as its creator: a channel whose posting rule is
+  `admins`, `managers` or `list` refuses it (`403`, `detail.policy` `post`)
+  unless its creator may post there. The body may also carry `thread_root`
+  (the `ts` of a message of the same conversation; a reply's `ts` names its
+  thread's root; an unknown one is `404` and nothing is posted), which makes
+  the post a reply in that thread, and the name and icon of this one post
+  (`display_name`, `icon_emoji`, [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps)). Both need `app_message_blocks`.
+  A webhook post is an app's: it may also carry `metadata { event_type,
+payload }` with the rules, storage and visibility of [§9.9.8](/parla/docs/protocol/automation/#messages-of-apps) (8 KiB, `400`
+  otherwise), and a post with metadata raises `message_metadata_posted`.
+
+## 5.6 Failure [#failure]
+
+`401` with error code `token_expired` means refresh and retry once.
+`401` with `token_revoked` or a failed refresh means the session is over:
+the client drops the tokens and shows sign-in for that server.
+
+## 5.7 Issuer rules [#issuer-rules]
+
+Where RFC 6749, RFC 7636, RFC 8252, RFC 9207 and RFC 9700 leave a choice,
+the issuer behaves as follows. A server MAY be stricter, never looser.
+
+- **Metadata** (RFC 8414). With an issuer that has a path (`https://h/parla`)
+  the metadata is at `https://h/.well-known/oauth-authorization-server/parla`
+  (the well-known segment goes between host and path); a server MAY also
+  answer at `{issuer}/.well-known/oauth-authorization-server`. It names
+  `authorization_endpoint`, `token_endpoint`, `revocation_endpoint`,
+  `response_types_supported: ["code"]`,
+  `grant_types_supported: ["authorization_code", "refresh_token"]`,
+  `code_challenge_methods_supported: ["S256"]`,
+  `token_endpoint_auth_methods_supported: ["none"]` and
+  `authorization_response_iss_parameter_supported: true`.
+- **Redirect URIs.** For the desktop client: `http://127.0.0.1:{port}/{path}`
+  with any port and any path (no userinfo, no fragment), or a private-use
+  URI the server has registered, compared exactly. `localhost`, other
+  hosts, `https` and everything else is refused. When the client or the
+  redirect URI is unacceptable the server shows an error page and never
+  redirects (RFC 6749 4.1.2.1). Every other error (missing `state`,
+  missing or non-`S256` challenge, unknown scope, a `response_type` other
+  than `code`) is a redirect to the (valid) redirect URI with `error`,
+  `error_description`, `state` when present, and `iss`.
+- **Codes** are single use, valid for 60 seconds, bound to the client, the
+  redirect URI and the challenge, and are spent by the first redemption
+  attempt even when it fails. A second redemption revokes the device the
+  first one created and closes its sockets.
+- **Token endpoint.** The request body is
+  `application/x-www-form-urlencoded`. Responses carry
+  `Cache-Control: no-store` and `Pragma: no-cache`. `device_name` and
+  `device_kind` are optional hints, stored for the device list. The granted
+  `scope` is the requested one reduced to what the user's role allows.
+  Failures are `invalid_request`, `invalid_client` (unknown `client_id`),
+  `invalid_grant` (bad, spent, expired or mismatched code or refresh token,
+  wrong verifier) and `unsupported_grant_type`. Too many failures from one
+  address answer `429 rate_limited` with `Retry-After`.
+- **Tokens.** Access tokens are opaque and live one hour; refresh tokens
+  are opaque and rotate on every use. Presenting a refresh token that was
+  already rotated revokes the device (the whole family) and closes its
+  sockets. A successful refresh invalidates the previous access token.
+- **Revocation** (RFC 7009) answers `200` for any token, known or not, and
+  revokes the device the token belongs to, whichever token type it was.
+- **Browser session.** The server's sign-in pages keep their own cookie
+  (`HttpOnly`, `SameSite=Lax`, `Secure` except for a loopback `http` origin,
+  scoped to the issuer's path). It is not an API credential and is replaced
+  when the signed-in user changes. Every form post carries an anti-forgery
+  token tied to that session. Pages send `Content-Security-Policy` with
+  `default-src 'none'` and `frame-ancestors 'none'`, `Referrer-Policy:
+no-referrer`, and contain no script and no third-party asset.
+- **Throttling.** Failed sign-ins are slowed per account and per address
+  with exponential backoff, answering `429` and `Retry-After`. An unknown
+  account is indistinguishable from a wrong password in body, status and
+  timing.
+- **Sockets.** Revoking a device closes its sockets with `4003`. A socket
+  opened with an access token closes with `4001` when that token expires,
+  without the client having to send anything.
+
+## 5.8 Sessions and account security [#sessions-and-account-security]
+
+All of these need a bearer token; `read`-only tokens cannot change anything.
+
+| Call                                         | Notes                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/me/sessions`                        | `{ "items": [{ id, name, kind, created, last_used, current }] }`; `last_used` is rounded down to five minutes. `GET /v1/devices` is the same list with `last_seen` ([§5.4](/parla/docs/protocol/authentication/#session))                                                                    |
+| `DELETE /v1/me/sessions/{id}`                | Signs one session out (`204`) and ends the user's browser sign-ins; another user's session is `404`. Needs a write scope. `DELETE /v1/devices/{id}` is the same call                                                                                                                         |
+| `DELETE /v1/me/sessions[?keep_current=true]` | Signs the user out everywhere (`204`): every session, browser sign-in and personal access token ends, and their sockets close with `4003`. Needs a write scope                                                                                                                               |
+| `POST /v1/me/password`                       | `{ current_password, new_password }` (`204`); the minimum is 10 characters, very common passwords are refused (`400`, `detail.field`), a wrong current password is `403`, and every other session, browser sign-in and personal access token is signed out (their sockets close with `4003`) |
+| `POST /v1/me/email`                          | `{ email, password?, code? }` asks to change the caller's own address (`204`, [§9.60.7](/parla/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                 |
+| `GET /v1/me/totp`                            | `{ enabled, recovery_codes_left }`                                                                                                                                                                                                                                                           |
+| `POST /v1/me/totp`                           | `{ password }` starts enrolment: `{ secret, otpauth_uri }` (RFC 6238: SHA-1, six digits, 30 s)                                                                                                                                                                                               |
+| `POST /v1/me/totp/confirm`                   | `{ code }` turns it on and returns `{ recovery_codes }` (ten, shown once). A code is accepted within one step either side and a step is accepted once                                                                                                                                        |
+| `DELETE /v1/me/totp`                         | `{ password, code }` (a code or a recovery code) turns it off                                                                                                                                                                                                                                |
+
+Invites belong to the administration calls of [§11](/parla/docs/protocol/administration/), under a workspace:
+`POST /v1/workspaces/{w}/admin/invites` takes `{ role?: member | admin |
+guest, email?, expires_in_s?, max_uses?, conversations?: [ids],
+guest_kind?: multi | single, message?, guest_expires? }` and returns `201` with the
+invite and, once, its `url` (`{issuer}/invite/{token}`) and `emailed`;
+`GET` lists live invites (`{ items }`, no urls); `DELETE .../{id}` revokes
+one (`204`). They need scope `admin` and the role `owner` or `admin`. An
+invite with an address is single use by default and fixes the account's
+address; a link without one allows 100 uses. Expired, revoked and used-up
+invites answer `410` on their page.
+
+**Resending an invite (`invite_resend`).** `POST /v1/admin/invites/{id}/resend`
+(no body; the same rights as creating that invite) replaces the invite's
+token with a new single-use one, starts its expiry again and returns `200`
+with the invite as at creation: `{ id, workspace, email, role, expires,
+max_uses, uses, created, conversations, guest_kind, url, emailed }` (the new
+`url` is shown once; an invite with an address is mailed again when the
+server sends mail; the invite keeps the lifetime it was made with, measured once
+and kept (repeated resends never lengthen it), and a member
+the `invite_workspace` policy lets invite resends only their own invites, `403`
+otherwise). The old link stops working at once. `409 conflict` for a
+revoked invite, one that is used up or one that has expired (an expired invite
+is never revived, not even by an admin), `404` for an unknown id, `403` for a
+caller who may not invite with that role, and `429 rate_limited` (with
+`Retry-After`) when the invite was resent less than 60 seconds ago.
+
+**Invites that name conversations, and guest kinds.** `conversations` is a
+list of at most 20 channel or private-channel ids (`400` beyond that or for a
+direct conversation; repeated ids are merged). The inviter must be allowed
+to add people to each: a member of it (an admin may also name a public channel
+they are not in; a private channel the inviter cannot see is `404`), the
+`invite` permission ([§11](/parla/docs/protocol/administration/)) for a private channel (`403` with `detail.policy`),
+and not archived (`409`). Accepting adds the new member to those
+conversations, on top of the default channels; for a **guest** invite that
+names conversations the guest joins only those and not the defaults. A guest
+has a `guest_kind`: `multi` (the default: any conversation a member adds the
+guest to) or `single` (exactly one conversation; the invite must name exactly
+one, `400` otherwise, and `guest_kind` is `400` on any other role). A
+single-conversation guest is refused (`403`) on every path that would add them
+to another conversation (adding members, creating a conversation with them, a
+direct conversation) until an admin converts them with `PATCH
+/admin/members/{u} { guest_kind: "multi" }`; converting a guest to `single`
+needs them to be in at most one conversation (`409` otherwise) and keeps that
+one. A role change resets the kind to `multi`. `guest_expires` works as for
+every guest. Invites list `conversations` and, for guests, `guest_kind`;
+`GET /admin/members` shows `guest_kind` for guests. An invite carries the same
+limits when a signed-in person accepts it (`POST /v1/invites/accept`) as when
+a new account does: the guest kind, the named conversations and no default
+channels for a guest of named conversations. Each named conversation is
+checked again at acceptance against what the creator may do then (still a
+member of a private channel and holding the `invite` policy, the channel not
+archived or made direct); one that fails is skipped, and a `single` invite
+with none left is `410`.
+
+**Deactivating your own account.** `POST /v1/me/deactivate` with `{ password,
+code? }` (the password again, and a code or recovery code when the account has
+an authenticator; a wrong value is `403`; a personal access token is `403`)
+deactivates the caller (`204`) with the effects of [§9.1](/parla/docs/protocol/people/): sessions, browser
+sign-ins and tokens end and sockets close with `4003`. It is `409` for a
+workspace's last or primary owner and for the last organisation owner:
+transfer ownership first. An admin can reactivate the account.
+
+A server with no users offers first-owner setup at `{issuer}/setup`: a
+one-time setup token (printed in the server's log, or configured) opens a
+form that creates the first workspace and its owner, once. Open sign-up
+(`{issuer}/signup`) exists only when the organisation enables it, may be
+limited to email domains, and verifies the address with an emailed code
+when the server can send email. **Email-code sign-in** (`{issuer}/signin/code`,
+method `email_code` in `auth.methods`) exists only when the server can send
+email and the organisation setting `email_code_sign_in` is `true` (default `false`; set by organisation owners with `PATCH /v1/admin/org`, not per workspace) and the built-in sign-in is in use (password sign-in is on and no other authenticator replaces it): the page asks for an address, emails a six digit code that lives 10
+minutes and works once, and signs in whoever enters it. The code is stored
+only as a hash; at most five wrong entries are allowed per code, and requests
+are throttled per address and per client like sign-up codes. The page
+answers the same for an address that has no account (no email is sent), so it
+does not reveal who has one. An account with a second factor ([§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security)) still has
+to pass it. `auth.methods` lists `email_code` only when the method is
+available; the server may add other values for methods an extension provides. Password reset by emailed link
+(`{issuer}/reset`) exists only when the server can send email; a reset
+signs the user out everywhere, personal access tokens included.

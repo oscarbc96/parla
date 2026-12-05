@@ -1,6 +1,6 @@
 // Smoke test of the call guest page (S 8.6.7) in headless Chromium, outside
 // the default gates: `mise run server:guest-page-smoke`. The shell wrapper
-// (server/scripts/guest-page-smoke.sh) starts a server with the relay and the
+// (scripts/server/guest-page-smoke.sh) starts a server with the relay and the
 // embedded page. The member alice (dev token) is a real MLS device: the
 // helper `smoke_member` (server/examples/smoke_member.rs, on call_crypto, path in
 // SMOKE_MEMBER_BIN) starts an end-to-end encrypted call, creates its group,

@@ -1,0 +1,283 @@
+---
+title: "Activity and notification settings"
+description: "Activity, notification settings, push, invite requests, admin member edits and settings."
+---
+
+Paths are under `/v1/workspaces/{w}` unless written with `/v1/me`.
+
+## 9.60.1 Activity (`activity`) [#activity]
+
+`GET /activity?types=&unread=&cursor=&limit=` (a token needs `history_read`:
+the items carry message bodies; `GET /saved` needs it too) lists, newest first, the items
+that concern the caller: `{ items, next_cursor, unread }`. An item is `{ id,
+type, created, read, conversation, ts, thread_root?, actor?, detail?, message
+}`. `type` is `mention` (a `user` inline), `group_mention`, `broadcast`
+(`@here`, `@channel`, `@everyone`), `thread_reply` (a reply in a thread the
+caller follows), `reaction` (to the caller's message; `detail` is the emoji),
+`keyword` (`detail` is the matched keyword), `invite` (the caller was added to
+a conversation by someone else; `ts` is 0), `missed_call` (`detail` is the call
+id), `reminder` (a saved item reached its due time), `reminder_due` (a
+personal reminder fired, for the person it is for; `conversation` is empty,
+`ts` is 0, `detail` is the reminder's text, `actor` the person who set it
+when it was not them, and the item has `reminder: { id, text }`; it is unread
+until seen, so a person who was away finds it later; a reminder posted into a
+channel adds no item), `document_mention` and
+`document_comment` ([§9.10](/parla/docs/protocol/documents/); `conversation` is empty, `ts` is 0, and the item has
+`document: { id, title }` and, for a comment, `comment`: its id), and
+`list_assigned`, `list_due`, `list_comment_mention` and `list_row_changed`
+([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` is empty, `ts` is 0, and the item has `list: { id,
+title }`, `row` and, for a mention, `comment`). `types` is a comma
+separated list of these; an unknown one is `400`; `unread=true` lists unread
+items only; `limit` defaults to 30, at most 100; `cursor` is opaque.
+
+- **Per viewer.** `message` is built for the caller when the page is read (the
+  same object as in history) or is `null` for types that have none. Permission
+  is checked at read time: an item whose conversation the caller can no longer
+  read, or whose message was deleted, is left out of the page and of
+  `unread`.
+- **Read state.** `POST /activity/read` with `{ ids: [...] }` marks those
+  items read, `{ all: true }` marks every item (with `types` only those of
+  the types); it answers `200 { unread }`. Marking is idempotent.
+- **Events.** `activity_added { item }` (the item as above, built for the
+  viewer) and `activity_read { ids?, all?, unread }`, both durable and sent
+  only to the user they concern.
+- **Bounds.** The server keeps the newest 1000 items per user and drops older
+  ones. The author of a message never gets an item for it, nor does anyone
+  for a muted conversation. A reply that mentions someone makes one item of
+  the strongest type, not two.
+- `GET /counts` is unchanged; the number of unread items is `unread` of the
+  activity page and of both events.
+
+## 9.60.2 Notification settings (`notification_settings`) [#notification-settings]
+
+`GET` and `PUT /v1/me/notification-settings` hold the caller's account level
+settings. `PUT` merges the fields it names and answers the whole object.
+
+```json
+{
+  "level": "mentions",
+  "desktop": null,
+  "mobile": null,
+  "thread_replies": true,
+  "keywords": true,
+  "mobile_after_idle_minutes": 1,
+  "schedule": {
+    "start": "09:00",
+    "end": "18:00",
+    "days": ["mon", "tue", "wed", "thu", "fri"]
+  },
+  "sound": null,
+  "badge": null
+}
+```
+
+`mobile_after_idle_minutes` ([§9.60.3](/parla/docs/protocol/activity-and-settings/#push)) is `0`, `1` (default), `2`, `5`, `10` or
+`30`; any other value, and `null`, is `400`.
+
+`level` is `all`, `mentions` (default) or `none`; `desktop` and `mobile` are
+the same values or `null` (use `level`). `thread_replies` and `keywords`
+switch those kinds of notification (default `true`). `schedule` is `null` or
+the same object as the do-not-disturb schedule of [§9.1](/parla/docs/protocol/people/) (`start`, `end`,
+`days`) with the meaning inverted: notifications are wanted only inside the
+window (outside it, and on days not listed, they are off), evaluated in the
+time zone of the user's profile (`tz`, UTC when unset) with daylight saving
+time. `sound` and `badge` are opaque client hints (any JSON
+value up to 256 bytes) the server stores and returns. `notification_settings_changed`
+(durable, to the user) follows a change. Invalid values are `400`.
+
+Whether a message notifies a user on a device class (`desktop` or `mobile`)
+is decided in one place and in this order: the user is not the author; the
+conversation is not muted by them; their do-not-disturb (snooze or schedule)
+is not active; their notification schedule is on; the per-conversation
+`notify_level` (when not `default`) replaces the account level for that
+conversation; otherwise the level of the device class, or `level`; `none`
+notifies nobody, `mentions` only messages that mention the user (and keyword
+hits when `keywords`, and direct and group conversation messages always count
+as mentions), `all` every message; a thread reply to a followed thread counts
+only when `thread_replies` is `true`.
+
+## 9.60.3 Push (`push`) [#push]
+
+**Ownership and lifetime (additive).** A push token belongs to one person:
+registering a token removes it from every other account, so a device handed to
+someone else stops receiving the previous person's pushes. Tokens that begin with
+the sealed-value prefix `enc1:` are refused (`400`). A device is removed when the
+session that registered it is revoked.
+
+The capability is present only when the operator configured a push sender.
+`POST /v1/me/push-devices` with `{ platform, token, app_id, locale?,
+device_class }` registers a device (`platform` is a short name such as
+`ios`, `android` or `web`; `device_class` is `mobile` or `desktop`; `token` is
+opaque, up to 4096 bytes and never returned) and answers `201 { id, platform,
+app_id, locale, device_class, created }`; registering the same token again
+answers `200` for the same device. `GET /v1/me/push-devices` lists the
+caller's devices; `DELETE /v1/me/push-devices/{id}` removes one (`204`). At
+most 20 devices per user (`413`). Without the capability they answer `422
+unsupported`.
+
+- **Privacy.** The workspace setting `push_payload` is `full`,
+  `sender_and_conversation` (default; sender and conversation name, no text) or
+  `minimal` (a generic notice with no names). `GET /settings` shows it, admins
+  `PATCH` it.
+- **Delivery.** A notifying message ([§9.60.2](/parla/docs/protocol/activity-and-settings/#notification-settings), device class of the device)
+  makes one job per device. The payload is
+  `{ "collapse_key": <conversation id>, "badge": <unread count>, "title",
+"body", "conversation", "ts" }` with `title` and `body` shaped by the privacy
+  setting; a newer payload for the same collapse key replaces an older one.
+  The job is skipped when, at the time it runs, the user has read the message
+  (or it was deleted, or they can no longer read the conversation), or their
+  do-not-disturb, mute, level or schedule is off for it, or the idle rule
+  below holds the push back or drops it. A mention
+  of the user in a document, and a comment on a document they follow ([§9.10](/parla/docs/protocol/documents/)),
+  push the same way under the same preferences (a mention counts as a mention,
+  a comment as a thread reply, a VIP's mention breaks through do-not-disturb;
+  a document of a conversation the user muted tells them nothing): the payload
+  is `{ "collapse_key": "doc:<id>", "badge", "title", "body", "document",
+"comment" }`, the title is the document's title and the body names the
+  person and the action (no document text), shaped by the privacy setting; the
+  job is skipped once the activity item was read. A call ring (a person rung
+  into a direct or group call), a personal reminder that fires, a saved item
+  that comes due and the list items `list_assigned`, `list_due`,
+  `list_comment_mention` and `list_row_changed` push the same way, under the
+  same preferences and the idle rule below (each counts as a mention, except
+  `list_row_changed`, which counts as a thread reply): the payload is
+  `{ "collapse_key", "badge", "title", "body", "item" }` with `item` the
+  activity type or `call_ring`, plus `activity` (the item's id, and the job is
+  skipped once it was read or left the person's sight), `conversation`, `ts`,
+  `list`, `row` and `reminder` where they apply; a ring has `call` and
+  `conversation`, is queued at once (the activity items wait 3 seconds), and is
+  cancelled when the ring ends (answered, declined, missed or withdrawn). A
+  reminder's text is in the body only under the `full` privacy setting.
+  Failures retry with growing delay and stop after a few attempts.
+- **Waiting for the desktop to go idle (`mobile_after_idle_minutes`).** A
+  device with a push registration is a _mobile_ device, any other a desktop or
+  web one. Clients report activity with the socket frame `active` ([§10.4](/parla/docs/protocol/realtime/#client-frames)); the
+  server stores one last-active time per device, at most one write per 30
+  seconds per device. When a push job runs: (1) if the push device's own
+  socket is connected and reported activity in the last 30 seconds, nothing is
+  sent (the app is in front); (2) if the person has no connected desktop
+  socket, or has set their presence to `away`, or the setting is `0`, or no
+  desktop has ever reported activity, the push is sent now; (3) otherwise the
+  one job moves to the last desktop activity plus the setting, and when it
+  runs again it sends the push only if no desktop reported activity since,
+  and the message is still unread, not deleted and readable by the person
+  (do-not-disturb, mute and levels are evaluated at that time, exactly as for
+  an immediate push). No timer or polling is involved: the wait is the job's
+  due time, and a newer notification for the same conversation replaces it.
+- **Relay.** The built-in sender POSTs the payload as JSON to the operator's
+  relay URL with the headers `X-Parla-Timestamp` and `X-Parla-Signature` (hex
+  HMAC-SHA-256 over `timestamp "." body` with the relay key) and the device's
+  `platform`, `app_id`, `token` and `locale` in the body. The relay talks to
+  the platform's push service. The answer `410` or `{ "invalid_token": true }`
+  removes the device. The server contacts only the address the operator
+  configured, under the outbound rules of [§9.9.3](/parla/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+
+## 9.60.4 Invite requests (`invite_requests`) [#invite-requests]
+
+When the workspace permission `invite_workspace` is `admins` or `owners`, a
+member who is not allowed to invite may ask: `POST /invite-requests` with
+`{ email, reason?, channels?: [ids] }` answers `201 { id, email, reason,
+channels, requester, state: "pending", created }` (a given email is a single
+pending request per requester; `409` on a repeat, `429` past 10 a day).
+Admins `GET /invite-requests?state=` (`pending` by default; `approved`,
+`denied`, `all`) to list, `POST /invite-requests/{id}/approve` to create the
+invite ([§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security), emailed when the server can send email; the answer is the
+request with `invite_id`) and `POST /invite-requests/{id}/deny` (`{ note? }`).
+Members list only their own. A token without `users_email_read` is listed the
+requests without `email`. The requester gets `invite_request_decided { id,
+state }` (durable, to that user); admins get `invite_request_added { id }` and
+`invite_request_decided`. Members who are allowed to invite directly get `409`.
+
+## 9.60.5 Admin edits of a member [#admin-edits-of-a-member]
+
+**Address changes (additive).** An administrator changes a member's `email` only
+when the server can send email (otherwise `400`): the new address must confirm
+it and the old one is told. It follows the rule for organisation-wide actions
+([§11](/parla/docs/protocol/administration/), sign-in controls).
+
+`PATCH /admin/members/{u}` ([§11](/parla/docs/protocol/administration/)) also takes `display_name`, `real_name`,
+`title`, `pronouns`, `phone` and `email`. Owners edit anyone, admins edit
+members and guests (`403` otherwise). A changed `email` must be unused
+(`409`). When the server can send email, the account's address changes only
+after the owner of the new address proves it: a six digit code is mailed to
+the new address (10 minutes, a few wrong tries) and the member confirms it
+with `POST /v1/me/email/confirm { code }` (`204`; `400` for a wrong code),
+and the old address is told of the change. Confirming ends every other
+device, personal access token and app grant of the member (the device that
+confirms stays). Without email the address changes
+at once. `member_updated` follows a change.
+
+## 9.60.6 Message activity (seen by) [#message-activity]
+
+`GET /conversations/{c}/messages/{ts}/seen` answers `{ seen_count,
+member_count, seen_by? }` for a message of a conversation (not a thread
+reply: `400`; a webhook or system message, which has no author: `400`; unknown: `404`) to its author and to admins who can read the
+conversation (`403` for anyone else). It is derived from the members' read
+markers: a member has seen the message when their marker has reached `ts`;
+the author, bots, deactivated members and people who joined after the message
+are not counted. Reading writes nothing extra. `seen_by` (user ids) is present
+only when the audience is at most 50 members. The workspace setting
+`message_seen_enabled` ([§11](/parla/docs/protocol/administration/)) turns it off: `403` with `detail.policy`
+`message_seen_enabled`.
+
+## 9.60.7 Workspace, channel and account settings [#workspace-channel-and-account-settings]
+
+- **Calls off.** The workspace setting `calls_enabled` (default true) and a
+  channel's `calls_allowed` (`PATCH /conversations/{c}`, a manager or an admin)
+  decide whether calls start. Refusals are `403 forbidden` with `detail.policy`
+  `calls_enabled` or `calls_allowed`; turning either off ends the running calls
+  it covers. `policies.can.calls` is the workspace answer; a channel with calls
+  off lists `can.calls: false` and `calls_allowed: false` in its `policies`.
+- **Real names.** The workspace setting `display_real_names` (boolean, default
+  false) is read by every member in `GET /settings`; clients choose which name
+  to show. The server does not rewrite names.
+- **Invite note and guest end date.** `POST /admin/invites` takes `message` (at
+  most 500 characters of plain text, line breaks allowed, no other control
+  character; `400` otherwise) and, for a guest invite only, `guest_expires`
+  (microseconds, ahead; `400` otherwise). The note is shown in the invitation
+  mail (also when the invite is resent) and listed with the invite; the end date
+  is listed too. When a guest joins with it, their membership ends at that time:
+  one job per guest is armed for the moment (nothing polls) and removes the
+  guest from the workspace, as a lazy removal on the first request after the
+  date does. `POST /invite-requests/{id}/approve` takes an optional body
+  `{ message }` for the mail.
+- **Own email.** `POST /v1/me/email` `{ email, password?, code? }` asks to use a
+  new address (`204`). The person proves who they are again as for other
+  account changes (password, else a code of the authenticator, else a sign-in
+  within ten minutes; `403`), the address must be valid (`400`) and unused
+  (`409`), and the server must send mail (`400` otherwise). A six digit code
+  goes to the new address and the old one is told. The address changes only
+  when `POST /v1/me/email/confirm { code }` succeeds, which ends other devices,
+  personal tokens and app grants as in [§9.60.5](/parla/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
+- **Channel mentions.** `PATCH /conversations/{c}` takes `broadcast`:
+  `everyone` (default), `managers` (the channel's managers and admins) or
+  `admins` (a manager or an admin may change it; `400` for another value). A
+  message that uses `@here`, `@channel` or `@everyone` from someone the rule
+  leaves out is refused like the workspace rule: `403 forbidden`, `detail.policy`
+  `broadcast`; plain messages still post. The channel lists `broadcast` in its
+  `policies` and `can.use_broadcast: false` for readers the rule leaves out.
+- **Locked names and email.** The workspace settings `members_edit_names` and
+  `members_edit_email` (default true) lock `display_name` and `real_name` in
+  `PATCH /v1/me/profile`, and `POST /v1/me/email`, for plain members and guests
+  of the workspace (`403`, `detail.policy` the setting). Owners and admins are
+  exempt, and an administrator may still edit a member ([§9.60.5](/parla/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). A person
+  in several workspaces is held by any workspace that locks them. A repeated
+  value is not a change.
+- **Recurring exports.** `POST /workspaces/{w}/export-schedules` `{ frequency:
+daily | weekly | monthly, no_files?, keep? }` (owner or admin, scope `admin`;
+  `keep` 1 to 30, default 7) makes the workspace export ([§11](/parla/docs/protocol/administration/)) recur: `201` with
+  `{ id, workspace, creator, frequency, no_files, keep, next_run, created }`;
+  one schedule per workspace (`409`); `GET` lists `{ schedules }`; `PATCH
+.../{id}` changes the fields create takes (`frequency`, `no_files`, `keep`;
+  the same validation and the same right, with the schedule returned) and a
+  new `frequency` re-arms the next run from now, one period of the new one
+  away; `DELETE .../{id}` is `204`. The first run is one period after
+  creation, and later
+  runs keep the day and hour of that moment (a month is a calendar month). Each
+  run is an ordinary export of the creator, listed in `GET /workspaces/{w}/exports`
+  with `schedule` set, under the same limits as a hand-made one: a run is
+  skipped while another export of the creator runs or the daily limit of three is
+  used. Only the last `keep` results of a schedule are kept (older archives are
+  deleted, and scheduled results are not removed by the seven day rule). A run
+  by a creator who is no longer an owner or admin ends the schedule. The next
+  run is one job armed at its time; nothing polls.

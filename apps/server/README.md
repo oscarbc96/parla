@@ -240,8 +240,8 @@ sessions; reported, not judged). It builds only the `parla-server` binary with t
 (release without debug info, `lto = false`, 16 codegen units), seeds a
 database in process, starts the binary on it and drives it over HTTP and
 WebSocket from `core/tests/perf.rs` (an `#[ignore]` test, so `server:test`
-skips it). The report is printed and kept as `server/target/perf-summary.md`;
-`server/target/perf` is deleted afterwards unless `PARLA_PERF_KEEP=1`. The
+skips it). The report is printed and kept as `apps/server/target/perf-summary.md`;
+`apps/server/target/perf` is deleted afterwards unless `PARLA_PERF_KEEP=1`. The
 load generator is a debug build on the same machine, so latencies include its
 overhead; run it on a quiet machine.
 

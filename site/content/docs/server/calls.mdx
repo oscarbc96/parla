@@ -1,0 +1,138 @@
+---
+title: Calls and the media relay
+description: The built-in media relay, WebTransport and WebSocket, guest links and the join page, and end-to-end encryption.
+---
+
+Calls are off until you choose how media travels:
+
+- `media.relay = true`: the server carries call media itself, from this one
+  process. This is the usual choice.
+- `media.url` and `media.key`: an external media server carries the media; the
+  server only signs short-lived room tokens (`media.token_ttl_seconds`) for it,
+  and media never passes through this server.
+
+The two cannot be combined. Workspace admins can still turn calls off for a
+workspace or a channel.
+
+## The media relay
+
+```toml
+[media]
+relay = true
+webtransport_listen = "0.0.0.0:4433"
+tls_cert_file = "/etc/ssl/chat.example.org/fullchain.pem"
+tls_key_file = "/etc/ssl/chat.example.org/privkey.pem"
+```
+
+The relay forwards each call's packets between the people in that call only.
+Nothing is stored or recorded. Rooms and sessions exist only while people are
+connected; a person whose last media connection has been gone for twenty
+seconds has left the call, and a call with no one left ends. A restart drops
+every connection, and clients join again.
+
+### Transports
+
+- **WebTransport** (HTTP/3 over QUIC) is the primary transport. Set
+  `media.webtransport_listen` to a UDP address and open that UDP port in the
+  firewall; the reverse proxy does not carry it. The server terminates TLS on
+  that port itself, so point `media.tls_cert_file` and `media.tls_key_file` at
+  a certificate browsers trust (the files your proxy uses). The files are read
+  again when they change; the first client after a renewal may still see the
+  old certificate. Set `media.webtransport_url` if clients reach the port at
+  another address than the public URL's host. Without these keys, or if the
+  files cannot be read at start, WebTransport is off.
+- **WebSocket** is always on and rides the main listener at
+  `/v1/media/{call}`: the reverse proxy must pass the upgrade, as for the event
+  socket, with a read timeout longer than a quiet call. Media over TCP suffers
+  under packet loss, so it is the fallback.
+
+Media is encrypted in transit on both transports (TLS 1.3).
+
+### Limits and bandwidth
+
+Every camera is sent to every other person, so traffic grows with the square
+of the people sending video. The defaults (50 people, 9 cameras, 2 screen
+shares, 2500 kbit/s per sender) let a large call move about a gigabit a second.
+Set `media.call_bitrate_kbps` and `media.org_bitrate_kbps` to bound the total:
+over a cap, video is dropped before audio and a new camera or screen share is
+refused. The other limits are `media.max_people`, `media.max_video_senders`,
+`media.max_screen_shares`, `media.max_sessions_per_person`,
+`media.max_bitrate_kbps` and `media.max_packet_bytes`; see
+[Configuration](/parla/docs/server/configuration/#media). A receiver that cannot
+keep up loses packets, never server memory.
+
+### Webinars
+
+A webinar is a call of a channel with a stage (hosts and panelists) and an
+audience of attendees who watch, listen, raise hands, react and ask
+questions. Attendees send no media: the relay forwards the stage to them and
+drops anything they send, so a webinar costs about one call of the stage's
+size plus one outgoing copy of the stage's media per attendee. The stage is
+held to `media.max_people`; the audience, members and guests together, to
+`media.webinar_attendees` (default 500, at most 900). Questions and their
+votes are stored with the call and go with it. Who may start a webinar is the
+workspace setting `call_webinars` (`off`, `admins`, `managers` or `members`;
+default `managers`).
+
+## End-to-end encryption
+
+Calls through the relay are end-to-end encrypted. Audio, video and screen
+shares are encrypted on the sender's device and decrypted on the receivers'
+devices with keys agreed between those devices (MLS for the keys, SFrame for
+the media); the server only passes the key exchange messages along and never
+holds a key, so the relay forwards media it cannot read. There is no setting to
+turn it off, on the server or in the app. Calls through an external media
+server (`media.url`) do not use it.
+
+Pointers and remote control during a screen share ride the relay the same
+way: they are sealed on the sender's device like the media, so the server
+cannot read them, and the relay forwards them between the call's members only,
+never to or from a guest.
+
+## Guest links and the join page
+
+A guest link lets a person without an account join one call from
+`<public_url>/call/<code>` in a browser. Guests wait until a member of the call
+admits them. Guest links need the media relay and the join page, a WebAssembly
+bundle built into the server binary behind the `guest-page` cargo feature. A
+server built without it has no guest links: the link address answers `404`
+with "Guest links are not available on this server".
+
+Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
+access the first time:
+
+```sh
+mise run server:guest-page
+cd server && cargo build --release -p parla_server --features guest-page
+```
+
+The first command builds the bundle into `apps/call-guest/dist` (about
+3 MB), checking every dependency with `cargo deny`; the second embeds it.
+
+What to know when you serve it:
+
+- The page is served from the same origin as the server. Its assets live under
+  `/call/assets/` and are cached for a year; the page itself is never cached.
+- Two files have fixed names at the root of the site, because the browser
+  library fetches them there: `/mic_encoder_worklet.js` and
+  `/mic_encoder_bg.wasm`. With a path prefix in the public URL, the reverse
+  proxy must pass these two root paths to the server as well.
+- The page's Content-Security-Policy allows scripts only from the server, no
+  inline script, and connections only to the guest routes, the media relay and
+  its own assets. It sets and sends no cookie.
+- Browsers: current Chrome, Edge, Brave and Safari. Where a needed browser
+  feature is missing, as in Firefox, the page says so and asks for another
+  browser. Without WebTransport it uses WebSocket.
+- On the join form, turning the microphone or camera on asks the browser for
+  it at once and shows a preview or a level meter, so the permission prompt
+  comes before the call. If the browser refuses, the toggle turns back off and
+  the guest can still join and listen.
+- Guests take part in the call's end-to-end encryption like members.
+- In a webinar, a guest joins the audience: the page asks for no microphone
+  or camera and sends nothing. It shows the stage, how many people are
+  watching, Raise hand, reactions and the questions (ask, optionally
+  anonymously, and upvote). When a host brings the guest on stage, the page
+  asks for the microphone, starts muted and says "You are on stage"; moved
+  back to the audience, it stops the microphone and camera.
+- No analytics: the page sends nothing to third parties, and its logs go to
+  the browser console only (add `?debug` to the address for more).

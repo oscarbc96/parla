@@ -66,8 +66,8 @@ local steps_all = new Mapping<String, Step> {
   // the stamp there hashes every other input of the server build (scripts/server-input-stamp.ts).
   ["server_stamp"] {
     glob = List("apps/server/**", "apps/call-guest/**", "crates/server/**", "crates/core/protocol/**", "crates/core/call_crypto/**", "scripts/server-input-stamp.ts")
-    check = "bun scripts/server-input-stamp.ts --check"
-    fix = "bun scripts/server-input-stamp.ts"
+    check = "mise run server:stamp-check"
+    fix = "mise run server:stamp"
     stage = List("apps/server/inputs.sha256")
   }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by

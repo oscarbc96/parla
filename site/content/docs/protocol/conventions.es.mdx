@@ -1,0 +1,153 @@
+---
+title: "Convenciones"
+description: "Peticiones, identificadores, tiempo, idiomas, errores, idempotencia, paginación y límites de frecuencia."
+---
+
+## 6.1 Peticiones y respuestas [#requests-and-responses]
+
+JSON, UTF-8. Las peticiones con cuerpo envían `Content-Type: application/json`.
+Los nombres de los campos usan `snake_case`. En las respuestas, un campo ausente
+y `null` significan lo mismo. En los cuerpos `PATCH`, un campo ausente se deja
+sin cambios y `null` lo borra. Todos los enteros en el cable caben en 53 bits,
+así que cualquier analizador JSON los lee con exactitud. Los servidores
+DEBERÍAN admitir HTTP/2 y compresión de respuesta gzip o zstd.
+
+## 6.2 Identificadores [#identifiers]
+
+Los ids son cadenas opacas de un máximo de 64 caracteres ASCII de
+`[A-Za-z0-9_-]`, únicos dentro de una organización. Los clientes NO DEBEN
+analizarlos. (El servidor de referencia usa un prefijo de tipo y un UUIDv7.)
+
+## 6.3 Tiempo e identidad de los mensajes [#time-and-message-identity]
+
+- `ts` es un entero: **microsegundos desde la época Unix**, asignado por el
+  servidor cuando se confirma el mensaje.
+- Dentro de una misma conversación `ts` es único, y para los mensajes
+  publicados a través de este protocolo aumenta estrictamente en el orden de
+  confirmación: el servidor asigna `ts = max(now, last_ts + 1)` mientras
+  mantiene el bloqueo de escritura del espacio de trabajo
+  ([§10.2](/parla/es/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` es la identidad de un mensaje y la
+  única forma de dirigirse a él. Un hilo se direcciona por el `ts` de su raíz.
+- Se usan microsegundos para que el historial importado conserve sus marcas de
+  tiempo originales y para que el valor se corresponda sin pérdida con la clave
+  de marca de tiempo ordenada del cliente. La importación escribe los valores
+  `ts` antiguos directamente, antes de que la conversación esté activa o de que
+  sea estrictamente anterior a su primer mensaje activo, y adelanta un
+  microsegundo un `ts` en colisión.
+- Cualquier otra hora (`created`, `edited`, `expires`) también es un entero en
+  microsegundos.
+
+## 6.4a Idiomas de las páginas y el correo del servidor (`server_languages`) [#languages-of-the-servers-pages-and-mail]
+
+Las páginas que el propio servidor renderiza (inicio de sesión, segundo paso,
+invitación, restablecimiento de contraseña, registro, enrolamiento, llaves de
+acceso, las páginas de consentimiento, la página de baja de suscripción) y
+todos los correos que envía existen en inglés (`en`), español (`es`) y catalán
+(`ca`), a partir de un pequeño catálogo del servidor, no del cliente.
+
+- **Páginas.** El idioma de una petición es la mejor coincidencia de
+  `Accept-Language` (se respetan los valores q, se omiten `q=0` y las etiquetas
+  desconocidas, se ignora la región: `es-MX` es `es`; se leen como máximo 512
+  bytes y 24 entradas, lo demás se ignora), si no, el idioma predeterminado de
+  la organización, y si no, el inglés. La página tiene `<html lang>` y una
+  cabecera `Content-Language`; el escapado HTML no cambia.
+- **Idioma predeterminado.** `default_language` (`en`, `es`, `ca` o `null`) es
+  un ajuste de la organización en `GET`/`PATCH /v1/admin/org` que los
+  propietarios de la organización cambian (`400` para cualquier otro valor).
+  También lo llevan la exportación y la importación.
+- **Correo.** Un correo usa el `language` del propio destinatario cuando el
+  servidor lo conoce; si no, el predeterminado; si no, el inglés. El idioma de
+  la petición que desencadenó el correo no importa (un restablecimiento de
+  contraseña pedido en catalán por alguien cuyo idioma es el español se envía en
+  español).
+- **Idioma del miembro.** `PATCH /v1/me/profile` acepta `language` (`en`, `es`,
+  `ca` o `null` para borrarlo; `400` en otro caso) y el perfil del propio miembro
+  (`GET /members/{self}/profile`) lo devuelve; los demás nunca lo ven. Un inicio
+  de sesión web que se completa con un `Accept-Language` que el servidor tiene lo
+  establece cuando el miembro no tiene ninguno; nunca se sobrescribe de esa
+  forma. Las cuentas importadas conservan su `locale`, que es el mismo campo.
+- Una decisión en la que el producto de chat mayoritario podría ir en cualquiera
+  de las dos direcciones: el idioma del miembro prevalece sobre el idioma del
+  navegador para el correo, y el predeterminado de la organización prevalece
+  sobre el idioma del navegador solo cuando el navegador no pide nada que el
+  servidor tenga.
+
+## 6.4 Errores [#errors]
+
+Cualquier respuesta que no sea 2xx tiene este cuerpo:
+
+```json
+{
+  "error": {
+    "code": "not_member",
+    "message": "You are not in this conversation.",
+    "detail": {}
+  }
+}
+```
+
+`code` es estable y legible por máquina; `message` es para las personas, en el
+idioma de `Accept-Language` cuando el servidor lo tiene. Códigos principales:
+
+| HTTP | Código                                              | Significado                                                                     |
+| ---- | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 400  | `invalid_request`                                   | Malformada o no supera la validación; `detail.field` la identifica              |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/es/docs/protocol/authentication/#failure)                         |
+| 403  | `forbidden`                                         | El rol o la política lo prohíben; `detail.policy` PUEDE nombrar la política     |
+| 403  | `not_member`                                        | No está en la conversación ni en el espacio de trabajo                          |
+| 404  | `not_found`                                         | También se devuelve en lugar de 403 cuando la existencia es en sí misma privada |
+| 409  | `conflict`                                          | El estado cambió entretanto (por ejemplo, ya archivado, nombre ocupado)         |
+| 409  | `idempotency_mismatch`                              | La clave ya se usó con un cuerpo diferente                                      |
+| 410  | `gone`                                              | El recurso se eliminó o caducó por retención                                    |
+| 413  | `too_large`                                         | Supera un valor de `limits`                                                     |
+| 422  | `unsupported`                                       | Al servidor le falta la capacidad para esta llamada                             |
+| 429  | `rate_limited`                                      | Con `Retry-After` en segundos                                                   |
+| 5xx  | `server_error`, `unavailable`                       | Reintentar con retroceso exponencial                                            |
+
+Las extensiones usan sus propios códigos con el prefijo de su nombre ([§13](/parla/es/docs/protocol/extensions/)).
+
+## 6.5 Idempotencia [#idempotency]
+
+Toda petición que crea algo lleva una `idempotency_key` generada por el
+cliente (un UUID). Repetir una petición con la misma clave por el mismo usuario
+dentro de `limits.idempotency_s` DEBE devolver el resultado original y NO DEBE
+crear un segundo recurso ni un segundo evento; la misma clave con un cuerpo
+diferente es `409 idempotency_mismatch`. Para los mensajes el campo se llama
+`client_msg_id` y se devuelve en el mensaje para que el cliente pueda emparejar
+su copia pendiente. Un cliente cuya cola de salida retiene un mensaje durante más
+tiempo que la ventana DEBE buscar primero su `client_msg_id` en el historial
+reciente antes de volver a enviarlo.
+
+## 6.6 Paginación [#pagination]
+
+Los endpoints de lista aceptan `limit` y un `cursor` opaco, y devuelven
+`{ "items": [...], "next_cursor": "..." | null }`. El historial de mensajes es la
+excepción: pagina por `ts` ([§8.1](/parla/es/docs/protocol/conversations-and-messages/#history)) porque el cliente rellena los huecos por tiempo.
+
+## 6.7 Límites de frecuencia [#rate-limits]
+
+Los servidores PUEDEN limitar por token. Una petición limitada recibe `429 rate_limited` y
+`Retry-After`. Los servidores también PUEDEN enviar los campos de cabecera `RateLimit` y `RateLimit-Policy`
+del borrador actual de la IETF; los clientes solo confían en `Retry-After`. Los límites son decisión del operador; un servidor autoalojado
+PUEDE no tener ninguno.
+
+**Clases y niveles.** El servidor de referencia imputa cada petición a un cubo de tokens
+por credencial y por dirección, en una de seis clases: `read` (los demás
+`GET`), `write` (las demás llamadas), `upload` (todo lo que hay bajo `/files` y que
+cambia algo), `search`, `auth` (los endpoints de inicio de sesión y OAuth, que
+responden en el formato RFC 6749: `{ "error": "rate_limited",
+"error_description" }`) y `webhook` (publicaciones a un webhook entrante, limitadas
+por webhook). El límite de una dirección es un múltiplo del límite de un token
+porque muchas personas pueden compartir una dirección. Cada clase tiene un tamaño
+de ráfaga y una tasa de recarga en la configuración del servidor, que tiene valores
+predeterminados suficientemente generosos para el uso ordinario. Un cubo se recarga de forma continua,
+calculado a partir del reloj cuando llega la siguiente petición; el servidor mantiene un número acotado de
+cubos y olvida primero los inactivos.
+
+Una petición limitada es `429 rate_limited` con `Retry-After` (segundos enteros,
+como mínimo 1) y `detail { retry_after_s, class }`. El cliente espera ese tiempo
+antes de reintentar la misma petición.
+
+Las tramas que un cliente envía por el socket de eventos se limitan por socket. Un socket
+que supera su límite se cierra con el código WebSocket `1008` (violación de política),
+no `4008`; reconectarse con `after` no pierde nada.

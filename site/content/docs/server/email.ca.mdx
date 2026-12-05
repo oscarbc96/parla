@@ -1,0 +1,107 @@
+---
+title: Correu electrònic
+description: Correu sortint per SMTP i publicació en una conversa per correu electrònic.
+---
+
+## Correu sortint
+
+```toml
+[mail]
+host = "smtp.example.org"
+encryption = "starttls"
+username = "parla@example.org"
+password_file = "/etc/parla/smtp-password"
+from = "Parla <parla@example.org>"
+```
+
+Amb `mail.host` i `mail.from` definits, el servidor envia per SMTP les
+invitacions, els codis de verificació del registre, els enllaços per restablir
+la contrasenya, els resums d'activitat perduda, els enllaços d'exportació i la
+confirmació d'un canvi d'adreça de correu electrònic. Sense `mail.host`, les
+funcions que necessiten correu estan desactivades; per exemple, la gent no pot
+canviar la seva pròpia adreça de correu electrònic, perquè l'adreça nova l'ha de
+confirmar.
+
+- `mail.encryption` és `starttls` (per defecte, port 587), `tls` per a TLS
+  implícit (port 465) o `none` (port 25) només per a un relé local de
+  confiança; `none` rebutja `mail.username`. `mail.port` substitueix el port.
+- El correu no s'envia mai dins d'una petició: es posa a la cua, s'entrega en
+  segon pla i es torna a provar amb un retard creixent, cinc intents com a
+  màxim. Un rebuig permanent (una resposta `5xx`) no es torna a provar.
+- Cada adreça rep com a màxim `mail.per_recipient_per_hour` missatges per hora
+  (per defecte 10).
+- El correu és en anglès, castellà o català: l'idioma del destinatari, o si no,
+  l'idioma per defecte de l'organització.
+
+`parla-server doctor` comprova la forma dels paràmetres de correu i no s'hi
+connecta mai. Per provar l'entrega, envia ara un missatge i mira l'error si
+falla:
+
+```sh
+parla-server admin test-mail you@example.org
+```
+
+## Publicació per correu electrònic
+
+La gent pot crear una adreça de reenviament per a una conversa i publicar-hi
+per correu electrònic. El servidor no escolta al port 25: el teu sistema de
+correu rep el correu d'un domini i lliura cada missatge al servidor per HTTP.
+
+1. Tria un domini per a les adreces (per exemple `mail.example.org`) i apunta
+   el seu registre MX al teu sistema de correu. Defineix `inbound_mail.domain`
+   amb aquest domini i `inbound_mail.secret` amb una cadena aleatòria d'almenys
+   32 caràcters (`inbound_mail.secret_file` la llegeix d'un fitxer). Tots dos
+   junts activen la funció. Mantén el secret fora dels registres del sistema de
+   correu.
+
+   ```toml
+   [inbound_mail]
+   domain = "mail.example.org"
+   secret_file = "/etc/parla/inbound-mail-secret"
+   ```
+
+2. Per a cada missatge acceptat per a aquest domini, fes que el sistema de
+   correu enviï `POST {public_url}/v1/inbound/mail` amb el missatge en brut com
+   a cos (`Content-Type: message/rfc822`) i dues capçaleres:
+   `X-Parla-Inbound-Secret` amb el secret, i `X-Parla-Envelope-To` amb el
+   destinatari del sobre (l'SMTP `RCPT TO`). La capçalera del sobre és
+   obligatòria; les capçaleres `To` i `Cc` no es fan servir mai. Qualsevol
+   filtre de correu o transport de canonada que pugui executar `curl` ho fa.
+   Fes servir HTTPS: el secret és tota la credencial.
+
+   ```sh
+   curl --fail -X POST https://chat.example.org/v1/inbound/mail \
+     -H 'Content-Type: message/rfc822' \
+     -H "X-Parla-Inbound-Secret: $SECRET" \
+     -H "X-Parla-Envelope-To: $RECIPIENT" \
+     --data-binary @message.eml
+   ```
+
+3. Gestiona les respostes. El servidor respon `202` a cada missatge ben format,
+   tant si s'ha entregat com si s'ha descartat, perquè el lliurament no pugui
+   revelar quines adreces existeixen. Respon `401` per a un secret incorrecte,
+   `413` per sobre de `inbound_mail.max_message_bytes` (10 MiB per defecte),
+   `400` per a una cosa que no és un missatge o no té capçalera del sobre, i
+   `503` amb `Retry-After` quan falla l'emmagatzematge: conserva el correu i
+   torna-ho a provar. Tornar-ho a provar és segur, perquè es descarta una
+   repetició del mateix `Message-ID`. Torna-ho a provar només amb `5xx` i amb
+   errors de connexió.
+
+Què fa el servidor amb el correu:
+
+- Es descarten el correu de l'adreça d'enviament del mateix servidor, el correu
+  marcat `Auto-Submitted` (amb un valor que no sigui `no`) i el correu massiu o
+  de llista (`Precedence`), perquè una adreça de reenviament no pugui entrar en
+  bucle amb una llista de correu o una resposta automàtica.
+- Cada adreça està limitada per `rate_limits.inbound_mail_burst` i
+  `rate_limits.inbound_mail_per_minute`; el correu per sobre del límit es
+  descarta, no es posa a la cua.
+- Només es mostra l'adreça del remitent. L'HTML es redueix a text i no es
+  renderitza mai; un cos llarg s'escurça al missatge i el text complet s'hi
+  adjunta. Els fitxers adjunts compten per a la quota de fitxers com qualsevol
+  pujada.
+- Les adreces només es guarden com a hash, així que una adreça perduda no es pot
+  tornar a llegir: revoca-la i crea'n una altra. La gent pot crear fins a deu
+  adreces per hora.
+- El paràmetre de l'espai de treball `email_posting` (`off`, `admins` o
+  `members`, per defecte `members`) controla qui pot crear adreces.

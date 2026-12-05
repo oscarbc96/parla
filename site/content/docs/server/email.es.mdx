@@ -1,0 +1,106 @@
+---
+title: Correo electrónico
+description: Correo saliente por SMTP y publicación en una conversación por correo electrónico.
+---
+
+## Correo saliente
+
+```toml
+[mail]
+host = "smtp.example.org"
+encryption = "starttls"
+username = "parla@example.org"
+password_file = "/etc/parla/smtp-password"
+from = "Parla <parla@example.org>"
+```
+
+Con `mail.host` y `mail.from` definidos, el servidor envía por SMTP las
+invitaciones, los códigos de verificación de registro, los enlaces para
+restablecer la contraseña, los resúmenes de actividad no vista, los enlaces de
+exportación y la confirmación de un cambio de dirección de correo electrónico.
+Sin `mail.host`, las funciones que necesitan correo están desactivadas; por
+ejemplo, la gente no puede cambiar su propia dirección de correo electrónico,
+porque la nueva dirección debe confirmarlo.
+
+- `mail.encryption` es `starttls` (por defecto, puerto 587), `tls` para TLS
+  implícito (puerto 465) o `none` (puerto 25) solo para un relé local de
+  confianza; `none` rechaza `mail.username`. `mail.port` sustituye el puerto.
+- El correo nunca se envía dentro de una petición: se pone en cola, se entrega
+  en segundo plano y se reintenta con un retraso creciente, cinco intentos como
+  máximo. Un rechazo permanente (una respuesta `5xx`) no se reintenta.
+- Cada dirección recibe como máximo `mail.per_recipient_per_hour` mensajes por
+  hora (por defecto 10).
+- El correo está en inglés, español o catalán: el idioma del destinatario o, si
+  no, el idioma predeterminado de la organización.
+
+`parla-server doctor` comprueba la forma de los ajustes de correo y nunca se
+conecta. Para probar la entrega, envía ahora un mensaje y mira el error si
+falla:
+
+```sh
+parla-server admin test-mail you@example.org
+```
+
+## Publicar por correo electrónico
+
+La gente puede crear una dirección de reenvío para una conversación y publicar
+en ella por correo electrónico. El servidor no escucha en el puerto 25: tu
+sistema de correo recibe el correo de un dominio y entrega cada mensaje al
+servidor por HTTP.
+
+1. Elige un dominio para las direcciones (por ejemplo `mail.example.org`) y
+   apunta su registro MX a tu sistema de correo. Define `inbound_mail.domain`
+   con ese dominio e `inbound_mail.secret` con una cadena aleatoria de al menos
+   32 caracteres (`inbound_mail.secret_file` la lee de un archivo). Las dos
+   juntas activan la función. Mantén el secreto fuera de los registros del
+   sistema de correo.
+
+   ```toml
+   [inbound_mail]
+   domain = "mail.example.org"
+   secret_file = "/etc/parla/inbound-mail-secret"
+   ```
+
+2. Para cada mensaje aceptado para ese dominio, haz que el sistema de correo
+   envíe `POST {public_url}/v1/inbound/mail` con el mensaje sin procesar como
+   cuerpo (`Content-Type: message/rfc822`) y dos cabeceras:
+   `X-Parla-Inbound-Secret` con el secreto y `X-Parla-Envelope-To` con el
+   destinatario del sobre (el `RCPT TO` de SMTP). La cabecera del sobre es
+   obligatoria; las cabeceras `To` y `Cc` no se usan nunca. Cualquier filtro de
+   correo o transporte por tubería que pueda ejecutar `curl` sirve para esto.
+   Usa HTTPS: el secreto es toda la credencial.
+
+   ```sh
+   curl --fail -X POST https://chat.example.org/v1/inbound/mail \
+     -H 'Content-Type: message/rfc822' \
+     -H "X-Parla-Inbound-Secret: $SECRET" \
+     -H "X-Parla-Envelope-To: $RECIPIENT" \
+     --data-binary @message.eml
+   ```
+
+3. Gestiona las respuestas. El servidor responde `202` a todo mensaje bien
+   formado, se entregue o se descarte, para que la entrega no pueda revelar qué
+   direcciones existen. Responde `401` para un secreto incorrecto, `413` por
+   encima de `inbound_mail.max_message_bytes` (10 MiB por defecto), `400` para
+   algo que no es un mensaje o no tiene cabecera de sobre, y `503` con
+   `Retry-After` cuando falla el almacenamiento: conserva el correo y reintenta.
+   Reintentar es seguro, porque una repetición del mismo `Message-ID` se
+   descarta. Reintenta solo con `5xx` y con fallos de conexión.
+
+Qué hace el servidor con el correo:
+
+- Se descarta el correo procedente de la propia dirección de envío del
+  servidor, el correo marcado con `Auto-Submitted` (distinto de `no`) y el
+  correo masivo o de listas (`Precedence`), para que una dirección de reenvío no
+  pueda entrar en bucle con una lista de correo o una respuesta automática.
+- Cada dirección está limitada por `rate_limits.inbound_mail_burst` y
+  `rate_limits.inbound_mail_per_minute`; el correo que supera el límite se
+  descarta, no se pone en cola.
+- Solo se muestra la dirección del remitente. El HTML se reduce a texto y nunca
+  se representa; un cuerpo largo se acorta en el mensaje y el texto completo se
+  adjunta. Los adjuntos cuentan para la cuota de archivos como cualquier subida.
+- Las direcciones solo se guardan como hashes, así que una dirección perdida no
+  se puede recuperar: revócala y crea otra. Cada persona puede crear hasta diez
+  direcciones por hora.
+- El ajuste del espacio de trabajo `email_posting` (`off`, `admins` o `members`,
+  por defecto `members`) controla quién puede crear direcciones.

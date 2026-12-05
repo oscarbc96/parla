@@ -1,6 +1,6 @@
 //! The call guest join page (S 8.6.7, 8.6.10): `<public_url>/call/<code>`
 //! serves the browser bundle built by `mise run server:guest-page`
-//! (`server/guest-page`), its hashed assets under `/call/assets/`, and the
+//! (`apps/call-guest`), its hashed assets under `/call/assets/`, and the
 //! two files the upstream library fetches from fixed root paths.
 //!
 //! The bundle is embedded with the cargo feature `guest-page`; an embedder
@@ -84,7 +84,7 @@ fn asset(name: &str, body: Bytes) -> Result<Asset, String> {
 }
 
 impl GuestPage {
-    /// A page from its files, named as in `server/guest-page/dist`.
+    /// A page from its files, named as in `apps/call-guest/dist`.
     pub fn from_files(
         files: impl IntoIterator<Item = (String, impl Into<Bytes>)>,
     ) -> Result<Self, String> {

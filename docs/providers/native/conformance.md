@@ -1,7 +1,7 @@
 # Parla protocol conformance suite
 
 - Status: **draft** (2026-11-21). Companion to `protocol.md` section 16.
-- Code: `server/conformance` (crate `parla_conformance`, binary `parla-conformance`).
+- Code: `crates/server/conformance` (crate `parla_conformance`, binary `parla-conformance`).
 
 The suite is a black-box client. It needs an address and two or three bearer
 tokens of users in one workspace, and nothing from the reference server: it
@@ -328,7 +328,7 @@ The report has `summary` (`total`, `passed`, `skipped`, `must_failed`,
 
 ## Adding a check
 
-Add a function to the module of its area in `server/conformance/src/checks/`
+Add a function to the module of its area in `crates/server/conformance/src/checks/`
 and register it with `chk!`. Give it the id of the section it exercises, say
 what it needs (a capability, a number of users) and make it independent of
 the others: it creates its own conversations and never assumes an empty

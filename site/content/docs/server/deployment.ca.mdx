@@ -1,0 +1,145 @@
+---
+title: Desplegament
+description: Servidor intermediari invers i TLS, l'URL pública i el prefix de camí, els servidors intermediaris de confiança, un gestor de serveis i l'aturada.
+---
+
+El servidor parla HTTP simple a `server.listen` (per defecte `127.0.0.1:8085`).
+Posa-hi al davant un servidor intermediari invers que acabi el TLS (1.2 o més
+nou) i executa'l sota un gestor de serveis.
+
+## URL pública
+
+`server.public_url` és l'adreça que fan servir els clients. El servidor
+comunica aquesta adreça als clients (en el descobriment, en els enllaços de
+pujada i com a emissor de l'inici de sessió), les claus d'accés queden lligades
+al seu host i els enviaments de formularis del navegador n'han de venir.
+Darrere d'un servidor intermediari invers, defineix-la amb l'adreça del
+servidor intermediari, amb el prefix de camí si n'hi ha:
+
+```toml
+[server]
+listen = "127.0.0.1:8085"
+public_url = "https://chat.example.org/parla"
+```
+
+`parla-server doctor` falla amb `http` simple per a un host que no és de bucle
+local: acaba el TLS al servidor intermediari. Sense URL pública, el servidor fa
+servir `http://<listen>`, que només serveix per a una prova local.
+
+Amb un prefix de camí, el servidor respon sota el prefix i també a l'arrel, així
+que el servidor intermediari pot mantenir o treure el prefix. No reescriguis
+altres camins.
+
+## Requisits del servidor intermediari invers
+
+- **Actualització a WebSocket.** El sòcol d'esdeveniments
+  (`/v1/workspaces/{w}/events`) i, amb el relé de mitjans, els mitjans de les
+  trucades (`/v1/media/{call}`) són WebSockets: passa les capçaleres `Upgrade`
+  i `Connection` i fes servir un temps d'espera de lectura més llarg que el
+  keepalive del servidor i que una trucada en silenci (uns quants minuts com a
+  mínim).
+- **Cossos de les peticions.** Permet pujades fins al teu límit de fitxers i
+  evita desar-les en memòria intermèdia al disc.
+- **Sense memòria cau** per a les respostes de `/v1/`. Passa `X-Request-Id`
+  sense canvis.
+- **Capçaleres del navegador.** Passa les capçaleres `Origin`, `Referer` i
+  `Sec-Fetch-*` del navegador sense canvis: les pàgines d'inici de sessió i de
+  compte rebutgen l'enviament d'un formulari si el seu `Origin` no és el de
+  l'URL pública.
+- **Pàgina d'entrada de convidats.** Amb enllaços de convidat i un prefix de
+  camí, passa també al servidor els dos camins de l'arrel
+  `/mic_encoder_worklet.js` i `/mic_encoder_bg.wasm` (consulta
+  [Trucades](/parla/ca/docs/server/calls/#enllaços-de-convidat-i-la-pàgina-dentrada)).
+- **WebTransport** per a les trucades fa servir el seu propi port UDP i no
+  passa pel servidor intermediari.
+
+Caddy, amb el servidor a l'arrel d'un host:
+
+```text
+chat.example.org {
+    reverse_proxy 127.0.0.1:8085
+}
+```
+
+nginx, amb un prefix `/parla`:
+
+```nginx
+location /parla/ {
+    proxy_pass http://127.0.0.1:8085;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    client_max_body_size 100m;
+}
+```
+
+## Servidors intermediaris de confiança
+
+La limitació d'intents d'inici de sessió i la limitació de freqüència per
+adreça fan servir l'adreça del client. Darrere d'un servidor intermediari, totes
+les peticions vénen del servidor intermediari, així que posa'n les adreces a
+`server.trusted_proxies` (rangs CIDR); aleshores el servidor creu la capçalera
+`X-Forwarded-For` que envien. Amb la llista buida (el valor per defecte),
+s'ignora la capçalera.
+
+```toml
+[server]
+trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
+```
+
+## Executar sota un gestor de serveis
+
+Executa el servidor amb el seu propi usuari, sota un gestor de serveis que el
+confini. El servidor llegeix el text dels fitxers pujats per a la cerca de
+fitxers en un procés fill del mateix binari, de vida curta i amb recursos
+limitats, així que confinar tot el servei també confina aquest fill. Una unitat
+de systemd reforçada, com a punt de partida:
+
+```ini
+[Service]
+User=parla
+ExecStart=/usr/local/bin/parla-server --config /etc/parla/parla-server.toml serve
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/parla
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=2G
+TasksMax=256
+```
+
+Defineix `ReadWritePaths` amb el directori de dades i afegeix `AF_UNIX` a
+`RestrictAddressFamilies` si el servidor es comunica amb una base de dades o un
+relé locals a través d'un sòcol Unix.
+
+## Aturada i buidatge
+
+`SIGTERM` i `SIGINT` comencen un buidatge:
+
+1. `/readyz` respon `503`, perquè un balancejador de càrrega deixi d'enviar-hi
+   trànsit.
+2. L'escoltador deixa d'acceptar connexions.
+3. Cada sòcol d'esdeveniments es tanca amb el codi `4010` ("going away"); els
+   clients es tornen a connectar i continuen on ho havien deixat.
+4. Les peticions en curs tenen `server.drain_seconds` (per defecte 20) per
+   acabar.
+
+L'estat de sortida és `0` després d'una aturada neta. Executa un sol procés de
+servidor per directori de dades o base de dades: no s'admeten dos processos
+sobre una base de dades, ni sobre un fitxer SQLite.
+
+## Accés de sortida
+
+El servidor obté els enllaços que publica la gent per mostrar-ne
+previsualitzacions, així que necessita accés de xarxa de sortida. L'obtenidor
+no es connecta mai a adreces privades, de bucle local ni d'enllaç local tret
+que posis el host a `previews.allow_hosts`, i només als ports 80 i 443 tret que
+afegeixis ports a `previews.allow_ports`. Defineix `previews.enabled = false`
+per a un servidor sense accés de sortida.

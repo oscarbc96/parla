@@ -1,0 +1,156 @@
+---
+title: "Lists the user keeps"
+description: "Saved items, pins, bookmarks, stars, reminders, scheduled messages and keywords."
+---
+
+| Feature            | Capability       | Calls                                                                                                             |
+| ------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Pins               | `pins`           | `GET /conversations/{c}/pins`, `PUT`/`DELETE /conversations/{c}/pins/{ts}`                                        |
+| Bookmarks          | `bookmarks`      | `GET`/`POST /conversations/{c}/bookmarks`, `PATCH`/`DELETE .../{id}`                                              |
+| Saved for later    | `saved`          | `GET /saved`, `PUT`/`DELETE /saved/{c}/{ts}`                                                                      |
+| Scheduled messages | `scheduled_send` | `GET`/`POST /scheduled`, `PATCH`/`DELETE /scheduled/{id}`, `POST /scheduled/{id}/send`                            |
+| Reminders          | `reminders`      | `GET`/`POST /reminders`, `POST /reminders/{id}/complete`, `POST /reminders/{id}/snooze`, `DELETE /reminders/{id}` |
+| Custom emoji       | `custom_emoji`   | `GET /emoji`, `POST /emoji`, `DELETE /emoji/{name}`                                                               |
+
+Shapes (lists use [§6.6](/parla/docs/protocol/conventions/#pagination); creating calls take `idempotency_key`):
+
+- Pin: `{ message, pinned_by, pinned_at }`.
+- Bookmark: `{ id, title, url, emoji, position }`; create and patch take
+  `title`, `url`, `emoji`, `position`.
+- Saved item: `{ message, saved_at, due, state }` with `state` `open`,
+  `done` or `archived`; `PUT` takes `{ due, state }`.
+- Scheduled: `{ id, conversation, thread_root, content, text, post_at, failed, failure }`;
+  create takes the body of `POST .../messages` plus `conversation` and
+  `post_at`.
+- Reminder: `{ id, text, at, recurrence, creator, user, complete, message }`
+  (`complete` is a boolean);
+  create takes `{ text, at, recurrence, user, message }` where `at` is a
+  `ts` (the client resolves "tomorrow at 9" itself), `recurrence` is `null`,
+  `daily`, `weekdays`, `weekly`, `monthly` or `yearly`, and `message` is an
+  optional `{ conversation, ts }`.
+- Emoji: `{ name, url, alias_for, creator }`; create takes
+  `{ name, file }` or `{ name, alias_for }`.
+
+## 9.4.1 Kept-list rules [#kept-list-rules]
+
+Where the table above is silent, servers behave as follows.
+
+- **Pins.** `PUT` and `DELETE /conversations/{c}/pins/{ts}` answer `204`,
+  need membership (`403 not_member` on a public channel, `404` on a private
+  one) and `policies.can.pin` (`403`, `detail.policy` `pin`; guests lack it),
+  and are idempotent: pinning what is pinned, or unpinning what is not,
+  changes nothing and sends nothing. Only user and webhook messages can be
+  pinned (`400` otherwise); a missing or deleted message is `404`. A
+  conversation holds at most 100 pins (`413 too_large`). Pinning posts a
+  system message ("X pinned a message to this conversation."); unpinning
+  posts none. Both send `message_updated` (the whole message, `pinned`
+  changed) and `pins_changed` to the conversation. `GET .../pins` is open to
+  anyone who can read the conversation and lists pins newest first (`limit`
+  default 50, at most 200, opaque `cursor`). Deleting a pinned message removes
+  its pin and sends `pins_changed`. `Message.pinned` is true for every viewer
+  of a pinned message; `Message.saved` is the viewer's own.
+- **Bookmarks.** Members add, edit, reorder and remove bookmarks (`201` on
+  create, `404` for an unknown id); readers list them. `title` is 1 to 100
+  characters, `url` an `http`, `https` or `mailto` address of at most 2000
+  characters without spaces, `emoji` a reaction-style emoji. Positions are
+  dense from 0: a new bookmark goes last unless `position` says otherwise,
+  and a `PATCH` with `position` moves it (that is the reorder). A conversation
+  holds at most 100 (`413`). Every change sends `bookmarks_changed` to the
+  conversation.
+- **Saved due time.** A saved item with `due` and state `open` reaches its
+  due time once: the owner's sockets get `saved_due` (`{ conversation, ts,
+due }`, durable, to that user only) and an activity item of type `reminder`
+  is added ([§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)). Completing the item, deleting it, or changing or
+  clearing `due` cancels the pending notice; a new `due` arms a new one. A
+  `due` in the past fires at once.
+- **Saved for later.** Anyone who can read a message may save it; `PUT`
+  creates or updates the item and answers `200` with the Saved item (`state`
+  `open` for a new one; absent `due` and `state` keep their values, `due: null`
+  clears the time; an unknown `state` is `400`). `DELETE` answers `204` and is
+  idempotent. A user keeps at most 1000 items (`413`). `GET /saved` takes
+  `state`, `limit` (default 50, at most 200) and `cursor`, lists the newest
+  saved first and leaves out items whose message is gone or whose
+  conversation the user can no longer read. `saved_changed` goes only to the
+  user's own sockets; deleting a message removes everyone's item for it and
+  tells each owner. `has=pin` and `is=saved` of search follow these lists.
+- **Custom emoji.** A `name` is 1 to 64 characters of `a-z`, `0-9`, `_`, `+`
+  and `-`, written without colons in `/emoji` and with them in reactions and
+  `emoji` inlines (`:name:`). `POST /emoji` answers `201` and sends
+  `emoji_changed` to the workspace; guests may not add emoji. `file` is one of
+  the caller's own completed uploads: PNG, GIF, JPEG or WebP, at most 256 KiB
+  and 512 by 512 pixels (`413` above, `400` for another type); one file serves
+  one emoji. `alias_for` names an existing custom emoji; an alias of an alias
+  points at the original. A taken name is `409`. `url` is the image's content
+  URL under `api_url` (an alias has its target's); every workspace member may
+  download it. `DELETE /emoji/{name}` (`204`) is for the creator or an admin,
+  removes the aliases of the emoji and deletes its image. `GET /emoji` lists
+  by name (`limit` default 50, at most 200, `cursor`). A reaction may use any
+  name of the reaction syntax, defined or not; clients show an undefined name
+  as text. Avatars are served the same way: `Member.avatar_url` is the
+  content URL of `avatar_file` with `?w=64`, and every workspace member may
+  fetch it.
+- **Scheduled messages.** `post_at` is at least 5 seconds and at most 120 days
+  from now (`400`, `detail.field` `post_at`); the body is that of a post (text,
+  content, `thread_root`, `broadcast`, files), and a user keeps at most 100
+  (`413`). Only the author lists, edits (`PATCH` with `text`, `content` or
+  `post_at`), deletes (`204`) or sends one now (`POST .../scheduled/{id}/send`,
+  `201` with the posted message); others get `404`. Delivery is a normal post
+  by the author at `post_at`. If it cannot be made (the conversation was
+  archived, the author left it or the workspace, the account was deactivated)
+  the item stays in the list with `failed: true` and `failure` in words, and
+  `scheduled_changed` tells the author; it is not retried until the author
+  edits it (a new `post_at` re-arms it) or deletes it. Every change, and every
+  delivery, sends `scheduled_changed` to the author only.
+- **Reminders.** `text` is 1 to 1000 characters and `at` a future time.
+  `message` must be readable by the caller. A reminder is for the caller unless
+  it names someone else (capability `reminders_for_others`): `user` (another
+  member of the workspace, `404` for anyone else) or `conversation` (a channel
+  the caller is in; `user` and `conversation` together are `400`). Guests may
+  remind only themselves (`403`). A channel reminder is for a public or
+  private channel only (a direct or group conversation is `400`) and needs
+  posting rights there (`403`, `detail.policy` `post`; `409` for an archived
+  channel; `404` for a private channel the caller is not in). The `message`
+  of a reminder for someone else must be readable by that person, and the
+  `message` of a channel reminder must be in that channel (`404` otherwise). A user keeps at most 500 open
+  reminders (`413`) and sets at most 100 open ones for other people or
+  channels (`413`); creating those is also rate limited per setter (`429`).
+  A reminder carries `creator` (the setter) and `user` (the target); a channel
+  reminder carries `conversation` and has the setter as `user`. The server
+  fires it at `at`: a personal or for-someone reminder sends the target's
+  sockets `reminder_due` (the whole reminder, and the client's notification)
+  and `reminders_changed`; a channel reminder posts a system message "Reminder
+  from @setter: text" into the channel instead (nothing is posted if the setter
+  left the channel, the channel is archived or posting is no longer allowed)
+  and is then complete. A reminder set for someone else, or for a channel,
+  lives only while its setter is an active member of the workspace: when it
+  fires after the setter was deactivated or removed it is dropped without
+  reaching anyone. Deleting a channel deletes the reminders set for it,
+  recurring ones included. The target lists it in `GET /reminders`, completes it
+  (`POST .../complete`, `200`, idempotent), snoozes it or dismisses it
+  (`DELETE`, `204`). The setter lists what they set for others with `GET
+/reminders?set=by_me` and may delete it (`DELETE`, `204`); they cannot
+  complete or snooze it (`404`) and both sides get `reminders_changed`. A
+  one-off reminder stays listed, not complete, until completed or deleted.
+  `POST .../snooze` with `{ "at": ts }` moves it to a later time and reopens
+  it. A recurring reminder moves to its next occurrence when it fires (never
+  more than one firing per time, however long the server was down), on the same
+  wall-clock time in the target's `tz` (UTC when unset) so a daylight saving
+  change moves the instant, not the hour; `weekdays` skips Saturday and Sunday
+  and `monthly` clamps to the last day of a short month. Completing a
+  recurring reminder ends the series. A reminder whose target left the
+  workspace is dropped when it fires.
+- **Retention.** A workspace policy `retention_days` and a conversation's own
+  `policies.retention_days` (which replaces the workspace value for that
+  conversation; absent inherits) make the server delete messages older than
+  that, with their files, pins, saved items, reactions and mention records.
+  A thread root that still has newer replies stays as a tombstone. The server
+  announces a purge with one `conversation_updated` per affected conversation
+  and no `message_deleted` or `file_deleted` per message; clients apply the
+  same retention to their own caches ([§7.2](/parla/docs/protocol/workspace/#bootstrap)), so they need no per-message
+  event.
+- **Archived conversations** are read-only for these lists too: editing,
+  deleting (except by someone with `can.delete_any`), reacting, pinning,
+  unpinning and bookmark changes are `409 conflict`; reading and search work.
+- **Guests** see in `GET /members`, member lookups, member profiles and
+  bootstrap `members` only people who share a conversation with them (and
+  themselves); others are not listed and a profile is `404`.

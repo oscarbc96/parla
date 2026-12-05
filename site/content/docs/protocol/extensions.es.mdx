@@ -1,0 +1,38 @@
+---
+title: "Extensiones"
+description: "Endpoints, eventos, políticas y errores con espacio de nombres que se añaden sin cambiar el protocolo."
+---
+
+Una extensión añade endpoints, eventos, políticas, capacidades o códigos de
+error sin cambiar este documento. Es la forma en que las funcionalidades
+desarrolladas fuera del servidor de referencia llegan a los clientes.
+
+- **Nombre.** Estilo DNS inverso, propiedad de quien controle el dominio, por
+  ejemplo `com.example.wiki`. Los nombres sin punto están reservados para el
+  núcleo.
+- **Descubrimiento.** Se lista en `extensions` como `{ name, version, url }`.
+  `url` es la base de los endpoints HTTP de la extensión y PUEDE estar en otro
+  host. Por convención es `{api_url}/v1/ext/{name}`.
+- **Eventos.** Los tipos llevan el nombre como prefijo:
+  `{"seq": 9, "type": "com.example.wiki/page_updated", ...}`. Los tipos
+  desconocidos se ignoran (R5), así que una extensión puede lanzarse antes de
+  que ningún cliente la conozca.
+- **Políticas, capacidades y campos adicionales** de los objetos del núcleo
+  llevan el prefijo de la misma forma (`com.example.wiki/can_edit`,
+  `dev.parla.e2ee`, un campo de mensaje `dev.parla.e2ee/enc`). Los clientes del
+  núcleo los ignoran.
+- **Errores** usan `{name}/{code}`.
+- **Autenticación.** Los endpoints de la extensión en el origen de la API
+  aceptan el mismo token de portador. Una extensión en otro origen DEBE usar su
+  propio token, obtenido de un endpoint en el origen de la API; el cliente nunca
+  envía el token del chat a otro sitio.
+- **Lo que una extensión NO DEBE hacer:** cambiar el significado de un campo,
+  endpoint o evento del núcleo; exigir que un cliente del núcleo la entienda
+  para leer o enviar mensajes normales; o hacer que una capacidad del núcleo
+  dependa de ella. Un cliente que no conoce ninguna extensión siempre es un
+  cliente de chat completo.
+
+El servidor de referencia expone puntos de conexión equivalentes: backends de
+inicio de sesión (invisibles al protocolo, R2), proveedores de políticas ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)), observadores
+de eventos, hooks de mensajes (que se manifiestan como errores normales y
+`message_deleted`) y enrutadores de extensiones (esta sección).

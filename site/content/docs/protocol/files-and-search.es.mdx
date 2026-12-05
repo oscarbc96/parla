@@ -1,0 +1,290 @@
+---
+title: "Archivos y búsqueda"
+description: "Subir, leer y previsualizar archivos, y buscar mensajes y contenido de archivos."
+---
+
+## 9.2 Archivos [#files]
+
+La subida tiene tres pasos para que los bytes nunca pasen por JSON y puedan ir
+directamente a un almacén de objetos:
+
+1. `POST /files` con `{ name, mime, size, idempotency_key }` devuelve
+   `{ file: File, upload: { url, method, headers } }`. `url` puede estar en un
+   host distinto y es válida durante poco tiempo.
+2. El cliente envía los bytes a `upload.url` con el método y las cabeceras
+   indicados. Un servidor con almacenamiento en disco simplemente apunta esto a
+   sí mismo.
+3. `POST /files/{id}/complete`. El archivo ya se puede adjuntar por id en
+   `POST .../messages`. Los archivos que no se adjuntan en 24 horas se
+   descartan.
+
+```json
+// File
+{
+  "id": "f_01JD...",
+  "name": "plan.pdf",
+  "title": null,
+  "mime": "application/pdf",
+  "size": 482113,
+  "kind": "pdf",
+  "uploader": "u_01JD...",
+  "created": 1763640200000000,
+  "width": null,
+  "height": null,
+  "duration_ms": null,
+  "url": "https://chat.example.org/api/v1/workspaces/w_01JD.../files/f_01JD.../content",
+  "thumbs": [
+    {
+      "url": "https://chat.example.org/api/v1/.../content?w=360",
+      "width": 360,
+      "height": 240
+    }
+  ],
+  "preview": null,
+  "video": null,
+  "deleted": false
+}
+```
+
+`preview` es un extracto corto de texto para fragmentos y archivos de texto.
+`pages`, `excerpt` y `preview_image` ([§9.2.2](/parla/es/docs/protocol/files-and-search/#reading-and-previewing-files)) faltan salvo que el servidor haya leído el
+archivo o que su autor de la subida haya adjuntado una imagen. `video` es
+`{ mp4, mp4_low, poster: { url, width, height } }` cuando el servidor
+transcodifica. `deleted: true` es una lápida para un archivo eliminado de un
+mensaje que permanece.
+
+Las URL de archivo son siempre absolutas y están bajo `api_url` (así nunca se
+pierde un prefijo de ruta), requieren el token de portador y PUEDEN responder con un `302` a una dirección efímera en otro host. El cliente DEBE enviar
+el token de portador solo al origen de `api_url` y NO DEBE reenviarlo a través
+de esa redirección. `DELETE /files/{id}` elimina un archivo (autor de la subida o administrador).
+
+### 9.2.1 Reglas de archivos [#file-rules]
+
+- **Título.** `PATCH /files/{f}` con `{ "title": "text" | null }` establece o borra
+  el título del archivo (capacidad `file_titles`; de 1 a 200 caracteres sin
+  caracteres de control, `400` en caso contrario, también cuando falta `title`). Solo
+  el autor de la subida o un administrador puede (`403`); quien no puede ver el archivo recibe `404`,
+  igual que un archivo borrado. Responde con el File, actualiza la entrada de búsqueda y
+  envía `file_updated` (`file`) y `message_updated` por cada mensaje que lo contiene
+  a esas conversaciones (o `file_updated` al autor de la subida cuando ninguno lo contiene).
+
+Donde los pasos anteriores no dicen nada, los servidores se comportan así.
+
+- **Estados.** Un archivo está `pending` hasta que llegan sus bytes y se
+  llama a `complete`, luego `uploaded`, luego `attached` en cuanto un mensaje lo
+  contiene. Los archivos que nunca llegan a `attached` se descartan 24 horas después de su creación.
+- **Enlace de subida.** `upload.url` es absoluta, conserva el prefijo de ruta de
+  `api_url`, lleva un token de un solo uso y caduca al poco tiempo
+  (15 minutos por defecto). No necesita token de portador. Un intento fallido
+  consume el enlace: repite `POST /files` con la misma `idempotency_key` para
+  obtener el mismo archivo y un enlace nuevo. El cuerpo debe tener exactamente `size`
+  bytes: más es `413 too_large`, menos es `400 invalid_request`
+  (`detail.field` `size`). Un `size` por encima de `limits.file_bytes` es `413` en
+  la creación; un `size` 0 es `400`.
+- **Tipo.** El servidor decide `mime` y `kind` a partir de los bytes. El
+  `mime` declarado solo es una pista para texto plano. El texto de cualquier otro
+  tipo declarado (HTML, SVG, XML, scripts) se almacena como `text/plain`.
+  `kind` es `image`, `video`, `audio`, `pdf`, `snippet` (texto) u `other`.
+  `preview` son los primeros 4 KB de un archivo de texto cuando es UTF-8 válido.
+  `width` y `height` son los de la imagen mostrada (con la orientación EXIF
+  aplicada) para PNG, JPEG, GIF y WebP.
+- **Adjuntar.** `files` en una publicación nombra ids de archivos completados del
+  propio autor (`400 invalid_request` en caso contrario), como mucho
+  `limits.files_per_message` (`413 too_large`). Un mensaje puede llevar archivos
+  y ningún texto. El autor de la subida puede adjuntar el mismo archivo a mensajes de otras
+  conversaciones.
+- **Visibilidad.** El autor de la subida ve un archivo; también lo ve cualquiera que pueda leer un
+  mensaje que lo contiene. Todos los demás reciben `404 not_found`.
+- **Contenido.** `GET {file.url}` necesita el token de portador, respeta un único
+  `Range` (`206`, o `416` con `Content-Range: bytes */size`), envía un
+  `ETag` fuerte y responde a `If-None-Match` con `304`. Siempre es
+  `Content-Disposition: attachment`, con `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: sandbox` y `Cache-Control: private`. Los tipos que
+  un navegador ejecutaría se envían como `application/octet-stream`. Un archivo borrado es
+  `410 gone`.
+- **Miniaturas.** `GET {file.url}?w=` con `w` uno de 64, 360, 720 o 1280
+  (`400` en caso contrario) devuelve una imagen recodificada (JPEG para JPEG, PNG para el
+  resto), con la orientación aplicada, sin metadatos y nunca ampliada.
+  `File.thumbs` lista los tamaños menores que el original. Otros
+  tipos son `422 unsupported`; una imagen por encima de los límites de decodificación del servidor
+  es `413 too_large`.
+- **Borrar.** `DELETE /files/{id}` (autor de la subida o administrador; `403` para los demás)
+  convierte el archivo en una lápida (`deleted: true`, sin nombre ni URL) en los
+  mensajes que lo contienen. Esos mensajes reciben `message_updated` y la
+  conversación recibe `file_deleted`. Borrar un mensaje borra sus archivos
+  salvo que otro mensaje los contenga (`file_deleted` por cada uno). Un blob se
+  elimina cuando ningún archivo se refiere a su contenido.
+- **Cuota.** `GET /storage` (administradores) devuelve
+  `{ bytes_used, file_count, quota_bytes }` para el espacio de trabajo. Cuando el
+  operador establece una cuota, `POST /files` que la supera es `413 too_large` con
+  `detail.policy` `storage_quota`.
+
+### 9.2.2 Lectura y previsualización de archivos (`file_content_search`) [#reading-and-previewing-files]
+
+Capacidad `file_content_search`. El servidor extrae el texto de algunos
+archivos para que la búsqueda de archivos ([§9.3.2](/parla/es/docs/protocol/files-and-search/#file-content-search)) pueda coincidir con lo que dice un archivo, y un cliente puede
+adjuntar una imagen de previsualización a un archivo que el servidor no puede dibujar. No renderiza nada
+por sí mismo: **el servidor no renderiza páginas PDF ni decodifica vídeo; la
+previsualización de esos archivos la hace un cliente** y se sube como se indica abajo.
+
+- **Lectura.** Después de almacenar los bytes de una subida, un trabajo de la clase `text`
+  (su propia clase, un trabajo a la vez, para que una ráfaga de subidas nunca ocupe un
+  hueco de las exportaciones o de las ejecuciones de flujos de trabajo) lee el archivo. Formatos, según los bytes y el tipo detectado, nunca por
+  el nombre solo: texto plano y todo lo que el servidor almacena como texto
+  (`text/*`, JSON, NDJSON; UTF-8, o UTF-16 con marca de orden de bytes, cualquier otra
+  cosa se lee con pérdida como UTF-8), Markdown, CSV, HTML (etiquetas, script y style
+  eliminados; el HTML se almacena como `text/plain`, así que se reconoce por sus primeros
+  bytes o por un nombre `.html`), PDF (texto de las primeras 500 páginas) y los formatos
+  de oficina XML comprimidos: archivos de procesador de textos, hoja de cálculo y presentación de
+  Office Open XML y de OpenDocument, de los que solo se abren las partes de texto.
+  Las imágenes, el audio, el vídeo y otros archivos binarios no se leen.
+- **Límites.** Como mucho se leen 25 MiB de un archivo; se conservan como mucho 128 KiB de texto
+  (espacios en blanco plegados, así que un documento largo se indexa por su comienzo);
+  un archivo zip puede listar 2000 entradas y una entrada se descomprime como mucho a 16 MiB,
+  las entradas leídas suman como mucho 48 MiB, y se rechaza una entrada de más de 1 MiB que se
+  descomprima más de 100 veces su tamaño almacenado; el número de entradas declarado de un archivo zip
+  se lee de su registro final y se rechaza antes de analizar el directorio; un PDF puede declarar
+  100000 objetos y 256 flujos de objetos, y un flujo o una página se descomprime como mucho
+  a 4 MiB. Antes de analizar un PDF, se comprueba la cabecera
+  de cada flujo de objetos (cualquier flujo con `/First`, con los nombres con escapes `#xx`
+  decodificados): como mucho 2048 miembros, desplazamientos estrictamente crecientes (se
+  rechaza una cabecera que repita o solape desplazamientos), miembros por tamaño
+  decodificado como mucho 64 MiB, un solo presupuesto para todos los flujos de objetos del archivo; se rechaza, en lugar de
+  adivinar, un archivo con `/Encrypt`, un flujo de objetos con cualquier filtro distinto de exactamente un
+  `/FlateDecode`, un predictor, un flujo que la comprobación no pueda descomprimir o un
+  diccionario que no se pueda leer como sintaxis PDF. El binario del servidor lee cada archivo en un
+  proceso hijo efímero de sí mismo con límites de espacio de direcciones (2 GiB,
+  donde el sistema lo impone), tiempo de CPU (25 s), tamaño de archivo (no se puede
+  escribir ninguno) y archivos abiertos (8), un presupuesto de tiempo real de 20 segundos tras el cual
+  se mata al hijo y, en Linux, un sandbox Landlock que retira el acceso a archivos y TCP
+  donde el núcleo lo permite; su respuesta se lee de vuelta a través de una tubería
+  acotada. Una salida distinta de cero, una señal de fallo, un tiempo de espera agotado o una respuesta que no se
+  pueda analizar dejan el archivo como no indexable; una señal de parada o un apagado del
+  servidor reintentan el trabajo. Una integración que no tiene un binario que volver a ejecutar
+  lee en proceso, un archivo a la vez, con el mismo presupuesto; el propio binario del servidor
+  lee entonces solo texto plano. Cuando
+  el lector tumba el proceso, se confirma una marca `reading` antes de cada
+  inicio: un archivo cuya lectura nunca terminó se intenta una vez más y luego
+  queda como no indexable, y el relleno horario no lo vuelve a poner en cola.
+  Los archivos cifrados, dañados y por encima de los límites se omiten sin ningún error para el
+  autor de la subida: siguen siendo buscables por nombre.
+- **Campos del archivo.** Para un archivo que se leyó, `File.excerpt` son sus primeros 240
+  caracteres de texto (espacios en blanco plegados) y, para un PDF, `File.pages` es el
+  número de páginas (también cuando no se pudo leer texto, como en un archivo escaneado). Ambos
+  faltan en los demás archivos y mientras el archivo espera el trabajo. Cuando
+  aparecen o cambian, las conversaciones que contienen el archivo reciben
+  `message_updated`.
+- **Ajuste.** El ajuste del espacio de trabajo `file_content_search` (verdadero por defecto,
+  administradores) desactiva la lectura: el texto de todos los archivos del
+  espacio de trabajo se borra de inmediato, las coincidencias de contenido se detienen, los nombres y títulos siguen
+  coincidiendo y no se lee ningún archivo nuevo; las conversaciones que contenían un archivo con
+  extracto o con número de páginas reciben `message_updated` (como mucho para 2000 mensajes a la
+  vez, los demás ven el cambio la próxima vez que cargan el mensaje). Volver a activarlo permite que el mantenimiento ponga en cola
+  los archivos que no se leyeron, en lotes acotados. Los archivos almacenados
+  antes de que existiera la capacidad y los archivos importados de un archivo de exportación se
+  ponen en cola del mismo modo (el texto extraído son datos derivados y no se exporta).
+- **Almacenamiento.** El texto se guarda en la base de datos en claro, como el texto
+  de los mensajes: el sellado del almacenamiento de blobs en reposo protege los bytes de los archivos, no este
+  índice. Borrar un archivo, la purga por retención de archivos y el borrado de su
+  último mensaje eliminan el texto con él.
+- **Imagen de previsualización.** `PUT /files/{id}/preview` toma los bytes de una imagen como
+  cuerpo (PNG, JPEG, GIF o WebP, decidido a partir de los bytes; 16 MiB y 16
+  megapíxeles como mucho, igual que para las miniaturas). Es solo para el autor de la subida del archivo
+  (`403` para otro que pueda ver el archivo, `404` para quien no pueda),
+  para un archivo completado que no es una imagen (`409` mientras está
+  incompleto, `422
+unsupported` para una imagen, `410` cuando está borrado), y necesita un ámbito de escritura. El
+  servidor decodifica la imagen con los límites de las miniaturas (`413` si los supera, `400`
+  para algo que no es una imagen decodificable o un cuerpo vacío), la escala a
+  1280 píxeles de ancho como mucho, sin ampliarla nunca, y almacena la copia recodificada
+  (JPEG para JPEG, PNG en los demás casos, sin metadatos); no se sirve ningún byte del cliente
+  tal como llegó. Un segundo `PUT` sustituye la previsualización. La respuesta es el `File`
+  con `preview_image` `{ url, width, height }`, y las conversaciones que
+  contienen el archivo reciben `message_updated`. La previsualización cuenta en la cuota
+  del espacio de trabajo (`413` con `detail.policy` `storage_quota` cuando no cabe) y
+  se borra con el archivo.
+- **Leer la previsualización.** `GET /files/{id}/preview` (la URL de
+  `preview_image`) tiene la visibilidad y las cabeceras del contenido del archivo, un
+  `ETag`, y responde `404` cuando no hay previsualización.
+
+## 9.3 Búsqueda [#search]
+
+Capacidad `search`. Las consultas son parámetros estructurados, los mismos campos que
+la consulta analizada del cliente, así que no hay gramática que mantener en sintonía:
+
+`GET /search/messages?q=&in=&from=&before=&after=&has=&is=&sort=&limit=&cursor=`
+
+- `q` es texto libre; `in` y `from` toman ids y pueden repetirse; `before` y
+  `after` toman un `ts`; `has` es `file`, `link`, `reaction` o `pin`; `is` es
+  `thread` o `saved`; `sort` es `relevance` o `newest`.
+- Los elementos de resultado son `{ message, snippet, rank, joined? }`.
+- `GET /search/files` toma los mismos parámetros y devuelve
+  `{ file, conversation, ts, author, joined? }`, el mensaje en el que se compartió el archivo.
+- `GET /search/conversations?q=&limit=` y la búsqueda de miembros ([§9.1](/parla/es/docs/protocol/people/)) respaldan el
+  conmutador rápido cuando la caché local no basta.
+- Solo se busca lo que el usuario puede leer.
+
+### 9.3.1 Reglas de búsqueda [#search-rules]
+
+- **Ámbito.** Se buscan las conversaciones de las que el usuario es miembro y
+  los canales públicos a los que el usuario no se ha unido, incluidos los archivados; los canales
+  privados y las conversaciones directas solo para sus miembros. Los invitados y los bots
+  se limitan a sus membresías. Una coincidencia en un canal público al que el usuario no
+  se ha unido lleva `joined: false` (ausente cuando es verdadero), para que un cliente pueda ofrecer
+  unirse (`POST /conversations/{c}/join`). Los archivos y documentos siguen la
+  misma regla (un documento de canal lo puede leer todo el espacio de trabajo cuando el
+  canal es público). Los mensajes borrados nunca se encuentran.
+- **Texto de la consulta.** `q` son palabras, `"quoted phrases"` y términos `-excluded`,
+  todos combinados con AND; los operadores, nombres de columna y comodines que escribe el
+  usuario son palabras normales. La última palabra suelta coincide como prefijo. Se ignoran
+  las mayúsculas y los acentos. `q` tiene como mucho 512 bytes y 32 términos. Sin `q`,
+  solo los filtros seleccionan mensajes, los más recientes primero.
+- **Fragmento.** `snippet` es un extracto del texto en el que cada coincidencia
+  va envuelta en U+0002 (inicio) y U+0003 (fin); esos caracteres nunca
+  aparecen en el texto de los mensajes, así que un cliente da estilo a lo que queda entre ellos.
+  `rank` es mayor cuanto mejor es la coincidencia (0 sin `q`).
+- **Filtros.** Los `in` y `from` repetidos son alternativas; varios valores de `has` o `is`
+  deben cumplirse todos. `before` y `after` son límites `ts` exclusivos. Un
+  `has`, `is`, `sort` o `cursor` incorrecto es `400`.
+- **Orden y paginación.** `sort` es `relevance` por defecto con `q` y
+  `newest` sin él. `limit` es 20 por defecto, como mucho 100. `next_cursor` es
+  opaco y solo es válido con el mismo `sort`.
+- **Más modificadores** (parámetros estructurados; los clientes analizan ellos mismos el texto
+  de consulta escrito, el servidor no tiene analizador de consultas): `with=<user>` limita a
+  la conversación directa del llamante con ese usuario (repetible);
+  `to=<user>` a los mensajes de una conversación directa con ese usuario que
+  el usuario no escribió (mensajes dirigidos a él); `is=dm` a las conversaciones directas y de grupo; `has=reaction` con
+  `reaction=<name>` a los mensajes que llevan ese emoji (`name` sin dos puntos,
+  o una secuencia Unicode; repetible); `mentions=me` o `mentions=<user id>`
+  a los mensajes que mencionan a esa persona. Un usuario desconocido en `with`, `to` o
+  `mentions` no coincide con nada. `GET /search/files` también toma `type`
+  (`image`, `video`, `audio`, `pdf`, `snippet`, `document`; alternativas
+  repetibles; cualquier otra cosa es `400`).
+- **Archivos.** `GET /search/files` busca en nombres y títulos de archivos con los
+  mismos filtros; cada coincidencia indica el mensaje en el que se compartió el archivo. Con la
+  capacidad `file_content_search` también coincide con el texto leído del
+  archivo ([§9.3.2](/parla/es/docs/protocol/files-and-search/#file-content-search)).
+- **Conversaciones.** `GET /search/conversations?q=&limit=` devuelve una página
+  (sin cursor) de canales cuyo nombre o tema contiene `q`: los propios del
+  usuario y los públicos. `%` y `_` son literales.
+
+### 9.3.2 Búsqueda de contenido de archivos (`file_content_search`) [#file-content-search]
+
+- **Qué coincide.** Una coincidencia de archivo se encuentra por su nombre, su título, la transcripción de un
+  clip ([§9.40.1](/parla/es/docs/protocol/clips-polls-lists/#clips)) o, una vez que el servidor ha leído el archivo ([§9.2.2](/parla/es/docs/protocol/files-and-search/#reading-and-previewing-files)), por su
+  texto. La lectura es asíncrona: un archivo subido hace un momento se encuentra por nombre
+  al instante y por contenido después de que se haya ejecutado su trabajo (normalmente en segundos).
+- **Fragmento.** Una coincidencia de archivo tiene `snippet` cuando `q` tiene texto: un extracto de
+  la parte coincidente del nombre o del texto, con cada coincidencia entre U+0002 y
+  U+0003 como en los mensajes ([§9.3.1](/parla/es/docs/protocol/files-and-search/#search-rules)). Falta en una consulta solo de filtros.
+- **Un documento por archivo.** El nombre, el título, la transcripción y el texto de un archivo
+  son un solo documento de búsqueda por muchos mensajes que contengan el archivo; se crea una coincidencia
+  por cada mensaje contenedor que el llamante pueda ver, así que el almacenamiento y el coste de
+  volver a leer un archivo no crecen con el número de veces que se comparte.
+- **Visibilidad.** Las coincidencias de contenido siguen exactamente la visibilidad del archivo y
+  de las coincidencias por nombre: las conversaciones del llamante, los canales públicos a los que el llamante
+  no se ha unido (`joined: false`), nada salvo las membresías para invitados y
+  bots. Un archivo que se borra, caduca por retención o ya no lo contiene
+  ningún mensaje no se encuentra por contenido ni por nombre.
+- **Interruptor.** Con el ajuste del espacio de trabajo `file_content_search` desactivado, la
+  capacidad se sigue anunciando y solo coinciden nombres, títulos y transcripciones.

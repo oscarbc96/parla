@@ -230,10 +230,10 @@ fn the_generated_file_parses_and_every_key_is_documented() {
                 .all(|v| !matches!(v, Val::L(l) if l.len() > 99))
     );
     let readme =
-        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../README.md")).unwrap();
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
     let doc = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../docs/configuration.md"
+        "/../../docs/server/configuration.md"
     ))
     .unwrap();
     let site = std::fs::read_to_string(concat!(

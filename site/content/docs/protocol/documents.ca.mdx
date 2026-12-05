@@ -1,0 +1,249 @@
+---
+title: "Documents"
+description: "Documents en un espai de treball i edicions concurrents amb operacions de blocs."
+---
+
+Capacitat `documents`. Un document és un text compartit amb títol que es
+conserva al servidor. O bé pertany a una conversa com el seu **document de
+canal** (els clients el mostren com una pestanya; com a màxim un per conversa) o
+bé és independent i es comparteix explícitament. Els camins són sota
+`/v1/workspaces/{w}`.
+
+- **Objecte.** `{ id, title, conversation?, author, created, updated,
+updated_by, revision, size, can_edit }`; `GET /documents/{id}` afegeix
+  `content` i `block_meta` ([§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)). `revision` comença a 1 i creix d'un
+  en cada canvi del contingut. `size` és la mida desada del contingut en bytes. `can_edit` és
+  per a qui crida.
+- **Contingut.** El text enriquit de [§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text) (`{ blocks }`) amb un bloc més:
+  `checklist` `{ items: [{ inlines, checked, indent? }] }`. Els títols, les llistes,
+  les taules, les citacions, el codi, els separadors i les imatges són els blocs existents. `card`,
+  `call` i `actions` es refusen (`400`). Com a màxim 5000 blocs i
+  262144 bytes de JSON (un límit fix del servidor de referència, no un paràmetre de configuració; `413 too_large`). `title`
+  fa d'1 a 200 caràcters. Un espai de treball conté com a màxim 5000 documents.
+- **Qui el pot llegir.** L'autor. Per a un document de canal, qui pot llegir la
+  conversa ([§8.1](/parla/ca/docs/protocol/conversations-and-messages/#history); els bots només com a membres). Per a un document independent,
+  els usuaris amb qui es comparteix i els membres de les converses amb qui es
+  comparteix. Qualsevol altre rep `404`, que no revela que existeixi. **Qui el
+  pot editar:** l'autor i els titulars d'una compartició `edit`; per a un document de canal,
+  els membres de la conversa (no arxivada, [§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)). Els propietaris
+  i els administradors de l'espai de treball poden eliminar qualsevol document, però només llegeixen allò que podrien
+  llegir d'altra manera.
+- **Crides.**
+  - `POST /documents` amb `{ title, content?, conversation? }` retorna `201`.
+    Amb `conversation`, qui crida ha de ser membre i la conversa
+    no pot tenir encara cap document de canal (`409 conflict`, `detail.document` és
+    l'id existent).
+  - `GET /documents?scope=mine|shared|conversation&conversation=&cursor=&limit=`
+    pagina resums (sense contingut) dels actualitzats més recentment als més antics, `{ items, next_cursor }`
+    (per defecte 50, com a màxim 200). `mine` (per defecte) són els documents
+    propis de qui crida; `shared`, els que altres han compartit amb qui crida directament o mitjançant
+    una conversa on és; `conversation`, el document de canal i
+    els documents compartits amb aquella conversa (qui crida l'ha de llegir).
+  - `PATCH /documents/{id}` amb `{ title }` canvia el nom (editors); la
+    revisió no canvia.
+  - `DELETE /documents/{id}`: l'autor o un propietari o administrador de l'espai de treball;
+    `204`, amb les seves comparticions i el seu historial.
+  - **Compartició** (documents independents; ho gestionen l'autor i els administradors, i
+    també qui el pot editar quan el seu `share_by` és `editors`; un document de canal
+    respon `400`). `GET /documents/{id}/shares` llista `{
+items: [{ id, user?, conversation?, workspace?, permission }] }`. `POST
+/documents/{id}/shares` amb `{ user | conversation | workspace: true,
+permission }` (`read` o `edit`; exactament un objectiu) retorna `201`, o
+    `200` quan ha canviat el permís d'una compartició existent. Una compartició de conversa
+    requereix que qui crida en sigui membre. Una compartició `workspace` arriba a
+    tots els membres de l'espai de treball (mai a un convidat), com a màxim una per document.
+    `DELETE /documents/{id}/shares/{share}` és `204`. Com a màxim 100 comparticions per
+    document.
+  - **Enllaços permanents.** L'objecte (i el d'una llista) porta `uuid`. `GET
+/d/{uuid}` i `GET /l/{uuid}` no necessiten iniciar la sessió, no revelen res i
+    redirigeixen (`302`) a `parla://d/{uuid}?origin=` i `parla://l/{uuid}?origin=`.
+    `GET /v1/permalinks/{uuid}` respon, per a un missatge, `{ kind: "message",
+workspace, conversation, ts, thread_root? }`; per a un document, `{ kind:
+"document", workspace, document, title }`, i per a una llista, `{ kind: "list",
+workspace, list, title }`; `404` per a qui no el pot llegir. Un missatge
+    que enllaça `{public_url}/d/{uuid}` o `/l/{uuid}` rep un bloc `card` construït
+    per a cada lector quan es llegeix el missatge: `title`, `site` `Document` o
+    `List` i, per a una llista, `description` `N rows`; un lector sense accés no rep
+    cap targeta ni cap títol.
+  - **Accés.** L'objecte porta `share_by` (`author`, el valor per defecte, o
+    `editors`) i, per a un document de canal, `edit` (`members`, el valor per defecte,
+    `managers` o `list`). `GET /documents/{id}/access` respon `{ share_by,
+edit?, editors? }`; `PUT /documents/{id}/access` amb qualsevol de `share_by`
+    (autor o administrador), `edit` i `editors` (només un document de canal; l'autor,
+    un gestor del canal o un administrador; `editors` són membres del canal, només amb `edit: list`,
+    com a màxim 100) respon el mateix. Amb `managers`, només editen els gestors del canal i els administradors de
+    l'espai de treball; amb `list`, editen ells i els editors nomenats; la resta de membres del canal llegeixen
+    (`can_edit: false`, `403` en una escriptura). Qualsevol altra cosa és `400`.
+- **Edició i revisions.** Les dues crides següents substitueixen el contingut i
+  estan protegides per la revisió: cada canvi nomena la `revision` des de la qual
+  ha editat el client, i el servidor només l'accepta quan aquesta és la revisió
+  actual; altrament respon `409 conflict` amb `detail.revision` (l'actual).
+  Els clients que volen edició concurrent fan servir les operacions de blocs de [§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)
+  (`POST /documents/{id}/ops`), que fusionen en lloc de substituir.
+  - `PUT /documents/{id}/content` amb `{ revision, content, title? }`
+    substitueix tot el cos.
+  - `PATCH /documents/{id}/blocks` amb `{ revision, ops }`, com a màxim 100
+    `ops` aplicades en ordre sobre la llista de blocs: `{ op: "replace", index, block }`,
+    `{ op: "insert", index, block }` (`index` pot ser igual a la longitud) i
+    `{ op: "delete", index }`. Un índex fora de rang és `400` i no s'aplica
+    res.
+  - Totes dues retornen el document nou (`200`) amb la `revision` més un. Un
+    canvi que produeix un contingut idèntic també compta com a canvi.
+  - `GET /documents/{id}/revisions?cursor=&limit=` llista `{ items: [{
+revision, author, created, size }], next_cursor }` de la més recent a la més antiga.
+    `GET /documents/{id}/revisions/{n}` en retorna una amb el seu `content`.
+    `POST /documents/{id}/revisions/{n}/restore` amb `{ revision }` (la
+    revisió actual) fa que el contingut de la revisió `n` sigui el nou contingut
+    actual com una revisió nova (l'historial no es reescriu mai). El servidor conserva les últimes 50
+    revisions d'un document i purga les més antigues en la mateixa escriptura; demanar-ne una de
+    purgada és `404`.
+  - Les dues crides de substitució i una restauració conserven els ids dels blocs: un bloc igual a un
+    del contingut antic conserva el seu id i la seva revisió (els blocs idèntics conserven els seus en
+    ordre); un bloc canviat conserva l'id del bloc del qual és una edició, amb
+    la revisió nova: en un tram canviat amb tants blocs antics com nous s'emparellen
+    en ordre; si no, un bloc nou pren l'id d'un bloc antic posterior del
+    mateix tipus que comparteixi com a mínim la meitat del text. Tots els altres blocs reben
+    un id nou, de manera que un `delete` o un `update` concurrent d'un bloc antic no cau mai
+    sobre un bloc que no sigui una edició seu. Anuncien `document_updated`, no
+    `document_ops`.
+- **Cerca.** `GET /search/documents?q=&limit=&cursor=` troba documents pel
+  títol i el text entre els que qui crida pot llegir ([§9.3](/parla/ca/docs/protocol/files-and-search/#search): les mateixes regles de consulta,
+  la mateixa paginació i cap fuita); els elements són `{ document, snippet }`.
+- **Esdeveniments.** `document_updated { document }` (el resum, sense contingut) va
+  a tothom qui pot llegir el document en aquell moment després d'una creació, una
+  substitució del contingut, un canvi de nom o un canvi de compartició; un client amb una
+  `revision` més antiga el torna a obtenir. `document_ops` ([§9.10.1](/parla/ca/docs/protocol/documents/#concurrent-edits-block-operations)) va a les mateixes persones
+  després d'un lot d'operacions de blocs. `document_removed { document }` (id) va a qui el podia llegir
+  abans i ara no (eliminat, deixat de compartir, conversa deixada o eliminada).
+  Tots dos són duradors.
+- **Presència.** `PUT /documents/{id}/presence` amb `{ state, block? }`
+  (`viewing`, `editing` o `left`; `block` és l'id del bloc on és el
+  cursor; només lectors; `204`; una crida per segon i per usuari i document, `429`
+  més enllà; un `block` que no és un id de bloc és `400`) envia l'esdeveniment efímer
+  `document_presence { document, user, state, block? }` als altres lectors. No es desa; un client
+  tracta un estat de fa més de 30 segons com a `left`.
+- **Retenció i eliminació.** Un document de canal s'elimina amb la seva
+  conversa. Amb un període de retenció de l'espai de treball ([§9.4.1](/parla/ca/docs/protocol/kept-lists/#kept-list-rules)), les revisions antigues d'un
+  document de canal més antigues que el període s'eliminen amb els missatges de la
+  conversa; el contingut actual es manté. Les escriptures tenen un límit de freqüència per usuari com les
+  publicacions de missatges.
+- **Comentaris.** Cada document té un sol fil pla de comentaris, del més antic al més nou,
+  sota la mateixa capacitat `documents`. Qui pot llegir un document hi pot
+  comentar. Un comentari és `{ id, document, author, text, mentions?, created, edited?,
+resolved, resolved_by?, resolved_at? }`; `text` és text pla d'1 a 4000
+  caràcters (els espais del voltant es retallen), i un document conté com a màxim
+  2000 comentaris (`400` més enllà).
+  - `GET /documents/{id}/comments?resolved=&cursor=&limit=` retorna `{ items,
+next_cursor }` del més antic al més nou (per defecte 50, com a màxim 200); `resolved=true` o
+    `false` filtra.
+  - `POST /documents/{id}/comments` amb `{ text, mentions?: [user ids] }`
+    retorna `201` amb el comentari (lectors; les escriptures comparteixen el límit de freqüència
+    del document). `mentions` nomena persones (com a màxim 20; el text pla no s'analitza mai) i és absent
+    d'un comentari que no nomena ningú.
+  - `PATCH /documents/{id}/comments/{cid}` amb `{ text }` i/o `{ resolved }`
+    retorna el comentari. Només l'autor edita el text (`403` altrament,
+    s'estableix `edited`). L'autor del comentari i els editors del document
+    el resolen o el reobren (`resolved: false`); els altres lectors reben `403`.
+  - `DELETE /documents/{id}/comments/{cid}`: només l'autor; `204`. Eliminar
+    el document elimina els seus comentaris.
+  - **Notificacions.** Un `user` en línia dins del cos d'un document, i un nom a les
+    `mentions` d'un comentari, generen un element d'activitat ([§9.60.1](/parla/ca/docs/protocol/activity-and-settings/#activity)) de tipus
+    `document_mention` per a aquella persona si pot llegir el document; un comentari nou
+    genera un element `document_comment` per a l'autor del document i per a
+    les persones que han comentat abans (una persona a qui ja s'ha avisat d'una menció del
+    comentari només rep aquest avís). Cada element també fa un push i s'afegeix al resum
+    per correu segons les preferències de notificació de la persona ([§9.60.2](/parla/ca/docs/protocol/activity-and-settings/#notification-settings), [§9.60.3](/parla/ca/docs/protocol/activity-and-settings/#push), [§9.8](/parla/ca/docs/protocol/drafts-sidebar-sharing/#sharing)).
+    L'accés es comprova de nou quan s'envia el push i quan es construeix el resum:
+    qui ha estat tret del canal o de la compartició des que es va crear l'element no rep
+    ni el títol ni cap línia del resum.
+    No arriba res a qui no pot llegir el
+    document, a la persona que ha fet el canvi, ni dues vegades per una menció que
+    es manté o torna: una edició que conserva una menció no torna a avisar, i
+    tampoc no ho fa una que l'elimina i més tard la restaura (el servidor desa
+    a qui s'ha avisat per a cada cos o comentari), i un `PATCH` d'un comentari amb `mentions` avisa
+    només els nomenats de nou. L'element és viu (`activity_added`) i s'amaga quan
+    el lector perd l'accés.
+  - L'esdeveniment `document_comment { document, action, comment }` va a tothom qui
+    pot llegir el document en aquell moment; `action` és `created`, `edited`,
+    `resolved`, `reopened` o `deleted` (llavors `comment` és `{ id, document }`).
+    És durador.
+
+## 9.10.1 Edicions concurrents: operacions de blocs [#concurrent-edits-block-operations]
+
+Capacitat `document_ops`, anunciada amb `documents` per un servidor que
+accepta operacions de blocs; additiva. El servidor continua sent l'autoritat; no hi ha
+cap CRDT al fil. Un document és una llista de blocs i cada bloc té un **id** estable
+i la seva pròpia **revision**: la revisió del document en què el
+contingut del bloc va canviar per última vegada (un moviment no la canvia). `GET
+/documents/{id}` i les respostes de les crides de substitució porten `block_meta: [{
+id, revision }]`, una entrada per bloc de `content.blocks`, en el mateix ordre.
+Un document escrit abans que això existís té els ids `l0`, `l1`, ... (posicions) a
+la seva revisió actual fins a la primera escriptura; després es conserven.
+
+`POST /documents/{id}/ops` amb `{ op_id, ops }` (només editors: un lector rep
+`403`, qui no és lector `404`; amb límit de freqüència com les altres escriptures de documents). `op_id` és
+l'id del lot del client, d'1 a 64 caràcters de `A-Za-z0-9_-.:`. `ops` conté d'1 a 100
+operacions aplicades en ordre, en una sola transacció:
+
+- `{ op: "insert", id?, after?, block }`: un bloc després del bloc `after` (l'inici
+  quan és absent). `id` el tria el client (perquè les operacions posteriors del
+  mateix lot el puguin nomenar) o el servidor; un id que ja és al document és
+  `400`. Un `after` que ja no existeix posa el bloc al final.
+- `{ op: "update", id, base, block }`: substitueix el bloc `id`, que el client
+  ha editat des de la seva revisió `base` (de `block_meta` o d'un esdeveniment). Un
+  `base` més nou que el bloc és `400`.
+- `{ op: "delete", id, base? }`: elimina el bloc. Un bloc que ja no hi és
+  s'omet. Amb `base`, l'eliminació entra en conflicte quan el bloc ha canviat des de llavors.
+- `{ op: "move", id, after? }`: mou el bloc després de `after` (l'inici quan és
+  absent; una àncora absent vol dir el final; ell mateix és `400`).
+
+**Fusió.** Les operacions sobre blocs diferents sempre es fusionen. Un `update` el
+`base` del qual és la revisió actual del bloc el substitueix. Si no, el servidor llegeix
+el bloc tal com era a la revisió `base` de l'historial conservat (les últimes 50
+revisions, [§9.10](/parla/ca/docs/protocol/documents/)) i fusiona les dues edicions amb una fusió
+a tres bandes a nivell de paraula del JSON del bloc: les edicions que toquen paraules diferents, fins i tot
+dins d'un mateix text, es mantenen totes dues; les edicions que se superposen o toquen el mateix tram no es fusionen. La fusió
+té límits, perquè s'executa mentre s'escriu el document: un bloc de
+més de 32 KiB de JSON, o de més de 4096 testimonis per banda, no es fusiona
+(dues edicions seves des de revisions diferents responen `overlap`), i tampoc no es fusiona
+una fusió que supera un pressupost de temps de 250 ms per a tot el lot. Un bloc creat
+o canviat abans dins del mateix lot no necessita `base`.
+
+**Resultat.** Un lot és tot o res. Cada lot acceptat que canvia
+alguna cosa fa exactament una revisió (l'actual més un) i un esdeveniment; un
+lot que no canvia res (només eliminacions omeses) no en fa cap. `200 { revision,
+applied, replayed?, document }`: `applied` són les operacions tal com s'han aplicat (ids
+omplerts, `after` resolt al bloc que realment el precedeix, un `update` que porta
+el bloc fusionat amb `merged: true` quan hi ha hagut fusió) i `document` és
+el resum. Les operacions refusades donen `409 conflict` amb `detail: { revision,
+conflicts: [{ index, id, reason, current?, block_revision? }] }` i no apliquen
+res; `reason` és `overlap` (les edicions se superposen), `deleted` (el bloc ja no hi és;
+sense `current`), `modified` (una eliminació amb un `base` obsolet) o `stale_base`
+(la revisió `base` ja no es conserva). `current` és el bloc tal com és ara,
+de manera que el client pot refer-hi la seva edició i reintentar-ho amb `base` establert a
+`block_revision`. No es descarta res en silenci: un canvi o bé s'aplica, fusionat
+o sencer, o bé es reporta.
+
+**Reintents.** Un lot amb un `op_id` ja aplicat pel mateix usuari en aquest
+document (dins de l'historial conservat) no s'aplica una altra vegada: la resposta és la
+primera (`replayed: true`, amb la seva `revision` i les seves `applied`). Un reintent es
+reconeix només mentre la revisió que va aplicar el lot encara es conserva (les
+últimes 50); després, el mateix `op_id` és un lot nou.
+
+**Límits.** Com a màxim 100 operacions per lot (`400`), 5000 blocs i
+262144 bytes de contingut després del lot (`413 too_large`, sense aplicar res);
+els blocs es validen com qualsevol contingut de document (`400`).
+
+**Esdeveniment.** `document_ops { document, revision, author, ops }` va a tothom
+qui pot llegir el document en aquell moment, durador, un per lot acceptat.
+`document` és el resum en el moment del lliurament, `revision` la revisió que ha fet el lot
+i `ops` les operacions aplicades. El registre d'esdeveniments només desa ids: la
+trama es construeix a partir del lot desat amb aquella revisió, i quan la revisió
+s'ha purgat, un esdeveniment reproduït és `document_updated`; així, un client que
+veu una `revision` diferent de la seva més un (o qualsevol `document_updated`)
+torna a obtenir el document. Un client aplica `insert`, `update` (estableix el bloc i
+la seva revisió a `revision`), `delete` i `move` a la seva còpia en ordre i estableix
+la seva `revision`. Els lots propis també arriben com a esdeveniments.
+
+**Presència.** L'esdeveniment efímer `document_presence` (a dalt) porta el bloc on és
+el cursor; no se'n desa res.

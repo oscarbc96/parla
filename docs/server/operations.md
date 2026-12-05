@@ -379,16 +379,16 @@ Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
 access the first time:
 
 ```sh
-mise run server:guest-page                  # writes server/guest-page/dist
+mise run server:guest-page                  # writes apps/call-guest/dist
 cd server && cargo build --release -p parla_server --features guest-page
 ```
 
 The task installs the `wasm-bindgen` CLI of the version both lockfiles use
 (through mise), fetches the upstream source at the pinned tag
-`videocall-client-v6.0.1` into `server/guest-page/.upstream/` (for the three
+`videocall-client-v6.0.1` into `apps/call-guest/.upstream/` (for the three
 workers the library loads: the NetEq audio worker, the video decoder worker
 and the microphone encoder worklet), checks every dependency of the page and
-of the workers with `cargo deny` against `server/guest-page/deny.toml`, and
+of the workers with `cargo deny` against `apps/call-guest/deny.toml`, and
 builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
 slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
 another directory. The bundle is about 3 MB.
@@ -876,7 +876,7 @@ account exists, so its timing says nothing about it.
 
 The sign-in, invite, reset, sign-up and consent pages and every email the
 server sends are in English, Spanish or Catalan (one catalog in
-`server/core/src/lang.rs`). A page follows the browser's `Accept-Language`,
+`apps/server/src/lang.rs`). A page follows the browser's `Accept-Language`,
 then the organisation default language, then English. Set the default with
 `PATCH /v1/admin/org` `{"default_language": "es"}` (organisation owners; `null`
 clears it). Mail follows the recipient's own language (`language` on their

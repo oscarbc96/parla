@@ -1,0 +1,156 @@
+---
+title: "Convencions"
+description: "Sol·licituds, identificadors, temps, llengües, errors, idempotència, paginació i límits de freqüència."
+---
+
+## 6.1 Sol·licituds i respostes [#requests-and-responses]
+
+JSON, UTF-8. Les sol·licituds amb cos envien `Content-Type: application/json`.
+Els noms de camp són `snake_case`. A les respostes, absent i `null` volen dir
+el mateix. Als cossos `PATCH`, un camp absent es deixa sense canvis i `null`
+l'esborra. Tots els enters al fil encaixen en 53 bits, de manera que qualsevol
+analitzador JSON els llegeix exactament. Els servidors
+HAURIA DE suportar HTTP/2 i compressió de resposta gzip o zstd.
+
+## 6.2 Identificadors [#identifiers]
+
+Els identificadors són cadenes opaques de com a màxim 64 caràcters ASCII de
+`[A-Za-z0-9_-]`, únics dins d'una organització. Els clients NO HA DE
+analitzar-los. (El servidor de referència fa servir un prefix de tipus i un
+UUIDv7.)
+
+## 6.3 Temps i identitat dels missatges [#time-and-message-identity]
+
+- `ts` és un enter: **microsegons des de l'època Unix**, assignat pel
+  servidor quan el missatge es confirma.
+- Dins d'una conversa, `ts` és únic, i per als missatges publicats a través
+  d'aquest protocol és estrictament creixent en ordre de confirmació: el
+  servidor assigna `ts = max(now, last_ts + 1)` mentre té el bloqueig
+  d'escriptura de l'espai de treball ([§10.2](/parla/ca/docs/protocol/realtime/#the-log)). `(conversation_id, ts)` és la identitat d'un missatge i l'única
+  manera d'adreçar-ne un. Un fil s'adreça pel `ts` de la seva arrel.
+- Els microsegons s'utilitzen perquè l'historial importat conservi les seves
+  marques de temps originals i perquè el valor s'assigni sense pèrdua a la
+  clau de marca de temps ordenada del client. La importació escriu els valors
+  antics de `ts` directament, abans que la conversa estigui activa o siguin
+  estrictament més antics que el seu primer missatge actiu, i desplaça un
+  `ts` en col·lisió un microsegon endavant.
+- Tota la resta de temps (`created`, `edited`, `expires`) també són
+  microsegons enters.
+
+## 6.4a Llengües de les pàgines i el correu del servidor (`server_languages`) [#languages-of-the-servers-pages-and-mail]
+
+Les pàgines que el servidor mateix renderitza (inici de sessió, segon pas,
+invitació, restabliment de contrasenya, registre, inscripció, claus d'accés,
+les pàgines de consentiment, la pàgina de baixa) i tots els correus que envia
+existeixen en anglès (`en`), espanyol (`es`) i català (`ca`), a partir d'un
+petit catàleg al servidor, no al del client.
+
+- **Pàgines.** La llengua d'una sol·licitud és la millor coincidència
+  d'`Accept-Language` (es respecten els valors q, s'ometen `q=0` i les
+  etiquetes desconegudes, s'ignora la regió: `es-MX` és `es`; es llegeixen
+  com a màxim 512 bytes i 24 entrades, qualsevol altra cosa s'ignora), si no,
+  la llengua per defecte de l'organització, si no, l'anglès. La pàgina té
+  `<html lang>` i una capçalera `Content-Language`; l'escapament HTML no canvia.
+- **Llengua per defecte.** `default_language` (`en`, `es`, `ca` o `null`) és un
+  paràmetre de l'organització a `GET`/`PATCH /v1/admin/org`, que canvien els
+  propietaris de l'organització (`400` per a qualsevol altre valor). També
+  l'inclouen l'exportació i la importació.
+- **Correu.** Un correu fa servir la `language` del destinatari quan el
+  servidor la coneix, si no la per defecte, si no l'anglès; la llengua de la
+  sol·licitud que ha desencadenat el correu no hi fa res (un restabliment de
+  contrasenya demanat en català per algú la llengua del qual és l'espanyol
+  s'envia en espanyol).
+- **Llengua del membre.** `PATCH /v1/me/profile` accepta `language` (`en`,
+  `es`, `ca` o `null` per esborrar-la; `400` en cas contrari) i el perfil del
+  mateix membre (`GET /members/{self}/profile`) la retorna; ningú més no la
+  veu mai. Un inici de sessió web que es completa amb un `Accept-Language` que
+  el servidor té la defineix quan el membre no en té cap; mai no se
+  sobreescriu d'aquesta manera. Els comptes importats conserven el seu
+  `locale`, que és el mateix camp.
+- Una decisió en què el producte de xat habitual podria anar en qualsevol dels
+  dos sentits: la llengua del membre preval sobre la llengua del navegador pel
+  que fa al correu, i la llengua per defecte de l'organització preval sobre la
+  del navegador només quan el navegador no demana cap que el servidor tingui.
+
+## 6.4 Errors [#errors]
+
+Qualsevol resposta que no sigui 2xx té aquest cos:
+
+```json
+{
+  "error": {
+    "code": "not_member",
+    "message": "You are not in this conversation.",
+    "detail": {}
+  }
+}
+```
+
+`code` és estable i llegible per màquina; `message` és per a persones, en la
+llengua d'`Accept-Language` quan el servidor la té. Codis principals:
+
+| HTTP | Codi                                                | Significat                                                                 |
+| ---- | --------------------------------------------------- | -------------------------------------------------------------------------- |
+| 400  | `invalid_request`                                   | Mal format o validació fallida; `detail.field` l'identifica                |
+| 401  | `token_expired`, `token_revoked`, `unauthenticated` | [§5.6](/parla/ca/docs/protocol/authentication/#failure)                    |
+| 403  | `forbidden`                                         | El rol o la política ho prohibeix; `detail.policy` POT nomenar la política |
+| 403  | `not_member`                                        | No és a la conversa ni a l'espai de treball                                |
+| 404  | `not_found`                                         | També es retorna en lloc de 403 quan l'existència mateixa és privada       |
+| 409  | `conflict`                                          | L'estat ha canviat per sota (per exemple ja arxivat, nom ocupat)           |
+| 409  | `idempotency_mismatch`                              | La clau ja s'havia fet servir amb un cos diferent                          |
+| 410  | `gone`                                              | El recurs s'ha suprimit o ha caducat per retenció                          |
+| 413  | `too_large`                                         | Per sobre d'un valor de `limits`                                           |
+| 422  | `unsupported`                                       | El servidor no té la capacitat per a aquesta crida                         |
+| 429  | `rate_limited`                                      | Amb `Retry-After` en segons                                                |
+| 5xx  | `server_error`, `unavailable`                       | Reintenteu amb retrocés                                                    |
+
+Les extensions fan servir els seus propis codis amb el seu nom com a prefix ([§13](/parla/ca/docs/protocol/extensions/)).
+
+## 6.5 Idempotència [#idempotency]
+
+Cada sol·licitud que crea alguna cosa porta una `idempotency_key` generada
+pel client (un UUID). Repetir una sol·licitud amb la mateixa clau pel mateix
+usuari dins de `limits.idempotency_s` HA DE retornar el resultat original i
+NO HA DE crear un segon recurs ni un segon esdeveniment; la mateixa clau amb
+un cos diferent és `409 idempotency_mismatch`. Per als missatges el camp es
+diu `client_msg_id` i es retorna al missatge perquè el client pugui aparellar
+la seva còpia pendent. Un client la bústia de sortida del qual té un missatge
+durant més temps que la finestra HA DE buscar primer el seu `client_msg_id` a
+l'historial recent abans de tornar a enviar.
+
+## 6.6 Paginació [#pagination]
+
+Els punts finals de llista accepten `limit` i un `cursor` opac, i retornen
+`{ "items": [...], "next_cursor": "..." | null }`. L'historial de missatges és
+l'excepció: pagina per `ts` ([§8.1](/parla/ca/docs/protocol/conversations-and-messages/#history)) perquè el client omple els buits per temps.
+
+## 6.7 Límits de freqüència [#rate-limits]
+
+Els servidors PODEN limitar per testimoni. Una sol·licitud limitada rep
+`429 rate_limited` i `Retry-After`. Els servidors PODEN enviar també els camps
+de capçalera `RateLimit` i `RateLimit-Policy` de l'esborrany actual de l'IETF;
+els clients només es refien de `Retry-After`. Els límits són decisió de
+l'operador; un servidor autoallotjat POT no tenir-ne cap.
+
+**Classes i nivells.** El servidor de referència carrega cada sol·licitud a una
+galleda de testimonis per credencial i per adreça, en una de sis classes:
+`read` (altres `GET`), `write` (altres crides), `upload` (tot el que hi ha
+sota `/files` que canvia alguna cosa), `search`, `auth` (els punts finals
+d'inici de sessió i OAuth, que responen en el format RFC 6749:
+`{ "error": "rate_limited",
+"error_description" }`) i `webhook` (publicacions a un webhook entrant,
+limitades per webhook). El límit d'una adreça és un múltiple del límit d'un
+testimoni perquè moltes persones poden compartir una adreça. Cada classe té
+una mida d'esclat i una taxa de recàrrega a la configuració del servidor, que
+té valors per defecte prou generosos per a un ús ordinari. Una galleda es
+recarrega contínuament, calculat a partir del rellotge quan arriba la
+sol·licitud següent; el servidor manté un nombre limitat de galledes i oblida
+primer les inactives.
+
+Una sol·licitud limitada és `429 rate_limited` amb `Retry-After` (segons
+enters, com a mínim 1) i `detail { retry_after_s, class }`. El client espera
+aquest temps abans de reintentar la mateixa sol·licitud.
+
+Els marcs que un client envia pel sòcol d'esdeveniments estan limitats per
+sòcol. Un sòcol que supera el seu límit es tanca amb el codi WebSocket `1008`
+(violació de política), no `4008`; tornar a connectar amb `after` no perd res.

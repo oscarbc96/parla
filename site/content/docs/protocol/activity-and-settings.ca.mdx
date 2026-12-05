@@ -1,0 +1,283 @@
+---
+title: "Activitat i configuració de notificacions"
+description: "Activitat, configuració de notificacions, push, sol·licituds d'invitació, edicions de membres per administradors i configuració."
+---
+
+Els camins són sota `/v1/workspaces/{w}` llevat que s'escriguin amb `/v1/me`.
+
+## 9.60.1 Activitat (`activity`) [#activity]
+
+`GET /activity?types=&unread=&cursor=&limit=` (un testimoni necessita `history_read`:
+els elements porten els cossos dels missatges; `GET /saved` també el necessita) llista, del més nou al més antic, els elements
+que concerneixen el sol·licitant: `{ items, next_cursor, unread }`. Un element és `{ id,
+type, created, read, conversation, ts, thread_root?, actor?, detail?, message
+}`. `type` és `mention` (un `user` en línia), `group_mention`, `broadcast`
+(`@here`, `@channel`, `@everyone`), `thread_reply` (una resposta en un fil que el
+sol·licitant segueix), `reaction` (al missatge del sol·licitant; `detail` és l'emoji),
+`keyword` (`detail` és la paraula clau coincident), `invite` (el sol·licitant va ser afegit a
+una conversa per una altra persona; `ts` és 0), `missed_call` (`detail` és l'id de la trucada),
+`reminder` (un element desat va arribar a la seva hora de venciment), `reminder_due` (un
+recordatori personal es va disparar, per a la persona a qui va adreçat; `conversation` és buit,
+`ts` és 0, `detail` és el text del recordatori, `actor` la persona que el va definir
+quan no era ella mateixa, i l'element té `reminder: { id, text }`; és no llegit
+fins que es veu, així que una persona que era fora el troba més tard; un recordatori publicat en un
+canal no afegeix cap element), `document_mention` i
+`document_comment` ([§9.10](/parla/ca/docs/protocol/documents/); `conversation` és buit, `ts` és 0, i l'element té
+`document: { id, title }` i, per a un comentari, `comment`: el seu id), i
+`list_assigned`, `list_due`, `list_comment_mention` i `list_row_changed`
+([§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists); `conversation` és buit, `ts` és 0, i l'element té `list: { id,
+title }`, `row` i, per a una menció, `comment`). `types` és una llista
+separada per comes d'aquests; un de desconegut és `400`; `unread=true` llista només
+elements no llegits; `limit` per defecte és 30, com a màxim 100; `cursor` és opac.
+
+- **Per espectador.** `message` es construeix per al sol·licitant quan es llegeix la pàgina (el
+  mateix objecte que a l'historial) o és `null` per als tipus que no en tenen. El permís
+  es comprova en el moment de la lectura: un element la conversa del qual el sol·licitant ja no pot
+  llegir, o el missatge del qual s'ha suprimit, queda fora de la pàgina i de
+  `unread`.
+- **Estat de lectura.** `POST /activity/read` amb `{ ids: [...] }` marca aquells
+  elements com a llegits, `{ all: true }` marca tots els elements (amb `types` només els dels
+  tipus); respon `200 { unread }`. El marcatge és idempotent.
+- **Esdeveniments.** `activity_added { item }` (l'element tal com s'ha descrit, construït per al
+  espectador) i `activity_read { ids?, all?, unread }`, tots dos durables i enviats
+  només a l'usuari a qui concerneixen.
+- **Límits.** El servidor conserva els 1000 elements més nous per usuari i descarta els més
+  antics. L'autor d'un missatge mai no rep cap element per ell, ni ningú
+  per una conversa silenciada. Una resposta que menciona algú genera un sol element del
+  tipus més fort, no dos.
+- `GET /counts` no canvia; el nombre d'elements no llegits és `unread` de la pàgina
+  d'activitat i de tots dos esdeveniments.
+
+## 9.60.2 Configuració de notificacions (`notification_settings`) [#notification-settings]
+
+`GET` i `PUT /v1/me/notification-settings` contenen la configuració a nivell de compte del
+sol·licitant. `PUT` fusiona els camps que anomena i respon l'objecte sencer.
+
+```json
+{
+  "level": "mentions",
+  "desktop": null,
+  "mobile": null,
+  "thread_replies": true,
+  "keywords": true,
+  "mobile_after_idle_minutes": 1,
+  "schedule": {
+    "start": "09:00",
+    "end": "18:00",
+    "days": ["mon", "tue", "wed", "thu", "fri"]
+  },
+  "sound": null,
+  "badge": null
+}
+```
+
+`mobile_after_idle_minutes` ([§9.60.3](/parla/ca/docs/protocol/activity-and-settings/#push)) és `0`, `1` (per defecte), `2`, `5`, `10` o
+`30`; qualsevol altre valor, i `null`, és `400`.
+
+`level` és `all`, `mentions` (per defecte) o `none`; `desktop` i `mobile` són
+els mateixos valors o `null` (usa `level`). `thread_replies` i `keywords`
+activen o desactiven aquests tipus de notificació (per defecte `true`). `schedule` és `null` o
+el mateix objecte que la planificació de no molestar de [§9.1](/parla/ca/docs/protocol/people/) (`start`, `end`,
+`days`) amb el significat invertit: les notificacions es volen només dins de la
+finestra (fora d'ella, i els dies no llistats, estan desactivades), avaluada en la
+zona horària del perfil de l'usuari (`tz`, UTC quan no s'estableix) amb horari d'estiu.
+`sound` i `badge` són indicacions opaques del client (qualsevol valor
+JSON de fins a 256 bytes) que el servidor desa i retorna. `notification_settings_changed`
+(durable, a l'usuari) segueix un canvi. Els valors no vàlids són `400`.
+
+Si un missatge notifica un usuari en una classe de dispositiu (`desktop` o `mobile`)
+es decideix en un sol lloc i en aquest ordre: l'usuari no n'és l'autor; la
+conversa no l'ha silenciada ell; el seu no molestar (ajornament o planificació)
+no és actiu; la seva planificació de notificacions és activa; el
+`notify_level` per conversa (quan no és `default`) substitueix el nivell de compte per a aquella
+conversa; si no, el nivell de la classe de dispositiu, o `level`; `none`
+no notifica ningú, `mentions` només els missatges que mencionen l'usuari (i les coincidències
+de paraules clau quan `keywords`, i els missatges de conversa directa i de grup sempre compten
+com a mencions), `all` tots els missatges; una resposta en un fil seguit compta
+només quan `thread_replies` és `true`.
+
+## 9.60.3 Push (`push`) [#push]
+
+**Propietat i vida útil (additiu).** Un testimoni de push pertany a una sola persona:
+registrar un testimoni el retira de tots els altres comptes, així que un dispositiu lliurat a
+una altra persona deixa de rebre els push de la persona anterior. Els testimonis que comencen amb
+el prefix de valor segellat `enc1:` es rebutgen (`400`). Un dispositiu es retira quan la
+sessió que el va registrar es revoca.
+
+La capacitat és present només quan l'operador ha configurat un remitent de push.
+`POST /v1/me/push-devices` amb `{ platform, token, app_id, locale?,
+device_class }` registra un dispositiu (`platform` és un nom curt com
+`ios`, `android` o `web`; `device_class` és `mobile` o `desktop`; `token` és
+opac, de fins a 4096 bytes i mai no es retorna) i respon `201 { id, platform,
+app_id, locale, device_class, created }`; registrar el mateix testimoni una altra vegada
+respon `200` per al mateix dispositiu. `GET /v1/me/push-devices` llista els
+dispositius del sol·licitant; `DELETE /v1/me/push-devices/{id}` en retira un (`204`). Com a
+màxim 20 dispositius per usuari (`413`). Sense la capacitat responen `422
+unsupported`.
+
+- **Privadesa.** La configuració de l'espai de treball `push_payload` és `full`,
+  `sender_and_conversation` (per defecte; remitent i nom de la conversa, sense text) o
+  `minimal` (un avís genèric sense noms). `GET /settings` la mostra, els administradors
+  la modifiquen amb `PATCH`.
+- **Lliurament.** Un missatge que notifica ([§9.60.2](/parla/ca/docs/protocol/activity-and-settings/#notification-settings), classe de dispositiu del dispositiu)
+  genera una feina per dispositiu. La càrrega és
+  `{ "collapse_key": <conversation id>, "badge": <unread count>, "title",
+"body", "conversation", "ts" }` amb `title` i `body` formats per la configuració
+  de privadesa; una càrrega més nova per a la mateixa clau de col·lapse substitueix una d'anterior.
+  La feina s'omet quan, en el moment d'executar-se, l'usuari ha llegit el missatge
+  (o s'ha suprimit, o ja no pot llegir la conversa), o el seu
+  no molestar, silenciament, nivell o planificació està desactivat per a ell, o la regla d'inactivitat
+  següent frena o descarta el push. Una menció
+  de l'usuari en un document, i un comentari en un document que segueix ([§9.10](/parla/ca/docs/protocol/documents/)),
+  fan push de la mateixa manera sota les mateixes preferències (una menció compta com a menció,
+  un comentari com a resposta en un fil, la menció d'un VIP trenca el no molestar;
+  un document d'una conversa que l'usuari ha silenciat no li diu res): la càrrega
+  és `{ "collapse_key": "doc:<id>", "badge", "title", "body", "document",
+"comment" }`, el títol és el títol del document i el cos anomena la
+  persona i l'acció (sense text del document), format per la configuració de privadesa; la
+  feina s'omet quan l'element d'activitat ja s'ha llegit. Un senyal de trucada (una persona a
+  qui es truca en una trucada directa o de grup), un recordatori personal que es dispara, un element desat
+  que venç i els elements de llista `list_assigned`, `list_due`,
+  `list_comment_mention` i `list_row_changed` fan push de la mateixa manera, sota les
+  mateixes preferències i la regla d'inactivitat següent (cadascun compta com a menció, excepte
+  `list_row_changed`, que compta com a resposta en un fil): la càrrega és
+  `{ "collapse_key", "badge", "title", "body", "item" }` amb `item` el
+  tipus d'activitat o `call_ring`, més `activity` (l'id de l'element, i la feina
+  s'omet quan s'ha llegit o ha sortit de la vista de la persona), `conversation`, `ts`,
+  `list`, `row` i `reminder` quan s'apliquen; un senyal de trucada té `call` i
+  `conversation`, es posa a la cua de seguida (els elements d'activitat esperen 3 segons), i es
+  cancel·la quan la trucada acaba (contestada, rebutjada, perduda o retirada). El text d'un
+  recordatori és al cos només sota la configuració de privadesa `full`.
+  Els errors es reintenten amb un retard creixent i s'aturen després d'uns quants intents.
+- **Esperar que l'escriptori quedi inactiu (`mobile_after_idle_minutes`).** Un
+  dispositiu amb un registre de push és un dispositiu _mòbil_, qualsevol altre un d'escriptori o
+  web. Els clients informen de l'activitat amb el marc del sòcol `active` ([§10.4](/parla/ca/docs/protocol/realtime/#client-frames)); el
+  servidor desa una hora d'última activitat per dispositiu, com a màxim una escriptura cada 30
+  segons per dispositiu. Quan s'executa una feina de push: (1) si el sòcol del mateix dispositiu
+  de push està connectat i ha informat d'activitat en els últims 30 segons, no s'envia
+  res (l'aplicació és al davant); (2) si la persona no té cap sòcol d'escriptori
+  connectat, o ha posat la seva presència com a `away`, o la configuració és `0`, o cap
+  escriptori no ha informat mai d'activitat, el push s'envia ara; (3) si no, la
+  feina es mou a l'última activitat d'escriptori més la configuració, i quan
+  s'executa de nou envia el push només si cap escriptori no ha informat d'activitat des de llavors,
+  i el missatge encara és no llegit, no suprimit i llegible per la persona
+  (el no molestar, el silenciament i els nivells s'avaluen en aquell moment, exactament com per a
+  un push immediat). No hi ha cap temporitzador ni sondeig: l'espera és l'hora de venciment de la feina,
+  i una notificació més nova per a la mateixa conversa la substitueix.
+- **Repetidor.** El remitent integrat fa POST de la càrrega com a JSON a l'URL del
+  repetidor de l'operador amb les capçaleres `X-Parla-Timestamp` i `X-Parla-Signature` (HMAC-SHA-256
+  en hexadecimal sobre `timestamp "." body` amb la clau del repetidor) i el `platform`, `app_id`,
+  `token` i `locale` del dispositiu al cos. El repetidor parla amb
+  el servei de push de la plataforma. La resposta `410` o `{ "invalid_token": true }`
+  retira el dispositiu. El servidor només contacta amb l'adreça que l'operador
+  ha configurat, sota les regles de sortida de [§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions).
+
+## 9.60.4 Sol·licituds d'invitació (`invite_requests`) [#invite-requests]
+
+Quan el permís de l'espai de treball `invite_workspace` és `admins` o `owners`, un
+membre que no pot convidar pot demanar-ho: `POST /invite-requests` amb
+`{ email, reason?, channels?: [ids] }` respon `201 { id, email, reason,
+channels, requester, state: "pending", created }` (un correu donat és una sola
+sol·licitud pendent per sol·licitant; `409` en una repetició, `429` passades 10 al dia).
+Els administradors fan `GET /invite-requests?state=` (`pending` per defecte; `approved`,
+`denied`, `all`) per llistar, `POST /invite-requests/{id}/approve` per crear la
+invitació ([§5.8](/parla/ca/docs/protocol/authentication/#sessions-and-account-security), enviada per correu quan el servidor pot enviar correu; la resposta és la
+sol·licitud amb `invite_id`) i `POST /invite-requests/{id}/deny` (`{ note? }`).
+Els membres només llisten les seves. Un testimoni sense `users_email_read` llista les
+sol·licituds sense `email`. El sol·licitant rep `invite_request_decided { id,
+state }` (durable, a aquell usuari); els administradors reben `invite_request_added { id }` i
+`invite_request_decided`. Els membres que poden convidar directament reben `409`.
+
+## 9.60.5 Edicions d'un membre per administradors [#admin-edits-of-a-member]
+
+**Canvis d'adreça (additiu).** Un administrador canvia el `email` d'un membre només
+quan el servidor pot enviar correu (si no, `400`): la nova adreça l'ha de confirmar
+i se n'informa l'antiga. Segueix la regla per a accions de tota l'organització
+([§11](/parla/ca/docs/protocol/administration/), controls d'inici de sessió).
+
+`PATCH /admin/members/{u}` ([§11](/parla/ca/docs/protocol/administration/)) també accepta `display_name`, `real_name`,
+`title`, `pronouns`, `phone` i `email`. Els propietaris editen qualsevol persona, els administradors editen
+membres i convidats (`403` si no). Un `email` canviat ha d'estar sense fer servir
+(`409`). Quan el servidor pot enviar correu, l'adreça del compte canvia només
+després que el propietari de la nova adreça ho demostri: s'envia per correu un codi de sis dígits a
+la nova adreça (10 minuts, uns quants intents erronis) i el membre el confirma
+amb `POST /v1/me/email/confirm { code }` (`204`; `400` per a un codi erroni),
+i s'informa l'adreça antiga del canvi. La confirmació acaba amb tots els altres
+dispositius, testimonis d'accés personal i concessions d'aplicació del membre (el dispositiu que
+confirma es manté). Sense correu l'adreça canvia
+de seguida. `member_updated` segueix un canvi.
+
+## 9.60.6 Activitat de missatge (vist per) [#message-activity]
+
+`GET /conversations/{c}/messages/{ts}/seen` respon `{ seen_count,
+member_count, seen_by? }` per a un missatge d'una conversa (no una resposta
+en un fil: `400`; un webhook o missatge de sistema, que no té autor: `400`; desconegut: `404`) al seu autor i als administradors que poden llegir la
+conversa (`403` per a qualsevol altre). Es deriva dels marcadors de lectura
+dels membres: un membre ha vist el missatge quan el seu marcador ha arribat a `ts`;
+l'autor, els bots, els membres desactivats i les persones que es van unir després del missatge
+no es compten. La lectura no escriu res extra. `seen_by` (ids d'usuari) és present
+només quan l'audiència és com a màxim de 50 membres. La configuració de l'espai de treball
+`message_seen_enabled` ([§11](/parla/ca/docs/protocol/administration/)) ho desactiva: `403` amb `detail.policy`
+`message_seen_enabled`.
+
+## 9.60.7 Configuració de l'espai de treball, del canal i del compte [#workspace-channel-and-account-settings]
+
+- **Trucades desactivades.** La configuració de l'espai de treball `calls_enabled` (per defecte true) i
+  `calls_allowed` d'un canal (`PATCH /conversations/{c}`, un gestor o un administrador)
+  decideixen si les trucades s'inicien. Els refusos són `403 forbidden` amb `detail.policy`
+  `calls_enabled` o `calls_allowed`; desactivar qualsevol de les dues acaba les trucades en curs
+  que cobreix. `policies.can.calls` és la resposta de l'espai de treball; un canal amb les trucades
+  desactivades llista `can.calls: false` i `calls_allowed: false` a les seves `policies`.
+- **Noms reals.** La configuració de l'espai de treball `display_real_names` (booleà, per defecte
+  false) la llegeix cada membre a `GET /settings`; els clients trien quin nom
+  mostrar. El servidor no reescriu els noms.
+- **Nota d'invitació i data de fi del convidat.** `POST /admin/invites` accepta `message` (com a
+  màxim 500 caràcters de text pla, salts de línia permesos, cap altre caràcter de
+  control; `400` si no) i, només per a una invitació de convidat, `guest_expires`
+  (microsegons, en el futur; `400` si no). La nota es mostra al correu d'invitació
+  (també quan la invitació es reenvia) i es llista amb la invitació; la data de fi
+  també es llista. Quan un convidat s'uneix amb ella, la seva pertinença acaba en aquell moment:
+  s'arma una feina per convidat per a aquell moment (res no sondeja) i retira el
+  convidat de l'espai de treball, com fa una retirada mandrosa a la primera sol·licitud després de la
+  data. `POST /invite-requests/{id}/approve` accepta un cos opcional
+  `{ message }` per al correu.
+- **Correu propi.** `POST /v1/me/email` `{ email, password?, code? }` demana fer servir una
+  adreça nova (`204`). La persona torna a demostrar qui és com per a altres
+  canvis de compte (contrasenya, si no, un codi de l'autenticador, si no, un inici de sessió
+  dins de deu minuts; `403`), l'adreça ha de ser vàlida (`400`) i no feta servir
+  (`409`), i el servidor ha de poder enviar correu (`400` si no). Un codi de sis dígits
+  va a la nova adreça i s'informa l'antiga. L'adreça canvia només
+  quan `POST /v1/me/email/confirm { code }` té èxit, cosa que acaba amb altres dispositius,
+  testimonis personals i concessions d'aplicació com a [§9.60.5](/parla/ca/docs/protocol/activity-and-settings/#admin-edits-of-a-member).
+- **Mencions de canal.** `PATCH /conversations/{c}` accepta `broadcast`:
+  `everyone` (per defecte), `managers` (els gestors i administradors del canal) o
+  `admins` (un gestor o un administrador el pot canviar; `400` per a un altre valor). Un
+  missatge que usa `@here`, `@channel` o `@everyone` d'algú que la regla
+  deixa fora es rebutja com la regla de l'espai de treball: `403 forbidden`, `detail.policy`
+  `broadcast`; els missatges simples es publiquen igualment. El canal llista `broadcast` a les seves
+  `policies` i `can.use_broadcast: false` per als lectors que la regla deixa fora.
+- **Noms i correu bloquejats.** Les configuracions de l'espai de treball `members_edit_names` i
+  `members_edit_email` (per defecte true) bloquegen `display_name` i `real_name` a
+  `PATCH /v1/me/profile`, i `POST /v1/me/email`, per als membres simples i convidats
+  de l'espai de treball (`403`, `detail.policy` la configuració). Els propietaris i administradors estan
+  exempts, i un administrador encara pot editar un membre ([§9.60.5](/parla/ca/docs/protocol/activity-and-settings/#admin-edits-of-a-member)). Una persona
+  en diversos espais de treball queda subjecta a qualsevol espai de treball que la bloquegi. Un valor
+  repetit no és un canvi.
+- **Exportacions recurrents.** `POST /workspaces/{w}/export-schedules` `{ frequency:
+daily | weekly | monthly, no_files?, keep? }` (propietari o administrador, àmbit `admin`;
+  `keep` d'1 a 30, per defecte 7) fa que l'exportació de l'espai de treball ([§11](/parla/ca/docs/protocol/administration/)) es repeteixi: `201` amb
+  `{ id, workspace, creator, frequency, no_files, keep, next_run, created }`;
+  una planificació per espai de treball (`409`); `GET` llista `{ schedules }`; `PATCH
+.../{id}` canvia els camps que accepta la creació (`frequency`, `no_files`, `keep`;
+  la mateixa validació i el mateix dret, amb la planificació retornada) i una
+  `frequency` nova torna a armar la propera execució des d'ara, un període de la nova
+  enllà; `DELETE .../{id}` és `204`. La primera execució és un període després de
+  la creació, i les execucions posteriors
+  conserven el dia i l'hora d'aquell moment (un mes és un mes de calendari). Cada
+  execució és una exportació ordinària del creador, llistada a `GET /workspaces/{w}/exports`
+  amb `schedule` establert, sota els mateixos límits que una de feta a mà: una execució s'omet
+  mentre una altra exportació del creador s'executa o s'ha usat el límit diari de tres.
+  Només es conserven els últims `keep` resultats d'una planificació (els arxius més antics se
+  suprimeixen, i els resultats planificats no es retiren per la regla dels set dies). Una execució
+  d'un creador que ja no és propietari ni administrador acaba la planificació. La propera
+  execució és una feina armada a la seva hora; res no sondeja.

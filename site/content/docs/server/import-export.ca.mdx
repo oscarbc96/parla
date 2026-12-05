@@ -1,0 +1,201 @@
+---
+title: Importació i exportació
+description: El format d'arxiu portable, moure una organització entre servidors o sistemes d'emmagatzematge, i importar una exportació de xat channel-json.
+---
+
+`parla-server export` escriu un arxiu portable i versionat de l'organització;
+`parla-server import` el llegeix. Fes-los servir per passar a un altre
+servidor, per moure't entre l'emmagatzematge SQLite i PostgreSQL, o per
+conservar-ne una còpia en un format obert. Per a les còpies de seguretat del
+dia a dia, fes servir [`parla-server backup`](/parla/ca/docs/server/backup/).
+
+## Exportació
+
+```sh
+parla-server export /backups/parla-export.tar
+parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z --no-files
+```
+
+- L'arxiu és un directori, o un fitxer tar simple quan el camí acaba en `.tar`.
+  Res no hi va comprimit ni xifrat: comprimeix-lo i xifra'l amb eines de
+  confiança.
+- L'exportació llegeix una sola instantània coherent i la transmet en flux,
+  així que és segura mentre el servidor s'executa i l'ús de memòria no creix
+  amb l'organització. Es rebutja un camí de sortida que ja existeix.
+- `--workspace` exporta un espai de treball. `--since` (microsegons des de
+  l'època Unix, o una hora RFC 3339) conserva els missatges, amb les reaccions
+  i els fixats, a partir d'aquell moment. `--no-files` deixa fora els fitxers,
+  els adjunts i els emojis d'imatge.
+- Les contrasenyes, els testimonis, els segons factors, les claus d'accés i les
+  sessions no s'exporten mai, ni tampoc els registres d'inici de sessió, el
+  registre d'integracions o les concessions a aplicacions.
+
+Les exportacions també es poden iniciar a través de l'API del servidor: els
+propietaris de l'organització exporten l'organització, els propietaris i
+administradors d'un espai de treball exporten els canals públics de l'espai de
+treball, i els membres exporten les seves pròpies dades. S'executen en segon
+pla i donen un enllaç de descàrrega que funciona una vegada (enviat per correu
+electrònic quan el correu està configurat). Els arxius acabats s'eliminen al
+cap de set dies.
+
+## Importació
+
+```sh
+parla-server import /backups/parla-export.tar --dry-run
+parla-server import /backups/parla-export.tar
+```
+
+Atura primer el servidor: la importació agafa el bloqueig del directori de
+dades. Tota la importació és una sola transacció, així que s'aplica sencera o
+gens; `--dry-run` ho executa tot, imprimeix l'informe i ho desfà. La importació
+escriu a l'emmagatzematge que indica la configuració, SQLite o PostgreSQL.
+
+- **Tornar-la a executar és segur.** Es registra cada identificador d'origen,
+  així que una segona execució de la mateixa importació no afegeix res que ja
+  existeixi. `--source LABEL` posa nom a la correspondència; fes servir la
+  mateixa etiqueta per importar una exportació posterior del mateix origen.
+- **Les persones** es fan correspondre amb `--map-users FILE` (un objecte JSON
+  que va de l'identificador, el correu electrònic o el nom d'usuari d'un
+  usuari d'origen a l'identificador o el correu electrònic d'un usuari local),
+  i després per adreça de correu electrònic. Qualsevol altra persona es crea
+  desactivada, sense credencials, fins que un administrador la convida o la
+  reactiva. Els comptes existents no es modifiquen mai.
+- **Rols.** Sense `--keep-roles`, cada compte creat és un membre normal; amb
+  aquesta opció, els comptes que crea la importació conserven els seus rols a
+  l'espai de treball. El rol d'una persona existent no s'eleva mai.
+- **Els dominis d'enllaç** de les aplicacions arriben pendents tret que hi hagi
+  `--approve-link-domains`.
+- **Els canals** amb el mateix nom al mateix espai de treball es fusionen amb
+  l'existent. Els missatges conserven l'ordre i els autors.
+- **Comprovacions.** Cada registre es comprova com una publicació nova; un
+  registre incorrecte s'omet i es compta, i s'imprimeixen els cinquanta primers
+  motius. Els fitxers han de coincidir amb el seu SHA-256, i s'ometen els
+  missatges amb data de més d'una hora en el futur.
+- Els clients connectats es reinicien i tornen a carregar després d'una
+  importació.
+
+Les adreces de publicació per correu electrònic no es traspassen (només se'n
+guarden els hash); crea'n de noves després d'una importació.
+
+## Estructura de l'arxiu
+
+```text
+manifest.json            written last; its absence means an incomplete export
+workspaces.jsonl
+users.jsonl
+memberships.jsonl
+conversations.jsonl
+conversation_members.jsonl
+files.jsonl
+messages.jsonl
+reactions.jsonl
+pins.jsonl
+emoji.jsonl
+user_groups.jsonl
+bookmarks.jsonl
+documents.jsonl
+document_revisions.jsonl
+lists.jsonl
+list_rows.jsonl
+list_row_comments.jsonl
+link_domains.jsonl
+settings.jsonl
+blobs/<sha256>           file bytes, named by their SHA-256
+```
+
+Cada fitxer `.jsonl` conté un objecte JSON per línia. Les hores són microsegons
+des de l'època Unix. Els camps desconeguts s'ignoren en importar, perquè els
+servidors més nous puguin afegir camps; un fitxer que un lector no coneix és
+opcional. `manifest.json` indica el format i la versió, l'organització
+d'origen, l'abast de l'exportació, els recomptes de registres i l'SHA-256 de
+cada fitxer:
+
+```json
+{
+  "format": "parla-archive",
+  "version": 1,
+  "created": 1790000000000000,
+  "server_version": "0.0.0",
+  "source": "o_...",
+  "scope": {
+    "workspace": null,
+    "since": null,
+    "no_files": false,
+    "member_export": false,
+    "public_only": false
+  },
+  "counts": { "messages": 1200 },
+  "files": { "messages.jsonl": "<sha256 hex of the file>" },
+  "blobs": 12,
+  "blob_bytes": 345678
+}
+```
+
+La importació rebutja un recompte o un hash que no coincideix, un fitxer el hash
+dels bytes del qual no coincideix amb el seu nom, i una versió més nova de la
+que llegeix el servidor. Un arxiu tar el desempaqueta un lector estricte dins el
+directori de dades: els camins absoluts, `..`, els enllaços, els noms
+desconeguts, els duplicats i les entrades massa grans fan que es rebutgi
+l'arxiu.
+
+## Importar una exportació channel-json
+
+`parla-server import --format channel-json <folder or zip>` llegeix una
+exportació de xat genèrica: una carpeta per canal, un fitxer JSON per dia i dos
+fitxers al nivell superior.
+
+```text
+export/
+  users.json
+  channels.json
+  general/2024-01-02.json
+  general/2024-01-03.json
+  secret/2024-01-03.json
+```
+
+Atura primer el servidor, i afegeix `--dry-run` per veure l'informe sense
+canviar res.
+
+`users.json` és una llista de persones:
+
+| Camp                | Significat                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------- |
+| `id`                | Identificador d'origen, que fan servir els altres fitxers.                                         |
+| `name`              | Nom d'usuari. Es passa a minúscules i es fa únic.                                                  |
+| `real_name`         | Nom visible (també es llegeix de `profile.real_name`).                                             |
+| `email`             | Es fa correspondre amb un compte existent (sense distingir majúscules i minúscules) o es conserva. |
+| `deleted`, `is_bot` | Indicadors opcionals.                                                                              |
+
+`channels.json` és una llista de canals: `id`, `name` (també el nom de la
+carpeta), `is_private`, `is_archived`, `topic` i `purpose` (text o
+`{ "value": ... }`), `members` (identificadors d'usuari d'origen) i `created`
+(segons). Una carpeta sense entrada es converteix en un canal públic amb aquell
+nom.
+
+Un fitxer de dia és una llista de missatges (o `{ "messages": [...] }`):
+
+| Camp        | Significat                                                                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ts`        | `seconds.micros` com a cadena; es conserva com a hora del missatge.                                                                                                                                                                                                    |
+| `user`      | Identificador d'usuari d'origen. Un identificador desconegut crea una persona provisional desactivada.                                                                                                                                                                 |
+| `text`      | Text amb el marcatge que es descriu a continuació.                                                                                                                                                                                                                     |
+| `thread_ts` | `ts` del missatge pare del fil. Si falta el pare, queda un missatge normal.                                                                                                                                                                                            |
+| `subtype`   | `thread_broadcast` i `me_message` són missatges normals. `channel_join`, `channel_leave`, `channel_topic`, `channel_purpose`, `channel_name`, `channel_archive` i `channel_unarchive` es converteixen en notes del sistema. Els altres subtipus s'ometen i es compten. |
+| `edited`    | Qualsevol objecte marca el missatge com a editat; `edited.ts` n'és l'hora.                                                                                                                                                                                             |
+| `reactions` | `[{ "name": "tada", "users": ["U1"] }]`.                                                                                                                                                                                                                               |
+| `files`     | `[{ "name", "url" }]`. Els fitxers no es descarreguen mai: cadascun es converteix en un enllaç al final del missatge.                                                                                                                                                  |
+
+El marcatge que s'entén és `*bold*`, `_italic_`, `~strike~`, `` `code` ``, els
+blocs de codi delimitats, les línies `> quote`, els enllaços
+`<https://example.org|label>` (només `http`, `https` i `mailto`), les mencions
+de persones `<@ID>`, les mencions de canals `<#ID|name>`, `<!here>`,
+`<!channel>`, `<!everyone>`, `:emoji:` i les entitats `&amp;`, `&lt;` i `&gt;`.
+Qualsevol altra cosa queda com a text.
+
+Les persones es fan correspondre per correu electrònic, o si no, es creen
+desactivades fins que se les convida, i totes s'uneixen al primer espai de
+treball. Una segona execució no afegeix res que ja existeixi. S'ometen i es
+compten els fitxers mal formats, els enllaços simbòlics, les marques de temps
+incorrectes i els missatges amb data de més d'una hora en el futur. Límits:
+64 MiB per fitxer, 5 milions de missatges, 1 milió de persones, 100 000 canals;
+un zip pot contenir com a màxim 4 GiB d'entrades `.json`.

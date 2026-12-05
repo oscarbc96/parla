@@ -118,7 +118,7 @@ the device at the server on sign-out.
 ## Calls media (video)
 
 The native huddle video pipeline (server spec stage C-5) lives in
-`crates/calls/src/video`; `crates/calls/src/relay/video.rs` wires it to a
+`crates/desktop/calls/src/video`; `crates/desktop/calls/src/relay/video.rs` wires it to a
 relay call (stage C-5c, below). It pins the
 videocall-rs wire crate exactly (`videocall-types = 8.0.0`, as the server
 does), so the desktop client, the relay and the guest page agree on
@@ -129,7 +129,7 @@ does), so the desktop client, the relay and the guest page agree on
   the guest page's WebCodecs decoder takes.
 - Decoding is libvpx 1.17.0 through `env-libvpx-sys` 5.1.3, the bindings
   upstream's `videocall-codecs` uses, driven synchronously by
-  `crates/calls/src/video/vpx.rs`. Upstream's own `NativeDecoder` was rejected
+  `crates/desktop/calls/src/video/vpx.rs`. Upstream's own `NativeDecoder` was rejected
   for this: it owns a worker thread, prints a line per frame and reports
   frames only through a callback, so the pipeline could not get a frame back
   from the call that decoded it. The wrapper makes the same libvpx calls
@@ -164,7 +164,7 @@ does), so the desktop client, the relay and the guest page agree on
   `cargo nextest run -p calls --features video`. `videocall-types` and
   `protobuf` stay unconditional because the audio coder shares them.
 
-Camera and screen capture live in `crates/calls/src/video/capture` (same
+Camera and screen capture live in `crates/desktop/calls/src/video/capture` (same
 `video` feature; macOS only, other systems get `VideoError::Unsupported`):
 
 - Camera: AVFoundation (`AVCaptureSession`, `AVCaptureDeviceInput`,

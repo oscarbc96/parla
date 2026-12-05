@@ -21,6 +21,7 @@ pub(crate) fn map_room(r: &Room) -> Option<Huddle> {
         started: r.date_start,
         created_by: r.created_by.as_deref().map(|u| UserId(Arc::from(u))),
         is_dm: r.is_dm_call,
+        webinar: None,
     })
 }
 

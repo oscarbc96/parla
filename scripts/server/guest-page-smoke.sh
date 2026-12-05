@@ -17,7 +17,7 @@
 #
 # Environment: PARLA_SMOKE_PORT (default 8095), PARLA_SMOKE_OUT (screenshots;
 # default apps/call-guest/smoke/out), PARLA_SMOKE_TARGET_DIR (the server
-# build's own target directory; default server/target/guest-page-smoke),
+# build's own target directory; default apps/server/target/guest-page-smoke),
 # PARLA_SMOKE_KEEP_TARGET (keep it), PARLA_BUILD_LOCK (a file to flock
 # around the build).
 set -eu
@@ -25,7 +25,7 @@ set -eu
 PORT=${PARLA_SMOKE_PORT:-8095}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 server=$repo/apps/server
-target=${PARLA_SMOKE_TARGET_DIR:-$server/target/guest-page-smoke}
+target=${PARLA_SMOKE_TARGET_DIR:-$apps/server/target/guest-page-smoke}
 smoke=$repo/apps/call-guest/smoke
 out=${PARLA_SMOKE_OUT:-$smoke/out}
 say() { printf 'guest-page-smoke: %s\n' "$*" >&2; }

@@ -1,0 +1,743 @@
+---
+title: "Llamadas"
+description: "Iniciar y unirse a llamadas, el relé de medios, invitados desde un enlace y cifrado de extremo a extremo de los medios de la llamada."
+---
+
+Capacidad `calls`. El servidor coordina la llamada (señalización). El audio y el
+vídeo van a un servidor de medios aparte que configura el operador o, con la
+capacidad `calls_relay`, a través del relé de medios propio del servidor
+([§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay)). No hay grabación ni
+transcripción. Un servidor sin servidor de medios o sin relé no anuncia `calls`,
+y todas las rutas de llamadas responden `422 unsupported`.
+
+- `POST /conversations/{c}/calls` con un cuerpo opcional `{ name?, ring? }`
+  inicia la llamada de la conversación o se une a ella cuando hay una activa
+  (una llamada activa por conversación). `201` cuando la inició, `200` cuando se
+  unió; el resultado es `{ call: Call, join: Join }`. Unirse dos veces es
+  inofensivo y devuelve un `join` nuevo. Quien realiza la petición debe ser
+  miembro y la conversación no debe estar archivada. `ring` (por defecto `true`)
+  hace sonar a los demás miembros de una conversación `direct` o `group`; los
+  canales nunca suenan.
+- **Desactivar las llamadas ([§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)).** Con el ajuste del espacio de trabajo `calls_enabled`
+  desactivado, o el `calls_allowed` del canal desactivado, iniciar y unirse
+  responden `403 forbidden` con `detail.policy` `calls_enabled` o `calls_allowed`.
+  Desactivar cualquiera de los dos termina las llamadas que cubre (resultado
+  `ended`).
+- `POST /calls/{id}/join` devuelve un `{ call, join }` nuevo para una llamada a
+  la que el usuario puede unirse (miembro de su conversación, llamada no
+  terminada); une al usuario si no estaba en ella. Unirse mientras suena cuenta
+  como aceptar.
+- `POST /calls/{id}/leave`: `204`, idempotente. La llamada termina cuando se va
+  su último participante.
+- `POST /calls/{id}/invite` con `{ user_ids }` (de 1 a 8 personas más): devuelve
+  la `Call`. Solo puede invitar un participante que está en la llamada (`403`);
+  quien realiza la petición y no puede ver la llamada recibe `404`. A cada
+  persona se la hace sonar como al inicio de una llamada: recibe `call_ring`
+  (`from` es quien invita) salvo que esté en no molestar, se une para aceptar o
+  `decline`, y el plazo de timbre existente (30 segundos, rearmado por una
+  invitación) marca al resto como perdidas. Se omite a quien ya está en la
+  llamada o ya está sonando; a quien rechazó no se le hace sonar otra vez
+  (`409`) y a una persona se le hace sonar como máximo tres veces en una misma
+  llamada (`409`). A una persona ajena a un canal o canal privado se la añade
+  primero a él con las mismas reglas que añadir miembros (la política `invite`
+  decide en un canal privado); una conversación `direct` o `group` nunca gana
+  una persona (`403`). Límites: como máximo 50 personas invitadas por llamada
+  (`413`) y, por llamada, 10 personas por minuto (`429`).
+- `POST /calls/{id}/decline`: `204`. Solo para un usuario al que se está
+  llamando; si no, `409 conflict`. Rechazar en una conversación `direct` termina
+  la llamada como «rechazada»; en una `group` la llamada continúa para los
+  demás.
+- `PUT /calls/{id}/state` con `{ muted?, camera?, screen?, hand? }` (booleanos;
+  ausente deja una marca): `204`. Solo participantes. Las marcas son del propio
+  usuario y también se conservan, así que quien se une las ve en `call.states`.
+  Como máximo un cambio por usuario y llamada cada 500 ms: las peticiones extra
+  se responden `204` y se descartan sin señal. `hand` levanta o baja una mano.
+  Con el relé de medios (`calls_relay`), activar `camera` (o `screen`) cuando la
+  llamada ya tiene tantas activas como `limits.video` (`limits.screen`) es `409
+conflict`; desactivar una siempre se acepta. Un cliente pregunta aquí antes de
+  enviar vídeo, y muestra un `409` como «la llamada está llena».
+- `POST /calls/{id}/reactions` con `{ emoji }`: `204`. Cualquier participante
+  actual. El emoji tiene de 1 a 64 caracteres sin caracteres de control; uno
+  vacío o demasiado largo es `400` con `detail.field` `emoji`. Un miembro de la
+  conversación que no está en la llamada es `403 forbidden`; una llamada
+  desconocida o terminada, o una que quien realiza la petición no puede ver, es
+  `404`. La reacción es de vida corta y nunca se almacena: los participantes de
+  la llamada reciben la trama efímera `call_reaction` (`call`, `user`, `emoji`,
+  `ts`), los sockets del propio emisor no, igual que `call_state`. Una persona
+  envía como máximo 5 reacciones en una llamada, y después una más cada 2
+  segundos (5 por cada 10 segundos); por encima es `429` con `retry_after_s`.
+- `DELETE /calls/{id}/participants/{user}`: `204`. Quien inició la llamada, o un
+  gestor de la conversación (un `manager` de la conversación, o un
+  administrador, con el ajuste del espacio de trabajo `manage_channels`;
+  [§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings)), elimina a un participante. Cualquier otra persona es
+  `403 forbidden`. Una llamada desconocida o terminada, o una persona que no
+  está en la llamada, es `404`. La persona eliminada sale con los efectos de
+  `POST /calls/{id}/leave` (un `call_updated` a la conversación, y la llamada
+  termina cuando era su último participante) y sus sesiones de medios se cierran
+  de inmediato ([§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay), código de cierre `4023`). La conversación
+  también recibe `call_participant_removed` (`conversation`, `call_id`, `user`,
+  `by`). Después puede volver a sonar o unirse, como cualquiera.
+- `GET /calls` lista las llamadas activas en las conversaciones en las que está
+  el usuario. `GET /calls/{id}` devuelve una llamada (solo miembros, también las
+  terminadas).
+- Call: `{ id, conversation, started, created_by, participants: [user ids],
+is_direct, name, ended?, ringing: [user ids], states: { user: { muted,
+camera, screen, hand } }, message? }`. `participants` son las personas que
+  están en la llamada ahora. `ringing` son las personas a las que aún se está
+  llamando. `message` es el `ts` del mensaje de la llamada en la conversación.
+- Join, para un servidor de medios externo: `{ url, token, expires,
+allowed_origins }`. `url` es una página de unión o una dirección de servidor
+  de medios en cualquier host. `token` es de vida corta (unos minutos), válido
+  solo para esta llamada, y se entrega a la superficie de la llamada en memoria
+  (un fragmento o un post-mensaje), nunca como parámetro de consulta. La
+  superficie de llamada del cliente permite exactamente `allowed_origins`.
+- Join, para el relé (`calls_relay`): `{ expires, transports, limits }`. Los
+  campos `url`, `token` y `allowed_origins` están ausentes: un cliente nativo no
+  necesita un origen web. `transports` es una lista de `{ kind, url, ticket }` en
+  orden de preferencia, donde `kind` es `webtransport` o `websocket`. Una
+  entrada `webtransport` solo está presente cuando el operador la configuró; una
+  entrada `websocket` está siempre al final, así que el cliente prueba primero
+  WebTransport y recurre a la alternativa en dos segundos. `expires` es cuándo
+  dejan de funcionar los tickets. `limits` es `{ max_bitrate_kbps, video, screen }`:
+  lo máximo que puede enviar un emisor (audio, vídeo y pantalla juntos), y las
+  cámaras y pantallas compartidas que acepta la llamada a la vez. Un cliente
+  trata un `kind` desconocido como ausente.
+
+Reglas.
+
+- **Mensaje.** Iniciar una llamada publica un mensaje `system` en la conversación
+  («\<name> inició una llamada») y registra `message` en la llamada. Cuando la
+  llamada termina, el mismo mensaje se actualiza con el resultado: su duración y
+  participantes («Llamada terminada, 12 min, con A y B»), «Llamada rechazada» o
+  «Llamada perdida». Se anuncia con `message_updated`.
+- **Timbre.** Cada usuario al que se llama recibe `call_ring` (solo él). Su
+  timbre termina a los 30 segundos, cuando acepta (se une) o rechaza, o cuando
+  la llamada termina, y recibe `call_ring_cancelled`. Un timbre que termina sin
+  respuesta es una **llamada perdida**: el recuento de menciones del usuario
+  para la conversación sube en uno (el mensaje de la llamada cuenta como una
+  mención a él, con el habitual `mentions_changed`) hasta que lo lee. Un usuario
+  en no molestar ([§9.1](/parla/es/docs/protocol/people/)) no suena (sin
+  `call_ring`), pero la pérdida se registra igualmente.
+- **Finalización.** Una llamada termina cuando se va su último participante,
+  cuando se rechaza una llamada directa, cuando todos a los que se llamó han
+  respondido o la han perdido y quien inició está solo más tiempo que el plazo
+  de inactividad (5 minutos), o cuando se elimina la conversación o se elimina
+  de ella al último participante. Terminar envía `call_ended` y cancela
+  cualquier timbre.
+- **Eventos.** `call_started` (la llamada completa), `call_updated` (la llamada
+  completa: alguien se unió, salió, sonó o respondió), `call_ended`, todo a los
+  miembros de la conversación; `call_ring` y `call_ring_cancelled` solo al
+  usuario al que se llama; `call_participant_removed` a los miembros de la
+  conversación cuando alguien elimina a un participante. Los cambios de marcas
+  son la trama efímera `call_state` (`call`, `conversation`, `user`, `muted`,
+  `camera`, `screen`, `hand`) a los miembros de la conversación de la llamada
+  excepto al emisor, y las reacciones la trama efímera `call_reaction` (`call`,
+  `user`, `emoji`, `ts`) a los participantes de la llamada excepto al emisor. Los
+  clientes que no conocen el tipo lo ignoran (R5).
+- **Token de sala integrado.** Un servidor que intermedia un servidor de medios
+  con el que comparte un secreto acuña un token HS256: cabecera
+  `{"alg":"HS256","typ":"JWT"}`, declaraciones `iss`, `sub` (el id del usuario),
+  `iat`, `nbf`, `exp` (como máximo 5 minutos después de `iat`), `room` (un
+  nombre impredecible creado para la llamada, no su id) y `grants`
+  `{ room_join: true, room: <same name>, can_publish,
+can_subscribe: true }`. El token no nombra ninguna otra sala.
+
+Un seminario web (capacidad `call_webinars`, [§9.5.5](/parla/es/docs/protocol/calls/#webinars)) añade `kind`, `webinar` y `Join.role`, un cuerpo `webinar` al iniciar, y en `participants`, `ringing` y `states` cubre solo el escenario.
+
+## 9.5.1 El relé de medios (`calls_relay`) [#the-media-relay]
+
+Capacidad `calls_relay` (siempre con `calls`). El servidor reenvía los medios de
+una llamada entre sus participantes, en el formato de cable del proyecto de
+código abierto videocall-rs (`videocall-types`, protocol buffers: un
+`PacketWrapper` que contiene `MediaPacket`, `MeetingPacket` y los demás tipos de
+paquete). El servidor lee los medios a menos que la llamada use **cifrado de
+extremo a extremo**
+([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)), y los medios van cifrados en tránsito (TLS 1.3 en ambos transportes).
+No se almacena ningún medio.
+
+- **Tickets.** Cada entrada de `join.transports` lleva un ticket: opaco,
+  aleatorio, de un solo uso, válido durante sesenta segundos, vinculado a la
+  llamada, a la persona y al dispositivo (la sesión o el token con el que se
+  hizo la unión). Los tickets se emiten solo a un participante actual de una
+  llamada que no ha terminado, y se comprueban de nuevo al gastarlos: se rechaza
+  a una persona que se fue mientras tanto. Un ticket gastado, caducado,
+  desconocido o presentado para otra llamada se rechaza con el código de cierre
+  `4020`.
+- **WebSocket.** `GET /v1/media/{call}` (sin cabecera `Authorization`; el ticket
+  es la credencial), convertido en WebSocket. El primer mensaje es el ticket
+  como texto. Una biblioteca de navegador que no puede enviar uno lo pone en la
+  dirección (`?ticket=`); el servidor nunca registra la cadena de consulta de
+  esta ruta. Una petición con una cabecera `Origin` distinta de la del propio
+  servidor es `403`. Todo mensaje posterior es un paquete binario. Los medios
+  sobre TCP sufren con las pérdidas: es la alternativa.
+- **WebTransport.** HTTP/3 sobre QUIC en la dirección de la entrada
+  `webtransport`, ruta `/v1/media/{call}`, con un certificado en el que confía
+  el cliente. El ticket viaja en la dirección (`?ticket=`) o en el primer flujo
+  unidireccional. El servidor envía cada paquete en su propio flujo
+  unidireccional. Un cliente envía cada paquete en su propio flujo
+  unidireccional o, cuando es pequeño, como datagrama; tiene como máximo 16
+  flujos abiertos a la vez.
+- **Los primeros paquetes.** El servidor envía `SESSION_ASSIGNED` (el id de
+  sesión), luego paquetes `MEETING` (`PARTICIPANT_JOINED` por cada persona que ya
+  está; después `PARTICIPANT_JOINED`, `PARTICIPANT_LEFT` y `MEETING_ENDED`, con
+  la persona en `target_user_id`) para que una biblioteca de navegador vea los
+  mismos eventos que el socket de eventos.
+- **Qué hace el servidor con cada paquete de un cliente.** Estampa `user_id` y
+  `session_id` con quien lo envió realmente. Un paquete cuyo remitente declarado
+  es otra persona se descarta. También se descartan: los medios de una persona
+  sin derecho a publicar (o a compartir pantalla), los paquetes que solo envía
+  el servidor (`CONGESTION`, `SESSION_ASSIGNED`, `MEETING`), el intercambio de
+  claves (`RSA_PUB_KEY`, `AES_KEY`), `CONNECTION` y `HEALTH` (para el servidor,
+  no para los demás), `DIAGNOSTICS`, los paquetes que no se pueden analizar y
+  los tipos que no conoce, un paquete de medios `AUDIO` de más de 8 KiB y un
+  `HEARTBEAT` de más de 4 KiB. Las solicitudes de fotograma clave se reenvían a
+  la persona que nombran, como máximo dos por segundo y por sesión; una que no
+  nombra a nadie en la llamada se descarta, y lo reenviado lleva solo el
+  destinatario (`user_id`) y el flujo (`data`, `VIDEO` o `SCREEN`, si no vacío).
+  Las sondas de ida y vuelta (`RTT`) se responden al remitente y no se reenvían.
+  Un paquete por encima del límite de tamaño cierra la sesión con `4022`.
+- **Límites** (configuración `media.*`; valores por defecto, y los topes duros
+  entre corchetes): 50 personas en una llamada (100), 9 emisores de vídeo a la
+  vez (16), 2 pantallas compartidas (4), 3 sesiones de medios por persona (3,
+  una por dispositivo; una sesión nueva del mismo dispositivo sustituye a la
+  anterior), 2.500 kbit/s por emisor para audio, vídeo y pantalla juntos
+  (8.000), paquetes de 1 MiB (4 MiB). Lo que un emisor envía por encima de su
+  bitrate, o por encima del tope de su llamada o de su organización cuando el
+  operador fijó uno, se descarta, el vídeo antes que el audio. Un emisor de
+  vídeo se cuenta desde su primer paquete de vídeo hasta que su latido indica
+  que su cámara está apagada. Las sesiones de una persona comparten el bitrate
+  por emisor, y las sesiones de una misma dirección de cliente comparten diez
+  veces ese valor. El audio y los latidos se descartan al final, pero pasado un
+  segundo de deuda también se descartan. Una persona o una llamada por encima de
+  un límite se rechaza con `4021`.
+- **Uniones y tickets.** Iniciar o unirse a una llamada está limitado a 10 por
+  minuto por persona y 100 por minuto por llamada (`429` con `retry_after_s`).
+  Una organización tiene como máximo 2.000 tickets en espera (`503` a partir de
+  ahí).
+- **WebTransport antes del ticket.** El servidor valida la dirección del cliente
+  con un reintento QUIC, acepta como máximo 8 conexiones de ese tipo por
+  dirección (256 en total) y rechaza más, lee solo el primer flujo
+  unidireccional (como máximo 256 bytes) y no acepta nada más hasta que se gaste
+  el ticket.
+- **Receptores lentos.** Cada sesión tiene una cola de salida de 64 paquetes. Un
+  paquete para una cola llena se descarta solo para ese receptor; tras cinco
+  descartes en un segundo, el servidor envía al emisor un paquete `CONGESTION`
+  (`user_id` el receptor, `session_id` la sesión del emisor), como máximo una vez
+  por segundo, para que su control de velocidad baje. Nada espera a un receptor
+  lento y la cola nunca crece.
+- **La presencia en la llamada es la verdad.** Una persona cuya última sesión de
+  medios lleva veinte segundos ausente ha salido de la llamada, con los efectos
+  de `POST /calls/{id}/leave`; volver con un ticket nuevo dentro de esos veinte
+  segundos lo cancela. Una llamada sin nadie termina.
+- **Fin del acceso.** Salir de la llamada, ser eliminado de la llamada o de su
+  conversación, el final de la llamada, la desactivación de la cuenta y el final
+  de la sesión o del token con el que se abrieron los medios cierran las
+  sesiones de medios de inmediato, con `4023` (salida, eliminación o final) o
+  `4003` (cuenta o sesión terminadas). El relé no aplica la marca `muted`: el
+  silencio es una petición que los clientes respetan.
+- **Las reacciones se quedan en el socket de eventos.** El formato de cable de
+  `videocall-types` 8.0.0 no tiene paquete de reacción ni de emoji (los tipos de
+  paquete son medios, intercambio de claves, conexión, diagnósticos, salud,
+  reunión, asignación de sesión y congestión), así que el relé no añade ninguno:
+  una reacción llega a los participantes como la trama efímera `call_reaction`
+  de [§9.5](/parla/es/docs/protocol/calls/) y a ningún otro sitio.
+- **Enlaces de invitado.** Son [§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link), servidos por este relé.
+
+Códigos de cierre del socket de medios: `4003` acceso terminado, `4010` el
+servidor se va, `4020` ticket rechazado, `4021` límite alcanzado, `4022`
+paquete demasiado grande, `4023` salida, eliminación o llamada terminada.
+
+En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) cada sesión lleva el rol de su persona: los asistentes no envían medios, nunca se anuncian en paquetes `MEETING` ni provocan `CONGESTION`, y tienen su propio límite, `media.webinar_attendees`.
+
+## 9.5.2 Invitados desde un enlace (`call_guests`) [#guests-from-a-link]
+
+Capacidad `call_guests`, anunciada solo cuando el relé integrado transporta los
+medios (es la compañera de `calls_relay`) y el servidor tiene la página de unión
+que sirve `<public_url>/call/<code>`; sin ninguna de las dos, las rutas de abajo
+y las rutas de enlace responden `422 unsupported`. Un invitado no tiene cuenta:
+ni token de portador, ni pertenencia a un espacio de trabajo, ni ninguna ruta de
+este documento excepto las dos de abajo. El espacio de trabajo tiene dos ajustes:
+`call_guest_links` (`off`, `admins` o `members`, por defecto `members`) decide
+quién puede crear enlaces, y `call_guest_screen` (por defecto `true`) decide si
+un invitado admitido puede compartir pantalla.
+
+- **Un enlace.** `POST /v1/workspaces/{w}/calls/{id}/guest-links` sin cuerpo,
+  por una persona en la llamada, devuelve `201` con
+  `{ id, url, expires, max_uses }`. `url` es `<public_url>/call/<code>`, y el
+  código son 128 bits aleatorios en base64url. El servidor solo almacena el
+  SHA-256 del código, así que el código aparece una vez, en esta respuesta.
+  `expires` es lo antes posible entre el final de la llamada y 24 horas después
+  de la creación, y `max_uses` es 10. Una persona en la conversación pero no en
+  la llamada es `403 forbidden`; el ajuste lo prohíbe con `403 forbidden` y
+  `detail.policy` `call_guest_links`; una llamada desconocida o terminada, o una
+  que quien realiza la petición no puede ver, es `404`.
+- `GET /v1/workspaces/{w}/calls/{id}/guest-links` lista los enlaces de la llamada
+  como `{ items: [{ id, created, expires, uses, max_uses, revoked }], next_cursor }`;
+  nunca un código ni una dirección. `DELETE
+/v1/workspaces/{w}/calls/{id}/guest-links/{link}` revoca uno (`204`;
+  `404` para un enlace desconocido o ya revocado). La ruta de invitado no
+  encuentra un enlace revocado, caducado, agotado o con la llamada terminada.
+- **Llega un invitado.** `POST /v1/call-guests/{code}` con
+  `{ display_name }` no necesita cuenta y devuelve `201` con
+  `{ guest_id, guest_secret }`. El nombre visible tiene de 1 a 80 caracteres
+  tras recortar y sin caracteres de control (`400`, `detail.field`
+  `display_name`); los clientes siempre muestran «(invitado)» junto a él.
+  `guest_secret` son 256 bits aleatorios en base64url, almacenados como su
+  SHA-256 y válidos solo para este invitado. Cada uso de un enlace crea un
+  invitado y cuenta como un uso. Los códigos desconocidos, caducados, revocados
+  o agotados son `404` con el mismo cuerpo, tras una comparación de hashes en
+  tiempo constante.
+- **El socket del invitado.** El invitado abre `GET /v1/call-guests/socket` (un
+  WebSocket, sin token de portador) y envía `{ guest_secret }` como su primera
+  trama de texto en diez segundos. Después, el servidor envía tramas de texto:
+  `{ "type": "waiting", call, guest, display_name }`,
+  `{ "type": "admitted", call, guest, transports, limits, expires }` donde
+  `transports` y `limits` son como en [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) y los tickets pertenecen a la
+  identidad `guest:<guest_id>`, `{ "type": "denied", call, guest }`,
+  `{ "type": "removed", call, guest }`, `{ "type": "ended", call, guest }`
+  y `{ "type": "participants", call, participants }` con
+  `participants: [{ user, display_name, guest }]`. El campo `user` es la
+  identidad de medios del relé (`guest:<guest_id>` para un invitado), así que un
+  navegador puede etiquetar los flujos que recibe; no se envía ningún otro dato
+  sobre una persona. El invitado no envía nada más. Un secreto incorrecto cierra
+  el socket con `4003`; `denied` cierra con `4003`; `removed` y `ended` cierran
+  con `4023`.
+- **Admisión.** Cada persona en la llamada recibe el evento duradero
+  `call_guest_waiting` (`call`, `guest`, `display_name`). Cualquier persona en la
+  llamada admite o deniega: `POST
+/v1/workspaces/{w}/calls/{id}/guests/{g}/admit` y `/deny`, ambos `204`. Una
+  admisión envía `call_guest_admitted` (`call`, `guest`) a las personas en la
+  llamada y `admitted` con tickets nuevos al socket del invitado; una denegación
+  envía `call_guest_left` y `denied`. A un invitado sobre el que nadie decide en
+  dos minutos lo deniega un plazo único hasta el que duerme el servidor. Un
+  invitado ya decidido, o que no es de esta llamada, es `404`.
+- **Eliminación y final.** `DELETE
+/v1/workspaces/{w}/calls/{id}/guests/{g}` por una persona en la llamada: `204`,
+  `call_guest_left`, y el socket del invitado y sus sesiones de medios se cierran
+  de inmediato con `4023`. Los invitados nunca mantienen viva una llamada: cuando
+  su último miembro sale, la llamada termina, cada socket de invitado recibe
+  `ended` y se cierra con `4023`, y sus medios terminan. Un invitado cuyos medios
+  siguen ausentes durante los veinte segundos de
+  [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) ha salido: `call_guest_left`, y su socket se cierra.
+- **Qué ve un invitado.** Los nombres de `participants`, y el audio, el vídeo y
+  (con `call_guest_screen`) la pantalla de la llamada. No mensajes, archivos,
+  chat de la llamada, notas, directorio, otras llamadas ni socket de eventos: el
+  secreto de invitado no es un token de portador para ninguna otra ruta.
+- **Límites.** La ruta de entrada de invitados tiene límite de frecuencia por
+  dirección de cliente y por enlace. Más de 20 intentos fallidos de adivinar el
+  código desde una dirección en diez minutos bloquean esa dirección fuera de la
+  entrada de invitados de esta organización durante diez minutos, respondiendo
+  `429 rate_limited` con `retry_after_s`; el handshake del socket también tiene
+  límite de frecuencia por dirección. Una llamada tiene como máximo 20 enlaces
+  utilizables (no revocados, caducados ni agotados) y 25 invitados activos (en
+  espera o admitidos) a la vez: un enlace más, o un invitado más en la ruta de
+  entrada, es `409 conflict` con `detail.limit` `guest_links` o `guests`. El
+  socket de invitado acepta mensajes y tramas de como máximo 8 KiB (uno mayor lo
+  cierra) y, tras el saludo, una ráfaga de diez tramas y luego una cada dos
+  segundos (los pings cuentan); por encima de eso se cierra con `1008`. Un
+  servidor mantiene como máximo 4096 sockets de invitado, 256 por organización;
+  por encima de cualquiera de los dos, el socket se cierra con `4021`.
+- **Datos.** `call_guest_links` (id, call, code hash, creator, created,
+  expires, uses, max_uses, revoked) y `call_guests` (id, call, link,
+  display name, secret hash, state, admitted by, created), ambos eliminados con
+  la llamada, su conversación o su espacio de trabajo, como las demás filas de
+  la llamada. No se almacena nada sobre los medios de un invitado.
+
+En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) los enlaces son de los anfitriones, pueden saltarse la sala de espera, cuentan para el público en lugar de para los 25 invitados, y `admitted` lleva `role` y `qa`.
+
+## 9.5.3 Cifrado de extremo a extremo de los medios de la llamada (`call_e2ee`) [#end-to-end-encryption-of-call-media]
+
+Capacidad `call_e2ee`, anunciada con `calls_relay`. El relé de [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay)
+transporta los medios, pero sus cargas de audio, vídeo, pantalla y latido se
+cifran en el dispositivo del emisor y se descifran en los dispositivos de los
+receptores con claves que el servidor nunca ve (diseño D). El servidor es el
+servicio de entrega MLS de la RFC 9750: ordena los commits y no guarda ninguna
+clave. No hay ningún ajuste para desactivar esto, ni en el cliente ni en el
+servidor.
+
+- **Qué se almacena.** Cada dispositivo miembro registra una clave pública, su
+  clave de identidad de llamada (una clave pública Ed25519, 32 bytes, base64url),
+  una vez: `PUT /v1/devices/current/call-identity` con `{ public_key }` es `204`.
+  Fijar la misma clave otra vez es `204`; una clave distinta para un dispositivo
+  que ya tiene una es `409 conflict`: la persona cierra sesión y la abre de
+  nuevo como un dispositivo nuevo. Una clave que no son 32 bytes de base64url es
+  `400 invalid_request` con `detail.field` `public_key`. El elemento de `GET
+/v1/devices` de ese dispositivo lleva `call_identity`. No se almacena nada más
+  sobre las claves de una llamada: el grupo, su época, sus commits y sus
+  paquetes de claves pendientes viven en memoria y se van cuando la llamada
+  termina o el servidor se reinicia.
+- **Unirse a un grupo.** `POST /calls/{id}/join` y `POST
+/conversations/{c}/calls` aceptan un objeto `e2ee` opcional:
+  `{ suite, group_id?, epoch?, create? }`. `suite` es
+  `"mls1-0x0001+sframe-0x0004"` (MLS `0x0001`, SFrame `0x0004`); cualquier otra
+  es `400 invalid_request` con `detail.field` `suite`, nunca una degradación.
+  `group_id` (16 bytes, base64url) y `epoch` son lo que conoce el dispositivo;
+  `create` indica que ningún dispositivo ha creado el grupo todavía. El servidor
+  crea el grupo la primera vez que un participante se une con `e2ee`, con un id
+  de grupo aleatorio y época 0 y solo ese dispositivo, y lo devuelve en el
+  `join.e2ee` de la respuesta como `{ suite, group_id, epoch }`; las uniones
+  posteriores reciben el mismo grupo y la época actual. Una llamada a través de
+  un servidor de medios externo no tiene objeto `e2ee` ni grupo.
+- **La lista de miembros.** `Call` añade `roster: [{ user, device, identity_key }]`:
+  cada dispositivo miembro del grupo y cada invitado admitido, como
+  `guest:<guest id>` tanto para `user` como para `device`, con su clave de
+  identidad de llamada (`identity_key` está ausente hasta que un dispositivo ha
+  registrado una). Está en cada objeto de llamada, así que `call_started`,
+  `call_updated` y `GET /calls/{id}` lo llevan; un dispositivo que se une al
+  grupo sin cambiar quién está en la llamada también provoca un `call_updated`.
+- **Crear el grupo explícitamente.** `POST
+/v1/workspaces/{w}/calls/{id}/e2ee/group` con `{ group_id }` es `204`
+  cuando este dispositivo es el creador del grupo y lo confirma (época 0, solo
+  en él), y `409 conflict` con `detail.epoch` (la época actual) cuando otro
+  dispositivo ganó la carrera. El perdedor envía un paquete de claves en su
+  lugar y lo añade el commit de un miembro.
+- **Paquetes de claves.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/key-packages`
+  con `{ key_package }` (un KeyPackage MLS dentro de un `MLSMessage`, formato de
+  cable `mls_key_package` (`5`), serializado y en base64url; un KeyPackage
+  desnudo se rechaza) es `202`. Quien realiza la petición debe ser un
+  participante actual de la llamada y un dispositivo de su grupo. El servidor
+  analiza el KeyPackage ([§9.5.3.1](/parla/es/docs/protocol/calls/#what-the-server-parses)): la identidad de su credencial básica
+  debe ser `<user id>/<device id>` y su clave de firma la clave de identidad de
+  llamada del dispositivo; otra credencial o un paquete malformado es `400
+invalid_request` con `detail.field` `key_package`. El servidor lo pasa a los
+  demás dispositivos miembros del grupo como la trama efímera
+  `call_e2ee_key_package`. Hay un paquete pendiente por dispositivo y llamada y
+  uno nuevo lo sustituye; se descarta a los sesenta segundos si ningún commit le
+  da la bienvenida.
+- **Commits.** `POST /v1/workspaces/{w}/calls/{id}/e2ee/commits` con
+  `{ epoch, commit, welcome?, welcome_to? }` es `204` cuando se acepta. Solo un
+  dispositivo del grupo (nunca un invitado) puede hacer commit. `commit` es un
+  mensaje MLS serializado (base64url) que lleva un commit privado; su cabecera
+  clara debe nombrar el grupo de esta llamada, la misma época y el tipo de
+  contenido commit, si no `400 invalid_request` con `detail.field` `commit`. El
+  servidor lo acepta solo cuando `epoch` es la época actual del grupo y entonces
+  la incrementa, un compare-and-set en memoria; un segundo commit para la misma
+  época es `409 conflict` con `detail.epoch` (la época actual), y su autor
+  descarta el commit y aplica el ganador. El commit aceptado va a cada
+  dispositivo del grupo excepto a su autor como la trama efímera
+  `call_e2ee_commit` (`epoch` es la época en la que se hizo el commit). Con
+  `welcome` (base64url), `welcome_to` nombra los dispositivos (`de_...`) e
+  invitados (`guest:<id>`) a los que va; cada uno recibe la trama efímera
+  `call_e2ee_welcome`, y los que están en la lista de miembros ya no están
+  pendientes. Los nombres desconocidos se ignoran. El paquete de claves
+  pendiente de un dispositivo se descarta cuando se acepta su Welcome.
+- **Obtener commits.** `GET
+/v1/workspaces/{w}/calls/{id}/e2ee/commits?after={epoch}` devuelve `{
+commits: [{ epoch, commit }] }` desde memoria: los commits aceptados hechos en
+  `after` o en cualquier época posterior, para que un dispositivo en la época
+  `after` pueda aplicarlos en orden. Cuando `after` es más antiguo que los que se
+  guardan (los últimos dieciséis por llamada), es `410 gone`; el dispositivo se
+  une de nuevo con un paquete de claves nuevo. Solo un dispositivo del grupo
+  puede preguntar.
+- **Tramas en el socket de eventos.** Tres tramas efímeras, dirigidas a los
+  sockets de eventos de los dispositivos nombrados, sin `seq` y nunca repetidas:
+  `call_e2ee_key_package` (`call`, `user`, `device`, `key_package`) a los demás
+  dispositivos miembros del grupo, `call_e2ee_commit` (`call`, `epoch`,
+  `commit`) a cada dispositivo del grupo excepto a su autor, y
+  `call_e2ee_welcome` (`call`, `epoch`, `welcome`) a los dispositivos que nombra.
+  Un dispositivo sin socket abierto pierde la trama; el estado del grupo y la
+  obtención de commits lo cubren. Los clientes que no conocen estos tipos los
+  ignoran (R5).
+- **Invitados.** La credencial de un invitado es `guest:<guest id>`; no tiene
+  registro de identidad y su clave por llamada es la clave de firma del paquete
+  de claves que envía. Tras `waiting`, un invitado puede enviar un solo tipo de
+  trama, `{ "type": "key_package", "key_package" }`; una credencial distinta de
+  la suya, o un paquete malformado, cierra su socket con `4003`, y lo mismo un
+  paquete para una llamada que no tiene grupo (por eso la página de invitado lo
+  envía solo cuando `admitted` lleva `e2ee`). Un invitado no tiene obtención de
+  commits: cuando ve un hueco de época, un commit que no puede aplicar o su
+  socket se reabrió, envía un paquete de claves nuevo de la misma clave por
+  llamada (como máximo 5 por minuto, igual que los miembros), que llega a los
+  miembros como antes; quien hace el commit elimina la hoja vieja del invitado en
+  un commit y luego añade el paquete nuevo en el siguiente (openmls rechaza una
+  segunda hoja con la misma clave de firma). Un sexto paquete en un minuto cierra
+  el socket con `1008`. El paquete se guarda (durante los dos minutos que un
+  invitado puede esperar) y llega a los miembros solo cuando un miembro admite al
+  invitado (`call_e2ee_key_package` con `user` y `device` `guest:<guest id>`), y
+  el invitado entonces entra en la lista de miembros; un invitado denegado nunca
+  les llega. La trama `admitted` del invitado incluye el objeto `e2ee` de
+  [§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media). Los commits llegan al socket de un invitado admitido como
+  `{ "type": "e2ee_commit", call, epoch, commit }` y las de bienvenida como
+  `{ "type": "e2ee_welcome", call, epoch, welcome }`. Un invitado nunca hace
+  commits ni ve otros paquetes de claves.
+- **Límites.** Un paquete de claves es de como máximo 4 KiB, un commit de 64 KiB
+  y una Welcome de 256 KiB (decodificados; por encima es `413 too_large` con
+  `detail.field` que lo nombra). Como máximo 10 commits por segundo y
+  dispositivo y llamada, y 10 commits aceptados por segundo y llamada (solo
+  cuenta un commit que gana el compare-and-set de la época), después `429
+rate_limited` con `retry_after_s`; como máximo 5 paquetes de claves por
+  minuto y dispositivo y llamada. El servidor guarda los últimos 16 commits por
+  llamada dentro de 256 KiB (los más antiguos se van primero, y una obtención
+  posterior a ellos es `410 gone`), y descarta el paquete de claves pendiente de
+  un miembro a los 60 segundos y el de un invitado en espera tras los dos minutos
+  que puede esperar. Un grupo tiene como máximo 1024 entradas en la lista de
+  miembros. El servidor mantiene como máximo 4096 grupos y 256 MiB de commits y
+  paquetes de claves pendientes, y una organización como máximo 256 grupos y
+  32 MiB; por encima de cualquiera de ellos, un grupo, commit o paquete de claves
+  nuevo es `503 unavailable` (un paquete de claves primero sustituye al pendiente
+  más antiguo de la llamada cuando eso hace sitio).
+- **Dispositivos que se van.** Un dispositivo del que se cierra sesión o que se
+  revoca sale de la lista de miembros de todos los grupos de su organización de
+  inmediato, aunque su persona siga en la llamada, y la llamada se anuncia de
+  nuevo (`call_updated`) para que un miembro haga commit de su eliminación.
+- **Errores.** Una ruta de distribución de claves necesita el relé integrado
+  (`422 unsupported` si no), un miembro del espacio de trabajo y un participante
+  actual de una llamada que no ha terminado (`404` para una llamada que quien
+  realiza la petición no puede ver, `403` para un miembro de la conversación que
+  no está en ella). `409 conflict` también se usa cuando la llamada aún no tiene
+  grupo cifrado.
+- **El relé.** Con un grupo en la llamada, el relé de [§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay) descarta un
+  `AUDIO`, `VIDEO`, `SCREEN` o `HEARTBEAT` cuyo `MediaPacket.data` no empiece con
+  una cabecera SFrame bien formada y no lleve al menos el tamaño de una etiqueta
+  de texto cifrado: un cliente antiguo o roto no puede enviar medios legibles. El
+  relé nunca lee `MediaPacket.data` y no necesita clave, época ni disposición de
+  KID; las tramas que reenvía son byte a byte las del emisor.
+- **Reinicios.** El estado del grupo está solo en memoria. Un reinicio del
+  servidor en mitad de una llamada hace que la siguiente unión cree un grupo
+  nuevo, con un id nuevo y época 0; los dispositivos reciben el grupo nuevo en
+  la respuesta de la unión.
+
+En un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)) los asistentes son miembros pasivos, sus paquetes de claves van al escenario con `identity_key`, el roster de la llamada es el del escenario y un Welcome puede ocupar 1 MiB.
+
+## 9.5.3.1 Qué analiza el servidor [#what-the-server-parses]
+
+Dos analizadores escritos a mano sobre el lenguaje de presentación TLS de la
+RFC 9420; no se ejecuta ninguna biblioteca MLS en el servidor y no se comprueba
+ninguna firma MLS (los clientes las comprueban). Todo lo que no se analiza es
+`400 invalid_request`.
+
+- La cabecera clara de un `MLSMessage` (RFC 9420 sección 6): versión del
+  protocolo `1`, formato de cable `mls_private_message` (`2`), el id del grupo, la
+  época, el tipo de contenido (`commit`, `3`), luego los tres vectores del
+  mensaje privado (`authenticated_data`, `encrypted_sender_data`, `ciphertext`) y
+  ningún byte sobrante; el texto cifrado es de al menos una etiqueta de 16 bytes.
+  Las longitudes de los vectores deben usar la codificación más corta.
+- Un `MLSMessage` que lleva un KeyPackage (RFC 9420 secciones 6, 10 y 7.2),
+  leído hasta su final: versión del protocolo `1`, formato de cable
+  `mls_key_package` (`5`), la versión del KeyPackage (`1`, como la del mensaje) y
+  la suite de cifrado (`0x0001`), la clave inicial, la clave de cifrado y la
+  clave de firma de la hoja (32 bytes cada una en esa suite), una credencial de
+  tipo `basic` (un uint16, `0x0001`) con una identidad no vacía, las cinco listas
+  de capacidades (valores uint16), el origen de la hoja `key_package` (`1`) con su
+  vigencia, las extensiones de la hoja, su firma, las extensiones y la firma del
+  KeyPackage, y ningún byte sobrante. La identidad y la clave de firma se
+  guardan; las firmas y la vigencia se dejan a los clientes.
+- Un commit es siempre un mensaje privado: los clientes usan la política de
+  formato de cable de solo texto cifrado de openmls, así que el servidor nunca
+  necesita leer un `PublicMessage`. Una Welcome se pasa sin analizar.
+- Para el relé, la cabecera SFrame (RFC 9605 sección 4.3): el byte de
+  configuración, el KID y el contador con su codificación más corta, y el tamaño
+  de una etiqueta en bytes después de la cabecera.
+
+## 9.5.4 Punteros y control remoto (`call_control`) [#pointers-and-remote-control]
+
+Capacidad `call_control`, anunciada con `calls_relay` y `call_e2ee`. Mientras
+alguien comparte su pantalla en una llamada por el relé, los miembros que la
+miran pueden señalar en ella, y uno de ellos puede controlar el ordenador de
+quien comparte una vez que esa persona lo permite. Cada evento viaja como un
+paquete sellado por el relé de
+[§9.5.1](/parla/es/docs/protocol/calls/#the-media-relay). El servidor no lee
+nada de ello.
+
+- **El paquete.** Un paquete `MEDIA` cuyo `MediaPacket.media_type` es el valor
+  en bruto **64** (control), fuera del enum de `videocall-types` 8.0.0, cuyos
+  clientes lo descartan como tipo desconocido. `MediaPacket.data` es una trama
+  SFrame sellada como los medios
+  ([§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media))
+  con el contexto de flujo **4** (control) en su KID:
+  `KID = (context << (S + E)) | (leaf_index << E) | (epoch mod 2^E)`, donde
+  los contextos 0 a 3 son audio, vídeo, pantalla y latido. El texto en claro
+  es un evento de 512 bytes como máximo; el `data` sellado, de 600 bytes como
+  máximo.
+- **Solo sellado.** El relé descarta un paquete de control cuyo `data` no sea
+  una trama SFrame bien formada
+  ([§9.5.3.1](/parla/es/docs/protocol/calls/#what-the-server-parses)) en
+  cualquier llamada, cifrada o no: no existe el control en claro.
+- **Solo miembros.** Un paquete de control de un invitado se descarta, y nunca
+  se entrega ninguno a la sesión de un invitado.
+- **Unidifusión.** Un paquete cuyo `MediaPacket.user_id` nombra un id de
+  usuario va solo a las sesiones de ese miembro en la llamada (`Request`,
+  `Cancel`, `Deny`, `Input`). Se descarta un destino que no es miembro de la
+  llamada, un invitado o el propio emisor. Sin destino, el paquete va a todas
+  las sesiones de miembros excepto la que lo envía. Lo que se reenvía lleva el
+  id de usuario del emisor tanto en `PacketWrapper.user_id` como en
+  `MediaPacket.user_id` (el destino se sustituye) y el `data` sellado del
+  emisor byte a byte; nada más de lo que el emisor puso en el paquete se
+  transmite. Por eso el emisor deja el resto de campos del paquete de medios
+  en su valor por defecto (sin `timestamp`): el AAD los cubre, y un valor en
+  ellos no se abriría en el receptor.
+- **Límites.** Se descarta un paquete de control de más de 1 KiB
+  (`PacketWrapper.data`). Una persona envía como máximo 60 paquetes de control
+  por segundo, con todas sus sesiones juntas, con una ráfaga de 120; por
+  encima se descartan.
+- **Emisores autenticados.** El `user_id` del relé solo sirve para enrutar. Un
+  receptor actúa solo sobre un evento cuyo KID SFrame nombra la hoja MLS del
+  miembro que espera: la persona que comparte a quien pidió, o la persona a
+  quien concedió el control. Un evento que no se abre, o que se abre con otra
+  hoja, se descarta. El servidor puede descartar o retrasar estos paquetes,
+  pero no puede leerlos ni falsificarlos.
+- **Los eventos.** Un evento por paquete, con esta codificación: un byte de
+  versión (`1`), un byte de etiqueta y después los campos en el orden de la
+  tabla; enteros en little-endian, cadenas como una longitud `u8` y bytes
+  UTF-8. Un receptor descarta una versión o etiqueta desconocida. Las
+  coordenadas `x`, `y` son fracciones de la imagen compartida en `0..=65535`
+  (`u16`).
+
+| Evento    | De                                                    | A              | Campos                                                                                                                                                                      |
+| --------- | ----------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Pointer` | cualquier miembro que mira una pantalla compartida    | todos          | `share` (id de usuario de quien comparte), `x`, `y`, `visible`                                                                                                              |
+| `Request` | espectador                                            | quien comparte | `share`                                                                                                                                                                     |
+| `Cancel`  | espectador                                            | quien comparte | `share`                                                                                                                                                                     |
+| `Grant`   | quien comparte                                        | todos          | `to` (id de usuario), `grant_id` (u64 aleatorio)                                                                                                                            |
+| `Deny`    | quien comparte                                        | quien lo pidió | `to`                                                                                                                                                                        |
+| `Revoke`  | quien comparte                                        | todos          | `grant_id`, `reason` (`stopped`, `local_shortcut`, `share_ended`, `left`, `timeout`)                                                                                        |
+| `Release` | quien controla                                        | todos          | `grant_id`                                                                                                                                                                  |
+| `State`   | quien comparte, una vez por segundo mientras comparte | todos          | `controller` (id de usuario o ninguno), `grant_id`, `accepting_requests`, `paused`                                                                                          |
+| `Input`   | quien controla                                        | quien comparte | `grant_id`, `seq` (u32), uno de `Move{x,y}`, `Down{button,x,y,clicks}`, `Up{button,x,y}`, `Scroll{dx,dy,x,y}`, `Key{down,code,mods}`, `Text{s}` (64 caracteres como máximo) |
+
+`State` hace converger el estado tras una pérdida o una entrada tardía; quien
+controla y ve que su `grant_id` ya no es el de quien comparte, se detiene.
+`Key.code` es un nombre de tecla independiente de la plataforma y `mods` un
+conjunto de bits (shift 1, ctrl 2, alt 4, cmd 8, fn 16). Quien comparte
+descarta un `Input` cuyo `seq` no sea más reciente que el último aplicado para
+esa concesión. `Pointer` se envía como máximo 30 veces por segundo y solo
+cuando cambia, más un `visible: false` cuando el puntero sale de la pantalla
+compartida; un movimiento que el límite retiene no se pierde: el más reciente
+sale en cuanto el límite lo permite. El ratón o el teclado de quien comparte
+pausan la entrada remota durante 750 ms (se descarta, no se encola), y
+`State.paused` vale true mientras tanto, enviado en cuanto la pausa empieza y
+termina. Un botón que quien controla mantiene pulsado sin ningún `Input`
+durante 2 s se suelta, y quien controla y no envía nada (ni `Input` ni
+`Pointer`) durante 10 minutos pierde la concesión (`Revoke`, `timeout`). No se
+inyecta nada sin un Permitir explícito de quien comparte
+para esa persona en esa pantalla compartida; una concesión termina con la
+pantalla compartida, la llamada, una salida o una nueva entrada.
+
+## 9.5.5 Seminarios web (`call_webinars`) [#webinars]
+
+Capacidad `call_webinars`, anunciada con `calls_relay` y `call_e2ee`. Un
+seminario web es una llamada de un canal con un **escenario** (anfitriones y
+ponentes, que hablan, muestran vídeo y comparten pantalla como en cualquier
+llamada) y un **público** (asistentes, que miran y escuchan). Sin la capacidad,
+el cuerpo `webinar` al iniciar y todas las rutas de abajo responden `422
+unsupported`.
+
+- **Roles.** `host` (anfitrión), `panelist` (ponente) y `attendee` (asistente).
+  Son anfitriones quien inició el seminario y quien un anfitrión nombre
+  anfitrión; los ponentes están en el escenario; el resto de la llamada son
+  asistentes. Un invitado puede ser ponente, nunca anfitrión. En una reunión
+  todas las personas son `panelist`. Los asistentes no envían audio, vídeo ni
+  pantalla, no están en `participants`, `states` ni `roster` (solo se cuentan)
+  y no ven quién más está en el público. Todos levantan la mano, reaccionan,
+  preguntan y votan; el escenario responde y descarta preguntas y ve la lista
+  de asistentes; los anfitriones cambian roles, retiran a personas, crean
+  enlaces de invitado y admiten invitados. Solo el escenario envía punteros y
+  control remoto
+  ([§9.5.4](/parla/es/docs/protocol/calls/#pointers-and-remote-control)) y
+  confirmaciones (commits,
+  [§9.5.3](/parla/es/docs/protocol/calls/#end-to-end-encryption-of-call-media)).
+- **Inicio.** `POST /conversations/{c}/calls` acepta `webinar: { panelists?,
+hosts?, qa? }`: como mucho 49 ponentes y 9 anfitriones (ids de usuario,
+  miembros de la conversación), `qa` por defecto `true`; si no, o en una
+  conversación que no es un `channel` ni un canal `private`, `400
+invalid_request` con `detail.field` `webinar`. El ajuste del espacio de
+  trabajo `call_webinars` (`off`, `admins`, `managers`, `members`; por defecto
+  `managers`) decide quién puede iniciarlo (`403 forbidden`, `detail.policy`
+  `call_webinars`). Un seminario web nunca hace sonar el canal: las personas
+  nombradas reciben `call_ring` de quien lo inicia y entran en el escenario.
+  Iniciar un seminario mientras hay una llamada activa es `409 conflict`; un
+  inicio o una entrada normales en una conversación cuya llamada es un
+  seminario entran en él.
+- **Entrada.** Quien tiene un rol de escenario entra en el escenario; el resto
+  entra como asistente. Por encima de `media.webinar_attendees` (miembros e
+  invitados juntos) es `409 conflict` con `detail.limit` `attendees`.
+- **Call y Join.** `Call.kind` es `meeting` o `webinar`, siempre. Un seminario
+  tiene `webinar: { roles: { user: "host" | "panelist" }, attendees, hands, qa
+}`, y sus `participants`, `ringing`, `states` y `roster` cubren solo el
+  escenario. `Join.role` es `host`, `panelist` o `attendee` (`panelist` en una
+  reunión).
+- **Cifras del público.** Un asistente que llega, se va o levanta la mano no
+  envía `call_updated`: los miembros de la conversación reciben la trama
+  efímera `call_audience` (`call`, `conversation`, `attendees`, `hands`), como
+  mucho una vez por segundo y llamada y solo cuando cambia una cifra.
+- **Roles.** `PUT /calls/{id}/roles/{user}` con `{ role }` es `204`. `user` es
+  un id de usuario o `guest:<id de invitado>` presente en la llamada (`404`).
+  Un anfitrión asigna cualquier rol; un ponente solo puede bajar a
+  `attendee`; quien gestiona la conversación y está en la llamada puede
+  hacerse `host`; cualquier otra persona recibe `403`. Un invitado nombrado
+  `host` es `400` (`detail.field` `role`); degradar al último anfitrión es
+  `409` (`detail.reason` `last_host`); subir a alguien a un escenario lleno
+  (`media.max_people`) es `409` (`detail.limit` `stage`); el mismo rol otra vez
+  es `204` sin evento. Un cambio baja la mano, silencia a la persona con la
+  cámara y la pantalla apagadas, envía `call_updated`, la trama efímera
+  `call_role` (`call`, `user`, `role`, `by`) a los sockets de la persona y `{
+"type": "role", call, role }` a un invitado, y da al instante los nuevos
+  derechos a sus sesiones de medios. Los anfitriones también pueden retirar a
+  participantes e invitados.
+- **Manos.** El `PUT /calls/{id}/state` de un asistente solo acepta `hand`
+  (`muted`, `camera` o `screen` es `403` con `detail.role` `attendee`). La
+  mano es la trama efímera `call_hand` (`call`, `user`, `hand`, `ts`) solo
+  para el escenario, no `call_state`.
+- **Lista de asistentes.** `GET /calls/{id}/attendees?cursor=&limit=` (solo el
+  escenario; `403` para los demás): `{ items: [{ user, display_name, guest,
+hand, hand_ts?, joined }], next_cursor }`, primero las manos levantadas por
+  orden de subida y después por hora de entrada; `limit` de 1 a 200, 100 por
+  defecto.
+- **Preguntas** (con `webinar.qa`). `POST /calls/{id}/questions` con `{ text,
+anonymous? }` es `201` con la pregunta, de cualquiera en la llamada; `text`
+  tiene de 1 a 500 caracteres sin caracteres de control salvo saltos de línea
+  (`400`, `detail.field` `text`); con `qa` desactivado o en una reunión es
+  `409` (`detail.reason` `qa_off`). Una pregunta es `{ id, text, author?,
+anonymous, ts, votes, voted, state, mine }` (`state` `open`, `answered` o
+  `dismissed`; sin `author` si es anónima, para todos). `GET` las lista: todas
+  para el escenario; las abiertas y respondidas (y las propias descartadas)
+  para los asistentes; abiertas por votos y después por hora, luego las
+  respondidas. `PUT` y `DELETE .../questions/{q}/vote` son `204` e
+  idempotentes (la propia pregunta: `409`, `detail.reason` `own`). `PATCH
+.../questions/{q}` con `{ state }` es del escenario; `DELETE
+.../questions/{q}` es de su autor mientras está abierta, o de un anfitrión.
+  Tramas: `call_question` (al crear, cambiar de estado o borrar, con `deleted:
+true`; una descartada solo al escenario y a su autor) y
+  `call_question_votes` (`votes: { id: n }`, como mucho una vez por segundo).
+  Límites: una pregunta por persona cada 10 segundos (`429`), 200 por llamada
+  (`409`, `detail.limit` `questions`), 20 votos por persona cada 10 segundos.
+- **Reacciones.** Las reacciones del público se suman por emoji en la trama
+  efímera `call_reactions` (`call`, `counts`, `ts`), como mucho una vez por
+  segundo; las del escenario siguen siendo `call_reaction`.
+- **Invitados.** Los enlaces de invitado de un seminario son de los
+  anfitriones, con un cuerpo opcional `{ max_uses?, lobby? }` (`max_uses` de 1
+  a `media.webinar_attendees`, 100 por defecto; `lobby` por defecto `false`).
+  Sin sala de espera, el invitado se admite al instante como asistente. Los
+  invitados cuentan para el público, no para los 25 invitados de
+  [§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link). La trama
+  `admitted` del invitado lleva `role` (`attendee` o `panelist`) y `qa`, para
+  que la página no capture nada antes de conocer su rol. El socket añade las
+  tramas `role`, `audience` (`attendees`), `question`, `question_votes` y
+  `reactions` (`counts`), y `participants` lista solo el escenario. Un
+  invitado admitido puede enviar `{ "type": "hand", up }`, `{ "type":
+"question", text, anonymous? }`, `{ "type": "vote", question, on }` y `{
+"type": "reaction", emoji }`; una trama mal formada cierra el socket con
+  `1008`.
+- **El relé.** La sesión de un asistente no envía paquetes `AUDIO`, `VIDEO`,
+  `SCREEN`, `HEARTBEAT` ni de control (se descartan como `no_right`); sigue
+  enviando `RTT` y peticiones de fotograma clave, que todo el público junto
+  puede hacer como mucho dos veces por segundo por emisor y flujo. Los paquetes
+  `MEETING` nombran solo al escenario, la cola llena de un asistente nunca
+  envía `CONGESTION`, los paquetes de control llegan solo al escenario y un
+  cambio de rol concede o retira al instante publicar y compartir pantalla en
+  las sesiones abiertas (liberando las plazas de cámara y pantalla). El
+  escenario cuenta para `media.max_people` y los asistentes para
+  `media.webinar_attendees` (500 por defecto, como mucho 900); `4021` por
+  encima de cualquiera de los dos.
+- **Cifrado de extremo a extremo.** Todo el seminario es un único grupo MLS.
+  Los asistentes son miembros pasivos: envían paquetes de claves, reciben
+  Welcomes y aplican confirmaciones, y la confirmación de un asistente
+  miembro es `403`. El paquete de claves de un asistente va solo a los
+  dispositivos del escenario, con su `identity_key` en la trama
+  `call_e2ee_key_package`. Un Welcome en un seminario puede ocupar hasta 1 MiB;
+  las confirmaciones siguen en 64 KiB. Los clientes eligen a un único
+  confirmador en el escenario y agrupan hasta 50 altas por confirmación, como
+  mucho una confirmación por segundo. Las entradas y salidas de asistentes
+  no envían `call_updated`: con cada trama `call_audience` un dispositivo del
+  escenario lee `GET /calls/{id}/attendees` y, medio segundo después, quita
+  las hojas de quien no está ni en el escenario ni en la lista.

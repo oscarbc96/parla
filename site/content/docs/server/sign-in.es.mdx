@@ -1,0 +1,103 @@
+---
+title: Inicio de sesión
+description: Contraseñas, segundos factores, llaves de acceso, sesiones y tokens, y los permisos de los bots y las aplicaciones.
+---
+
+La gente inicia sesión en las propias páginas del servidor, en un navegador. La
+aplicación de escritorio Parla abre esas páginas y recibe un token; nunca ve una
+contraseña ni un código.
+
+## Contraseñas y segundos factores
+
+`auth.password_login` (por defecto `true`) ofrece iniciar sesión con un handle o
+una dirección de correo electrónico y una contraseña. Cada persona puede añadir
+una aplicación de autenticación (con códigos de recuperación) o una llave de
+acceso como segundo factor.
+
+Los intentos fallidos se limitan por dirección; detrás de un proxy inverso,
+define `server.trusted_proxies` para que la limitación vea la dirección real del
+cliente (consulta
+[Despliegue](/parla/es/docs/server/deployment/#proxies-de-confianza)). El estado
+de la limitación se guarda en la base de datos, así que un reinicio no anula un
+bloqueo. Si no se puede escribir (un disco lleno, una base de datos de solo
+lectura), el inicio de sesión responde `503` en lugar de dejar pasar el intento.
+
+Recuperar una cuenta desde la línea de comandos, con el servidor detenido:
+
+```sh
+parla-server admin reset-password ada --password-file ./pw   # new password, all access ends
+parla-server admin reset-second-factor ada                    # removes the factors, all access ends
+parla-server admin deactivate ada                             # in every workspace (--undo reverses it)
+```
+
+También es la única forma de recuperar a un propietario de la organización:
+nadie más puede restablecer la contraseña o el segundo factor de un propietario
+desde la aplicación.
+
+Con el correo configurado (consulta
+[Correo electrónico](/parla/es/docs/server/email/)), el servidor también envía
+enlaces para restablecer la contraseña, códigos de verificación de registro e
+invitaciones.
+
+## Llaves de acceso
+
+Las llaves de acceso (WebAuthn) solo se ofrecen cuando `server.public_url` es
+`https` o una dirección de loopback (`127.0.0.1`, `localhost`, `[::1]`), porque
+los navegadores solo las permiten en un contexto seguro. Una llave de acceso
+queda vinculada al host de la URL pública: si el host cambia, las llaves de
+acceso existentes dejan de funcionar y cada persona añade otras nuevas.
+
+El servidor siempre pide al autenticador que verifique al usuario, así que una
+llave de acceso es por sí sola un inicio de sesión completo y también cumple el
+requisito de segundo factor. Acepta claves ES256, que admiten todos los
+autenticadores habituales, y no verifica la marca del autenticador (atestación
+`none`). Cada persona puede tener hasta 20 llaves de acceso. Se añaden, se
+renombran y se eliminan en la página de llaves de acceso del servidor, que un
+cliente abre en el navegador con un enlace de un solo uso.
+
+## Sesiones y tokens
+
+| Clave                            | Valor predeterminado | Significado                                                                                      |
+| -------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------ |
+| `auth.access_token_ttl_seconds`  | `3600`               | Duración de un token de acceso.                                                                  |
+| `auth.refresh_token_ttl_seconds` | `7776000`            | Duración de un token de renovación (noventa días). Cada uso lo rota.                             |
+| `auth.anon_sessions_per_address` | `50`                 | Sesiones de la página de inicio de sesión que puede tener una dirección antes de iniciar sesión. |
+
+Una aplicación de escritorio renueva su token de acceso con el token de
+renovación. Restablecer una contraseña o un segundo factor, desactivar una
+cuenta y quitar a alguien de su último espacio de trabajo terminan al instante
+sus sesiones, dispositivos y tokens.
+
+Los inicios de sesión correctos se registran por miembro (hora, dirección,
+nombre del dispositivo, método; como máximo 200 por miembro) y se recortan al
+cabo de 90 días. No se exportan en los archivos.
+
+## Permisos de los tokens de bot y de las aplicaciones
+
+Los tokens de bot, los clientes de aplicaciones y los tokens de acceso personal
+llevan permisos con nombre como `history_read`, `chat_write` o
+`users_email_read`. Una petición fuera de los permisos de un token recibe un
+`403` que nombra el permiso que falta. Cualquier otro
+nombre se rechaza (`400`).
+
+No hay ningún ajuste del servidor para los permisos; los gestionan los
+administradores del espacio de trabajo:
+
+- Se pueden retirar permisos a un bot o a una aplicación al instante; añadir
+  permisos requiere un nuevo token o una nueva instalación.
+- Las aplicaciones pueden actuar en nombre de un miembro con un token de
+  usuario. El ajuste del espacio de trabajo `app_user_tokens` es `members` (por
+  defecto: cualquier miembro puede conceder uno), `approved` (solo aplicaciones
+  aprobadas) u `off`. Los administradores listan y revocan las concesiones.
+- Eliminar una aplicación, desactivar a un miembro o quitarlo del espacio de
+  trabajo termina sus concesiones al instante.
+
+Los cambios en bots, aplicaciones, tokens y concesiones se escriben en el
+registro de integraciones del espacio de trabajo (como máximo 1000 entradas,
+recortadas al cabo de 90 días).
+
+## Tokens de desarrollo
+
+`auth.dev_tokens` (`handle=token,handle=token`) crea una organización de
+demostración en un directorio de datos vacío y acepta esos tokens tal cual. Es
+solo para probar el servidor; `doctor` avisa cuando está definido.

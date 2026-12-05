@@ -1,0 +1,48 @@
+---
+title: Parla Server
+description: Un servidor de xat que executes tu mateix, amb l'aplicació d'escriptori Parla com a client.
+---
+
+Parla Server és un servidor de xat que allotges a la teva pròpia màquina. Manté
+els espais de treball, canals, missatges directes, fils, fitxers, trucades i
+aplicacions d'una organització en un sol procés, amb les dades en un directori
+que controles tu (SQLite per defecte, PostgreSQL si ho prefereixes).
+
+L'aplicació d'escriptori Parla s'hi connecta com a proveïdor, al costat de
+Slack. A Parla, tria **Afegeix un espai de treball** (o la pantalla d'inici de
+sessió en el primer inici), tria **Inicia la sessió en un servidor de Parla** i
+escriu l'adreça del servidor, per exemple `chat.example.org`. El navegador obre
+la pàgina d'inici de sessió del mateix servidor, on escrius la contrasenya i
+qualsevol segon pas; Parla no els veu mai. Una adreça de bucle local com ara
+`127.0.0.1:8085` pot ser `http` simple; qualsevol altra adreça ha de ser
+`https`.
+
+Parla Server té el codi font disponible sota la llicència Elastic License 2.0.
+El [protocol de comunicació](/parla/ca/docs/protocol/) és obert, així que qualsevol pot escriure clients i
+servidors per a aquest protocol.
+
+## Pàgines
+
+- [Instal·lació i primer inici](/parla/ca/docs/server/install/): compilar i
+  executar el binari, crear el primer propietari, la línia d'ordres i els seus
+  codis de sortida.
+- [Configuració](/parla/ca/docs/server/configuration/): el fitxer, l'entorn i
+  cada clau amb el seu valor per defecte.
+- [Desplegament](/parla/ca/docs/server/deployment/): servidor intermediari
+  invers i TLS, l'URL pública, els servidors intermediaris de confiança, un
+  gestor de serveis i l'aturada.
+- [Còpies de seguretat i actualitzacions](/parla/ca/docs/server/backup/): el
+  directori de dades, la còpia de seguretat, la restauració, les
+  actualitzacions i `doctor`.
+- [Emmagatzematge](/parla/ca/docs/server/storage/): PostgreSQL,
+  emmagatzematge d'objectes per als fitxers i xifratge en repòs.
+- [Supervisió](/parla/ca/docs/server/monitoring/): comprovacions d'estat,
+  mètriques, registres i identificadors de petició.
+- [Inici de sessió](/parla/ca/docs/server/sign-in/): contrasenyes, claus
+  d'accés, testimonis i els àmbits dels bots i les aplicacions.
+- [Trucades](/parla/ca/docs/server/calls/): el relé de mitjans, els seus
+  transports, els enllaços de convidat i el xifratge d'extrem a extrem.
+- [Correu electrònic](/parla/ca/docs/server/email/): el correu sortint i la
+  publicació per correu electrònic.
+- [Importació i exportació](/parla/ca/docs/server/import-export/): el format
+  d'arxiu i la importació d'una exportació de xat genèrica.

@@ -1,0 +1,108 @@
+---
+title: "Protocol Parla"
+description: "Com es comunica un client Parla amb un servidor Parla: àmbit, regles de disseny, termes i llicència."
+---
+
+El protocol Parla és la interfície oberta HTTP i WebSocket entre un client
+Parla i un servidor Parla. Aquesta secció és l'especificació de la versió 1:
+qualsevol servidor que la implementi funciona amb l'aplicació d'escriptori
+Parla, i qualsevol client que la implementi funciona amb qualsevol servidor
+d'aquest tipus.
+
+- **Estat:** esborrany. La versió 1 és normativa un cop aprovada.
+- **Llicència:** l'especificació es distribueix sota la llicència Apache 2.0 o
+  la llicència MIT, a la teva elecció (`Apache-2.0 OR MIT`). Pots implementar-la
+  en un client o un servidor de qualsevol llicència.
+- **Tipus:** la caixa Rust `parla_protocol` a la carpeta `protocol/` del
+  repositori conté els tipus de petició, resposta i esdeveniment.
+
+Les paraules HA DE (`MUST`), NO HA DE (`MUST NOT`), HAURIA DE (`SHOULD`), NO HAURIA
+DE (`SHOULD NOT`) i POT (`MAY`) s'utilitzen com a la RFC 2119 i la RFC 8174.
+
+## Com s'utilitza [#how-it-is-used]
+
+- **Un client** rep una sola adreça de l'usuari i aprèn tota la resta del
+  [descobriment](/parla/ca/docs/protocol/discovery/). Inicia la sessió amb OAuth
+  al navegador del sistema
+  ([autenticació](/parla/ca/docs/protocol/authentication/)), carrega un espai de
+  treball amb una crida d'arrencada
+  ([espai de treball](/parla/ca/docs/protocol/workspace/)) i, a partir
+  d'aleshores, segueix el
+  [sòcol d'esdeveniments](/parla/ca/docs/protocol/realtime/). Les funcions
+  opcionals són [capacitats](/parla/ca/docs/protocol/capabilities/): un client
+  només mostra una funció quan el servidor l'anuncia.
+- **Un servidor** implementa les crides i els esdeveniments d'aquestes pàgines.
+  El comportament que va més enllà s'afegeix mitjançant
+  [extensions](/parla/ca/docs/protocol/extensions/), mai canviant un camp, un
+  punt final o un esdeveniment bàsics.
+- **La bateria de conformitat** és un client de caixa negra que exerceix cada
+  crida i esdeveniment bàsics contra un servidor en funcionament. Cada
+  comprovació porta el nom de la secció que cobreix (`P10.3-resume-after`
+  cobreix la secció 10.3); vegeu
+  [Conformitat](/parla/ca/docs/protocol/conformance/).
+
+Les seccions conserven els números de l'especificació, de manera que un
+identificador de comprovació o una referència com
+[§8.3](/parla/ca/docs/protocol/conversations-and-messages/#writing) apunten a
+l'encapçalament amb aquest número.
+
+## 1. Àmbit i regles de disseny [#scope-and-design-rules]
+
+El protocol Parla és com es comunica un client Parla amb un servidor Parla. Està
+escrit perquè desplegaments molt diferents el puguin implementar sense que el
+client els distingeixi:
+
+1. **Un servidor autoallotjat petit**: un sol binari, una sola organització, en
+   qualsevol amfitrió, port o prefix de camí, possiblement en una xarxa privada
+   amb una autoritat de certificació privada.
+2. **Un desplegament més gran o ampliat**: el mateix servidor amb altres
+   implementacions de les seves juntes d'extensió, en diversos nodes, cadascun a
+   la seva pròpia adreça.
+
+Regles que se'n deriven:
+
+- **R1. Un sol protocol, sense variants.** Un client no bifurca mai segons amb
+  quina compilació o desplegament parla. Tot el que és opcional és una
+  **capacitat** ([§12](/parla/ca/docs/protocol/capabilities/)), un valor de
+  **política** ([§7.2](/parla/ca/docs/protocol/workspace/#bootstrap)) o una
+  **extensió** ([§13](/parla/ca/docs/protocol/extensions/)).
+- **R2. El protocol no sap com demostra un usuari qui és.** El client executa un
+  flux OAuth estàndard al navegador del sistema
+  ([§5](/parla/ca/docs/protocol/authentication/)). Les contrasenyes, les claus
+  d'accés, l'inici de sessió únic i qualsevol altre mètode són pàgines darrere
+  del punt final d'autorització. Un servidor pot afegir un mètode d'inici de
+  sessió sense una versió nova del client, i el servidor d'autorització pot
+  viure en un amfitrió diferent del de l'API.
+- **R3. Totes les URL vénen del descobriment.** El client rep una sola adreça i
+  aprèn la resta ([§3](/parla/ca/docs/protocol/discovery/)). Res no pressuposa
+  un domini, un port, un prefix de camí ni que l'API, les pàgines d'inici de
+  sessió, el sòcol d'esdeveniments i el magatzem de fitxers comparteixin
+  amfitrió.
+- **R4. Ampliar un servidor no requereix una bifurcació del protocol.** El
+  comportament nou s'afegeix mitjançant juntes genèriques definides aquí: inici
+  de sessió darrere d'OAuth, polítiques, capacitats, extensions amb espai de
+  noms i punts finals d'administració. Tots els servidors, ampliats o no, passen
+  la mateixa bateria de conformitat
+  ([§16](/parla/ca/docs/protocol/conformance/)).
+- **R5. Evolució additiva.** Els clients i els servidors HAN DE ignorar els
+  camps JSON desconeguts, els tipus d'esdeveniment desconeguts, les capacitats
+  desconegudes i els noms d'extensió desconeguts.
+- **R6. Sense consulta periòdica.** Els canvis d'estat arriben al client per un
+  sol sòcol d'esdeveniments amb un registre reprensible
+  ([§10](/parla/ca/docs/protocol/realtime/)). Cap punt final no està pensat per
+  cridar-se amb un temporitzador.
+- **R7. Un servidor autoallotjat complet no necessita res més.** Cap crida
+  obligatòria a cap servei gestionat pel projecte: sense servidor de llicències,
+  sense telemetria, sense repetidor de push, sense identitat central.
+
+## 2. Termes [#terms]
+
+| Terme            | Significat                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| Servidor         | Un desplegament que parla aquest protocol en una URL de descobriment                       |
+| Organització     | L'organització a la qual serveix un servidor, anomenada al seu document de descobriment    |
+| Espai de treball | Un conjunt de membres i converses dins d'una organització. Una organització en té un o més |
+| Usuari           | Un compte de persona o de bot en una organització                                          |
+| Dispositiu       | Una instal·lació de client amb la sessió iniciada; posseeix un testimoni de refresc        |
+| Conversa         | Un canal, un canal privat, una conversa directa o de grup                                  |
+| Missatge         | Una entrada en una conversa, identificada per `(conversation, ts)`                         |

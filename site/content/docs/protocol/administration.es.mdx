@@ -1,0 +1,316 @@
+---
+title: "Administración"
+description: "La superficie de administración del protocolo principal: miembros, invitaciones, canales, exportaciones y espacios de trabajo."
+---
+
+Una pequeña superficie de administración forma parte del protocolo principal para
+que un equipo autoalojado pueda gestionarse desde el cliente. Todas las llamadas
+necesitan el ámbito `admin` y un rol suficiente.
+
+| Llamada                                                                                                 | Notas                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`/`PATCH /settings`                                                                                 | Nombre del espacio de trabajo, icono y las políticas escribibles de [§7.2](/parla/es/docs/protocol/workspace/#bootstrap)                    |
+| `GET /admin/members?cursor=`, `PATCH /admin/members/{u}`                                                | Rol, desactivar, reactivar                                                                                                                  |
+| `GET`/`POST /admin/invites`, `DELETE /admin/invites/{id}`                                               | Enlaces de invitación e invitaciones por correo                                                                                             |
+| `POST /admin/members/{u}/sign-out`, `POST /admin/members/{u}/force-password-reset`                      | Controles de inicio de sesión (abajo)                                                                                                       |
+| `GET /admin/members.csv`                                                                                | La lista de miembros en CSV                                                                                                                 |
+| `GET /admin/conversations`                                                                              | Todos los canales del espacio de trabajo ([§11](/parla/es/docs/protocol/administration/), Lista de canales)                                 |
+| `POST /workspaces/{w}/exports`, `GET .../exports`, `GET .../exports/{id}`, `POST .../exports/{id}/link` | Los datos públicos del espacio de trabajo como archivo ([§11](/parla/es/docs/protocol/administration/), Exportación del espacio de trabajo) |
+| `GET /v1/admin/workspaces`, `POST /v1/admin/workspaces`                                                 | Propietarios de la organización                                                                                                             |
+
+Las rutas están bajo `/v1/workspaces/{w}` salvo que empiecen por `/v1`. Cada
+cambio es una transacción que también añade sus eventos.
+
+**Roles y propiedad.** `PATCH /admin/members/{u}` acepta cualquiera de `{ role:
+owner | admin | member | guest, guest_expires: time | null, deactivated }`
+y devuelve el miembro. Las reglas son las de [§7.1](/parla/es/docs/protocol/workspace/#objects): `403` cuando el
+rol del actor no permite el cambio (incluido cualquier cambio al propietario
+principal), `400` para un rol desconocido, `404` para quien no es miembro. Un
+cambio de rol envía `member_updated` al espacio de trabajo y `policies_changed`
+(las políticas propias y actualizadas de la persona) a esa persona. `POST /admin/transfer-ownership` con `{
+user_id }` (solo el propietario principal; el
+destino debe ser un miembro activo que no sea invitado) convierte al destino en
+propietario y propietario principal; el anterior propietario principal sigue
+siendo propietario. `POST /leave` abandona el espacio de trabajo (`204`); el
+último propietario y el propietario principal reciben `409` hasta que se
+transfiera la propiedad.
+
+**Miembros.** `GET /admin/members?role=&status=&query=&limit=&cursor=` lista
+`{ items, next_cursor }` en orden de incorporación (límite 50, como máximo 200), cada uno `{ id,
+handle, display_name, email, role, status, joined, guest_expires,
+primary_owner }`; `status` es `active` o `deactivated`, `query` coincide con el
+handle, el nombre visible o el correo. `DELETE /admin/members/{u}` quita a
+alguien del espacio de trabajo (`204`): sale de sus conversaciones y grupos, sus
+sockets en él se cierran con `4003`, y los demás reciben `member_updated` con
+`deleted: true` y `conversation_updated` por cada conversación en la que estaba.
+Quitarse a uno mismo es `400` (usa `/leave`); un administrador no puede quitar a
+un administrador ni a un propietario; solo el propietario principal quita a un
+propietario. La desactivación ([§9.1](/parla/es/docs/protocol/people/)) es para
+toda la organización; la eliminación es por espacio de trabajo. Un invitado cuyo
+`guest_expires` ha pasado deja de ser miembro desde ese momento (las llamadas
+responden `404`); la membresía se elimina, con sus eventos, en la siguiente
+petición autenticada del propio invitado (`401 token_revoked` cuando era su
+último espacio de trabajo), o en la siguiente llamada de administración.
+
+**Restablecimiento del segundo factor y personas sin espacio de trabajo.**
+`POST /admin/members/{u}/reset-second-factor` (`204`, ámbito `admin`, según la
+regla de cuenta anterior) elimina el autenticador, los códigos de recuperación y
+las llaves de acceso del miembro y termina sus sesiones, dispositivos y tokens en
+una sola escritura, le envía un correo y registra `second_factor_reset`. Quitar a
+alguien de su último espacio de trabajo (por un administrador, por abandonarlo o
+porque un invitado caducó) termina sus sesiones, dispositivos, tokens y registros
+push en la misma escritura y cierra sus sockets. La cuenta sigue activa, conserva
+su contraseña y puede volver a iniciar sesión (entonces no ve ningún espacio de
+trabajo); desactívala para bloquear el inicio de sesión. Los propietarios de la
+organización actúan sobre cuentas sin nombrar un espacio de trabajo:
+`GET /v1/admin/accounts?in_no_workspace=true&limit=&cursor=` lista las personas
+sin espacio de trabajo (`{items: [{id, handle, display_name, email, deactivated}],
+next_cursor}`, como máximo 200 por página), y
+`POST /v1/admin/accounts/{u}/sign-out`, `/deactivate`, `/reactivate` y
+`/reset-second-factor` (`204`) actúan como lo hacen las rutas del espacio de
+trabajo. Necesitan el ámbito `admin` y ser propietario de la organización (`403`
+en caso contrario), `404` para una cuenta desconocida o un bot, `403` para
+desactivarse a uno mismo o al propietario principal de un espacio de trabajo.
+
+**Controles de inicio de sesión.** `POST /admin/members/{u}/sign-out` (`204`)
+termina cada inicio de sesión de navegador, sesión de dispositivo y token de
+acceso personal del miembro, cierra sus sockets (`4003`) y deja la cuenta activa:
+vuelve a iniciar sesión como de costumbre.
+`POST /admin/members/{u}/force-password-reset` (`204`) marca la cuenta: en su
+siguiente inicio de sesión, una vez que la contraseña (y un segundo factor, si lo
+hay) es correcta, la persona va al formulario de restablecimiento de contraseña en
+lugar de obtener una sesión, y la marca termina cuando se establece una contraseña
+nueva. Ambas necesitan el ámbito `admin` y el rol `owner` o `admin`, y un
+administrador no puede actuar sobre un miembro de rango superior (`403`; un
+propietario o un administrador actúa sobre sus iguales, un administrador nunca
+sobre un propietario), `404` para quien no es miembro. A qué alcanza una acción
+decide quién puede hacerla (`403` en caso contrario; el ámbito `admin` y el rol
+`owner` o `admin` siempre son necesarios):
+
+| Acción                                                              | Alcance                 | Quién puede                                                                                                                                                                                                         |
+| ------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cambiar el rol de alguien aquí                                      | este espacio de trabajo | un administrador o propietario de este espacio de trabajo que tenga más rango que el destino aquí; los administradores cambian solo a miembros e invitados, solo el propietario principal cambia a los propietarios |
+| Quitar a alguien de aquí                                            | este espacio de trabajo | los mismos rangos aquí; solo el propietario principal quita a un propietario                                                                                                                                        |
+| Caducidad y tipo de invitado                                        | este espacio de trabajo | los mismos rangos aquí                                                                                                                                                                                              |
+| Cambiar la dirección de alguien                                     | la cuenta               | un propietario de la organización, o un administrador de este espacio de trabajo que tenga más rango que el destino en todos los espacios de trabajo en los que está el destino                                     |
+| Forzar un restablecimiento de contraseña                            | la cuenta               | lo mismo que un cambio de dirección                                                                                                                                                                                 |
+| Cerrar la sesión de alguien en todas partes                         | la cuenta               | lo mismo que un cambio de dirección                                                                                                                                                                                 |
+| Desactivar o reactivar la cuenta                                    | la cuenta               | lo mismo que un cambio de dirección (nunca el propietario principal de un espacio de trabajo)                                                                                                                       |
+| Editar el perfil de la cuenta (nombre, cargo, pronombres, teléfono) | la cuenta               | lo mismo que un cambio de dirección                                                                                                                                                                                 |
+| Restablecer el segundo factor de alguien                            | la cuenta               | lo mismo que un cambio de dirección                                                                                                                                                                                 |
+
+"Tener más rango" es un rango estrictamente superior; los iguales nunca actúan
+sobre la cuenta del otro (dos propietarios, o dos administradores: un propietario
+no puede cambiar la dirección de otro propietario, ni restablecerlo ni
+desactivarlo). Un espacio de trabajo en el que el actor no es miembro nunca cubre
+al destino: si el destino está en uno, solo un propietario de la organización
+puede cambiar la cuenta. El propietario principal de cualquier espacio de trabajo
+queda fuera del alcance de toda acción de cuenta salvo la de un propietario de la
+organización, sea cual sea el espacio de trabajo desde el que se tome la acción.
+Ser el propietario principal de un espacio de trabajo no añade poder sobre las
+cuentas. Un propietario de la organización actúa sobre cualquiera excepto sobre
+otro propietario de la organización: la cuenta de un propietario de la
+organización solo se recupera con la línea de comandos (ambas familias de rutas
+responden `403`). Nadie quita a un propietario de la organización de su último
+espacio de trabajo (`403`); los roles dentro de un espacio de trabajo siguen
+siendo editables. Las acciones con ámbito de espacio de trabajo nunca dependen de
+rangos en otros sitios. Forzar un restablecimiento también termina las sesiones,
+dispositivos y tokens del miembro y cierra sus sockets, y un inicio de sesión con
+llave de acceso lleva al formulario de restablecimiento igual que uno con
+contraseña. Una cuenta cuya única forma de entrar es una llave de acceso (sin
+contraseña) no queda bloqueada: el formulario de restablecimiento permite a la
+persona elegir una primera contraseña, lo que termina la marca, y la llave de
+acceso sigue funcionando. Dos ajustes de la organización, escritos por los
+propietarios de la organización con `PATCH /v1/admin/org`: `require_two_factor`
+(por defecto false) hace que todo miembro sin un segundo factor (un autenticador
+confirmado o una llave de acceso) espere en un paso de enrolamiento: tras iniciar
+sesión, su token solo sirve para `GET /v1/session`, `/v1/me/totp`,
+`/v1/me/passkeys`, `/v1/me/reauth`, `/v1/me/password`, `/v1/me/sessions`,
+`/v1/devices` y los ajustes de la organización, y toda otra llamada es `403` con
+`detail.policy` `require_two_factor`; los bots no quedan retenidos. Activarlo
+también cierra los sockets abiertos de los miembros sin segundo factor (`4003`).
+Activarlo es `409` a menos que el propietario que lo hace ya tenga un segundo
+factor, nadie puede desactivar su último factor mientras esté activado (`409`), y
+un propietario que está retenido puede desactivar el ajuste igualmente.
+`session_lifetime_hours` (`null`, o de 1 a 2160; `400` en caso contrario) fija
+cuánto dura un inicio de sesión de navegador y cuánto vive el token de refresco de
+una sesión de dispositivo, y reemplaza los valores configurados del servidor para
+los inicios de sesión y refrescos hechos después; `null` los restaura. Con él
+fijado, una sesión de dispositivo termina ese tiempo después del inicio de sesión
+por mucho que se refresque.
+
+**Lista de miembros en CSV.** `GET /admin/members.csv?role=&status=&query=` (ámbito
+`admin`, un propietario o administrador) emite la lista de miembros página a página
+como `text/csv` con las columnas `id, handle, display_name, email, role, status,
+joined, guest_expires, guest_kind` (finales de línea CRLF, celdas con coma, comilla
+o salto de línea entrecomilladas). Una celda que empieza por `=`, `+`, `-`, `@`, un
+tabulador o un retorno de carro lleva el prefijo `'` para que una hoja de cálculo no
+la ejecute como fórmula. La columna `email` está ahí porque quien llama es
+administrador.
+
+**Lista de canales.** `GET /admin/conversations?query=&kind=&archived=&sort=&order=&cursor=&limit=`
+(capacidad `admin_channels`; ámbito `admin`, rol `owner` o `admin`, `403` en caso
+contrario) lista todos los canales del espacio de trabajo, públicos, privados y
+archivados, esté o no quien llama en ellos. Los elementos son `{ id, name, kind (channel or
+private), topic, archived, is_general, member_count, creator, created,
+last_activity, is_member }`; `last_activity` es el momento del mensaje más reciente
+y no existe en un canal vacío. `query` es una subcadena del nombre o del tema, sin
+distinguir mayúsculas; `kind` es `all` (por defecto), `public` o `private`;
+`archived` es `include` (por defecto), `exclude` o `only`; `sort` es `name` (por
+defecto, ascendente), `members`, `created` o `activity` (los tres últimos, lo más
+reciente o lo más grande primero), invertido por `order=asc|desc`; cualquier otra
+cosa es `400`. La paginación es como en el navegador de canales
+([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)),
+por defecto 50, como máximo 200 (con `sort=members` una página puede repetir u
+omitir un canal cuando los recuentos cambian entre páginas). Las conversaciones
+directas y de grupo nunca se listan. Listar un canal privado muestra su nombre, sus
+cifras y sus miembros, nunca sus mensajes: un administrador que no es miembro sigue
+recibiendo `404` para su historial, sus archivos y su búsqueda. A través de las
+rutas existentes y con el ámbito de administración, un administrador que no está en
+un canal público o privado puede renombrarlo, archivarlo y desarchivarlo, borrarlo,
+leer su lista de miembros (`GET .../members`), añadir personas (`POST .../members`,
+para un canal privado se aplica el permiso `invite`; solo un miembro de un canal
+privado añade a alguien a él, sea cual sea su rol: un administrador de fuera recibe
+`403`, porque de lo contrario podría leer su historial mediante un bot o una
+segunda cuenta) y quitar personas (`DELETE .../members/{u}`, nunca a alguien de
+rango superior y nunca del canal general); cada una deja el mensaje de sistema
+habitual en el canal.
+
+**Rutas de exportación.** Las exportaciones son trabajos. `POST /v1/admin/exports`
+(propietarios de la organización, ámbito `admin`) inicia una exportación de toda la
+organización o de un `workspace`; `POST /v1/me/export` inicia una de los datos
+propios de quien llama (un token necesita `history_read`, y `files_read` salvo que
+el cuerpo diga `no_files`; su llamada de enlace lo mismo; el `profile_write` de la
+ruta por sí solo no basta); `POST /workspaces/{w}/exports` inicia la **exportación
+del espacio de trabajo** para un propietario o administrador de ese espacio de
+trabajo (ámbito `admin`; `403` en caso contrario). Los cuerpos aceptan `no_files` y
+`since` (microsegundos o una hora RFC 3339); una exportación de espacio de trabajo
+ignora cualquier `workspace` del cuerpo. Todas responden `202` con `{ id, state:
+"queued", scope }`. `GET` sobre la colección (las de quien llama, las más recientes
+primero, 50 como máximo) y sobre `.../{id}` dan `{ id, scope, state (queued, running, done or
+failed), created, finished, size, error }`, y `POST .../{id}/link`
+sobre una exportación terminada responde `{ url, expires_at, single_use }`: la URL
+(bajo `/v1/exports/download/`) no necesita sesión, funciona una vez durante diez
+minutos y sirve el archivo tar de `server/docs/archive-format.md`. Solo se ejecuta
+una exportación de una persona a la vez (`409`). Límites diarios por persona y tipo:
+10 para la organización, 1 para los datos propios del miembro, 3 por espacio de
+trabajo para las exportaciones de espacio de trabajo (`429`,
+`detail.retry_after_s`). La exportación del espacio de trabajo contiene **solo los
+datos públicos** del espacio de trabajo: sus miembros y grupos, los canales públicos
+con sus mensajes, reacciones, fijados, marcadores, archivos y documentos y listas
+adjuntos, los emoji personalizados y los ajustes del espacio de trabajo. Nunca
+contiene canales privados, conversaciones directas o de grupo, sus archivos ni los
+ajustes de la organización; `manifest.scope.public_only` es `true`. No lleva las
+preferencias sincronizadas ni la lista VIP de ningún miembro, solo los campos
+personalizados que define el espacio de trabajo, ni el estado por miembro de las
+conversaciones (los registros `conversation_members` contienen la conversación, el
+usuario, `joined` y `role`, sin posición de lectura, silenciamiento ni niveles de
+notificación), ni el id de conversación de un canal privado (la conversación
+vinculada de un invitado, los canales por defecto de un grupo de usuarios, el origen
+de un mensaje reenviado) ni ningún archivo o documento de una conversación privada.
+La exportación completa de las conversaciones privadas queda en manos del
+propietario de la organización.
+
+**Resumen.** `GET /admin/overview` devuelve `{ members, deactivated, guests,
+conversations, archived_conversations, messages, pending_invites, storage }` (solo
+recuentos; `storage` es como en `GET /storage`).
+
+**Ajustes.** `GET /settings` (cualquier miembro) y `PATCH /settings` (un
+administrador, ámbito `admin`) trabajan sobre un mismo objeto; los campos ausentes
+se quedan como están, `null` borra los que se pueden borrar, y un parche que falla
+no cambia nada:
+
+| Campo                                                                                              | Significado                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `icon_file` (un archivo subido del administrador, o `null`), `description`                 | Se envía como `workspace_updated` (`description` solo está en los ajustes); `icon_url` es de solo lectura                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `profile_fields`                                                                                   | Campos de perfil personalizados ([§9.1](/parla/es/docs/protocol/people/))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `default_channels`                                                                                 | Canales públicos a los que se unen los miembros nuevos (el canal general siempre es uno)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `allowed_email_domains`, `open_signup`                                                             | Registro en la organización: los dominios que pueden registrarse y si el registro está abierto                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `permissions`                                                                                      | Por política, quién puede: `members`, `admins` o `owners` (un invitado nunca puede). Claves: `create_channel`, `create_private`, `invite` (a canales privados), `invite_workspace`, `archive`, `manage_user_groups`, `add_emoji`, `create_webhooks`, `create_bots`, `create_workflows` ([§9.11](/parla/es/docs/protocol/workflows/#workflows)), `install_integrations` ([§9.13](/parla/es/docs/protocol/apps/#installable-integrations)), `use_broadcast`, `pin`, `set_conversation_retention` ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)). Por defecto: `admins` para `invite_workspace`, `manage_user_groups`, `create_webhooks`, `create_bots`, `create_workflows` e `install_integrations`, `members` para el resto salvo `set_conversation_retention`, que es `admins` |
+| `edit_own`, `delete_own`                                                                           | Si los autores pueden editar y borrar sus propios mensajes (por defecto true); un administrador puede borrar cualquiera                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `edit_window_minutes`                                                                              | `null` o de 1 a 525600; la política `edit_window_s` es esto en segundos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `retention_days`                                                                                   | Retención por defecto (`null` o de 1 a 36500), la política del mismo nombre                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `retention_public_days`, `retention_private_days`, `retention_direct_days`, `retention_files_days` | Retención por tipo de conversación (canales públicos, canales privados, conversaciones directas y de grupo) y para los archivos que llevan los mensajes (`null` o de 1 a 36500; `null` recurre a `retention_days`). La retención propia de una conversación ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations)) sigue ganando: un archivo se borra solo cuando todos los mensajes que lo llevan son más antiguos que el periodo de su conversación (`retention_days` propia, si no `retention_files_days`), contado desde que se publicó el mensaje, y los archivos de un mensaje fijado se conservan. Un archivo caducado se borra y su mensaje permanece, mostrando el archivo como borrado                                                                                       |
+| `message_seen_enabled`                                                                             | Si la actividad de mensajes ([§9.60.6](/parla/es/docs/protocol/activity-and-settings/#message-activity)) está disponible (por defecto true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `app_name_override`                                                                                | Si los bots y los webhooks pueden dar a un mensaje un nombre y un icono propios ([§9.9.8](/parla/es/docs/protocol/automation/#messages-of-apps); por defecto true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `display_name_guidelines`                                                                          | Una marca que los clientes muestran junto al campo de nombre visible                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `default_tz`                                                                                       | Zona horaria IANA para quien no fija ninguna                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `join_leave_messages`                                                                              | Si las entradas y salidas publican un mensaje de sistema (por defecto true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `show_phone`                                                                                       | Si todos los miembros ven los teléfonos del perfil ([§9.1](/parla/es/docs/protocol/people/); por defecto false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `hide_member_email`                                                                                | Si las direcciones de correo de los miembros se muestran solo al miembro y a los administradores ([§9.1](/parla/es/docs/protocol/people/); por defecto false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `manage_channels`                                                                                  | Quién puede gestionar canales además de los administradores: `managers` (por defecto, gestores de conversaciones) o `admins` ([§8.6](/parla/es/docs/protocol/conversations-and-messages/#managing-conversations))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `suggested_statuses`                                                                               | Hasta 20 `{ emoji, text, expires_in_minutes? }` (texto de 1 a 100 caracteres, caducidad de 1 a 525600) que un cliente ofrece como estados de un clic; los lee cada miembro con `GET /settings`, los escriben los administradores                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `push_payload`                                                                                     | `full`, `sender_and_conversation` (por defecto) o `minimal` ([§9.60.3](/parla/es/docs/protocol/activity-and-settings/#push))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `email_include_text`                                                                               | Si los correos de notificación ([§9.8](/parla/es/docs/protocol/drafts-sidebar-sharing/#sharing)) incluyen el texto del mensaje (por defecto false)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `calls_enabled`                                                                                    | Si se pueden iniciar y unir llamadas en el espacio de trabajo ([§9.5](/parla/es/docs/protocol/calls/); por defecto true); desactivarlo termina las llamadas en curso                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `call_guest_links`                                                                                 | Quién puede crear enlaces de invitado de llamada ([§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link)): `off`, `admins` o `members` (por defecto `members`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `call_guest_screen`                                                                                | Si un invitado de llamada admitido puede compartir pantalla ([§9.5.2](/parla/es/docs/protocol/calls/#guests-from-a-link); por defecto true)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `call_webinars`                                                                                    | Quién puede iniciar un seminario web ([§9.5.5](/parla/es/docs/protocol/calls/#webinars)): `off`, `admins`, `managers` o `members` (por defecto `managers`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `display_real_names`                                                                               | Si los clientes muestran los nombres completos de los miembros en lugar de los nombres visibles (por defecto false); una marca para los clientes, el servidor no reescribe los nombres                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `members_edit_names`, `members_edit_email`                                                         | Si los miembros normales y los invitados pueden cambiar sus nombres visibles y reales, y su dirección de correo (por defecto true; los propietarios y administradores están exentos; [§9.60.7](/parla/es/docs/protocol/activity-and-settings/#workspace-channel-and-account-settings))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `file_content_search`                                                                              | Si el servidor lee el texto de los archivos subidos para la búsqueda en archivos ([§9.2.2](/parla/es/docs/protocol/files-and-search/#reading-and-previewing-files), [§9.3.2](/parla/es/docs/protocol/files-and-search/#file-content-search); por defecto true). Desactivarlo borra el texto leído hasta ahora                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Cada clave de `policies.can` de [§7.2](/parla/es/docs/protocol/workspace/#bootstrap) es el rol de la persona
+comparado con el nivel de su permiso (más los fijos `post`, `upload`, `delete_any`,
+`manage_workspace` y `edit_own`). Un cambio en una regla envía `policies_changed`
+a cada miembro, con las políticas de ese miembro. Cada ruta aplica su política:
+`403 forbidden` con `detail.policy` nombrando la clave (`edit_own` y `delete_own`
+para los mensajes). Una política que un servidor fija por otros motivos no se ve
+afectada.
+
+**Varios espacios de trabajo.** `GET /v1/admin/workspaces` lista `{ items: [{ id,
+name, icon_url, members, created, deleted_at, purge_at }] }` (propietarios de la
+organización; los dos últimos son `null` salvo que el espacio de trabajo espere su
+purga, ver abajo). `POST
+/v1/admin/workspaces` con `{ name }` crea un espacio de
+trabajo (`201`, `{ id,
+name, icon_url, role: "owner" }`) cuyo primer propietario y
+propietario principal es quien llama, con un canal general; los propietarios de la
+organización pueden siempre, los demás no invitados solo cuando el ajuste de la
+organización `members_create_workspaces` está activado (`403`, `detail.policy`
+`create_workspace`). `POST /v1/invites/accept` con `{ token }` (el token de un
+enlace de invitación) permite a una persona con sesión unirse al espacio de trabajo
+de la invitación con el rol de la invitación (`200`, como arriba); `404` para un
+token desconocido, `410` para uno caducado, revocado o agotado, `403` para una
+invitación hecha para otra dirección, `409` cuando ya es miembro. Los espacios de
+trabajo de una persona están en `GET /v1/session`.
+
+**Borrar un espacio de trabajo (`workspace_deletion`).** `DELETE
+/v1/admin/workspaces/{w}` con `{ password?, code? }` (la prueba de identidad de las
+otras llamadas sensibles: la contraseña, si no un código del autenticador o un
+inicio de sesión reciente) borra un espacio de trabajo. Quién: un propietario de la
+organización o el propietario principal del espacio de trabajo (`403` para un
+miembro sin ese derecho, `404` para alguien que no está en él), ámbito `admin`. El
+último espacio de trabajo de la organización es `409`, un espacio de trabajo ya
+borrado `404`. La respuesta es `200` `{ id,
+deleted_at, purge_at }` (`purge_at` es
+siete días después). De inmediato: cada ruta del espacio de trabajo responde `404`
+(incluidos sus miembros, bots, tokens, webhooks, direcciones de correo entrante y
+enlaces), sus sockets se cierran con 4003, sus llamadas en curso terminan como
+cualquier llamada terminada (el evento `call_ended` y el mensaje de la llamada, y
+cada sesión de medios se cierra), desaparece de `GET /v1/session` y de la búsqueda
+y las exportaciones, los trabajos que le pertenecen (publicaciones programadas,
+recordatorios, notificaciones, ejecuciones de flujo de trabajo, extracción de texto
+de archivos, listas y esperas de flujos de trabajo) esperan y se van con él en la
+purga, y las personas cuyo último espacio de trabajo era este pierden sus sesiones
+y tokens como tras una eliminación (los bots conservan sus tokens; el espacio de
+trabajo los rechaza). `GET
+/v1/admin/workspaces` todavía lo lista, con `deleted_at`
+y `purge_at`. `POST
+/v1/admin/workspaces/{w}/restore` (el mismo derecho, sin prueba)
+lo recupera hasta `purge_at`: `200` con su fila de lista, `404` cuando no está
+borrado o ya está purgado, `410` una vez pasado el periodo y si la purga aún no se
+ha ejecutado, `403` sin el derecho (el propietario principal se lee de los miembros
+guardados aparte, así que la persona que lo borró puede recuperarlo). Nadie se une
+a un espacio de trabajo borrado: una invitación a él, un enlace o una dirección, es
+`410 gone` hasta la restauración, y añadir un miembro se rechaza; una restauración
+conserva una fila que ya existe. Los miembros vuelven con sus roles; quienes
+perdieron sus sesiones inician sesión de nuevo. Tras `purge_at`, un trabajo elimina
+cada fila del espacio de trabajo y los blobs que solo él tenía (los bytes que
+también tienen los archivos de otro espacio de trabajo se quedan). La línea de
+comandos tiene `admin delete-workspace <id>` y `admin restore-workspace <id>` (sin
+prueba; servidor detenido).
+
+Todo lo que va más allá de esto no está en el protocolo principal. Un servidor que
+ofrece más administración lo hace mediante extensiones
+([§13](/parla/es/docs/protocol/extensions/)) o sus propias páginas web.

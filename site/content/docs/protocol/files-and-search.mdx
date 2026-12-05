@@ -1,0 +1,288 @@
+---
+title: "Files and search"
+description: "Uploading, reading and previewing files, and searching messages and file contents."
+---
+
+## 9.2 Files [#files]
+
+Upload is three steps so bytes never pass through JSON and may go straight
+to an object store:
+
+1. `POST /files` with `{ name, mime, size, idempotency_key }` returns
+   `{ file: File, upload: { url, method, headers } }`. `url` may be on a
+   different host and is valid for a short time.
+2. The client sends the bytes to `upload.url` with the given method and
+   headers. A server with disk storage simply points this at itself.
+3. `POST /files/{id}/complete`. The file is now attachable by id in
+   `POST .../messages`. Files not attached within 24 hours are discarded.
+
+```json
+// File
+{
+  "id": "f_01JD...",
+  "name": "plan.pdf",
+  "title": null,
+  "mime": "application/pdf",
+  "size": 482113,
+  "kind": "pdf",
+  "uploader": "u_01JD...",
+  "created": 1763640200000000,
+  "width": null,
+  "height": null,
+  "duration_ms": null,
+  "url": "https://chat.example.org/api/v1/workspaces/w_01JD.../files/f_01JD.../content",
+  "thumbs": [
+    {
+      "url": "https://chat.example.org/api/v1/.../content?w=360",
+      "width": 360,
+      "height": 240
+    }
+  ],
+  "preview": null,
+  "video": null,
+  "deleted": false
+}
+```
+
+`preview` is a short text excerpt for snippets and text files. `pages`,
+`excerpt` and `preview_image` ([§9.2.2](/parla/docs/protocol/files-and-search/#reading-and-previewing-files)) are absent unless the server read the
+file or its uploader attached an image. `video` is
+`{ mp4, mp4_low, poster: { url, width, height } }` when the server
+transcodes. `deleted: true` is a tombstone for a file removed from a message
+that remains.
+
+File URLs are always absolute and under `api_url` (so a path prefix is
+never lost), require the bearer token and MAY answer with a `302` to a short-lived address on another host. The client MUST send
+the bearer token only to `api_url`'s origin and MUST NOT forward it across
+that redirect. `DELETE /files/{id}` removes a file (uploader or admin).
+
+### 9.2.1 File rules [#file-rules]
+
+- **Title.** `PATCH /files/{f}` with `{ "title": "text" | null }` sets or clears
+  the file's title (capability `file_titles`; 1 to 200 characters without
+  control characters, `400` otherwise, also when `title` is absent). Only the
+  uploader or an admin may (`403`); someone who cannot see the file gets `404`,
+  as does a deleted file. It answers the File, updates the search entry, and
+  sends `file_updated` (`file`) and `message_updated` for each carrying message
+  to those conversations (or `file_updated` to the uploader when none carries it).
+
+Where the steps above are silent, servers behave as follows.
+
+- **States.** A file is `pending` until its bytes arrive and `complete`
+  is called, then `uploaded`, then `attached` once a message carries it.
+  Files that never reach `attached` are discarded 24 hours after creation.
+- **Upload link.** `upload.url` is absolute, keeps the path prefix of
+  `api_url`, carries a single-use token and expires after a short time
+  (15 minutes by default). It needs no bearer token. A failed attempt
+  uses the link up: repeat `POST /files` with the same `idempotency_key` to
+  get the same file and a fresh link. The body must be exactly `size`
+  bytes: more is `413 too_large`, fewer is `400 invalid_request`
+  (`detail.field` `size`). `size` above `limits.file_bytes` is `413` at
+  creation; `size` 0 is `400`.
+- **Type.** The server decides `mime` and `kind` from the bytes. The
+  declared `mime` is only a hint for plain text. Text of any other
+  declared type (HTML, SVG, XML, scripts) is stored as `text/plain`.
+  `kind` is `image`, `video`, `audio`, `pdf`, `snippet` (text) or `other`.
+  `preview` is the first 4 KB of a text file when it is valid UTF-8.
+  `width` and `height` are those of the displayed image (EXIF orientation
+  applied) for PNG, JPEG, GIF and WebP.
+- **Attaching.** `files` in a post names ids of the poster's own completed
+  files (`400 invalid_request` otherwise), at most
+  `limits.files_per_message` (`413 too_large`). A message may carry files
+  and no text. The uploader may attach the same file to messages in other
+  conversations.
+- **Visibility.** The uploader sees a file; so does anyone who can read a
+  message that carries it. Everyone else gets `404 not_found`.
+- **Content.** `GET {file.url}` needs the bearer token, honours a single
+  `Range` (`206`, or `416` with `Content-Range: bytes */size`), sends a
+  strong `ETag` and answers `If-None-Match` with `304`. It is always
+  `Content-Disposition: attachment`, with `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: sandbox` and `Cache-Control: private`. Types a
+  browser would run are sent as `application/octet-stream`. A deleted file is
+  `410 gone`.
+- **Thumbnails.** `GET {file.url}?w=` with `w` one of 64, 360, 720 or 1280
+  (`400` otherwise) returns a re-encoded image (JPEG for JPEG, PNG for the
+  rest), orientation applied, metadata removed, never enlarged.
+  `File.thumbs` lists the sizes that are smaller than the original. Other
+  types are `422 unsupported`; an image beyond the server's decoding limits
+  is `413 too_large`.
+- **Deleting.** `DELETE /files/{id}` (uploader or admin; `403` for others)
+  turns the file into a tombstone (`deleted: true`, no name or URL) in the
+  messages that carry it. Those messages get `message_updated` and the
+  conversation gets `file_deleted`. Deleting a message deletes its files
+  unless another message carries them (`file_deleted` for each). A blob is
+  removed when no file refers to its content.
+- **Quota.** `GET /storage` (admins) returns
+  `{ bytes_used, file_count, quota_bytes }` for the workspace. When the
+  operator sets a quota, `POST /files` past it is `413 too_large` with
+  `detail.policy` `storage_quota`.
+
+### 9.2.2 Reading and previewing files (`file_content_search`) [#reading-and-previewing-files]
+
+Capability `file_content_search`. The server reads the text out of some
+files so file search ([§9.3.2](/parla/docs/protocol/files-and-search/#file-content-search)) can match what a file says, and a client can
+attach a preview image to a file the server cannot draw. It renders nothing
+itself: **the server does not render PDF pages and does not decode video; a
+preview of those is made by a client** and uploaded as below.
+
+- **Reading.** After the bytes of an upload are stored, a job of the `text`
+  class (its own class, one job at a time, so a burst of uploads never takes a
+  slot from exports or workflow runs) reads the file. Formats, by the bytes and the sniffed type, never by
+  the name alone: plain text and everything the server stores as text
+  (`text/*`, JSON, NDJSON; UTF-8, or UTF-16 with a byte order mark, anything
+  else is read lossily as UTF-8), Markdown, CSV, HTML (tags, script and style
+  removed; HTML is stored as `text/plain`, so it is recognised by its first
+  bytes or a `.html` name), PDF (text of the first 500 pages), and the zipped
+  XML office formats: word processing, spreadsheet and presentation files of
+  Office Open XML and of OpenDocument, of which only the text parts are
+  opened. Images, audio, video and other binary files are not read.
+- **Limits.** At most 25 MiB of a file is read; at most 128 KiB of text is
+  kept (whitespace folded, so a long document is indexed by its beginning);
+  a zip file may list 2000 entries and one entry inflates to at most 16 MiB,
+  the entries read to 48 MiB together, and an entry over 1 MiB that inflates
+  more than 100 times its stored size is refused; a zip file's declared entry
+  count is read from its end record and refused before the directory is
+  parsed; a PDF may declare 100000 objects and 256 object streams, and one
+  stream or page inflates to at most 4 MiB. Before a PDF is parsed, the header
+  of every object stream (any stream with `/First`, names with `#xx` escapes
+  decoded) is checked: at most 2048 members, strictly increasing offsets (a
+  header that repeats or overlaps offsets is refused), members times decoded
+  size at most 64 MiB, one budget for all object streams of the file; a file
+  with `/Encrypt`, an object stream with any filter other than exactly one
+  `/FlateDecode`, a predictor, a stream the check cannot inflate, or a
+  dictionary that cannot be read as PDF syntax is refused rather than guessed
+  at. The server binary reads every file in a
+  short-lived child process of itself with limits on address space (2 GiB,
+  where the system enforces it), CPU time (25 s), file size (none may be
+  written) and open files (8), a wall-clock budget of 20 seconds after which the
+  child is killed, and, on Linux, a Landlock sandbox that removes file and TCP
+  access where the kernel has it; its answer is read back through a bounded
+  pipe. A non-zero exit, a crash signal, a timeout or an answer that does not
+  parse leaves the file not indexable; a stop signal or a shutdown of the
+  server retries the job instead. An embedding that has no binary to re-run
+  reads in process, one file at a time, under the same budget; the server's own
+  binary then reads plain text only. Where
+  the reader takes the process down, a `reading` mark is committed before each
+  start: a file whose reading never finished is tried once more and then
+  stays not indexable, and the hourly backfill does not queue it again.
+  Encrypted, damaged and over-limit files are skipped without any error to the
+  uploader: they stay searchable by name.
+- **File fields.** For a file that was read, `File.excerpt` is its first 240
+  characters of text (whitespace folded), and for a PDF `File.pages` is the
+  page count (also when no text could be read, as with a scanned file). Both
+  are absent for other files and while the file waits for the job. When they
+  appear or change, the conversations that carry the file get
+  `message_updated`.
+- **Setting.** The workspace setting `file_content_search` (default true,
+  administrators) turns the reading off: the text of every file of the
+  workspace is deleted at once, content hits stop, names and titles still
+  match and no new file is read; the conversations that carried a file with an
+  excerpt or a page count get `message_updated` (for at most 2000 messages at
+  once, the others see the change when they next load the message). Turning it on again lets housekeeping queue
+  the files that were not read, a bounded batch at a time. Files stored
+  before the capability existed, and files imported from an archive, are
+  queued the same way (the extracted text is derived data and is not exported).
+- **Storage.** The text is kept in the database in plain form, like message
+  text: sealing of blob storage at rest protects the file bytes, not this
+  index. Deleting a file, the file retention purge and the deletion of its
+  last message remove the text with it.
+- **Preview image.** `PUT /files/{id}/preview` takes the bytes of one image as
+  the body (PNG, JPEG, GIF or WebP, decided from the bytes; 16 MiB and 16
+  megapixels at most, as for thumbnails). It is for the file's uploader only
+  (`403` for someone else who can see the file, `404` for someone who cannot),
+  for a completed file that is not an image (`409` while incomplete, `422
+unsupported` for an image, `410` when deleted), and needs a write scope. The
+  server decodes the image under the thumbnail limits (`413` over them, `400`
+  for something that is not a decodable image or an empty body), scales it to
+  at most 1280 pixels wide, never enlarging, and stores the re-encoded copy
+  (JPEG for JPEG, PNG otherwise, no metadata); no client bytes are served as
+  they came. A second `PUT` replaces the preview. The response is the `File`
+  with `preview_image` `{ url, width, height }`, and the conversations that
+  carry the file get `message_updated`. The preview counts in the workspace
+  quota (`413` with `detail.policy` `storage_quota` when it does not fit) and
+  is deleted with the file.
+- **Reading the preview.** `GET /files/{id}/preview` (the URL of
+  `preview_image`) has the visibility and headers of the file content, an
+  `ETag`, and answers `404` when there is no preview.
+
+## 9.3 Search [#search]
+
+Capability `search`. Queries are structured parameters, the same fields as
+the client's parsed query, so there is no grammar to keep in step:
+
+`GET /search/messages?q=&in=&from=&before=&after=&has=&is=&sort=&limit=&cursor=`
+
+- `q` is free text; `in` and `from` take ids and may repeat; `before` and
+  `after` take a `ts`; `has` is `file`, `link`, `reaction` or `pin`; `is` is
+  `thread` or `saved`; `sort` is `relevance` or `newest`.
+- Result items are `{ message, snippet, rank, joined? }`.
+- `GET /search/files` takes the same parameters and returns
+  `{ file, conversation, ts, author, joined? }`, the message the file was shared in.
+- `GET /search/conversations?q=&limit=` and member search ([§9.1](/parla/docs/protocol/people/)) back the
+  quick switcher when the local cache is not enough.
+- Only what the user may read is searched.
+
+### 9.3.1 Search rules [#search-rules]
+
+- **Scope.** The conversations the user is a member of are searched, and
+  public channels the user has not joined, archived ones included; private
+  channels and direct conversations only for their members. Guests and bots
+  are limited to their memberships. A hit in a public channel the user has
+  not joined carries `joined: false` (absent when true), so a client can offer
+  to join (`POST /conversations/{c}/join`). Files and documents follow the
+  same rule (a channel document is readable by the whole workspace when the
+  channel is public). Deleted messages are never found.
+- **Query text.** `q` is words, `"quoted phrases"` and `-excluded` terms,
+  all combined with AND; operators, column names and wildcards typed by the
+  user are plain words. The last bare word matches as a prefix. Case and
+  accents are ignored. `q` is at most 512 bytes and 32 terms. Without `q`
+  the filters alone select messages, newest first.
+- **Snippet.** `snippet` is an excerpt of the text in which each matched
+  run is wrapped in U+0002 (start) and U+0003 (end); those characters never
+  occur in message text, so a client styles what lies between them.
+  `rank` is higher for a better match (0 without `q`).
+- **Filters.** Repeated `in`, `from` are alternatives; several `has` or `is`
+  values must all hold. `before` and `after` are exclusive `ts` bounds. A
+  bad `has`, `is`, `sort` or `cursor` is `400`.
+- **Order and paging.** `sort` defaults to `relevance` with `q` and
+  `newest` without. `limit` defaults to 20, at most 100. `next_cursor` is
+  opaque and only valid with the same `sort`.
+- **More modifiers** (structured parameters; clients parse the typed query
+  text themselves, the server has no query parser): `with=<user>` limits to
+  the direct conversation of the caller and that user (repeatable);
+  `to=<user>` to messages in a direct conversation with that user that
+  the user did not write (messages addressed to them); `is=dm` to direct and group conversations; `has=reaction` with
+  `reaction=<name>` to messages carrying that emoji (`name` without colons,
+  or a Unicode sequence; repeatable); `mentions=me` or `mentions=<user id>`
+  to messages that mention that person. An unknown user in `with`, `to` or
+  `mentions` matches nothing. `GET /search/files` also takes `type`
+  (`image`, `video`, `audio`, `pdf`, `snippet`, `document`; repeatable
+  alternatives; anything else is `400`).
+- **Files.** `GET /search/files` matches file names and titles with the
+  same filters; each hit names the message the file was shared in. With the
+  capability `file_content_search` it also matches the text read out of the
+  file ([§9.3.2](/parla/docs/protocol/files-and-search/#file-content-search)).
+- **Conversations.** `GET /search/conversations?q=&limit=` returns a page
+  (no cursor) of channels whose name or topic contains `q`: the user's own
+  and public ones. `%` and `_` are literal.
+
+### 9.3.2 File content search (`file_content_search`) [#file-content-search]
+
+- **What matches.** A file hit is found by its name, its title, a clip
+  transcript ([§9.40.1](/parla/docs/protocol/clips-polls-lists/#clips)) or, once the server has read the file ([§9.2.2](/parla/docs/protocol/files-and-search/#reading-and-previewing-files)), its
+  text. Reading is asynchronous: a file uploaded a moment ago is found by name
+  at once and by content after its job has run (normally within seconds).
+- **Snippet.** A file hit has `snippet` when `q` has text: an excerpt of the
+  matching part of the name or text, each matched run between U+0002 and
+  U+0003 as for messages ([§9.3.1](/parla/docs/protocol/files-and-search/#search-rules)). It is absent for a query of filters alone.
+- **One document per file.** The name, title, transcript and text of a file
+  are one search document however many messages carry the file; a hit is made
+  for every carrying message the caller may see, so storage and the cost of
+  reading a file again do not grow with the number of shares.
+- **Visibility.** Content hits follow exactly the visibility of the file and
+  of name hits: the conversations of the caller, public channels the caller
+  has not joined (`joined: false`), nothing but memberships for guests and
+  bots. A file that is deleted, expires by retention or is no longer carried
+  by any message is not found by content or by name.
+- **Switch.** With the workspace setting `file_content_search` off the
+  capability stays advertised and only names, titles and transcripts match.

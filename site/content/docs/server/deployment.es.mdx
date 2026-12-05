@@ -1,0 +1,143 @@
+---
+title: Despliegue
+description: Proxy inverso y TLS, la URL pública y el prefijo de ruta, los proxies de confianza, un gestor de servicios y el apagado.
+---
+
+El servidor habla HTTP sin cifrar en `server.listen` (por defecto
+`127.0.0.1:8085`). Pon delante un proxy inverso que termine TLS (1.2 o
+posterior) y ejecútalo bajo un gestor de servicios.
+
+## URL pública
+
+`server.public_url` es la dirección que usan los clientes. El servidor comunica
+esta dirección a los clientes (en el descubrimiento, en los enlaces de subida y
+como emisor del inicio de sesión), las llaves de acceso quedan vinculadas a su
+host y los envíos de formularios del navegador deben proceder de ella. Detrás de
+un proxy inverso, defínela con la dirección del proxy, con el prefijo de ruta si
+lo hay:
+
+```toml
+[server]
+listen = "127.0.0.1:8085"
+public_url = "https://chat.example.org/parla"
+```
+
+`parla-server doctor` falla con `http` sin cifrar para un host que no sea de
+loopback: termina TLS en el proxy. Sin URL pública, el servidor usa
+`http://<listen>`, que solo sirve para una prueba local.
+
+Con un prefijo de ruta, el servidor responde bajo el prefijo y también en la
+raíz, así que el proxy puede conservar o quitar el prefijo. No reescribas otras
+rutas.
+
+## Requisitos del proxy inverso
+
+- **Actualización a WebSocket.** El socket de eventos
+  (`/v1/workspaces/{w}/events`) y, con el relé de medios, los medios de las
+  llamadas (`/v1/media/{call}`) son WebSockets: pasa las cabeceras `Upgrade` y
+  `Connection` y usa un tiempo de espera de lectura mayor que el keepalive del
+  servidor y que una llamada en silencio (varios minutos como mínimo).
+- **Cuerpos de las peticiones.** Permite subidas hasta tu límite de archivos y
+  evita almacenarlas en disco como búfer.
+- **Sin caché** para las respuestas de `/v1/`. Pasa `X-Request-Id` sin cambios.
+- **Cabeceras del navegador.** Pasa sin cambios las cabeceras `Origin`,
+  `Referer` y `Sec-Fetch-*` del navegador: las páginas de inicio de sesión y de
+  cuenta rechazan un envío de formulario cuyo `Origin` no sea el de la URL
+  pública.
+- **Página de unión para invitados.** Con enlaces de invitado y un prefijo de
+  ruta, pasa también al servidor las dos rutas raíz `/mic_encoder_worklet.js` y
+  `/mic_encoder_bg.wasm` (consulta
+  [Llamadas](/parla/es/docs/server/calls/#enlaces-de-invitado-y-la-página-de-unión)).
+- **WebTransport** para las llamadas usa su propio puerto UDP y no pasa por el
+  proxy.
+
+Caddy, con el servidor en la raíz de un host:
+
+```text
+chat.example.org {
+    reverse_proxy 127.0.0.1:8085
+}
+```
+
+nginx, con un prefijo `/parla`:
+
+```nginx
+location /parla/ {
+    proxy_pass http://127.0.0.1:8085;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+    client_max_body_size 100m;
+}
+```
+
+## Proxies de confianza
+
+La limitación de intentos de inicio de sesión y la limitación de frecuencia por
+dirección usan la dirección del cliente. Detrás de un proxy, todas las
+peticiones vienen del proxy, así que indica las direcciones del proxy en
+`server.trusted_proxies` (rangos CIDR); entonces el servidor confía en la
+cabecera `X-Forwarded-For` que envían. Con la lista vacía (el valor
+predeterminado), la cabecera se ignora.
+
+```toml
+[server]
+trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8"]
+```
+
+## Ejecutar bajo un gestor de servicios
+
+Ejecuta el servidor con su propio usuario, bajo un gestor de servicios que lo
+confine. El servidor lee el texto de los archivos subidos para la búsqueda de
+archivos en un proceso hijo del mismo binario, de corta duración y con recursos
+limitados, así que confinar todo el servicio confina también ese proceso hijo.
+Una unidad de systemd reforzada, como punto de partida:
+
+```ini
+[Service]
+User=parla
+ExecStart=/usr/local/bin/parla-server --config /etc/parla/parla-server.toml serve
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/parla
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=2G
+TasksMax=256
+```
+
+Define `ReadWritePaths` con el directorio de datos y añade `AF_UNIX` a
+`RestrictAddressFamilies` si el servidor se comunica con una base de datos o un
+relé locales a través de un socket Unix.
+
+## Apagado y vaciado
+
+`SIGTERM` y `SIGINT` inician un vaciado:
+
+1. `/readyz` responde `503`, así que un balanceador de carga deja de enviar
+   tráfico.
+2. El listener deja de aceptar conexiones.
+3. Todos los sockets de eventos se cierran con el código `4010` ("going away");
+   los clientes se vuelven a conectar y continúan donde lo dejaron.
+4. Las peticiones en curso disponen de `server.drain_seconds` (por defecto 20)
+   para terminar.
+
+El estado de salida es `0` tras una parada limpia. Ejecuta un proceso de
+servidor por directorio de datos o base de datos: no se admiten dos procesos
+sobre una misma base de datos, ni sobre un mismo archivo SQLite.
+
+## Acceso saliente
+
+El servidor descarga los enlaces que publica la gente para mostrar
+previsualizaciones, así que necesita acceso de red saliente. El descargador
+nunca se conecta a direcciones privadas, de loopback o de enlace local salvo que
+indiques el host en `previews.allow_hosts`, y solo a los puertos 80 y 443 salvo
+que añadas puertos en `previews.allow_ports`. Define
+`previews.enabled = false` para un servidor sin acceso saliente.

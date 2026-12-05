@@ -1,0 +1,91 @@
+---
+title: "Parla protocol"
+description: "How a Parla client talks to a Parla server: scope, design rules, terms and licence."
+---
+
+The Parla protocol is the open HTTP and WebSocket interface between a Parla
+client and a Parla server. This section is the specification of version 1:
+any server that implements it works with the Parla desktop app, and any client
+that implements it works with any such server.
+
+- **Status:** draft. Version 1 is normative once approved.
+- **Licence:** the specification is licensed under the Apache License 2.0 or
+  the MIT licence, at your option (`Apache-2.0 OR MIT`). You may implement it
+  in a client or a server of any licence.
+- **Types:** the Rust crate `parla_protocol` in the repository's `protocol/`
+  folder holds the request, response and event types.
+
+The words MUST, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
+
+## How it is used [#how-it-is-used]
+
+- **A client** is given one address by the user and learns everything else
+  from [discovery](/parla/docs/protocol/discovery/). It signs in with OAuth in
+  the system browser ([authentication](/parla/docs/protocol/authentication/)),
+  loads a workspace with one bootstrap call
+  ([workspace](/parla/docs/protocol/workspace/)), and from then on follows the
+  [event socket](/parla/docs/protocol/realtime/). Optional features are
+  [capabilities](/parla/docs/protocol/capabilities/): a client shows a feature
+  only when the server announces it.
+- **A server** implements the calls and events of these pages. Behaviour
+  beyond them attaches through [extensions](/parla/docs/protocol/extensions/),
+  never by changing a core field, endpoint or event.
+- **The conformance suite** is a black-box client that exercises every core
+  call and event against a running server. Each check is named after the
+  section it covers (`P10.3-resume-after` covers section 10.3); see
+  [Conformance](/parla/docs/protocol/conformance/).
+
+Sections keep the numbers of the specification, so a check id or a reference
+such as [§8.3](/parla/docs/protocol/conversations-and-messages/#writing) points at the heading with that number.
+
+## 1. Scope and design rules [#scope-and-design-rules]
+
+The Parla protocol is how a Parla client talks to a Parla server. It is written
+so that very different deployments can implement it without the client
+telling them apart:
+
+1. **A small self-hosted server**: one binary, one organisation, on any
+   host, port or path prefix, possibly on a private network with a private
+   certificate authority.
+2. **A larger or extended deployment**: the same server with other
+   implementations of its extension seams, on several nodes, each at its
+   own address.
+
+Rules that follow from this:
+
+- **R1. One protocol, no variants.** A client never branches on which
+  build or deployment it is talking to. Everything optional is a **capability** ([§12](/parla/docs/protocol/capabilities/)), a
+  **policy** value ([§7.2](/parla/docs/protocol/workspace/#bootstrap)) or an **extension** ([§13](/parla/docs/protocol/extensions/)).
+- **R2. The protocol does not know how a user proves who they are.** The
+  client runs a standard OAuth flow in the system browser ([§5](/parla/docs/protocol/authentication/)). Passwords,
+  passkeys, single sign-on and whatever else are pages behind the authorisation
+  endpoint. A server can add a sign-in method without a client release, and
+  the authorisation server may live on a different host from the API.
+- **R3. Every URL comes from discovery.** The client is given one address and
+  learns the rest ([§3](/parla/docs/protocol/discovery/)). Nothing assumes a domain, a port, a path prefix or
+  that the API, the sign-in pages, the event socket and the file store share
+  a host.
+- **R4. Extending a server needs no fork of the protocol.** New behaviour
+  attaches through generic seams defined here: sign-in behind OAuth,
+  policies, capabilities, namespaced extensions and admin endpoints. Every
+  server, extended or not, passes the same conformance suite ([§16](/parla/docs/protocol/conformance/)).
+- **R5. Additive evolution.** Clients and servers MUST ignore unknown JSON
+  fields, unknown event types, unknown capabilities and unknown extension
+  names.
+- **R6. No polling.** State changes reach the client over one event socket
+  with a resumable log ([§10](/parla/docs/protocol/realtime/)). No endpoint is meant to be called on a timer.
+- **R7. A complete self-hosted server needs nothing else.** No required call
+  to any service run by the project: no licence server, no telemetry, no
+  push relay, no central identity.
+
+## 2. Terms [#terms]
+
+| Term         | Meaning                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------ |
+| Server       | One deployment speaking this protocol at one discovery URL                                 |
+| Organisation | The organisation a server serves, named in its discovery document                          |
+| Workspace    | A set of members and conversations inside an organisation. An organisation has one or more |
+| User         | A person or bot account in an organisation                                                 |
+| Device       | One signed-in client installation; owns a refresh token                                    |
+| Conversation | A channel, private channel, direct or group conversation                                   |
+| Message      | An entry in a conversation, identified by `(conversation, ts)`                             |

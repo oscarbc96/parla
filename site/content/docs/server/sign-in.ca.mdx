@@ -1,0 +1,104 @@
+---
+title: Inici de sessió
+description: Contrasenyes, segons factors, claus d'accés, sessions i testimonis, i els àmbits dels bots i les aplicacions.
+---
+
+La gent inicia la sessió a les pàgines pròpies del servidor, en un navegador.
+L'aplicació d'escriptori Parla obre aquestes pàgines i rep un testimoni; no veu
+mai cap contrasenya ni cap codi.
+
+## Contrasenyes i segons factors
+
+`auth.password_login` (per defecte `true`) ofereix iniciar la sessió amb un nom
+d'usuari o una adreça de correu electrònic i una contrasenya. La gent pot
+afegir una aplicació d'autenticació (amb codis de recuperació) o una clau
+d'accés com a segon factor.
+
+Els intents fallits es limiten per adreça; darrere d'un servidor intermediari
+invers, defineix `server.trusted_proxies` perquè la limitació vegi l'adreça
+real del client (consulta
+[Desplegament](/parla/ca/docs/server/deployment/#servidors-intermediaris-de-confiança)).
+L'estat de la limitació es guarda a la base de dades, així que un reinici no
+anul·la un bloqueig. Si no es pot escriure (un disc ple, una base de dades de
+només lectura), l'inici de sessió respon `503` en lloc de deixar passar
+l'intent.
+
+Recuperar un compte des de la línia d'ordres, amb el servidor aturat:
+
+```sh
+parla-server admin reset-password ada --password-file ./pw   # new password, all access ends
+parla-server admin reset-second-factor ada                    # removes the factors, all access ends
+parla-server admin deactivate ada                             # in every workspace (--undo reverses it)
+```
+
+Aquesta és també l'única manera de recuperar un propietari de l'organització:
+ningú més no pot restablir la contrasenya o el segon factor d'un propietari des
+de l'aplicació.
+
+Amb el correu configurat (consulta
+[Correu electrònic](/parla/ca/docs/server/email/)), el servidor també envia
+enllaços per restablir la contrasenya, codis de verificació del registre i
+invitacions.
+
+## Claus d'accés
+
+Les claus d'accés (WebAuthn) només s'ofereixen quan `server.public_url` és
+`https` o una adreça de bucle local (`127.0.0.1`, `localhost`, `[::1]`), perquè
+els navegadors només les permeten en un context segur. Una clau d'accés queda
+lligada al host de l'URL pública: si el host canvia, les claus d'accés
+existents deixen de funcionar i la gent n'ha d'afegir de noves.
+
+El servidor sempre demana a l'autenticador que verifiqui l'usuari, així que una
+clau d'accés és un inici de sessió complet per si sola i també compleix el
+requisit d'un segon factor. Accepta claus ES256, que admeten tots els
+autenticadors habituals, i no verifica la marca de l'autenticador (atestació
+`none`). Una persona pot tenir fins a 20 claus d'accés. S'afegeixen, es
+reanomenen i es treuen a la pàgina de claus d'accés del servidor, que un client
+obre al navegador amb un enllaç d'un sol ús.
+
+## Sessions i testimonis
+
+| Clau                             | Per defecte | Significat                                                                                  |
+| -------------------------------- | ----------- | ------------------------------------------------------------------------------------------- |
+| `auth.access_token_ttl_seconds`  | `3600`      | Durada d'un testimoni d'accés.                                                              |
+| `auth.refresh_token_ttl_seconds` | `7776000`   | Durada d'un testimoni de renovació (noranta dies). Cada ús el fa rotar.                     |
+| `auth.anon_sessions_per_address` | `50`        | Sessions de la pàgina d'inici de sessió que pot tenir una adreça abans d'iniciar la sessió. |
+
+Una aplicació d'escriptori renova el testimoni d'accés amb el testimoni de
+renovació. Restablir una contrasenya o un segon factor, desactivar un compte i
+treure algú del seu últim espai de treball posen fi de seguida a les seves
+sessions, dispositius i testimonis.
+
+Els inicis de sessió correctes es registren per membre (hora, adreça, nom del
+dispositiu, mètode; com a màxim 200 per membre) i s'eliminen al cap de 90 dies.
+No s'exporten als arxius.
+
+## Àmbits dels testimonis de bot i de les aplicacions
+
+Els testimonis de bot, els clients d'aplicació i els testimonis d'accés
+personal porten àmbits amb nom com ara `history_read`, `chat_write` o
+`users_email_read`. Una petició fora dels àmbits d'un testimoni rep la resposta
+`403`, que indica l'àmbit que falta. Qualsevol
+altre nom es rebutja (`400`).
+
+No hi ha cap paràmetre del servidor per als àmbits; els gestionen els
+administradors de l'espai de treball:
+
+- Es poden treure àmbits a un bot o a una aplicació de seguida; afegir-ne
+  necessita un testimoni nou o una instal·lació nova.
+- Les aplicacions poden actuar en nom d'un membre amb un testimoni d'usuari. El
+  paràmetre de l'espai de treball `app_user_tokens` és `members` (per defecte:
+  qualsevol membre en pot concedir un), `approved` (només aplicacions aprovades)
+  o `off`. Els administradors llisten i revoquen les concessions.
+- Eliminar una aplicació, desactivar un membre o treure'l de l'espai de treball
+  posa fi de seguida a les seves concessions.
+
+Els canvis en bots, aplicacions, testimonis i concessions s'escriuen al
+registre d'integracions de l'espai de treball (com a màxim 1000 entrades, que
+s'eliminen al cap de 90 dies).
+
+## Testimonis de desenvolupament
+
+`auth.dev_tokens` (`handle=token,handle=token`) crea una organització de
+demostració en un directori de dades buit i accepta aquests testimonis tal com
+són. Només serveix per provar el servidor; `doctor` avisa quan està definit.

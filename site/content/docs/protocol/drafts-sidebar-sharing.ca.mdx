@@ -1,0 +1,136 @@
+---
+title: "Esborranys, barra lateral i compartició"
+description: "Esborranys que segueixen l'usuari, seccions de la barra lateral i compartició de missatges."
+---
+
+## 9.6 Esborranys [#drafts]
+
+Capacitat `drafts`. Un esborrany és text no enviat que un usuari està component,
+desat al servidor perquè cada dispositiu de l'usuari el mostri. N'hi ha com a
+màxim un per usuari, conversa i arrel de fil (`thread_root` absent vol dir la
+conversa mateixa). Un esborrany és privat del seu autor.
+
+- Esborrany: `{ id, conversation, thread_root?, content?, text, files: [ids],
+revision, updated }`. `id` és estable per a aquell objectiu.
+- `PUT /conversations/{c}/draft` amb `{ thread_root?, content?, text?,
+files?, revision? }` desa l'esborrany i el retorna (`200`). `revision` és la
+  revisió a partir de la qual el client va editar (absent quan creu que no hi ha
+  esborrany). Si l'esborrany desat té una altra revisió, o no n'hi ha cap i el
+  client n'ha enviat una, la resposta és `409 conflict` amb `detail.draft` que
+  conté l'esborrany actual (o `null`); el client fusiona i torna a provar amb
+  aquella revisió. En cas contrari, la nova `revision` és l'antiga més u. La
+  conversa ha de ser una de la qual l'usuari sigui membre.
+- `GET /conversations/{c}/draft?thread_root=` retorna un esborrany (`404` si no
+  n'hi ha cap). `DELETE` del mateix és `204`, idempotent.
+- `GET /drafts?limit=&cursor=` pagina els esborranys de l'usuari, els
+  actualitzats més recentment primer (per defecte 50, com a màxim 200).
+- Límits: `text` com a màxim `limits.message_bytes`, com a màxim `limits.files_per_message`
+  ids de fitxer (fitxers que l'usuari ha pujat i encara no ha adjuntat), com a màxim 200 esborranys per usuari i
+  espai de treball (`413 too_large` per a un de nou que els superi).
+- Publicar amb `draft_id` (un camp opcional del cos de la publicació, [§8.3](/parla/ca/docs/protocol/conversations-and-messages/#writing)) que
+  anomena l'esborrany de l'usuari per a aquell mateix objectiu esborra
+  l'esborrany dins la transacció de la publicació. Un `draft_id` que no
+  anomena cap esborrany, o un d'un altre objectiu, s'ignora.
+- `draft_changed` (`conversation`, `thread_root`, `draft` o `null` quan
+  s'esborra) només va als sòcols de l'autor. El sòcol la petició del qual va fer
+  el canvi també el rep i el reconeix per `revision`, tret que el client hagi
+  anomenat la seva connexió: un sòcol obert amb `?connection=<id>`
+  (d'1 a 64 caràcters de `A-Z a-z 0-9 - _ .`) no rep els
+  esdeveniments `draft_changed` causats per una petició d'esborrany que porti el mateix id
+  a la capçalera opcional `X-Parla-Connection`. Un id mal format s'ignora
+  (s'avisa tothom). Els altres sòcols de l'usuari sempre s'avisen.
+- Els esborranys s'eliminen quan l'usuari marxa o és eliminat de la
+  conversa, i quan aquesta s'esborra.
+
+## 9.7 Barra lateral [#sidebar]
+
+Capacitats `stars`, `sections`. Tot això és per usuari i per
+espai de treball, retornat a l'`prefs` d'arrencada i anunciat només a aquell usuari.
+
+- **Estrelles** (`stars`). `PUT /conversations/{c}/star` i `DELETE` del mateix:
+  `204`, idempotent, només membres, com a màxim 500. Esdeveniment
+  `stars_changed { starred: [conversation ids] }` (la llista sencera, l'estrella
+  més antiga primer). Arrencada `prefs.starred`.
+- **Seccions** (`sections`). Una secció és `{ id, name, emoji?, conversations:
+[ids in order], collapsed, position }`. `name` fa d'1 a 40 caràcters, `emoji`
+  com a màxim 64 bytes, com a màxim 50 seccions de com a màxim 500 converses cadascuna.
+  Una conversa és en com a màxim una secció; afegir-la a una altra la mou.
+  Només s'hi poden afegir converses de les quals l'usuari sigui membre (`400`).
+  - `GET /sections` retorna `{ items: [Section] }` en ordre.
+  - `POST /sections` amb `{ name, emoji?, conversations? }`: `201`, la secció.
+  - `PATCH /sections/{id}` amb qualsevol de `name`, `emoji` (`null` l'esborra),
+    `collapsed`, `conversations` (la llista nova sencera): la secció.
+  - `DELETE /sections/{id}`: `204`. Les seves converses tornen a la
+    llista per defecte.
+  - `PUT /sections/order` amb `{ ids: [...] }`, una permutació de tots els ids de secció:
+    `204`; qualsevol altra cosa és `400`.
+  - Esdeveniment `sections_changed { sections: [Section] }` (totes, en ordre).
+    Arrencada `prefs.sections`.
+  - Marxar o ser eliminat d'una conversa, o esborrar-la, la treu
+    de les estrelles i seccions de l'usuari (amb els esdeveniments de dalt).
+- **Preferències de la barra lateral.** `PUT /prefs/sidebar` amb `{ sort?, only_unreads? }`
+  (`sort` és `alphabetical`, `recent` o `priority`) retorna les preferències.
+  Esdeveniment `sidebar_prefs_changed { sidebar }`. Arrencada `prefs.sidebar`.
+  El servidor les desa; com ordena el client la seva llista és cosa seva.
+
+## 9.8 Compartició [#sharing]
+
+- **Reenviament** (capacitat `forward`). Una publicació pot portar `forwarded: {
+conversation, ts }` que anomena un altre missatge. Qui publica ha de poder llegir
+  la font (`404 not_found` en cas contrari, i per a una font que s'ha esborrat o que no
+  és un missatge d'usuari o de webhook). La publicació pot no tenir text propi. No
+  es desa cap instantània: un missatge amb `forwarded` resol la referència per a
+  **cada lector, quan es llegeix** (historial, esdeveniments, resultats de cerca):
+  `forwarded: { conversation, ts, state, message? }` on `state` és
+  `ok` (amb `message`, la font tal com la veu aquell lector, ella mateixa sense
+  `forwarded`), `no_access` (el lector no pot llegir la font; l'embolcall porta una
+  `conversation` buida i `ts` 0, sense contingut ni cap fitxer) o `deleted` (la font ja no hi és). Els fitxers es mostren només dins d'una
+  font `ok`, així que reenviar mai comparteix un fitxer amb algú que no el pogués
+  veure ja. Un reenviament d'un reenviament apunta al missatge original.
+- **Enllaços permanents** (capacitat `permalinks`). El `uuid` d'un missatge ([§8.2](/parla/ca/docs/protocol/conversations-and-messages/#message-object)) és el seu
+  id d'enllaç permanent; la plantilla `permalink` del descobriment és `{public_url}/m/{uuid}`.
+  `GET /v1/permalinks/{uuid}` respon `{ workspace, conversation, ts,
+thread_root }` per a un lector que pot llegir el missatge, `404` en cas contrari
+  (també per a un missatge esborrat). `GET /m/{uuid}` no necessita iniciar la sessió i no revela
+  res: redirigeix (`302`) a `parla://m/{uuid}?origin={public_url}`.
+- **Paraules clau** (capacitat `keywords`). `PUT /prefs/keywords` amb `{ keywords:
+[...] }` (com a màxim 50, cadascuna d'1 a 50 caràcters; les buides i els
+  duplicats sense distinció de majúscules es descarten) retorna `{ keywords }`; arrencada `prefs.keywords`;
+  esdeveniment `keywords_changed { keywords }`. Un missatge el text del qual conté una paraula clau com
+  a paraula sencera (sense distinció de majúscules; una paraula acaba en un caràcter que no és una
+  lletra ni un dígit; una paraula clau de diverses paraules coincideix amb aquella frase) compta com una
+  menció per a aquell usuari: els mateixos comptadors i `mentions_changed` que qualsevol
+  menció. No en una conversa que l'usuari ha silenciat, no per als seus propis missatges,
+  no per a persones que no són membres. El servidor comprova com a màxim 500 membres
+  d'una conversa que tenen paraules clau per missatge; més enllà s'atura.
+- **Notificacions per correu electrònic** (capacitat `email_notifications`, present només quan el
+  servidor pot enviar correu electrònic). `PUT /prefs/email` amb `{ mode, delay_s? }` on
+  `mode` és `off` (per defecte), `mentions` (mencions i paraules clau) o
+  `all_direct` (també cada missatge de converses directes i de grup);
+  `delay_s` de 60 a 86400, per defecte 900. Arrencada `prefs.email_notifications`,
+  esdeveniment `email_prefs_changed`. Després d'un missatge que notifica, el servidor espera
+  `delay_s` i llavors envia un correu per usuari que llista, per conversa, quantes
+  mencions i missatges directes encara no s'han llegit, i només noms; el text
+  del missatge s'afegeix només quan el paràmetre de l'espai de treball `email_include_text` és cert
+  (per defecte fals). No s'envia res quan l'usuari ho ha llegit tot o té un sòcol
+  actiu (està actiu) en aquell moment, o ha silenciat la conversa. Un sol correu
+  cobreix tota una finestra. No molestar (una pausa o una programació) no reté
+  un resum: és correu ajornat, no una interrupció. El que atura una
+  notificació és el que la desactiva: una conversa silenciada, un nivell de conversa
+  `none` i un mode que no la demana (`off`, o `mentions`
+  per a un missatge directe simple); tot això es comprova quan la notificació
+  s'encua i una altra vegada quan es construeix el resum, de manera que un canvi fet durant la
+  finestra compta. Amb `all_direct`, un missatge d'un dels VIP de l'usuari
+  ([§9.1](/parla/ca/docs/protocol/people/)) compta com una notificació directa fins i tot en un canal. Una menció de
+  l'usuari en un document, i un comentari en un document que segueix ([§9.10](/parla/ca/docs/protocol/documents/)), es
+  llisten com una línia amb el nom del document (una menció, o una notificació directa
+  per a un comentari, amb les mateixes regles de mode). Un element de llista que
+  afecta l'usuari ([§9.40.5a](/parla/ca/docs/protocol/clips-polls-lists/#notifications-of-lists)) es llista com una línia amb el nom de la llista,
+  i compta com una menció per a `list_comment_mention` i com una notificació directa
+  per a `list_assigned`, `list_due` i `list_row_changed`, amb les mateixes regles de mode;
+  s'omet quan l'element ja s'ha llegit, la llista ja no és
+  llegible, o la conversa de la llista està silenciada o a nivell `none`.
+  Cada correu enllaça a
+  `{public_url}/v1/unsubscribe/{token}`: `GET` mostra una pàgina amb un botó, `POST`
+  posa el mode a `off`. El testimoni no desactiva res més.
+- `can.forward`, `can.keywords` no són polítiques; les capacitats són suficients.

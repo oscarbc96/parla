@@ -1,0 +1,35 @@
+---
+title: "Capabilities"
+description: "Capability strings and the core registry of version 1."
+---
+
+A capability is a lowercase string. Presence means the calls and events that
+name it work; absence means the client MUST hide the feature and MUST NOT
+call it (`422 unsupported` if it does).
+
+Core registry, version 1: `threads`, `thread_inbox`, `edit`, `delete`,
+`typing`, `presence`, `presence_watch`, `open_direct`, `member_lookup`,
+`user_groups`, `groups`, `search`, `files`, `custom_emoji`, `status`, `dnd`,
+`notify_prefs`, `pins`, `bookmarks`, `saved`, `scheduled_send`, `reminders`,
+`calls`, `calls_relay` ([§9.5.1](/parla/docs/protocol/calls/#the-media-relay), only when the server's own media relay is on), `call_guests` ([§9.5.2](/parla/docs/protocol/calls/#guests-from-a-link), with `calls_relay`), `call_e2ee` ([§9.5.3](/parla/docs/protocol/calls/#end-to-end-encryption-of-call-media), with `calls_relay`), `call_control` ([§9.5.4](/parla/docs/protocol/calls/#pointers-and-remote-control), with `call_e2ee`), `call_webinars` ([§9.5.5](/parla/docs/protocol/calls/#webinars), with `calls_relay` and `call_e2ee`), `admin`, `link_previews`, `drafts`, `stars`, `sections`, `forward`,
+`permalinks`, `keywords`, `email_notifications`, `bots`, `commands`,
+`event_subscriptions`, `interactive`, `auto_replies`, `documents`, `document_ops`, `clips`,
+`snippets`, `public_links` (only while the workspace setting allows it),
+`polls`, `lists`, `templates`, `bookmark_folders`, `analytics` ([§9.40](/parla/docs/protocol/clips-polls-lists/)),
+`activity`, `notification_settings`, `invite_requests` and `push` ([§9.60](/parla/docs/protocol/activity-and-settings/);
+`push` only when the operator configured a push sender), `email_posting`
+([§9.61](/parla/docs/protocol/email-and-access-logs/#posting-by-email), only when the operator configured the mail hand-off), `channel_managers`,
+`posting_rules` ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)), `read_all` ([§8.5](/parla/docs/protocol/conversations-and-messages/#read-state)), `notify_anyway`, `dnd_vips`,
+`profile_field_types` and `user_group_defaults` ([§9.1](/parla/docs/protocol/people/)), `file_content_search` ([§9.2.2](/parla/docs/protocol/files-and-search/#reading-and-previewing-files)),
+`reminders_for_others` ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)), `reaction_users` ([§8.3](/parla/docs/protocol/conversations-and-messages/#writing)), `people_filters`,
+`user_preferences` and `name_pronunciation` ([§9.1](/parla/docs/protocol/people/)), `notify_prefs_split` and
+`channel_browser_options` ([§8.6](/parla/docs/protocol/conversations-and-messages/#managing-conversations)), `file_titles` ([§9.2.1](/parla/docs/protocol/files-and-search/#file-rules)), `admin_channels` ([§11](/parla/docs/protocol/administration/), Channel list), `interactive_elements`
+([§9.9.4](/parla/docs/protocol/automation/#interactive-messages)), `modal_views` ([§9.12](/parla/docs/protocol/apps/#bot-surfaces)), `workflow_branches` and `workflow_actions` ([§9.11](/parla/docs/protocol/workflows/#workflows)),
+`server_languages` ([§6.4a](/parla/docs/protocol/conventions/#languages-of-the-servers-pages-and-mail)), `access_logs` ([§9.62](/parla/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)), `app_user_tokens` ([§9.13a](/parla/docs/protocol/apps/#apps-acting-for-a-member)),
+`workspace_deletion` ([§11](/parla/docs/protocol/administration/), Several workspaces), `invite_resend` ([§5.8](/parla/docs/protocol/authentication/#sessions-and-account-security), Invites),
+`more_app_events` ([§9.9.6](/parla/docs/protocol/automation/#more-events-for-subscriptions)), `app_message_blocks` ([§9.9.8](/parla/docs/protocol/automation/#messages-of-apps), [§5.5.2](/parla/docs/protocol/authentication/#webhook-administration)) and
+`app_view_actions` ([§9.12](/parla/docs/protocol/apps/#bot-surfaces)), `list_notifications` ([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists), [§9.60.1](/parla/docs/protocol/activity-and-settings/#activity)) and
+`workflow_app_steps` ([§9.11a](/parla/docs/protocol/workflows/#apps-in-workflows)).
+
+New core capabilities are added to this document. A capability containing a
+dot belongs to an extension ([§13](/parla/docs/protocol/extensions/)).

@@ -1,0 +1,409 @@
+---
+title: "Conversations and messages"
+description: "History, the message object, writing, threads, read state, managing conversations and rich text."
+---
+
+## 8.1 History [#history]
+
+`GET /conversations/{c}/messages?before={ts}&after={ts}&limit={n}`
+
+- Returns `{ "messages": [...], "has_more": true }`, **newest first**,
+  strictly between `after` and `before` (both optional). `limit` defaults to
+  50 and is capped by `limits.history_page`.
+- Top-level view: thread replies are not included unless they were
+  broadcast to the conversation.
+- `GET /conversations/{c}/messages/{ts}` returns one message.
+- The `around` form below returns a different shape:
+  `{ messages, has_more_before, has_more_after }`.
+- `GET /conversations/{c}/messages?around={ts}&limit={n}` returns up to
+  `limit` messages centred on `ts`, with `has_more_before` and
+  `has_more_after`. Used for jump-to-message.
+
+## 8.2 Message object [#message-object]
+
+```json
+{
+  "conversation": "c_01JD...",
+  "ts": 1763640200000000,
+  "uuid": "m_01JD...",
+  "author": "u_01JD...",
+  "content": {
+    "blocks": [
+      { "type": "paragraph", "inlines": [{ "type": "text", "text": "hello" }] }
+    ]
+  },
+  "text": "hello",
+  "thread_root": null,
+  "broadcast": false,
+  "reply_count": 0,
+  "latest_reply": null,
+  "reply_users": [],
+  "edited": null,
+  "client_msg_id": "6f1c...",
+  "reactions": [
+    { "emoji": ":+1:", "users": ["u_01JD..."], "count": 1, "me": false }
+  ],
+  "files": [],
+  "pinned": false,
+  "saved": false,
+  "kind": "user"
+}
+```
+
+A message that forwards another has `forwarded` ([§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)), resolved per viewer.
+
+- `content` is rich text ([§8.7](/parla/docs/protocol/conversations-and-messages/#rich-text)). `text` is the server-produced plain-text
+  form, always present, used for search, notifications and clients that do
+  not render a block type.
+- `files` holds full File objects ([§9.2](/parla/docs/protocol/files-and-search/#files)); a post request names them by id.
+- `uuid` is a stable id for permalinks and external references. Tombstones
+  MAY omit it. It is never used to
+  address a message.
+- `author` is `null` for system messages; `kind` is `user`, `system` (joins,
+  renames, topic changes; `content` describes them) or `webhook`.
+- A `webhook` message has no `author` and instead `webhook: { id, name,
+icon_url? }`, the webhook's name and icon (kept after the webhook is
+  revoked).
+- `reactions[].users` MAY be truncated; `count` and `me` (whether the
+  signed-in user reacted) are authoritative.
+- A deleted message that still has replies is returned as a tombstone:
+  `kind: "deleted"`, no `content`, empty `text`.
+
+## 8.3 Writing [#writing]
+
+| Call                                                        | Body                                                                                                                                                                                                                                  | Result                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /conversations/{c}/messages`                          | `content` or `text`, `thread_root`, `broadcast`, `files` (ids), `client_msg_id`, `forwarded` ([§9.8](/parla/docs/protocol/drafts-sidebar-sharing/#sharing)), `draft_id` ([§9.6](/parla/docs/protocol/drafts-sidebar-sharing/#drafts)) | `201` with the message                                                                                                                                                                                                                                                      |
+| `PATCH /conversations/{c}/messages/{ts}`                    | `content` or `text`                                                                                                                                                                                                                   | the message; `403 forbidden` outside `edit_window_s` or when not the author                                                                                                                                                                                                 |
+| `DELETE /conversations/{c}/messages/{ts}`                   | -                                                                                                                                                                                                                                     | `204`; authors may when `delete_own` is true, others when `can.delete_any` is                                                                                                                                                                                               |
+| `PUT /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                     | `204`, idempotent. `{emoji}` is the name with its colons (`:+1:`) or the Unicode sequence, percent-encoded                                                                                                                                                                  |
+| `DELETE /conversations/{c}/messages/{ts}/reactions/{emoji}` | -                                                                                                                                                                                                                                     | `204`, idempotent                                                                                                                                                                                                                                                           |
+| `GET /conversations/{c}/messages/{ts}/reactions/{emoji}`    | -                                                                                                                                                                                                                                     | `200` `{ items: [{ user, at }], next_cursor }`, oldest reaction first (`limit` default 50, at most 200, opaque `cursor`). Needs read access to the conversation and a live message (`404` otherwise); an emoji nobody used gives an empty list. Capability `reaction_users` |
+
+Reaction rules. A name is `:name:` with `name` of 1 to 64 characters from
+`[a-z0-9_+-]`; otherwise `{emoji}` must be a Unicode emoji sequence
+(pictographs, flags, keycaps, joiners, variation selectors, skin tones and
+tags; plain letters, digits and punctuation are not emoji). Anything else is
+`400 invalid_request` with `detail.field` `emoji`. Reacting needs membership
+of the conversation (`403 not_member` on a public channel, `404` on a
+private one) and a message that exists and is not deleted (`404`). A message
+carries at most `limits.reactions_per_message` different emoji (default 50):
+a new emoji past that is `413 too_large`, while joining an emoji already on
+the message is always allowed. Adding a reaction already made, or removing
+one not made, changes nothing and sends no event. Reactions are removed with
+their message. In a Message, `reactions` lists entries in the order each
+emoji was first used; `users` holds the first 20 reactors in order (the rest through the route above), while
+`count` and `me` (computed for the viewer, so two sockets can receive
+different frames for the same event) are exact. `reaction_changed` carries
+the whole entry as of delivery, with `count` 0 and no users once the last
+reaction goes.
+| `POST /conversations/{c}/typing` | `thread_root` | `204`; at most one signal per user and conversation every 3 s: extra calls are answered `204` and dropped without a signal; the sender never receives its own |
+
+A client sending only `text` gets a single paragraph. The server validates
+`content`, fills `text`, resolves mentions and returns the stored form. The
+poster receives its own message both as the HTTP response and as an event;
+`client_msg_id` lets it deduplicate.
+
+## 8.4 Threads [#threads]
+
+- `GET /conversations/{c}/threads/{root_ts}?after={ts}&limit={n}` returns
+  `{ messages, has_more }` with replies **oldest first**, the root first
+  when `after` is absent.
+- Replying is `POST .../messages` with `thread_root`. `broadcast: true` also
+  shows the reply in the conversation.
+- `GET /threads?cursor=` lists threads the user follows, newest activity
+  first, as items `{ conversation, root, unread_count, last_read }` where
+  `root` is the root message (capability `thread_inbox`). The event
+  `thread_inbox_changed` tells the client the list moved.
+- `PUT /conversations/{c}/threads/{root_ts}/follow` and `DELETE` of the same:
+  `204`, idempotent.
+
+Thread rules.
+
+- `thread_root` may name any message of the thread; a reply to a reply
+  attaches to the thread's root. The root must exist in the same
+  conversation (`404` otherwise); a deleted root that still has replies
+  (a tombstone) takes further replies. `broadcast` needs `thread_root`.
+- The root's `reply_count`, `latest_reply` and `reply_users` change in the
+  transaction of the reply and are announced with `thread_updated` to the
+  conversation. `reply_users` is the up to five most recent distinct
+  authors of replies, most recent first. Deleting a reply updates them the
+  same way; deleting the last reply of a tombstoned root removes the root.
+- A user follows a thread when they wrote its root, replied to it, are named
+  in a reply by a `user` or `user_group` mention (broadcasts do not follow),
+  or call `PUT .../follow`. `DELETE .../follow` stops it: later replies by
+  others do not bring it back, replying or being named again does.
+  Following starts caught up; the author of the root and the mentioned start
+  with the new reply unread; a replier who was caught up stays caught up.
+- `POST .../threads/{root_ts}/read` moves the user's marker in that thread
+  (backwards too, clamped to the conversation's newest message) and sends
+  `thread_read_marker` to the user's sockets. It does not follow the thread.
+- `GET /threads?limit=&cursor=` lists the followed threads that have at
+  least one reply, in conversations the user is in, newest reply first
+  (default 20, at most 100, `next_cursor` is opaque).
+  `unread_count` is the number of replies by other people after `last_read`.
+  `thread_inbox_changed` goes to every follower of a thread whose replies
+  change, and to a user who follows or unfollows.
+
+## 8.5 Read state [#read-state]
+
+- `POST /conversations/{c}/read` with `{ "ts": ... }` moves the read marker
+  (it may move backwards: "mark unread"). A `ts` past the newest message the
+  conversation has had is clamped to it, so a marker never covers messages
+  not yet posted. The user's own post advances their marker only when they
+  were caught up. `read_marker` goes to all the user's sockets and carries
+  `unread` and `mentions` as of delivery; the marker also recomputes
+  `mentions` (messages that mention the user after the new marker).
+- `POST /conversations/{c}/threads/{root_ts}/read` with `{ "ts": ... }`.
+- `POST /read-all` (capability `read_all`, empty body) marks everything the
+  user has in the workspace as read in one transaction: every conversation
+  that was unread or had mentions moves to its newest message, and every
+  followed thread with replies moves to its latest reply. It answers
+  `{ conversations, threads }`, the numbers that changed (nothing left to
+  do is `0, 0` and sends nothing). The events are one `read_marker` per
+  conversation that changed (the same event and payload as a single read) and
+  a single summarising `thread_inbox_changed` when any thread moved, to the
+  user's sockets only. Mentions are recounted and the `activity` feed is
+  untouched.
+- `GET /counts` returns `[{ conversation, latest, last_read, unread, mentions }]`
+  for every conversation of the user. It is called after a `reset` ([§10.3](/parla/docs/protocol/realtime/#reset)),
+  not on a timer.
+
+## 8.6 Managing conversations [#managing-conversations]
+
+| Call                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /conversations?filter=joinable&query=&cursor=`                      | Browse public channels                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `POST /conversations`                                                    | `kind`, `name`, `topic`, `member_ids`, `group_id`, `idempotency_key`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `POST /conversations/direct`                                             | `{ "user_ids": [...] }` opens or returns the direct or group conversation (capability `open_direct`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `GET /conversations/{c}`                                                 | One conversation as the caller sees it; `404` when not visible                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `PATCH /conversations/{c}`                                               | `name`, `topic`, `purpose`, `is_archived`, `group_id`, `kind`, `retention_days`, `posting`, `posting_users`, `posting_groups`, `thread_replies`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST /conversations/{c}/join`, `/leave`                                 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `GET /conversations/{c}/members?cursor=`                                 | Member ids                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `POST /conversations/{c}/members`, `DELETE .../members/{u}`              | Invite (`{ "user_ids": [...] }`), remove                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `PATCH /conversations/{c}/members/{u}`                                   | `{ "role": "manager" \| "member" }`: appoint or dismiss a conversation manager; returns the Conversation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `PUT /conversations/{c}/prefs`                                           | The user's `is_muted`, `is_open`, `notify_level`, `push_level` and `ignore_channel_mentions` (capabilities `notify_prefs`, `notify_prefs_split`). Absent fields are left alone. Returns `200` Conversation; `prefs_changed` (all current values) goes to the user's sockets when something changed. A level outside `default`, `all`, `mentions`, `none` is `400`. `push_level` is the level that applies to push notifications on phones; `default` follows `notify_level`. With `ignore_channel_mentions` true the user is not notified by `@channel`, `@here` or `@everyone` in the conversation (no mention count, badge, activity item or push); a mention that names them or one of their groups still counts. The Conversation shows `push_level` and `ignore_channel_mentions` only when they differ from `default` and false; mentions already recorded stay |
+| `GET /groups`, `POST /groups`, `PATCH /groups/{g}`, `DELETE /groups/{g}` | Conversation groups (capability `groups`); bodies take `name` and `position`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+Conversation rules.
+
+- **Direct and group.** `POST /conversations/direct` takes the other
+  people's ids; the caller is added. One other person returns the `direct`
+  conversation of the pair, two to eight a `group` conversation of exactly
+  that set (the order of ids does not matter), created on first use. No other
+  person (or only the caller's own id) is a conversation with yourself, a
+  `direct` whose `peer` is the caller. More than eight others, or someone who
+  is not in the workspace, is `400`. A `group` conversation has no stored
+  name: `name` is the other participants' display names (handle when empty),
+  sorted and joined with `, `, built for each viewer.
+- **Open and closed.** `is_open` is per user: closing a direct or group
+  conversation (`PUT .../prefs`) hides it from `conversations` and bootstrap.
+  Opening it again with `POST /conversations/direct`, or any new message in
+  it, reopens it for the users it was closed for, and each of them gets
+  `conversation_updated`.
+- **Channel names** are lower case letters, digits, `-` and `_`, 1 to 80
+  characters; upper case input is lower-cased, anything else is `400`. A name
+  is unique in the workspace among public and private channels, in any
+  case (`409 conflict`). Renaming needs a channel manager or an admin;
+  old names do not redirect.
+- **Topic and purpose** (2000 characters at most, `413 too_large` above) can
+  be changed by any member. Archiving, unarchiving, renaming, converting,
+  `posting` and its allow list, `thread_replies`, `group_id`, `retention_days`
+  and removing members need a conversation manager or a workspace owner or
+  admin (`403 forbidden`); `is_default`, making a private channel public and
+  deleting need an owner or admin; making a private channel public also needs
+  the admin to be a member of that channel (`403 forbidden` otherwise), so an
+  outside admin cannot read a private history by publishing it.
+- **Archive.** An archived conversation is read-only: posting is
+  `409 conflict`, joining is `409 conflict`, and it leaves the joinable list;
+  history, search and members stay readable and the conversation stays in the
+  members' list with `is_archived: true` (the client moves it out of the
+  sidebar). `PATCH` with the value it already has changes nothing and sends
+  nothing; other changes to an archived channel are `409` until it is
+  unarchived.
+- **Convert.** `PATCH {"kind": "private"}` turns a public channel private;
+  non-members lose access, members keep it. `PATCH {"kind": "channel"}` on a
+  private channel makes it public: a workspace owner or admin only (`403`
+  for a manager, who cannot expose a private history; the admin need not be a
+  member), the members stay, the whole history becomes readable and joinable
+  by the workspace (guests excepted), and a system message records it. It
+  does not become a default channel. A `group` or direct conversation never
+  converts to a public channel (`403` or `400`).
+- **Managers.** Every channel member has a conversation role, `member` or
+  `manager`; the creator of a channel (or of the group it was converted from)
+  is its first manager. `PATCH /conversations/{c}/members/{u}` with
+  `{"role": "manager"}` appoints and `{"role": "member"}` dismisses; it needs
+  a manager or an owner or admin (`403`), the target must be a member
+  (`404`), a guest cannot be a manager and a channel has at most 50 (`400`).
+  The last manager cannot be dismissed (`409`), and a manager cannot dismiss or
+  remove a member of a higher workspace rank (`403`). A member who becomes a
+  guest stops being a manager everywhere in the workspace.
+  The Conversation object lists `manager_ids`, and the change sends
+  `conversation_updated` (to the workspace for a public channel, else to the
+  members). Managers may do everything the previous bullets give them; owners
+  and admins keep all of it. The workspace setting `manage_channels`
+  (`managers`, the default, or `admins`) decides whether managers may act at
+  all: with `admins` only owners and admins rename, archive, change posting
+  rules, remove members and appoint managers. Topic and purpose stay open to
+  every member.
+- **Convert a group.** `PATCH {"kind": "private", "name": "..."}` on a
+  `group` conversation turns it into a private channel: `name` is required
+  (channel name rules above; a missing or bad one is `400`, a taken one
+  `409`), the members and the history are kept, the one-way rule holds (a
+  channel never becomes a group) and any member of the group may do it. Every
+  member gets `conversation_updated`; a system message records it.
+  Converting needs the `create_private` policy and membership: only a member
+  converts (a non-member admin neither converts nor renames a group). Members
+  added after the conversion see the whole history, including what was said
+  before it (a per-member history floor would touch every read path and is not
+  kept); clients should say so when a group is converted.
+- **Retention.** `PATCH {"retention_days": n}` sets how long messages of this
+  conversation are kept (1 to 36500; `null` means the workspace default). It
+  needs the permission `set_conversation_retention` ([§11](/parla/docs/protocol/administration/); `admins` by
+  default, `403` with `detail.policy` `set_conversation_retention`
+  otherwise, and in `policies.can`). `conversation_updated` carries the value
+  in the conversation's `policies.retention_days`; the purge ([§9.4.1](/parla/docs/protocol/kept-lists/#kept-list-rules)) already
+  honours it.
+- **Delete.** `DELETE /conversations/{c}` (owner or admin, `204`) removes the
+  conversation and its messages; every member (for a public channel, every
+  workspace member) gets `conversation_removed`.
+- **General and default channels.** The `is_general` channel cannot be left,
+  archived, made private, deleted, or have a member removed (`403`). Channels
+  with `is_default` (the general one always) are joined automatically by new
+  workspace members. `PATCH {"is_default": true}` is for public channels.
+- **Posting permission.** `PATCH {"posting": mode}` with `everyone`
+  (default), `admins` (an announcement channel), `managers` or `list`. Owners
+  and admins may always post; under `managers` so may the conversation's
+  managers; under `list` managers and the people in `posting_users` and the
+  members of the user groups in `posting_groups` too (arrays of ids, replaced
+  as a whole, at most 100 entries together, unknown ids `400`; they are kept
+  while the mode is something else). `thread_replies: true` leaves replies
+  in threads open to every member whatever the mode, except a reply sent to the
+  channel too (`broadcast`), which is a channel post. Members of a disabled
+  user group get no posting right from it. A restricted
+  conversation carries a `policies` override `{ "can": { "post": <bool> } }`
+  for the viewer (plus `reply` when `thread_replies` is on) and a `posting`
+  object `{ mode, users?, groups?, thread_replies? }`; posting by others
+  (replies included, unless `thread_replies`) is `403 forbidden` with
+  `detail.policy` `post`. Leaving a user group takes its channel posting
+  right away at once. The workspace policy `can.post` is true.
+- **Browse.** `GET /conversations?filter=joinable&query=&archived=&sort=&order=&cursor=&limit=`
+  lists public channels the user has not joined (default 50, at most 200);
+  `query` is a case-insensitive substring of the name, topic or purpose.
+  `archived` is `exclude` (default: unarchived only), `include` or `only`
+  (archived channels show `is_archived`; they cannot be joined). `sort` is
+  `name` (default, ascending), `members` (member count) or `created`; `members`
+  and `created` list the largest and newest first. `order` (`asc` or `desc`)
+  reverses the default. Ties break by id, and the cursor keeps the order. With
+  `sort=members` the counts may change between two pages, so a channel can
+  then appear on two pages or be skipped; the other sorts are stable while
+  channels come and go. Any other value is `400`, and
+  the three options need `filter=joinable` (`400` otherwise). Capability
+  `channel_browser_options`. `GET .../members?cursor=&limit=` pages member ids in
+  join order (default 100, at most 500). Cursors are opaque.
+- **Invite and remove.** Any member may invite to a public channel; for a
+  private one `policies.can.invite` is needed (`403`, `detail.policy`
+  `invite`). Guests never invite. Removing someone else needs a manager or an
+  owner or admin (see Managers), and an owner or admin who is not in the
+  channel may remove its members from a public or a private channel when the
+  token has scope `admin` (as for the other changes an admin makes there;
+  direct and group conversations stay private to their members); anybody may
+  leave.
+- **Guests.** A user with role `guest` sees only the conversations they were
+  added to: public channels they are not in are neither readable, joinable nor
+  browsable (`403` on browse and join, `404` on reading), and their creation
+  and changes are not sent to the guest. Guests cannot create channels.
+- **Conversation groups.** `GET /groups` (members) returns a page; `POST`,
+  `PATCH` and `DELETE` are for owners and admins. Deleting a group moves its
+  conversations to the top level (`conversation_updated` for each, then
+  `group_removed`). Creating or changing one sends `group_updated`.
+- **System messages.** Joining, leaving, being added or removed, renaming,
+  topic and purpose changes, archiving, unarchiving and converting (to private
+  or to public) post a
+  message with `kind: "system"` and no `author` to the conversation. Its
+  `content` is one paragraph whose inlines are `user` inlines for the people
+  involved and `text` inlines for the words, so a client can render the names
+  from its member cache; `text` is the same sentence in plain English. The
+  acting user stays caught up: a system message about their own action is
+  never unread for them.
+
+## 8.7 Rich text [#rich-text]
+
+`content` is `{ "blocks": [Block] }`.
+
+| Block `type` | Fields                                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `paragraph`  | `inlines`                                                                                                                        |
+| `heading`    | `inlines`, `level` (1 to 3)                                                                                                      |
+| `quote`      | `blocks`                                                                                                                         |
+| `code`       | `text`, `language`                                                                                                               |
+| `list`       | `style` (`bullet` or `ordered`), `start`, `items` (each `{ inlines, indent }`; nesting is by `indent`, as in the client's model) |
+| `divider`    | -                                                                                                                                |
+| `image`      | `file` (file id), `alt`, `width`, `height`                                                                                       |
+| `table`      | `rows` (rows of cells, each a list of inlines), `header` (boolean: the first row is a header)                                    |
+| `card`       | `title`, `url`, `description`, `image_url`, `site` (link previews, set by the server)                                            |
+| `call`       | `call_id`, `kind` (call cards, set by the server)                                                                                |
+| `checklist`  | `items` (each `{ inlines, checked, indent }`; documents, [§9.10](/parla/docs/protocol/documents/))                               |
+| `actions`    | `elements` (buttons and menus; bots and webhooks only, [§9.9.4](/parla/docs/protocol/automation/#interactive-messages))          |
+
+| Inline `type`  | Fields                                                        |
+| -------------- | ------------------------------------------------------------- |
+| `text`         | `text`, `style` (`bold`, `italic`, `strike`, `code` booleans) |
+| `link`         | `url`, `inlines`                                              |
+| `user`         | `id`                                                          |
+| `conversation` | `id`                                                          |
+| `user_group`   | `id`                                                          |
+| `broadcast`    | `scope` (`here`, `channel`, `everyone`)                       |
+| `emoji`        | `name` (`:name:`), or `unicode`                               |
+| `date`         | `ts`, `format`                                                |
+| `line_break`   | -                                                             |
+
+Mention rules. A message mentions the people its `user` inlines name, the
+members of the `user_group` inlines it holds, and for a `broadcast` inline:
+`channel` every member of the conversation, `here` the members who are
+active when the message is committed: a live event socket, not idle (ten
+minutes without an `active` frame, [§9.1](/parla/docs/protocol/people/) Presence) and not away by their own
+setting (an edit that keeps `here` keeps who it reached and does not add
+people who became active since); `channel` and `everyone` are not changed by
+presence, `everyone` every
+member of the conversation, and only in the conversation marked `is_general`
+(`400` elsewhere). The author never counts. Only members are notified: a
+mention does not add anyone to a conversation. Any broadcast inline needs
+`policies.can.use_broadcast` (`403 forbidden`, `detail.policy`
+`use_broadcast`), on edits as well. The server stores the recipients and
+keeps each member's `mentions` equal to the number of mentioning messages
+after their read marker, so it follows posts, edits that add or remove a
+mention, deletes and read markers; `mentions_changed` goes only to the user
+whose count changed, with `ts` of the message that caused it. A thread reply
+counts like any message and, for `user` and `user_group` mentions, also
+makes the user a follower ([§8.4](/parla/docs/protocol/conversations-and-messages/#threads)).
+
+**Link previews** (capability `link_previews`). After a message with links is
+posted or edited, the server MAY fetch up to a few of its `http`/`https` links
+(three by default) and attach one `card` block per link at the end of the
+message `content`, then send `message_updated`. Cards are never part of what a
+client sends; an edit replaces them. `card.image_url` is always a URL on the
+server (`GET {api_url}/v1/workspaces/{w}/previews/{sha256}`, bearer token,
+`nosniff`, PNG, JPEG, GIF or WebP only), never a third-party address, so a
+client never contacts the linked site. A link to a message of the same
+organisation (`{permalink}` form `{api_url}/m/{uuid}`) is not fetched: the card
+is built when the message is read, for that reader, and only when the reader
+may read the target (title is the author, `description` an excerpt, `site` the
+conversation as `#name`); readers who may not see the target get no card. The
+author or a workspace admin removes cards with `DELETE
+/v1/workspaces/{w}/conversations/{c}/messages/{ts}/previews` (all cards) or
+`...?url=<link>` (one); it answers `204`, sends `message_updated`, and an edit
+does not bring a removed card back. An admin turns previews on or off for a
+workspace with `GET`/`PUT /v1/workspaces/{w}/admin/link-previews`
+(`{ "enabled": bool }`). A server that does not fetch, or whose operator
+switched previews off, omits the capability. The fetch rules are in [§15](/parla/docs/protocol/security/#security-considerations).
+
+Rules: a renderer that meets an unknown block or inline type MUST show the
+message's `text` for that message rather than drop content. Servers MUST
+reject `card` and `call` blocks from clients, MUST reject images that are
+not uploaded files, and MUST reject `link.url` values whose scheme is not
+`http`, `https` or `mailto`. Mentions are the `user`,
+`user_group` and `broadcast` inlines; the server derives notifications from
+them and from nothing else (no parsing of `@` in text). Interactive
+controls are the `actions` block of [§9.9.4](/parla/docs/protocol/automation/#interactive-messages); `checklist` is for documents ([§9.10](/parla/docs/protocol/documents/)).
+Servers MUST also reject `actions` blocks from anyone but bots and webhooks.

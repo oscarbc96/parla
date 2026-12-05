@@ -31,6 +31,7 @@ fn huddle(c: &str, who: &[&str], started: i64) -> Huddle {
         started,
         created_by: who.first().map(|u| uid(u)),
         is_dm: false,
+        webinar: None,
     }
 }
 

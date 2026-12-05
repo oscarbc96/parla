@@ -1,0 +1,150 @@
+---
+title: Llamadas y relé de medios
+description: El relé de medios integrado, WebTransport y WebSocket, los enlaces de invitado y la página de unión, y el cifrado de extremo a extremo.
+---
+
+Las llamadas están desactivadas hasta que eliges cómo viajan los medios:
+
+- `media.relay = true`: el propio servidor transporta los medios de las
+  llamadas, desde este único proceso. Es la opción habitual.
+- `media.url` y `media.key`: un servidor de medios externo transporta los
+  medios; el servidor solo firma para él tokens de sala de corta duración
+  (`media.token_ttl_seconds`), y los medios nunca pasan por este servidor.
+
+Las dos opciones no se pueden combinar. Los administradores del espacio de
+trabajo pueden seguir desactivando las llamadas para un espacio de trabajo o un
+canal.
+
+## El relé de medios
+
+```toml
+[media]
+relay = true
+webtransport_listen = "0.0.0.0:4433"
+tls_cert_file = "/etc/ssl/chat.example.org/fullchain.pem"
+tls_key_file = "/etc/ssl/chat.example.org/privkey.pem"
+```
+
+El relé reenvía los paquetes de cada llamada solo entre las personas de esa
+llamada. No se guarda ni se graba nada. Las salas y las sesiones solo existen
+mientras haya personas conectadas; una persona cuya última conexión de medios
+lleva veinte segundos caída ha salido de la llamada, y una llamada en la que no
+queda nadie termina. Un reinicio corta todas las conexiones, y los clientes
+vuelven a unirse.
+
+### Transportes
+
+- **WebTransport** (HTTP/3 sobre QUIC) es el transporte principal. Define
+  `media.webtransport_listen` con una dirección UDP y abre ese puerto UDP en el
+  cortafuegos; el proxy inverso no lo transporta. El propio servidor termina TLS
+  en ese puerto, así que apunta `media.tls_cert_file` y `media.tls_key_file` a
+  un certificado en el que confíen los navegadores (los archivos que usa tu
+  proxy). Los archivos se vuelven a leer cuando cambian; el primer cliente tras
+  una renovación puede ver todavía el certificado antiguo. Define
+  `media.webtransport_url` si los clientes llegan al puerto por una dirección
+  distinta del host de la URL pública. Sin estas claves, o si los archivos no se
+  pueden leer al iniciar, WebTransport queda desactivado.
+- **WebSocket** está siempre activo y va por el listener principal en
+  `/v1/media/{call}`: el proxy inverso debe pasar la actualización, como para el
+  socket de eventos, con un tiempo de espera de lectura mayor que una llamada en
+  silencio. Los medios sobre TCP sufren con la pérdida de paquetes, así que es
+  la alternativa de respaldo.
+
+Los medios van cifrados en tránsito en ambos transportes (TLS 1.3).
+
+### Límites y ancho de banda
+
+Cada cámara se envía a todas las demás personas, así que el tráfico crece con
+el cuadrado del número de personas que envían vídeo. Los valores
+predeterminados (50 personas, 9 cámaras, 2 pantallas compartidas, 2500 kbit/s
+por emisor) permiten que una llamada grande mueva alrededor de un gigabit por
+segundo. Define `media.call_bitrate_kbps` y `media.org_bitrate_kbps` para acotar
+el total: por encima de un límite, el vídeo se descarta antes que el audio y se
+rechaza una nueva cámara o pantalla compartida. Los demás límites son
+`media.max_people`, `media.max_video_senders`, `media.max_screen_shares`,
+`media.max_sessions_per_person`, `media.max_bitrate_kbps` y
+`media.max_packet_bytes`; consulta
+[Configuración](/parla/es/docs/server/configuration/#media). Un receptor que no
+da abasto pierde paquetes, nunca memoria del servidor.
+
+### Seminarios web
+
+Un seminario web es una llamada de un canal con un escenario (anfitriones y
+ponentes) y un público de asistentes que miran, escuchan, levantan la mano,
+reaccionan y hacen preguntas. Los asistentes no envían medios: el relé les
+reenvía el escenario y descarta todo lo que envían, así que un seminario web
+cuesta más o menos una llamada del tamaño del escenario más una copia saliente
+de los medios del escenario por asistente. El escenario se limita a
+`media.max_people`; el público, miembros e invitados juntos, a
+`media.webinar_attendees` (500 por defecto, como mucho 900). Las preguntas y sus
+votos se guardan con la llamada y se van con ella. Quién puede iniciar un
+seminario web lo decide el ajuste del espacio de trabajo `call_webinars`
+(`off`, `admins`, `managers` o `members`; por defecto `managers`).
+
+## Cifrado de extremo a extremo
+
+Las llamadas a través del relé tienen cifrado de extremo a extremo. El audio, el
+vídeo y las pantallas compartidas se cifran en el dispositivo del emisor y se
+descifran en los dispositivos de los receptores con claves acordadas entre esos
+dispositivos (MLS para las claves, SFrame para los medios); el servidor solo
+transmite los mensajes del intercambio de claves y nunca tiene ninguna clave,
+así que el relé reenvía medios que no puede leer. No hay ningún ajuste para
+desactivarlo, ni en el servidor ni en la aplicación. Las llamadas a través de un
+servidor de medios externo (`media.url`) no lo usan.
+
+Los punteros y el control remoto durante una pantalla compartida viajan por el
+relé de la misma manera: se sellan en el dispositivo del emisor como los
+medios, así que el servidor no puede leerlos, y el relé los reenvía solo entre
+los miembros de la llamada, nunca a un invitado ni desde un invitado.
+
+## Enlaces de invitado y la página de unión
+
+Un enlace de invitado permite que una persona sin cuenta se una a una llamada
+desde `<public_url>/call/<code>` en un navegador. Los invitados esperan hasta
+que un miembro de la llamada los admite. Los enlaces de invitado necesitan el
+relé de medios y la página de unión, un paquete WebAssembly integrado en el
+binario del servidor tras la feature de cargo `guest-page`. Un servidor
+compilado sin ella no tiene enlaces de invitado: la dirección del enlace
+responde `404` con "Guest links are not available on this server".
+
+Compilarla requiere el target de Rust `wasm32-unknown-unknown`, `git` y acceso a
+la red la primera vez:
+
+```sh
+mise run server:guest-page
+cd server && cargo build --release -p parla_server --features guest-page
+```
+
+El primer comando compila el paquete en `apps/call-guest/dist` (unos 3 MB),
+comprobando cada dependencia con `cargo deny`; el segundo lo integra.
+
+Qué debes saber al servirla:
+
+- La página se sirve desde el mismo origen que el servidor. Sus recursos están
+  en `/call/assets/` y se guardan en caché durante un año; la página en sí no se
+  guarda nunca en caché.
+- Dos archivos tienen nombres fijos en la raíz del sitio, porque la biblioteca
+  del navegador los descarga de ahí: `/mic_encoder_worklet.js` y
+  `/mic_encoder_bg.wasm`. Con un prefijo de ruta en la URL pública, el proxy
+  inverso también debe pasar estas dos rutas raíz al servidor.
+- La Content-Security-Policy de la página solo permite scripts del servidor,
+  ningún script en línea, y conexiones solo a las rutas de invitado, al relé de
+  medios y a sus propios recursos. No define ni envía ninguna cookie.
+- Navegadores: versiones actuales de Chrome, Edge, Brave y Safari. Cuando falta
+  una función del navegador necesaria, como en Firefox, la página lo indica y
+  pide otro navegador. Sin WebTransport usa WebSocket.
+- En el formulario de entrada, activar el micrófono o la cámara se lo pide al
+  navegador en ese momento y muestra una vista previa o un medidor de nivel, así
+  que el aviso de permiso llega antes de la llamada. Si el navegador lo
+  rechaza, el botón vuelve a desactivarse y el invitado puede entrar igualmente
+  a escuchar.
+- Los invitados participan en el cifrado de extremo a extremo de la llamada
+  igual que los miembros.
+- En un webinar, el invitado entra en el público: la página no pide micrófono
+  ni cámara y no envía nada. Muestra el escenario, cuántas personas lo ven,
+  Levantar la mano, las reacciones y las preguntas (preguntar, si se quiere de
+  forma anónima, y votar). Cuando un anfitrión sube al invitado al escenario,
+  la página pide el micrófono, empieza silenciada y dice «You are on stage»;
+  al volver al público, detiene el micrófono y la cámara.
+- Sin analíticas: la página no envía nada a terceros, y sus registros solo van
+  a la consola del navegador (añade `?debug` a la dirección para ver más).

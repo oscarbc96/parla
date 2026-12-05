@@ -1,0 +1,185 @@
+---
+title: Import and export
+description: The portable archive format, moving an organisation between servers or storage back ends, and importing a channel-json chat export.
+---
+
+`parla-server export` writes a portable, versioned archive of the
+organisation; `parla-server import` reads it. Use them to move to another
+server, to move between SQLite and PostgreSQL storage, or to keep a copy in an
+open format. For day-to-day backups use
+[`parla-server backup`](/parla/docs/server/backup/) instead.
+
+## Export
+
+```sh
+parla-server export /backups/parla-export.tar
+parla-server export /backups/team --workspace W123 --since 2026-01-01T00:00:00Z --no-files
+```
+
+- The archive is a directory, or a plain tar file when the path ends in
+  `.tar`. Nothing in it is compressed or encrypted: compress and encrypt it
+  with tools you trust.
+- Export reads one consistent snapshot and streams it, so it is safe while the
+  server runs and its memory use does not grow with the organisation. An
+  existing output path is refused.
+- `--workspace` exports one workspace. `--since` (microseconds since the Unix
+  epoch, or an RFC 3339 time) keeps messages, with their reactions and pins,
+  from then on. `--no-files` leaves out files, attachments and image emoji.
+- Passwords, tokens, second factors, passkeys and sessions are never exported,
+  nor are sign-in records, the integration log or app grants.
+
+Exports can also be started through the server's API: organisation owners
+export the organisation, workspace owners and admins a workspace's public
+channels, and members their own data. Those run in the background and give a
+download link that works once (sent by email when mail is configured).
+Finished archives are removed after seven days.
+
+## Import
+
+```sh
+parla-server import /backups/parla-export.tar --dry-run
+parla-server import /backups/parla-export.tar
+```
+
+Stop the server first: import takes the data directory's lock. The whole
+import is one transaction, so it lands completely or not at all; `--dry-run`
+runs everything, prints the report and rolls back. Import writes to the
+storage the configuration names, SQLite or PostgreSQL.
+
+- **Running it again is safe.** Every source id is recorded, so a second run of
+  the same import adds nothing that already exists. `--source LABEL` names the
+  mapping; use the same label to import a later export of the same source.
+- **People** are matched by `--map-users FILE` (a JSON object from a source
+  user's id, email or handle to a local user's id or email), then by email
+  address. Anyone else is created deactivated, with no credentials, until an
+  admin invites or reactivates them. Existing accounts are never changed.
+- **Roles.** Without `--keep-roles` every created account is a plain member;
+  with it, accounts the import creates keep their workspace roles. An existing
+  person's role is never raised.
+- **Link domains** of apps arrive pending unless `--approve-link-domains`.
+- **Channels** with the same name in the same workspace merge into the existing
+  one. Messages keep their order and authors.
+- **Checks.** Every record is checked like a new post; a bad record is skipped
+  and counted, and the first fifty reasons are printed. Files must match their
+  SHA-256, and messages dated more than an hour in the future are skipped.
+- Connected clients reset and reload after an import.
+
+Email posting addresses are not carried over (only their hashes are stored);
+create new ones after an import.
+
+## Archive layout
+
+```text
+manifest.json            written last; its absence means an incomplete export
+workspaces.jsonl
+users.jsonl
+memberships.jsonl
+conversations.jsonl
+conversation_members.jsonl
+files.jsonl
+messages.jsonl
+reactions.jsonl
+pins.jsonl
+emoji.jsonl
+user_groups.jsonl
+bookmarks.jsonl
+documents.jsonl
+document_revisions.jsonl
+lists.jsonl
+list_rows.jsonl
+list_row_comments.jsonl
+link_domains.jsonl
+settings.jsonl
+blobs/<sha256>           file bytes, named by their SHA-256
+```
+
+Each `.jsonl` file holds one JSON object per line. Times are microseconds since
+the Unix epoch. Unknown fields are ignored on import, so newer servers can add
+fields; a file a reader does not know is optional. `manifest.json` names the
+format and version, the source organisation, the export's scope, the record
+counts and the SHA-256 of every file:
+
+```json
+{
+  "format": "parla-archive",
+  "version": 1,
+  "created": 1790000000000000,
+  "server_version": "0.0.0",
+  "source": "o_...",
+  "scope": {
+    "workspace": null,
+    "since": null,
+    "no_files": false,
+    "member_export": false,
+    "public_only": false
+  },
+  "counts": { "messages": 1200 },
+  "files": { "messages.jsonl": "<sha256 hex of the file>" },
+  "blobs": 12,
+  "blob_bytes": 345678
+}
+```
+
+Import refuses a count or hash that does not match, a file whose bytes do not
+hash to its name, and a version newer than the server reads. A tar archive is
+unpacked by a strict reader inside the data directory: absolute paths, `..`,
+links, unknown names, duplicates and oversized entries refuse the archive.
+
+## Importing a channel-json export
+
+`parla-server import --format channel-json <folder or zip>` reads a generic
+chat export: one folder per channel, one JSON file per day, and two files at
+the top.
+
+```text
+export/
+  users.json
+  channels.json
+  general/2024-01-02.json
+  general/2024-01-03.json
+  secret/2024-01-03.json
+```
+
+Stop the server first, and add `--dry-run` to see the report without changing
+anything.
+
+`users.json` is a list of people:
+
+| Field               | Meaning                                                    |
+| ------------------- | ---------------------------------------------------------- |
+| `id`                | Source id, used by the other files.                        |
+| `name`              | Handle. Lower-cased and made unique.                       |
+| `real_name`         | Display name (also read from `profile.real_name`).         |
+| `email`             | Matches an existing account (case-insensitive) or is kept. |
+| `deleted`, `is_bot` | Optional flags.                                            |
+
+`channels.json` is a list of channels: `id`, `name` (also the folder name),
+`is_private`, `is_archived`, `topic` and `purpose` (text or `{ "value": ... }`),
+`members` (source user ids) and `created` (seconds). A folder with no entry
+becomes a public channel of that name.
+
+A day file is a list of messages (or `{ "messages": [...] }`):
+
+| Field       | Meaning                                                                                                                                                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ts`        | `seconds.micros` as a string; kept as the message time.                                                                                                                                                                                              |
+| `user`      | Source user id. An unknown id creates a deactivated placeholder person.                                                                                                                                                                              |
+| `text`      | Text with the markup below.                                                                                                                                                                                                                          |
+| `thread_ts` | `ts` of the thread parent. A missing parent leaves a normal message.                                                                                                                                                                                 |
+| `subtype`   | `thread_broadcast` and `me_message` are normal messages. `channel_join`, `channel_leave`, `channel_topic`, `channel_purpose`, `channel_name`, `channel_archive` and `channel_unarchive` become system notes. Other subtypes are skipped and counted. |
+| `edited`    | Any object marks the message edited; `edited.ts` is its time.                                                                                                                                                                                        |
+| `reactions` | `[{ "name": "tada", "users": ["U1"] }]`.                                                                                                                                                                                                             |
+| `files`     | `[{ "name", "url" }]`. Files are never downloaded: each becomes a link at the end of the message.                                                                                                                                                    |
+
+The markup understood is `*bold*`, `_italic_`, `~strike~`, `` `code` ``, fenced
+code blocks, `> quote` lines, `<https://example.org|label>` links (`http`,
+`https` and `mailto` only), `<@ID>` person mentions, `<#ID|name>` channel
+mentions, `<!here>`, `<!channel>`, `<!everyone>`, `:emoji:` and the entities
+`&amp;`, `&lt;` and `&gt;`. Anything else stays text.
+
+People are matched by email, else created deactivated until invited, and all
+join the first workspace. A second run adds nothing that already exists.
+Malformed files, symbolic links, bad timestamps and messages dated more than an
+hour in the future are skipped and counted. Limits: 64 MiB per file, 5 million
+messages, 1 million people, 100 000 channels; a zip may hold at most 4 GiB of
+`.json` entries.

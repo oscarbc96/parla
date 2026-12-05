@@ -102,7 +102,7 @@ impl Api {
 }
 
 /// The clear fields of a media packet stamped as `sender`, as the guest page
-/// maps them (`server/guest-page/src/e2ee.rs`).
+/// maps them (`apps/call-guest/src/e2ee.rs`).
 fn clear_fields<'a>(sender: &'a [u8], p: &'a MediaPacket) -> Option<ClearFields<'a>> {
     let kind = MediaKind::from_proto(p.media_type.value())?;
     let audio = p.audio_metadata.as_ref();

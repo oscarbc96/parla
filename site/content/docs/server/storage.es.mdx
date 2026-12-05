@@ -1,0 +1,108 @@
+---
+title: Almacenamiento
+description: PostgreSQL en lugar de SQLite, almacenamiento de objetos para los archivos y cifrado en reposo.
+---
+
+Por defecto, el servidor guarda su base de datos en un archivo SQLite y los
+archivos subidos en el directorio de datos. Ambos pueden trasladarse: la base de
+datos a PostgreSQL y los archivos a un almacén de objetos compatible con S3.
+
+## PostgreSQL
+
+```toml
+[storage]
+backend = "postgres"
+postgres_url_file = "/etc/parla/postgres-url"
+postgres_pool = 8
+postgres_tls = "require"
+```
+
+`storage.backend = "postgres"` guarda la base de datos en PostgreSQL 15 o
+posterior. Todas las funciones están disponibles y la búsqueda de texto completo
+usa la búsqueda de texto propia de PostgreSQL. `storage.postgres_url` es la
+cadena de conexión (`postgresql://user:password@host:5432/dbname`); léela de un
+archivo con `postgres_url_file`. `postgres_tls = "require"` verifica el
+certificado de la base de datos con las raíces del sistema; `disable` es solo
+para una red de confianza.
+
+- `parla-server migrate` y `parla-server doctor` también funcionan con
+  PostgreSQL; el esquema se migra cuando se inicia `serve`, salvo que pases
+  `--no-migrate`.
+- Haz la copia de seguridad y la restauración de la base de datos con las
+  herramientas propias de PostgreSQL (`pg_dump` y `pg_restore`, o copias de
+  seguridad físicas). `parla-server backup` y `restore` solo gestionan SQLite y
+  se niegan a ejecutarse con almacenamiento PostgreSQL.
+- `parla-server export` e `import` funcionan con ambos, así que trasladan una
+  organización de SQLite a PostgreSQL o al revés; consulta
+  [Importación y exportación](/parla/es/docs/server/import-export/).
+- Ejecuta un solo proceso de servidor sobre una base de datos: no se admiten dos
+  procesos sobre la misma base de datos.
+
+## Almacenamiento de objetos para los archivos
+
+```toml
+[blobs]
+backend = "s3"
+s3_endpoint = "https://objects.example.org"
+s3_region = "us-east-1"
+s3_bucket = "parla"
+s3_prefix = "parla/"
+s3_access_key_file = "/etc/parla/s3-access-key"
+s3_secret_key_file = "/etc/parla/s3-secret-key"
+```
+
+`blobs.backend = "s3"` guarda el contenido de los archivos en cualquier almacén
+de objetos compatible con S3. El bucket debe existir. `s3_path_style` (por
+defecto `true`) direcciona el bucket como `endpoint/bucket/key`; defínelo como
+`false` para `bucket.endpoint/key`. `s3_sse` pide además al almacén que cifre.
+Los archivos grandes y los archivos de exportación se suben en partes de
+`s3_part_size_mib` MiB. Ejecuta `parla-server doctor` para comprobar que el
+bucket responde y que se aceptan las credenciales. El cifrado en reposo se
+aplica por encima de cualquiera de los dos backends, con las mismas claves.
+
+## Cifrado en reposo
+
+Está desactivado salvo que se defina `encryption.master_key` (`doctor` indica
+cuál es el caso). Con una clave, el servidor cifra los archivos subidos, sella
+los secretos que debe volver a leer (como los secretos de las aplicaciones de
+autenticación y los secretos de firma de las suscripciones a eventos) y añade
+una pimienta a los hashes de las contraseñas. El servidor no cifra la base de
+datos en sí (el texto de los mensajes, los nombres, el índice de búsqueda,
+incluido el texto extraído de los archivos): para eso, ponla en un volumen
+cifrado.
+
+1. Crea una clave y guárdala fuera del directorio de datos, con una copia en
+   otro lugar. Sin ella, los archivos no se pueden leer.
+
+   ```sh
+   head -c 32 /dev/urandom | base64 > /etc/parla/master.key
+   chmod 600 /etc/parla/master.key
+   ```
+
+2. Define `encryption.master_key_file = "/etc/parla/master.key"` (o
+   `PARLA_SERVER_ENCRYPTION_MASTER_KEY_FILE`).
+3. Para los datos escritos antes de que existiera la clave: detén el servidor y
+   ejecuta `parla-server admin rotate-key`. Sella los secretos en texto plano,
+   cifra los archivos antiguos y compacta la base de datos para que el texto
+   plano antiguo desaparezca del archivo. Hasta entonces, ambos tipos se leen
+   tal como están (`doctor` muestra la mezcla), y los hashes de las contraseñas
+   se actualizan uno a uno en el siguiente inicio de sesión.
+
+Haz la copia de seguridad de la clave por separado de las copias de seguridad
+de los datos: una copia de seguridad contiene los archivos cifrados y las
+claves de datos envueltas, y no sirve de nada sin la clave. Una clave incorrecta
+o ausente detiene el servidor al iniciar con un error que nombra el ajuste y
+nunca muestra la clave.
+
+### Rotar la clave maestra
+
+1. Pon la nueva clave en `encryption.master_key` y la antigua en
+   `encryption.previous_master_keys`.
+2. Detén el servidor y ejecuta `parla-server admin rotate-key`. Vuelve a
+   envolver las claves de datos con la nueva clave y no reescribe ningún
+   archivo.
+3. Quita la clave antigua de la configuración.
+
+`rotate-key --new-data-key` inicia además una nueva generación de claves de
+datos: los archivos y secretos nuevos la usan, y los anteriores se siguen
+leyendo con las suyas.

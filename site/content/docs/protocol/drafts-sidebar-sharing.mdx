@@ -1,0 +1,136 @@
+---
+title: "Drafts, sidebar and sharing"
+description: "Drafts that follow the user, sidebar sections and sharing messages."
+---
+
+## 9.6 Drafts [#drafts]
+
+Capability `drafts`. A draft is unsent text a user is composing, kept on the
+server so every device of the user shows it. There is at most one per user,
+conversation and thread root (`thread_root` absent means the conversation
+itself). A draft is private to its author.
+
+- Draft: `{ id, conversation, thread_root?, content?, text, files: [ids],
+revision, updated }`. `id` is stable for that target.
+- `PUT /conversations/{c}/draft` with `{ thread_root?, content?, text?,
+files?, revision? }` stores the draft and returns it (`200`). `revision` is
+  the revision the client edited from (absent when it believes there is no
+  draft). If the stored draft has another revision, or there is none and the
+  client sent one, the answer is `409 conflict` with `detail.draft` holding
+  the current draft (or `null`); the client merges and retries with that
+  revision. Otherwise the new `revision` is the old one plus one. The
+  conversation must be one the user is a member of.
+- `GET /conversations/{c}/draft?thread_root=` returns one draft (`404` if
+  none). `DELETE` of the same is `204`, idempotent.
+- `GET /drafts?limit=&cursor=` pages the user's drafts, most recently updated
+  first (default 50, at most 200).
+- Limits: `text` at most `limits.message_bytes`, at most `limits.files_per_message`
+  file ids (files the user uploaded and has not attached yet), at most 200 drafts per user and
+  workspace (`413 too_large` for a new one past that).
+- Posting with `draft_id` (an optional field of the post body, [§8.3](/parla/docs/protocol/conversations-and-messages/#writing)) naming
+  the user's draft for that same target deletes the draft in the
+  transaction of the post. A `draft_id` that names no draft, or one for
+  another target, is ignored.
+- `draft_changed` (`conversation`, `thread_root`, `draft` or `null` when
+  deleted) goes to the author's sockets only. The socket whose request made
+  the change receives it too and recognises it by `revision`, unless the
+  client named its connection: a socket opened with `?connection=<id>`
+  (1 to 64 characters of `A-Z a-z 0-9 - _ .`) is not sent the
+  `draft_changed` events caused by a draft request that carries the same id
+  in the optional `X-Parla-Connection` header. A malformed id is ignored
+  (everyone is told). Other sockets of the user are always told.
+- Drafts are removed when the user leaves or is removed from the
+  conversation, and when it is deleted.
+
+## 9.7 Sidebar [#sidebar]
+
+Capabilities `stars`, `sections`. All of this is per user and per
+workspace, returned in bootstrap `prefs` and announced only to that user.
+
+- **Stars** (`stars`). `PUT /conversations/{c}/star` and `DELETE` of the same:
+  `204`, idempotent, members only, at most 500. Event
+  `stars_changed { starred: [conversation ids] }` (the whole list, oldest
+  star first). Bootstrap `prefs.starred`.
+- **Sections** (`sections`). A section is `{ id, name, emoji?, conversations:
+[ids in order], collapsed, position }`. `name` is 1 to 40 characters, `emoji`
+  at most 64 bytes, at most 50 sections of at most 500 conversations each.
+  A conversation sits in at most one section; adding it to another moves it.
+  Only conversations the user is a member of may be added (`400`).
+  - `GET /sections` returns `{ items: [Section] }` in order.
+  - `POST /sections` with `{ name, emoji?, conversations? }`: `201`, the section.
+  - `PATCH /sections/{id}` with any of `name`, `emoji` (`null` clears),
+    `collapsed`, `conversations` (the full new list): the section.
+  - `DELETE /sections/{id}`: `204`. Its conversations return to the
+    default list.
+  - `PUT /sections/order` with `{ ids: [...] }`, a permutation of every section id:
+    `204`; anything else is `400`.
+  - Event `sections_changed { sections: [Section] }` (all of them, in order).
+    Bootstrap `prefs.sections`.
+  - Leaving or being removed from a conversation, or its deletion, removes
+    it from the user's stars and sections (with the events above).
+- **Sidebar preferences.** `PUT /prefs/sidebar` with `{ sort?, only_unreads? }`
+  (`sort` is `alphabetical`, `recent` or `priority`) returns the preferences.
+  Event `sidebar_prefs_changed { sidebar }`. Bootstrap `prefs.sidebar`.
+  The server stores them; how the client orders its list is its business.
+
+## 9.8 Sharing [#sharing]
+
+- **Forwarding** (capability `forward`). A post may carry `forwarded: {
+conversation, ts }` naming another message. The poster must be able to read
+  the source (`404 not_found` otherwise, and for a source that is deleted or not
+  a user or webhook message). The post may have no text of its own. No
+  snapshot is stored: a message with `forwarded` resolves the reference for
+  **each viewer, when it is read** (history, events, search results):
+  `forwarded: { conversation, ts, state, message? }` where `state` is
+  `ok` (with `message`, the source as that viewer sees it, itself without
+  `forwarded`), `no_access` (the viewer cannot read the source; the stub carries an
+  empty `conversation` and `ts` 0, no content and no file) or `deleted` (the source is gone). Files are shown only inside an
+  `ok` source, so forwarding never shares a file with someone who could not
+  already see it. A forward of a forward points at the original message.
+- **Permalinks** (capability `permalinks`). `uuid` of a message ([§8.2](/parla/docs/protocol/conversations-and-messages/#message-object)) is its
+  permalink id; the discovery `permalink` template is `{public_url}/m/{uuid}`.
+  `GET /v1/permalinks/{uuid}` answers `{ workspace, conversation, ts,
+thread_root }` for a viewer who can read the message, `404` otherwise
+  (also for a deleted message). `GET /m/{uuid}` needs no sign-in and reveals
+  nothing: it redirects (`302`) to `parla://m/{uuid}?origin={public_url}`.
+- **Keywords** (capability `keywords`). `PUT /prefs/keywords` with `{ keywords:
+[...] }` (at most 50, each 1 to 50 characters; blanks and case-insensitive
+  duplicates are dropped) returns `{ keywords }`; bootstrap `prefs.keywords`;
+  event `keywords_changed { keywords }`. A message whose text contains a keyword as
+  a whole word (case-insensitive; a word ends at a character that is not a
+  letter or digit; a keyword of several words matches that phrase) counts as a
+  mention for that user: the same counters and `mentions_changed` as any
+  mention. Not in a conversation the user muted, not for their own messages,
+  not for people who are not members. The server checks at most 500 members
+  of a conversation that have keywords per message; past that it stops.
+- **Email notifications** (capability `email_notifications`, present only when the
+  server can send email). `PUT /prefs/email` with `{ mode, delay_s? }` where
+  `mode` is `off` (default), `mentions` (mentions and keywords) or
+  `all_direct` (also every message in direct and group conversations);
+  `delay_s` 60 to 86400, default 900. Bootstrap `prefs.email_notifications`,
+  event `email_prefs_changed`. After a notifying message the server waits
+  `delay_s`, then sends one email per user listing, per conversation, how many
+  mentions and direct messages are still unread, and names only; the message
+  text is added only when the workspace setting `email_include_text` is true
+  (default false). Nothing is sent when the user read it all or has a live
+  socket (is active) at that moment, or muted the conversation. One email
+  covers a whole window. Do-not-disturb (a snooze or a schedule) does not hold
+  a digest back: it is delayed mail, not an interruption. What stops a
+  notification is what turns it off: a muted conversation, a conversation
+  level of `none`, and a mode that does not ask for it (`off`, or `mentions`
+  for a plain direct message); all of these are checked when the notification
+  is queued and again when the digest is built, so a change made during the
+  window counts. With `all_direct`, a message from one of the user's VIPs
+  ([§9.1](/parla/docs/protocol/people/)) counts as a direct notification even in a channel. A mention of the
+  user in a document, and a comment on a document they follow ([§9.10](/parla/docs/protocol/documents/)), are
+  listed as a line named after the document (a mention, or a direct
+  notification for a comment, with the same mode rules). A list item that
+  concerns the user ([§9.40.5a](/parla/docs/protocol/clips-polls-lists/#notifications-of-lists)) is listed as a line named after the list,
+  counting as a mention for `list_comment_mention` and as a direct
+  notification for `list_assigned`, `list_due` and `list_row_changed`, with
+  the same mode rules; it is left out once the item was read, the list is no
+  longer readable, or the list's conversation is muted or at level `none`.
+  Each email links to
+  `{public_url}/v1/unsubscribe/{token}`: `GET` shows a page with a button, `POST`
+  sets the mode to `off`. The token turns off nothing else.
+- `can.forward`, `can.keywords` are not policies; the capabilities are enough.

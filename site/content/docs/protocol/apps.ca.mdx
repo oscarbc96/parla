@@ -1,0 +1,357 @@
+---
+title: "Superfícies d'aplicacions i integracions"
+description: "Modals de bot, pestanyes d'inici i dreceres, integracions instal·lables i aplicacions que actuen per a un membre."
+---
+
+## 9.12 Superfícies de bot (`bot_modals`, `bot_home`, `bot_shortcuts`) [#bot-surfaces]
+
+Només per a bots; cada capacitat és independent. Una persona mai no crida el
+costat de bot d'aquests camins (`403`/`404`).
+
+- **Modals (`bot_modals`).** Un bot respon a un identificador de comanda o
+  d'interacció ([§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands), [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages))
+  amb `POST /responses/{handle}` `{ mode: "modal", modal }` on `modal` és
+  `{ title, fields, submit_label?, callback?,
+private_metadata? }`: `title` d'1 a 80 caràcters, `fields` com als formularis
+  de [§9.11](/parla/ca/docs/protocol/workflows/#workflows), `submit_label` com a màxim 25, `callback` com a
+  màxim 100 i `private_metadata` com a màxim 2000 caràcters (retornat al bot
+  sense canvis). Una descripció no vàlida és `400` amb `detail.field`. El
+  servidor envia a la persona que invoca l'esdeveniment efímer `form_opened`
+  ([§9.11](/parla/ca/docs/protocol/workflows/#workflows)) amb `source: {
+kind: "bot", bot }` i un identificador d'un sol ús que caduca al cap de 10
+  minuts. Obrir un modal consumeix una resposta de l'identificador.
+  `POST /forms/{handle}` valida `values` segons les regles dels camps i, si
+  tot va bé, lliura al bot un esdeveniment `interaction`
+  `{ interaction, kind: "modal_submit", user, form:
+{ callback, private_metadata }, values, response, deadline }`, on `response`
+  és un identificador com a [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages) (30 minuts, 5 respostes), i
+  respon `202`.
+- **Blocs i controls en una vista (`app_view_actions`).** La descripció d'un
+  modal també pot portar `blocks`: com a màxim 50 de `section`, `context`,
+  `divider`, una imatge per adreça i `actions`
+  ([§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages), [§9.9.8](/parla/ca/docs/protocol/automation/#messages-of-apps)), amb
+  identificadors de control únics a la vista i com a màxim 25 controls i 10
+  imatges per adreça. Una vista només de blocs pot deixar `fields` buit. Els
+  blocs són als esdeveniments `form_opened`, `form_updated` i `form_errors`
+  (`blocks`), i una actualització els substitueix. Un `select` o
+  `multi_select` pot donar `options_query: {
+min_length? }` (d'1 a 10, per defecte 1) en lloc d'una llista d'opcions (una
+  llista, si es dona, és una primera pàgina); això val en una vista i en un
+  missatge (més avall). Les imatges d'una vista les serveix `GET
+/forms/{handle}/images/{n}` (per a la persona a qui es va obrir la vista; les
+  regles de [§9.9.8](/parla/ca/docs/protocol/automation/#messages-of-apps): es demanen quan cal, a través de
+  l'obtenidor de previsualitzacions, mai en obrir la vista).
+- **`view_action`.** `POST /forms/{handle}/actions/{action}` amb `{ hash,
+value?, values? }`: la persona a qui es va obrir la vista ha fet servir un
+  control (qualsevol altre sol·licitant és `404`; una vista caducada o tancada,
+  `410`). `hash` HA DE ser el hash actual de la vista; si no, `409 conflict` i
+  no es lliura res; una vista sota una altra de la seva pila no accepta accions
+  (`409`). El valor es comprova com en un clic
+  ([§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)); un select amb `options_query` accepta
+  qualsevol valor d'1 a 200 caràcters, i un multi select, valors diferents. Els
+  clics es limiten a 10 en una ràfega i 1 per segon per persona (`429`). La
+  crida respon `202 { interaction }` i lliura al bot `interaction` `{
+interaction, kind: "view_action", user, conversation?, form: { callback,
+private_metadata, view, hash, depth }, action: { id, kind, value, values? },
+response, deadline }`, signat i lliurat com les altres interaccions (`503`
+  quan el bot no escolta). El bot respon amb `PUT /views/{view}` i el `hash`
+  que se li va enviar.
+- **Opcions des del bot.** `POST /forms/{handle}/options` amb `{ action,
+query, hash }` per a un select amb `options_query`: `query` és com a mínim
+  `min_length` i com a màxim 200 caràcters (`400`), `action` anomena un select
+  d'aquest tipus (`400`, desconegut `404`), `hash` és obligatori (`400` quan
+  falta) i HA DE ser l'actual (`409`). El servidor envia la primera subscripció
+  activa del bot per a `interaction`
+  ([§9.9.3](/parla/ca/docs/protocol/automation/#delivery-to-bots-and-event-subscriptions), les mateixes regles d'adreça i
+  signatura, un intent i cap reintent) el cos
+  `{ id, type: "interaction", workspace, time, data: { type: "interaction",
+interaction, kind: "options_query", user, query, conversation?, form: {
+callback, private_metadata, view, hash, depth }, action: { id, kind } } }`
+  i espera com a màxim 3 segons. El bot respon `2xx` amb `{ options: [{
+value, label, description? }] }`: com a màxim 100 opcions (les que sobren
+  es retallen), `value` d'1 a 200, `label` d'1 a 75 i `description` com a màxim 75
+  caràcters, valors diferents. La crida respon `200 { options }`. Qualsevol
+  altra cosa (cap endpoint, un estat d'error, una adreça refusada, una
+  resposta dolenta, cap resposta a temps) continua sent `200`, amb
+  `options: []` i `error`: `timeout`, `unavailable` o `invalid_response`.
+  Limitat a 10 en una ràfega i 5 per segon per persona (`429`).
+  `DELETE /forms/{handle}` lliura `{ kind: "modal_cancel", ... }` sense
+  `values`. Els errors de lliurament són com a [§9.9.2](/parla/ca/docs/protocol/automation/#slash-commands) (`503`
+  quan el bot no escolta; el formulari continua obert). El bot pot respondre a
+  l'identificador de l'enviament amb
+  `{ mode: "modal_errors", errors: { field: message } }`: el formulari es
+  reobre per a aquesta persona amb l'esdeveniment efímer
+  `form_errors { form, errors, title, fields, submit_label, expires }`, on
+  `form` és un identificador **nou** d'un sol ús (el vell queda gastat), o amb
+  qualsevol altre mode com abans. L'identificador només respon a l'enviament del qual
+  prové: després que un `modal_update` hagi substituït aquella vista, el mateix
+  identificador és `400` per a `modal_errors`, de manera que una vista mai no
+  té dues còpies vives.
+- **Opcions en un missatge.** `POST /conversations/{c}/messages/{ts}/options`
+  amb `{ action, query, hash }` fa el mateix per a un `select` o `multi_select`
+  d'un missatge (un element `actions` o un accessori de secció) que tingui
+  `options_query`. Qui crida HA DE poder llegir la conversa (`404` altrament);
+  `hash` és obligatori i anomena el missatge tal com és ara: la seva hora
+  `edited` com a cadena decimal, `"0"` quan no s'ha editat mai (`409` quan és
+  obsolet). El missatge HA DE ser d'una aplicació (`400` per al d'una persona o
+  d'un webhook); `query` i `action` es comproven com en una vista; l'anada i
+  tornada, el límit de 3 segons, la resposta i el límit de freqüència són els
+  de `POST /forms/{handle}/options`. L'aplicació rep la interacció
+  `options_query` amb `form: null` i `message:
+{ conversation, ts, hash }`. Àmbit `chat_write`.
+- **Vistes: actualitzar, apilar, tancar (`modal_views`).** Cada modal és una
+  **vista** amb un identificador `view` estable (`vw_...`) i un `hash`, que
+  canvia a cada substitució; `form_opened` (i `form_errors`) porten `view`, `hash` i `depth`
+  (1 per a una primera vista), i respondre amb `modal` retorna `{ ok, view,
+hash }`. Un bot només toca les seves pròpies vistes (`404` per a una altra,
+  per a una de desconeguda o tancada, i per a una persona).
+  - _Actualitzar._ `PUT /views/{view}` amb `{ modal, hash? }` (`modal` com
+    abans) substitueix el títol, els camps, l'etiqueta d'enviament, el callback
+    i les metadades de la vista i respon `{ view, hash }` amb el hash nou. Amb
+    un `hash` que no és el de la vista actual és `409 conflict` i no canvia
+    res (una actualització perduda); sense cap, la substitució és
+    incondicional. Els clients de la persona reben l'esdeveniment efímer
+    `form_updated { view, hash, depth, title,
+fields, submit_label, expires, form? }` i conserven l'identificador de la
+    vista; una substitució obté 10 minuts més. El mateix a través d'un
+    identificador de resposta: `POST /responses/{handle}` amb
+    `{ mode: "modal_update", view?, hash?,
+modal }`, on `view` es pot ometre quan
+    l'identificador respon a un `modal_submit` (aleshores anomena la vista
+    enviada). Actualitzar una vista que ja s'ha enviat la reobre amb un
+    identificador **nou**, enviat com a `form` a `form_updated`, i el vell
+    queda gastat.
+  - _Apilar._ `POST /views/{view}/push` amb `{ modal }`, o `{ mode:
+"modal_push", view?, modal }` en un identificador, obre una vista nova a
+    sobre de la pila on és `view`: `form_opened` amb el `view` nou, `depth` 2 o 3. Una pila té com a màxim **3** vistes; una quarta, o un push sota la
+    vista que és a dalt, és `409 conflict`. Una vista que s'ha enviat queda a la
+    pila sota la que s'hi ha apilat.
+  - _Tancar._ La persona tanca la vista de dalt amb `DELETE /forms/{handle}`:
+    la vista surt de la pila i el bot rep `modal_cancel` amb `form.view`,
+    `form.depth` i `form.cleared` (les vistes que té a sobre, que es tanquen
+    amb ella, de dalt a baix; buit per a la vista de dalt). Tancar una vista
+    que no és a dalt tanca tot el que té a sobre. Els clients de la persona
+    reben l'esdeveniment efímer
+    `form_closed { view, reason: "cancelled", depth }` per a cada vista que es
+    tanca. Només es POT enviar la vista de dalt (`409`); els altres
+    identificadors esperen. L'enviament (`modal_submit`) ara porta `form.view`,
+    `form.hash` i `form.depth`. Les vistes d'una pila caduquen 10 minuts
+    després del seu darrer canvi i una vista que s'ha enviat compta a la seva
+    pila fins aleshores.
+- **Vista d'inici (`bot_home`).** `PUT /bots/{id}/home` (una vista per
+  defecte) i `PUT
+/bots/{id}/home/{user}` (la vista d'una persona) amb `{ content }` (contingut
+  enriquit amb `actions`, [§8.7](/parla/ca/docs/protocol/conversations-and-messages/#rich-text), [§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages); com a màxim 64 KiB) pel
+  mateix bot o el seu propietari (àmbit `write`); `204`. `GET /bots/{id}/home`
+  retorna `{ bot,
+content, updated }` per a qui crida (la seva pròpia vista, si no la per
+  defecte, i si no `404`) i envia al bot l'esdeveniment efímer
+  `home_opened { user }` (limitat a un per persona i bot cada 10 segons; cap
+  resposta quan el bot no escolta). `POST /bots/{id}/home/actions/{action_id}`
+  `{ value?
+}` fa clic en un control de la vista de qui crida, lliurat al bot com `{ kind:
+"home_action", user, action, response, deadline }`.
+- **Dreceres (`bot_shortcuts`).** Un bot en registra amb `POST /shortcuts` `{
+id, kind, name, description?, bot? }` (`kind` `global` o `message`; `id` d'1
+  a 64 caràcters de `a-z`, `0-9`, `_`, `-`, `.`; `name` com a màxim 40;
+  `description` com a màxim 100; àmbit `commands`; un propietari o
+  administrador nomena `bot`; com a màxim 20 per bot; `409` per a un id
+  duplicat), n'elimina amb `DELETE /shortcuts/{bot}/{id}` (`204`), i tothom les
+  llista amb `GET /shortcuts` (`{ items: [{ bot, id,
+kind, name, description }] }`). L'esdeveniment `shortcuts_changed` (a l'espai
+  de treball) indica als clients que tornin a obtenir les dades.
+  `POST /shortcuts/{bot}/{id}/invoke` `{ conversation?, message_ts? }` lliura
+  al bot `interaction` `{ kind:
+"shortcut", shortcut, user, conversation?, message?, response, deadline }` i
+  respon `202 { interaction }`. Una drecera de missatge necessita `conversation`
+  i `message_ts` i qui la invoca HA DE poder llegir aquest missatge (`404`
+  altrament); l'esdeveniment aleshores porta el missatge tal com el bot el pot
+  veure només quan el bot és membre de la conversa; si no, només `{ ts }`. Les
+  invocacions es limiten com els clics
+  ([§9.9.4](/parla/ca/docs/protocol/automation/#interactive-messages)).
+- Eliminar un bot ([§9.9.1](/parla/ca/docs/protocol/automation/#bots)) n'elimina les dreceres, les vistes
+  d'inici i els modals oberts.
+
+## 9.13 Integracions instal·lables (`integrations`) [#installable-integrations]
+
+**Regles de seguretat (additives, tercera ronda).** El bot d'una integració
+obté testimonis només mitjançant l'intercanvi OAuth, amb àmbits mai més amplis
+que els concedits: les persones no poden encunyar ni rotar els seus testimonis
+(`403`). Només un administrador o l'instal·lador original reinstal·la una
+integració, i només un administrador en POT ampliar els àmbits. Un codi
+bescanviat dues vegades revoca el testimoni que va emetre.
+`/workspaces/{w}/integrations/...` necessita l'àmbit `admin` en un testimoni
+d'accés personal (i el mateix val per aprovar o denegar una sol·licitud
+d'invitació; llistar les pròpies i enviar-les continuen sent `read` i `write`).
+El formulari de consentiment porta un camp `req` ocult, un resum de la petició
+que mostra (client, redirecció, àmbits, estat, repte): `allow` i `deny` amb un
+`req` obsolet, per exemple després d'un segon `authorize` en una altra pestanya,
+responen `400`.
+
+Un programa de tercers que actua com un sol bot en un sol espai de treball,
+instal·lat mitjançant un consentiment OAuth. El flux de client de primera part
+([§5.3](/parla/ca/docs/protocol/authentication/#scopes)) no canvia.
+
+- **Registre.** `POST /integrations/clients` `{ name, description?,
+redirect_uris, scopes }` (administradors de l'espai de treball; `201`) retorna
+  `{ id,
+name, description, redirect_uris, scopes, created, client_secret }`; `id`
+  comença per `ic_`, `client_secret` (`ics_` i 43 caràcters aleatoris) es mostra
+  només ara i a `POST /integrations/clients/{id}/rotate` i s'emmagatzema només
+  com a hash. `redirect_uris` són d'1 a 5 URL `https` absolutes sense fragment
+  ni credencials (`http://127.0.0.1` només per a desenvolupament quan el
+  servidor ho permet) i cadascuna es compara **exactament**. `scopes` provenen
+  de la llista de més avall. `GET /integrations/clients`,
+  `DELETE /integrations/clients/{id}` (la desinstal·la primer, `204`). Com a
+  màxim 20 clients per espai de treball.
+- **Àmbits.** Els àmbits amb nom de [§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes) només (qualsevol altre nom és `400`);
+  `admin` no s'ofereix mai. La pàgina de consentiment i la llista de clients
+  (`scope_descriptions`: `{ scope: { en, es,
+ca } }`) donen a cada àmbit una descripció simple d'una línia en les tres
+  llengües del servidor. `PATCH /integrations/clients/{id}` els estreny
+  ([§5.3.1](/parla/ca/docs/protocol/authentication/#named-scopes)).
+- **Consentiment.** L'endpoint d'autorització `GET /oauth/authorize`
+  ([§5.3](/parla/ca/docs/protocol/authentication/#scopes)) accepta `client_id` d'una integració, un
+  `redirect_uri` registrat exactament, `state` (obligatori), PKCE `S256`
+  (obligatori) i `scope` (un subconjunt dels àmbits del client; buit vol dir
+  tots). Després d'iniciar la sessió, la persona veu una pàgina de consentiment
+  que anomena la integració, l'espai de treball i cada àmbit amb paraules, amb
+  un formulari protegit pel testimoni CSRF de la sessió (una publicació sense
+  ell es refusa). L'aprovació la fa un administrador de l'espai de treball, o
+  qualsevol membre quan el permís `install_integrations`
+  ([§11](/parla/ca/docs/protocol/administration/), per defecte `admins`) és `members`; qui no
+  en té permís veu el refús i la redirecció porta `error=access_denied`. L'aprovació
+  redirigeix amb `code`, `state` i `iss`; la denegació, amb
+  `error=access_denied`.
+- **Instal·lació.** `POST /oauth/token` amb `grant_type=authorization_code`,
+  `client_id`, `client_secret`, `code`, `code_verifier`, `redirect_uri` i,
+  opcionalment, `scope` (mai més ampli que els àmbits concedits; si no,
+  `invalid_scope`) instal·la la integració: el servidor crea un bot
+  (identificador a partir del nom del client), un testimoni limitat als àmbits
+  concedits i la fila de la instal·lació. El secret es compara en temps
+  constant; un secret incorrecte és `401 invalid_client`. La resposta és `{
+access_token, token_type: "Bearer", scope, workspace, bot, installation }`
+  sense testimoni de refresc. Una segona aprovació del mateix client
+  substitueix el testimoni i els àmbits del mateix bot.
+- **Gestió.** `GET /integrations` llista `{ items: [{ id, client, name, bot,
+scopes, installed_by, created }] }` per als administradors (un membre veu les
+  que ha instal·lat); `DELETE /integrations/{id}` (`204`, administradors i
+  l'instal·lador) revoca el testimoni, elimina el bot com a
+  [§9.9.1](/parla/ca/docs/protocol/automation/#bots) amb les seves comandes, dreceres i subscripcions. Un
+  bot instal·lat així no té cap altre testimoni; si el propietari del bot
+  marxa, es revoca com a [§9.9.1](/parla/ca/docs/protocol/automation/#bots).
+- **Sol·licituds d'aplicació.** Quan `install_integrations` no és `members`,
+  un membre (no un convidat) que no té permís per instal·lar ho pot demanar:
+  `POST /integrations/requests` amb `{ client, scopes?, reason? }` (`scopes`
+  dins dels del client, per defecte tots; `reason` com a màxim 500 caràcters)
+  respon `201 { id, requester, client,
+client_name, reason, scopes, state: "pending", created }`; `409` quan qui
+  crida POT instal·lar directament o ja té una sol·licitud pendent per al
+  client, `404` per a un client desconegut, `400` per a àmbits més amplis,
+  `429` més enllà de 10 al dia. `GET /integrations/requests?state=` (`pending` per
+  defecte; `approved`, `denied`, `all`) les llista per als administradors i,
+  per als membres, les seves pròpies.
+  `POST /integrations/requests/{id}/approve` (`{ scopes? }`, un subconjunt dels
+  sol·licitats: "o menys") instal·la la integració per a qui la sol·licita amb
+  aquests àmbits (el bot és propietat de qui la sol·licita) i respon la
+  sol·licitud amb `installation`; qui la sol·licita aleshores completa la
+  pàgina de consentiment de l'aplicació
+  ([§9.13](/parla/ca/docs/protocol/apps/#installable-integrations) Consentiment), que té oberta perquè té la
+  instal·lació, i no POT ampliar els àmbits.
+  `POST /integrations/requests/{id}/deny` pren `{
+note? }`. Decidir és cosa dels administradors (`403` altrament, `409` quan ja
+  s'ha decidit). Els administradors reben `integration_request_added { id }` i
+  qui ha sol·licitat i els administradors reben
+  `integration_request_decided { id, state }` (durable, a aquests usuaris).
+- **Aplicacions que actuen per a un membre (`app_user_tokens`, [§9.13a](/parla/ca/docs/protocol/apps/#apps-acting-for-a-member)).** Vegeu més avall.
+- **Límits d'una integració.** És un bot ([§9.9.1](/parla/ca/docs/protocol/automation/#bots)): només llegeix
+  les converses de les quals és membre, el seu testimoni només porta els àmbits
+  concedits i mai `admin`, i una crida fora d'ells és `403` amb `detail.scope`.
+
+## 9.13a Aplicacions que actuen per a un membre (`app_user_tokens`) [#apps-acting-for-a-member]
+
+Una aplicació (un client d'integració, [§9.13](/parla/ca/docs/protocol/apps/#installable-integrations)) pot demanar a un membre
+un testimoni amb àmbit d'usuari que li permeti actuar en nom seu, mitjançant el
+mateix flux de codi que l'inici de sessió
+([§5.1](/parla/ca/docs/protocol/authentication/#flow)) i que la instal·lació de [§9.13](/parla/ca/docs/protocol/apps/#installable-integrations).
+
+- **Àmbits.** Un client registra `user_scopes` (amb `POST
+/integrations/clients`; `scopes` aleshores pot ser buit, però no tots dos)
+  d'aquest conjunt documentat: `status_write` (`PUT /v1/me/status`),
+  `search_read` (`GET
+.../search/messages|files|conversations`), `post_as_user` (`POST
+.../conversations/{c}/messages`) i `conversations_read` (`GET
+.../conversations`). Qualsevol altra cosa és `400`. Els clients llisten
+  `user_scopes` i `approved`.
+- **Consentiment.** `GET /oauth/authorize` pren `user_scope` (un subconjunt dels
+  del client, separat per espais) en lloc de `scope`; tots dos alhora, un àmbit
+  desconegut o no registrat, o el client d'escriptori demanant-ho, redirigeixen
+  amb `error=invalid_scope`. L'adreça de redirecció es compara exactament amb
+  una de registrada; l'estat i PKCE `S256` són obligatoris com a
+  [§9.13](/parla/ca/docs/protocol/apps/#installable-integrations). Després d'iniciar la sessió, el membre veu
+  una pàgina que anomena l'aplicació, l'espai de treball i cada àmbit amb
+  paraules (l'espai de treball HA DE ser un on sigui), i `allow` o `deny`, amb
+  les proteccions CSRF i de resum de petició de
+  [§9.13](/parla/ca/docs/protocol/apps/#installable-integrations). Un membre d'un altre espai de treball, un espai
+  de treball que ha desactivat les concessions, o una aplicació no aprovada
+  quan cal aprovació reben `error=access_denied`.
+- **Intercanvi.** `POST /oauth/token` amb `grant_type=authorization_code`,
+  `client_id`, `client_secret`, `code`, `code_verifier`, `redirect_uri` i
+  opcionalment un `scope` més estret; respon `{ access_token, token_type, scope,
+workspace, user, grant }`. El codi és d'un sol ús (un segon ús revoca el
+  testimoni que va emetre), caduca com tots els codis, i un secret, verificador
+  o adreça de redirecció incorrectes donen `invalid_client`/`invalid_grant`;
+  demanar un `scope` més ampli és `invalid_scope`. El testimoni (`parla_ut_` i
+  43 caràcters) no té testimoni de refresc i s'emmagatzema només com a hash
+  SHA-256. Un membre té una concessió activa per aplicació (una nova aprovació
+  substitueix l'antiga) i com a màxim 50 en total.
+- **Què pot fer un testimoni.** Només les crides dels quatre àmbits més
+  `GET /v1/session`, a l'espai de treball on es va concedir, com el membre i
+  sota els seus drets: tota la resta, administració inclosa, és `403` amb
+  `detail.scope` (l'àmbit que li falta, o buit quan cap àmbit no serviria).
+  Deixa de funcionar (`401` `token_revoked`) quan es revoca, quan el membre es
+  desactiva o s'elimina de l'espai de treball, o quan s'elimina l'aplicació.
+  També deixa de funcionar (`401 token_revoked`) mentre el paràmetre de l'espai
+  de treball `app_user_tokens` és `off`, o és `approved` i es retira
+  l'aprovació de l'aplicació; la concessió es conserva, així que el testimoni
+  torna a funcionar quan es restaura el paràmetre o l'aprovació. Totes les
+  maneres d'acabar amb tot l'accés d'un membre (un restabliment de contrasenya
+  o de segon factor per part d'un administrador, un propietari de
+  l'organització o l'operador, tancar la sessió a tot arreu i l'eliminació de
+  l'últim espai de treball) revoquen també els seus testimonis d'usuari.
+  Igualment ho fan els canvis propis del membre que conserven un dispositiu:
+  canviar la contrasenya, tancar la sessió als altres dispositius
+  (`keep_current=true`) i confirmar una adreça de correu electrònic nova; només
+  sobreviu la sessió de dispositiu que ho va fer. Cada revocació escriu
+  l'esdeveniment `app_grant_revoked` (lliurat als sòcols connectats del membre,
+  com `{ type, id, client, user, by }`) i una entrada del registre
+  d'integracions amb l'actor que ha actuat: el membre, l'administrador, o
+  `operator` per a la línia de comandes.
+- **Lectura a través del membre.** Un testimoni d'usuari només publica text:
+  `POST
+.../messages` amb `forwarded`, `files` o `draft_id` és `403` (si no,
+  l'aplicació podria llegir qualsevol missatge o fitxer que el membre pot
+  veure). `GET /v1/session` només llista l'espai de treball on es va concedir
+  el testimoni. `PUT /v1/me/status` (`status_write`) canvia l'estat del membre
+  a tot arreu: un estat pertany al compte, no a un espai de treball. Una nova
+  aprovació de la mateixa aplicació revoca la concessió anterior amb el mateix
+  esdeveniment i la mateixa entrada de registre, i un codi que s'utilitza una
+  segona vegada revoca la concessió que va produir (l'enllaç es registra a
+  l'escriptura que crea la concessió).
+- **Revocar un testimoni.** `POST /oauth/revoke` (RFC 7009) amb el testimoni
+  també revoca un testimoni d'usuari, per part de l'aplicació que el té.
+- **Gestió.** `GET /v1/me/app-grants` llista les concessions de qui crida `{ id,
+workspace, client, app, scopes, created, last_used }`; `DELETE
+/v1/me/app-grants/{id}` (`204`) en revoca una.
+  `GET /workspaces/{w}/app-grants?
+client=&user=&limit=&cursor=` i `DELETE /workspaces/{w}/app-grants/{id}` són
+  per als administradors de l'espai de treball (`404` per a una concessió d'un
+  altre espai de treball). El membre rep l'esdeveniment durable
+  `app_grant_revoked { id, client, user, by }`. Les concessions i les
+  revocacions són al registre d'integracions
+  ([§9.62](/parla/ca/docs/protocol/email-and-access-logs/#sign-in-records-and-the-integration-log)).
+- **Paràmetre i aprovació.** El paràmetre de l'espai de treball
+  `app_user_tokens` és `members` (per defecte: qualsevol membre POT concedir),
+  `approved` (només les aplicacions que un administrador ha aprovat) o `off`.
+  `PUT /integrations/clients/{id}/approval` `{ approved }` (administradors)
+  estableix la marca de l'aplicació (no cal amb `members`).

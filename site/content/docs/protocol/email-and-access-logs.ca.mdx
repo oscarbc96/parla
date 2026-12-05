@@ -1,0 +1,147 @@
+---
+title: "Publicació per correu electrònic i registres d'accés"
+description: "Publicar en una conversa per correu electrònic, registres d'inici de sessió i el registre d'integracions."
+---
+
+## 9.61 Publicació per correu electrònic (`email_posting`) [#posting-by-email]
+
+Capacitat `email_posting`, anunciada només quan l'operador ha configurat el
+lliurament del correu (`inbound_mail.domain` i `inbound_mail.secret`). Sense
+ella, totes les rutes següents responen `422 unsupported`. Els camins són sota
+`/v1/workspaces/{w}` excepte el lliurament.
+
+**Paràmetre de l'espai de treball.** `GET`/`PATCH /settings` (administradors)
+porten `email_posting`: `off`, `admins` o `members` (per defecte `members`).
+Decideix qui pot crear una adreça; posat a `off`, el correu a adreces existents
+es descarta i les adreces es conserven. La regla de publicació del canal
+([§8.6](/parla/ca/docs/protocol/conversations-and-messages/#managing-conversations)) s'aplica al propietari
+d'una adreça com a qualsevol publicació: una adreça es rebutja (`403`,
+`detail.policy` `post`) allà on la persona no pot publicar, i el correu a una
+adreça que ja no pot es descarta i l'adreça es desactiva.
+
+**Adreces de reenviament.**
+
+- `POST /email-addresses` rep `{ conversation, allow_bulk? }` i retorna
+  `201` amb `{ id, conversation, created_by, allow_bulk, disabled, created,
+last_used, address }`. `address` (`{random}@{inbound domain}`, una part local
+  aleatòria de 160 bits en minúscules) es mostra una sola vegada, aquí. El
+  servidor només en conserva el SHA-256. Qui crida ha de ser un membre de la
+  conversa que hi pot publicar, i el paràmetre l'ha de permetre: `403` amb
+  `detail.policy` `email_posting` (el paràmetre, o un convidat) o `post` (un
+  canal on només publiquen els administradors), `404` per a una conversa que no
+  pot veure, `409` per a una conversa arxivada o quan ja té una adreça activa
+  per a la conversa (una per conversa i creador; revoqueu-la primer). Una
+  persona pot tenir com a màxim 50 adreces actives i pot crear-ne deu de cop, i
+  després deu per hora (`429 rate_limited`).
+- `GET /email-addresses?conversation=` llista `{ items }` sense l'adreça: un
+  administrador veu totes les adreces actives de l'espai de treball, un membre
+  les seves. `disabled` és `true` després que el creador hagi perdut el dret a
+  publicar (més avall); una adreça desactivada es conserva fins que es revoca.
+- `DELETE /email-addresses/{id}` revoca (`204`): el creador o un
+  administrador; qualsevol altre, i un id revocat o desconegut, rep `404`. Una
+  adreça revocada deixa de funcionar immediatament i el seu lloc queda lliure
+  un altre cop; el servidor n'esborra el registre i els Message-ID que
+  recordava.
+
+**Lliurament.** El servidor no escolta SMTP. El sistema de correu de l'operador
+envia cada missatge que accepta per al domini d'entrada a `POST
+{api_url}/v1/inbound/mail`, amb el missatge RFC 5322 en cru com a cos
+(`message/rfc822`) i aquestes capçaleres:
+
+- `X-Parla-Inbound-Secret`: el secret compartit configurat (comparat en temps
+  constant). Un secret absent o incorrecte, i un servidor sense secret
+  configurat, responen `401`.
+- `X-Parla-Envelope-To`: el o els destinataris d'embolcall per als quals el
+  repetidor va acceptar el correu, separats per comes, opcionalment entre
+  claudàtors angulars (es pot repetir). És obligatòria: sense ella (o sense cap
+  adreça dins) la resposta és `400`. Les capçaleres `To` i `Cc` no
+  s'utilitzen mai per trobar una adreça, perquè les escriu el remitent i un
+  correu copiat a diversos destinataris d'embolcall es repetiria a cada un.
+  Només compten les adreces del domini d'entrada; se'n miren com a màxim 20; un
+  correu a dues adreces es publica a través de totes dues.
+
+La resposta no depèn mai de l'adreça. Un missatge dins del límit de mida
+(`inbound_mail.max_message_bytes`, 10 MiB per defecte; `413 too_large` per
+sobre) que es pot analitzar rep `202` amb `{ "status": "accepted" }`, tant si
+s'ha publicat com si s'ha descartat: adreça desconeguda, revocada o
+desactivada, domini incorrecte, límit de freqüència, duplicat, protecció de
+bucles, creador que ja no està autoritzat, el veto d'un ganxo. Un cos que no és
+cap missatge, o un lliurament sense la capçalera d'embolcall, és `400`. Una
+fallada d'emmagatzematge o interna no és una decisió de política i no s'amaga:
+respon `503` amb `Retry-After`, i el repetidor ha de conservar el correu i
+reintentar-ho. Amb diversos destinataris, un lliurament fallit fa que tot el
+lliurament sigui `503`; el reintent és segur, perquè una adreça que ja ha
+publicat el correu reconeix el seu `Message-ID` i descarta la repetició. Un
+repetidor hauria de reintentar-ho en un `5xx` o en una fallada de connexió i en
+res més.
+
+**Què es publica.** Un missatge de `kind: "system"` (sense `author`) a la
+conversa de l'adreça, un esdeveniment `message_posted` durador com qualsevol
+missatge. El seu contingut és l'assumpte (en negreta), una línia `Email from
+{address}, posted on behalf of {creator}` (en cursiva), un separador i el cos:
+`text/plain`, o si no la part `text/html` reduïda a text. Només es fan les
+incrustacions `text` i `line_break`: res d'un correu no es converteix en menció,
+difusió, enllaç ni marcatge, i l'HTML no es conserva mai. `{address}` és només
+l'adreça de la capçalera `From`: el seu nom visible no està autenticat i podria
+imitar un altre remitent, així que no es mostra. Un cos per sobre del límit del
+missatge, o de més de 1000 línies, es talla (en una línia quan es pot) abans que
+es renderitzi res, deixant lloc per a les notes que el segueixen, i el text
+complet s'adjunta com a fitxer `.txt`. Els adjunts i les imatges incrustades es
+converteixen en fitxers pujats pel creador segons les regles de pujada
+habituals (detecció de tipus, `limits.file_bytes`, la quota de l'espai de
+treball, `limits.files_per_message`, la política `upload`); un fitxer que es
+rebutja, que és buit o que supera el recompte no s'adjunta i un darrer paràgraf
+l'anomena (`Files not attached: ...`). El missatge es publica en qualsevol cas.
+Els fitxers pujats per a un correu que després es descarta (el veto d'un ganxo,
+un duplicat, el creador que ja no està autoritzat, un error) s'esborren de nou.
+
+**Seguretat.** En el moment del lliurament, el creador encara ha de ser membre
+de l'espai de treball (no un convidat, no desactivat) i membre de la conversa, i
+la conversa no ha de restringir la publicació als administradors quan ell no ho
+és: si no, el correu es descarta i l'adreça es desactiva. Quan el paràmetre ja
+no permet el creador, o la conversa està arxivada, el correu es descarta i
+l'adreça es conserva. El correu amb `Auto-Submitted` diferent de `no`, amb un
+camí de retorn nul, provinent de l'adreça d'enviament del mateix servidor, o
+amb `Precedence` `bulk`, `list` o `junk` (tret que l'adreça s'hagi creat amb
+`allow_bulk`) es descarta. Un `Message-ID` ja publicat a través de la mateixa
+adreça en els darrers set dies es descarta. Cada adreça té el seu propi límit de
+freqüència (`rate_limits.inbound_mail_burst` i `_per_minute`); el correu que el
+supera es descarta. Els ganxos de missatge veuen el text pla final del missatge
+(assumpte, línia del remitent, cos i notes) com qualsevol publicació i poden
+vetar-lo o reescriure'l; una reescriptura es publica com a paràgrafs plans.
+
+## 9.62 Registres d'inici de sessió i el registre d'integracions (`access_logs`) [#sign-in-records-and-the-integration-log]
+
+Cap dels dos conté contingut de missatges, ni s'anomena registre
+d'auditoria, ni té exportació: no formen part de l'exportació d'una
+organització, així que cap adreça no surt del servidor per cap d'ells.
+
+- **Registres d'inici de sessió.** Cada inici de sessió que es completa
+  (l'intercanvi de codi de [§5.1](/parla/ca/docs/protocol/authentication/#flow), sigui quin sigui el mètode)
+  escriu `{ id, at, address, device, method, outcome }`: l'adreça del client, el
+  nom del dispositiu que l'aplicació ha donat, el `method`
+  (`password`, `password+second_factor`, `email_code`, `email_code+second_factor`,
+  `passkey`, `link`) i `outcome` (`success`; els intents fallits no es
+  registren, se n'encarreguen el limitador de freqüència i el registre de
+  seguretat). Es conserven com a màxim 200 per membre (els més antics se
+  suprimeixen primer) i la tasca de manteniment esborra els de més de 90 dies
+  (sense temporitzador nou).
+- `GET /v1/me/sign-ins?limit=&cursor=` llista els propis de qui crida, del més
+  nou al més antic (`limit` de 1 a 100, per defecte 30; `400` si no); `GET
+/workspaces/{w}/members/{u}/sign-ins` fa el mateix per a un altre membre,
+  permès al membre, als propietaris de l'organització i a un administrador de
+  `w` que té més rang que el membre a tots els espais de treball on és (la regla
+  de compte de [§11](/parla/ca/docs/protocol/administration/)); `403` si no,
+  `404` per a algú que no és a `w`. Un testimoni d'usuari
+  ([§9.13a](/parla/ca/docs/protocol/apps/#apps-acting-for-a-member)) tampoc no pot llegir
+  cap dels dos, i un testimoni personal o de bot només llegeix els d'un altre
+  membre amb l'àmbit `admin`.
+- **Registre d'integracions.** `GET /workspaces/{w}/integration-log?kind=&limit=&cursor=`
+  (administradors de l'espai de treball, àmbit `admin`) llista
+  `{ id, at, actor, kind, target: { kind, id, name } }` del més nou al més
+  antic. `kind` és `bot_created`, `bot_removed`,
+  `bot_token_rotated`, `app_created`, `app_removed`, `app_secret_rotated`,
+  `app_installed`, `app_uninstalled`, `app_approved`, `app_unapproved`,
+  `user_token_granted` o `user_token_revoked`; un `kind` desconegut és `400`. Es
+  conserven les 1000 entrades més noves per espai de treball, i cap de més de 90
+  dies.

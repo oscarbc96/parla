@@ -1,0 +1,92 @@
+---
+title: Copias de seguridad y actualizaciones
+description: El directorio de datos, las copias de seguridad, las restauraciones, las actualizaciones y doctor.
+---
+
+## Directorio de datos
+
+`server.data_dir` (por defecto `parla-data`, relativo al archivo de
+configuración) contiene todo lo que guarda el servidor con el almacenamiento
+SQLite predeterminado:
+
+```text
+parla-data/                0700
+  parla-server.lock        process lock (serve, migrate, restore, admin, import)
+  org.db                   the organisation's SQLite database (WAL mode)
+  org.db-wal, org.db-shm   SQLite's journal; never copy these by hand
+  files/                   uploaded files, named by their SHA-256, and temporary files
+  preview-images/          link preview images fetched by the server (a cache)
+```
+
+Mantén el directorio en modo 0700. No lo copies mientras el servidor esté en
+ejecución: usa `parla-server backup`. Con almacenamiento PostgreSQL o
+almacenamiento de objetos, la base de datos o los archivos están en otro lugar;
+consulta [Almacenamiento](/parla/es/docs/server/storage/).
+
+## Copia de seguridad
+
+```sh
+parla-server backup /backups/parla-2026-11-20                # database and files
+parla-server backup /backups/parla-2026-11-20 --blobs list   # database, list of files only
+parla-server backup /backups/parla-2026-11-20 --blobs skip   # database only
+```
+
+- La base de datos se copia con la API de copia de seguridad en línea de
+  SQLite: la copia es coherente y la copia de seguridad es segura mientras el
+  servidor está sirviendo. Cada copia se comprueba con
+  `PRAGMA integrity_check`.
+- `manifest.json` en la copia de seguridad registra el formato, el nivel del
+  esquema, y el tamaño y el SHA-256 de cada base de datos.
+- Los archivos no cambian nunca una vez escritos y se nombran por su hash. Con
+  `--blobs copy` (el valor predeterminado) se copian después de la instantánea
+  de la base de datos, así que está cada archivo al que hace referencia la
+  instantánea. Con `--blobs list` los bytes no se copian; `blobs.list` lista
+  cada ruta y su tamaño, para que una herramienta a nivel de archivos (rsync,
+  instantáneas del sistema de archivos, versionado del almacén de objetos)
+  pueda llevarlos.
+- El destino no debe existir o debe estar vacío; se crea con modo 0700.
+
+Una programación razonable es diaria, conservada durante 30 días, con una copia
+en otra máquina. Prueba una restauración de vez en cuando. Con cifrado en
+reposo, haz una copia de seguridad de la clave maestra por separado: una copia
+de seguridad sin ella no se puede leer.
+
+## Restauración
+
+```sh
+parla-server restore /backups/parla-2026-11-20           # into an empty data directory
+parla-server restore /backups/parla-2026-11-20 --force   # replace what is there
+```
+
+Detén antes el servidor. La restauración comprueba cada base de datos con el
+manifiesto (se rechaza una copia de seguridad dañada), toma el bloqueo del
+directorio de datos (un servidor en ejecución lo impide) y rechaza un
+directorio de datos que no esté vacío salvo que pases `--force`. Los clientes
+conectados se reinician y recargan después, porque el historial que tienen
+puede haber dejado de coincidir. Tras una copia de seguridad con `--blobs list`
+o `--blobs skip`, vuelve a poner los archivos en `files/` antes de iniciar el
+servidor.
+
+## Actualización
+
+1. Haz `parla-server backup` de los datos actuales.
+2. Sustituye el binario y reinicia. Las migraciones se ejecutan al iniciar.
+3. Para saberlo de antemano, ejecuta `parla-server migrate --check`: sale con
+   `0` cuando la base de datos está al día, con `4` cuando hay migraciones
+   pendientes y con `1` cuando la base de datos es más reciente que el binario.
+
+Las versiones de parche y menores son compatibles en disco dentro de una misma
+versión mayor. Se rechaza una base de datos escrita por un binario más
+reciente; volver a una versión anterior implica restaurar una copia de
+seguridad hecha antes de la actualización. Para los despliegues que ejecutan
+las migraciones como un paso aparte, `parla-server migrate` las aplica y
+`serve --no-migrate` se niega a iniciar mientras haya alguna pendiente.
+
+## Doctor
+
+`parla-server doctor` comprueba la configuración, el directorio de datos y sus
+permisos, la integridad de la base de datos y el nivel de migración, el cifrado
+en reposo, el almacén de blobs, los ajustes de correo (sin conectarse), el
+reloj y la URL pública. Muestra una línea por comprobación y sale con un código
+distinto de cero cuando algo va mal. Ejecútalo después de cada cambio de
+configuración y después de una actualización.

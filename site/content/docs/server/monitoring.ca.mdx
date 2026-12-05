@@ -1,0 +1,76 @@
+---
+title: Supervisió
+description: Comprovacions d'estat i de disponibilitat, mètriques de Prometheus, registres i identificadors de petició.
+---
+
+## Estat i disponibilitat
+
+| Camí           | Resposta                                                                                                                           |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz` | `200` mentre el procés està en marxa.                                                                                              |
+| `GET /readyz`  | `200` quan la base de dades respon i les migracions són al nivell d'aquest binari; `503` durant el buidatge o quan no està a punt. |
+
+Apunta un balancejador de càrrega a `/readyz`, i un supervisor de processos o
+una sonda de vitalitat a `/healthz`.
+
+## Mètriques
+
+`/metrics` serveix text de Prometheus. Està desactivat tret que defineixis una
+d'aquestes claus:
+
+- Només `metrics.token`: `/metrics` se serveix a l'escoltador principal i
+  necessita `Authorization: Bearer <token>`.
+- `metrics.listen`: un segon escoltador en aquesta adreça serveix `/metrics`,
+  `/healthz` i `/readyz` (només demana el testimoni si n'hi ha un de definit),
+  i l'escoltador principal respon `404` per a `/metrics`. Lliga'l a una
+  interfície privada.
+
+```toml
+[metrics]
+listen = "127.0.0.1:9185"
+```
+
+Sèries:
+
+| Sèrie                                              | Significat                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `parla_http_requests_total{route,status}`          | Peticions per plantilla de ruta i estat.                                                   |
+| `parla_http_request_duration_seconds`              | Histograma de la durada de les peticions per plantilla de ruta.                            |
+| `parla_open_sockets`                               | Sòcols d'esdeveniments connectats.                                                         |
+| `parla_events_appended_total`                      | Esdeveniments escrits al registre.                                                         |
+| `parla_fanout_queue_depth`                         | Trames a la cua per als sòcols.                                                            |
+| `parla_slow_consumer_cuts_total`                   | Sòcols tancats perquè el client anava massa lent.                                          |
+| `parla_db_busy_total`                              | Operacions de base de dades que han fallat perquè la base de dades seguia ocupada.         |
+| `parla_blob_bytes`                                 | Bytes de fitxers emmagatzemats.                                                            |
+| `parla_jobs_pending`                               | Tasques en segon pla que esperen per executar-se.                                          |
+| `parla_job_runs_total`, `parla_job_failures_total` | Execucions i errors de les tasques en segon pla.                                           |
+| `parla_auth_failures_total`                        | Esdeveniments d'autenticació i d'inici de sessió fallits.                                  |
+| `parla_security_events_total{event}`               | Esdeveniments de seguretat de l'inici de sessió per tipus.                                 |
+| `parla_link_previews_attached_total`               | Targetes de previsualització d'enllaços adjuntades.                                        |
+| `parla_link_preview_queue_dropped_total`           | Missatges les previsualitzacions d'enllaços dels quals s'han omès perquè la cua era plena. |
+| `parla_draining`                                   | `1` mentre el servidor es buida.                                                           |
+
+Les etiquetes són només plantilles de ruta, codis d'estat i tipus
+d'esdeveniment; cap identificador.
+
+## Registres
+
+Els registres van a l'error estàndard. `log.format = "text"` (per defecte)
+escriu línies llegibles; `log.format = "json"` escriu un objecte per línia amb
+`ts`, `level`, `msg` i camps. `log.level` és `error`, `warn`, `info` (per
+defecte) o `debug`.
+
+- Una línia de petició té el mètode, la plantilla de ruta, l'estat, la durada i
+  l'identificador de petició. Les línies de petició són `info`; les peticions
+  d'estat i de mètriques són `debug`.
+- Els esdeveniments de seguretat de l'inici de sessió van al mateix flux amb
+  `msg` definit a `security` i el tipus al camp `event`.
+- Els registres no contenen mai text de missatges, noms de fitxers, testimonis,
+  adreces de correu electrònic ni cadenes de consulta.
+
+## Identificadors de petició
+
+Cada resposta porta una capçalera `X-Request-Id` amb l'identificador que també
+apareix a la seva línia de registre, així que l'informe d'un usuari es pot fer
+coincidir amb la línia. Deixa que el servidor intermediari invers passi la
+capçalera sense canvis.

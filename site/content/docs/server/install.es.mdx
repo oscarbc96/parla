@@ -1,0 +1,133 @@
+---
+title: Instalación y primer inicio
+description: Compila parla-server, crea la configuración y el primer propietario, y la referencia de la línea de comandos.
+---
+
+Todavía no se han publicado versiones del servidor. Compílalo desde el código
+fuente. Desde la primera, cada versión del servidor (etiqueta `server-vX.Y.Z`,
+notas en `server/CHANGELOG.md`) trae binarios para Linux x86_64 y aarch64 con
+la página de unión incluida, sus SBOM, `SHA256SUMS` y atestaciones de
+compilación.
+
+## Compilar desde el código fuente
+
+El servidor está en el directorio `server/` del repositorio, como un workspace
+de cargo propio. Con [mise](https://mise.jdx.dev) instalado (proporciona la
+cadena de herramientas de Rust):
+
+```sh
+git clone https://github.com/oscarbc96/parla.git
+cd parla/server
+cargo build --release -p parla_server
+```
+
+El binario es `server/target/release/parla-server`. Cópialo donde guardes tus
+programas, por ejemplo `/usr/local/bin/parla-server`.
+
+Los enlaces de invitado de las llamadas necesitan la página de unión integrada
+en el binario; consulta
+[Llamadas](/parla/es/docs/server/calls/#enlaces-de-invitado-y-la-página-de-unión).
+
+Para probar el servidor sin ninguna configuración, `mise run server:run` lo
+inicia en `127.0.0.1:8085` con una organización de demostración y los tokens de
+desarrollo `alice=tok1` y `bob=tok2` (datos en `server/target/dev-data`). No
+uses nunca tokens de desarrollo en producción.
+
+## Primer inicio
+
+```sh
+parla-server init --public-url https://chat.example.org
+parla-server doctor
+parla-server admin create-owner --handle ada --email ada@example.org --password-file ./pw
+parla-server serve
+```
+
+- `init` escribe `parla-server.toml` (modo 0600) con cada clave descrita y
+  comentada con su valor predeterminado, y crea el directorio de datos (modo
+  0700). `--listen`, `--public-url` y `--data-dir` definen esas claves;
+  `--force` sobrescribe un archivo existente.
+- `doctor` comprueba la configuración, los permisos de los directorios, la base
+  de datos, el almacén de blobs, el reloj y la URL pública. Corrige lo que
+  indique antes de servir.
+- `admin create-owner` crea el primer propietario y, en una base de datos vacía,
+  el primer espacio de trabajo (`--workspace`, por defecto `Main`). La
+  contraseña se toma de la primera línea de `--password-file` o de la entrada
+  estándar con `--password-stdin`. Requiere que el servidor esté detenido.
+
+También puedes saltarte `create-owner`: inicia el servidor y abre `/setup` en la
+URL pública con el token de configuración que aparece en el registro. Un token
+de configuración generado es válido durante 24 horas; un servidor que se inicia
+sin propietario y sin un token válido muestra uno nuevo. Define
+`auth.setup_token` para elegir tú el token (entonces no caduca).
+
+Después inicia sesión desde la aplicación de escritorio con la URL pública
+(consulta la [introducción](/parla/es/docs/server/)) e invita a otras personas
+con un enlace de invitación, por ejemplo uno de
+`parla-server admin create-invite`.
+
+## Línea de comandos
+
+```text
+parla-server [--config PATH] <command>
+
+init [--force] [--listen A] [--public-url U] [--data-dir D]
+serve [--no-migrate]
+migrate [--check]
+backup PATH [--blobs copy|list|skip]
+restore PATH [--force]
+export PATH [--workspace ID] [--since TIME] [--no-files]
+import PATH [--format parla-archive|channel-json] [--dry-run] [--map-users FILE]
+            [--keep-roles] [--approve-link-domains] [--source LABEL]
+admin <command>
+doctor
+config check
+version
+```
+
+| Comando             | Qué hace                                                                                                                                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `init`              | Escribe un `parla-server.toml` comentado y crea el directorio de datos.                                                                                                                                                                    |
+| `serve`             | Ejecuta el servidor; también es lo que se ejecuta sin comando. Las migraciones se ejecutan al iniciar salvo con `--no-migrate`, que se niega a iniciar mientras haya migraciones pendientes. `SIGTERM` y `SIGINT` lo vacían y lo detienen. |
+| `migrate`           | Aplica las migraciones pendientes. `--check` solo informa.                                                                                                                                                                                 |
+| `backup`, `restore` | Hacen una instantánea del directorio de datos y lo restauran; consulta [Copias de seguridad y actualizaciones](/parla/es/docs/server/backup/).                                                                                             |
+| `export`, `import`  | Archivos portables y la importación channel-json; consulta [Importación y exportación](/parla/es/docs/server/import-export/).                                                                                                              |
+| `doctor`            | Comprueba la configuración, los permisos, la integridad de la base de datos, las migraciones, el cifrado en reposo, el almacén de blobs, los ajustes de correo, el reloj y la URL pública.                                                 |
+| `config check`      | Analiza el archivo y el entorno e informa de los problemas.                                                                                                                                                                                |
+| `version`           | Muestra las versiones del servidor, del protocolo y del esquema.                                                                                                                                                                           |
+
+Los comandos `admin` trabajan directamente sobre el directorio de datos. Detén
+antes el servidor: toman el bloqueo del directorio de datos y se niegan a
+ejecutarse mientras un servidor lo tenga (`test-mail` es la excepción; solo
+envía correo).
+
+| Comando                                   | Qué hace                                                                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin create-owner --handle H --email E` | Crea un propietario (y, en una base de datos vacía, el primer espacio de trabajo). Opciones `--name`, `--workspace`, `--password-file`, `--password-stdin`.                           |
+| `admin reset-password LOGIN`              | Define una nueva contraseña (`--password-file` o `--password-stdin`) y cierra la sesión de la cuenta en todas partes.                                                                 |
+| `admin reset-second-factor LOGIN`         | Elimina la aplicación de autenticación, los códigos de recuperación y las llaves de acceso, y cierra la sesión de la cuenta en todas partes.                                          |
+| `admin deactivate LOGIN [--undo]`         | Desactiva (o reactiva) la cuenta en todos los espacios de trabajo. El último propietario activo de la organización no se puede desactivar.                                            |
+| `admin list-users`                        | Lista los usuarios: id, handle, rol, estado, correo electrónico.                                                                                                                      |
+| `admin create-invite`                     | Muestra un enlace de invitación. Opciones `--workspace` (por defecto el primero), `--role` (por defecto `member`), `--email`, `--days` (por defecto 7), `--max-uses` (por defecto 1). |
+| `admin delete-workspace ID`               | Elimina un espacio de trabajo: se rechaza el acceso de inmediato y se purga al cabo de siete días. Nunca el último espacio de trabajo.                                                |
+| `admin restore-workspace ID`              | Recupera un espacio de trabajo eliminado dentro de esos siete días.                                                                                                                   |
+| `admin rotate-key [--new-data-key]`       | Cifrado en reposo; consulta [Almacenamiento](/parla/es/docs/server/storage/#cifrado-en-reposo).                                                                                       |
+| `admin test-mail ADDRESS`                 | Envía ahora un mensaje a través del servidor de correo configurado y muestra el error si falla.                                                                                       |
+
+`LOGIN` es un handle o una dirección de correo electrónico. Los comandos de
+cuenta terminan las sesiones de navegador, los dispositivos y los tokens de la
+cuenta en la misma escritura que el cambio. También son la forma de recuperar a
+un propietario de la organización que ha perdido su contraseña o su segundo
+factor.
+
+## Códigos de salida
+
+| Código | Significado                                                                        |
+| ------ | ---------------------------------------------------------------------------------- |
+| `0`    | Éxito.                                                                             |
+| `1`    | Fallo (por ejemplo, `doctor` encontró un problema o una copia de seguridad falló). |
+| `2`    | Error de uso o de configuración.                                                   |
+| `4`    | `migrate --check`: hay migraciones pendientes.                                     |
+
+`migrate --check` sale con `0` cuando la base de datos está al día, con `4`
+cuando hay migraciones pendientes y con `1` cuando la base de datos es más
+reciente que el binario.

@@ -5244,7 +5244,7 @@ ignores any `workspace` in the body. All answer `202` with `{ id, state:
 failed), created, finished, size, error }`, and `POST .../{id}/link` on a
 finished export answers `{ url, expires_at, single_use }`: the URL (under
 `/v1/exports/download/`) needs no sign-in, works once for ten minutes and
-serves the tar archive of `server/docs/archive-format.md`. Only one export of
+serves the tar archive of `docs/server/archive-format.md`. Only one export of
 a person runs at a time (`409`). Daily limits per person and kind: 10 for the
 organisation, 1 for the member's own data, 3 per workspace for workspace
 exports (`429`, `detail.retry_after_s`). The workspace export holds the
@@ -5502,7 +5502,7 @@ Things the protocol guarantees so both deployment styles work.
 
 The protocol is only useful to several implementations if they are held to
 the same behaviour. The repository ships a black-box **conformance suite**
-(`server/conformance`, binary `parla-conformance`): given a discovery address
+(`crates/server/conformance`, binary `parla-conformance`): given a discovery address
 and two or three bearer tokens it exercises every core call and event in this
 document (ordering, idempotency, resume and reset, authorisation of
 replayed events, error codes, capability gating). Every check has a stable id

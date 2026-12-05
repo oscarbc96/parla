@@ -1,0 +1,107 @@
+---
+title: "Protocolo Parla"
+description: "Cómo habla un cliente Parla con un servidor Parla: alcance, reglas de diseño, términos y licencia."
+---
+
+El protocolo Parla es la interfaz abierta HTTP y WebSocket entre un cliente
+Parla y un servidor Parla. Esta sección es la especificación de la versión 1:
+cualquier servidor que la implemente funciona con la aplicación de escritorio
+Parla, y cualquier cliente que la implemente funciona con cualquier servidor
+de ese tipo.
+
+- **Estado:** borrador. La versión 1 es normativa una vez aprobada.
+- **Licencia:** la especificación se distribuye bajo la licencia Apache 2.0 o
+  la licencia MIT, a tu elección (`Apache-2.0 OR MIT`). Puedes implementarla
+  en un cliente o en un servidor de cualquier licencia.
+- **Tipos:** el crate Rust `parla_protocol` de la carpeta `protocol/` del
+  repositorio contiene los tipos de petición, respuesta y evento.
+
+Las palabras DEBE (`MUST`), NO DEBE (`MUST NOT`), DEBERÍA (`SHOULD`), NO DEBERÍA
+(`SHOULD NOT`) y PUEDE (`MAY`) se usan como en la RFC 2119 y la RFC 8174.
+
+## Cómo se usa [#how-it-is-used]
+
+- **Un cliente** recibe una dirección del usuario y aprende todo lo demás en
+  el [descubrimiento](/parla/es/docs/protocol/discovery/). Inicia sesión con
+  OAuth en el navegador del sistema
+  ([autenticación](/parla/es/docs/protocol/authentication/)), carga un espacio
+  de trabajo con una llamada de arranque
+  ([espacio de trabajo](/parla/es/docs/protocol/workspace/)) y, a partir de
+  ahí, sigue el [socket de eventos](/parla/es/docs/protocol/realtime/). Las
+  funciones opcionales son
+  [capacidades](/parla/es/docs/protocol/capabilities/): un cliente muestra una
+  función solo cuando el servidor la anuncia.
+- **Un servidor** implementa las llamadas y los eventos de estas páginas. El
+  comportamiento que va más allá se conecta mediante
+  [extensiones](/parla/es/docs/protocol/extensions/), nunca cambiando un campo,
+  un endpoint o un evento del núcleo.
+- **La batería de conformidad** es un cliente de caja negra que ejercita cada
+  llamada y cada evento del núcleo contra un servidor en ejecución. Cada
+  comprobación lleva el nombre de la sección que cubre
+  (`P10.3-resume-after` cubre la sección 10.3); consulta
+  [Conformidad](/parla/es/docs/protocol/conformance/).
+
+Las secciones conservan los números de la especificación, así que un id de
+comprobación o una referencia como
+[§8.3](/parla/es/docs/protocol/conversations-and-messages/#writing) apunta al
+encabezado con ese número.
+
+## 1. Alcance y reglas de diseño [#scope-and-design-rules]
+
+El protocolo Parla es la forma en que un cliente Parla habla con un servidor
+Parla. Está escrito para que despliegues muy distintos puedan implementarlo sin
+que el cliente los distinga:
+
+1. **Un servidor pequeño autoalojado**: un binario, una organización, en
+   cualquier host, puerto o prefijo de ruta, posiblemente en una red privada
+   con una autoridad de certificación privada.
+2. **Un despliegue mayor o ampliado**: el mismo servidor con otras
+   implementaciones de sus puntos de extensión, en varios nodos, cada uno en su
+   propia dirección.
+
+Reglas que se derivan de esto:
+
+- **R1. Un solo protocolo, sin variantes.** Un cliente nunca ramifica según la
+  compilación o el despliegue con el que habla. Todo lo opcional es una
+  **capacidad** ([§12](/parla/es/docs/protocol/capabilities/)), un valor de
+  **política** ([§7.2](/parla/es/docs/protocol/workspace/#bootstrap)) o una
+  **extensión** ([§13](/parla/es/docs/protocol/extensions/)).
+- **R2. El protocolo no sabe cómo demuestra un usuario quién es.** El cliente
+  ejecuta un flujo OAuth estándar en el navegador del sistema
+  ([§5](/parla/es/docs/protocol/authentication/)). Las contraseñas, las llaves
+  de acceso, el inicio de sesión único y todo lo demás son páginas detrás del
+  endpoint de autorización. Un servidor puede añadir un método de inicio de
+  sesión sin publicar un cliente nuevo, y el servidor de autorización puede
+  vivir en un host distinto del de la API.
+- **R3. Cada URL viene del descubrimiento.** El cliente recibe una dirección y
+  aprende el resto ([§3](/parla/es/docs/protocol/discovery/)). Nada supone un
+  dominio, un puerto, un prefijo de ruta ni que la API, las páginas de inicio
+  de sesión, el socket de eventos y el almacén de archivos compartan host.
+- **R4. Ampliar un servidor no requiere bifurcar el protocolo.** El
+  comportamiento nuevo se conecta mediante puntos de extensión genéricos
+  definidos aquí: inicio de sesión tras OAuth, políticas, capacidades,
+  extensiones con espacio de nombres y endpoints de administración. Todo
+  servidor, ampliado o no, pasa la misma batería de conformidad
+  ([§16](/parla/es/docs/protocol/conformance/)).
+- **R5. Evolución aditiva.** Los clientes y los servidores DEBEN ignorar los
+  campos JSON desconocidos, los tipos de evento desconocidos, las capacidades
+  desconocidas y los nombres de extensión desconocidos.
+- **R6. Sin sondeo.** Los cambios de estado llegan al cliente por un único
+  socket de eventos con un registro de eventos reanudable
+  ([§10](/parla/es/docs/protocol/realtime/)). Ningún endpoint está pensado para
+  llamarse con un temporizador.
+- **R7. Un servidor autoalojado completo no necesita nada más.** Ninguna
+  llamada obligatoria a ningún servicio ejecutado por el proyecto: ni servidor
+  de licencias, ni telemetría, ni relé de push, ni identidad central.
+
+## 2. Términos [#terms]
+
+| Término            | Significado                                                                                           |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| Servidor           | Un despliegue que habla este protocolo en una URL de descubrimiento                                   |
+| Organización       | La organización a la que sirve un servidor, nombrada en su documento de descubrimiento                |
+| Espacio de trabajo | Un conjunto de miembros y conversaciones dentro de una organización. Una organización tiene uno o más |
+| Usuario            | Una persona o una cuenta de bot en una organización                                                   |
+| Dispositivo        | Una instalación de cliente con la sesión iniciada; posee un token de refresco                         |
+| Conversación       | Un canal, un canal privado, una conversación directa o de grupo                                       |
+| Mensaje            | Una entrada en una conversación, identificada por `(conversation, ts)`                                |

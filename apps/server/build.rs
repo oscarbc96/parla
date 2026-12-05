@@ -1,5 +1,5 @@
 //! With the `guest-page` feature, lists the built join page
-//! (`server/guest-page/dist`, or `PARLA_GUEST_PAGE_DIST`) for
+//! (`apps/call-guest/dist`, or `PARLA_GUEST_PAGE_DIST`) for
 //! `guest_page::GuestPage::embedded` to include. Without it, nothing.
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
     let dist = std::env::var_os("PARLA_GUEST_PAGE_DIST")
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest.join("../guest-page/dist"));
+        .unwrap_or_else(|| manifest.join("../call-guest/dist"));
     let dist = dist.canonicalize().unwrap_or_else(|_| {
         panic!(
             "the guest-page feature needs the built join page in {}: run `mise run server:guest-page` first",
