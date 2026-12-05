@@ -57,6 +57,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
           rust-cache-key: mobile-android-${{ runner.os }}
       - name: Build the libraries, Kotlin bindings and app
         run: mise run mobile:android-app

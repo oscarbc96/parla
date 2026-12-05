@@ -44,6 +44,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
           rust-cache-key: mobile-ios-release-${{ runner.os }}
       - name: Build the XCFramework and Swift bindings
         run: mise run mobile:ios
@@ -105,6 +106,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
           rust-cache-key: mobile-ios-${{ runner.os }}
       - name: Install the App Store Connect key
         env:

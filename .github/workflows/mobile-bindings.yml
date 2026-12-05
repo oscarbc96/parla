@@ -52,6 +52,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust"
           rust-cache-key: mobile-bindings-${{ runner.os }}
       - name: Test the bridge
         run: mise run mobile:test

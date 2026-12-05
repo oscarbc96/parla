@@ -61,6 +61,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
           rust-cache-key: mobile-ios-${{ runner.os }}
       - name: Generate the Xcode project
         run: mise run mobile:ios-project

@@ -44,6 +44,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
           rust-cache-key: mobile-android-release-${{ runner.os }}
       - name: Build the release APK and AAB
         run: mise run mobile:android-release
@@ -94,6 +95,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          tools: "rust java android-sdk aqua:gradle/gradle"
           rust-cache-key: mobile-android-${{ runner.os }}
       - name: Decode the signing keystore
         env:

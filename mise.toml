@@ -34,7 +34,7 @@ cargo-binstall = "1.28.0"
 # installs the platform, build-tools and NDK into it.
 java = "25.0.5.1+2.0.LTS"
 android-sdk = "24.0"
-"aqua:yonaskolb/XcodeGen" = "2.49.0"
+"aqua:yonaskolb/XcodeGen" = { version = "2.49.0", os = ["macos"] }
 "aqua:gradle/gradle" = "9.9.3"
 # Renovate's config validator (lint:renovate). An npm package installed with
 # Bun (settings below) and run with Bun: its launcher asks for Node.
