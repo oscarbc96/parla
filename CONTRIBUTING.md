@@ -89,11 +89,12 @@ its crate is in the filter.
 Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
 per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` and the
 `Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
-one per macOS target for the release build (`release-<target>`). A push to
-`main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin
-in `mise.toml`, Cargo config, the setup action) runs `release-build.yml`'s
-`macos-build` jobs only, so a release tag restores warm per-target
-caches instead of building fat LTO from cold. GitHub evicts the least recently
+one per macOS target for the release build (`release-<target>`). After a
+build input changes (`Cargo.lock`, a `Cargo.toml`, the Rust pin in
+`mise.toml`, Cargo config, the setup action), dispatch `release-build.yml` on
+`main` before tagging a release, so the tag restores warm per-target caches
+instead of building fat LTO from cold (`macos-build` allows 90 minutes for a
+cold build). GitHub evicts the least recently
 used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on

@@ -506,7 +506,7 @@ describe("release workflow", () => {
 
     test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-client only on a tag", () => {
       expect(j.needs).toEqual(["linux-build", "windows-build"]);
-      expect(j.if).toBe("${{ always() && github.event_name != 'push' }}");
+      expect(j.if).toBe("${{ always() }}");
       expect(j["runs-on"]).toBe("ubuntu-latest");
       expect(j.permissions).toEqual({ contents: "read" });
       expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
