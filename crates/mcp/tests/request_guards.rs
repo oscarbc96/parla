@@ -145,12 +145,34 @@ async fn answers(w: &mut World, bytes: &[u8]) -> Vec<Value> {
     seen
 }
 
+/// Reads answers until the one to `id`, so a request that runs past the
+/// round trips in `answers` (a slow runner) is still seen. Bounded: a request
+/// that never answers fails the test instead of hanging it.
+async fn answers_until_id(w: &mut World, id: u64, mut seen: Vec<Value>) -> Vec<Value> {
+    let Client::Raw { r, .. } = &mut w.client else {
+        unreachable!()
+    };
+    let wait = async {
+        while !seen.iter().any(|v| v["id"] == json!(id)) {
+            let l = r.next_line().await.unwrap().expect("server closed");
+            seen.push(serde_json::from_str(&l).unwrap());
+        }
+        seen
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), wait)
+        .await
+        .unwrap_or_else(|_| panic!("no answer to request {id}"))
+}
+
 #[tokio::test]
 async fn a_request_line_at_the_cap_is_served() {
     let mut w = world().await;
     let line = padded_call(900, MAX_REQUEST_LINE_BYTES);
     assert_eq!(line.len(), MAX_REQUEST_LINE_BYTES);
     let seen = answers(&mut w, line.as_bytes()).await;
+    // It runs concurrently with the round trips; on a slow runner it can
+    // answer after them.
+    let seen = answers_until_id(&mut w, 900, seen).await;
     assert!(seen.iter().any(|v| v["id"] == json!(900)));
     assert!(seen.iter().all(|v| !v["id"].is_null()));
     assert_eq!(audit_rows(&w).await.len(), 1);
