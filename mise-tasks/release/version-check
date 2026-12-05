@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Check a release tag matches its component's version: client-v<v> the workspace, client-plugin-<id>-v<v> that plugin"
+#MISE description="Check a release tag matches its component's version: desktop-v<v> the workspace, client-plugin-<id>-v<v> that plugin"
 set -eu
 
 # Strip -- separator (mise forwards it).
@@ -97,8 +97,8 @@ if [ "$lines" -ne 1 ]; then
   exit 1
 fi
 
-# App release tags are client-v<version> (release-please-config.json).
-want="client-v${uniq}"
+# App release tags are desktop-v<version> (release-please-config.json).
+want="desktop-v${uniq}"
 if [ "$tag" != "$want" ]; then
   echo "tag $tag != $want" >&2
   exit 1

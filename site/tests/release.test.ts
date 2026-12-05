@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  clientVersion,
+  desktopVersion,
   dmgFileName,
-  isClientTag,
+  isDesktopTag,
   latestRelease,
   releaseChecksum,
   releaseHistory,
@@ -94,14 +94,14 @@ describe("latestRelease", () => {
     expect(await latestRelease(file)).toBeNull();
   });
 
-  test("shows a client-v release by its version", async () => {
+  test("shows a desktop-v release by its version", async () => {
     const base = JSON.parse(
       await Bun.file("tests/fixtures/release.json").text(),
     ) as Record<string, unknown>;
     const file = join(dir, "client-tag.json");
     await writeFile(
       file,
-      JSON.stringify({ ...base, tag_name: "client-v0.1.0" }),
+      JSON.stringify({ ...base, tag_name: "desktop-v0.1.0" }),
     );
     expect((await latestRelease(file))?.version).toBe("v0.1.0");
     await writeFile(
@@ -157,16 +157,17 @@ describe("latestRelease", () => {
   });
 });
 
-describe("isClientTag", () => {
+describe("isDesktopTag", () => {
   test("accepts client tags, with or without a prerelease suffix", () => {
     for (const tag of [
       "v0.0.7",
       "v1.20.300",
       "v0.2.0-rc.1",
       "client-v0.0.8",
-      "client-v0.2.0-rc.1",
+      "desktop-v0.0.8",
+      "desktop-v0.2.0-rc.1",
     ]) {
-      expect(isClientTag(tag)).toBe(true);
+      expect(isDesktopTag(tag)).toBe(true);
     }
   });
 
@@ -178,34 +179,35 @@ describe("isClientTag", () => {
       "plugin-sdk-v0.1.0",
       "client-plugins-index",
       "client-plugin-giphy-v1.0.0",
-      "client-v0.1",
+      "desktop-v0.1",
       "client-0.1.0",
       "0.1.0",
       "v0.1",
       "",
       undefined,
     ]) {
-      expect(isClientTag(tag)).toBe(false);
+      expect(isDesktopTag(tag)).toBe(false);
     }
   });
 });
 
-describe("clientVersion", () => {
+describe("desktopVersion", () => {
   test("shows a client tag as v<version>, whichever form it has", () => {
-    expect(clientVersion("v0.0.7")).toBe("v0.0.7");
-    expect(clientVersion("client-v0.0.8")).toBe("v0.0.8");
-    expect(clientVersion("client-v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
-    expect(clientVersion("Parla 0.1.0")).toBe("Parla 0.1.0");
+    expect(desktopVersion("v0.0.7")).toBe("v0.0.7");
+    expect(desktopVersion("client-v0.0.8")).toBe("v0.0.8");
+    expect(desktopVersion("desktop-v0.0.8")).toBe("v0.0.8");
+    expect(desktopVersion("desktop-v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
+    expect(desktopVersion("Parla 0.1.0")).toBe("Parla 0.1.0");
   });
 });
 
 describe("releaseHistory", () => {
-  test("lists old v and new client-v releases by version, without plugins", async () => {
+  test("lists old v and new desktop-v releases by version, without plugins", async () => {
     const file = join(dir, "history-mixed.json");
     await writeFile(
       file,
       JSON.stringify([
-        { tag_name: "client-v0.0.8", published_at: "2031-02-01T00:00:00Z" },
+        { tag_name: "desktop-v0.0.8", published_at: "2031-02-01T00:00:00Z" },
         {
           tag_name: "client-plugin-giphy-v1.0.0",
           published_at: "2031-03-01T00:00:00Z",

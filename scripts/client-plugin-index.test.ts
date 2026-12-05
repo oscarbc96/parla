@@ -96,7 +96,7 @@ describe("merge rules", () => {
   test("parses only client-plugin tags with a semver", () => {
     expect(parseTag("client-plugin-giphy-v0.2.0")).toEqual({ id: "giphy", version: "0.2.0" });
     expect(parseTag("client-plugin-my-plugin-v1.0.0-rc.1")).toEqual({ id: "my-plugin", version: "1.0.0-rc.1" });
-    for (const bad of ["client-v0.2.0", "client-plugin-giphy-0.2.0", "client-plugin-../x-v1.0.0", INDEX_TAG]) {
+    for (const bad of ["desktop-v0.2.0", "client-plugin-giphy-0.2.0", "client-plugin-../x-v1.0.0", INDEX_TAG]) {
       expect(parseTag(bad), bad).toBeNull();
     }
   });
@@ -112,7 +112,7 @@ describe("merge rules", () => {
         { tagName: "client-plugin-giphy-v0.2.2", isDraft: true },
         { tagName: "client-plugin-klipy-v0.1.0", isDraft: false },
         { tagName: "client-plugin-github-v0.1.0", isDraft: false },
-        { tagName: "client-v0.0.8", isDraft: false },
+        { tagName: "desktop-v0.0.8", isDraft: false },
         { tagName: INDEX_TAG, isDraft: false },
       ],
       "client-plugin-github-v0.1.0",

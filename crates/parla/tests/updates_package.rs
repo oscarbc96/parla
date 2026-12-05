@@ -2,16 +2,16 @@ use std::io::Cursor;
 
 use parla::updates::ReleaseAsset;
 use parla::updates::package::{
-    CLIENT_TAG_PREFIX, DOWNLOAD_PREFIX, UpdatePackage, VerifyError, client_tag, client_tag_version,
-    package_for, package_for_arch, release_download_url, trusted_comment, update_public_key,
-    verify, verify_file,
+    DESKTOP_TAG_PREFIX, DOWNLOAD_PREFIX, UpdatePackage, VerifyError, desktop_tag,
+    desktop_tag_version, package_for, package_for_arch, release_download_url, trusted_comment,
+    update_public_key, verify, verify_file,
 };
 
 fn version() -> semver::Version {
     semver::Version::parse("0.6.0").unwrap()
 }
 
-const TAG: &str = "client-v0.6.0";
+const TAG: &str = "desktop-v0.6.0";
 const DMG: &str = "Parla-0.6.0-macos-universal.dmg";
 const SIG: &str = "Parla-0.6.0-macos-universal.dmg.minisig";
 
@@ -79,49 +79,62 @@ fn rejects_other_host_or_other_tag() {
     let mut list = assets();
     for a in &mut list {
         if a.name == SIG {
-            a.browser_download_url = format!("{DOWNLOAD_PREFIX}client-v0.5.0/{SIG}");
+            a.browser_download_url = format!("{DOWNLOAD_PREFIX}desktop-v0.5.0/{SIG}");
         }
     }
     assert!(package_for(&version(), TAG, &list).is_none());
 }
 
 #[test]
-fn client_tag_carries_its_version() {
-    assert_eq!(client_tag_version("client-v0.6.0"), Some(version()));
+fn desktop_tag_carries_its_version() {
+    assert_eq!(desktop_tag_version("desktop-v0.6.0"), Some(version()));
+}
+
+#[test]
+fn legacy_client_and_v_tags_still_name_their_version() {
+    assert_eq!(desktop_tag_version("client-v0.6.0"), Some(version()));
+    assert_eq!(desktop_tag_version("v0.6.0"), Some(version()));
 }
 
 #[test]
 fn other_tags_are_not_client_releases() {
     for tag in [
-        "v0.6.0",
         "client-plugin-giphy-v1.0.0",
         "giphy-v1.0.0",
         "client-plugins-index",
         "nightly",
+        "desktop-v",
         "client-v",
         "v",
         "0.6.0",
-        "client-0.6.0",
+        "desktop-0.6.0",
         "vv0.6.0",
+        "desktop-vv0.6.0",
         "client-vv0.6.0",
         "plugin-v1.0.0",
     ] {
-        assert_eq!(client_tag_version(tag), None, "{tag}");
+        assert_eq!(desktop_tag_version(tag), None, "{tag}");
     }
 }
 
 #[test]
-fn new_client_tags_use_the_one_prefix() {
-    assert_eq!(CLIENT_TAG_PREFIX, "client-v");
-    assert_eq!(client_tag(&version()), format!("{CLIENT_TAG_PREFIX}0.6.0"));
-    assert_eq!(client_tag_version(&client_tag(&version())), Some(version()));
+fn new_desktop_tags_use_the_one_prefix() {
+    assert_eq!(DESKTOP_TAG_PREFIX, "desktop-v");
+    assert_eq!(
+        desktop_tag(&version()),
+        format!("{DESKTOP_TAG_PREFIX}0.6.0")
+    );
+    assert_eq!(
+        desktop_tag_version(&desktop_tag(&version())),
+        Some(version())
+    );
 }
 
 #[test]
 fn plugin_packages_download_from_the_client_release() {
     assert_eq!(
         release_download_url("0.6.0", "giphy.wasm"),
-        format!("{DOWNLOAD_PREFIX}{CLIENT_TAG_PREFIX}0.6.0/giphy.wasm")
+        format!("{DOWNLOAD_PREFIX}{DESKTOP_TAG_PREFIX}0.6.0/giphy.wasm")
     );
 }
 
@@ -143,8 +156,8 @@ fn no_package_for_a_tag_that_is_not_this_client_version() {
     for tag in [
         "client-plugin-giphy-v0.6.0",
         "v0.6.0",
-        "client-v0.5.0",
-        "client-v0.7.0",
+        "desktop-v0.5.0",
+        "desktop-v0.7.0",
     ] {
         assert!(
             package_for(&version(), tag, &assets_under(tag)).is_none(),

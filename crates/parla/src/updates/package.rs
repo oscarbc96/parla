@@ -22,24 +22,35 @@ pub struct UpdatePackage {
 
 pub const DOWNLOAD_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/download/";
 
-/// The prefix of the app's own release tags (`client-v0.6.0`). Plugin
+/// The prefix of the app's own release tags (`desktop-v0.6.0`). Plugin
 /// releases use other tags (`client-plugin-<id>-v1.0.0`), so they never count
 /// as an app update.
-pub const CLIENT_TAG_PREFIX: &str = "client-v";
+pub const DESKTOP_TAG_PREFIX: &str = "desktop-v";
+
+/// Prefixes the app's release tags used before `desktop-v`, still accepted
+/// when reading a tag: `client-v0.0.8`, and `v0.0.7` before that.
+pub const LEGACY_TAG_PREFIXES: [&str; 2] = ["client-v", "v"];
+
+/// `tag` without its app release prefix (`desktop-v`, `client-v` or `v`).
+pub fn strip_tag_prefix(tag: &str) -> Option<&str> {
+    std::iter::once(DESKTOP_TAG_PREFIX)
+        .chain(LEGACY_TAG_PREFIXES)
+        .find_map(|prefix| tag.strip_prefix(prefix))
+}
 
 /// The release tag of app `version`.
-pub fn client_tag(version: &semver::Version) -> String {
-    format!("{CLIENT_TAG_PREFIX}{version}")
+pub fn desktop_tag(version: &semver::Version) -> String {
+    format!("{DESKTOP_TAG_PREFIX}{version}")
 }
 
 /// The app version an app release tag names; `None` for any other tag.
-pub fn client_tag_version(tag: &str) -> Option<semver::Version> {
-    semver::Version::parse(tag.strip_prefix(CLIENT_TAG_PREFIX)?).ok()
+pub fn desktop_tag_version(tag: &str) -> Option<semver::Version> {
+    semver::Version::parse(strip_tag_prefix(tag)?).ok()
 }
 
 /// Where `file` is published in the release of app `app_version`.
 pub fn release_download_url(app_version: &str, file: &str) -> String {
-    format!("{DOWNLOAD_PREFIX}{CLIENT_TAG_PREFIX}{app_version}/{file}")
+    format!("{DOWNLOAD_PREFIX}{DESKTOP_TAG_PREFIX}{app_version}/{file}")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +92,7 @@ pub fn package_for_arch(
     assets: &[ReleaseAsset],
     arch: &str,
 ) -> Option<UpdatePackage> {
-    if client_tag_version(tag).as_ref() != Some(version) {
+    if desktop_tag_version(tag).as_ref() != Some(version) {
         return None;
     }
     let prefix = format!("{DOWNLOAD_PREFIX}{tag}/");

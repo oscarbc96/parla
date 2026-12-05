@@ -532,7 +532,7 @@ describe("release build cache warming", () => {
     expect(text).not.toContain("github.event_name != 'push'");
     expect(wf.jobs.plugins).toBeUndefined();
     expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
-    expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
+    expect(wf.jobs.publish.if).toContain("refs/tags/desktop-v");
   });
 
   test("one Cargo cache entry per target, the same key on main and tags", () => {

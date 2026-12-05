@@ -259,8 +259,8 @@ describe("windows build environment", () => {
 
 describe("release workflow", () => {
   const wf = read(".github/workflows/release-build.yml");
-  const TAG = "startsWith(github.ref, 'refs/tags/client-v')";
-  const NOT_TAG = "${{ !startsWith(github.ref, 'refs/tags/client-v') }}";
+  const TAG = "startsWith(github.ref, 'refs/tags/desktop-v')";
+  const NOT_TAG = "${{ !startsWith(github.ref, 'refs/tags/desktop-v') }}";
   /** The text of one job, from its key to the next top-level job key. */
   const job = (name: string) => {
     const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`));
@@ -327,7 +327,7 @@ describe("release workflow", () => {
     expect(j.needs).toBeUndefined();
   });
 
-  test("a client tag build fails early when the plugin index public key is empty", () => {
+  test("a desktop tag build fails early when the plugin index public key is empty", () => {
     // Without the key the app could never verify the plugin index, so a
     // release would ship with no way to install official plugins.
     const jobs = (Bun.YAML.parse(wf) as any).jobs;
@@ -336,7 +336,7 @@ describe("release workflow", () => {
       const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
       expect(guard, name).toBeGreaterThan(-1);
       const step = steps[guard];
-      expect(step.if, name).toBe("startsWith(github.ref, 'refs/tags/client-v')");
+      expect(step.if, name).toBe("startsWith(github.ref, 'refs/tags/desktop-v')");
       expect(step.shell, name).toBe("bash");
       expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY, name).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
       expect(step.run, name).toContain('[ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]');
@@ -440,10 +440,10 @@ describe("release workflow", () => {
       expect(up[1].if).toBe(NOT_TAG);
     });
 
-    test("macos-package signs, notarizes and update-signs only on client-v tags, in the release-client environment", () => {
+    test("macos-package signs, notarizes and update-signs only on desktop-v tags, in the release-desktop environment", () => {
       const j = jobs["macos-package"];
       expect(j.if).toBeUndefined();
-      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'release-desktop' || '' }}");
       const step = (name: string) => {
         const s = j.steps.find((x: any) => x.name === name);
         expect(s, name).toBeDefined();
@@ -504,12 +504,12 @@ describe("release workflow", () => {
       return s;
     };
 
-    test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-client only on a tag", () => {
+    test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-desktop only on a tag", () => {
       expect(j.needs).toEqual(["linux-build", "windows-build"]);
       expect(j.if).toBe("${{ always() }}");
       expect(j["runs-on"]).toBe("ubuntu-latest");
       expect(j.permissions).toEqual({ contents: "read" });
-      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/desktop-v') && 'release-desktop' || '' }}");
       for (const pattern of ["release-linux-*", "release-windows-*"]) {
         const d = uses(j, "actions/download-artifact").find((s: any) => s.with.pattern === pattern);
         expect(d, pattern).toBeDefined();
@@ -586,7 +586,7 @@ describe("release workflow", () => {
     expect(p).toMatch(/needs: \[macos-package, linux-build, windows-build, package-sign\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
-      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/desktop-v') && needs.macos-package.result == 'success' }}",
     );
     for (const step of ["Download Linux packages", "Download Windows installers", "Download package signatures"]) {
       const at = p.indexOf(`- name: ${step}`);
