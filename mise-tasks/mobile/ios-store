@@ -1,0 +1,82 @@
+#!/bin/sh
+#MISE description="Archive, export and upload the App Store IPA (needs Apple signing)"
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+: "${APPLE_TEAM_ID:?APPLE_TEAM_ID is required for an App Store build}"
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
+out=target/mobile/ios-store
+archive=$out/Parla.xcarchive
+exported=$out/export
+plist=$out/ExportOptions.plist
+rm -rf "$out"
+mkdir -p "$out"
+
+# The library, Swift bindings and XCFramework use the fat release profile.
+export PARLA_MOBILE_PROFILE=mobile-release
+mise run mobile:ios
+
+cd apps/ios
+xcodegen generate
+
+set -- archive \
+  -project Parla.xcodeproj \
+  -scheme Parla \
+  -configuration Release \
+  -destination 'generic/platform=iOS' \
+  -archivePath "$root/$archive" \
+  "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \
+  "MARKETING_VERSION=$version" \
+  "CURRENT_PROJECT_VERSION=${PARLA_BUILD_NUMBER:-1}"
+if [ -n "${ASC_API_KEY_PATH:-}" ]; then
+  set -- "$@" \
+    -authenticationKeyPath "$ASC_API_KEY_PATH" \
+    -authenticationKeyID "${ASC_KEY_ID:-}" \
+    -authenticationKeyIssuerID "${ASC_ISSUER_ID:-}"
+fi
+set -- "$@" -allowProvisioningUpdates
+xcodebuild "$@"
+
+cat > "$root/$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>app-store-connect</string>
+  <key>signingStyle</key>
+  <string>automatic</string>
+  <key>teamID</key>
+  <string>${APPLE_TEAM_ID}</string>
+  <key>uploadSymbols</key>
+  <true/>
+  <key>destination</key>
+  <string>export</string>
+</dict>
+</plist>
+EOF
+
+set -- -exportArchive \
+  -archivePath "$root/$archive" \
+  -exportOptionsPlist "$root/$plist" \
+  -exportPath "$root/$exported"
+if [ -n "${ASC_API_KEY_PATH:-}" ]; then
+  set -- "$@" \
+    -authenticationKeyPath "$ASC_API_KEY_PATH" \
+    -authenticationKeyID "${ASC_KEY_ID:-}" \
+    -authenticationKeyIssuerID "${ASC_ISSUER_ID:-}"
+fi
+set -- "$@" -allowProvisioningUpdates
+xcodebuild "$@"
+
+ipa=$(find "$root/$exported" -name '*.ipa' -type f | head -1)
+test -n "$ipa" || {
+  echo "xcodebuild exported no .ipa under $exported" >&2
+  exit 1
+}
+if [ -n "${ASC_API_KEY_PATH:-}" ]; then
+  xcrun altool --upload-app --type ios --file "$ipa" \
+    --apiKey "${ASC_KEY_ID:-}" --apiIssuer "${ASC_ISSUER_ID:-}"
+fi
+echo "iOS IPA: $ipa"

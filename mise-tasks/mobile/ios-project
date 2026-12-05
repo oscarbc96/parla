@@ -1,0 +1,5 @@
+#!/bin/sh
+#MISE description="Generate apps/ios/Parla.xcodeproj from project.yml"
+set -eu
+cd "$(git rev-parse --show-toplevel)/apps/ios"
+xcodegen generate

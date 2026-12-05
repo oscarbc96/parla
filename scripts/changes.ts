@@ -45,6 +45,8 @@ const NOT_RUST_EXACT = new Set([
 ]);
 const isRust = (f: string) => {
   if (isMarkdown(f) || NOT_RUST_EXACT.has(f)) return false;
+  // The native apps and their bridge have their own workflows and jobs.
+  if (starts(f, "apps/", "crates/ffi/")) return false;
   if (starts(f, "site/", "docs/", ".agents/", ".claude/")) return false;
   if (starts(f, "scripts/")) return f.endsWith(".sh") || f.endsWith(".swift");
   if (starts(f, ".github/actions/")) return true;

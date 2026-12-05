@@ -22,6 +22,9 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
   .map((d) => d.name)
   .sort();
 
+// The native apps are independent release-please components too.
+const MOBILE_APPS = ["apps/ios", "apps/android"];
+
 // The keys release-please's config schema allows
 // (googleapis/release-please schemas/config.json, ReleaserConfigOptions and
 // the top level), plus `component` and `package-name`, which the manifest
@@ -93,20 +96,104 @@ describe("release-please components", () => {
     }
   });
 
-  test("one Release PR per component, and exactly the client and every plugin with a plugin.toml", () => {
+  test("one Release PR per component: the client, every plugin and both mobile apps", () => {
     expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
-    const expected = [".", ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
+    const expected = [".", ...MOBILE_APPS, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
     expect(Object.keys(manifest).sort()).toEqual(expected);
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
+  });
+
+  for (const path of MOBILE_APPS) {
+    const id = path.split("/")[1];
+    describe(`${id} app`, () => {
+      const pkg = config.packages[path];
+
+      test("is an independent component with its own tag and changelog", () => {
+        expect(pkg.component).toBe(id);
+        expect(pkg["package-name"]).toBe(`${id}-app`);
+        expect(pkg["include-component-in-tag"]).toBe(true);
+        expect(pkg["changelog-path"]).toBe("CHANGELOG.md");
+        expect(pkg["make-latest"]).toBe(false);
+      });
+
+      test("version file, manifest and changelog agree", () => {
+        const version = read(`${path}/version.txt`).trim();
+        expect(version).toBe(manifest[path]);
+        expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(existsSync(join(root, path, "CHANGELOG.md"))).toBe(true);
+      });
+    });
+  }
+
+  test("release.yml dispatches each mobile app only on its own tag", () => {
+    const rp = Bun.YAML.parse(workflow("release.yml")) as any;
+    const job = rp.jobs["release-please"];
+    expect(job.outputs.ios_tag).toBe("${{ steps.mobile.outputs.ios_tag }}");
+    expect(job.outputs.android_tag).toBe("${{ steps.mobile.outputs.android_tag }}");
+    const step = job.steps.find((s: any) => s.id === "mobile");
+    expect(step.run).toContain('select(. == "apps/ios")');
+    expect(step.run).toContain('select(. == "apps/android")');
+    const dispatch = rp.jobs.dispatch.steps;
+    const ios = dispatch.find((s: any) => (s.run ?? "").includes("ios-release.yml"));
+    const android = dispatch.find((s: any) => (s.run ?? "").includes("android-release.yml"));
+    expect(ios.if).toBe("needs.release-please.outputs.ios_tag != ''");
+    expect(android.if).toBe("needs.release-please.outputs.android_tag != ''");
+    expect(ios.run).toContain("gh workflow run ios-release.yml");
+    expect(android.run).toContain("gh workflow run android-release.yml");
+  });
+
+  test("mobile tags are extracted from the paths that actually released", () => {
+    const rp = Bun.YAML.parse(workflow("release.yml")) as any;
+    const step = rp.jobs["release-please"].steps.find((s: any) => s.id === "mobile");
+    const dir = mkdtempSync(join(tmpdir(), "parla-mobile-tags-"));
+    const output = join(dir, "github-output");
+    const run = Bun.spawnSync(["bash", "-c", step.run], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: output,
+        PATHS: JSON.stringify(["apps/ios", "."]),
+        OUTPUTS: JSON.stringify({
+          "apps/ios--tag_name": "ios-v0.0.1",
+          ".--tag_name": "client-v0.0.2",
+          "apps/android--tag_name": "android-v0.0.1",
+        }),
+      },
+    });
+    expect(run.exitCode).toBe(0);
+    const written = readFileSync(output, "utf8");
+    expect(written).toContain("ios_tag=ios-v0.0.1");
+    expect(written).toMatch(/android_tag=\n/);
+  });
+
+  test("the app workflows and release tags are independent", () => {
+    expect(workflow("ios.yml")).toContain('"apps/ios/**"');
+    expect(workflow("ios.yml")).not.toContain('"apps/android/**"');
+    expect(workflow("android.yml")).toContain('"apps/android/**"');
+    expect(workflow("android.yml")).not.toContain('"apps/ios/**"');
+    expect(workflow("ios-release.yml")).toContain('tags: ["ios-v*"]');
+    expect(workflow("android-release.yml")).toContain('tags: ["android-v*"]');
+    expect(existsSync(join(root, ".github/workflows/mobile.yml"))).toBe(false);
+    expect(existsSync(join(root, ".github/workflows/mobile-release.yml"))).toBe(false);
   });
 
   test("the client is component `client`, tags client-vX.Y.Z and ignores plugin commits", () => {
     const app = config.packages["."];
     expect(app.component).toBe("client");
     expect(app["include-component-in-tag"]).toBe(true);
-    expect(app["exclude-paths"]).toEqual(["plugins"]);
+    expect(app["exclude-paths"]).toEqual([
+      "plugins",
+      "apps",
+      "crates/ffi",
+      "mise-tasks/mobile",
+      "docs/mobile.md",
+      ".github/workflows/ios.yml",
+      ".github/workflows/android.yml",
+      ".github/workflows/ios-release.yml",
+      ".github/workflows/android-release.yml",
+      ".github/workflows/mobile-bindings.yml",
+    ]);
     expect(app["changelog-path"]).toBe("CHANGELOG.md");
   });
 

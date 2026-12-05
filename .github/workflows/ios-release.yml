@@ -1,0 +1,132 @@
+# iOS releases are independent from the desktop client and Android: a tag
+# `ios-vX.Y.Z` (release-please package apps/ios) builds the XCFramework and
+# attaches it to that release. Manual dispatch can also upload to TestFlight.
+name: iOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (empty: the ref this run targets)"
+        required: false
+      store:
+        description: "Archive, export and upload to TestFlight"
+        type: boolean
+        default: false
+  push:
+    tags: ["ios-v*"]
+
+env:
+  # Only the tools installed above are needed; do not let `mise ls` install
+  # every tool in mise.toml (XcodeGen and packaging tools included).
+  MISE_AUTO_INSTALL: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    name: ios
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      PARLA_MOBILE_PROFILE: mobile-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Use the latest Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
+          rust-cache-key: mobile-ios-release-${{ runner.os }}
+      - name: Build the XCFramework and Swift bindings
+        run: mise run mobile:ios
+      - name: Package the framework
+        run: |
+          mkdir -p target/mobile
+          ditto -c -k --sequesterRsrc --keepParent \
+            apps/ios/ParlaCore/ParlaFFI.xcframework \
+            target/mobile/ParlaFFI.xcframework.zip
+          cp apps/ios/ParlaCore/Sources/ParlaKit/ParlaKit.swift target/mobile/ParlaKit.swift
+      - name: Upload the iOS artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parla-ios
+          path: |
+            target/mobile/ParlaFFI.xcframework.zip
+            target/mobile/ParlaKit.swift
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: ios
+    if: startsWith(github.ref, 'refs/tags/ios-v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Download the artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach them to the release
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  ios-store:
+    name: ios-store
+    needs: ios
+    if: inputs.store
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: app-store
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Use the latest Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          xcodebuild -version
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          tools: "rust aqua:yonaskolb/XcodeGen"
+          rust-cache-key: mobile-ios-${{ runner.os }}
+      - name: Install the App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          mkdir -p "$(dirname "$key")"
+          printf '%s' "$ASC_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          echo "ASC_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Archive, export and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PARLA_BUILD_NUMBER: ${{ github.run_number }}
+        run: mise run mobile:ios-store

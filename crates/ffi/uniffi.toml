@@ -1,0 +1,8 @@
+# Bindings settings read by `uniffi-bindgen` from the crate root.
+[bindings.swift]
+module_name = "ParlaKit"
+ffi_module_name = "ParlaFFI"
+
+[bindings.kotlin]
+package_name = "com.justparla.parla.core"
+cdylib_name = "parla_ffi"

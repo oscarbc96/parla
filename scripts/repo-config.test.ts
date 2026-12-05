@@ -15,7 +15,8 @@ describe("tooling pins", () => {
   test("every mise tool has an exact version", () => {
     for (const [name, v] of Object.entries(tools)) {
       const version = typeof v === "string" ? v : v.version;
-      expect(version, name).toMatch(/^\d+(\.\d+){1,3}$/);
+      // Java pins include build metadata (`17.0.21+9`); still exact.
+      expect(version, name).toMatch(/^\d+(\.\d+){1,3}([+-][0-9A-Za-z.+]+)?$/);
     }
   });
   test("rust is pinned to an exact patch version, so the CI caches keep their key", () => {
@@ -34,7 +35,8 @@ describe("tooling pins", () => {
   });
   test("every tool installs a release binary, never a source build", () => {
     for (const k of Object.keys(tools)) {
-      if (["rust", "bun", "cargo-binstall"].includes(k)) continue;
+      // core/vfox backends that also install prebuilt release archives.
+      if (["rust", "bun", "cargo-binstall", "java", "android-sdk"].includes(k)) continue;
       // npm: only for JavaScript tools with no binary release (installed with Bun).
       expect(k, k).toMatch(/^(aqua|github|cargo|npm):/);
     }

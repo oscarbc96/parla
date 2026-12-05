@@ -1,0 +1,17 @@
+#!/bin/sh
+#MISE description="Build the release APK and AAB (signed when the keystore env is set)"
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(tr -d "[:space:]" < apps/android/version.txt)
+gradle=${PARLA_GRADLE:-gradle}
+
+# Store artifacts use the fat-LTO mobile-release profile.
+export PARLA_MOBILE_PROFILE=mobile-release
+mise run mobile:android
+
+cd apps/android
+"$gradle" --no-daemon \
+  -PparlaVersion="$version" \
+  -PparlaVersionCode="${PARLA_BUILD_NUMBER:-1}" \
+  :app:assembleRelease :app:bundleRelease

@@ -1,0 +1,19 @@
+#!/bin/sh
+#MISE description="Build the placeholder iOS app for the simulator (unsigned)"
+#MISE depends=["mobile:ios"]
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
+cd apps/ios
+xcodegen generate
+xcodebuild \
+  -project Parla.xcodeproj \
+  -scheme Parla \
+  -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' \
+  -configuration Debug \
+  "MARKETING_VERSION=$version" \
+  "CURRENT_PROJECT_VERSION=${PARLA_BUILD_NUMBER:-1}" \
+  CODE_SIGNING_ALLOWED=NO \
+  build

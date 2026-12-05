@@ -95,6 +95,9 @@ opus = "0.4.0"
 cpal = "0.18.2"
 sonora = "0.3.0"
 
+# Mobile bridge (crates/ffi): Swift and Kotlin bindings for the native apps.
+uniffi = "0.33.0"
+
 # Provider-neutral domain (M1).
 futures = "0.3"
 jiff = "1"
@@ -134,6 +137,23 @@ debug = false
 
 # Release builds: fat LTO, one codegen unit, strip debuginfo.
 [profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+# Mobile libraries are cross-compiled per ABI; thin LTO and a few codegen units
+# keep the four Android slices (and the iOS slices) quick while shipping
+# optimized code.
+[profile.mobile]
+inherits = "release"
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+# Store artifacts are built once per release, so they get fat LTO and one
+# codegen unit. CI's PR builds keep `mobile` (thin) for turnaround.
+[profile.mobile-release]
+inherits = "release"
 lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
