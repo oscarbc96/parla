@@ -144,6 +144,29 @@ describe("release-please components", () => {
     expect(android.run).toContain("gh workflow run android-release.yml");
   });
 
+  test("mobile tags are extracted from the paths that actually released", () => {
+    const rp = Bun.YAML.parse(workflow("release.yml")) as any;
+    const step = rp.jobs["release-please"].steps.find((s: any) => s.id === "mobile");
+    const dir = mkdtempSync(join(tmpdir(), "parla-mobile-tags-"));
+    const output = join(dir, "github-output");
+    const run = Bun.spawnSync(["bash", "-c", step.run], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: output,
+        PATHS: JSON.stringify(["apps/ios", "."]),
+        OUTPUTS: JSON.stringify({
+          "apps/ios--tag_name": "ios-v0.0.1",
+          ".--tag_name": "client-v0.0.2",
+          "apps/android--tag_name": "android-v0.0.1",
+        }),
+      },
+    });
+    expect(run.exitCode).toBe(0);
+    const written = readFileSync(output, "utf8");
+    expect(written).toContain("ios_tag=ios-v0.0.1");
+    expect(written).toMatch(/android_tag=\n/);
+  });
+
   test("the app workflows and release tags are independent", () => {
     expect(workflow("ios.yml")).toContain('"apps/ios/**"');
     expect(workflow("ios.yml")).not.toContain('"apps/android/**"');
