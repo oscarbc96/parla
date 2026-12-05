@@ -43,14 +43,14 @@ fn writes_a_setting_without_dropping_the_others() {
 #[test]
 fn workspace_summary_layers_the_workspace_file() {
     let (dir, core) = core();
-    let workspace = dir.path().join("workspaces/slack/T1.json");
+    let workspace = dir.path().join("workspaces/fake/F1.json");
     std::fs::create_dir_all(workspace.parent().unwrap()).unwrap();
     std::fs::write(&workspace, r#"{"theme":{"mode":"light"}}"#).unwrap();
 
-    let summary = core.workspace("slack/T1".into()).expect("workspace");
-    assert_eq!(summary.key, "slack/T1");
-    assert_eq!(summary.provider, "slack");
-    assert_eq!(summary.id, "T1");
+    let summary = core.workspace("fake/F1".into()).expect("workspace");
+    assert_eq!(summary.key, "fake/F1");
+    assert_eq!(summary.provider, "fake");
+    assert_eq!(summary.id, "F1");
     let settings: Value = serde_json::from_str(&summary.settings_json).unwrap();
     assert_eq!(settings["theme"]["mode"], "light");
 }

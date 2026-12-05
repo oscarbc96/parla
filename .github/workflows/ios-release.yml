@@ -26,7 +26,7 @@ concurrency:
 jobs:
   ios:
     name: ios
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       PARLA_MOBILE_PROFILE: mobile-release
@@ -89,7 +89,7 @@ jobs:
     name: ios-store
     needs: ios
     if: inputs.store
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     environment: app-store
     steps:
