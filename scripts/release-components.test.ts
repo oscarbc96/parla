@@ -617,8 +617,8 @@ describe("mobile pipeline", () => {
   });
 
   const stores = [
-    { file: "ios-release.yml", job: "ios-store", env: "app-store", prefix: "ios-v" },
-    { file: "android-release.yml", job: "android-store", env: "play-store", prefix: "android-v" },
+    { file: "ios-release.yml", job: "ios-store", env: "release-ios", prefix: "ios-v" },
+    { file: "android-release.yml", job: "android-store", env: "release-android", prefix: "android-v" },
   ];
   for (const { file, job, env, prefix } of stores) {
     describe(file, () => {

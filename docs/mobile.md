@@ -106,7 +106,7 @@ a draft and never becomes the repository's latest release. A tag made with
 
 Store publishing lives in the matching release workflow: dispatch **iOS
 release** with `store: true`, or **Android release** with `store: true` and a
-Play track. The store jobs use the approved `app-store` and `play-store`
+Play track. The store jobs use the approved `release-ios` and `release-android`
 environments, which hold the store secrets and admit only `ios-v*` and
 `android-v*` tags (deployment tag rules). The store jobs also run only when
 `store` is set and the run's ref is such a tag, and they check out that ref, so
@@ -117,7 +117,7 @@ a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 1. A paid Apple Developer team and an App Store Connect record for
    `com.justparla.parla`.
 2. An App Store Connect API key with App Manager access, stored in the
-   `app-store` environment as `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `release-ios` environment as `ASC_KEY_ID`, `ASC_ISSUER_ID`,
    `ASC_PRIVATE_KEY` (the `.p8` contents) and `APPLE_TEAM_ID`.
 3. Dispatch **iOS release** on an `ios-v*` tag with `store: true`. It archives the Release build,
    exports an App Store IPA with automatic signing through the API key and
@@ -129,7 +129,7 @@ a branch dispatch never reaches an environment. Dispatch with `--ref <tag>`.
 
 1. A Play Console app for `com.justparla.parla` and a service account with
    release permissions.
-2. A release keystore, stored in the `play-store` environment as
+2. A release keystore, stored in the `release-android` environment as
    `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.

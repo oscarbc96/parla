@@ -101,7 +101,7 @@ jobs:
     if: inputs.store && startsWith(github.ref, 'refs/tags/ios-v')
     runs-on: xcode-27
     timeout-minutes: 60
-    environment: app-store
+    environment: release-ios
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

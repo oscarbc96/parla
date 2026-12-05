@@ -68,7 +68,7 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       # No APK or AAB is attached: the build above is unsigned (the
-      # signing keystore only exists in the play-store environment), and an
+      # signing keystore only exists in the release-android environment), and an
       # unsigned package must never be published. The signed AAB goes to Google
       # Play through android-store.
       - name: Publish release
@@ -81,7 +81,7 @@ jobs:
     if: inputs.store && startsWith(github.ref, 'refs/tags/android-v')
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: play-store
+    environment: release-android
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
