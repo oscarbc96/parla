@@ -11,6 +11,15 @@
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "swiftlang/swift",
       "extractVersionTemplate": "^swift-(?<version>\\d+\\.\\d+)"
+    },
+    {
+      "description": "XcodeGen Swift packages in project.yml (the generated Xcode project is not managed).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^apps/ios/project\\.yml$/"],
+      "matchStrings": [
+        "url: https://github\\.com/(?<depName>[^\\s]+)\\n\\s+from: \"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "github-tags"
     }
   ],
   "timezone": "Europe/Madrid",
