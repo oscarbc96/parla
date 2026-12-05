@@ -19,6 +19,5 @@ description = "Cargo lockfile package checksums"
 condition = "AND"
 targetRules = ["generic-api-key"]
 paths = [
-  '''apps/server/Cargo\.lock$''',
-  '''apps/call-guest/Cargo\.lock$''',
+  '''(^|/)Cargo\.lock$''',
 ]
