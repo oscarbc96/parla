@@ -26,7 +26,8 @@ background. The light variant stays byte-for-byte the brand file and uses the
 `#F8F7F5` background. iOS reads `BrandBackground` from the asset catalog;
 Android uses `parla_background` in `values` and `values-night`. The generated
 `parla-logo-intro*.json` files are committed, and `test:repo` fails when they
-drift from the source.
+drift from the source. App builds use the committed files, so the mobile CI
+jobs need no Bun: run `mobile:lottie` after editing the brand animation.
 
 ## Layout
 
@@ -57,7 +58,7 @@ Generated files are gitignored and recreated by the tasks below:
 ```sh
 mise run mobile:test     # cargo test -p ffi
 mise run mobile:icons    # regenerate app icons from the desktop brand mark
-mise run mobile:lottie   # sync the brand intro animation into both apps
+mise run mobile:lottie   # sync the brand intro animation into both apps (needs Bun)
 mise run mobile:check    # host build and both bindings, needs no SDKs
 mise run mobile:ios      # XCFramework and Swift bindings
 mise run mobile:android  # one .so per ABI and Kotlin bindings

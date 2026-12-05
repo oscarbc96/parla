@@ -1,6 +1,6 @@
 #!/bin/sh
 #MISE description="Assemble the placeholder Android app"
-#MISE depends=["mobile:android", "mobile:lottie"]
+#MISE depends=["mobile:android"]
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"

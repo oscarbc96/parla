@@ -9,7 +9,6 @@ gradle=${PARLA_GRADLE:-gradle}
 # Store artifacts use the fat-LTO mobile-release profile.
 export PARLA_MOBILE_PROFILE=mobile-release
 mise run mobile:android
-mise run mobile:lottie
 
 cd apps/android
 "$gradle" --no-daemon \

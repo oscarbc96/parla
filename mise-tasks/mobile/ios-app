@@ -1,6 +1,6 @@
 #!/bin/sh
 #MISE description="Build the placeholder iOS app for the simulator (unsigned)"
-#MISE depends=["mobile:ios", "mobile:lottie"]
+#MISE depends=["mobile:ios"]
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"

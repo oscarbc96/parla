@@ -16,7 +16,6 @@ mkdir -p "$out"
 # The library, Swift bindings and XCFramework use the fat release profile.
 export PARLA_MOBILE_PROFILE=mobile-release
 mise run mobile:ios
-mise run mobile:lottie
 
 cd apps/ios
 xcodegen generate
