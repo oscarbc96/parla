@@ -1359,8 +1359,16 @@ fn plugin_install_giphy() {
     use gpui::AppContext as _;
     for v in Variant::defaults() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
-        let consent =
+        let mut consent =
             parla::plugins::consent::catalog_consent("giphy").expect("the catalog has GIPHY");
+        // Each giphy release bumps its version; pin it so the baseline holds.
+        let pinned = semver::Version::new(0, 1, 0);
+        consent.toml = consent.toml.replacen(
+            &format!("version = \"{}\"", consent.summary.version),
+            &format!("version = \"{pinned}\""),
+            1,
+        );
+        consent.summary.version = pinned;
         let w = h.open_sized(
             f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_WIDTH),
             f32::from(themes::metrics::LAYOUT_WINDOW_SETTINGS_HEIGHT),
