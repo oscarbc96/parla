@@ -106,10 +106,18 @@ changelogs and tags:
 | Android | `apps/android` | `apps/android/version.txt` | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
 `apps/` and `crates/ffi` are excluded from the desktop release-please package,
-so a mobile commit does not bump the desktop version. In the other direction,
-each app package lists the bridge (`crates/ffi`, `crates/settings`,
-`crates/i18n` and the compiled-in settings and locale files) in
-`additional-paths`, so a bridge change releases both apps. Neither app is in
+so a mobile commit does not bump the desktop version.
+
+release-please has no `additional-paths` option and assigns a commit to a
+package only when it touches a file under that package's path, so the shared
+bridge (`crates/ffi`, `crates/settings`, `crates/i18n` and the compiled-in
+settings and locale files) is stamped into both apps: `apps/ios/bridge.sha256`
+and `apps/android/bridge.sha256` hold one hash of the tracked bridge inputs. A
+bridge change changes the hash, which touches both apps and releases them.
+`mise run mobile:bridge-stamp` rewrites the stamps (the `hk` pre-commit hook
+does it when bridge files are staged) and `mise run lint` fails a stale one.
+
+Neither app is in
 `.release-please-manifest.json`: release-please treats them as new packages and
 starts at `initial-version` 0.0.1 without a compare link. `release.yml` dispatches
 `.github/workflows/ios-release.yml` or

@@ -66,13 +66,7 @@
         "plugins",
         "apps",
         "crates/ffi",
-        "mise-tasks/mobile",
-        "docs/mobile.md",
-        ".github/workflows/ios.yml",
-        ".github/workflows/android.yml",
-        ".github/workflows/ios-release.yml",
-        ".github/workflows/android-release.yml",
-        ".github/workflows/mobile-bindings.yml"
+        "mise-tasks/mobile"
       ],
       "extra-files": [
         {
@@ -166,15 +160,7 @@
       "changelog-path": "CHANGELOG.md",
       "initial-version": "0.0.1",
       "make-latest": false,
-      "version-file": "version.txt",
-      "additional-paths": [
-        "crates/ffi",
-        "crates/i18n",
-        "crates/settings",
-        "assets/settings/default.json",
-        "assets/settings/initial_user_settings.jsonc",
-        "i18n/locales.toml"
-      ]
+      "version-file": "version.txt"
     },
     "apps/android": {
       "package-name": "android-app",
@@ -183,15 +169,7 @@
       "changelog-path": "CHANGELOG.md",
       "initial-version": "0.0.1",
       "make-latest": false,
-      "version-file": "version.txt",
-      "additional-paths": [
-        "crates/ffi",
-        "crates/i18n",
-        "crates/settings",
-        "assets/settings/default.json",
-        "assets/settings/initial_user_settings.jsonc",
-        "i18n/locales.toml"
-      ]
+      "version-file": "version.txt"
     }
   }
 }
