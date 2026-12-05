@@ -1,0 +1,20 @@
+[
+  {
+    "id": "PRR_1",
+    "user": {
+      "login": "praman"
+    },
+    "body": "Please update the docs first.",
+    "state": "CHANGES_REQUESTED",
+    "submitted_at": "2026-11-28T08:55:00Z"
+  },
+  {
+    "id": "PRR_2",
+    "user": {
+      "login": "atanaka"
+    },
+    "body": "",
+    "state": "COMMENTED",
+    "submitted_at": "2026-11-28T08:20:00Z"
+  }
+]

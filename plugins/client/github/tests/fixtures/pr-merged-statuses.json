@@ -1,0 +1,10 @@
+{
+  "state": "",
+  "statuses": [
+    {
+      "context": "deploy/preview",
+      "state": "pending"
+    }
+  ],
+  "total_count": 1
+}

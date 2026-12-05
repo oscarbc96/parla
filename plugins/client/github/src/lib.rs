@@ -1,17 +1,15 @@
-//! GitHub: previews github.com links with the user's local
-//! GitHub CLI, through the host's `exec` API. The plugin has no network
-//! grant and never sees a token; every `gh` command it runs matches a shape
-//! in `plugin.toml`. All of them are reads but four, which only a submit of
-//! one of its panel's forms runs: a comment on a pull request, an approval
-//! and a request for changes (the reply form), and a new issue (the issue
-//! form, [`issue`]). The app asks the user about each of them in its own
-//! confirmation window before `gh` runs; the plugin draws no confirmation.
+//! GitHub previewer: previews github.com links over GitHub's REST API, with
+//! the user's own device-flow sign-in ([`login`]). The plugin has an
+//! `http` grant for `api.github.com` and `github.com`, and never runs a local
+//! program. Reads are plain GETs. The four writes (a comment, an approval,
+//! a request for changes and a new issue) need a second press in the
+//! plugin's own confirmation step before they reach the network.
 //!
 //! Clicks are handled without state: a node id carries what the click
-//! needs ([`ids`]) and is checked again when it comes back. The only thing
-//! kept in memory is which view shows which link, for the host's `refresh`
-//! event, which names no node; losing it only stops a running workflow's
-//! card from refreshing itself.
+//! needs ([`ids`]) and is checked again when it comes back. The only things
+//! kept in memory are which view shows which link and the device flow the
+//! sign-in panel is polling, both for the host's `refresh` event, which
+//! names no node; losing them only stops a refresh or a poll.
 
 use parla_client_plugin_sdk::host::settings::{self, SettingValue};
 use parla_client_plugin_sdk::host::ui;
@@ -20,24 +18,27 @@ use parla_client_plugin_sdk::types::{Context, ViewId};
 use parla_client_plugin_sdk::view::{self, Event, FieldValue, ViewTree};
 use parla_client_plugin_sdk::{Error, Plugin, export, plugin_state};
 
+mod api;
 mod cards;
-mod gh;
 mod ids;
 mod issue;
+mod login;
 mod markdown;
 mod panel;
 mod strings;
 mod target;
 mod time;
 
+use api::Review;
 use cards::Card;
-use gh::Review;
 use ids::{Action, Post};
+use login::Poll;
 use panel::Notice;
 use target::{Repo, Target};
 
 const RENDERER: &str = "github";
 const PANEL: &str = "pr";
+const LOGIN_PANEL: &str = "login";
 /// Seconds between refreshes of a running workflow's card.
 const REFRESH_SECONDS: u32 = 15;
 const DEFAULT_MAX_LINES: usize = 40;
@@ -53,6 +54,11 @@ struct Views {
     /// repositories its picker offers (at most [`issue::MAX_REPOS`]).
     issue: Option<ViewId>,
     issue_repos: Vec<Repo>,
+    /// The sign-in panel the device-flow poll belongs to.
+    login: Option<login::Session>,
+    /// The sign-in panel when it shows a setup or signed-in state: no poll,
+    /// but buttons still need its view.
+    login_view: Option<ViewId>,
 }
 
 plugin_state!(static VIEWS: Views = Views {
@@ -60,6 +66,8 @@ plugin_state!(static VIEWS: Views = Views {
     panel: None,
     issue: None,
     issue_repos: Vec::new(),
+    login: None,
+    login_view: None,
 });
 
 pub struct GithubPreviewer;
@@ -99,7 +107,10 @@ impl Plugin for GithubPreviewer {
                 open_issue(&issue_draft(&submit.values))
             }
             Event::Submit(submit) if submit.form == ids::ISSUE_FORM => {
-                submit_issue(&view, &submit.values)
+                submit_issue(&view, &submit.values, false)
+            }
+            Event::Submit(submit) if submit.form == ids::ISSUE_CONFIRM_FORM => {
+                submit_issue(&view, &submit.values, true)
             }
             Event::Submit(submit) => match ids::parse(&submit.form) {
                 Some(Action::Compose(repo, number)) => {
@@ -114,18 +125,37 @@ impl Plugin for GithubPreviewer {
                     };
                     match (ids::post_of(pressed), ids::parse(pressed)) {
                         (Some(what), _) => {
-                            post(&view, what, &repo, &number, text.unwrap_or_default())
+                            ask_to_post(&view, what, &repo, &number, text.unwrap_or_default())
                         }
                         // "Open on GitHub" sits in the same row of the form.
                         (None, Some(Action::Open(target))) => ui::open_url(&target.url()),
                         _ => Ok(()),
                     }
                 }
+                Some(Action::ConfirmCompose(repo, number, what)) => {
+                    let text = submit.values.iter().find_map(|(node, value)| match value {
+                        FieldValue::Text(text) if node == ids::BODY => Some(text.as_str()),
+                        _ => None,
+                    });
+                    let pressed = match submit.values.last() {
+                        Some((node, FieldValue::Toggle(true))) => node.as_str(),
+                        _ => "",
+                    };
+                    if pressed == ids::POST_CONFIRM {
+                        post(&view, what, &repo, &number, text.unwrap_or_default())
+                    } else {
+                        let tree = panel::compose(&repo, &number, None).build();
+                        match ui::patch(&view, ids::COMPOSE, &tree) {
+                            Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
+                            other => other,
+                        }
+                    }
+                }
                 _ => Ok(()),
             },
             Event::Tab(tab) => {
                 // The tree the host holds has every tab: it shows the picked
-                // one by itself, and `gh` is not run again. Only Refresh and
+                // one by itself, and GitHub is not asked again. Only Refresh and
                 // a post load the pull request again. An instance made after
                 // the panel was drawn learns here which view shows it.
                 if let Some(Action::Tab(repo, number)) = ids::parse(&tab.node) {
@@ -142,6 +172,12 @@ impl Plugin for GithubPreviewer {
                     }
                     if views.issue.as_ref() == Some(&view) {
                         views.issue = None;
+                    }
+                    if views.login.as_ref().is_some_and(|s| s.view == view) {
+                        views.login = None;
+                    }
+                    if views.login_view.as_ref() == Some(&view) {
+                        views.login_view = None;
                     }
                 });
                 Ok(())
@@ -160,12 +196,13 @@ fn act(view: &str, action: Action) -> Result<(), Error> {
         // A tab change is a `tab` event, never a click.
         Action::Tab(..) => Ok(()),
         Action::CopyCheckout(number) => ui::copy(&strings::checkout_command(&number)),
-        Action::CopyLogin => ui::copy(strings::LOGIN_COMMAND),
+        Action::SignIn => sign_in(),
+        Action::Login(button) => login_button(&button),
         Action::Open(target) => ui::open_url(&target.url()),
         Action::Load(target) => show(view, &target, max_lines()),
         Action::More(limit, target) => show(view, &target, limit),
         // Reached only through a submit, see `view_event`.
-        Action::Compose(..) => Ok(()),
+        Action::Compose(..) | Action::ConfirmCompose(..) => Ok(()),
     }
 }
 
@@ -184,21 +221,39 @@ fn redraw_compose(
     }
 }
 
-/// A submit of the reply form: posts the comment or the review with the
-/// text of the form. An empty reply runs nothing; a request for changes
-/// needs a text first; an approval takes one or none. The app asks the user
-/// before `gh` runs: a no leaves the panel and the text as they are.
+/// A submit of the reply form: checks it and draws the confirmation step.
+/// An empty reply runs nothing; a request for changes needs a text first;
+/// an approval takes one or none.
+fn ask_to_post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
+    let text = text.trim();
+    match what {
+        Post::Reply if text.is_empty() => return Ok(()),
+        Post::Review(Review::RequestChanges) if text.is_empty() => {
+            let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
+            return redraw_compose(view, repo, number, Some(&notice));
+        }
+        _ => {}
+    }
+    let tree = panel::confirm(repo, number, what).build();
+    match ui::patch(view, ids::COMPOSE, &tree) {
+        Err(Error::NotFound | Error::Invalid(_)) => Ok(()),
+        other => other,
+    }
+}
+
+/// The confirmation's Post button: posts the comment or the review with the
+/// text of the field.
 fn post(view: &str, what: Post, repo: &Repo, number: &str, text: &str) -> Result<(), Error> {
     let text = text.trim();
     let (result, done) = match what {
         Post::Reply if text.is_empty() => return Ok(()),
-        Post::Reply => (gh::pr_comment(repo, number, text), strings::REPLY_POSTED),
+        Post::Reply => (api::pr_comment(repo, number, text), strings::REPLY_POSTED),
         Post::Review(Review::RequestChanges) if text.is_empty() => {
             let notice = Notice::Warning(strings::WRITE_FIRST.to_string());
             return redraw_compose(view, repo, number, Some(&notice));
         }
         Post::Review(review) => (
-            gh::pr_review(repo, number, review, Some(text)),
+            api::pr_review(repo, number, review, Some(text)),
             match review {
                 Review::Approve => strings::PR_APPROVED,
                 Review::RequestChanges => strings::CHANGES_REQUESTED,
@@ -278,10 +333,10 @@ fn close(view: &str) -> Result<(), Error> {
 }
 
 /// A press in the issue form. Cancel closes the panel; Create issue checks
-/// the form and runs `gh issue create`, which the app asks about first. A
-/// no, a refusal or a missing field draws the form again with a note and
-/// with what the user typed.
-fn submit_issue(view: &str, values: &[(String, FieldValue)]) -> Result<(), Error> {
+/// the form and draws its confirmation step; the confirmation's Create
+/// issue posts it. A missing field, a no or a refusal draws the form again
+/// with a note and with what the user typed.
+fn submit_issue(view: &str, values: &[(String, FieldValue)], confirmed: bool) -> Result<(), Error> {
     // The picker offers what it offered when the form was opened.
     let mut draft = issue::Draft {
         repos: VIEWS.with(|views| views.issue_repos.clone()),
@@ -311,7 +366,10 @@ fn submit_issue(view: &str, values: &[(String, FieldValue)]) -> Result<(), Error
     if pressed == ids::ISSUE_CANCEL {
         return close(view);
     }
-    if pressed != ids::ISSUE_CREATE {
+    if confirmed && pressed != ids::ISSUE_CONFIRM {
+        return update(view, &issue::form(&draft, None).build());
+    }
+    if !confirmed && pressed != ids::ISSUE_CREATE {
         return Ok(());
     }
     let warn = |text: &str| Notice::Warning(text.to_string());
@@ -322,9 +380,15 @@ fn submit_issue(view: &str, values: &[(String, FieldValue)]) -> Result<(), Error
         Some(_) if draft.body.trim().is_empty() => Err(warn(strings::ISSUE_BODY_FIRST)),
         Some(repo) => Ok(repo),
     };
+    if !confirmed {
+        return match checked {
+            Ok(_) => update(view, &issue::confirm(&draft).build()),
+            Err(notice) => update(view, &issue::form(&draft, Some(&notice)).build()),
+        };
+    }
     let result = checked.and_then(|repo| {
-        gh::issue_create(&repo, title, &draft.body).map_err(|failure| match failure {
-            gh::Failure::Other(_) => Notice::Error(strings::ISSUE_NOT_CREATED_TEXT.to_string()),
+        api::issue_create(&repo, title, &draft.body).map_err(|failure| match failure {
+            api::Failure::Status(_) => Notice::Error(strings::ISSUE_NOT_CREATED_TEXT.to_string()),
             other => panel::write_failure(&other),
         })
     });
@@ -338,6 +402,184 @@ fn submit_issue(view: &str, values: &[(String, FieldValue)]) -> Result<(), Error
         }
         Err(notice) => update(view, &issue::form(&draft, Some(&notice)).build()),
     }
+}
+
+/// The card's sign-in button: opens the panel, or starts a device flow when
+/// the build carries Parla's client ID.
+fn sign_in() -> Result<(), Error> {
+    let view = VIEWS.with(|views| views.login_view.clone());
+    if api::signed_in() {
+        let tree = login::signed_in().build();
+        show_login(view.as_deref(), tree)?;
+        return Ok(());
+    }
+    begin_login(view.as_deref()).map(drop)
+}
+
+/// Starts a new device flow and draws it in `view` (or a new panel).
+fn begin_login(view: Option<&str>) -> Result<String, Error> {
+    let Some(client) = login::client_id() else {
+        let tree = login::not_configured().build();
+        return show_login(view, tree);
+    };
+    match login::start(&client) {
+        Ok(device) => {
+            let tree = login::waiting(&device.user_code, &device.uri).build();
+            let view = show_login(view, tree)?;
+            let seconds = device.interval.max(5).min(u32::MAX as u64) as u32;
+            let session = login::Session {
+                view: view.clone(),
+                client,
+                device: device.device,
+                user_code: device.user_code,
+                uri: device.uri,
+                interval: device.interval,
+                expires_at: device.expires_at,
+            };
+            VIEWS.with(|views| views.login = Some(session));
+            // Refused when one is already pending for this view.
+            let _ = ui::refresh_after(&view, seconds);
+            Ok(view)
+        }
+        Err(failure) => {
+            let tree = login::failed(&failure).build();
+            show_login(view, tree)
+        }
+    }
+}
+
+/// Shows a sign-in tree in the panel already open, else opens it.
+fn show_login(view: Option<&str>, tree: ViewTree) -> Result<String, Error> {
+    let view = match view {
+        Some(view) if ui::update(view, &tree).is_ok() => view.to_owned(),
+        _ => ui::open_panel(LOGIN_PANEL, &tree)?,
+    };
+    VIEWS.with(|views| views.login_view = Some(view.clone()));
+    Ok(view)
+}
+
+fn login_button(button: &str) -> Result<(), Error> {
+    match button {
+        ids::LOGIN_CLOSE => {
+            let view = VIEWS.with(|views| {
+                views
+                    .login_view
+                    .clone()
+                    .or_else(|| views.login.as_ref().map(|session| session.view.clone()))
+            });
+            match view {
+                Some(view) => close(&view),
+                None => Ok(()),
+            }
+        }
+        ids::LOGIN_RETRY => {
+            let view = VIEWS.with(|views| views.login_view.clone());
+            VIEWS.with(|views| views.login = None);
+            match view {
+                Some(view) => begin_login(Some(&view)).map(drop),
+                None => begin_login(None).map(drop),
+            }
+        }
+        ids::LOGIN_SIGNOUT => {
+            login::sign_out().map_err(|_| Error::Failed("sign out".into()))?;
+            VIEWS.with(|views| views.login = None);
+            let view = VIEWS.with(|views| views.login_view.clone());
+            let tree = login::signed_out().build();
+            show_login(view.as_deref(), tree).map(drop)
+        }
+        ids::LOGIN_OPEN => {
+            let uri = VIEWS.with(|views| {
+                views
+                    .login
+                    .as_ref()
+                    .map(|session| session.uri.clone())
+                    .unwrap_or_else(|| strings::LOGIN_DEVICE_URL.to_owned())
+            });
+            ui::open_url(&uri)
+        }
+        ids::LOGIN_COPY => {
+            let code = VIEWS.with(|views| {
+                views
+                    .login
+                    .as_ref()
+                    .map(|session| session.user_code.clone())
+            });
+            match code {
+                Some(code) => ui::copy(&code),
+                None => Ok(()),
+            }
+        }
+        ids::LOGIN_MANAGE => match login::app_access_url() {
+            Some(url) => ui::open_url(&url),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+/// One poll of the device flow, from the host's refresh. Returns whether
+/// the view was the sign-in panel's.
+fn poll_login(view: &str) -> Result<bool, Error> {
+    let session = VIEWS.with(|views| {
+        views
+            .login
+            .as_ref()
+            .filter(|session| session.view == view)
+            .cloned()
+    });
+    let Some(session) = session else {
+        return Ok(false);
+    };
+    if session
+        .expires_at
+        .is_some_and(|at| time::now().is_some_and(|now| now >= at))
+    {
+        VIEWS.with(|views| views.login = None);
+        update(view, &login::expired().build())?;
+        return Ok(true);
+    }
+    match login::poll(&session.client, &session.device) {
+        Ok(Poll::Pending) => {
+            let _ = ui::refresh_after(view, session.interval.max(5) as u32);
+        }
+        Ok(Poll::SlowDown(interval)) => {
+            let next = if interval == 0 {
+                session.interval.saturating_add(5)
+            } else {
+                interval
+            };
+            VIEWS.with(|views| {
+                if let Some(session) = views.login.as_mut() {
+                    session.interval = next;
+                }
+            });
+            let _ = ui::refresh_after(view, next.max(5) as u32);
+        }
+        Ok(Poll::Token(token)) => {
+            login::save_token(&token).map_err(|_| Error::Failed("save token".into()))?;
+            VIEWS.with(|views| views.login = None);
+            let _ = ui::toast(strings::LOGIN_SIGNED_IN_TITLE, ui::ToastKind::Success);
+            update(view, &login::signed_in().build())?;
+        }
+        Ok(Poll::Denied) => {
+            VIEWS.with(|views| views.login = None);
+            update(view, &login::denied().build())?;
+        }
+        Ok(Poll::Expired) => {
+            VIEWS.with(|views| views.login = None);
+            update(view, &login::expired().build())?;
+        }
+        Ok(Poll::Refused(reason)) => {
+            VIEWS.with(|views| views.login = None);
+            let failure = api::Failure::Refused(reason);
+            update(view, &login::failed(&failure).build())?;
+        }
+        Err(failure) => {
+            VIEWS.with(|views| views.login = None);
+            update(view, &login::failed(&failure).build())?;
+        }
+    }
+    Ok(true)
 }
 
 /// A boolean setting; on when it is unset or unreadable.
@@ -357,21 +599,22 @@ fn max_lines() -> usize {
     }
 }
 
-/// Runs `gh` for the link and builds its card; a failure is a card too.
+/// Loads the link from GitHub and builds its card; a failure is a card too.
 /// `limit` is how many lines of code to show.
 fn load(target: &Target, limit: usize) -> Card {
     let url = target.url();
     let step = max_lines();
     let result = match target {
-        Target::Pull { repo, number } => gh::pr_view(repo, number, gh::PR_CARD_FIELDS)
-            .map(|pr| cards::pull(&pr, repo, number, &url)),
-        Target::Issue { repo, number } => {
-            gh::issue_view(repo, number).map(|issue| cards::issue(&issue, repo, number))
+        Target::Pull { repo, number } => {
+            api::pr_view(repo, number, false).map(|pr| cards::pull(&pr, repo, number, &url))
         }
-        Target::Commit { repo, sha } => gh::api_repo(repo, &format!("commits/{sha}"))
+        Target::Issue { repo, number } => {
+            api::issue_view(repo, number).map(|issue| cards::issue(&issue, repo, number))
+        }
+        Target::Commit { repo, sha } => api::api_repo(repo, &format!("commits/{sha}"))
             .map(|commit| cards::commit(&commit, repo, sha)),
-        Target::Run { repo, id } => gh::api_repo(repo, &format!("actions/runs/{id}")).map(|run| {
-            let jobs = gh::api_repo(repo, &format!("actions/runs/{id}/jobs")).ok();
+        Target::Run { repo, id } => api::api_repo(repo, &format!("actions/runs/{id}")).map(|run| {
+            let jobs = api::api_repo(repo, &format!("actions/runs/{id}/jobs")).ok();
             cards::run(&run, jobs.as_ref(), id)
         }),
         Target::Blob {
@@ -381,13 +624,13 @@ fn load(target: &Target, limit: usize) -> Card {
             ..
         } => {
             if toggle("show_code") {
-                gh::file_at_ref(repo, git_ref, path)
+                api::file_at_ref(repo, git_ref, path)
                     .map(|bytes| cards::blob(target, Some(&bytes), limit, step))
             } else {
                 Ok(cards::blob(target, None, limit, step))
             }
         }
-        Target::Gist { id, .. } => gh::api_gist(id)
+        Target::Gist { id, .. } => api::api_gist(id)
             .map(|gist| cards::gist(&gist, target, toggle("show_code"), limit, step)),
     };
     result.unwrap_or_else(|failure| cards::failure(&failure, ids::retry(&url)))
@@ -400,7 +643,7 @@ fn finish(card: Card) -> (ViewTree, u32) {
     if view::validate(&tree).is_ok() {
         (tree, card.cache)
     } else {
-        let card = cards::failure(&gh::Failure::TooLarge, String::new());
+        let card = cards::failure(&api::Failure::TooLarge, String::new());
         (card.tree.build(), card.cache)
     }
 }
@@ -438,9 +681,9 @@ fn show(view: &str, target: &Target, limit: usize) -> Result<(), Error> {
 }
 
 fn panel_tree(repo: &Repo, number: &str) -> ViewTree {
-    match gh::pr_view(repo, number, gh::PR_PANEL_FIELDS) {
+    match api::pr_view(repo, number, true) {
         Ok(pr) => {
-            let diff = gh::pr_diff(repo, number).ok();
+            let diff = api::pr_diff(repo, number).ok();
             panel::panel(&pr, diff.as_deref(), repo, number)
         }
         Err(failure) => panel::failed(&failure, repo, number),
@@ -468,6 +711,9 @@ fn refresh_panel(view: &str, repo: &Repo, number: &str) -> Result<(), Error> {
 /// The host's `refresh`: it names only the view, so this works from what
 /// the instance remembers and does nothing when that is gone.
 fn refresh(view: &str) -> Result<(), Error> {
+    if poll_login(view)? {
+        return Ok(());
+    }
     let (link, panel) = VIEWS.with(|views| {
         let link = views
             .links

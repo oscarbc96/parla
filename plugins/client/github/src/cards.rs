@@ -1,13 +1,13 @@
-//! The preview cards: one view tree per kind of link, built from what
-//! `gh` printed. The host draws the frame, the plugin name and the URL.
+//! The preview cards: one view tree per kind of link, built from what the
+//! GitHub API returned. The host draws the frame, the plugin name and the URL.
 
 use parla_client_plugin_sdk::view::{
     Builder, ButtonLook, CodeBlock, NodeKind, Span, Tone, avatar, badge, button, callout, caption,
-    chip, code, column, heading, node, rich, row, span, text,
+    chip, column, heading, node, rich, row, span, text,
 };
 use serde_json::Value;
 
-use crate::gh::Failure;
+use crate::api::Failure;
 use crate::target::{Repo, Target};
 use crate::{ids, strings, time};
 
@@ -46,7 +46,7 @@ impl Card {
     }
 }
 
-// JSON access. `gh` output is read leniently: a missing field is empty.
+// JSON access. GitHub's answers are read leniently: a missing field is empty.
 
 pub fn s<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
@@ -61,6 +61,16 @@ pub fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
         .get(key)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
+}
+
+/// A count GitHub sends as a number (REST) or as the list itself (the
+/// fixtures and `gh`'s GraphQL answers).
+pub fn count(value: &Value, key: &str) -> u64 {
+    match value.get(key) {
+        Some(Value::Number(number)) => number.as_u64().unwrap_or(0),
+        Some(Value::Array(items)) => items.len() as u64,
+        _ => 0,
+    }
 }
 
 /// The login of a `{ "login": ... }` object, or GitHub's name for a
@@ -117,7 +127,7 @@ pub fn collapsed(target: &Target) -> Card {
     )
 }
 
-/// What to show when `gh` gave nothing; `retry` is the id of the button
+/// What to show when GitHub gave nothing; `retry` is the id of the button
 /// that runs it again.
 pub fn failure(failure: &Failure, retry: String) -> Card {
     let retry = button(retry, strings::RETRY);
@@ -127,33 +137,36 @@ pub fn failure(failure: &Failure, retry: String) -> Card {
                 callout(Tone::Warning, strings::NOT_SIGNED_IN_TEXT)
                     .title(strings::NOT_SIGNED_IN_TITLE),
             )
-            .child(code(strings::LOGIN_COMMAND, Some("shell")))
             .child(
                 row()
-                    .child(button(ids::COPY_LOGIN, strings::COPY))
+                    .child(button(ids::SIGN_IN, strings::SIGN_IN).look(ButtonLook::Primary))
                     .child(retry),
             ),
-        Failure::Missing => column()
-            .child(
-                callout(Tone::Warning, strings::GH_MISSING_TEXT).title(strings::GH_MISSING_TITLE),
-            )
+        Failure::Offline => column()
+            .child(callout(Tone::Warning, strings::OFFLINE))
             .child(row().child(retry)),
         Failure::TooMany => column()
             .child(callout(Tone::Warning, strings::TOO_MANY))
             .child(row().child(retry)),
         Failure::TooLarge => column().child(callout(Tone::Info, strings::TOO_LARGE)),
-        Failure::NotFound => column()
-            .child(callout(Tone::Info, strings::NOT_FOUND))
-            .child(row().child(retry)),
+        Failure::NotFound => {
+            let mut actions = row().child(retry);
+            // A private org repo can be invisible until the org approves
+            // the OAuth App or the user grants SAML access.
+            if crate::login::app_access_url().is_some() {
+                actions = actions.child(
+                    button(ids::LOGIN_MANAGE, strings::MANAGE_ACCESS).look(ButtonLook::Ghost),
+                );
+            }
+            column()
+                .child(callout(Tone::Info, strings::NOT_FOUND))
+                .child(actions)
+        }
         Failure::Refused(reason) => column()
             .child(callout(Tone::Danger, reason.clone()).title(strings::FAILED))
             .child(row().child(retry)),
-        // Only a write is ever declined, and a card never writes.
-        Failure::Declined => column()
-            .child(callout(Tone::Muted, strings::NOT_POSTED_DECLINED))
-            .child(row().child(retry)),
-        Failure::Other(code) => {
-            let detail = code.map_or(strings::FAILED.to_string(), strings::exit_code);
+        Failure::Status(code) => {
+            let detail = strings::exit_code(i32::from(*code));
             column()
                 .child(callout(Tone::Danger, detail).title(strings::FAILED))
                 .child(row().child(retry))
@@ -242,7 +255,7 @@ fn pr_settled(pr: &Value) -> bool {
 /// and review, the change counts, the labels.
 pub fn pr_summary(pr: &Value) -> Vec<Builder> {
     let author = login(pr, "author");
-    let commits = list(pr, "commits").len() as u64;
+    let commits = count(pr, "commits");
     let (state, tone) = pr_state(pr);
     let line = if s(pr, "state") == "MERGED" {
         strings::merged(author, commits)
@@ -351,7 +364,7 @@ pub fn issue(issue: &Value, repo: &Repo, number: &str) -> Card {
     let when = time::relative(time::now(), s(issue, "createdAt"));
     let mut line = strings::opened_by(&when, login(issue, "author"));
     line.push_str(" · ");
-    line.push_str(&strings::comments(list(issue, "comments").len() as u64));
+    line.push_str(&strings::comments(count(issue, "comments")));
     let assignees: Vec<&str> = list(issue, "assignees")
         .iter()
         .map(|a| s(a, "login"))

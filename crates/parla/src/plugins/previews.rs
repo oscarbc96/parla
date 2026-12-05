@@ -38,7 +38,8 @@ const MAX_ASKED: usize = 64;
 /// Messages whose links are remembered, least recently drawn out first.
 pub const MAX_URL_ENTRIES: usize = 512;
 
-/// The plugin that creates GitHub issues from a message, and its program.
+/// The plugin that creates GitHub issues from a message, and the `gh`
+/// program an older package of it posts through.
 pub const ISSUE_PLUGIN: &str = "github";
 pub const ISSUE_PROGRAM: &str = "gh";
 /// What the app hands that plugin (its `issue-draft` form): the message's
@@ -477,8 +478,9 @@ impl LinkPreviews {
 
     /// The name of the plugin that can create an issue from a message, for
     /// the message's menu: the GitHub plugin, installed and on, with the
-    /// `gh issue create` write in its manifest (an older package has none)
-    /// and a `gh` that can be run.
+    /// API grant its issue form posts through (an older package posts
+    /// through the `gh issue create` write in its manifest, and needs a `gh`
+    /// that can be run).
     pub fn issue_offer(
         &self,
         manager: &PluginManager,
@@ -486,26 +488,30 @@ impl LinkPreviews {
     ) -> Option<SharedString> {
         let renderers = manager.renderers(plugins);
         let (id, manifest) = renderers.iter().find(|(id, _)| id == ISSUE_PLUGIN)?;
-        let writes = manifest
+        let creates = manifest
             .capabilities
-            .exec
+            .network
             .iter()
-            .filter(|rule| rule.program == ISSUE_PROGRAM)
-            .flat_map(|rule| &rule.write);
-        let creates = writes.into_iter().any(|shape| {
-            use client_plugin_host::manifest::ArgPattern::Literal;
-            matches!(
-                shape.0.as_slice(),
-                [Literal(a), Literal(b), ..] if a == "issue" && b == "create"
-            )
-        });
-        (creates && manager.program_found(id, ISSUE_PROGRAM)).then(|| plugin_label(id, manifest))
+            .any(|host| host.as_str() == "api.github.com")
+            // A package from before the API version posts through `gh`.
+            || (manager.program_found(id, ISSUE_PROGRAM)
+                && manifest.capabilities.exec.iter().any(|rule| {
+                    rule.program == ISSUE_PROGRAM
+                        && rule.write.iter().any(|shape| {
+                            use client_plugin_host::manifest::ArgPattern::Literal;
+                            matches!(
+                                shape.0.as_slice(),
+                                [Literal(a), Literal(b), ..] if a == "issue" && b == "create"
+                            )
+                        })
+                }));
+        creates.then(|| plugin_label(id, manifest))
     }
 
     /// Hands `m` to the issue plugin, which opens its issue form filled in
     /// from it. A view event like a press in one of its views: the plugin
     /// may open a panel, and nothing is created until the user presses
-    /// Create issue in that form and allows the write.
+    /// Create issue in that form and confirms it there.
     #[allow(clippy::too_many_arguments)]
     pub fn create_issue(
         &self,
@@ -1103,7 +1109,7 @@ mod tests {
         seed(&previews, "other-plugin", "https://example.test/1");
         assert!(cached(&previews, "github", PR));
 
-        // What the backend calls after `gh pr comment` exits 0.
+        // What the backend calls after one of the plugin's writes succeeds.
         let bridge = cx.update(|cx| cx.global::<UiBridge>().clone());
         bridge.wrote("github");
         cx.run_until_parked();

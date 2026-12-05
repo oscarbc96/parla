@@ -1,6 +1,6 @@
-about = Muestra vistas previas de enlaces de GitHub con tu gh local.
+about = Muestra vistas previas de enlaces de GitHub mediante la API de GitHub.
 settings-title = GitHub
-settings-description = Muestra pull requests, incidencias, confirmaciones y archivos de GitHub como vistas previas debajo de los mensajes. Usa tu comando local gh y puede publicar una respuesta o una revisión cuando lo pides.
+settings-description = Muestra pull requests, incidencias, confirmaciones y archivos de GitHub como vistas previas debajo de los mensajes. Usa la API de GitHub con tu propio inicio de sesión y puede publicar una respuesta o una revisión después de que lo confirmes.
 setting-auto-expand = Expandir vistas previas automáticamente
 setting-show-code = Mostrar código de los archivos enlazados
 setting-max-lines = Líneas máximas
@@ -27,3 +27,6 @@ gh-your-text = tu texto
 gh-patterns-heading = Muestra vistas previas de
 gh-panel = Abre un panel lateral
 gh-clipboard = Copia al portapapeles cuando pulsas un botón de copiar
+network-heading = Este complemento se comunica con GitHub por ti
+network-line = Usa api.github.com y github.com por HTTPS con tu inicio de sesión de GitHub. El token se queda en tu llavero del sistema.
+network-writes = Puede publicar en tu nombre, solo después de una confirmación en su propio panel.

@@ -1774,6 +1774,11 @@ impl SettingsView {
             .try_global::<PluginManager>()
             .and_then(|m| m.installed_manifest(GH_PLUGIN))
             .or_else(|| official::manifest(GH_PLUGIN));
+        // A renderer that talks to GitHub over HTTPS has no local program to
+        // find or grant. Its card shows the network grant instead of a path.
+        let runs_programs = manifest
+            .as_ref()
+            .is_some_and(|m| !m.capabilities.exec.is_empty());
 
         let toggle_id = GH_PLUGIN.to_owned();
         let toggle = switch(
@@ -1798,17 +1803,22 @@ impl SettingsView {
         // Without a pinned state the resolver reads the same settings file the
         // controls write. Its answer is the path that will be granted and run,
         // never a guess.
-        let (resolved, path_problem) = match &pinned {
-            Some(state) => (state.detected.clone(), state.path_problem),
-            None => {
-                let resolver = ExecResolver::new(&self.path);
-                match resolver.user_path(GH_PLUGIN, GH_PROGRAM) {
-                    UserPath::Found(path) => (Some(path), None),
-                    UserPath::Invalid(problem) => (None, Some(problem)),
-                    UserPath::None => (resolver.resolve(GH_PLUGIN, GH_PROGRAM), None),
+        let (resolved, path_problem) = if runs_programs {
+            match &pinned {
+                Some(state) => (state.detected.clone(), state.path_problem),
+                None => {
+                    let resolver = ExecResolver::new(&self.path);
+                    match resolver.user_path(GH_PLUGIN, GH_PROGRAM) {
+                        UserPath::Found(path) => (Some(path), None),
+                        UserPath::Invalid(problem) => (None, Some(problem)),
+                        UserPath::None => (resolver.resolve(GH_PLUGIN, GH_PROGRAM), None),
+                    }
                 }
             }
+        } else {
+            (None, None)
         };
+        let install_ready = !runs_programs || resolved.is_some();
         let manage: gpui::AnyElement = if unavailable {
             tag(
                 t!(l, "settings-plugin-no-package").into_owned(),
@@ -1834,17 +1844,13 @@ impl SettingsView {
             // The selector names the state as well as the control: a test can
             // check that Install is disabled before gh exists and enabled
             // after it does, without inspecting a rendered colour.
-            let state = if resolved.is_some() {
-                "enabled"
-            } else {
-                "disabled"
-            };
+            let state = if install_ready { "enabled" } else { "disabled" };
             self.wire(
                 compact(button(
                     "settings-plugin-github-install",
                     t!(l, "settings-plugin-install").into_owned(),
                     ButtonKind::Primary,
-                    resolved.is_some(),
+                    install_ready,
                     &colors,
                 ))
                 .debug_selector(move || format!("settings-plugin-github-install-{state}")),
@@ -2144,31 +2150,47 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(metrics::SPACE_2)
-            .child(
-                div()
-                    .text_size(metrics::FONT_SIZE_SM)
-                    .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                    .child(gh_text(l, "gh-permissions-heading")),
-            )
-            .child(
-                div()
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .text_color(colors.text_muted)
-                    .child(gh_text(l, "gh-gh-line")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .font_family(code_font.clone())
-                    .text_size(metrics::FONT_SIZE_XS)
-                    .children(
-                        exec_lines
-                            .iter()
-                            .map(|line| div().child(line.clone()))
-                            .collect::<Vec<_>>(),
-                    ),
-            )
+            .when(runs_programs, |d| {
+                d.child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(gh_text(l, "gh-permissions-heading")),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(gh_text(l, "gh-gh-line")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .font_family(code_font.clone())
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .children(
+                            exec_lines
+                                .iter()
+                                .map(|line| div().child(line.clone()))
+                                .collect::<Vec<_>>(),
+                        ),
+                )
+            })
+            .when(!runs_programs, |d| {
+                d.child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_SM)
+                        .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
+                        .child(gh_text(l, "network-heading")),
+                )
+                .child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .text_color(colors.text_muted)
+                        .child(gh_text(l, "network-line")),
+                )
+            })
             // What it can post: its own group after the reads, marked with
             // the tone the card uses for what needs the user's attention.
             .when(!write_lines.is_empty(), |d| {
@@ -2198,6 +2220,15 @@ impl SettingsView {
                                         .collect::<Vec<_>>(),
                                 ),
                         ),
+                )
+            })
+            .when(!runs_programs, |d| {
+                d.child(
+                    div()
+                        .text_size(metrics::FONT_SIZE_XS)
+                        .font_weight(metrics::FONT_WEIGHT_MEDIUM)
+                        .text_color(writes_tone)
+                        .child(gh_text(l, "network-writes")),
                 )
             })
             .child(
@@ -2298,8 +2329,7 @@ impl SettingsView {
                 &colors,
                 subtle,
             ))
-            .child(path_block)
-            .child(status_row)
+            .when(runs_programs, |d| d.child(path_block).child(status_row))
             .children(setting_rows)
             .child(permission_block);
         if let Some(error) = self.gifs.as_ref().and_then(|u| u.plugin_error.clone()) {

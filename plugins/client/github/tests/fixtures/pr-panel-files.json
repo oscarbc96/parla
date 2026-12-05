@@ -1,0 +1,30 @@
+[
+  {
+    "filename": "assets/themes/parla.json",
+    "additions": 214,
+    "deletions": 186,
+    "changes": 400,
+    "status": "modified"
+  },
+  {
+    "filename": "crates/settings/src/model.rs",
+    "additions": 1,
+    "deletions": 1,
+    "changes": 2,
+    "status": "modified"
+  },
+  {
+    "filename": "docs/design/themes.md",
+    "additions": 312,
+    "deletions": 0,
+    "changes": 312,
+    "status": "modified"
+  },
+  {
+    "filename": "README.md",
+    "additions": 2,
+    "deletions": 1,
+    "changes": 3,
+    "status": "modified"
+  }
+]

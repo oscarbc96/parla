@@ -1,86 +1,50 @@
 ---
 title: GitHub previews
-description: Preview GitHub pull requests, issues, commits and files with your local GitHub CLI, reply or review from the panel, and file an issue from a message.
+description: Preview GitHub pull requests, issues, commits and files over the GitHub API, sign in with a device code, and reply, review or file an issue from the panel.
 ---
 
 The **GitHub** plugin turns GitHub links in messages into previews. It is
 official, but it is not bundled with Parla: the app carries only its
-catalog entry. It talks to GitHub through your own `gh`, with your own sign-in,
-and Parla never sees or stores a GitHub token.
+catalog entry. It talks to GitHub's REST API over HTTPS with your own
+device-flow sign-in. Parla keeps the token in your system keychain and never
+runs a local program for it.
 
 ## Install it
 
 Open **Settings > Plugins**, find **GitHub** in the **Link previews**
 section and choose **Install**. As with GIPHY and KLIPY, Parla finds the
 plugin in the signed plugin index, downloads its package from the plugin's own
-GitHub release, verifies its SHA-256 checksum and only then installs it. A download that does
-not match installs nothing. If no `gh` can be found, **Install** stays disabled
-until you install the GitHub CLI or give its path on the card.
+GitHub release, verifies its SHA-256 checksum and only then installs it. A
+download that does not match installs nothing. No local `gh` is needed.
 
 The card shows the same permission block before and after installing:
 
-- **This plugin can run these commands as you** — every `gh` command it reads
-  with is listed in monospace, in the order the plugin declares it.
-- **It can also post as you, only when you press a button in its panel or
-  window. Parla asks before each post:** — the five commands that write, in
-  their own group after the reads. `--body=<your text>` and
-  `--title=<your text>` are the text in the panel's fields. A version of the
-  plugin with **Create issue from message** adds `gh issue create` to this
-  group, so its card and its install dialog list one more command than before.
-- **Talks to GitHub through gh, as you. Parla never sees or stores a GitHub
-  token.** — previews use your local GitHub CLI and its sign-in, not a Parla
-  account.
+- **This plugin talks to GitHub for you** — `api.github.com`, `github.com` and
+  `raw.githubusercontent.com`, over HTTPS only.
 - **Shows previews for** — pull requests, issues, commits, file links, workflow
   runs and gists, one pattern per line. Blob links of every depth are shown as
   `github.com/*/*/blob/*`.
-- **Opens a side panel** — for pull requests, with four tabs, and the **New
-  issue** form.
-- **Copies to the clipboard when you press a copy button** — the sign-in and
-  checkout commands.
+- **Opens a side panel** — for pull requests, with four tabs, the **New issue**
+  form and the sign-in panel.
+- **Copies to the clipboard when you press a copy button** — the checkout
+  command and the device code.
 
-The card also shows the absolute `gh` path Parla will ask to run. That exact
-path is what gets granted: if you later point the setting at another executable,
-Parla grants the new path before running it. **Use detected path** removes your
-override and goes back to the detected one.
+## Sign in
 
-## Sign in with gh
+The first preview, or the **Sign in to GitHub** button on its card, opens the
+sign-in panel. The official plugin carries Parla's own GitHub OAuth app client
+ID. It is public and already built in: there is nothing to paste or configure,
+and the plugin does not accept another one. Sign-in uses GitHub's device flow:
 
-Install the [GitHub CLI](https://cli.github.com/) and run `gh auth login` in a
-terminal once, before using previews. Parla never asks for a GitHub token and
-never stores one. A token you only set in `GH_TOKEN` will not work: Parla scrubs
-the plugin process environment to `HOME`, `PATH`, `LANG`, `USER` and `XDG_*`
-before it starts `gh`.
+1. The panel shows a code. Open [github.com/login/device](https://github.com/login/device),
+   enter the code and authorize Parla.
+2. Parla checks again every few seconds. When GitHub accepts, the token goes to
+   the system keychain and the panel shows the signed-in state.
 
-Parla looks for `gh` on `PATH` and, on macOS and Linux, in `/opt/homebrew/bin`,
-`/usr/local/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, the mise
-and asdf shims (`~/.local/share/mise/shims`, or `$MISE_DATA_DIR/shims`;
-`~/.asdf/shims`, or `$ASDF_DATA_DIR/shims`), Nix (`~/.nix-profile/bin`,
-`/run/current-system/sw/bin`, `/nix/var/nix/profiles/default/bin`), MacPorts
-(`/opt/local/bin`), `~/.cargo/bin` and `~/bin`, in that order. An app opened
-from the Finder does not see your shell's `PATH`, so these folders are searched
-even when your terminal finds `gh` elsewhere. The resolved absolute path is
-shown with a **gh found at** label. A path you set in Settings wins over all of
-them: `plugins.github.exec.gh` must be an absolute path (a leading
-`~/` means your home folder) to an executable file; a relative path, a missing
-file, a folder or a file that is not executable is rejected with an inline error
-that says which, and nothing is saved. A saved path that stops working shows the
-same reason under the field. If Install fails, the card says why: `gh` not
-found, no connection, a package missing from the release, a package that fails
-verification or a change between the dialog and Install. After the GitHub CLI
-is upgraded or moved, Parla checks the executable's path on every run and asks
-you to confirm its new location in Settings before running it again; a Homebrew
-upgrade changes the real file behind `/opt/homebrew/bin/gh`.
-
-### gh installed with mise, asdf or Nix
-
-A `gh` installed with Nix is found in the Nix profile folders above. With asdf,
-the shim in `~/.asdf/shims` is used. With mise, make `gh` a global tool
-(`mise use -g gh`) so its shim in `~/.local/share/mise/shims` runs it from any
-folder: Parla starts `gh` in an empty temporary folder, so a version set only
-in one project's `mise.toml` does not apply. Parla grants and runs the shim
-itself, not the `mise` program it links to. Instead of the shim, you can set
-the real file (`mise which gh` prints it) as the path in Settings; give it again
-after `gh` is upgraded.
+The code lasts 15 minutes. If it expires or you cancel, the panel offers
+**Try again**. **Sign out** removes the token from the keychain; a revoked or
+expired token brings the sign-in card back. A development build without Parla's
+client ID shows a configuration message instead.
 
 ## Links it previews
 
@@ -118,42 +82,43 @@ link it can preview has no card yet. The same section has
 
 Links opened by the plugin's buttons go only to github.com and gist.github.com.
 
-A link with no matching shape shows "Cannot preview this link" without running
-`gh`. If `gh` is missing or signed out, a card explains why and offers **Retry**.
+A link with no matching shape shows "Cannot preview this link" without calling
+GitHub. If you are signed out, a card explains why and offers **Sign in to
+GitHub** and **Retry**. If a private org repo is not found because the org
+restricts OAuth Apps or requires SAML, the card offers **Manage GitHub access**,
+which opens the authorized-app page where you request org approval or grant SSO.
 
-## Commands it runs
+## The API it calls
 
-Everything goes through your own `gh`; the plugin has no token or network grant
-of its own. Parla refuses anything outside the two lists below. The first one
-only reads, and may run whenever a preview or the panel is drawn:
-
-```text
-gh pr view <n> -R <owner>/<repo> --json <fields>
-gh pr diff <n> -R <owner>/<repo>
-gh issue view <n> -R <owner>/<repo> --json <fields>
-gh api repos/<owner>/<repo>/<rest>
-gh api gists/<id>
-gh api -X GET -H 'Accept: application/vnd.github.raw+json' repos/<owner>/<repo>/contents/<path> -f ref=<ref>
-gh auth status
-```
-
-`gh api` without `-X` is a GET. The one command with `-f ref` also pins the
-method to `GET`, so the ref is sent as a query field. Owners, repositories,
-numbers, refs, paths, fragments and gist ids are checked before they reach an
-argument; injected flags and path traversal are refused. None of these
-commands writes to GitHub.
-
-The second list writes. See [Reply and review](#reply-and-review) and
-[Create an issue from a message](#create-an-issue-from-a-message) for when
-these five commands run:
+Reads are GETs, and may run whenever a preview or the panel is drawn:
 
 ```text
-gh pr comment <n> -R <owner>/<repo> --body=<your text>
-gh pr review <n> -R <owner>/<repo> --approve
-gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
-gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
-gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
+GET /repos/<owner>/<repo>/pulls/<n>
+GET /repos/<owner>/<repo>/pulls/<n>/files
+GET /repos/<owner>/<repo>/pulls/<n>/reviews
+GET /repos/<owner>/<repo>/pulls/<n> (unified diff)
+GET /repos/<owner>/<repo>/issues/<n>
+GET /repos/<owner>/<repo>/issues/<n>/comments
+GET /repos/<owner>/<repo>/commits/<sha>/check-runs
+GET /repos/<owner>/<repo>/commits/<sha>/status
+GET /repos/<owner>/<repo>/commits/<sha>
+GET /repos/<owner>/<repo>/actions/runs/<id>
+GET /repos/<owner>/<repo>/actions/runs/<id>/jobs
+GET /repos/<owner>/<repo>/contents/<path>?ref=<ref>
+GET /gists/<id>
 ```
+
+The three writes run only after the confirmation step described below:
+
+```text
+POST /repos/<owner>/<repo>/issues/<n>/comments
+POST /repos/<owner>/<repo>/pulls/<n>/reviews
+POST /repos/<owner>/<repo>/issues
+```
+
+Owners, repositories, numbers, shas, refs, paths, fragments and gist ids are
+checked before they reach a URL; injected flags and path traversal are refused.
+The token travels in the `Authorization` header, never in a URL or a log line.
 
 ## The pull request panel
 
@@ -161,9 +126,9 @@ gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
 body), **Files** (file tree and diff), **Checks** (one row per check) and
 **Conversation** (comments and reviews, and the reply form below them). Nothing
 in the panel merges or closes a pull request. Large diffs are cut to fit the
-view, with a note when files or lines were left out. Changing tab does not run
-`gh` again: the panel shows what it loaded, and **Refresh** or a post loads the
-pull request again.
+view, with a note when files or lines were left out. Changing tab calls nothing:
+the panel shows what it loaded, and **Refresh** or a post loads the pull request
+again.
 
 The description, the comments and the reviews are GitHub-flavoured markdown and
 are drawn as such: headings, bold and italic text, inline code, code blocks
@@ -183,73 +148,53 @@ and the workspace. Closing the window closes the view, as **Close** does in the
 panel. **Permissions**, in the panel and the window, opens Settings, Plugins,
 where the plugin's card lists what it may do.
 
-Turning the plugin off, uninstalling it, changing what it may run or a crash closes its panels and windows at once and cancels any question it was waiting on; nothing it had open can post afterwards. A post you already allowed and that has started still finishes. Changing the plugin's own settings closes its open panels and windows too.
+Turning the plugin off, uninstalling it, changing what it may reach or a crash
+closes its panels and windows at once. A post you already confirmed and that has
+started still finishes. Changing the plugin's own settings closes its open
+panels and windows too.
 
 **Copies to the clipboard** puts the `gh pr checkout <n>` command from a pull
-request on the clipboard. When `gh` is signed out, its card can also copy
-`gh auth login` for you.
+request on the clipboard. The sign-in panel can also copy the device code.
 
 ## Reply and review
 
 The **Conversation** tab ends with a **Reply** field and, under it, the buttons
 **Reply**, **Approve**, **Request changes** and **Open on GitHub**. The first
-three act as you, through your own `gh` and its sign-in: what they post appears
-on GitHub under your account, exactly as if you had run the command in a
-terminal.
+three act as you over the GitHub API: what they post appears on GitHub under
+your account.
 
 - **Reply** posts the text as a comment on the pull request. With an empty
   field it does nothing.
 - **Approve** approves the pull request. The text in the field, if any, is sent
   as the review's comment.
 - **Request changes** asks for changes. It needs a text: without one the panel
-  shows "Write what should change first." and runs nothing.
+  shows "Write what should change first." and does nothing.
 
-Before any of the three runs, Parla asks you in its own confirmation window,
-the one it uses for every write an MCP client or a plugin asks for. It is
-Parla's window, not something the plugin draws, and it opens in front of the
-panel or the plugin's window. It shows the plugin's name, the exact command
-without your text (for example `gh pr review 385 -R owner/repo --approve`),
-that it runs as you through `gh` on this computer and, under **Exact text**,
-exactly what will be posted. **Deny** is the default answer and Escape denies.
-**Allow** is locked for the first second, so a stray click or key cannot post.
-A window left unanswered for two minutes closes and counts as a no. Every post
-asks: there is no "allow without asking" for commands.
+The first press checks the text and draws a confirmation step in the panel:
+**Post this as you?** with **Post** and **Keep editing**. **Keep editing**
+returns to the form with your text still there. **Post** sends it. Every post
+asks: there is no "post without asking".
 
-If you deny, `gh` is not run, the panel shows "Not posted." above the field
-and your text stays where it was.
+If you choose **Keep editing**, nothing is sent. If GitHub refuses, the panel
+shows its reason above the field (that GitHub is not reachable, that there were
+too many requests, that the pull request was not found, or the first line of
+GitHub's message, such as that you cannot approve your own pull request) and
+keeps your text.
 
 When GitHub accepts it, a toast says "Reply posted", "Pull request approved" or
 "Changes requested", the panel loads the pull request again and the field is
 emptied. The preview of that pull request under the message is fetched again
-too. When it does not, the panel shows the reason above the field (that `gh` is
-not signed in, that there were too many requests, that the pull request was not
-found, or the first line of what `gh` said, such as that you cannot approve your
-own pull request) and keeps your text.
+too.
 
-These four commands, and `gh issue create` below, are the only ones that
-write, and the text is always the value of `--body=` (or `--title=`), passed as
-one argument:
-
-```text
-gh pr comment <n> -R <owner>/<repo> --body=<your text>
-gh pr review <n> -R <owner>/<repo> --approve
-gh pr review <n> -R <owner>/<repo> --approve --body=<your text>
-gh pr review <n> -R <owner>/<repo> --request-changes --body=<your text>
-```
-
-Writes only run when you press a button and then allow the post. Parla runs
-one of these commands only while the plugin is handling something you just did
-in its panel or window (a press of one of those buttons), never while a preview
-is drawn, when a card refreshes itself or in the background, and it asks about
-at most six of them a minute. **Open on GitHub** opens the pull request in your
-browser instead.
+Writes never run while a preview is drawn, when a card refreshes itself or in
+the background. **Open on GitHub** opens the pull request in your browser
+instead.
 
 ## Create an issue from a message
 
 A message's actions menu (**More actions** on the hover bar, or Enter on a
 selected message) has **Create issue from message** in its **GitHub**
-section. The entry is shown only while the plugin is installed and on and Parla
-can find `gh`.
+section. The entry is shown only while the plugin is installed and on.
 
 It opens the **New issue** panel, filled in from the message. Nothing is sent
 to GitHub yet:
@@ -262,26 +207,14 @@ to GitHub yet:
 - **Description** — the whole message and, under it, the link back to the
   message.
 
-Change any of them, then press **Create issue**. Parla asks you first in the
-same confirmation window as for a reply: the command shows the repository and
-the title whole, for example
-`gh issue create -R owner/repo '--title=Crash on start' --body=…`, and the
-description is under **Exact text**. Only after **Allow** does Parla run:
+Change any of them, then press **Create issue**. The panel shows **Create this
+issue as you?** with **Create issue** and **Keep editing**. Only after the
+second press does Parla POST the issue. Without a repository, a title or a
+description the panel says what is missing and sends nothing.
 
-```text
-gh issue create -R <owner>/<repo> --title=<your text> --body=<your text>
-```
-
-The title and the description are each passed as one argument, never through a
-shell, so nothing in them is read as another argument or command. Without a
-repository, a title or a description the panel says what is missing and runs
-nothing.
-
-When `gh` creates the issue, a toast says "Issue created" and the panel shows
-the new issue's address with **Open on GitHub**. If you deny, nothing runs and
-the panel says "Not created." with your text still in the form; if `gh`
-refuses, the panel shows why, as for a reply. **Cancel** closes the panel and
-runs nothing.
+When GitHub creates the issue, a toast says "Issue created" and the panel shows
+the new issue's address with **Open on GitHub**. If GitHub refuses, the panel
+shows why, as for a reply. **Cancel** closes the panel and sends nothing.
 
 ## Settings
 
@@ -305,15 +238,16 @@ download fails, Parla tries again on the next launch.
 
 Choose **Uninstall** on the plugin in **Settings > Plugins**. That removes its
 files, its settings and the permission grant. Installing it again downloads the
-plugin again.
+plugin again. The GitHub token is separate: **Sign out** in its panel removes
+it from the keychain.
 
 ## Limits
 
 - A blob link's first path segment is the ref: in `blob/feature/foo/README.md`
   the ref is `feature`. Refs containing `/` are not supported.
 - File paths deeper than ten segments after the ref are not previewed.
-- A `GH_TOKEN`-only setup does not work. The plugin process receives only
-  `HOME`, `PATH`, `LANG`, `USER` and `XDG_*`; sign in with `gh auth login` in a
-  terminal instead.
+- The official plugin's client ID is Parla's own and cannot be replaced from
+  the app. A development build without it shows a configuration message.
+- A revoked or expired token brings the sign-in card back.
 
 See [Settings](/parla/docs/settings/) for every plugin key.

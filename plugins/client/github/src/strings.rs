@@ -13,7 +13,6 @@ pub const KIND_GIST: &str = "Gist";
 pub const PREVIEW: &str = "Preview";
 pub const OPEN_PANEL: &str = "Open PR panel";
 pub const OPEN_IN_BROWSER: &str = "Open in browser";
-pub const COPY: &str = "Copy";
 pub const RETRY: &str = "Retry";
 pub const REFRESH: &str = "Refresh";
 
@@ -30,17 +29,40 @@ pub const REVIEW_APPROVED_VERB: &str = "approved";
 pub const REVIEW_CHANGES_VERB: &str = "requested changes";
 pub const REVIEW_DISMISSED_VERB: &str = "review dismissed";
 
-pub const NOT_SIGNED_IN_TITLE: &str = "gh is not signed in";
-pub const NOT_SIGNED_IN_TEXT: &str =
-    "Previews use your local GitHub CLI. Parla never stores a GitHub token.";
-pub const LOGIN_COMMAND: &str = "gh auth login";
-pub const GH_MISSING_TITLE: &str = "gh was not found";
-pub const GH_MISSING_TEXT: &str = "The GitHub CLI was not found or has moved. \
-     You can set its path in Settings > Plugins > GitHub.";
+pub const NOT_SIGNED_IN_TITLE: &str = "Not signed in to GitHub";
+pub const NOT_SIGNED_IN_TEXT: &str = "Sign in with GitHub to preview links and post from the panel. Parla keeps the token in your system keychain.";
+pub const SIGN_IN: &str = "Sign in to GitHub";
+pub const OFFLINE: &str = "Could not reach GitHub. Check your connection and try again.";
 pub const TOO_MANY: &str = "Too many requests, try again in a minute";
-pub const NOT_FOUND: &str = "Not found, or your gh account cannot see it";
+pub const NOT_FOUND: &str = "Not found, or your GitHub account cannot see it";
+pub const MANAGE_ACCESS: &str = "Manage GitHub access";
 pub const TOO_LARGE: &str = "This is too large to preview";
 pub const FAILED: &str = "Could not load this preview";
+
+pub const LOGIN_TITLE: &str = "Sign in to GitHub";
+pub const LOGIN_NOT_CONFIGURED_TITLE: &str = "GitHub sign-in is not configured";
+pub const LOGIN_NOT_CONFIGURED_TEXT: &str =
+    "This build of the plugin has no GitHub client ID. Install the official package.";
+pub const LOGIN_DEVICE_URL: &str = "https://github.com/login/device";
+pub const LOGIN_CODE_TEXT: &str = "Enter this code on GitHub to authorize Parla:";
+pub const LOGIN_CODE_EXPIRES: &str =
+    "The code works for 15 minutes. Parla checks again every few seconds.";
+pub const LOGIN_OPEN: &str = "Open GitHub sign-in";
+pub const LOGIN_COPY_CODE: &str = "Copy code";
+pub const LOGIN_WAITING: &str = "Waiting for you to authorize Parla…";
+pub const LOGIN_SIGNED_IN_TITLE: &str = "Signed in to GitHub";
+pub const LOGIN_SIGNED_IN_TEXT: &str = "Previews and posts use this GitHub account.";
+pub const LOGIN_CLOSE: &str = "Close";
+pub const LOGIN_SIGN_OUT: &str = "Sign out";
+pub const LOGIN_RETRY: &str = "Try again";
+pub const LOGIN_SIGNED_OUT_TITLE: &str = "Signed out of GitHub";
+pub const LOGIN_SIGNED_OUT_TEXT: &str = "The GitHub token was removed from your keychain.";
+pub const LOGIN_EXPIRED_TITLE: &str = "The code expired";
+pub const LOGIN_EXPIRED_TEXT: &str = "Start again for a new code.";
+pub const LOGIN_DENIED_TITLE: &str = "Sign-in cancelled";
+pub const LOGIN_DENIED_TEXT: &str = "Nothing was saved. Try again when you are ready.";
+pub const LOGIN_FAILED_TITLE: &str = "Could not sign in";
+pub const LOGIN_FAILED_TEXT: &str = "GitHub did not answer. Try again.";
 
 pub const GHOST: &str = "ghost";
 pub const NO_TITLE: &str = "(no title)";
@@ -93,19 +115,25 @@ pub const REPLY: &str = "Reply";
 pub const APPROVE: &str = "Approve";
 pub const REQUEST_CHANGES: &str = "Request changes";
 pub const OPEN_ON_GITHUB: &str = "Open on GitHub";
-pub const POSTED_AS_YOU: &str = "Posted as you through gh. Parla asks before each post.";
-/// After a no in the app's confirmation.
-pub const NOT_POSTED_DECLINED: &str = "Not posted.";
+pub const POSTED_AS_YOU: &str = "Posted as you through GitHub. Parla asks before each post.";
+pub const CONFIRM_POST: &str = "Post this as you?";
+pub const CONFIRM_REPLY: &str = "Reply on this pull request";
+pub const CONFIRM_APPROVE: &str = "Approve this pull request";
+pub const CONFIRM_CHANGES: &str = "Request changes on this pull request";
+pub const POST_NOW: &str = "Post";
+pub const KEEP_EDITING: &str = "Keep editing";
+pub const CONFIRM_ISSUE: &str = "Create this issue as you?";
+pub const ISSUE_CREATE_NOW: &str = "Create issue";
 pub const WRITE_FIRST: &str = "Write what should change first.";
 pub const REPLY_POSTED: &str = "Reply posted";
 pub const PR_APPROVED: &str = "Pull request approved";
 pub const CHANGES_REQUESTED: &str = "Changes requested";
 pub const NOT_POSTED: &str = "Not posted";
-pub const NOT_POSTED_TEXT: &str = "gh could not post this. Try again.";
+pub const NOT_POSTED_TEXT: &str = "GitHub could not post this. Try again.";
 pub const TEXT_TOO_LONG: &str = "This text is too long to post";
 pub const ISSUE_HEADING: &str = "New issue";
 pub const ISSUE_INTRO: &str =
-    "Filled in from the message. Created as you through gh; Parla asks before it runs.";
+    "Filled in from the message. Created as you through GitHub after a confirmation.";
 pub const ISSUE_REPO_LABEL: &str = "Repository";
 pub const ISSUE_REPO_OTHER: &str = "Or another repository";
 pub const ISSUE_REPO_PLACEHOLDER: &str = "owner/repo";
@@ -118,11 +146,9 @@ pub const ISSUE_REPO_FIRST: &str = "Choose a repository, or type one as owner/re
 pub const ISSUE_TITLE_FIRST: &str = "Write a title first.";
 pub const ISSUE_BODY_FIRST: &str = "Write a description first.";
 pub const ISSUE_NOT_CREATED: &str = "Not created";
-/// After a no in the app's confirmation.
-pub const ISSUE_NOT_CREATED_DECLINED: &str = "Not created.";
-pub const ISSUE_NOT_CREATED_TEXT: &str = "gh could not create the issue. Try again.";
+pub const ISSUE_NOT_CREATED_TEXT: &str = "GitHub could not create the issue. Try again.";
 pub const ISSUE_CREATED: &str = "Issue created";
-pub const ISSUE_CREATED_TEXT: &str = "gh created the issue as you.";
+pub const ISSUE_CREATED_TEXT: &str = "GitHub created the issue as you.";
 pub const DIFF_UNAVAILABLE: &str =
     "The diff is too large or could not be loaded. Open the pull request on GitHub to see it.";
 pub const DIFF_CUT: &str = "This diff was cut short. See the rest on GitHub.";
@@ -292,12 +318,12 @@ pub fn more_files_on_github(n: u64) -> String {
     format!("{} on GitHub", count(n, "more file", "more files"))
 }
 
-/// "via gh pr view 385 · 09:14 UTC".
-pub fn via(number: &str, when: &str) -> String {
+/// "via api.github.com · 09:14 UTC".
+pub fn via(_number: &str, when: &str) -> String {
     if when.is_empty() {
-        format!("via gh pr view {number}")
+        "via api.github.com".to_string()
     } else {
-        format!("via gh pr view {number} · {when}")
+        format!("via api.github.com · {when}")
     }
 }
 
@@ -314,7 +340,11 @@ pub fn tab_with_count(tab: &str, n: u64) -> String {
 }
 
 pub fn exit_code(code: i32) -> String {
-    format!("gh exited with code {code}")
+    if code == 0 {
+        FAILED.to_string()
+    } else {
+        format!("GitHub returned {code}")
+    }
 }
 
 /// "PR title" heading in the panel: "#385 Title".

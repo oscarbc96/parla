@@ -10,8 +10,8 @@ use parla_client_plugin_sdk::view::{
 };
 use serde_json::Value;
 
-use crate::cards::{self, CheckState, list, login, n, s};
-use crate::gh::Failure;
+use crate::api::Failure;
+use crate::cards::{self, CheckState, count, list, login, n, s};
 use crate::markdown::{self, Limits};
 use crate::target::Repo;
 use crate::{ids, strings, time};
@@ -45,7 +45,7 @@ pub struct DiffFile {
     pub hunks: Vec<DiffHunk>,
 }
 
-/// Parses `gh pr diff` output (git's unified format).
+/// Parses a unified diff (git's format).
 pub fn parse_diff(diff: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut in_hunk = false;
@@ -254,7 +254,7 @@ struct Remark<'a> {
     at: &'a str,
     verb: &'static str,
     body: &'a str,
-    /// Where the comment is on GitHub, when `gh` says.
+    /// Where the comment is on GitHub, when the API says.
     url: &'a str,
 }
 
@@ -298,21 +298,18 @@ pub enum Notice {
     Warning(String),
     /// A write failed.
     Error(String),
-    /// The user did not allow the write: nothing was posted, nothing failed.
-    Declined,
 }
 
 /// What to tell the user when a write failed, or was not allowed.
 pub fn write_failure(failure: &Failure) -> Notice {
     let text = match failure {
-        Failure::Declined => return Notice::Declined,
         Failure::NotSignedIn => strings::NOT_SIGNED_IN_TITLE,
-        Failure::Missing => strings::GH_MISSING_TITLE,
+        Failure::Offline => strings::OFFLINE,
         Failure::TooMany => strings::TOO_MANY,
         Failure::TooLarge => strings::TEXT_TOO_LONG,
         Failure::NotFound => strings::NOT_FOUND,
         Failure::Refused(reason) => reason,
-        Failure::Other(_) => strings::NOT_POSTED_TEXT,
+        Failure::Status(_) => strings::NOT_POSTED_TEXT,
     };
     Notice::Error(text.to_string())
 }
@@ -336,7 +333,6 @@ pub fn compose(repo: &Repo, number: &str, notice: Option<&Notice>) -> Builder {
         .children(notice.map(|notice| match notice {
             Notice::Warning(text) => callout(Tone::Warning, text.clone()),
             Notice::Error(text) => callout(Tone::Danger, text.clone()).title(strings::NOT_POSTED),
-            Notice::Declined => callout(Tone::Muted, strings::NOT_POSTED_DECLINED),
         }))
         .child(
             form(ids::compose_form(repo, number)).child(field).child(
@@ -348,6 +344,35 @@ pub fn compose(repo: &Repo, number: &str, notice: Option<&Notice>) -> Builder {
                         button(ids::browse(&url), strings::OPEN_ON_GITHUB).look(ButtonLook::Ghost),
                     ),
             ),
+        )
+        .child(caption(strings::POSTED_AS_YOU))
+}
+
+/// The confirmation step: the same field, and a Post button that posts the
+/// text that is still in it. Cancel draws the reply form again.
+pub fn confirm(repo: &Repo, number: &str, post: ids::Post) -> Builder {
+    let what = match post {
+        ids::Post::Reply => strings::CONFIRM_REPLY,
+        ids::Post::Review(crate::api::Review::Approve) => strings::CONFIRM_APPROVE,
+        ids::Post::Review(crate::api::Review::RequestChanges) => strings::CONFIRM_CHANGES,
+    };
+    column()
+        .id(ids::COMPOSE)
+        .child(callout(Tone::Warning, what).title(strings::CONFIRM_POST))
+        .child(
+            form(ids::confirm_form(repo, number, post))
+                .child(
+                    input(ids::BODY, strings::REPLY_LABEL).placeholder(strings::REPLY_PLACEHOLDER),
+                )
+                .child(
+                    row()
+                        .child(
+                            button(ids::POST_CONFIRM, strings::POST_NOW).look(ButtonLook::Primary),
+                        )
+                        .child(
+                            button(ids::POST_CANCEL, strings::KEEP_EDITING).look(ButtonLook::Ghost),
+                        ),
+                ),
         )
         .child(caption(strings::POSTED_AS_YOU))
 }
@@ -399,7 +424,7 @@ fn build(
             n(pr, "deletions"),
             n(pr, "changedFiles")
         ),
-        strings::commits(list(pr, "commits").len() as u64)
+        strings::commits(count(pr, "commits"))
     )));
     files = files.children(file_tree(pr));
     files = match diff {
@@ -501,7 +526,7 @@ fn build(
         )
 }
 
-/// The panel for a pull request. `diff` is `gh pr diff` output, or `None`
+/// The panel for a pull request. `diff` is GitHub's unified diff, or `None`
 /// when it could not be read. The diff gets whatever room the rest of the
 /// tree leaves under the view limits.
 pub fn panel(pr: &Value, diff: Option<&str>, repo: &Repo, number: &str) -> ViewTree {

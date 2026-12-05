@@ -1,0 +1,96 @@
+{
+  "total_count": 13,
+  "check_runs": [
+    {
+      "name": "build (macos)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "build (linux)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "build (windows)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "test (macos)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "test (linux)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "test (windows)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "fmt",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "lint",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "docs",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "i18n",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "site",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "deny",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    },
+    {
+      "name": "clippy",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-11-28T09:00:00Z",
+      "completed_at": "2026-11-28T09:01:04Z"
+    }
+  ]
+}

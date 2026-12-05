@@ -2,45 +2,18 @@ id = "github"
 name = "GitHub"
 version = "0.1.0"
 api = "0.1"
-description = "Previews github.com links with your local GitHub CLI. Can comment on and review pull requests, and create an issue from a message, when you ask."
+description = "Previews github.com links over the GitHub API, with GitHub device-flow sign-in. Can comment on and review pull requests, and create an issue from a message, when you ask."
 license = "Apache-2.0 OR MIT"
 authors = ["Parla contributors"]
 repository = "https://github.com/oscarbc96/parla"
 categories = ["renderers", "panels"]
-activation = ["render:github", "panel:pr", "panel:issue"]
+activation = ["render:github", "panel:pr", "panel:issue", "panel:login"]
 
 [capabilities]
-network = []
+# The REST API, the device-flow endpoints, and raw file redirects.
+network = ["api.github.com", "github.com", "raw.githubusercontent.com"]
 panel = true
 clipboard_write = true
-
-# Every `allow` shape is a read. `gh api` is a GET unless a field or a method
-# is given; the one shape with a field pins the method to GET, where gh sends
-# fields as the query string.
-#
-# The `write` shapes post as the user: a comment on a pull request, an
-# approval, a request for changes, a new issue. The host runs them only while
-# the plugin handles something the user just did in its panel, and
-# `--body=**` and `--title=**` are the text the user typed (or left as it was
-# filled in from a message), each passed as the value of that one flag.
-[[capabilities.exec]]
-program = "gh"
-allow = [
-  ["pr", "view", "*", "-R", "*", "--json", "*"],
-  ["pr", "diff", "*", "-R", "*"],
-  ["issue", "view", "*", "-R", "*", "--json", "*"],
-  ["api", "repos/*"],
-  ["api", "gists/*"],
-  ["api", "-X", "GET", "-H", "Accept: application/vnd.github.raw+json", "repos/*", "-f", "ref=*"],
-  ["auth", "status"],
-]
-write = [
-  ["pr", "comment", "*", "-R", "*", "--body=**"],
-  ["pr", "review", "*", "-R", "*", "--approve"],
-  ["pr", "review", "*", "-R", "*", "--approve", "--body=**"],
-  ["pr", "review", "*", "-R", "*", "--request-changes", "--body=**"],
-  ["issue", "create", "-R", "*", "--title=**", "--body=**"],
-]
 
 [[renderers]]
 id = "github"
@@ -71,6 +44,11 @@ icon = "plugin"
 [[panels]]
 id = "issue"
 title = "New issue"
+icon = "plugin"
+
+[[panels]]
+id = "login"
+title = "GitHub sign-in"
 icon = "plugin"
 
 [[settings]]

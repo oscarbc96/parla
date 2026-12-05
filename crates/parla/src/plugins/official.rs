@@ -106,7 +106,7 @@ const DEFS: [Definition; 3] = [
         id: "github",
         title: "GitHub",
         description_key: "",
-        hosts: &[], // no network grant: every read goes through the local gh
+        hosts: &["api.github.com", "github.com", "raw.githubusercontent.com"],
         key_url: None,
         kind: OfficialKind::Renderer,
         glyph: IconName::Code,
@@ -186,10 +186,17 @@ mod tests {
         let gh = get("github").expect("renderer plugin");
         assert_eq!(gh.kind, OfficialKind::Renderer);
         assert_eq!(gh.key_url, None);
-        assert!(gh.hosts.is_empty());
+        assert!(gh.hosts.contains(&"api.github.com"));
         let manifest = manifest("github").expect("the catalog's manifest");
         assert_eq!(manifest.id.as_str(), "github");
-        assert_eq!(manifest.capabilities.exec.len(), 1);
+        assert!(manifest.capabilities.exec.is_empty());
+        assert!(
+            manifest
+                .capabilities
+                .network
+                .iter()
+                .any(|host| host.as_str() == "api.github.com")
+        );
         assert_eq!(manifest.settings.len(), 3);
         assert!(get("nope").is_none());
     }
