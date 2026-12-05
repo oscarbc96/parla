@@ -1,0 +1,9 @@
+# Changelog
+
+## [0.1.1](https://github.com/oscarbc96/parla/compare/client-plugin-github-v0.1.0...client-plugin-github-v0.1.1) (2026-12-05)
+
+
+### Features
+
+* **github-previewer:** use the GitHub API with device-flow sign-in ([#315](https://github.com/oscarbc96/parla/issues/315)) ([8f1e815](https://github.com/oscarbc96/parla/commit/8f1e815efbb71202d2d9571b0340ebeb750ebdbd))
+* **release:** release the client and each plugin on their own, with arm64, x86_64 and universal macOS downloads ([#313](https://github.com/oscarbc96/parla/issues/313)) ([bda2c75](https://github.com/oscarbc96/parla/commit/bda2c7599ef8de7bda97b878ffccfc0deea68153))
