@@ -44,10 +44,15 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn no_wall_clock_in_ui_code() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let mut files = Vec::new();
-    rs_files(&root.join("components/src"), &mut files);
-    rs_files(&root.join("parla/src"), &mut files);
+    rs_files(&root.join("crates/desktop/components/src"), &mut files);
+    let before_app = files.len();
+    rs_files(&root.join("apps/desktop/src"), &mut files);
+    assert!(
+        files.len() > before_app && before_app > 0,
+        "found no sources under crates/desktop/components/src and apps/desktop/src"
+    );
     let mut hits = Vec::new();
     for f in files {
         if f.file_name().is_some_and(|n| n == "clock.rs") {

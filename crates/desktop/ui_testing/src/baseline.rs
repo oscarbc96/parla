@@ -34,7 +34,7 @@ impl Config {
             |k: &str| std::env::var(k).is_ok_and(|v| !v.is_empty() && v != "0" && v != "false");
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let target = std::env::var_os("CARGO_TARGET_DIR")
-            .map_or_else(|| manifest.join("../../target"), PathBuf::from);
+            .map_or_else(|| manifest.join("../../../target"), PathBuf::from);
         Self {
             os: Os::current(),
             baseline_root: manifest.join("baselines"),

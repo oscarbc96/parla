@@ -11,7 +11,7 @@ use themes::metrics::*;
 fn tokens() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../docs/design/parla.tokens.json"
+        "/../../../docs/design/parla.tokens.json"
     );
     serde_json::from_str(&std::fs::read_to_string(path).expect("tokens file")).expect("tokens json")
 }

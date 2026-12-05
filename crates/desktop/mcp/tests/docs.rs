@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 fn docs_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/content/docs")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site/content/docs")
 }
 
 fn pages() -> Vec<(String, String)> {
@@ -66,7 +66,7 @@ fn docs_list_every_tool() {
 #[test]
 fn docs_name_no_provider_in_examples() {
     let providers: Vec<String> =
-        std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../providers"))
+        std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers"))
             .unwrap()
             .filter_map(|e| e.ok())
             .filter(|e| e.path().is_dir())

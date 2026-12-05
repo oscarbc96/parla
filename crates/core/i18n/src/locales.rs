@@ -52,7 +52,7 @@ impl LocaleSet {
     pub fn embedded() -> &'static LocaleSet {
         static SET: OnceLock<LocaleSet> = OnceLock::new();
         SET.get_or_init(|| {
-            LocaleSet::parse(include_str!("../../../i18n/locales.toml"))
+            LocaleSet::parse(include_str!("../../../../i18n/locales.toml"))
                 .expect("i18n/locales.toml is valid")
         })
     }

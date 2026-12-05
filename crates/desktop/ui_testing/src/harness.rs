@@ -61,11 +61,11 @@ pub fn text_system() -> Arc<dyn gpui::PlatformTextSystem> {
 /// fixtures draw the real key caps next to their actions.
 fn bind_default_keymap(cx: &mut gpui::App) {
     let text = match settings::KeymapOS::running() {
-        settings::KeymapOS::Mac => include_str!("../../../assets/keymaps/default-macos.json"),
+        settings::KeymapOS::Mac => include_str!("../../../../assets/keymaps/default-macos.json"),
         settings::KeymapOS::Windows => {
-            include_str!("../../../assets/keymaps/default-windows.json")
+            include_str!("../../../../assets/keymaps/default-windows.json")
         }
-        settings::KeymapOS::Linux => include_str!("../../../assets/keymaps/default-linux.json"),
+        settings::KeymapOS::Linux => include_str!("../../../../assets/keymaps/default-linux.json"),
     };
     let Ok(blocks) = settings::parse_keymap(std::path::Path::new("default keymap"), text) else {
         return;

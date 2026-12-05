@@ -13,7 +13,7 @@ use crate::common::*;
 
 /// Names of the directories under `crates/providers/`.
 fn provider_dirs() -> Vec<String> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../providers");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers");
     std::fs::read_dir(root)
         .unwrap()
         .filter_map(|e| e.ok())

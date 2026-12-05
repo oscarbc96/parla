@@ -15,7 +15,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-settings.path = "../settings"
+settings.path = "../../core/settings"
 gpui.workspace = true
 gpui_base.workspace = true
 serde.workspace = true

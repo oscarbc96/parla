@@ -1,7 +1,7 @@
 # cargo-fuzz targets for `client_plugin_host`. Not a workspace
 # member, so `mise run build` and `mise run test` never build it. Run with a
 # nightly toolchain and cargo-fuzz installed:
-#   cd crates/client_plugin_host/fuzz && cargo +nightly fuzz run unpack
+#   cd crates/plugins/client_plugin_host/fuzz && cargo +nightly fuzz run unpack
 [package]
 name = "client_plugin_host_fuzz"
 version = "0.0.0"

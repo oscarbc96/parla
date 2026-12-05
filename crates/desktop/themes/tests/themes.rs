@@ -7,8 +7,8 @@ use themes::{
 };
 
 const SAMPLE: &str = include_str!("fixtures/zed-format-sample.json");
-const BUILTIN: &str = include_str!("../../../assets/themes/parla.json");
-const HIGH_CONTRAST: &str = include_str!("../../../assets/themes/parla-high-contrast.json");
+const BUILTIN: &str = include_str!("../../../../assets/themes/parla.json");
+const HIGH_CONTRAST: &str = include_str!("../../../../assets/themes/parla-high-contrast.json");
 
 fn selection(mode: ThemeMode) -> ThemeSelection {
     ThemeSelection {
@@ -301,7 +301,7 @@ fn builtin_themes_set_logo_tokens(cx: &mut TestAppContext) {
     assert_eq!(dark.rim, rgb(0x3a3a78));
 }
 
-const TOKENS: &str = include_str!("../../../docs/design/parla.tokens.json");
+const TOKENS: &str = include_str!("../../../../docs/design/parla.tokens.json");
 
 /// Resolves `{a.b.c}` references in the W3C tokens file down to a hex colour.
 fn token_hex(tokens: &serde_json::Value, path: &str) -> u32 {

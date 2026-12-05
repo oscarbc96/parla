@@ -16,7 +16,7 @@ path = "tests/it.rs"
 
 [dependencies]
 slack_api = { path = "../api" }
-settings = { path = "../../../settings" }
+settings = { path = "../../../core/settings" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

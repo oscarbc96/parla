@@ -37,7 +37,7 @@ macro_rules! icons {
             pub fn svg(self) -> &'static [u8] {
                 match self {
                     $(IconName::$variant => {
-                        include_bytes!(concat!("../../../assets/icons/ui/", $file, ".svg"))
+                        include_bytes!(concat!("../../../../assets/icons/ui/", $file, ".svg"))
                     })*
                 }
             }
@@ -270,7 +270,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     fn dir() -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons/ui")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/icons/ui")
     }
 
     #[test]

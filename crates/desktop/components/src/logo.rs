@@ -13,7 +13,7 @@ use gpui::{
 };
 use themes::{ActiveTheme, LogoTokens, color, parla_tokens};
 
-const MARK: &str = include_str!("../../../assets/brand/logo.svg");
+const MARK: &str = include_str!("../../../../assets/brand/logo.svg");
 
 /// Edge length of the SVG handed to the renderer; gpui rasterises at 2x, so the
 /// cached bitmap is 256 px (256 KiB) and the mark is drawn at or below that.

@@ -1,4 +1,4 @@
-//! The shared view-tree vectors (`crates/parla_client_plugin_api/tests/fixtures/
+//! The shared view-tree vectors (`crates/plugins/parla_client_plugin_api/tests/fixtures/
 //! view-trees`, format in its README): `validate` gives each file's verdict
 //! and rule, and `measure` its size.
 

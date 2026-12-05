@@ -17,14 +17,14 @@ gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
 themes.path = "../themes"
 components = { path = "../components", features = ["test-support"] }
-client_plugin_view.path = "../client_plugin_view"
-settings.path = "../settings"
+client_plugin_view.path = "../../plugins/client_plugin_view"
+settings.path = "../../core/settings"
 image.workspace = true
 anyhow.workspace = true
-domain = { path = "../domain", features = ["test-support"] }
+domain = { path = "../../core/domain", features = ["test-support"] }
 futures.workspace = true
 jiff.workspace = true
-i18n = { path = "../i18n", features = ["gpui"] }
+i18n = { path = "../../core/i18n", features = ["gpui"] }
 thiserror.workspace = true
 oxipng = { version = "10", default-features = false }
 # One text pipeline on every OS, ported from gpui-ce: parley
@@ -44,17 +44,17 @@ swash = "0.2.10"
 gpui_wgpu = { package = "gpui-fast-wgpu", version = "=0.1.19", default-features = false, features = ["test-support"] }
 
 [dev-dependencies]
-ai = { path = "../ai" }
+ai = { path = "../../core/ai" }
 smallvec = "1"
 tempfile.workspace = true
 toml.workspace = true
-parla = { path = "../parla" }
+parla = { path = "../../../apps/desktop" }
 calls = { path = "../calls" }
 semver.workspace = true
 url.workspace = true
 mcp = { path = "../mcp" }
-write_confirm = { path = "../write_confirm" }
-store = { path = "../store" }
+write_confirm = { path = "../../core/write_confirm" }
+store = { path = "../../core/store" }
 
 
 [[test]]

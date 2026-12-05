@@ -20,7 +20,7 @@ struct Item {
 
 type Items = BTreeMap<String, Item>;
 
-/// Checks every crate under `<root>/crates` that has `i18n/en.ftl`, with the
+/// Checks every crate under `<root>/crates` and `<root>/apps` that has `i18n/en.ftl`, with the
 /// locales of `<root>/i18n/locales.toml`. Returns one line per problem.
 pub fn check_workspace(root: &Path) -> Vec<String> {
     let toml = match std::fs::read_to_string(root.join("i18n/locales.toml")) {
@@ -33,6 +33,7 @@ pub fn check_workspace(root: &Path) -> Vec<String> {
     };
     let mut crates = Vec::new();
     find_crates(&root.join("crates"), &mut crates);
+    find_crates(&root.join("apps"), &mut crates);
     // The client plugins carry their own catalogs; the client never keeps a
     // copy of their text.
     find_crates(&root.join("plugins/client"), &mut crates);

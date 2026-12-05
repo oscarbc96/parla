@@ -20,7 +20,7 @@ use wasmtime::component::{Component, Val};
 /// The built guest `test_guest_<name>.wasm`.
 pub fn guest(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/plugins")
+        .join("../../../target/plugins")
         .join(format!("test_guest_{name}.wasm"));
     assert!(
         path.exists(),
@@ -33,7 +33,7 @@ pub fn guest(name: &str) -> PathBuf {
 /// The built example plugin `plugins/client/examples/<name>`.
 pub fn example(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/plugins")
+        .join("../../../target/plugins")
         .join(format!("{name}.wasm"));
     assert!(
         path.exists(),

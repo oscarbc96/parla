@@ -19,7 +19,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-redact = { path = "../redact" }
+redact = { path = "../../core/redact" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

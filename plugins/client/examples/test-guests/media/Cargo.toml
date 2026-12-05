@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "client_plugin_host media test guest; see crates/client_plugin_host/tests/media.rs."
+description = "client_plugin_host media test guest; see crates/plugins/client_plugin_host/tests/media.rs."
 
 [lib]
 crate-type = ["cdylib"]

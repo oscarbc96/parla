@@ -29,7 +29,7 @@ serde_path_to_error.workspace = true
 url = { workspace = true, features = ["serde"] }
 reqwest.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util"] }
-redact = { path = "../../../redact" }
+redact = { path = "../../../core/redact" }
 slack_redact = { path = "../redact_rules" }
 
 governor.workspace = true

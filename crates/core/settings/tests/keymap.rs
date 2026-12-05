@@ -88,7 +88,7 @@ fn parse_error_names_file() {
 fn shipped_defaults_are_valid() {
     for os in ["macos", "windows", "linux"] {
         let path = format!(
-            "{}/../../assets/keymaps/default-{os}.json",
+            "{}/../../../assets/keymaps/default-{os}.json",
             env!("CARGO_MANIFEST_DIR")
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -161,7 +161,7 @@ fn shipped_default_keymaps_validate_with_their_os() {
         ("default-windows.json", KeymapOS::Windows),
         ("default-linux.json", KeymapOS::Linux),
     ] {
-        let path = format!("{}/../../assets/keymaps/{file}", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../../assets/keymaps/{file}", env!("CARGO_MANIFEST_DIR"));
         assert_eq!(KeymapOS::for_path(Path::new(&path)), os);
         let text = std::fs::read_to_string(&path).unwrap();
         let blocks = parse_keymap(Path::new(&path), &text).unwrap();

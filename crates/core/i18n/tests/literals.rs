@@ -35,7 +35,7 @@ const SKIP_MACROS: &[&str] = &[
     "t",
 ];
 /// Developer tooling (perf harness and its CLI): English by design, never shown to users.
-const SKIP_DIRS: &[&str] = &["crates/parla/src/perf/", "crates/parla/src/bin/"];
+const SKIP_DIRS: &[&str] = &["apps/desktop/src/perf/", "apps/desktop/src/bin/"];
 const SKIP_CALLS: &[&str] = &["expect", "debug_selector", "key_context", "font_family"];
 const SKIP_CONSTS: &[&str] = &["KEY_CONTEXT"];
 
@@ -179,7 +179,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[derive(serde::Deserialize)]
@@ -206,6 +206,7 @@ fn lint(dirs: &[&str]) -> Vec<String> {
         let mut files = Vec::new();
         rust_files(&root().join(dir), &mut files);
         files.sort();
+        assert!(!files.is_empty(), "found no Rust sources under {dir}");
         for f in files {
             let rel = f
                 .strip_prefix(root())
@@ -295,12 +296,12 @@ fn skips_log_calls() {
 
 #[test]
 fn components_has_no_prose() {
-    let problems = lint(&["crates/components/src"]);
+    let problems = lint(&["crates/desktop/components/src"]);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
 #[test]
 fn parla_has_no_prose() {
-    let problems = lint(&["crates/parla/src"]);
+    let problems = lint(&["apps/desktop/src"]);
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }

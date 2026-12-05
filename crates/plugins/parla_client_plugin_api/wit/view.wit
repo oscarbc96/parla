@@ -5,7 +5,7 @@
 /// Validation rules: the host rejects a tree that breaks any of them with
 /// `invalid` (or `limit` for the size rules) and draws nothing. The rules
 /// are checked in this order and the first broken one is reported. Shared
-/// test vectors: `crates/parla_client_plugin_api/tests/fixtures/view-trees/`.
+/// test vectors: `crates/plugins/parla_client_plugin_api/tests/fixtures/view-trees/`.
 /// 1. Root: a tree has at least one node (an empty tree is `invalid`), and
 ///    node 0 is the only node without a parent.
 /// 2. Order: every other node's `parent` is less than its own index.

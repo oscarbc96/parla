@@ -55,11 +55,11 @@ fn bad_workspace_key_is_reported_not_fatal() {
 #[test]
 fn default_settings_name_no_provider() {
     for text in [
-        include_str!("../../../assets/settings/default.json"),
-        include_str!("../../../assets/settings/initial_user_settings.jsonc"),
+        include_str!("../../../../assets/settings/default.json"),
+        include_str!("../../../../assets/settings/initial_user_settings.jsonc"),
     ] {
         let lower = text.to_lowercase();
-        let dirs = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../providers"))
+        let dirs = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../providers"))
             .map(|d| {
                 d.flatten()
                     .map(|e| e.file_name().to_string_lossy().to_lowercase())

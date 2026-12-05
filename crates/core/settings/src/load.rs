@@ -11,7 +11,7 @@ pub struct Layer<'a> {
     pub text: &'a str,
 }
 
-const DEFAULT_TEXT: &str = include_str!("../../../assets/settings/default.json");
+const DEFAULT_TEXT: &str = include_str!("../../../../assets/settings/default.json");
 
 /// The embedded built-in defaults as a layer.
 pub fn default_layer() -> Layer<'static> {

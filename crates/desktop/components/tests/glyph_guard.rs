@@ -28,14 +28,18 @@ fn files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
 }
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[test]
 fn ui_strings_never_force_text_presentation() {
     let mut all = Vec::new();
-    files(&root().join("components/src"), "rs", &mut all);
-    files(&root().join("parla/src"), "rs", &mut all);
+    files(&root().join("crates/desktop/components/src"), "rs", &mut all);
+    files(&root().join("apps/desktop/src"), "rs", &mut all);
+    assert!(
+        all.iter().any(|p| p.starts_with(root().join("apps/desktop/src"))),
+        "found no sources under apps/desktop/src"
+    );
     // Built at run time so this file does not match itself.
     let escaped = format!("{}{}", "\\u{", "FE0E}");
     let bad: Vec<_> = all
@@ -79,9 +83,17 @@ const FTL_ALLOWED: [&str; 5] = [
 #[test]
 fn key_symbols_and_check_marks_are_icons_not_text() {
     let mut all = Vec::new();
-    for dir in ["components/src", "parla/src", "calls/src"] {
+    for dir in [
+        "crates/desktop/components/src",
+        "apps/desktop/src",
+        "crates/desktop/calls/src",
+    ] {
         files(&root().join(dir), "rs", &mut all);
     }
+    assert!(
+        all.iter().any(|p| p.starts_with(root().join("apps/desktop/src"))),
+        "found no sources under apps/desktop/src"
+    );
     let allowed = ["keycap.rs", "shortcuts.rs"];
     let bad: Vec<String> = all
         .iter()
@@ -89,7 +101,7 @@ fn key_symbols_and_check_marks_are_icons_not_text() {
             let name = p.file_name().unwrap().to_string_lossy();
             !allowed.contains(&name.as_ref())
                 && p.parent()
-                    .is_some_and(|d| !d.ends_with("parla/src") || name != "shortcuts.rs")
+                    .is_some_and(|d| !d.ends_with("apps/desktop/src") || name != "shortcuts.rs")
         })
         .filter_map(|p| {
             let text = std::fs::read_to_string(p).unwrap();
@@ -111,10 +123,17 @@ fn key_symbols_and_check_marks_are_icons_not_text() {
 #[test]
 fn catalog_strings_hold_symbols_only_under_allowed_keys() {
     let mut all = Vec::new();
-    for dir in ["components/i18n", "parla/i18n", "calls/i18n"] {
+    for dir in [
+        "crates/desktop/components/i18n",
+        "apps/desktop/i18n",
+        "crates/desktop/calls/i18n",
+    ] {
         files(&root().join(dir), "ftl", &mut all);
     }
-    assert!(!all.is_empty());
+    assert!(
+        all.iter().any(|p| p.starts_with(root().join("apps/desktop/i18n"))),
+        "found no catalogs under apps/desktop/i18n"
+    );
     let mut bad = Vec::new();
     for p in &all {
         for line in std::fs::read_to_string(p).unwrap().lines() {

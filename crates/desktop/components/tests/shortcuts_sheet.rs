@@ -44,7 +44,7 @@ fn setup(cx: &mut TestAppContext) -> (Entity<ShortcutsSheet>, &mut VisualTestCon
             &[components::catalog()],
             i18n::LocalePref::Code("en".parse().unwrap()),
         );
-        let text = include_str!("../../../assets/keymaps/default-macos.json");
+        let text = include_str!("../../../../assets/keymaps/default-macos.json");
         let blocks = settings::parse_keymap(std::path::Path::new("k"), text).unwrap();
         let (bindings, _) = settings::resolve_bindings(&blocks, &[], &|_| true);
         let mut keys = Vec::new();

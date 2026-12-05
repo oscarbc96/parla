@@ -1,8 +1,8 @@
-//! The view-tree rules of `crates/parla_client_plugin_api/wit/view.wit`, checked in
+//! The view-tree rules of `crates/plugins/parla_client_plugin_api/wit/view.wit`, checked in
 //! their order: [`validate`], the measure of rule 8 ([`measure`]) and
 //! `ui.patch` ([`apply_patch`]). The guest SDK has the same logic
 //! (`plugins/client/sdk-rust/src/view.rs`); both are tested against the shared
-//! vectors in `crates/parla_client_plugin_api/tests/fixtures/view-trees/`.
+//! vectors in `crates/plugins/parla_client_plugin_api/tests/fixtures/view-trees/`.
 //!
 //! Rule 10 is checked here only as far as the tree alone can tell (a bundled
 //! `assets/` path or an `https://` URL); whether the URL's host is granted is

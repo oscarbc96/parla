@@ -1,7 +1,7 @@
 //! The view tree a plugin hands the app to draw, as plain data.
 //!
 //! This mirrors the WIT `view` interface of `parla:client-plugin`
-//! (`crates/parla_client_plugin_api/wit/view.wit`) one to one, without any
+//! (`crates/plugins/parla_client_plugin_api/wit/view.wit`) one to one, without any
 //! WebAssembly type: `client_plugin_host` converts a guest's tree into these types
 //! and validates it, `components` draws it, and neither depends on the
 //! other. A tree is a flat node list in document order; every node but node

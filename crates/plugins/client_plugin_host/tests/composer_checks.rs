@@ -9,7 +9,7 @@ use client_plugin_host::composer_checks::{CheckIssue, MAX_DRAFT_BYTES, check_dra
 use client_plugin_host::engine::{PluginEngine, PluginInstance};
 use client_plugin_host::guest::GuestError;
 
-const MANIFEST: &str = include_str!("../../../plugins/client/examples/todo-check/plugin.toml");
+const MANIFEST: &str = include_str!("../../../../plugins/client/examples/todo-check/plugin.toml");
 
 async fn instance(engine: &PluginEngine) -> PluginInstance {
     let m = common::manifest(MANIFEST);

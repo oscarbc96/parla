@@ -100,7 +100,13 @@ fn unused_ok_silences_unused() {
 
 #[test]
 fn real_workspace_is_complete() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    // The scan must not silently lose the app crate.
+    assert!(
+        root.join("apps/desktop/i18n").is_dir() && root.join("crates/desktop/components/i18n").is_dir(),
+        "expected apps/desktop/i18n and crates/desktop/components/i18n under {}",
+        root.display()
+    );
     let errs = check_workspace(&root);
     assert!(errs.is_empty(), "{}", errs.join("\n"));
 }

@@ -1,19 +1,18 @@
 [workspace]
 resolver = "3"
-# `crates/providers/` holds no manifest itself and cargo rejects a glob match without
-# one, so it is excluded and each provider crate is listed (a literal member path
-# stays a member even under an excluded directory).
+# Crates are grouped by role: `apps/desktop` (the binary), `crates/core` (provider-neutral
+# domain), `crates/desktop` (GPUI UI), `crates/plugins` (client plugin host and API),
+# `crates/mobile` (UniFFI bindings), `crates/tools` (dev tooling) and
+# `crates/providers/<codename>/*` (one directory per provider).
 members = [
-  "crates/*",
-  "crates/providers/slack/api",
-  "crates/providers/slack/auth",
-  "crates/providers/slack/markup",
-  "crates/providers/slack/provider",
-  "crates/providers/slack/realtime",
-  "crates/providers/slack/recon",
-  "crates/providers/slack/redact_rules",
+  "apps/desktop",
+  "crates/core/*",
+  "crates/desktop/*",
+  "crates/plugins/*",
+  "crates/mobile/*",
+  "crates/tools/*",
+  "crates/providers/*/*",
 ]
-exclude = ["crates/providers"]
 
 [workspace.package]
 version = "0.0.7"
@@ -56,7 +55,7 @@ notify = "9.0.0"
 tempfile = "3"
 toml = "1"
 
-# i18n (crates/i18n); ICU4X arrives with number and date formatting.
+# i18n (crates/core/i18n); ICU4X arrives with number and date formatting.
 fluent-bundle = "0.16.0"
 fluent-syntax = "0.12.0"
 fluent-langneg = "0.14.2"
@@ -95,7 +94,7 @@ opus = "0.4.0"
 cpal = "0.18.2"
 sonora = "0.3.0"
 
-# Mobile bridge (crates/ffi): Swift and Kotlin bindings for the native apps.
+# Mobile bridge (crates/mobile/ffi): Swift and Kotlin bindings for the native apps.
 uniffi = "0.33.0"
 
 # Provider-neutral domain (M1).

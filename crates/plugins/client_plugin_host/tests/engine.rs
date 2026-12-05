@@ -61,7 +61,7 @@ fn precompile_child_entry() {
 
 fn guest(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/plugins")
+        .join("../../../target/plugins")
         .join(format!("test_guest_{name}.wasm"));
     assert!(
         path.exists(),

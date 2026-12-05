@@ -23,15 +23,15 @@ test-support = []
 # compile but costs +45 MB and leaves 12 threads running). `cranelift` is
 # needed: installed `.wasm` files are compiled on this machine.
 [dependencies]
-domain = { path = "../domain" }
-i18n = { path = "../i18n" }
+domain = { path = "../../core/domain" }
+i18n = { path = "../../core/i18n" }
 flate2 = "1"
 futures.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-settings = { path = "../settings", default-features = false }
-store = { path = "../store" }
+settings = { path = "../../core/settings", default-features = false }
+store = { path = "../../core/store" }
 # `HostCallKind` lists every host call family, so a test cannot miss one.
 strum = { version = "0.28", features = ["derive"] }
 sha2 = "0.11"

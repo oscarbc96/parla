@@ -25,18 +25,18 @@ default = []
 test-support = []
 
 [dependencies]
-domain.path = "../domain"
-client_plugin_view.path = "../client_plugin_view"
+domain.path = "../../core/domain"
+client_plugin_view.path = "../../plugins/client_plugin_view"
 zeroize.workspace = true
 themes.path = "../themes"
 gpui.workspace = true
 gpui_base.workspace = true
 jiff.workspace = true
 emojis.workspace = true
-settings.path = "../settings"
-write_confirm = { path = "../write_confirm" }
-store.path = "../store"
-i18n = { path = "../i18n", features = ["gpui"] }
+settings.path = "../../core/settings"
+write_confirm = { path = "../../core/write_confirm" }
+store.path = "../../core/store"
+i18n = { path = "../../core/i18n", features = ["gpui"] }
 lru = "0.19.0"
 unicode-segmentation = "1.13.3"
 futures.workspace = true
@@ -53,7 +53,7 @@ tempfile.workspace = true
 components = { path = ".", features = ["test-support"] }
 # The MCP prompt tests build requests through `mcp`'s adapter.
 mcp = { path = "../mcp" }
-domain = { path = "../domain", features = ["test-support"] }
+domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }
 insta.workspace = true
 

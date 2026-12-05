@@ -1,4 +1,4 @@
-//! The shared view-tree vectors (`crates/parla_client_plugin_api/tests/fixtures/
+//! The shared view-tree vectors (`crates/plugins/parla_client_plugin_api/tests/fixtures/
 //! view-trees`, format in its README): `validate` gives each file's verdict
 //! and rule, and `size` its measured size.
 
@@ -10,7 +10,7 @@ use serde_json::Value;
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../crates/parla_client_plugin_api/tests/fixtures/view-trees")
+        .join("../../../crates/plugins/parla_client_plugin_api/tests/fixtures/view-trees")
 }
 
 fn s(v: &Value, k: &str) -> String {

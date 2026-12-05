@@ -548,7 +548,7 @@ fn theme_cards_come_from_the_registry_and_pick_the_theme(cx: &mut TestAppContext
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("one.json"),
-            include_str!("../../themes/tests/fixtures/zed-format-sample.json"),
+            include_str!("../../../crates/desktop/themes/tests/fixtures/zed-format-sample.json"),
         )
         .unwrap();
         themes::load_user_themes(&themes::ThemeRegistry::global(cx), dir.path());

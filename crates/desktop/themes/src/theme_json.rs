@@ -535,10 +535,10 @@ mod tests {
     }
 
     fn builtins() -> Vec<Theme> {
-        let mut all = parse_family(include_bytes!("../../../assets/themes/parla.json")).unwrap();
+        let mut all = parse_family(include_bytes!("../../../../assets/themes/parla.json")).unwrap();
         all.extend(
             parse_family(include_bytes!(
-                "../../../assets/themes/parla-high-contrast.json"
+                "../../../../assets/themes/parla-high-contrast.json"
             ))
             .unwrap(),
         );

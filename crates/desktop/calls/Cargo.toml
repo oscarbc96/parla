@@ -15,10 +15,10 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-domain = { path = "../domain" }
+domain = { path = "../../core/domain" }
 serde.workspace = true
 serde_json.workspace = true
-settings = { path = "../settings", default-features = false }
+settings = { path = "../../core/settings", default-features = false }
 thiserror.workspace = true
 url.workspace = true
 gpui.workspace = true
@@ -32,7 +32,7 @@ tracing = { version = "0.1", features = ["log"] }
 cpal.workspace = true
 sonora.workspace = true
 opus.workspace = true
-chime_signal = { path = "../chime_signal" }
+chime_signal = { path = "../../core/chime_signal" }
 str0m.workspace = true
 tokio-tungstenite.workspace = true
 
@@ -57,5 +57,5 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
 objc2-video-toolbox = { version = "0.3", default-features = false, features = ["std", "VTSession", "VTCompressionSession", "VTCompressionProperties", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
 
 [dev-dependencies]
-domain = { path = "../domain", features = ["test-support"] }
+domain = { path = "../../core/domain", features = ["test-support"] }
 gpui = { workspace = true, features = ["test-support"] }

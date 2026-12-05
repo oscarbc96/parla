@@ -191,7 +191,7 @@ fn key_debug_is_redacted() {
 fn schema_names_no_provider() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut banned = vec![["sl", "ack"].concat()];
-    for e in std::fs::read_dir(root.join("../providers")).unwrap() {
+    for e in std::fs::read_dir(root.join("../../providers")).unwrap() {
         let e = e.unwrap();
         if e.path().is_dir() {
             banned.push(e.file_name().to_string_lossy().to_lowercase());

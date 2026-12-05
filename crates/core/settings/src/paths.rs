@@ -6,7 +6,7 @@ use std::{
 use crate::WorkspaceKey;
 
 pub(crate) const TEMPLATE: &str =
-    include_str!("../../../assets/settings/initial_user_settings.jsonc");
+    include_str!("../../../../assets/settings/initial_user_settings.jsonc");
 
 /// Locations of every user-editable config file and directory.
 #[derive(Debug, Clone, PartialEq, Eq)]

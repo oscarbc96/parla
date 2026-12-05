@@ -7,7 +7,7 @@ use serde_json::Value;
 use themes::color::{hsla_to_rgba, rgb_to_hsla};
 
 fn themes_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/themes")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../assets/themes")
 }
 
 fn parse_hex(hex: &str) -> Option<Hsla> {

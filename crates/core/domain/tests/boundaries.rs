@@ -1,7 +1,8 @@
 //! Pins invariant 7: no provider crate, type or name leaks into the core.
 //!
 //! Provider code lives under `crates/providers/<codename>/`. Core crates (every
-//! other crate, `recon` and `redact` included, except the `parla` binary) neither depend
+//! other workspace crate, `recon` and `redact` included, except the `parla` binary in
+//! `apps/desktop`) neither depend
 //! on a provider crate nor name a provider in their sources or tests.
 
 use std::path::{Path, PathBuf};
@@ -9,14 +10,34 @@ use std::process::Command;
 
 /// Crates allowed to depend on provider crates (the registry only).
 const WIRING: [&str; 1] = ["parla"];
-/// Files allowed to name a provider (paths relative to `crates/`).
-const REGISTRY_FILES: [&str; 1] = ["parla/src/providers.rs"];
+/// Files allowed to name a provider (paths relative to the repository root).
+const REGISTRY_FILES: [&str; 1] = ["apps/desktop/src/providers.rs"];
 
-fn workspace_crates() -> PathBuf {
+fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .to_path_buf()
+        .join("../../..")
+        .canonicalize()
+        .expect("workspace root")
+}
+
+/// Directories of the workspace crates that are not provider crates, read from
+/// `cargo metadata` so the scan follows the real workspace layout.
+fn core_crate_dirs() -> Vec<PathBuf> {
+    let meta = metadata();
+    let mut dirs: Vec<PathBuf> = meta["packages"]
+        .as_array()
+        .expect("packages")
+        .iter()
+        .map(|p| p["manifest_path"].as_str().unwrap())
+        .filter(|m| !is_provider_manifest(m))
+        .map(|m| Path::new(m).parent().expect("crate dir").to_path_buf())
+        .collect();
+    dirs.sort();
+    assert!(
+        dirs.iter().any(|d| d.ends_with("apps/desktop")),
+        "apps/desktop is not among the scanned crates: {dirs:?}"
+    );
+    dirs
 }
 
 fn metadata() -> serde_json::Value {
@@ -83,12 +104,13 @@ fn rust_and_data_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn core_names_no_provider() {
     // The unofficial notice lives only in the provider catalog, so nothing in
     // core (sources, tests or `i18n/` catalogs) is exempt.
-    let crates = workspace_crates();
+    let root = workspace_root();
+    let providers = root.join("crates/providers");
     // Built piecewise so this file does not match itself.
     let brand = ["sl", "ack"].concat();
     let mut needles = vec![brand.clone()];
     let mut codenames = 0;
-    for entry in std::fs::read_dir(crates.join("providers")).expect("crates/providers") {
+    for entry in std::fs::read_dir(&providers).expect("crates/providers") {
         let entry = entry.unwrap();
         if entry.path().is_dir() {
             codenames += 1;
@@ -102,22 +124,19 @@ fn core_names_no_provider() {
     // the brand needle; require the folder to exist so the scan cannot pass vacuously.
     assert!(codenames > 0, "no provider codename found");
     assert!(
-        crates.join("providers").join(&brand).is_dir(),
+        providers.join(&brand).is_dir(),
         "expected the provider folder crates/providers/{brand}"
     );
     let mut checked = 0;
-    for entry in std::fs::read_dir(&crates).unwrap() {
-        let krate = entry.unwrap().path();
-        if !krate.is_dir() || krate.file_name().is_some_and(|n| n == "providers") {
-            continue;
-        }
+    let mut checked_app = 0;
+    for krate in core_crate_dirs() {
         let mut files = Vec::new();
         rust_and_data_files(&krate.join("src"), &mut files);
         rust_and_data_files(&krate.join("tests"), &mut files);
         rust_and_data_files(&krate.join("i18n"), &mut files);
         for file in files {
             let rel = file
-                .strip_prefix(&crates)
+                .strip_prefix(&root)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
@@ -128,6 +147,7 @@ fn core_names_no_provider() {
                 continue;
             };
             checked += 1;
+            checked_app += usize::from(rel.starts_with("apps/desktop/"));
             let lower = text.to_lowercase();
             for needle in &needles {
                 assert!(
@@ -138,20 +158,17 @@ fn core_names_no_provider() {
         }
     }
     assert!(checked > 10, "scanned only {checked} files");
+    assert!(checked_app > 10, "scanned only {checked_app} files in apps/desktop");
 }
 
-/// Core catalogs (`crates/<core>/i18n/*.ftl`) name no provider: provider text,
+/// Core catalogs (`<crate>/i18n/*.ftl`) name no provider: provider text,
 /// including the unofficial notice, lives in the provider's own catalog.
 #[test]
 fn core_catalogs_name_no_provider() {
-    let crates = workspace_crates();
     let brand = ["sl", "ack"].concat();
     let mut seen = 0;
-    for entry in std::fs::read_dir(&crates).unwrap() {
-        let krate = entry.unwrap().path();
-        if !krate.is_dir() || krate.file_name().is_some_and(|n| n == "providers") {
-            continue;
-        }
+    let mut seen_app = 0;
+    for krate in core_crate_dirs() {
         let mut files = Vec::new();
         rust_and_data_files(&krate.join("i18n"), &mut files);
         for file in files
@@ -159,6 +176,7 @@ fn core_catalogs_name_no_provider() {
             .filter(|f| f.extension().is_some_and(|e| e == "ftl"))
         {
             seen += 1;
+            seen_app += usize::from(file.starts_with(workspace_root().join("apps/desktop")));
             let text = std::fs::read_to_string(file).unwrap().to_lowercase();
             assert!(
                 !text.contains(&brand),
@@ -169,4 +187,5 @@ fn core_catalogs_name_no_provider() {
     }
     // Core crates with catalogs: components, domain, i18n, parla, three locales each.
     assert!(seen >= 12, "scanned only {seen} catalog files");
+    assert!(seen_app > 0, "found no catalog files under apps/desktop/i18n");
 }

@@ -762,7 +762,7 @@ fn every_capability() -> Capabilities {
 
 /// Binds the default keymap's Timeline keys, as the app does at start.
 fn bind_timeline_keys(vcx: &mut gpui::VisualTestContext) {
-    let text = include_str!("../../../assets/keymaps/default-macos.json");
+    let text = include_str!("../../../../assets/keymaps/default-macos.json");
     let blocks = settings::parse_keymap(std::path::Path::new("k"), text).unwrap();
     let (bindings, _) = settings::resolve_bindings(&blocks, &[], &|_| true);
     vcx.update(|_, cx| {

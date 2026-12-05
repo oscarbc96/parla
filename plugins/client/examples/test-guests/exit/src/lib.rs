@@ -1,7 +1,7 @@
 //! Engine test guest: `activate(install)` calls `exit(3)` through
 //! `wasi:cli/exit`; any other reason returns at once.
 
-wit_bindgen::generate!({ world: "parla:client-plugin/plugin", path: "../../../../../crates/parla_client_plugin_api/wit" });
+wit_bindgen::generate!({ world: "parla:client-plugin/plugin", path: "../../../../../crates/plugins/parla_client_plugin_api/wit" });
 
 use exports::parla::client_plugin::lifecycle::{ActivateReason, Guest};
 use parla::client_plugin::types::Error;
