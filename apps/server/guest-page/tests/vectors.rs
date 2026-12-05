@@ -20,7 +20,7 @@ use videocall_types::protos::packet_wrapper::PacketWrapper;
 #[cfg(target_arch = "wasm32")]
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
-const VECTORS: &str = include_str!("../../../crates/core/call_crypto/tests/vectors.json");
+const VECTORS: &str = include_str!("../../../../crates/core/call_crypto/tests/vectors.json");
 
 fn unhex(s: &str) -> Vec<u8> {
     assert!(s.len().is_multiple_of(2));

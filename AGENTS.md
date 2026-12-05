@@ -120,7 +120,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 - Parla Server is separate from the desktop client: `apps/server` is the
   `parla-server` binary crate and the root of its own Cargo workspace (own
   `Cargo.lock`, `deny.toml`, `.config/nextest.toml`), `crates/server/*` are its
-  libraries (`ext`, `conformance`) and `apps/call-guest` is the browser guest
+  libraries (`ext`, `conformance`) and `apps/server/guest-page` is the browser guest
   page (its own wasm workspace). The wire `protocol` and `call_crypto` crates
   live in `crates/core` (root workspace, Apache-2.0 OR MIT) and the server
   depends on them by path. The server is Elastic-2.0, not MPL-2.0, and is

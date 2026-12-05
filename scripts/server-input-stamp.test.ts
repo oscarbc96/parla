@@ -20,7 +20,6 @@ function fixture(): string {
   w("crates/deep/Cargo.toml", '[package]\nname="deep"\n');
   w("crates/deep/src/lib.rs", "// one\n");
   w("crates/other/Cargo.toml", '[package]\nname="other"\n');
-  w("apps/call-guest/Cargo.toml", '[package]\nname="g"\n');
   const git = (...a: string[]) => Bun.spawnSync(["git", "-C", dir, ...a]);
   git("init", "-q");
   git("add", "-A");
@@ -28,8 +27,8 @@ function fixture(): string {
 }
 
 describe("server input stamp", () => {
-  test("inputs are the transitive path dependencies plus the guest page", () => {
-    expect(inputDirs(fixture())).toEqual(["apps/call-guest", "crates/deep", "crates/lib"]);
+  test("inputs are the transitive path dependencies ", () => {
+    expect(inputDirs(fixture())).toEqual(["crates/deep", "crates/lib"]);
   });
   test("the hash follows an input's content and ignores other crates", () => {
     const dir = fixture();
@@ -43,7 +42,6 @@ describe("server input stamp", () => {
   });
   test("the real inputs include the shared crates and the server libraries", () => {
     expect(inputDirs(root)).toEqual([
-      "apps/call-guest",
       "crates/core/call_crypto",
       "crates/core/protocol",
       "crates/server/conformance",

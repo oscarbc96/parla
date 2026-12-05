@@ -7,7 +7,7 @@ publish = false
 description = "Parla chat server core"
 
 [features]
-# Embeds the call guest join page (S 8.6.10) from `apps/call-guest/dist`
+# Embeds the call guest join page (S 8.6.10) from `apps/server/guest-page/dist`
 # (or `PARLA_GUEST_PAGE_DIST`), built by `mise run server:guest-page`.
 # Without it the server builds without the wasm toolchain and has no guest
 # links.
@@ -36,6 +36,8 @@ path = "examples/smoke_member.rs"
 [workspace]
 resolver = "3"
 members = [".", "../../crates/server/ext", "../../crates/server/conformance"]
+# The call guest page is its own (wasm) workspace and lockfile.
+exclude = ["guest-page"]
 
 [workspace.package]
 version = "0.0.0"

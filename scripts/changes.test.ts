@@ -28,7 +28,7 @@ describe("classify", () => {
     }
   });
   test("server and guest-page changes run the server workflow only", () => {
-    for (const f of ["apps/server/src/main.rs", "crates/server/ext/src/lib.rs", "apps/call-guest/src/lib.rs"]) {
+    for (const f of ["apps/server/src/main.rs", "crates/server/ext/src/lib.rs", "apps/server/guest-page/src/lib.rs"]) {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });

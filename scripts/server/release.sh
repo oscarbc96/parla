@@ -6,7 +6,7 @@
 #
 # - parla-server in release, --locked, with `--features guest-page` (the
 #   call guest join page, built first by `mise run server:guest-page` into
-#   apps/call-guest/dist or PARLA_GUEST_PAGE_DIST);
+#   apps/server/guest-page/dist or PARLA_GUEST_PAGE_DIST);
 # - target/release-assets/parla-server-<version>-<target>.tar.gz with the
 #   binary and apps/server/LICENSE in a parla-server-<version>-<target>/ folder;
 # - target/release-assets/parla-server-<version>-<target>.cdx.json, a
@@ -34,7 +34,7 @@ server="$repo/apps/server"
 CARGO=${CARGO:-cargo}
 dry=${PARLA_RELEASE_DRY_RUN:-0}
 
-dist=${PARLA_GUEST_PAGE_DIST:-$repo/apps/call-guest/dist}
+dist=${PARLA_GUEST_PAGE_DIST:-$repo/apps/server/guest-page/dist}
 if [ ! -f "$dist/index.html" ]; then
   echo "no guest page bundle at $dist: run \`mise run server:guest-page\` first" >&2
   exit 1

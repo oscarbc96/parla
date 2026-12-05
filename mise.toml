@@ -415,7 +415,7 @@ depends = ["release:notice"]
 run = "sh scripts/release/windows.sh"
 
 # The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
-# its libraries live in crates/server, the guest join page in apps/call-guest.
+# its libraries live in crates/server, the guest join page in apps/server/guest-page.
 [tasks."server:build"]
 description = "Build the Parla server workspace"
 dir = "apps/server"
@@ -446,19 +446,19 @@ dir = "apps/server"
 run = "sh ../../scripts/server/perf.sh"
 
 [tasks."server:guest-page"]
-description = "Build the call guest join page (apps/call-guest, a WebAssembly bundle on the upstream videocall-client) into apps/call-guest/dist; then build the server with --features guest-page to embed it. Fetches the upstream workers' source at its pinned tag and checks every dependency with cargo deny (PARLA_GUEST_PAGE_PROFILE=dev for a debug bundle)"
+description = "Build the call guest join page (apps/server/guest-page, a WebAssembly bundle on the upstream videocall-client) into apps/server/guest-page/dist; then build the server with --features guest-page to embed it. Fetches the upstream workers' source at its pinned tag and checks every dependency with cargo deny (PARLA_GUEST_PAGE_PROFILE=dev for a debug bundle)"
 dir = "apps/server"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
 run = "sh ../../scripts/server/guest-page.sh"
 
 [tasks."server:guest-page-prepare"]
-description = "Fetch the upstream source and patch videocall-client for the guest page (apps/call-guest/.upstream), without building; needed once before plain cargo commands in apps/call-guest"
+description = "Fetch the upstream source and patch videocall-client for the guest page (apps/server/guest-page/.upstream), without building; needed once before plain cargo commands in apps/server/guest-page"
 dir = "apps/server"
 tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
 run = "sh ../../scripts/server/guest-page.sh --prepare"
 
 [tasks."server:guest-page-smoke"]
-description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/call-guest/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/server/guest-page/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
 dir = "apps/server"
 run = "sh ../../scripts/server/guest-page-smoke.sh"
 

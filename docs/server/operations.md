@@ -379,16 +379,16 @@ Building it needs the `wasm32-unknown-unknown` Rust target, `git` and network
 access the first time:
 
 ```sh
-mise run server:guest-page                  # writes apps/call-guest/dist
+mise run server:guest-page                  # writes apps/server/guest-page/dist
 cd server && cargo build --release -p parla_server --features guest-page
 ```
 
 The task installs the `wasm-bindgen` CLI of the version both lockfiles use
 (through mise), fetches the upstream source at the pinned tag
-`videocall-client-v6.0.1` into `apps/call-guest/.upstream/` (for the three
+`videocall-client-v6.0.1` into `apps/server/guest-page/.upstream/` (for the three
 workers the library loads: the NetEq audio worker, the video decoder worker
 and the microphone encoder worklet), checks every dependency of the page and
-of the workers with `cargo deny` against `apps/call-guest/deny.toml`, and
+of the workers with `cargo deny` against `apps/server/guest-page/deny.toml`, and
 builds in release mode (`PARLA_GUEST_PAGE_PROFILE=dev` for a quicker,
 slower-running bundle). `PARLA_GUEST_PAGE_DIST` points the server build at
 another directory. The bundle is about 3 MB.

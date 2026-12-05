@@ -6,7 +6,7 @@ const root = join(import.meta.dir, "..");
 // The server workspace and its client-independent crates. Its crates under
 // crates/server and apps/server may depend only on each other and on the two
 // shared core crates (wire types, call crypto).
-const dirs = ["apps/server", "crates/server", "apps/call-guest"];
+const dirs = ["apps/server", "crates/server"];
 const roots = dirs.map((d) => join(root, d) + "/");
 
 // Files git tracks or would track under server/ (ignored build output such

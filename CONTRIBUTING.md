@@ -295,14 +295,14 @@ release:signing-mode`, printed in the `macos-package` job summary):
   are set.
 - **adhoc** when neither is.
 
-Parla Server (`apps/server`, with `crates/server/*` and `apps/call-guest`) is
+Parla Server (`apps/server`, with `crates/server/*` and `apps/server/guest-page`) is
 a separate Cargo workspace with its own version in `apps/server/version.txt`
 (release-please bumps it with the Release PR; it is not in
 `.release-please-manifest.json` until the first release, which starts at
 0.0.1). release-please cannot watch paths outside a package, so
 `apps/server/inputs.sha256` stamps the git-tracked contents of the server's
 path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
-`crates/server/*`) and `apps/call-guest`: a change to one of them rewrites the
+`crates/server/*`) and `apps/server/guest-page`: a change to one of them rewrites the
 stamp (`mise run server:stamp`, run by the `server_stamp` hook step), so the
 change touches `apps/server` and releases it. `release.yml` dispatches
 `release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64

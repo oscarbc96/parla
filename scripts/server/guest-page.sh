@@ -1,17 +1,17 @@
 #!/bin/sh
 # Builds the call guest join page (server spec 8.6.7, 8.6.10) into
-# apps/call-guest/dist, which the server embeds with
+# apps/server/guest-page/dist, which the server embeds with
 # `--features guest-page`. Run through `mise run server:guest-page`, which
 # provides the wasm-bindgen CLI and the binaryen `wasm-opt` of the exact
 # versions below.
 #
 # What goes in:
-# - the page itself, apps/call-guest (our crate, our lockfile);
+# - the page itself, apps/server/guest-page (our crate, our lockfile);
 # - the browser library `videocall-client` 6.0.1 with our patch series
-#   (apps/call-guest/patches, design doc 2026-11-27-call-e2ee-design.md 8.2):
+#   (apps/server/guest-page/patches, design doc 2026-11-27-call-e2ee-design.md 8.2):
 #   the published crate, checked against its crates.io checksum, the upstream
 #   commit it records and that commit's source, unpacked into
-#   apps/call-guest/.upstream/videocall-client and patched there; the page's
+#   apps/server/guest-page/.upstream/videocall-client and patched there; the page's
 #   Cargo.toml points `[patch.crates-io]` at it;
 # - three workers the upstream browser library loads at run time, compiled
 #   from the upstream source at the tag of the library version we use
@@ -22,16 +22,16 @@
 # Every wasm-bindgen output (the page and the three workers) gets a
 # `wasm-opt -Oz` pass before it is hashed into the bundle.
 # Every dependency of every one is checked with cargo deny against
-# apps/call-guest/deny.toml before anything is built.
+# apps/server/guest-page/deny.toml before anything is built.
 #
 # `--prepare` stops after fetching and patching (what plain cargo commands in
-# apps/call-guest need; `mise run server:guest-page-prepare`).
+# apps/server/guest-page need; `mise run server:guest-page-prepare`).
 #
 # Environment: CARGO (default `cargo`; every cargo command that builds or
 # touches a lockfile goes through it, so a wrapper that serialises builds can
 # stand in), PARLA_GUEST_PAGE_PROFILE (`release`, the default, or `dev`),
 # PARLA_GUEST_UPSTREAM_DIR (where the upstream source is fetched; default
-# apps/call-guest/.upstream/<rev>).
+# apps/server/guest-page/.upstream/<rev>).
 set -eu
 
 REV=8011b395d598a78c14efe791190aa906ae675c17 # tag videocall-client-v6.0.1
@@ -45,7 +45,7 @@ PROFILE=${PARLA_GUEST_PAGE_PROFILE:-release}
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 server=$repo/apps/server
-page=$repo/apps/call-guest
+page=$repo/apps/server/guest-page
 up=${PARLA_GUEST_UPSTREAM_DIR:-$page/.upstream/$REV}
 dist=$page/dist
 work=$page/.upstream/work

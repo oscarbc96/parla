@@ -203,7 +203,6 @@ describe("release-please components", () => {
       "mise-tasks/mobile",
       "apps/server",
       "crates/server",
-      "apps/call-guest",
       "docs/server",
       "scripts/server",
     ]);

@@ -28,10 +28,10 @@ description = "Parla server call guest join page (browser bundle)"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-parla_protocol = { path = "../../crates/core/protocol" }
+parla_protocol = { path = "../../../crates/core/protocol" }
 # Frame encryption (SFrame keys, metadata, replay window, epoch store); the same crate as
 # the desktop client's, so the two cannot drift.
-parla_call_crypto = { path = "../../crates/core/call_crypto" }
+parla_call_crypto = { path = "../../../crates/core/call_crypto" }
 # The wire types the relay pins; on the host too, for the frame encryption glue and its tests.
 videocall-types = "=8.0.0"
 # Base64url of the guest socket's MLS frames; already in the tree through RustCrypto.

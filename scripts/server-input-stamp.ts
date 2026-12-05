@@ -3,8 +3,9 @@
  * The server's release inputs stamp. release-please counts only the files under
  * a package's own path (apps/server), but the server also builds from crates
  * outside it: the crates it depends on by path (crates/server/*, the shared
- * crates/core/protocol and crates/core/call_crypto) and the call guest page it
- * embeds (apps/call-guest). `apps/server/inputs.sha256` is a hash of the
+ * crates/core/protocol and crates/core/call_crypto). The call guest page it
+ * embeds (apps/server/guest-page) lives under apps/server, so it needs no stamp.
+ * `apps/server/inputs.sha256` is a hash of the
  * git-tracked content of all of them, so a change to any input changes a file
  * under apps/server and release-please releases the server.
  *
@@ -13,7 +14,7 @@
  *   bun scripts/server-input-stamp.ts --list     print the input directories
  *
  * The inputs are derived, not listed: the path dependencies of apps/server's
- * Cargo.toml (transitively), plus apps/call-guest. Tested by
+ * Cargo.toml (transitively). Tested by
  * scripts/server-input-stamp.test.ts.
  */
 import { createHash } from "node:crypto";
@@ -23,8 +24,6 @@ import { join, normalize, relative } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 export const APP = "apps/server";
 export const STAMP = `${APP}/inputs.sha256`;
-/** Inputs that are not Cargo path dependencies. */
-export const EXTRA_INPUTS = ["apps/call-guest"];
 
 type Manifest = {
   dependencies?: Record<string, unknown>;
@@ -56,7 +55,7 @@ function workspacePaths(m: any): string[] {
   return out;
 }
 
-/** Input directories, repo-relative: the app, its path dependencies and the extras. */
+/** Input directories, repo-relative: the app's path dependencies (transitively). */
 export function inputDirs(root = ROOT): string[] {
   const seen = new Set<string>();
   const visit = (dir: string) => {
@@ -70,7 +69,7 @@ export function inputDirs(root = ROOT): string[] {
   };
   visit(APP);
   seen.delete(APP);
-  return [...seen, ...EXTRA_INPUTS].sort();
+  return [...seen].sort();
 }
 
 function tracked(root: string, dirs: string[]): string[] {

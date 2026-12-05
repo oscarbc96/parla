@@ -1,7 +1,7 @@
 #!/bin/sh
 # Smoke test of the call guest page in headless Chromium (outside the default
 # gates): builds the server with the embedded page, starts it on a temporary
-# data directory with the relay on, and runs apps/call-guest/smoke/smoke.ts
+# data directory with the relay on, and runs apps/server/guest-page/smoke/smoke.ts
 # (Playwright, through bun) with the member device `smoke_member` built
 # beside the server: an end-to-end encrypted call between two browser guests
 # and one MLS member. Run with `mise run server:guest-page-smoke`
@@ -16,7 +16,7 @@
 # directory and lock apply) and copied beside the data directory.
 #
 # Environment: PARLA_SMOKE_PORT (default 8095), PARLA_SMOKE_OUT (screenshots;
-# default apps/call-guest/smoke/out), PARLA_SMOKE_TARGET_DIR (the server
+# default apps/server/guest-page/smoke/out), PARLA_SMOKE_TARGET_DIR (the server
 # build's own target directory; default apps/server/target/guest-page-smoke),
 # PARLA_SMOKE_KEEP_TARGET (keep it), PARLA_BUILD_LOCK (a file to flock
 # around the build).
@@ -26,12 +26,12 @@ PORT=${PARLA_SMOKE_PORT:-8095}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 server=$repo/apps/server
 target=${PARLA_SMOKE_TARGET_DIR:-$apps/server/target/guest-page-smoke}
-smoke=$repo/apps/call-guest/smoke
+smoke=$repo/apps/server/guest-page/smoke
 out=${PARLA_SMOKE_OUT:-$smoke/out}
 say() { printf 'guest-page-smoke: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
 
-[ -f "$repo/apps/call-guest/dist/index.html" ] ||
+[ -f "$repo/apps/server/guest-page/dist/index.html" ] ||
   die "no built page: run 'mise run server:guest-page' first"
 command -v jq >/dev/null || die "jq is needed (mise installs it)"
 
@@ -81,7 +81,7 @@ else
   member=$(printf '%s\n' "$built" | awk '$1 == "smoke_member" { print $2 }' | tail -n 1)
   [ -x "$member" ] || die "no smoke_member binary"
 fi
-main=$(grep -o 'assets/main-[0-9a-f]*\.js' "$repo/apps/call-guest/dist/index.html")
+main=$(grep -o 'assets/main-[0-9a-f]*\.js' "$repo/apps/server/guest-page/dist/index.html")
 grep -q "$main" "$bin" || die "the built server does not embed this dist ($main)"
 data=$tmp/data
 mkdir -p "$data"
