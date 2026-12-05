@@ -58,13 +58,11 @@ pub fn init_without_watcher(cx: &mut App, paths: ConfigPaths) {
 fn init_with(cx: &mut App, paths: ConfigPaths, watch_files: bool) {
     let _ = paths.ensure_exists();
     let store = SettingsStore::load(paths.clone());
-    // Core catalogs join this list as their crates gain one; providers add theirs
-    // through `ProviderRegistry::register_catalogs`.
-    i18n::gpui::init(
-        cx,
-        &[components::catalog(), crate::catalog()],
-        store.current().locale.pref(),
-    );
+    // Core catalogs join this list as their crates gain one; providers and
+    // client plugins add theirs through their own crates.
+    let mut catalogs = vec![components::catalog(), crate::catalog()];
+    catalogs.extend_from_slice(client_plugin_host::i18n::catalogs());
+    i18n::gpui::init(cx, &catalogs, store.current().locale.pref());
     // The real app follows the OS "Increase contrast" switch; tests (no
     // watcher) stay independent of the machine they run on.
     if watch_files {

@@ -1,0 +1,101 @@
+## Notificacions
+notification-action-reply = Respon
+notification-action-mark-read = Marca com a llegit
+notification-title-channel = { $author } a #{ $channel }
+notification-unknown-author = Desconegut
+notification-body-file = Ha enviat un fitxer: { $name }
+notification-body-files = Ha enviat { $count } fitxers
+notification-reminder-title = Recordatori
+reminder-about-message = Fes el seguiment d'aquest missatge
+session-expired-title = Torna a iniciar la sessió a { $workspace }
+session-expired-body = La teva sessió ha acabat. Fes clic per iniciar la sessió.
+notifications-permission-denied = Les notificacions de Parla estan desactivades als Ajustos del Sistema. Activa-les a Notificacions > Parla.
+
+## Missatges programats
+schedule-late-title =
+    { $count ->
+        [one] Vols enviar el missatge programat que ha vençut?
+       *[other] Vols enviar els { $count } missatges programats que han vençut?
+    }
+schedule-late-detail =
+    { $count ->
+        [one] Aquest missatge es va programar per a una hora en què Parla no estava obert.
+       *[other] Aquests missatges es van programar per a una hora en què Parla no estava obert.
+    }
+schedule-late-keep = Mantén programat per a més tard
+schedule-late-send = Envia ara
+schedule-late-line = { $label }: { $text }
+action-workspace-pause-notifications = Posa en pausa les notificacions
+action-workspace-set-status = Estableix un estat
+action-workspace-pop-out-conversation = Obre la conversa en una finestra nova
+action-workspace-pop-out-thread = Obre el fil en una finestra nova
+action-workspace-new-window = Finestra nova
+message-edit-failed = No s'ha pogut editar el missatge. S'ha deixat tal com estava.
+message-delete-failed = No s'ha pogut eliminar el missatge. Encara hi és.
+huddle-open-in = Obre aquest huddle a { $provider }
+call-fallback-browser = No s'ha pogut obrir la finestra de la trucada; s'ha obert al navegador
+call-fallback-app = No s'ha pogut obrir la finestra de la trucada; s'ha obert a l'app del proveïdor
+call-native-fallback-browser = No s'ha pogut unir amb àudio natiu; s'ha obert al navegador
+call-native-fallback-app = No s'ha pogut unir amb àudio natiu; s'ha obert a l'app del proveïdor
+call-native-no-mic = El micròfon no està disponible; pots escoltar però no parlar
+call-native-mic-denied = El micròfon està bloquejat; pots escoltar però no parlar. Permet-lo a Configuració del Sistema, Privadesa i seguretat, Micròfon, i torna a unir-te.
+call-native-no-speaker = L'altaveu no està disponible; revisa la sortida d'àudio
+call-person-unknown = Algú
+call-native-failed = La trucada ha acabat inesperadament
+call-helper-crashed = La finestra de la trucada s'ha tancat inesperadament
+call-switch-title = Vols sortir del huddle actual i unir-te a aquest?
+call-switch-leave = Surt i uneix-me
+call-switch-stay = Queda't
+call-window-title = Huddle a { $name }
+call-window-title-empty = Huddle
+call-window-empty = Ningú no té la càmera activada
+call-video-you = Tu
+call-video-unavailable = No s'ha pogut activar la càmera
+call-screen-unavailable = No s'ha pogut compartir la pantalla
+call-video-permission = Parla no pot fer servir la càmera: permet-ho a Configuració del Sistema, Privadesa i seguretat, Càmera
+call-screen-permission = Parla no pot gravar la pantalla: permet-ho a Configuració del Sistema, Privadesa i seguretat, Gravació de pantalla, i reinicia Parla
+action-call-toggle-mute = Silencia o activa el micròfon
+action-call-leave = Surt del huddle
+action-call-show-window = Mostra la finestra de la trucada
+action-call-toggle-video-window = Mostra o amaga la finestra de la trucada
+action-call-toggle-keep-on-top = Mantén o no la finestra de la trucada en primer pla
+action-call-show-mini-window = Mostra la finestra mini de la trucada
+
+## Trucades
+ring-title = { $caller } et truca a un huddle
+ring-body = Huddle entrant
+ring-join = Uneix-te
+ring-decline = Rebutja
+ring-missed-title = Huddle perdut de { $caller }
+
+## Icona de la barra de menús
+tray-open = Obre Parla
+tray-quit = Surt de Parla
+tray-exit = Surt
+tray-pause = Posa en pausa les notificacions
+tray-resume = Reprèn les notificacions
+tray-header =
+    { $mentions ->
+        [one] { $unread } sense llegir, { $mentions } menció
+       *[other] { $unread } sense llegir, { $mentions } mencions
+    }
+tray-set-status = Canvia l'estat…
+tray-settings = Paràmetres…
+tray-workspace-expired = { $name } (torna a iniciar la sessió)
+tray-tooltip = Parla
+tray-tooltip-mentions =
+    { $count ->
+        [one] Parla, { $count } menció
+       *[other] Parla, { $count } mencions
+    }
+action-mcp-open-audit-log = Obre el registre d'auditoria de MCP
+action-ai-ask = Pregunta sobre les teves converses…
+
+## MCP status
+mcp-status-off = MCP: desactivat
+mcp-status-on =
+    { $count ->
+        [0] MCP: activat, sense clients
+        [one] MCP: activat, { $count } client
+       *[other] MCP: activat, { $count } clients
+    }

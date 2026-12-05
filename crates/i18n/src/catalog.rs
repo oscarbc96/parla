@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
-/// One crate's embedded Fluent files (`<code>.ftl`) under a namespace.
-/// Built by [`namespace!`](crate::namespace); debug builds read the folder
-/// from disk, release builds embed it.
+/// One crate's embedded Fluent files under a namespace: `<code>.ftl` or one
+/// `<code>.<component>.ftl` per component, concatenated. Built by
+/// [`namespace!`](crate::namespace); debug builds read the folder from disk,
+/// release builds embed it.
 pub struct Catalog {
     namespace: &'static str,
     get: fn(&str) -> Option<Cow<'static, [u8]>>,

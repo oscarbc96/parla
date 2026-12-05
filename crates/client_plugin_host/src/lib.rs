@@ -13,6 +13,7 @@ pub mod engine;
 pub mod epoch;
 pub mod exec;
 pub mod guest;
+pub mod i18n;
 pub mod install;
 pub mod lifecycle;
 pub mod limits;

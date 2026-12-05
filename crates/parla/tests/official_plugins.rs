@@ -52,10 +52,13 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
         assert_eq!(o.hosts, hosts.as_slice(), "{id}: catalog hosts");
         assert!(o.key_url.is_some_and(|u| u.starts_with("https://")), "{id}");
         assert!(o.title == "GIPHY" || o.title == "KLIPY", "{id}");
+        assert_eq!(o.description_key, "picker-description", "{id}");
+        let catalog = client_plugin_host::i18n::catalog(id).expect("plugin catalog");
         assert!(
-            o.description_key.starts_with("gif-provider-"),
-            "{id}: {}",
-            o.description_key
+            catalog
+                .source("en")
+                .is_some_and(|source| source.contains(o.description_key)),
+            "{id}: the description lives in the plugin's own catalog"
         );
     }
     assert!(official::get("nope").is_none());

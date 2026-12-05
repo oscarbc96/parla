@@ -61,11 +61,11 @@ impl Host for PluginState {
     async fn t(
         &mut self,
         key: String,
-        _args: Vec<(String, String)>,
+        args: Vec<(String, String)>,
     ) -> Result<String, error::Error> {
-        // TODO(plan M8 C5, plugin i18n §17): resolve the plugin's own Fluent
-        // key in the user's locale; the key stands in until then.
-        Ok(key)
+        let locale = self.context().backend.app_info().locale;
+        let id = self.context().id.as_str().to_owned();
+        Ok(crate::i18n::format(&id, &locale, &key, &args))
     }
 }
 

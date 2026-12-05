@@ -33,6 +33,9 @@ pub fn check_workspace(root: &Path) -> Vec<String> {
     };
     let mut crates = Vec::new();
     find_crates(&root.join("crates"), &mut crates);
+    // The client plugins carry their own catalogs; the client never keeps a
+    // copy of their text.
+    find_crates(&root.join("plugins/client"), &mut crates);
     crates.sort();
     let mut errors = Vec::new();
     for dir in crates {
@@ -77,40 +80,41 @@ pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
     let source = locales.source.to_string();
     let codes: BTreeSet<String> = locales.locales.iter().map(|l| l.code.to_string()).collect();
 
-    // 1. Files match the locale list.
+    // 1. Files match the locale list. A locale owns `en.ftl` or every
+    // `en.<component>.ftl` in the folder.
+    let mut by_code: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     if let Ok(rd) = std::fs::read_dir(&i18n_dir) {
-        let mut stray: Vec<String> = rd
-            .flatten()
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                name.strip_suffix(".ftl").map(str::to_string)
-            })
-            .filter(|c| !codes.contains(c))
-            .collect();
-        stray.sort();
-        for code in stray {
-            errors.push(format!(
-                "i18n/{code}.ftl: locale is not listed in locales.toml"
-            ));
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(stem) = name.strip_suffix(".ftl") else {
+                continue;
+            };
+            let code = stem.split('.').next().unwrap_or(stem).to_string();
+            if !codes.contains(&code) {
+                errors.push(format!("i18n/{name}: locale is not listed in locales.toml"));
+                continue;
+            }
+            by_code.entry(code).or_default().push(entry.path());
         }
     }
+    for files in by_code.values_mut() {
+        files.sort();
+    }
 
-    let en_text = match std::fs::read_to_string(i18n_dir.join(format!("{source}.ftl"))) {
-        Ok(t) => t,
-        Err(_) => {
-            errors.push(format!("i18n/{source}.ftl: file is missing"));
-            return errors;
-        }
+    let Some(en_files) = by_code.get(&source) else {
+        errors.push(format!("i18n/{source}.ftl: file is missing"));
+        return errors;
     };
-    let en = parse(&format!("i18n/{source}.ftl"), &en_text, &mut errors);
+    let en_text = read_files(en_files);
+    let en = parse_files(&i18n_dir, en_files, &mut errors);
 
     for code in codes.iter().filter(|c| **c != source) {
         let file = format!("i18n/{code}.ftl");
-        let Ok(text) = std::fs::read_to_string(i18n_dir.join(format!("{code}.ftl"))) else {
+        let Some(files) = by_code.get(code) else {
             errors.push(format!("{file}: file is missing"));
             continue;
         };
-        if let (Some(tr), Some(en)) = (parse(&file, &text, &mut errors), &en) {
+        if let (Some(tr), Some(en)) = (parse_files(&i18n_dir, files, &mut errors), &en) {
             compare(&file, en, &tr, &mut errors);
         }
     }
@@ -128,6 +132,39 @@ pub fn check_crate(crate_dir: &Path, locales: &LocaleSet) -> Vec<String> {
         }
     }
     errors
+}
+
+fn read_files(files: &[PathBuf]) -> String {
+    files
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Parses every file of one locale and merges their messages. A duplicate id
+/// keeps the first file's message, so a split cannot silently shadow one.
+fn parse_files(dir: &Path, files: &[PathBuf], errors: &mut Vec<String>) -> Option<Items> {
+    let mut all = Items::new();
+    let mut valid = true;
+    for path in files {
+        let name = path.strip_prefix(dir).unwrap_or(path).display().to_string();
+        let file = format!("i18n/{name}");
+        let Ok(text) = std::fs::read_to_string(path) else {
+            errors.push(format!("{file}: file is missing"));
+            valid = false;
+            continue;
+        };
+        match parse(&file, &text, errors) {
+            Some(items) => {
+                for (id, item) in items {
+                    all.entry(id).or_insert(item);
+                }
+            }
+            None => valid = false,
+        }
+    }
+    valid.then_some(all)
 }
 
 fn parse(file: &str, text: &str, errors: &mut Vec<String>) -> Option<Items> {

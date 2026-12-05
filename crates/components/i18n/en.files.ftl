@@ -1,0 +1,92 @@
+## Files and uploads
+file-deleted = File deleted
+file-click-to-show = Click to show
+file-download = Download
+file-play-inline = Play inline
+file-saved = Saved { $name }
+file-show-in-folder = Show in folder
+file-dismiss = Dismiss
+toast-dismiss = Dismiss notification
+toast-link-copied = Link copied
+size-bytes = { $value } B
+size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
+size-mb = { NUMBER($value, minimumFractionDigits: 1) } MB
+size-gb = { NUMBER($value, minimumFractionDigits: 1) } GB
+upload-not-a-file = { $name } is not a file
+upload-too-large = { $name } is larger than 1 GB and was not uploaded
+upload-unreadable = { $name } cannot be read: { $error }
+
+## Clips
+clip-play = Play
+clip-downloading = Downloading...
+clip-opening = Opening...
+clip-pause = Pause
+clip-resume = Resume
+clip-open-in-browser = Open in browser
+clip-error-no-source = No playable source.
+clip-error-download = Download failed: { $detail }
+clip-error-unsupported = Playback is not supported on this system yet.
+clip-error-file-missing = The file is missing.
+clip-error-path = The file path cannot be opened.
+clip-error-thread = The player must open on the main thread.
+clip-error-no-item = The file has nothing playable.
+clip-error-decoder = The decoder failed.
+clip-error-decoder-detail = The decoder failed: { $detail }
+clip-mute = Mute
+clip-unmute = Unmute
+clip-captions = Captions
+clip-captions-chip = CC
+clip-speed-label = Playback speed, { $speed }
+clip-speed-value = { $fraction ->
+    [whole] { $whole }x
+   *[other] { $whole }.{ $fraction }x
+}
+clip-seek-value = { $position } of { $total }
+clip-volume-value = { $percent }%
+clip-captions-error = Captions could not be loaded.
+clip-transcript = Transcript
+clip-seek = Position
+clip-volume = Volume
+clip-open-in-viewer = Open in viewer
+clip-full-screen = Full screen
+clip-exit-full-screen = Exit full screen
+
+## Rich text
+rich-open-in = Open in { $provider }
+rich-actions-disabled = Interactive app controls open in the browser
+rich-image = [image]
+rich-image-alt = [image: { $alt }]
+
+## Sign-in
+sign-in-title = Sign in to { $provider }
+sign-in-waiting = Waiting for sign-in...
+sign-in-cancel = Cancel
+sign-in-back = Back
+sign-in-copy = Copy
+sign-in-submit = Sign in
+sign-in-pick = Pick a workspace
+sign-in-no-workspace = No workspace could be verified.
+sign-in-wordmark = Parla
+sign-in-independent = Parla is independent and not affiliated with any chat service.
+sign-in-consent = I understand and accept
+sign-in-private = Private window
+sign-in-browser-note = This is your workspace's own sign-in page, shown in an isolated webview that is destroyed afterwards.
+sign-in-keychain = Saved to your keychain only
+sign-in-manual-title = Paste your session
+sign-in-show-secret = Show
+sign-in-hide-secret = Hide
+sign-in-paste-secret = Paste
+sign-in-where = Where to find them
+sign-in-guide = Step-by-step guide
+sign-in-aside-title = Sign in as you normally do
+sign-in-aside-body = Use the page on the right exactly like your browser. When you land in your workspace, Parla picks up the session and closes this window.
+sign-in-aside-step-address = Workspace address
+sign-in-aside-step-signin = Sign in on the page
+sign-in-aside-step-signin-detail = Email, SSO or magic link all work
+sign-in-aside-step-pick = Choose workspaces
+sign-in-aside-keeps = What Parla keeps
+sign-in-aside-keeps-session = Session token and cookie
+sign-in-aside-keeps-list = Your workspace list
+sign-in-aside-keeps-password = Your password, ever
+sign-in-aside-info = The password stays inside this page. Credentials go straight to your system keychain, never to a server of ours.
+sign-in-aside-manual = Enter manually instead

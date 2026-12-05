@@ -330,6 +330,7 @@ fn install_puts_the_package_in_place_and_asks_for_a_key() {
         [
             "LICENSE",
             "README.md",
+            "i18n",
             "icon.svg",
             "plugin.toml",
             "plugin.wasm"

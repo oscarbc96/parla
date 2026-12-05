@@ -37,6 +37,11 @@ use components::gif_picker::folder::MY_GIFS;
 const GH_PLUGIN: &str = "github";
 const GH_PROGRAM: &str = "gh";
 
+/// A string from the GitHub plugin's own catalog.
+fn gh_text(l: &i18n::Localizer, key: &str) -> String {
+    client_plugin_host::i18n::text(l, GH_PLUGIN, key)
+}
+
 /// Which card an install was started from (where its error shows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InstallCard {
@@ -95,12 +100,11 @@ fn file_error_text(l: &i18n::Localizer, e: FileInstallError) -> String {
 /// Why a saved or typed program path cannot be used, in the active language.
 pub(crate) fn path_problem_text(l: &i18n::Localizer, problem: ExecPathProblem) -> String {
     match problem {
-        ExecPathProblem::NotAbsolute => t!(l, "settings-plugin-exec-not-absolute"),
-        ExecPathProblem::NotFound => t!(l, "settings-plugin-exec-not-found"),
-        ExecPathProblem::Directory => t!(l, "settings-plugin-exec-directory"),
-        ExecPathProblem::NotExecutable => t!(l, "settings-plugin-exec-not-executable"),
+        ExecPathProblem::NotAbsolute => gh_text(l, "exec-not-absolute"),
+        ExecPathProblem::NotFound => gh_text(l, "exec-not-found"),
+        ExecPathProblem::Directory => gh_text(l, "exec-directory"),
+        ExecPathProblem::NotExecutable => gh_text(l, "exec-not-executable"),
     }
-    .into_owned()
 }
 
 /// Why installing an official plugin from `card` failed, in the active
@@ -1896,7 +1900,7 @@ impl SettingsView {
         let save = self.wire(
             compact(button(
                 "settings-plugin-gh-save",
-                t!(l, "settings-plugin-exec-save").into_owned(),
+                gh_text(l, "exec-save"),
                 ButtonKind::Primary,
                 true,
                 &colors,
@@ -1908,7 +1912,7 @@ impl SettingsView {
         let clear = self.wire(
             compact(button(
                 "settings-plugin-gh-clear",
-                t!(l, "settings-plugin-exec-clear").into_owned(),
+                gh_text(l, "exec-clear"),
                 ButtonKind::Secondary,
                 !current.is_empty(),
                 &colors,
@@ -1948,14 +1952,14 @@ impl SettingsView {
                             .debug_selector(|| "settings-plugin-gh-path-label".into())
                             .text_size(metrics::FONT_SIZE_SM)
                             .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                            .child(t!(l, "settings-plugin-exec-label").into_owned()),
+                            .child(gh_text(l, "exec-label")),
                     )
                     .child(
                         div()
                             .debug_selector(|| "settings-plugin-gh-path-help".into())
                             .text_size(metrics::FONT_SIZE_XS)
                             .text_color(subtle)
-                            .child(t!(l, "settings-plugin-exec-help").into_owned()),
+                            .child(gh_text(l, "exec-help")),
                     ),
             )
             .child(path_controls)
@@ -1973,13 +1977,12 @@ impl SettingsView {
         // A short tag; when gh is missing, a wrapping line under it says
         // what to do (Install stays disabled until then).
         let status = match (&resolved, path_problem) {
-            (Some(_), _) => t!(l, "settings-plugin-gh-status-found"),
-            (None, Some(_)) => t!(l, "settings-plugin-gh-status-invalid"),
-            (None, None) => t!(l, "settings-plugin-gh-status-not-found"),
-        }
-        .into_owned();
-        let missing_hint = (resolved.is_none() && path_problem.is_none())
-            .then(|| t!(l, "settings-plugin-gh-status-missing").into_owned());
+            (Some(_), _) => gh_text(l, "gh-status-found"),
+            (None, Some(_)) => gh_text(l, "gh-status-invalid"),
+            (None, None) => gh_text(l, "gh-status-not-found"),
+        };
+        let missing_hint =
+            (resolved.is_none() && path_problem.is_none()).then(|| gh_text(l, "gh-status-missing"));
         let status_row = div()
             .debug_selector(|| "settings-plugin-gh-status".into())
             .flex()
@@ -2022,9 +2025,9 @@ impl SettingsView {
                 match spec.key.as_str() {
                     "auto_expand" | "show_code" => {
                         let label = if spec.key == "auto_expand" {
-                            t!(l, "settings-plugin-auto-expand").into_owned()
+                            gh_text(l, "setting-auto-expand")
                         } else {
-                            t!(l, "settings-plugin-show-code").into_owned()
+                            gh_text(l, "setting-show-code")
                         };
                         let key = spec.key.clone();
                         let default = manifest_default_bool(spec);
@@ -2055,7 +2058,7 @@ impl SettingsView {
                             stepper_button(
                                 "settings-plugin-gh-max-lines-dec",
                                 "\u{2212}".to_string(),
-                                t!(l, "settings-plugin-max-lines-dec").into_owned(),
+                                gh_text(l, "setting-max-lines-decrease"),
                                 value > min,
                                 &colors,
                             ),
@@ -2081,7 +2084,7 @@ impl SettingsView {
                             stepper_button(
                                 "settings-plugin-gh-max-lines-inc",
                                 "+".to_string(),
-                                t!(l, "settings-plugin-max-lines-inc").into_owned(),
+                                gh_text(l, "setting-max-lines-increase"),
                                 value < max,
                                 &colors,
                             ),
@@ -2097,7 +2100,7 @@ impl SettingsView {
                         );
                         setting_rows.push(
                             settings_row(
-                                t!(l, "settings-plugin-max-lines").into_owned(),
+                                gh_text(l, "setting-max-lines"),
                                 None,
                                 stepper(
                                     dec,
@@ -2125,7 +2128,7 @@ impl SettingsView {
             .unwrap_or_default();
         let write_lines = manifest
             .as_ref()
-            .map(|m| github_exec_write_lines(m, &t!(l, "settings-plugin-gh-your-text")))
+            .map(|m| github_exec_write_lines(m, &gh_text(l, "gh-your-text")))
             .unwrap_or_default();
         let writes_tone = cx.theme().status().warning;
         let pattern_lines = manifest
@@ -2145,13 +2148,13 @@ impl SettingsView {
                 div()
                     .text_size(metrics::FONT_SIZE_SM)
                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                    .child(t!(l, "settings-plugin-gh-permissions-heading").into_owned()),
+                    .child(gh_text(l, "gh-permissions-heading")),
             )
             .child(
                 div()
                     .text_size(metrics::FONT_SIZE_XS)
                     .text_color(colors.text_muted)
-                    .child(t!(l, "settings-plugin-gh-gh-line").into_owned()),
+                    .child(gh_text(l, "gh-gh-line")),
             )
             .child(
                 div()
@@ -2180,7 +2183,7 @@ impl SettingsView {
                                 .text_size(metrics::FONT_SIZE_XS)
                                 .font_weight(metrics::FONT_WEIGHT_MEDIUM)
                                 .text_color(writes_tone)
-                                .child(t!(l, "settings-plugin-gh-writes-line").into_owned()),
+                                .child(gh_text(l, "gh-writes-line")),
                         )
                         .child(
                             div()
@@ -2201,7 +2204,7 @@ impl SettingsView {
                 div()
                     .text_size(metrics::FONT_SIZE_SM)
                     .font_weight(metrics::FONT_WEIGHT_MEDIUM)
-                    .child(t!(l, "settings-plugin-gh-patterns-heading").into_owned()),
+                    .child(gh_text(l, "gh-patterns-heading")),
             )
             .child(
                 div()
@@ -2221,7 +2224,7 @@ impl SettingsView {
                     div()
                         .text_size(metrics::FONT_SIZE_XS)
                         .text_color(colors.text_muted)
-                        .child(t!(l, "settings-plugin-gh-panel").into_owned()),
+                        .child(gh_text(l, "gh-panel")),
                 )
             })
             .when(clipboard, |d| {
@@ -2229,7 +2232,7 @@ impl SettingsView {
                     div()
                         .text_size(metrics::FONT_SIZE_XS)
                         .text_color(colors.text_muted)
-                        .child(t!(l, "settings-plugin-gh-clipboard").into_owned()),
+                        .child(gh_text(l, "gh-clipboard")),
                 )
             });
 
@@ -2243,7 +2246,7 @@ impl SettingsView {
         let stopped = plugin_stop(GH_PLUGIN, cx)
             .filter(|_| installed)
             .map(|stop| {
-                let name = t!(l, "settings-plugin-github-title").into_owned();
+                let name = gh_text(l, "settings-title");
                 self.stopped_block(GH_PLUGIN, &name, &stop, l, cx)
             });
         let mut card = div()
@@ -2274,7 +2277,7 @@ impl SettingsView {
                                 div()
                                     .text_size(metrics::FONT_SIZE_MD)
                                     .font_weight(metrics::FONT_WEIGHT_SEMIBOLD)
-                                    .child(t!(l, "settings-plugin-github-title").into_owned()),
+                                    .child(gh_text(l, "settings-title")),
                             )
                             .children(gh_version)
                             .children(gh_update),
@@ -2285,7 +2288,7 @@ impl SettingsView {
                 div()
                     .text_size(metrics::FONT_SIZE_SM)
                     .text_color(colors.text_muted)
-                    .child(t!(l, "settings-plugin-github-desc").into_owned()),
+                    .child(gh_text(l, "settings-description")),
             )
             .children(stopped)
             .child(settings_row(
@@ -2323,7 +2326,7 @@ impl SettingsView {
             return input.clone();
         }
         let input = cx.new(TextInput::new);
-        let placeholder = t!(l, "settings-plugin-exec-placeholder").into_owned();
+        let placeholder = gh_text(l, "exec-placeholder");
         input.update(cx, |t, cx| {
             t.set_single_line(true);
             t.set_placeholder(placeholder);

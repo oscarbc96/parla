@@ -3,6 +3,14 @@ use unic_langid::LanguageIdentifier;
 
 i18n::namespace!("demo", folder = "tests/fixtures/demo/i18n");
 
+mod split {
+    i18n::namespace!("split", folder = "tests/fixtures/catalogs/split/i18n");
+
+    pub fn catalog() -> &'static i18n::Catalog {
+        &CATALOG
+    }
+}
+
 fn id(s: &str) -> LanguageIdentifier {
     s.parse().unwrap()
 }
@@ -13,6 +21,23 @@ fn loc(codes: &[&str]) -> Localizer {
 
 fn os(tags: &[&str]) -> Vec<String> {
     tags.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn component_files_join_one_catalog() {
+    let l = Localizer::new(vec![id("es"), id("en")], &[split::catalog()]).unwrap();
+    let mut args = i18n::FluentArgs::new();
+    args.set("name", "Ana");
+    assert_eq!(
+        l.format("split", "a", Some(&args)),
+        "Hola",
+        "the es composer file is part of the split catalog"
+    );
+    assert_eq!(
+        l.format("split", "missing", None),
+        "split.missing",
+        "a missing key is still reported by namespace"
+    );
 }
 
 #[test]

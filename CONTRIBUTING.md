@@ -110,6 +110,19 @@ locale in the same PR: an English message in a crate's `i18n/en.ftl` also goes
 into `es.ftl` and `ca.ftl`, and an English docs page also goes into its
 `*.es.mdx` and `*.ca.mdx` files. Use `t!` in code, never a literal.
 
+A large crate splits its catalog per component, one file per area:
+`crates/<crate>/i18n/en.composer.ftl`, `en.timeline.ftl`, ... (and the same
+for `es` and `ca`). The whole locale is still one catalog at run time, and
+`mise run i18n:check` compares every component file together. Keep a small
+crate in one `<code>.ftl`.
+
+The client plugins carry their own text under
+`plugins/client/<id>/i18n/<code>.ftl`. The client resolves those keys through
+`client_plugin_host::i18n`, so a plugin's strings never live in a client
+catalog. When a string belongs to a plugin, put it in that plugin; when it is
+client chrome (install dialog, capability rows, plugin page), put it in the
+client crate that draws it.
+
 A machine-drafted translation is allowed only while it is marked
 `i18n-draft` (`# i18n-draft` before the Fluent message, `// i18n-draft` in a
 site string table, `{/* i18n-draft */}` in MDX). Drafts live on a branch until
@@ -120,8 +133,9 @@ To add a locale, with `<code>` a language tag such as `fr`:
 
 1. Add the entry to `i18n/locales.toml` (the one list of locales) and mirror it
    in `site/src/i18n/config.json`.
-2. Add `crates/**/i18n/<code>.ftl` next to every `en.ftl` (core and provider
-   crates).
+2. Add `crates/**/i18n/<code>.ftl` (or one `<code>.<component>.ftl` per
+   component file) next to every English catalog, and
+   `plugins/client/*/i18n/<code>.ftl` for the client plugins.
 3. Add `crates/parla/macos/<code>.lproj/InfoPlist.strings`.
 4. Add `site/src/i18n/<code>.ts` with the same keys as `en.ts`.
 5. Add `site/content/docs/*.<code>.mdx` for every English page and
