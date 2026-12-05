@@ -1,0 +1,80 @@
+{
+  "$comment": "Site npm packages whose license is outside deny.toml's [licenses] allow. Each names the package (a trailing * covers a platform family), its exact license string and why it is accepted. Checked by scripts/site-licenses.ts (mise run deny:site).",
+  "exceptions": [
+    {
+      "package": "@isaacs/nonrecursive-glob-match",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time glob helper."
+    },
+    {
+      "package": "common-ancestor-path",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time path helper."
+    },
+    {
+      "package": "glob",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build and link-check tool dependency."
+    },
+    {
+      "package": "graceful-fs",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time fs helper."
+    },
+    {
+      "package": "lru-cache",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time cache."
+    },
+    {
+      "package": "minimatch",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time glob matcher."
+    },
+    {
+      "package": "minipass",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time stream helper."
+    },
+    {
+      "package": "path-scurry",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time path walker."
+    },
+    {
+      "package": "sax",
+      "license": "BlueOak-1.0.0",
+      "reason": "Permissive (OSI-approved, MIT-like); a build-time XML parser."
+    },
+    {
+      "package": "@fontsource-variable/inter",
+      "license": "OFL-1.1",
+      "reason": "Font files served by the site; OFL allows bundling and redistribution with software."
+    },
+    {
+      "package": "@fontsource-variable/jetbrains-mono",
+      "license": "OFL-1.1",
+      "reason": "Font files served by the site; OFL allows bundling and redistribution with software."
+    },
+    {
+      "package": "@fontsource/inter",
+      "license": "OFL-1.1",
+      "reason": "Font files served by the site; OFL allows bundling and redistribution with software."
+    },
+    {
+      "package": "@img/sharp-libvips-*",
+      "license": "LGPL-3.0-or-later",
+      "reason": "sharp's prebuilt libvips, dynamically linked and used only at build time to resize images; never shipped in the site or the app."
+    },
+    {
+      "package": "sentry",
+      "license": "FSL-1.1-Apache-2.0",
+      "reason": "Dev-only, pulled in by @lhci/cli via lighthouse; runs in the Lighthouse audit, never shipped."
+    },
+    {
+      "package": "argparse",
+      "license": "PSF-2.0",
+      "reason": "Permissive (Python Software Foundation licence); dev-only, via @lhci/utils' js-yaml."
+    }
+  ]
+}

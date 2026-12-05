@@ -6,10 +6,11 @@ description: >-
   dependency change starts a fresh entry. Only runs on main save the Cargo
   cache; pull requests and tags restore main's entry (the exact key, or the
   newest entry for the same toolchain when their lock file differs) and
-  rebuild only what they changed. The mise, Bun and Turborepo caches save on
-  every run, a PR's entries serving its next runs (GitHub scopes them to that
-  PR). GitHub evicts the least recently used entries past the repo quota;
-  main's, restored by every run, go last.
+  rebuild only what they changed. The mise cache (full installs only), Bun
+  download and Turborepo caches follow the same rule: only main saves, pull
+  requests and tags restore main's entries, so PR entries no longer push
+  main's out of the repo quota. GitHub evicts the least recently used entries
+  past the quota; main's, restored by every run, go last.
 
 inputs:
   tools:
@@ -24,11 +25,21 @@ inputs:
       Jobs that build different things need different keys, or on main the
       first to finish saves and the others are never cached.
     default: ""
-  release-profile:
+  rust-cache-save:
     description: >-
-      `fast` builds the release profile without LTO and with 16 codegen units,
-      for a quick packaging check; empty keeps the profile in Cargo.toml.
-    default: ""
+      `false` restores the Cargo cache but never saves it, for a job that
+      builds a subset of what another job with the same key builds (the ui
+      job restores the test job's entry for its OS).
+    default: "true"
+  vulkan:
+    description: >-
+      Install Mesa's software Vulkan driver (lavapipe), for the headless
+      wgpu renderer the visual tests capture with: the apt package on Linux,
+      and on Windows the Khronos loader from LunarG plus lavapipe from
+      mesa-dist-win (the renderer tries only Vulkan and GL, and the hosted
+      runners have neither). Only jobs that render need it; it is the
+      slowest package in the apt step.
+    default: "false"
   bun-install:
     description: Directory to run `bun install --frozen-lockfile` in (with a download cache).
     default: ""
@@ -36,26 +47,30 @@ inputs:
 runs:
   using: composite
   steps:
-    # GPUI's window and audio libraries, plus GTK 3 and WebKitGTK for wry (the
-    # sign-in and call webviews).
+    # GPUI's window and audio libraries, GTK 3 and WebKitGTK for wry (the
+    # sign-in and call webviews), and, with `vulkan`, Mesa's software Vulkan
+    # driver (lavapipe) for the headless wgpu renderer the visual tests
+    # capture with.
     - name: Install Linux system packages
       if: inputs.rust == 'true' && runner.os == 'Linux'
       shell: bash
+      env:
+        VULKAN: ${{ inputs.vulkan }}
       run: |
+        extra=""
+        if [ "$VULKAN" = "true" ]; then extra="mesa-vulkan-drivers"; fi
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
           clang cmake lld pkg-config \
           libasound2-dev libfontconfig-dev libglib2.0-dev libssl-dev \
           libvulkan-dev libwayland-dev libx11-xcb-dev libxcb1-dev \
           libxkbcommon-dev libxkbcommon-x11-dev libzstd-dev \
-          libgtk-3-dev libwebkit2gtk-4.1-dev
+          libgtk-3-dev libwebkit2gtk-4.1-dev $extra
     # One place for the Cargo settings: rust-cache hashes every CARGO_* variable
     # into its key, so jobs that share a key must see the same values.
     - name: Cargo settings
       if: inputs.rust == 'true'
       shell: bash
-      env:
-        RELEASE_PROFILE: ${{ inputs.release-profile }}
       run: |
         {
           echo "CARGO_INCREMENTAL=0"
@@ -64,31 +79,81 @@ runs:
           echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only"
           echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only"
         } >> "$GITHUB_ENV"
-        case "$RELEASE_PROFILE" in
-          "") ;;
-          fast)
-            # rust-cache hashes CARGO_* into its key, so the fast variant has
-            # its own cache entry.
-            {
-              echo "CARGO_PROFILE_RELEASE_LTO=off"
-              echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16"
-            } >> "$GITHUB_ENV"
-            ;;
-          *)
-            echo "::error::unknown release-profile '$RELEASE_PROFILE' (expected fast or empty)" >&2
-            exit 1
-            ;;
-        esac
-    # macOS jobs pin the macos-15 image, which carries the Xcode CI expects.
+    # mise file tasks are POSIX sh scripts, and inline tasks use sh quoting
+    # (clippy's `--exclude 'test-guest-*'`): run both with Git for Windows'
+    # bash instead of cmd, with errexit like mise's Unix default. The vendored
+    # OpenSSL (openssl-src) needs a native Perl: Git for Windows' Perl lacks
+    # core modules (v0.0.4's build failed in Params/Check.pm). Strawberry Perl
+    # ships on the Windows images.
+    - name: Windows settings
+      if: inputs.rust == 'true' && runner.os == 'Windows'
+      shell: bash
+      run: |
+        {
+          echo "MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash"
+          echo "MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c -o errexit"
+          echo 'OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe'
+        } >> "$GITHUB_ENV"
+    # wgpu's headless renderer tries only Vulkan and GL, and the hosted
+    # Windows runners have no GPU, no Vulkan loader and only GDI's OpenGL 1.1.
+    # Lavapipe (Mesa's llvmpipe Vulkan driver, from mesa-dist-win's MSVC
+    # build) is the same software rasteriser Linux renders with, and the
+    # Khronos loader (vulkan-1.dll) comes from LunarG's runtime components.
+    # Both are pinned and checked against a SHA-256 before use. About 85 MB
+    # from GitHub releases and LunarG's CDN, a few seconds: not cached, since
+    # a cache restore of the same bytes is no faster and would take quota.
+    # The loader goes into System32, where LoadLibrary finds it, rather than
+    # on GITHUB_PATH (zizmor's github-env audit); an image that already
+    # ships one keeps its own. The runner is elevated, and an elevated loader
+    # ignores VK_DRIVER_FILES and VK_ICD_FILENAMES, so the ICD is registered
+    # where an installed driver would be (HKLM Khronos\Vulkan\Drivers).
+    - name: Install Windows software Vulkan driver
+      if: inputs.rust == 'true' && inputs.vulkan == 'true' && runner.os == 'Windows'
+      shell: bash
+      env:
+        MESA_VERSION: 26.3.1
+        MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+        VULKAN_RT_VERSION: 1.4.357.0
+        VULKAN_RT_SHA256: a14672efed15aafc7f5a16572d35cd3a3416eadf670aeee3cdf50ee32d5fbf83
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/vulkan"
+        mkdir -p "$dir"
+        cd "$dir"
+        curl -fsSL --retry 3 -o mesa.7z \
+          "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/mesa3d-$MESA_VERSION-release-msvc.7z"
+        curl -fsSL --retry 3 -o vulkan-rt.zip \
+          "https://sdk.lunarg.com/sdk/download/$VULKAN_RT_VERSION/windows/VulkanRT-X64-$VULKAN_RT_VERSION-Components.zip"
+        printf '%s  %s\n' "$MESA_SHA256" mesa.7z "$VULKAN_RT_SHA256" vulkan-rt.zip | sha256sum -c -
+        7z e -y mesa.7z x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json > /dev/null
+        rt="VulkanRT-X64-$VULKAN_RT_VERSION-Components/x64"
+        7z e -y vulkan-rt.zip "$rt/vulkan-1.dll" "$rt/vulkaninfo.exe" > /dev/null
+        rm mesa.7z vulkan-rt.zip
+        icd="$(cygpath -w "$dir/lvp_icd.x86_64.json")"
+        # MSYS would rewrite the /v /t /d /f switches as paths.
+        MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' \
+          /v "$icd" /t REG_DWORD /d 0 /f
+        sys32="$(cygpath -u "$SYSTEMROOT")/System32"
+        if [ ! -f "$sys32/vulkan-1.dll" ]; then
+          cp vulkan-1.dll "$sys32/vulkan-1.dll"
+        fi
+        ./vulkaninfo.exe --summary
+    # macOS jobs run on macos-latest; its default Xcode is the one CI builds with.
     - name: Install Metal toolchain
       if: inputs.rust == 'true' && runner.os == 'macOS'
       shell: bash
       run: xcodebuild -downloadComponent MetalToolchain || true
+    # mise-action hashes install_args into its cache key, so a partial install
+    # (`tools: bun`) saved a second entry per OS beside the full one. Only full
+    # installs cache now: one entry per runner image, which every Rust job
+    # restores. A partial install downloads mise and its few tools (seconds
+    # for bun) instead.
     - name: Set up tools
       uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
       with:
         install_args: ${{ inputs.tools }}
-        cache: true
+        cache: ${{ inputs.tools == '' }}
+        cache_save: ${{ github.ref == 'refs/heads/main' }}
     # rust-cache hashes every installed toolchain, and the runner image ships
     # its own `stable` beside mise's pinned Rust: the key would change (and
     # flap while an image rollout reaches runners) on every image update. mise
@@ -133,15 +198,16 @@ runs:
         shared-key: ${{ inputs.rust-cache-key }}
         workspaces: |
           . -> target
-          plugins -> target/build
-          plugins -> target/test
+          plugins/client -> target/build
+          plugins/client -> target/test
         cache-bin: "false"
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}
     # Keyed by the lock file only: the packages depend on nothing else, and
-    # Bun's download cache stays usable across Bun upgrades.
-    - name: Cache Bun downloads
+    # Bun's download cache stays usable across Bun upgrades. Only main saves.
+    - name: Restore Bun downloads
+      id: bun-cache
       if: inputs.bun-install != ''
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ hashFiles(format('{0}/bun.lock', inputs.bun-install)) }}
@@ -151,3 +217,9 @@ runs:
       shell: bash
       working-directory: ${{ inputs.bun-install }}
       run: bun install --frozen-lockfile
+    - name: Save Bun downloads
+      if: inputs.bun-install != '' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ steps.bun-cache.outputs.cache-primary-key }}

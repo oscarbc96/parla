@@ -1,6 +1,6 @@
 # Builds, signs and publishes a release. Dispatched by release.yml on the tag
-# release-please creates. Configure the `release` environment to admit only
-# tags `v*` (deployment branch and tag rules).
+# release-please creates. Configure the `release-client` environment to admit only
+# tags `client-v*` (deployment branch and tag rules).
 # Tag builds sign with the owner's Developer ID certificate and notarize the
 # app and the dmg when MACOS_DEVELOPER_ID_* and NOTARY_* are set (see
 # CONTRIBUTING.md "Release signing"); those open with no Gatekeeper prompt.
@@ -10,21 +10,56 @@
 # Settings > Privacy & Security > Security > "Open Anyway"; on macOS 14,
 # Control-click (right-click) Parla in Applications and choose Open, then Open.
 # On pull requests that touch the release inputs and on branch dispatches it
-# builds a throwaway self-signed .dmg as a workflow artifact only: no secrets,
-# no environment, no release upload.
-# The Linux and Windows packages are not signed: there are no certificates for
-# them yet. The .deb and AppImage carry no signature, and Windows SmartScreen
-# warns on the first run of the setup .exe ("More info", then "Run anyway").
-# Their checksums are in SHA256SUMS and their build provenance is attested.
+# builds throwaway self-signed .dmg files as workflow artifacts only: no
+# secrets, no environment, no release upload.
+# A release has three macOS downloads, each signed, notarized and update-signed
+# on its own: Parla-<version>-macos-arm64.dmg (Apple silicon),
+# Parla-<version>-macos-x86_64.dmg (Intel) and Parla-<version>-macos-universal.dmg
+# (both). The updater takes the one for the running architecture.
+# Linux and Windows ship x86_64 and arm64 packages, each built natively:
+# Parla-<version>-linux-<arch>.deb and .AppImage, and
+# Parla-<version>-windows-<arch>-setup.exe.
+# The Linux and Windows packages are not code-signed: there are no
+# certificates for them yet, and Windows SmartScreen warns on the first run of
+# the setup .exe ("More info", then "Run anyway"). On a client-v tag
+# package-sign update-signs each one with minisign and the same update key as
+# the macOS dmgs, published next to it as <package>.minisig (users check it
+# with `minisign -V`). Their checksums are in SHA256SUMS and their build
+# provenance is attested.
 name: Release build
 
+# A push to main that changes a build input (the lock files, the manifests'
+# profiles and workspace dependencies, the Rust pin in mise.toml, Cargo
+# config, the setup action) runs only `macos-build`, to save the
+# per-target Cargo caches the tag build restores: a cold fat-LTO build hit the
+# 60 minute timeout on 0.0.7. Nothing else builds, signs or publishes on a push.
 on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**/Cargo.toml
+      - mise.toml
+      - .cargo/**
+      - .github/actions/setup/**
+      - .github/workflows/release-build.yml
   workflow_dispatch:
+  # A pull request that changes a packaging input (the app bundle, its icons,
+  # the release tasks, the manifests and lock file, the actions and the
+  # release workflows) builds, packages and self-signs every variant.
   pull_request:
     paths:
       - mise-tasks/release/**
       - .github/workflows/release-build.yml
-      - .github/actions/setup/**
+      - .github/workflows/release.yml
+      - .github/actions/**
+      - assets/icons/app/**
+      - crates/parla/Cargo.toml
+      - crates/parla/build.rs
+      - Cargo.toml
+      - Cargo.lock
+      - mise.toml
       - crates/parla/macos/**
       - crates/parla/linux/**
       - crates/parla/windows/**
@@ -37,10 +72,84 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: build
-    runs-on: macos-15
+  # One macOS architecture per runner, in parallel: a fat-LTO release build of
+  # both on one runner took about 41 minutes back to back. Each target has its
+  # own Cargo cache entry (they share no build artifacts), saved by main runs
+  # (a push that changes a build input, or a dispatch); tag builds restore the
+  # same key. The release checks run first, so a bad tag fails in minutes
+  # instead of after the build.
+  # Official plugins are not part of the app: it installs them from the
+  # signed plugin index (release-client-plugin.yml), verified with
+  # PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY.
+  macos-build:
+    name: macos-build-${{ matrix.arch }}
+    runs-on: macos-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: release-${{ matrix.target }}
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: mise run release:version-check -- "$TAG"
+      - name: Check translations for release
+        run: mise run i18n:check
+      - name: Build binary
+        env:
+          PARLA_RELEASE_TARGETS: ${{ matrix.target }}
+          PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: mise run release:app -- --binary
+      # A push only warms the cache; nothing downstream runs.
+      - name: Upload binary
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-binary-${{ matrix.target }}
+          retention-days: 1
+          if-no-files-found: error
+          path: target/${{ matrix.target }}/release/parla
+
+  # Packages the two binaries as three apps, arm64, x86_64 and the universal
+  # one, and uploads each unsigned zip as its own release-app-<variant>
+  # artifact for the signing jobs. Nothing compiles here, so there is no Cargo
+  # cache; lipo needs a Mac.
+  macos-bundle:
+    name: macos-bundle
+    if: github.event_name != 'push'
+    needs: macos-build
+    runs-on: macos-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -49,162 +158,209 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      # Restores the Cargo cache CI's package job saves on main (same key). The
-      # signing jobs below use no caches.
       - name: Set up
         uses: ./.github/actions/setup
+      - name: Download aarch64 binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          rust: "true"
-          rust-cache-key: release-${{ runner.os }}
-      - name: Check release version
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAG: ${{ github.ref_name }}
-        run: mise run release:version-check -- "$TAG"
-      - name: Check translations for release
-        run: mise run i18n:check
-      - name: Build app
-        env:
-          PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
-        run: mise run release:app
+          name: release-binary-aarch64-apple-darwin
+          path: target/aarch64-apple-darwin/release
+      - name: Download x86_64 binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binary-x86_64-apple-darwin
+          path: target/x86_64-apple-darwin/release
+      - name: Assemble app
+        run: mise run release:app -- --assemble
       - name: Generate SBOM
         run: mise run release:sbom
-      - name: Upload unsigned app
+      - name: Upload unsigned arm64 app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-app
+          name: release-app-arm64
           retention-days: 7
-          path: target/release-assets/Parla-unsigned.zip
+          if-no-files-found: error
+          path: target/release-assets/Parla-unsigned-arm64.zip
+      - name: Upload unsigned x86_64 app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-app-x86_64
+          retention-days: 7
+          if-no-files-found: error
+          path: target/release-assets/Parla-unsigned-x86_64.zip
+      - name: Upload unsigned universal app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-app-universal
+          retention-days: 7
+          if-no-files-found: error
+          path: target/release-assets/Parla-unsigned-universal.zip
       - name: Upload SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-sbom
           retention-days: 7
           path: target/release-assets/Parla-*.cdx.json
-      # The exact files `crates/parla/build.rs` hashed into this app; the
-      # publish job uploads them unchanged to the tag's release. The linux and
-      # windows jobs build against the same index, so every platform names
-      # the published packages.
-      - name: Upload plugin packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-plugins
-          retention-days: 7
-          path: |
-            target/plugins/packages/*.parlaplugin
-            target/plugins/packages/index.json
 
-  # The .deb and AppImage (x86_64), unsigned. Built on the oldest supported
-  # Ubuntu LTS image so the binary runs on its glibc and newer.
-  # Never built before: a failure here does not block the macOS release
-  # (publish skips the missing packages and says so in its summary).
-  linux:
-    name: linux
-    needs: build
+  # The .deb and AppImage, unsigned, for x86_64 and arm64, each built natively
+  # on its own runner (no cross toolchain). Built on the oldest supported
+  # Ubuntu LTS image so the binary runs on its glibc and newer. Assets are
+  # named like the dmgs: Parla-<version>-linux-<x86_64|arm64>.<deb|AppImage>.
+  # A failure here does not block the macOS release, nor the other
+  # architecture (publish skips the missing packages and says so in its
+  # summary).
+  linux-build:
+    name: linux-build-${{ matrix.arch }}
+    if: github.event_name != 'push'
     continue-on-error: true
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
-      - name: Download plugin packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-plugins
-          path: target/plugins/packages
+          rust-cache-key: release-${{ matrix.target }}
       - name: Build packages
         env:
+          PARLA_LINUX_TARGET: ${{ matrix.target }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:linux
       - name: Generate SBOM
         env:
-          PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu
+          PARLA_SBOM_TARGET: ${{ matrix.target }}
         run: mise run release:sbom
       - name: Upload packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           retention-days: 7
+          if-no-files-found: error
           path: |
-            target/release-assets/Parla-*-linux-amd64.deb
-            target/release-assets/Parla-*-linux-x86_64.AppImage
-            target/release-assets/Parla-*-x86_64-unknown-linux-gnu.cdx.json
+            target/release-assets/Parla-*-linux-${{ matrix.arch }}.deb
+            target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage
+            target/release-assets/Parla-*-${{ matrix.target }}.cdx.json
 
-  # The NSIS setup .exe (x64), unsigned: SmartScreen warns on first run.
-  # Never built before: a failure here does not block the macOS release.
-  windows:
-    name: windows
-    needs: build
+  # The NSIS setup .exe, unsigned (SmartScreen warns on first run), for x86_64
+  # and arm64, each built natively on its own runner:
+  # Parla-<version>-windows-<x86_64|arm64>-setup.exe. A failure here does not
+  # block the macOS release, nor the other architecture.
+  windows-build:
+    name: windows-build-${{ matrix.arch }}
+    if: github.event_name != 'push'
     continue-on-error: true
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-pc-windows-msvc
+            runner: windows-2025
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
     defaults:
       run:
         shell: bash
-    env:
-      # The release tasks are POSIX sh scripts; run mise file tasks with Git
-      # for Windows' bash instead of cmd.
-      MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS: bash
-      # The vendored OpenSSL (openssl-src) must be configured with a native
-      # Perl: Git for Windows' Perl lacks core modules (v0.0.4's build failed
-      # in Params/Check.pm). Strawberry Perl ships on the Windows images.
-      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    # The setup action runs mise file tasks with bash and points the vendored
+    # OpenSSL at Strawberry Perl on Windows.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      # A missing key would only show at the build step, minutes later, and
+      # the app could never verify the plugin index: stop before any of it.
+      - name: Require the plugin index key
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        shell: bash
+        env:
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
+        run: |
+          if [ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]; then
+            echo "::error::PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY is empty; a client release must carry the plugin index key"
+            exit 1
+          fi
       - name: Set up
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: release-${{ runner.os }}
-      - name: Download plugin packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-plugins
-          path: target/plugins/packages
+          rust-cache-key: release-${{ matrix.target }}
       - name: Build installer
         env:
+          PARLA_WINDOWS_TARGET: ${{ matrix.target }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
+          PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}
         run: mise run release:windows
       - name: Generate SBOM
         env:
-          PARLA_SBOM_TARGET: x86_64-pc-windows-msvc
+          PARLA_SBOM_TARGET: ${{ matrix.target }}
         run: mise run release:sbom
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-windows
+          name: release-windows-${{ matrix.arch }}
           retention-days: 7
+          if-no-files-found: error
           path: |
-            target/release-assets/Parla-*-windows-x64-setup.exe
-            target/release-assets/Parla-*-x86_64-pc-windows-msvc.cdx.json
+            target/release-assets/Parla-*-windows-${{ matrix.arch }}-setup.exe
+            target/release-assets/Parla-*-${{ matrix.target }}.cdx.json
 
-  sign:
-    name: sign
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-15
+  # One packaging job per download, in parallel: arm64, x86_64 and universal.
+  # On a client-v tag each signs its app, notarizes it and its dmg, and
+  # update-signs the dmg in the release-client environment. Anywhere else
+  # (pull requests, dispatches) it signs with a throwaway self-signed
+  # certificate, no environment and no secrets, to prove the dmg path works.
+  macos-package:
+    name: macos-package-${{ matrix.variant }}
+    needs: macos-bundle
+    runs-on: macos-latest
     # Two notarizations (app, then dmg) can each wait up to 30 minutes.
-    timeout-minutes: 90
-    environment: release
+    timeout-minutes: ${{ startsWith(github.ref, 'refs/tags/client-v') && 90 || 30 }}
+    # An empty name means no environment: only a tag waits for release-client.
+    environment: ${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}
     permissions:
       contents: read
+    strategy:
+      matrix:
+        variant: [arm64, x86_64, universal]
     env:
+      VARIANT: ${{ matrix.variant }}
       MISE_TASK_RUN_AUTO_INSTALL: "false"
       MISE_AUTO_INSTALL: "false"
     steps:
@@ -214,20 +370,32 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
       - name: Release vars
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
-          echo "VERSION=${REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "VERSION=${REF_NAME#client-v}" >> "$GITHUB_ENV"
+      - name: Development version
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        run: echo "VERSION=0.0.0-dev" >> "$GITHUB_ENV"
       - name: Set up tools
+        if: startsWith(github.ref, 'refs/tags/client-v')
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install_args: aqua:jedisct1/minisign
           cache: false
+      - name: Set up mise
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          install: false
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       # developer-id (MACOS_DEVELOPER_ID_* and NOTARY_*) wins over
       # self-signed (MACOS_SELF_SIGNED_*); neither means ad hoc.
       - name: Signing mode
         id: mode
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           MACOS_DEVELOPER_ID_P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
           MACOS_DEVELOPER_ID_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_PASSWORD }}
@@ -242,11 +410,12 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-app
+          name: release-app-${{ matrix.variant }}
           path: target/release-assets
       - name: Extract app
-        run: ditto -x -k target/release-assets/Parla-unsigned.zip target/release-assets
+        run: ditto -x -k "target/release-assets/Parla-unsigned-${VARIANT}.zip" target/release-assets
       - name: Create signing keychain
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
@@ -255,11 +424,30 @@ jobs:
           MACOS_SELF_SIGNED_P12: ${{ secrets.MACOS_SELF_SIGNED_P12 }}
           MACOS_SELF_SIGNED_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_PASSWORD }}
         run: mise run release:keychain
+      # The same task the owner uses for the real self-signed certificate.
+      - name: Create throwaway self-signed certificate
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          d="$RUNNER_TEMP/throwaway-cert"
+          mise run release:self-signed-cert -- "$d"
+          printf '::add-mask::%s\n' "$(cat "$d/parla-release.p12.b64")" "$(cat "$d/password.txt")"
+          printf 'MACOS_SELF_SIGNED_P12=%s\n' "$(cat "$d/parla-release.p12.b64")" >> "$GITHUB_ENV"
+          printf 'MACOS_SELF_SIGNED_PASSWORD=%s\n' "$(cat "$d/password.txt")" >> "$GITHUB_ENV"
+      - name: Create throwaway signing keychain
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          PARLA_SIGNING_MODE: self-signed
+        run: mise run release:keychain
       # The mode decides the flags once; sign, dmg and verify reuse them.
+      # Off a tag there is no mode step: the throwaway certificate is
+      # self-signed.
       - name: Signing arguments
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
+          PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode || 'self-signed' }}
         run: |
           id="$RUNNER_TEMP/parla-signing-identity"
           case "$PARLA_SIGNING_MODE" in
@@ -277,6 +465,7 @@ jobs:
       # then the dmg, so the app copied out of the image carries its own
       # ticket. The dmg is stapled before the update signature covers it.
       - name: Notarize app
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
@@ -287,48 +476,68 @@ jobs:
       - name: Create dmg
         run: |
           # shellcheck disable=SC2086 # the args hold one or two words on purpose
-          mise run release:dmg -- target/release-assets/Parla.app "$VERSION" $SIGN_ARGS
+          mise run release:dmg -- target/release-assets/Parla.app "$VERSION" --variant "$VARIANT" $SIGN_ARGS
       - name: Notarize dmg
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           RUNNER_TEMP: ${{ runner.temp }}
           PARLA_SIGNING_MODE: ${{ steps.mode.outputs.mode }}
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-        run: mise run release:notarize -- "target/release-assets/Parla-${VERSION}-macos-universal.dmg"
+        run: mise run release:notarize -- "target/release-assets/Parla-${VERSION}-macos-${VARIANT}.dmg"
       - name: Sign update
+        if: startsWith(github.ref, 'refs/tags/client-v')
         env:
           PARLA_UPDATE_SECRET_KEY: ${{ secrets.PARLA_UPDATE_SECRET_KEY }}
           PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
-        run: mise run release:update-sign -- "target/release-assets/Parla-${VERSION}-macos-universal.dmg" "$VERSION" target/release-assets/Parla.app
+        run: mise run release:update-sign -- "target/release-assets/Parla-${VERSION}-macos-${VARIANT}.dmg" "$VERSION" target/release-assets/Parla.app
       - name: Verify
         run: |
           # shellcheck disable=SC2086 # the args hold one or two words on purpose
-          mise run release:verify -- target/release-assets/Parla.app "target/release-assets/Parla-${VERSION}-macos-universal.dmg" $VERIFY_ARGS
+          mise run release:verify -- target/release-assets/Parla.app "target/release-assets/Parla-${VERSION}-macos-${VARIANT}.dmg" $VERIFY_ARGS
       - name: Cleanup signing material
         if: always()
         env:
           RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:cleanup
+        run: |
+          mise run release:cleanup
+          rm -rf "$RUNNER_TEMP/throwaway-cert"
       - name: Upload signed dmg
+        if: startsWith(github.ref, 'refs/tags/client-v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-signed
+          name: release-signed-${{ matrix.variant }}
           retention-days: 7
           path: |
-            target/release-assets/Parla-*-macos-universal.dmg
-            target/release-assets/Parla-*-macos-universal.dmg.minisig
+            target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg
+            target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg.minisig
+      - name: Upload self-signed dmg
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-unsigned-dmg-${{ matrix.variant }}
+          retention-days: 7
+          path: target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg
 
-  unsigned:
-    name: unsigned
-    needs: build
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: macos-15
-    timeout-minutes: 30
+  # Update-signs the Linux and Windows packages that built, with minisign and
+  # the macOS update key (release:package-sign, trusted comment
+  # "parla <version> <file>"), for publish. The build jobs stay secret-free
+  # because they run on pull requests too: only this job enters
+  # release-client, and only on a client-v tag. Anywhere else a throwaway key
+  # made in the job signs and verifies the same packages, with no secrets and
+  # no environment, to prove the path works.
+  package-sign:
+    name: package-sign
+    needs: [linux-build, windows-build]
+    if: ${{ always() && github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # An empty name means no environment: only a tag waits for release-client.
+    environment: ${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}
     permissions:
       contents: read
     env:
-      VERSION: 0.0.0-dev
       MISE_TASK_RUN_AUTO_INSTALL: "false"
       MISE_AUTO_INSTALL: "false"
     steps:
@@ -337,64 +546,66 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
+      - name: Release vars
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: echo "VERSION=${REF_NAME#client-v}" >> "$GITHUB_ENV"
       - name: Set up tools
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          install: false
-      - name: Download build artifact
+          install_args: aqua:jedisct1/minisign
+          cache: false
+      - name: Download Linux packages
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-app
+          pattern: release-linux-*
+          merge-multiple: true
           path: target/release-assets
-      - name: Extract app
-        run: ditto -x -k target/release-assets/Parla-unsigned.zip target/release-assets
-      # The same task the owner uses for the real self-signed certificate.
-      - name: Create throwaway self-signed certificate
+      - name: Download Windows installers
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-windows-*
+          merge-multiple: true
+          path: target/release-assets
+      - name: Sign packages
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        env:
+          PARLA_UPDATE_SECRET_KEY: ${{ secrets.PARLA_UPDATE_SECRET_KEY }}
+          PARLA_UPDATE_PUBLIC_KEY: ${{ vars.PARLA_UPDATE_PUBLIC_KEY }}
+        run: mise run release:package-sign -- target/release-assets "$VERSION"
+      # Off a tag the packages carry the Cargo version, read from each name.
+      - name: Sign packages with a throwaway key
+        if: ${{ !startsWith(github.ref, 'refs/tags/client-v') }}
         env:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
-          d="$RUNNER_TEMP/throwaway-cert"
-          mise run release:self-signed-cert -- "$d"
-          printf '::add-mask::%s\n' "$(cat "$d/parla-release.p12.b64")" "$(cat "$d/password.txt")"
-          printf 'MACOS_SELF_SIGNED_P12=%s\n' "$(cat "$d/parla-release.p12.b64")" >> "$GITHUB_ENV"
-          printf 'MACOS_SELF_SIGNED_PASSWORD=%s\n' "$(cat "$d/password.txt")" >> "$GITHUB_ENV"
-      - name: Create signing keychain
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-          PARLA_SIGNING_MODE: self-signed
-        run: mise run release:keychain
-      - name: Self-signed sign
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:sign -- target/release-assets/Parla.app --identity-file "$RUNNER_TEMP/parla-signing-identity"
-      - name: Create self-signed dmg
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:dmg -- target/release-assets/Parla.app "$VERSION" --identity-file "$RUNNER_TEMP/parla-signing-identity"
-      - name: Verify
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: mise run release:verify -- target/release-assets/Parla.app "target/release-assets/Parla-${VERSION}-macos-universal.dmg" --self-signed "$(cat "$RUNNER_TEMP/parla-signing-identity")"
-      - name: Cleanup signing material
-        if: always()
-        env:
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: |
-          mise run release:cleanup
-          rm -rf "$RUNNER_TEMP/throwaway-cert"
-      - name: Upload self-signed dmg
+          umask 077
+          d="$(mktemp -d "$RUNNER_TEMP/throwaway-update-key.XXXXXX")"
+          trap 'rm -rf "$d"' EXIT
+          minisign -G -W -p "$d/minisign.pub" -s "$d/minisign.key" >/dev/null
+          PARLA_UPDATE_PUBLIC_KEY="$(sed -n 2p "$d/minisign.pub")"
+          PARLA_UPDATE_SECRET_KEY="$(cat "$d/minisign.key")"
+          export PARLA_UPDATE_PUBLIC_KEY PARLA_UPDATE_SECRET_KEY
+          mise run release:package-sign -- target/release-assets
+      - name: Upload signatures
+        if: startsWith(github.ref, 'refs/tags/client-v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-unsigned-dmg
+          name: release-package-signatures
           retention-days: 7
-          path: target/release-assets/Parla-*-macos-universal.dmg
+          if-no-files-found: warn
+          path: target/release-assets/*.minisig
 
   publish:
     name: publish
-    # Waits for linux and windows to finish, but only the signed macOS build
-    # is required: their packages are published when they exist.
-    needs: [sign, linux, windows]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success' }}
+    # Waits for linux-build, windows-build and package-sign to finish, but only
+    # the three signed macOS builds are required: the other packages (and
+    # their signatures) are published when they exist.
+    needs: [macos-package, linux-build, windows-build, package-sign]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -417,41 +628,49 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           echo "TAG=$REF_NAME" >> "$GITHUB_ENV"
-          echo "VERSION=${REF_NAME#v}" >> "$GITHUB_ENV"
+          echo "VERSION=${REF_NAME#client-v}" >> "$GITHUB_ENV"
       - name: Set up tools
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
           install: false
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
       - name: Download build artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-sbom
           path: target/release-assets
-      - name: Download signed artifact
+      - name: Download signed artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-signed
+          pattern: release-signed-*
+          merge-multiple: true
           path: target/release-assets
-      - name: Download plugin packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-plugins
-          path: target/plugins/packages
+      # Every architecture that built (release-linux-x86_64,
+      # release-linux-arm64, ...), into one directory.
       - name: Download Linux packages
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-linux
+          pattern: release-linux-*
+          merge-multiple: true
           path: target/release-assets
-      - name: Download Windows installer
+      - name: Download Windows installers
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-windows
+          pattern: release-windows-*
+          merge-multiple: true
           path: target/release-assets
-      # The Linux and Windows packages (unsigned) that were built: a platform
-      # is published only with all its files, and a skipped one is named in
-      # the job summary. The list goes to $RUNNER_TEMP/platform-assets for the
+      - name: Download package signatures
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package-signatures
+          path: target/release-assets
+      # The Linux and Windows packages (not code-signed) that were built, each
+      # with its .minisig when package-sign wrote one: each
+      # platform and architecture is published only with all its files, and a
+      # skipped one is named in the job summary. The list goes to $RUNNER_TEMP/platform-assets for the
       # checksum and upload steps, and to `subjects` for the attestation.
       - name: Platform packages
         id: platforms
@@ -461,18 +680,19 @@ jobs:
           a="target/release-assets/Parla-${VERSION}"
           list="$RUNNER_TEMP/platform-assets"
           : > "$list"
-          subjects="$a-macos-universal.dmg"
-          for platform in linux windows; do
+          subjects="$(printf '%s\n' "$a-macos-arm64.dmg" "$a-macos-x86_64.dmg" "$a-macos-universal.dmg")"
+          for platform in linux-x86_64 linux-arm64 windows-x86_64 windows-arm64; do
             case $platform in
-              linux)
-                files="$a-linux-amd64.deb $a-linux-x86_64.AppImage $a-x86_64-unknown-linux-gnu.cdx.json"
-                packages="$a-linux-amd64.deb $a-linux-x86_64.AppImage"
-                ;;
-              windows)
-                files="$a-windows-x64-setup.exe $a-x86_64-pc-windows-msvc.cdx.json"
-                packages="$a-windows-x64-setup.exe"
-                ;;
+              linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+              linux-arm64) target=aarch64-unknown-linux-gnu ;;
+              windows-x86_64) target=x86_64-pc-windows-msvc ;;
+              windows-arm64) target=aarch64-pc-windows-msvc ;;
             esac
+            case $platform in
+              linux-*) packages="$a-$platform.deb $a-$platform.AppImage" ;;
+              windows-*) packages="$a-$platform-setup.exe" ;;
+            esac
+            files="$packages $a-$target.cdx.json"
             missing=
             for f in $files; do
               [ -f "$f" ] || missing="$missing $f"
@@ -482,8 +702,18 @@ jobs:
               echo "- $platform: skipped (missing:$missing)" >> "$GITHUB_STEP_SUMMARY"
               continue
             fi
-            echo "- $platform: published" >> "$GITHUB_STEP_SUMMARY"
-            for f in $files; do echo "$f" >> "$list"; done
+            sigs=
+            unsigned=
+            for f in $packages; do
+              if [ -f "$f.minisig" ]; then sigs="$sigs $f.minisig"; else unsigned="$unsigned $f"; fi
+            done
+            if [ -n "$unsigned" ]; then
+              echo "::warning::$platform has no update signature for:$unsigned"
+              echo "- $platform: published, no .minisig for:$unsigned" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $platform: published" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            for f in $files $sigs; do echo "$f" >> "$list"; done
             for f in $packages; do subjects="$subjects
           $f"; done
           done
@@ -496,13 +726,16 @@ jobs:
         env:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
-          dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"
           sbom="target/release-assets/Parla-${VERSION}.cdx.json"
-          set -- "$dmg" "$sbom"
+          set -- "$sbom"
+          for variant in arm64 x86_64 universal; do
+            dmg="target/release-assets/Parla-${VERSION}-macos-${variant}.dmg"
+            set -- "$dmg" "$@"
+            if [ -f "$dmg.minisig" ]; then
+              set -- "$@" "$dmg.minisig"
+            fi
+          done
           while IFS= read -r f; do set -- "$@" "$f"; done < "$RUNNER_TEMP/platform-assets"
-          if [ -f "$dmg.minisig" ]; then
-            set -- "$@" "$dmg.minisig"
-          fi
           mise run release:sums -- "$@"
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -517,13 +750,16 @@ jobs:
         env:
           RUNNER_TEMP: ${{ runner.temp }}
         run: |
-          dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"
           sbom="target/release-assets/Parla-${VERSION}.cdx.json"
-          set -- "$dmg" "$sbom" target/release-assets/SHA256SUMS target/plugins/packages/*.parlaplugin
+          set -- "$sbom" target/release-assets/SHA256SUMS
+          for variant in arm64 x86_64 universal; do
+            dmg="target/release-assets/Parla-${VERSION}-macos-${variant}.dmg"
+            set -- "$dmg" "$@"
+            if [ -f "$dmg.minisig" ]; then
+              set -- "$@" "$dmg.minisig"
+            fi
+          done
           while IFS= read -r f; do set -- "$@" "$f"; done < "$RUNNER_TEMP/platform-assets"
-          if [ -f "$dmg.minisig" ]; then
-            set -- "$@" "$dmg.minisig"
-          fi
           gh release upload "$TAG" "$@" --clobber
       - name: Publish release
         run: |

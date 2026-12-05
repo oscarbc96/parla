@@ -51,8 +51,8 @@ fn catalog() -> Vec<Listing> {
             Some("0.1.0"),
         ),
         listing(
-            "github-previewer",
-            "GitHub previewer",
+            "github",
+            "GitHub",
             "Previews pasted github.com links with your local gh.",
             OfficialKind::Renderer,
             Some("0.1.0"),
@@ -78,11 +78,11 @@ fn tabs_list_every_installed_and_outdated_plugin() {
     let all = catalog();
     assert_eq!(
         ids(&shown(&all, Tab::Discover, None, "")),
-        ["giphy", "klipy", "github-previewer", "offline"]
+        ["giphy", "klipy", "github", "offline"]
     );
     assert_eq!(
         ids(&shown(&all, Tab::Installed, None, "")),
-        ["giphy", "github-previewer"]
+        ["giphy", "github"]
     );
     assert_eq!(ids(&shown(&all, Tab::Updates, None, "")), ["giphy"]);
     assert_eq!(tab_count(&all, Tab::Discover), 4);
@@ -107,7 +107,7 @@ fn each_card_offers_the_action_its_state_allows() {
     assert_eq!(all[3].action(), Action::Unavailable);
 }
 
-/// A plugin whose declared program does not resolve (the GitHub previewer
+/// A plugin whose declared program does not resolve (the GitHub plugin
 /// without gh) cannot be installed or updated from its card, as on the
 /// page's own card; once it is installed and current it just says so.
 #[test]
@@ -132,7 +132,7 @@ fn search_matches_title_and_description_ignoring_case() {
     );
     assert_eq!(
         ids(&shown(&all, Tab::Discover, None, "  GITHUB ")),
-        ["github-previewer"]
+        ["github"]
     );
     // Every word must match, in any order.
     assert_eq!(
@@ -152,7 +152,7 @@ fn categories_narrow_the_list_and_count_what_the_tab_and_search_show() {
             Some(OfficialKind::Renderer),
             ""
         )),
-        ["github-previewer", "offline"]
+        ["github", "offline"]
     );
     assert_eq!(
         category_counts(&all, Tab::Discover, ""),
@@ -172,7 +172,7 @@ fn categories_narrow_the_list_and_count_what_the_tab_and_search_show() {
 fn chips_come_from_the_manifest() {
     let giphy = official::manifest("giphy").expect("the catalog's GIPHY manifest");
     assert_eq!(chips(&giphy), [Chip::Network { hosts: 8 }]);
-    let gh = official::manifest("github-previewer").expect("the catalog's manifest");
+    let gh = official::manifest("github").expect("the catalog's manifest");
     assert_eq!(
         chips(&gh),
         [

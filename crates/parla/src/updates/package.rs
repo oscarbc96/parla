@@ -22,6 +22,26 @@ pub struct UpdatePackage {
 
 pub const DOWNLOAD_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/download/";
 
+/// The prefix of the app's own release tags (`client-v0.6.0`). Plugin
+/// releases use other tags (`client-plugin-<id>-v1.0.0`), so they never count
+/// as an app update.
+pub const CLIENT_TAG_PREFIX: &str = "client-v";
+
+/// The release tag of app `version`.
+pub fn client_tag(version: &semver::Version) -> String {
+    format!("{CLIENT_TAG_PREFIX}{version}")
+}
+
+/// The app version an app release tag names; `None` for any other tag.
+pub fn client_tag_version(tag: &str) -> Option<semver::Version> {
+    semver::Version::parse(tag.strip_prefix(CLIENT_TAG_PREFIX)?).ok()
+}
+
+/// Where `file` is published in the release of app `app_version`.
+pub fn release_download_url(app_version: &str, file: &str) -> String {
+    format!("{DOWNLOAD_PREFIX}{CLIENT_TAG_PREFIX}{app_version}/{file}")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerifyError {
     BadKey,
@@ -30,13 +50,40 @@ pub enum VerifyError {
     Invalid,
 }
 
+/// The macOS download variant for a Rust `std::env::consts::ARCH` value:
+/// the name part of `Parla-<version>-macos-<variant>.dmg`. `None` for an
+/// architecture with no dedicated download (it takes the universal one).
+pub fn macos_variant(arch: &str) -> Option<&'static str> {
+    match arch {
+        "aarch64" => Some("arm64"),
+        "x86_64" => Some("x86_64"),
+        _ => None,
+    }
+}
+
+/// The update package of the release `tag` for the running architecture.
 pub fn package_for(
     version: &semver::Version,
     tag: &str,
     assets: &[ReleaseAsset],
 ) -> Option<UpdatePackage> {
-    let dmg_name = format!("Parla-{version}-macos-universal.dmg");
-    let sig_name = format!("{dmg_name}.minisig");
+    package_for_arch(version, tag, assets, std::env::consts::ARCH)
+}
+
+/// Like [`package_for`] for an explicit `arch` (a `std::env::consts::ARCH`
+/// value). Picks the dmg built for `arch` with its own signature, and falls
+/// back to the universal dmg and its signature when either of the pair is
+/// missing or not hosted by the release, so a signature is never paired with
+/// a dmg it does not cover.
+pub fn package_for_arch(
+    version: &semver::Version,
+    tag: &str,
+    assets: &[ReleaseAsset],
+    arch: &str,
+) -> Option<UpdatePackage> {
+    if client_tag_version(tag).as_ref() != Some(version) {
+        return None;
+    }
     let prefix = format!("{DOWNLOAD_PREFIX}{tag}/");
     let pick = |name: &str| -> Option<Asset> {
         let a = assets.iter().find(|a| a.name == name)?;
@@ -50,11 +97,19 @@ pub fn package_for(
             size: a.size,
         })
     };
+    let pair = |variant: &str| -> Option<(Asset, Asset)> {
+        let dmg_name = format!("Parla-{version}-macos-{variant}.dmg");
+        let signature = pick(&format!("{dmg_name}.minisig"))?;
+        Some((pick(&dmg_name)?, signature))
+    };
+    let (dmg, signature) = macos_variant(arch)
+        .and_then(pair)
+        .or_else(|| pair("universal"))?;
     Some(UpdatePackage {
         version: version.clone(),
         tag: tag.to_string(),
-        dmg: pick(&dmg_name)?,
-        signature: pick(&sig_name)?,
+        dmg,
+        signature,
     })
 }
 

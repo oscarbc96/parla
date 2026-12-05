@@ -3,24 +3,25 @@
 //! scripted HTTP transport and an in-memory secret store.
 //!
 //! The packages come from `target/plugins/*.wasm` and `plugins/<id>/`, the
-//! same way `mise run plugins:package` builds them; without the wasm these
+//! same way `mise run client-plugins:package` builds them; without the wasm these
 //! tests skip with a note.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse};
+use client_plugin_host::package::pack_source;
 use components::gif_picker::GifError;
 use futures::future::BoxFuture;
 use parla::plugins::backend::Transport;
 use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::manager::{ManagerConfig, PluginManager, ProviderState};
 use parla::plugins::official;
+
+use crate::support::plugin_index::{WithIndex, signed_index};
 use parla::plugins::secrets::{MemorySecrets, Secrets};
-use plugin_host::backend::{ApiError, HttpRequest, HttpResponse};
-use plugin_host::package::pack_source;
 use settings::{ConfigPaths, Settings, SettingsStore};
-use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
 use tokio::runtime::Runtime;
 
@@ -42,7 +43,7 @@ fn repo_root() -> PathBuf {
 
 fn fixture(plugin: &str, name: &str) -> Vec<u8> {
     let path = repo_root()
-        .join("plugins")
+        .join("plugins/client")
         .join(plugin)
         .join("tests/fixtures")
         .join(name);
@@ -57,7 +58,7 @@ fn built_package(id: &str) -> Option<Vec<u8>> {
     if !wasm.is_file() {
         return None;
     }
-    let dir = repo_root().join("plugins").join(id);
+    let dir = repo_root().join("plugins/client").join(id);
     match pack_source(&dir, &wasm) {
         Ok(bytes) => Some(bytes),
         Err(e) => {
@@ -67,32 +68,15 @@ fn built_package(id: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn sha256(bytes: &[u8]) -> [u8; 32] {
-    Sha256::digest(bytes).into()
-}
-
-/// The packages this test runs with, when the build's catalog names the same
-/// checksums (a stale package would test the wrong thing).
+/// The packages this test runs with, built from `target/plugins`. The
+/// harness lists them in a plugin index signed with a test key.
 fn packages() -> Option<HashMap<&'static str, Vec<u8>>> {
     let mut out = HashMap::new();
     for id in ["giphy", "klipy"] {
         let Some(bytes) = built_package(id) else {
-            eprintln!("skipped: {id}.wasm is missing; run `mise run plugins:build`");
+            eprintln!("skipped: {id}.wasm is missing; run `mise run client-plugins:build`");
             return None;
         };
-        let Some(package) = official::get(id).and_then(|o| o.package) else {
-            eprintln!(
-                "skipped: {id} has no package in this build; run `mise run plugins:package` and rebuild"
-            );
-            return None;
-        };
-        if sha256(&bytes) != package.sha256 {
-            eprintln!(
-                "skipped: {id}'s built package differs from the checksum embedded in this binary; \
-                 run `mise run plugins:package` and rebuild"
-            );
-            return None;
-        }
         out.insert(id, bytes);
     }
     Some(out)
@@ -121,10 +105,8 @@ impl ScriptedDownload {
     }
 
     fn script(&self, id: &str, answer: Result<Vec<u8>, DownloadError>) {
-        let version = official::get(id)
-            .and_then(|o| o.package)
-            .map_or("0.1.0", |p| p.version);
-        let file = format!("{id}-{version}.parlaplugin");
+        let version = catalog_version(id);
+        let file = format!("{id}-{version}.parlaclientplugin");
         self.answers.lock().unwrap().insert(file, answer);
     }
 
@@ -226,12 +208,16 @@ impl Harness {
         let package = packages();
         let package_ready = package.is_some();
         let package = package.unwrap_or_default();
+        let listed: Vec<(&str, &[u8])> =
+            package.iter().map(|(id, b)| (*id, b.as_slice())).collect();
+        let index = signed_index(&listed);
         let config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
             .with_plugins_dir(paths.plugins_dir.clone())
             .with_store(store.clone())
             // The precompile child is the app binary, not this test binary.
             .with_compiler_program(PathBuf::from(env!("CARGO_BIN_EXE_parla")))
-            .with_downloader(download.clone());
+            .with_index_keys(vec![index.key.clone()])
+            .with_downloader(WithIndex::new(index, download.clone()));
         let manager =
             PluginManager::with_parts(config, secrets.clone(), secrets.clone(), transport.clone());
         Self {
@@ -279,11 +265,14 @@ impl Harness {
     }
 
     fn version_dir(&self, id: &str) -> PathBuf {
-        let version = official::get(id)
-            .and_then(|o| o.package)
-            .map_or("0.1.0", |p| p.version);
+        let version = catalog_version(id);
         self.plugins_dir.join(id).join(version)
     }
+}
+
+/// The version the catalog's manifest names (the one the test index lists).
+fn catalog_version(id: &str) -> String {
+    official::manifest(id).map_or_else(|| "0.1.0".to_owned(), |m| m.version.to_string())
 }
 
 /// Entries of `dir`, names only.
@@ -317,6 +306,8 @@ fn not_installed_before_install() {
     let h = Harness::new();
     needs_packages!(h);
     runtime().block_on(async {
+        // Settings fetches the index when it opens, like this.
+        h.manager.refresh_index().await;
         let providers = h.manager.providers(&h.gifs(), &h.plugins()).await;
         assert_eq!(providers.len(), 2, "{providers:?}");
         for p in &providers {

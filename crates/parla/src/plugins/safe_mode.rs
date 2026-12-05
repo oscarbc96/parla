@@ -20,11 +20,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use client_plugin_host::install::{SettingsFile, SettingsWriter as _};
+use client_plugin_host::manifest::PluginId;
 use components::controls::{ButtonKind, button, on_activate_app};
 use components::icon::{Icon, IconName};
 use gpui::{AnyElement, App, IntoElement, SharedString, Window, div, prelude::*};
-use plugin_host::install::{SettingsFile, SettingsWriter as _};
-use plugin_host::manifest::PluginId;
 use themes::{ActiveTheme as _, metrics, parla_tokens};
 
 /// The marker's file name in the data folder.
@@ -431,15 +431,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let m = marker(dir.path());
         let a = m.begin("standup-notes", "Standup notes");
-        let b = m.begin("github-previewer", "GitHub previewer");
-        assert_eq!(ids(m.path()), ["standup-notes", "github-previewer"]);
+        let b = m.begin("github", "GitHub");
+        assert_eq!(ids(m.path()), ["standup-notes", "github"]);
         drop(a);
-        assert_eq!(ids(m.path()), ["github-previewer"]);
+        assert_eq!(ids(m.path()), ["github"]);
         // The same plugin twice (an install and a load) is one line.
-        let c = m.begin("github-previewer", "GitHub previewer");
-        assert_eq!(ids(m.path()), ["github-previewer"]);
+        let c = m.begin("github", "GitHub");
+        assert_eq!(ids(m.path()), ["github"]);
         drop(b);
-        assert_eq!(ids(m.path()), ["github-previewer"]);
+        assert_eq!(ids(m.path()), ["github"]);
         drop(c);
         assert!(!m.path().exists());
     }
@@ -457,10 +457,10 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("other")).unwrap();
         let m3 = m2.clone();
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let _guard = m3.begin("github-previewer", "GitHub previewer");
+            let _guard = m3.begin("github", "GitHub");
             panic!("the plugin load panicked");
         }));
-        assert_eq!(ids(m2.path()), ["github-previewer"]);
+        assert_eq!(ids(m2.path()), ["github"]);
         // A clean quit forgets it.
         m2.clear();
         assert!(!m2.path().exists());
@@ -473,7 +473,7 @@ mod tests {
         let m = marker(dir.path());
         let long = "x".repeat(200);
         let _a = m.begin("standup-notes", "Stand\nup\tnotes");
-        let _b = m.begin("github-previewer", &long);
+        let _b = m.begin("github", &long);
         let _c = m.begin("kv-demo", "  ");
         let lines = read(m.path());
         assert_eq!(lines[0].name, "Stand up notes");

@@ -178,6 +178,11 @@ export const es: Ui = {
     lede: "Descarga la compilación autofirmada para macOS o compila Parla desde el código fuente.",
     macTitle: "macOS",
     downloadMac: "Descargar para macOS",
+    downloadMacArm: "Descargar para Apple silicon",
+    downloadMacIntel: "Descargar para Intel",
+    downloadMacUniversal: "Descargar universal",
+    macArchHint:
+      "Apple silicon es cualquier Mac con chip de la serie M; mira menú Apple, Acerca de este Mac. La versión universal funciona en ambos.",
     macRequirements: "macOS 14 o posterior, Apple silicon e Intel",
     latest: "Última",
     signed: "Autofirmada",

@@ -1,0 +1,16 @@
+[package]
+name = "todo-check"
+version.workspace = true
+edition.workspace = true
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "Example Parla plugin: a pre-send check that flags a TODO left in a message."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+parla_client_plugin_sdk.workspace = true
+
+[dev-dependencies]
+parla_client_plugin_sdk = { workspace = true, features = ["testing"] }

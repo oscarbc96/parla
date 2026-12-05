@@ -101,7 +101,11 @@ fn spy_compiler(d: &Dirs) -> (PathBuf, PathBuf) {
 /// nothing that the test looks at.
 fn install(d: &Dirs, store: &Arc<MemoryAppStore>) {
     let installer = manager(d, store, Path::new("/usr/bin/false"));
-    let file = write_package(&d.root, "standup-notes-0.3.1.parlaplugin", LOCAL_MANIFEST);
+    let file = write_package(
+        &d.root,
+        "standup-notes-0.3.1.parlaclientplugin",
+        LOCAL_MANIFEST,
+    );
     runtime().block_on(async {
         installer.prepare_file_install(&file).await.unwrap();
         installer.commit_file_install(true).await.unwrap();
@@ -116,6 +120,7 @@ fn install(d: &Dirs, store: &Arc<MemoryAppStore>) {
 /// The plugin is listed while it loads and taken off when the load returns
 /// (here with an error).
 #[test]
+#[cfg_attr(windows, ignore = "the spy compiler is a #!/bin/sh script")]
 fn a_load_is_listed_while_it_runs_and_cleared_when_it_returns() {
     let d = dirs();
     let store = Arc::new(MemoryAppStore::default());

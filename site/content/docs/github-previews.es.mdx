@@ -3,18 +3,18 @@ title: Vistas previas de GitHub
 description: Vistas previas de pull requests, issues, commits y archivos de GitHub con tu GitHub CLI local; responde, revisa o crea una issue desde un mensaje.
 ---
 
-**GitHub previewer** convierte los enlaces de GitHub en los mensajes en vistas
-previas. Es un complemento oficial, pero no forma parte de Parla: la aplicación
+El complemento **GitHub** convierte los enlaces de GitHub en los mensajes en vistas
+previas. Es oficial, pero no forma parte de Parla: la aplicación
 solo incluye su ficha de catálogo. Habla con GitHub a través de tu `gh` local,
 con tu propia sesión, y Parla nunca ve ni guarda un token de GitHub.
 
 ## Instalarlo
 
-Abre **Ajustes > Complementos**, busca **GitHub previewer** en la sección
+Abre **Ajustes > Complementos**, busca **GitHub** en la sección
 **Vistas previas de enlaces** y elige **Instalar**. Como con GIPHY y KLIPY, Parla
-descarga el paquete del complemento del lanzamiento de Parla en GitHub
-correspondiente a la versión que estás usando, comprueba su suma de verificación
-SHA-256 y solo entonces lo instala. Una descarga que no coincide no instala nada.
+busca el complemento en el índice firmado de complementos, descarga su paquete
+del lanzamiento propio del complemento en GitHub, comprueba su suma de
+verificación SHA-256 y solo entonces lo instala. Una descarga que no coincide no instala nada.
 Si no se encuentra `gh`, **Instalar** permanece desactivado hasta que instales la
 CLI de GitHub o indiques su ruta en la tarjeta.
 
@@ -64,7 +64,7 @@ de mise y asdf (`~/.local/share/mise/shims`, o `$MISE_DATA_DIR/shims`;
 desde el Finder no ve el `PATH` de tu shell, así que estas carpetas se buscan
 aunque tu terminal encuentre `gh` en otro sitio. La ruta absoluta resuelta se
 muestra con la etiqueta **gh encontrado en**. Una ruta que definas en Ajustes
-prevalece sobre todas: `plugins.github-previewer.exec.gh` debe ser una ruta
+prevalece sobre todas: `plugins.github.exec.gh` debe ser una ruta
 absoluta (un `~/` inicial es tu carpeta personal) a un archivo ejecutable; una
 ruta relativa, un archivo que no existe, una carpeta o un archivo que no sea
 ejecutable se rechaza con un error bajo el campo que dice cuál es el problema, y
@@ -119,8 +119,8 @@ visor muestra lo que la tarjeta ya cargó, así que una tarjeta recortada por
 
 Un mensaje muestra por sí solo tarjetas para sus tres primeros enlaces. Cuando
 tiene más enlaces de GitHub, su menú de acciones (**Más acciones** en la barra
-flotante, o Intro sobre un mensaje seleccionado) tiene una sección **GitHub
-previewer** con **Mostrar las vistas previas de los enlaces**, que dibuja
+flotante, o Intro sobre un mensaje seleccionado) tiene una sección **GitHub**
+con **Mostrar las vistas previas de los enlaces**, que dibuja
 tarjetas también para los demás, hasta seis por mensaje. La opción solo aparece
 mientras el complemento está instalado y activado, y solo mientras un enlace
 que puede previsualizar no tiene tarjeta. La misma sección tiene
@@ -266,7 +266,7 @@ como máximo. **Open on GitHub** abre el pull request en tu navegador.
 
 El menú de acciones de un mensaje (**Más acciones** en la barra flotante, o
 Intro sobre un mensaje seleccionado) tiene **Crear una incidencia a partir del
-mensaje** en su sección **GitHub previewer**. La opción solo aparece mientras el
+mensaje** en su sección **GitHub**. La opción solo aparece mientras el
 complemento está instalado y activado y Parla encuentra `gh`.
 
 Abre el panel **New issue**, rellenado a partir del mensaje. Todavía no se envía
@@ -310,11 +310,17 @@ código de los archivos enlazados**, y un control de pasos para **Líneas máxim
 Los valores por defecto y el rango de 5 a 200 proceden del manifiesto del
 complemento:
 
-| Clave                                         | Qué hace                                                        |
-| --------------------------------------------- | --------------------------------------------------------------- |
-| `plugins.github-previewer.config.auto_expand` | Activado por defecto; si se desactiva, muestra **Vista previa** |
-| `plugins.github-previewer.config.show_code`   | Activado por defecto; si se desactiva, muestra solo metadatos   |
-| `plugins.github-previewer.config.max_lines`   | Líneas mostradas a la vez, de 5 a 200; 40 por defecto           |
+| Clave                               | Qué hace                                                        |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `plugins.github.config.auto_expand` | Activado por defecto; si se desactiva, muestra **Vista previa** |
+| `plugins.github.config.show_code`   | Activado por defecto; si se desactiva, muestra solo metadatos   |
+| `plugins.github.config.max_lines`   | Líneas mostradas a la vez, de 5 a 200; 40 por defecto           |
+
+El id del complemento antes era `github-previewer`. Si lo instalaste con ese id,
+Parla lo pasa a `github` la próxima vez que carga tus complementos: instala el
+paquete nuevo con los permisos que ya aceptaste, conserva tus ajustes, tu ruta
+de `gh` y si estaba activado, y quita el antiguo. Si la descarga falla, Parla lo
+vuelve a intentar en el siguiente arranque.
 
 ## Desinstalarlo
 

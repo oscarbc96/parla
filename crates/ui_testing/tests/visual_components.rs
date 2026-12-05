@@ -1,5 +1,4 @@
 //! one golden image per component state, light and dark.
-#![cfg(not(target_os = "windows"))]
 
 use gpui::{AnyElement, AppContext as _, IntoElement as _, ParentElement as _, Styled as _};
 use themes::ActiveTheme as _;
@@ -268,13 +267,9 @@ fn plugin_denied_toast() {
         let opts = StageOptions {
             toasts: Some(Box::new(|cx| {
                 vec![
-                    parla::plugins::denied::toast(
-                        "github-previewer",
-                        "network: api.example.com",
-                        cx,
-                    )
-                    // The headless clock may run on while the frame settles.
-                    .timeout(std::time::Duration::from_secs(24 * 3600)),
+                    parla::plugins::denied::toast("github", "network: api.example.com", cx)
+                        // The headless clock may run on while the frame settles.
+                        .timeout(std::time::Duration::from_secs(24 * 3600)),
                 ]
             })),
             ..Default::default()
@@ -1552,8 +1547,8 @@ fn confirm_write_plugin_command() {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let req = write_confirm::WriteRequest::command(
             write_confirm::Requester::Plugin {
-                id: Arc::from("github-previewer"),
-                name: Arc::from("GitHub previewer"),
+                id: Arc::from("github"),
+                name: Arc::from("GitHub"),
                 source: write_confirm::PluginSource::Registry,
             },
             "gh",
@@ -1605,7 +1600,7 @@ fn plugin_window() {
                 app.new(|cx| {
                     let mut panel = components::PluginPanel::new(
                         "pull-request".into(),
-                        "GitHub previewer".into(),
+                        "GitHub".into(),
                         "#385 Parla Light and Parla Dark as defaults".into(),
                         cx,
                     );
@@ -1631,7 +1626,7 @@ fn plugin_window() {
     }
 }
 
-/// The GitHub previewer's "New issue" panel, at the width of a side panel:
+/// The GitHub plugin's "New issue" panel, at the width of a side panel:
 /// the form "Create issue from message" opens, filled in from the message.
 #[test]
 fn plugin_panel_issue() {
@@ -1644,8 +1639,8 @@ fn plugin_panel_issue() {
             move |_, app| {
                 app.new(|cx| {
                     let mut panel = components::PluginPanel::new(
-                        "github-previewer:1".into(),
-                        "GitHub previewer".into(),
+                        "github:1".into(),
+                        "GitHub".into(),
                         "New issue".into(),
                         cx,
                     );
@@ -2049,7 +2044,7 @@ fn settings_github_previewer() {
     }
 }
 
-/// Settings › Plugins scrolled to the GitHub previewer's path field and
+/// Settings › Plugins scrolled to the GitHub plugin's path field and
 /// status line, with the card's `gh` facts pinned to `state`.
 fn github_card_scrolled(name: &str, state: parla::settings_window::GithubExecState) {
     for v in Variant::defaults() {
@@ -2154,7 +2149,7 @@ fn settings_github_previewer_stopped() {
                     enabled: true,
                 });
                 cx.set_global(parla::settings_window::PinnedPluginStops(vec![(
-                    "github-previewer".into(),
+                    "github".into(),
                     parla::plugins::PluginStop {
                         reason: parla::plugins::FailureReason::MemoryLimit,
                         memory_mb: 16,
@@ -2194,7 +2189,7 @@ fn settings_github_previewer_installed() {
 }
 
 /// Settings › Plugins scrolled to the GIF providers (board SettingsPlugins):
-/// the installed GitHub previewer's version, the tab order with My GIFs and
+/// the installed GitHub plugin's version, the tab order with My GIFs and
 /// its arrows, and the My GIFs folder. Every value is pinned: the previewer's
 /// state, the catalog, and a folder path in the seeded settings (no folder
 /// is read).
@@ -2271,7 +2266,7 @@ const SETTINGS_GIF_SCROLL: f32 = 1990.0;
 
 /// The plugin browser over Settings › Plugins on Discover (board
 /// PluginRegistry): the category nav with counts, the search field and one
-/// card per official plugin. The GitHub previewer is pinned as installed, so
+/// card per official plugin. The GitHub plugin is pinned as installed, so
 /// the golden shows both Install and Installed.
 #[test]
 fn settings_plugin_browser() {
@@ -2285,8 +2280,8 @@ fn settings_plugin_browser() {
                 installed: true,
                 enabled: true,
             });
-            // Packaged or not, the golden is the same (CI's UI job does not
-            // run plugins:package before building).
+            // With or without the plugin index, the golden is the same
+            // (the UI job fetches no index).
             cx.set_global(parla::settings_window::PinnedCatalogPackaged);
         });
         let w = h.open_sized(
@@ -4121,8 +4116,10 @@ fn picture_avatar_corners_are_rounded() {
         h.settle();
         let img = h.capture(w.into()).unwrap();
         let centre = *img.get_pixel(img.width() / 2, img.height() / 2);
-        // Inside the corner arc, where a square-clipped picture still reaches.
-        let corner = *img.get_pixel(8, 8);
+        // Inside the corner arc, where a square-clipped picture still reaches:
+        // 4 logical pixels in, at the variant's scale (2x on macOS, 1x on Linux).
+        let probe = (4.0 * v.scale) as u32;
+        let corner = *img.get_pixel(probe, probe);
         assert_eq!(centre, Rgba([200, 90, 60, 255]), "picture at the centre");
         assert_ne!(corner, centre, "the picture must not reach the corner");
     }
@@ -4130,9 +4127,11 @@ fn picture_avatar_corners_are_rounded() {
 
 /// Counts the blue corner patches of the test pictures (`edge-*` in the
 /// stage's fetcher) that stay square: a patch whose bounding box has all four
-/// corners blue was not clipped by the avatar's rounded edge. Returns
-/// `(patches, square_patches)`.
-fn square_picture_corners(img: &image::RgbaImage) -> (usize, usize) {
+/// corners blue was not clipped by the avatar's rounded edge. Patches under
+/// 10 logical square pixels (40 device pixels at 2x, 10 at 1x) are noise.
+/// Returns `(patches, square_patches)`.
+fn square_picture_corners(img: &image::RgbaImage, scale: f32) -> (usize, usize) {
+    let min_pixels = (10.0 * scale * scale) as usize;
     let blue = |x: u32, y: u32| {
         let p = img.get_pixel(x, y).0;
         p[2] > 90 && p[2] < 150 && p[0] < 30 && p[1] < 30
@@ -4165,7 +4164,7 @@ fn square_picture_corners(img: &image::RgbaImage) -> (usize, usize) {
                     }
                 }
             }
-            if n < 40 {
+            if n < min_pixels {
                 continue;
             }
             patches += 1;
@@ -4182,7 +4181,7 @@ fn pictures_stay_inside_their_corners(name: &str, at_least: usize) {
         let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
         let s = scenario::by_name(name).unwrap_or_else(|| panic!("no scenario {name}"));
         let img = stage::capture(&mut h, s, StageOptions::default()).unwrap();
-        let (patches, square) = square_picture_corners(&img);
+        let (patches, square) = square_picture_corners(&img, v.scale);
         assert!(
             patches >= at_least,
             "{name}: only {patches} picture patches drawn"

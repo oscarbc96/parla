@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Repo configuration and tooling: the mise pins, the nextest profiles and the
@@ -60,7 +61,18 @@ describe("nextest profiles", () => {
     expect(cfg.profile.ci["fail-fast"]).toBe(false);
     expect(cfg.profile.perf["test-threads"]).toBe(1);
     expect(read("mise.toml")).toContain("--profile perf --run-ignored ignored-only");
-    expect(read(".github/workflows/ci.yml")).toContain("mise run test -- --profile ci --locked");
+    expect(read(".github/workflows/ci.yml")).toContain(`mise run test -- --profile "$TEST_PROFILE" --locked`);
+  });
+});
+
+describe("repo tooling tests", () => {
+  // The repo scripts are Unix tooling (fake `gh` shebang scripts, `:`-joined
+  // PATHs, GNU tar, the macOS release tasks), and the Linux job runs them, so
+  // the Windows test job skips them instead of failing on them.
+  test("test:repo runs bun test and skips itself on Windows", () => {
+    const task = (Bun.TOML.parse(read("mise.toml")) as any).tasks["test:repo"];
+    expect(task.run).toBe("bun test ./scripts");
+    expect(task.run_windows).toMatch(/^echo /);
   });
 });
 
@@ -163,11 +175,57 @@ describe("setup action", () => {
     expect(steps[prune].run).toMatch(/\[ -z "\$keep" \]/);
   });
 
+  test("only full installs use the mise cache, so each runner image has one entry", () => {
+    // mise-action hashes install_args into its key: a `tools: bun` job used to
+    // save a second, bun-only entry per OS beside the full one.
+    expect(steps[mise].with.install_args).toBe("${{ inputs.tools }}");
+    expect(steps[mise].with.cache).toBe("${{ inputs.tools == '' }}");
+  });
+
   test("it runs after mise installs the tools and before the Cargo cache", () => {
     expect(mise).toBeGreaterThan(-1);
     expect(cache).toBeGreaterThan(-1);
     expect(prune).toBeGreaterThan(mise);
     expect(prune).toBeLessThan(cache);
+  });
+});
+
+describe("packaging runs in release-build.yml, not ci.yml", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+  const setup = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const release = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+
+  test("ci.yml has no package job, output or cache entry", () => {
+    expect(ci.jobs.package).toBeUndefined();
+    expect(ci.jobs["ci-ok"].needs).not.toContain("package");
+    expect(ci.jobs.changes.outputs.package).toBeUndefined();
+    expect(read(".github/workflows/ci.yml")).not.toContain("package-fast");
+    expect(setup.inputs["release-profile"]).toBeUndefined();
+    expect(read(".github/actions/setup/action.yml")).not.toContain("CARGO_PROFILE_RELEASE");
+  });
+
+  test("a pull request that changes a packaging input runs the release build", () => {
+    const paths = release.on.pull_request.paths as string[];
+    for (const p of [
+      "crates/parla/macos/**",
+      "assets/icons/app/**",
+      "mise-tasks/release/**",
+      ".github/actions/**",
+      "crates/parla/Cargo.toml",
+      "crates/parla/build.rs",
+      "Cargo.toml",
+      "Cargo.lock",
+      "mise.toml",
+      ".github/workflows/release.yml",
+      ".github/workflows/release-build.yml",
+    ]) {
+      expect(paths, p).toContain(p);
+    }
+  });
+
+  test("a dispatch runs every part, like a push to main", () => {
+    const map = ci.jobs.changes.steps.find((s: any) => s.id === "map");
+    expect(map.run).toMatch(/\[ "\$EVENT" != pull_request \]/);
   });
 });
 
@@ -200,5 +258,294 @@ describe("site turbo tasks", () => {
     const key = read(".github/workflows/ci.yml").match(/key: turbo-.*/)![0];
     expect(key).toContain("'site/lighthouserc.cjs'");
     expect(key).toContain("'site/scripts/serve-dist.ts'");
+  });
+});
+
+describe("ci matrices", () => {
+  const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+  const nextest = Bun.TOML.parse(read(".config/nextest.toml")) as any;
+  const setupOf = (job: any) => job.steps.find((s: any) => s.uses === "./.github/actions/setup");
+
+  test("the Rust job is `test` (legs test-<os>) and the dependency job is `deps`", () => {
+    expect(ci.jobs.rust).toBeUndefined();
+    expect(ci.jobs.deny).toBeUndefined();
+    expect(ci.jobs.test.name).toBe("test-${{ matrix.os }}");
+    expect(ci.jobs.deps.name).toBe("deps-${{ matrix.ecosystem }}");
+    expect(ci.jobs["ci-ok"].needs).toEqual(["changes", "lint", "deps", "test", "ui", "site"]);
+    expect(read(".github/workflows/ci.yml")).not.toContain("cargo-deny");
+  });
+
+  test("deps runs one leg per changed ecosystem, listed by changes", () => {
+    expect(ci.jobs.changes.outputs.deps).toBe("${{ steps.map.outputs.deps }}");
+    expect(ci.jobs.deps.strategy.matrix.ecosystem).toBe("${{ fromJSON(needs.changes.outputs.deps) }}");
+    // An empty matrix is an error, so no leg means no job.
+    expect(ci.jobs.deps.if).toBe("needs.changes.outputs.deps != '[]'");
+    const step = (n: string) => ci.jobs.deps.steps.find((s: any) => s.name === n);
+    expect(step("Cargo deny").if).toBe("matrix.ecosystem == 'rust'");
+    expect(step("Cargo deny").run).toBe("mise exec -- cargo deny check");
+    expect(step("Site audit and licenses").if).toBe("matrix.ecosystem == 'site'");
+    expect(step("Site audit and licenses").run).toBe("mise run deny:site");
+  });
+
+  test("deny:site audits, installs and checks every npm license against deny.toml", () => {
+    const tasks = (Bun.TOML.parse(read("mise.toml")) as any).tasks;
+    expect(tasks["deny:site"].depends).toEqual(["site:install"]);
+    expect(tasks["deny:site"].run[0]).toMatch(/^bun audit/);
+    expect(tasks["deny:site"].run[1]).toBe("bun pm licenses --json | bun ../scripts/site-licenses.ts");
+    expect(tasks["deny:rust"].run).toBe("cargo deny check");
+    expect(tasks.deny.depends).toEqual(["deny:rust", "deny:site"]);
+  });
+
+  test("test runs the full suite on Linux, and only the OS-specific crates on macOS and Windows", () => {
+    const include = ci.jobs.test.strategy.matrix.include as { os: string; "test-profile": string }[];
+    expect(ci.jobs.test.strategy.matrix.os).toBeUndefined();
+    expect(include).toEqual([
+      { os: "ubuntu-latest", "test-profile": "ci" },
+      { os: "macos-latest", "test-profile": "ci-macos" },
+      { os: "windows-latest", "test-profile": "ci-windows" },
+    ]);
+    const steps = ci.jobs.test.steps.map((s: any) => s.run ?? "");
+    expect(steps).toContain("mise run clippy");
+    const test = ci.jobs.test.steps.find((s: any) => s.name === "Test");
+    expect(test.env.TEST_PROFILE).toBe("${{ matrix.test-profile }}");
+    expect(test.run).toBe('mise run test -- --profile "$TEST_PROFILE" --locked');
+    // Windows runs steps in PowerShell, where "$TEST_PROFILE" is an empty
+    // PowerShell variable, not the env var: nextest then gets `--profile ''`.
+    expect(test.shell).toBe("bash");
+  });
+
+  test("ui renders on macOS, Linux and Windows", () => {
+    expect(ci.jobs.ui.strategy.matrix.os).toEqual(["macos-latest", "ubuntu-latest", "windows-latest"]);
+  });
+
+  test("ui restores the test job's Cargo cache for its OS and never saves its own", () => {
+    // One debug entry per OS: test (a superset of what ui builds) saves it,
+    // under the key `rust` (the job's old id) so main's entries still serve.
+    expect(setupOf(ci.jobs.test).with["rust-cache-key"]).toBe("rust");
+    expect(setupOf(ci.jobs.ui).with["rust-cache-key"]).toBe("rust");
+    expect(setupOf(ci.jobs.ui).with["rust-cache-save"]).toBe("false");
+  });
+
+  test("ci-macos reports every failure and is killed when hung, like ci", () => {
+    const p = nextest.profile["ci-macos"];
+    expect(p["fail-fast"]).toBe(false);
+    expect(p["slow-timeout"]).toEqual(nextest.profile.ci["slow-timeout"]);
+  });
+
+  // The packages whose source or Cargo.toml matches `code`.
+  const packagesWith = (code: RegExp) => {
+    const { execSync } = require("node:child_process") as typeof import("node:child_process");
+    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml'`, { cwd: root, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean)
+      .filter((f) => code.test(read(f)));
+    const crateOf = (f: string) => f.match(/^(crates\/(?:providers\/[^/]+\/)?[^/]+)\//)![1];
+    return [...new Set(files.map(crateOf))].map(
+      (dir) => (Bun.TOML.parse(read(`${dir}/Cargo.toml`)) as any).package.name as string,
+    );
+  };
+  const missingFrom = (profile: string, packages: string[]) => {
+    const filter: string = nextest.profile[profile]["default-filter"];
+    return packages.filter((p) => !filter.includes(`package(${p})`));
+  };
+
+  test("ci-macos runs every crate with macOS-only code, so no test runs nowhere", () => {
+    const packages = packagesWith(/target_os = "macos"/);
+    expect(packages.length).toBeGreaterThan(0);
+    expect(missingFrom("ci-macos", packages)).toEqual([]);
+  });
+
+  test("ci-windows reports every failure and is killed when hung, like ci", () => {
+    const p = nextest.profile["ci-windows"];
+    expect(p["fail-fast"]).toBe(false);
+    expect(p["slow-timeout"]).toEqual(nextest.profile.ci["slow-timeout"]);
+  });
+
+  // Code gated on Windows, or on Unix (Windows takes the other branch), and
+  // Windows-only dependencies: `cfg(windows)`, `cfg!(unix)`, `cfg_attr(windows, ..)`,
+  // `cfg(not(unix))`, `target_os = "windows"`, `target_family = "unix"`.
+  test("ci-windows runs every crate with Windows- or Unix-gated code, so no test runs nowhere", () => {
+    const packages = packagesWith(
+      /cfg(?:_attr)?!?\(\s*(?:(?:all|any|not)\(\s*)*(?:windows|unix)\b|target_os = "windows"|target_family = "(?:windows|unix)"/,
+    );
+    expect(packages.length).toBeGreaterThan(0);
+    expect(missingFrom("ci-windows", packages)).toEqual([]);
+  });
+});
+
+// Only runs on main save a cache, like the Cargo cache: pull requests and tags
+// restore main's entries. A PR used to save its own mise, Bun and Turborepo
+// entries, which only served that PR and pushed main's out of the repo quota.
+describe("only main saves the mise, Bun and Turborepo caches", () => {
+  const MAIN = "${{ github.ref == 'refs/heads/main' }}";
+  const files = [".github/actions/setup/action.yml", ...readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`)];
+  const stepsOf = (doc: any): any[] =>
+    doc.runs ? doc.runs.steps : Object.values(doc.jobs ?? {}).flatMap((j: any) => j.steps ?? []);
+  const all = files.flatMap((f) => stepsOf(Bun.YAML.parse(read(f))).map((s: any) => [f, s] as const));
+  const uses = (prefix: string) => all.filter(([, s]) => (s.uses ?? "").startsWith(prefix));
+
+  test("no step uses actions/cache, which saves on every run", () => {
+    expect(uses("actions/cache@").map(([f, s]) => `${f}: ${s.name}`)).toEqual([]);
+  });
+
+  test("every cache save runs only on main", () => {
+    const saves = uses("actions/cache/save@");
+    expect(saves.length).toBe(2);
+    for (const [f, s] of saves) expect(`${f}: ${s.if}`).toContain("github.ref == 'refs/heads/main'");
+  });
+
+  test("Bun downloads and Turborepo restore before they save", () => {
+    const keyed = (path: string) => all.filter(([, s]) => s.with?.path === path).map(([, s]) => s.uses.split("@")[0]);
+    expect(keyed("~/.bun/install/cache")).toEqual(["actions/cache/restore", "actions/cache/save"]);
+    expect(keyed("site/.turbo/cache")).toEqual(["actions/cache/restore", "actions/cache/save"]);
+  });
+
+  test("mise-action saves its tool cache only on main", () => {
+    for (const [f, s] of uses("jdx/mise-action@")) {
+      if (s.with?.cache === false || s.with?.cache === "false") continue;
+      expect(`${f}: ${s.with?.cache_save}`).toBe(`${f}: ${MAIN}`);
+    }
+  });
+});
+
+describe("setup action cache and packages", () => {
+  const action = Bun.YAML.parse(read(".github/actions/setup/action.yml")) as any;
+  const step = (pred: (s: any) => boolean) => action.runs.steps.find(pred);
+
+  test("only main saves, and a job can opt out to restore another job's entry", () => {
+    expect(action.inputs["rust-cache-save"].default).toBe("true");
+    const cache = step((s) => (s.uses ?? "").startsWith("Swatinem/rust-cache"));
+    expect(cache.with["save-if"]).toBe("${{ github.ref == 'refs/heads/main' && inputs.rust-cache-save == 'true' }}");
+  });
+
+  test("Linux gets a software Vulkan driver only when a job asks for it", () => {
+    const apt = step((s) => s.name === "Install Linux system packages");
+    expect(apt.run).toContain("mesa-vulkan-drivers");
+    expect(action.inputs.vulkan.default).toBe("false");
+    expect(apt.env.VULKAN).toBe("${{ inputs.vulkan }}");
+  });
+
+  test("Windows gets a pinned, checksummed Vulkan loader and lavapipe only when a job asks for it", () => {
+    const win = step((s) => s.name === "Install Windows software Vulkan driver");
+    expect(win).toBeDefined();
+    expect(win.if).toBe("inputs.rust == 'true' && inputs.vulkan == 'true' && runner.os == 'Windows'");
+    expect(win.shell).toBe("bash");
+    // Exact versions and a SHA-256 for each download, checked before use.
+    expect(win.env.MESA_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(win.env.MESA_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(win.env.VULKAN_RT_VERSION).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    expect(win.env.VULKAN_RT_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(win.run).toContain("github.com/pal1000/mesa-dist-win/releases/download/$MESA_VERSION/");
+    expect(win.run).toContain("sdk.lunarg.com/sdk/download/$VULKAN_RT_VERSION/windows/");
+    expect(win.run).toContain("sha256sum -c");
+    expect(win.run.indexOf("sha256sum -c")).toBeLessThan(win.run.indexOf("7z e "));
+    // The runner is elevated, and an elevated loader ignores VK_DRIVER_FILES and
+    // VK_ICD_FILENAMES: the ICD is registered where an installed driver would be.
+    expect(win.run).toContain("reg add 'HKLM\\SOFTWARE\\Khronos\\Vulkan\\Drivers'");
+    expect(win.run).not.toContain("GITHUB_ENV");
+    // The loader goes where LoadLibrary finds it without a GITHUB_PATH write (zizmor github-env).
+    expect(win.run).toMatch(/System32[\s\S]*cp vulkan-1\.dll/);
+    expect(win.run).not.toContain("GITHUB_PATH");
+    // Fails the job when the loader cannot see lavapipe, rather than at the first visual test.
+    expect(win.run).toContain("vulkaninfo");
+  });
+
+  test("only the jobs that render install the Vulkan driver", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    const visual = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
+    const setups = (wf: any) =>
+      Object.entries(wf.jobs).flatMap(([name, job]: [string, any]) =>
+        (job.steps ?? []).filter((s: any) => s.uses === "./.github/actions/setup").map((s: any) => [name, s.with?.vulkan]),
+      );
+    const vulkan = [...setups(ci), ...setups(visual)].filter(([, v]) => v === "true").map(([n]) => n);
+    expect(vulkan.sort()).toEqual(["render", "ui"]);
+  });
+
+  test("Windows runs mise file tasks with bash and builds OpenSSL with a native Perl", () => {
+    const win = step((s) => s.name === "Windows settings");
+    expect(win.if).toBe("inputs.rust == 'true' && runner.os == 'Windows'");
+    expect(win.run).toContain("MISE_WINDOWS_DEFAULT_FILE_SHELL_ARGS=bash");
+    // Inline tasks too: cmd keeps single quotes, so clippy's
+    // `--exclude 'test-guest-*'` matched nothing on Windows.
+    expect(win.run).toContain("MISE_WINDOWS_DEFAULT_INLINE_SHELL_ARGS=bash -c -o errexit");
+    expect(win.run).toContain("OPENSSL_SRC_PERL=");
+  });
+});
+
+describe("visual baselines workflow", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/visual-baselines.yml")) as any;
+  const render = wf.jobs.render;
+
+  test("renders each OS in one matrix, one OS when the dispatch names it", () => {
+    expect(wf.on.workflow_dispatch.inputs.os.options).toEqual(["all", "macos-latest", "ubuntu-latest", "windows-latest"]);
+    expect(render["runs-on"]).toBe("${{ matrix.os }}");
+    expect(render.strategy.matrix.os).toContain("fromJSON(");
+    expect(render.strategy.matrix.os).toContain('["macos-latest","ubuntu-latest","windows-latest"]');
+  });
+
+  test("site shots come from the macOS baselines only, and each OS uploads its own artifact", () => {
+    const shots = render.steps.find((s: any) => s.name === "Render site shots");
+    expect(shots.if).toBe("runner.os == 'macOS'");
+    const upload = render.steps.find((s: any) => s.name === "Upload changed baselines");
+    expect(upload.with.name).toBe("baselines-${{ github.run_id }}-${{ runner.os }}");
+  });
+
+  test("collecting changed files keeps the last one in the list", () => {
+    // The action's list has no trailing newline; `while read` used to drop its last file.
+    const collect = render.steps.find((s: any) => s.name === "Collect changed files");
+    const dir = mkdtempSync(join(tmpdir(), "collect-"));
+    const temp = join(dir, "temp");
+    mkdirSync(join(dir, "b"), { recursive: true });
+    writeFileSync(join(dir, "b/one.png"), "1");
+    writeFileSync(join(dir, "b/two.png"), "2");
+    const r = Bun.spawnSync(["bash", "-c", collect.run], {
+      cwd: dir,
+      env: { ...process.env, CHANGED: "b/one.png b/two.png", RUNNER_TEMP: temp, GITHUB_OUTPUT: join(dir, "out"), GITHUB_STEP_SUMMARY: join(dir, "summary") },
+    });
+    expect(r.exitCode).toBe(0);
+    expect(existsSync(join(temp, "baselines/b/one.png"))).toBe(true);
+    expect(existsSync(join(temp, "baselines/b/two.png"))).toBe(true);
+    expect(readFileSync(join(dir, "out"), "utf8")).toBe("count=2\n");
+  });
+
+  test("it restores the test job's cache for its OS and never saves", () => {
+    const setup = render.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("rust");
+    expect(setup.with["rust-cache-save"]).toBe("false");
+  });
+});
+
+describe("release build cache warming", () => {
+  const wf = Bun.YAML.parse(read(".github/workflows/release-build.yml")) as any;
+
+  test("main warms the per-target release caches when a build input changes", () => {
+    expect(wf.on.push.branches).toEqual(["main"]);
+    for (const p of ["Cargo.lock", "Cargo.toml", "mise.toml", ".cargo/**", ".github/actions/setup/**"]) {
+      expect(wf.on.push.paths).toContain(p);
+    }
+  });
+
+  test("a push runs only macos-build; nothing else builds, signs or publishes", () => {
+    for (const job of ["macos-bundle", "linux-build", "windows-build"]) {
+      expect(wf.jobs[job].if, job).toBe("github.event_name != 'push'");
+    }
+    expect(wf.jobs.plugins).toBeUndefined();
+    expect(wf.jobs["macos-build"].if).toBeUndefined();
+    // Downstream jobs need macos-bundle (skipped on push) or are tag-only.
+    expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
+    expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
+  });
+
+  test("one Cargo cache entry per target, the same key on main and tags", () => {
+    expect(wf.jobs["macos-build"].strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+    const setup = wf.jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    // Linux and Windows build both architectures: one entry per target there too.
+    for (const job of ["linux-build", "windows-build"]) {
+      const targets = wf.jobs[job].strategy.matrix.include.map((m: any) => m.target);
+      expect(targets.length, job).toBe(2);
+      const s = wf.jobs[job].steps.find((x: any) => x.uses === "./.github/actions/setup");
+      expect(s.with["rust-cache-key"], job).toBe("release-${{ matrix.target }}");
+    }
   });
 });

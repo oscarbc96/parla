@@ -1,0 +1,58 @@
+#!/bin/sh
+#MISE description="Write a .minisig next to each Linux and Windows package: release:package-sign -- <dir> [<version>]"
+# Signs every Parla-<version>-linux-<arch>.deb and .AppImage and
+# Parla-<version>-windows-<arch>-setup.exe in <dir> with release:update-sign
+# (the update key, PARLA_UPDATE_SECRET_KEY and PARLA_UPDATE_PUBLIC_KEY), so a
+# user can check a download with `minisign -V`. Other files are left alone.
+# Without <version> (a pull request build, named after the Cargo version) it
+# signs every such package and reads each one's version from its name.
+# No key: nothing is signed, and the log and job summary say so. No package: exit 0.
+set -eu
+set +x
+umask 077
+
+for arg do
+  shift
+  [ "$arg" = "--" ] && continue
+  set -- "$@" "$arg"
+done
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: mise run release:package-sign -- <dir> [<version>]" >&2
+  exit 2
+fi
+
+dir=$1
+want=${2:-*}
+here=$(dirname "$0")
+
+if [ ! -d "$dir" ]; then
+  echo "directory not found: $dir" >&2
+  exit 1
+fi
+
+if [ -z "${PARLA_UPDATE_SECRET_KEY:-}" ]; then
+  msg="no update signing key; the Linux and Windows packages have no .minisig"
+  echo "$msg" >&2
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  exit 0
+fi
+
+n=0
+# $want is a version or the glob `*`, unquoted on purpose.
+for f in "$dir"/Parla-$want-linux-*.deb "$dir"/Parla-$want-linux-*.AppImage "$dir"/Parla-$want-windows-*-setup.exe; do
+  [ -f "$f" ] || continue
+  version=${f##*/Parla-}
+  version=${version%-linux-*}
+  version=${version%-windows-*}
+  sh "$here/update-sign" "$f" "$version"
+  n=$((n + 1))
+done
+
+if [ "$n" -eq 0 ]; then
+  echo "no Linux or Windows packages in $dir"
+  exit 0
+fi
+echo "signed $n packages"

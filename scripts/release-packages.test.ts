@@ -4,7 +4,7 @@
 // build happens), the packager config they rely on, and the release workflow
 // jobs that run them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,11 +27,11 @@ function run(args: string[], env: Record<string, string | undefined>) {
 }
 
 /**
- * A throwaway repo root (found through the git shim) with the committed icons
- * and plugin index, and shims for git, cargo and mise. `cargo packager` writes
+ * A throwaway repo root (found through the git shim) with the committed icons,
+ * and shims for git, cargo and mise. `cargo packager` writes
  * the file names cargo-packager 0.11.8 gives each format.
  */
-function repoWithShims(opts: { icons?: boolean; index?: boolean } = {}) {
+function repoWithShims(opts: { icons?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "parla-release-pkg-"));
   const repo = join(dir, "repo");
   const bin = join(dir, "bin");
@@ -43,10 +43,6 @@ function repoWithShims(opts: { icons?: boolean; index?: boolean } = {}) {
       writeFileSync(join(repo, `assets/icons/app/icon-${px}.png`), "png");
     }
     writeFileSync(join(repo, "assets/icons/app/icon.ico"), "ico");
-  }
-  if (opts.index !== false) {
-    mkdirSync(join(repo, "target/plugins/packages"), { recursive: true });
-    writeFileSync(join(repo, "target/plugins/packages/index.json"), "[]");
   }
   const tools: Record<string, string> = {
     git: `printf '%s\\n' ${sh(repo)}\n`,
@@ -133,7 +129,8 @@ exit 0
     const build = calls.findIndex((l) => l.startsWith("cargo build "));
     const pack = calls.findIndex((l) => l.startsWith("cargo packager "));
     expect(build).toBeLessThan(pack);
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-amd64.deb"))).toBe(true);
+    // Named like the macOS dmgs: Parla-<version>-<os>-<x86_64|arm64>.
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-x86_64.deb"))).toBe(true);
     expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage"))).toBe(true);
     expect(calls.some((l) => l.startsWith("mise "))).toBe(false);
   });
@@ -145,8 +142,11 @@ exit 0
       PARLA_LINUX_TARGET: "aarch64-unknown-linux-gnu",
     });
     expect(out.code, out.stderr).toBe(0);
+    expect(t.calls().filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-unknown-linux-gnu",
+    ]);
     expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-arm64.deb"))).toBe(true);
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-aarch64.AppImage"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-linux-arm64.AppImage"))).toBe(true);
   });
 
   test("rejects a target it has no package names for, before building", () => {
@@ -156,14 +156,13 @@ exit 0
     expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
-  test("packs the official plugins first when no index was downloaded", () => {
-    const t = repoWithShims({ index: false });
-    const out = run(["sh", join(root, "scripts/release/linux.sh")], t.env);
-    expect(out.code, out.stderr).toBe(0);
-    const calls = t.calls();
-    const pack = calls.indexOf("mise run plugins:package");
-    expect(pack).toBeGreaterThanOrEqual(0);
-    expect(pack).toBeLessThan(calls.findIndex((l) => l.startsWith("cargo build ")));
+  test("packs no plugins: the app installs them from the signed plugin index", () => {
+    for (const script of ["linux.sh", "windows.sh"]) {
+      const t = repoWithShims();
+      const out = run(["sh", join(root, "scripts/release", script)], t.env);
+      expect(out.code, out.stderr).toBe(0);
+      expect(t.calls(), script).not.toContain("mise run client-plugins:package");
+    }
   });
 
   test("renders the app icons when one is missing", () => {
@@ -186,8 +185,28 @@ describe("release:windows", () => {
     expect(calls.find((l) => l.startsWith("cargo packager "))).toBe(
       `cargo packager -p parla --release --formats nsis --target x86_64-pc-windows-msvc --out-dir ${t.repo}/target/release-assets`,
     );
-    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-x64-setup.exe"))).toBe(true);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe"))).toBe(true);
     expect(calls.some((l) => l.startsWith("cargo run "))).toBe(false);
+  });
+
+  test("PARLA_WINDOWS_TARGET=aarch64 builds and names the arm64 installer", () => {
+    const t = repoWithShims();
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], {
+      ...t.env,
+      PARLA_WINDOWS_TARGET: "aarch64-pc-windows-msvc",
+    });
+    expect(out.code, out.stderr).toBe(0);
+    expect(t.calls().filter((l) => l.startsWith("cargo build "))).toEqual([
+      "cargo build --release -p parla --target aarch64-pc-windows-msvc",
+    ]);
+    expect(existsSync(join(t.repo, "target/release-assets/Parla-1.2.3-windows-arm64-setup.exe"))).toBe(true);
+  });
+
+  test("rejects a target it has no installer name for, before building", () => {
+    const t = repoWithShims();
+    const out = run(["sh", join(root, "scripts/release/windows.sh")], { ...t.env, PARLA_WINDOWS_TARGET: "i686-pc-windows-msvc" });
+    expect(out.code).toBe(1);
+    expect(t.calls().some((l) => l.startsWith("cargo "))).toBe(false);
   });
 
   test("renders the icons when icon.ico is missing (the installer and exe icon)", () => {
@@ -225,18 +244,23 @@ describe("platform release tasks", () => {
 });
 
 describe("windows build environment", () => {
-  test("the Windows job configures the vendored OpenSSL with Strawberry Perl", () => {
+  test("every Windows Rust job configures the vendored OpenSSL with Strawberry Perl", () => {
     // v0.0.4: openssl-src ran Git for Windows' Perl and failed in Params/Check.pm.
-    const wf = read(".github/workflows/release-build.yml");
-    const win = wf.slice(wf.indexOf("\n  windows:\n"));
-    expect(win.slice(0, win.indexOf("\n    steps:"))).toContain(
-      "OPENSSL_SRC_PERL: C:\\Strawberry\\perl\\bin\\perl.exe",
+    // The setup action sets it for every Windows job with a Rust build.
+    const action = read(".github/actions/setup/action.yml");
+    const win = action.slice(action.indexOf("- name: Windows settings"));
+    expect(win.slice(0, win.indexOf("\n    - name:", 10))).toContain(
+      "OPENSSL_SRC_PERL=C:\\Strawberry\\perl\\bin\\perl.exe",
     );
+    const wf = read(".github/workflows/release-build.yml");
+    expect(wf.slice(wf.indexOf("\n  windows-build:\n"))).toContain("uses: ./.github/actions/setup");
   });
 });
 
 describe("release workflow", () => {
   const wf = read(".github/workflows/release-build.yml");
+  const TAG = "startsWith(github.ref, 'refs/tags/client-v')";
+  const NOT_TAG = "${{ !startsWith(github.ref, 'refs/tags/client-v') }}";
   /** The text of one job, from its key to the next top-level job key. */
   const job = (name: string) => {
     const m = wf.match(new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z-]+:\\n|$)`));
@@ -244,35 +268,216 @@ describe("release workflow", () => {
     return m![1];
   };
 
-  test("the linux job builds on Ubuntu with release:linux and uploads the packages and their SBOM", () => {
-    const j = job("linux");
-    expect(j).toContain("runs-on: ubuntu-");
-    expect(j).toContain("mise run release:linux");
-    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-unknown-linux-gnu");
-    expect(j).toContain("mise run release:sbom");
-    expect(j).toContain("name: release-linux");
-    expect(j).toContain("Parla-*-linux-amd64.deb");
-    expect(j).toContain("Parla-*-linux-x86_64.AppImage");
-    expect(j).toContain("Parla-*-x86_64-unknown-linux-gnu.cdx.json");
-    // The same plugin packages as the macOS build, which publishes them.
-    expect(j).toContain("needs: build");
-    expect(j).toContain("name: release-plugins");
+  const jobs = (Bun.YAML.parse(wf) as any).jobs;
+
+  test("linux-build builds x86_64 and arm64 on native Ubuntu runners, each with its own cache and artifact", () => {
+    const j = jobs["linux-build"];
+    expect(j.name).toBe("linux-build-${{ matrix.arch }}");
+    expect(j.strategy["fail-fast"]).toBe(false);
+    expect(j.strategy.matrix.include).toEqual([
+      { arch: "x86_64", target: "x86_64-unknown-linux-gnu", runner: "ubuntu-22.04" },
+      { arch: "arm64", target: "aarch64-unknown-linux-gnu", runner: "ubuntu-22.04-arm" },
+    ]);
+    expect(j["runs-on"]).toBe("${{ matrix.runner }}");
+    const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    const build = j.steps.find((s: any) => /release:linux/.test(s.run ?? ""));
+    expect(build.run).toBe("mise run release:linux");
+    expect(build.env.PARLA_LINUX_TARGET).toBe("${{ matrix.target }}");
+    expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    const sbom = j.steps.find((s: any) => /release:sbom/.test(s.run ?? ""));
+    expect(sbom.env.PARLA_SBOM_TARGET).toBe("${{ matrix.target }}");
+    const up = j.steps.find((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(up.with.name).toBe("release-linux-${{ matrix.arch }}");
+    expect(up.with["if-no-files-found"]).toBe("error");
+    expect(up.with.path.trim().split("\n")).toEqual([
+      "target/release-assets/Parla-*-linux-${{ matrix.arch }}.deb",
+      "target/release-assets/Parla-*-linux-${{ matrix.arch }}.AppImage",
+      "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
+    ]);
+    // Nothing to wait for: plugins are not built into the app.
+    expect(j.needs).toBeUndefined();
+    expect(JSON.stringify(j)).not.toContain("release-client-plugins");
   });
 
-  test("the windows job builds on Windows with release:windows and uploads the installer and its SBOM", () => {
-    const j = job("windows");
-    expect(j).toContain("runs-on: windows-");
-    expect(j).toContain("mise run release:windows");
-    expect(j).toContain("PARLA_SBOM_TARGET: x86_64-pc-windows-msvc");
-    expect(j).toContain("mise run release:sbom");
-    expect(j).toContain("name: release-windows");
-    expect(j).toContain("Parla-*-windows-x64-setup.exe");
-    expect(j).toContain("Parla-*-x86_64-pc-windows-msvc.cdx.json");
-    expect(j).toContain("needs: build");
+  test("windows-build builds x86_64 and arm64 on native Windows runners, each with its own cache and artifact", () => {
+    const j = jobs["windows-build"];
+    expect(j.name).toBe("windows-build-${{ matrix.arch }}");
+    expect(j.strategy["fail-fast"]).toBe(false);
+    expect(j.strategy.matrix.include).toEqual([
+      { arch: "x86_64", target: "x86_64-pc-windows-msvc", runner: "windows-2025" },
+      { arch: "arm64", target: "aarch64-pc-windows-msvc", runner: "windows-11-arm" },
+    ]);
+    expect(j["runs-on"]).toBe("${{ matrix.runner }}");
+    const setup = j.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
+    const build = j.steps.find((s: any) => /release:windows/.test(s.run ?? ""));
+    expect(build.run).toBe("mise run release:windows");
+    expect(build.env.PARLA_WINDOWS_TARGET).toBe("${{ matrix.target }}");
+    expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    const sbom = j.steps.find((s: any) => /release:sbom/.test(s.run ?? ""));
+    expect(sbom.env.PARLA_SBOM_TARGET).toBe("${{ matrix.target }}");
+    const up = j.steps.find((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
+    expect(up.with.name).toBe("release-windows-${{ matrix.arch }}");
+    expect(up.with["if-no-files-found"]).toBe("error");
+    expect(up.with.path.trim().split("\n")).toEqual([
+      "target/release-assets/Parla-*-windows-${{ matrix.arch }}-setup.exe",
+      "target/release-assets/Parla-*-${{ matrix.target }}.cdx.json",
+    ]);
+    expect(j.needs).toBeUndefined();
   });
 
-  test("the macOS build hands the plugin index to the other platforms", () => {
-    expect(job("build")).toContain("target/plugins/packages/index.json");
+  test("a client tag build fails early when the plugin index public key is empty", () => {
+    // Without the key the app could never verify the plugin index, so a
+    // release would ship with no way to install official plugins.
+    const jobs = (Bun.YAML.parse(wf) as any).jobs;
+    for (const name of ["macos-build", "linux-build", "windows-build"]) {
+      const steps = jobs[name].steps as any[];
+      const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
+      expect(guard, name).toBeGreaterThan(-1);
+      const step = steps[guard];
+      expect(step.if, name).toBe("startsWith(github.ref, 'refs/tags/client-v')");
+      expect(step.shell, name).toBe("bash");
+      expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY, name).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+      expect(step.run, name).toContain('[ -z "${PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY:-}" ]');
+      const build = steps.findIndex((s) => /release:(app|linux|windows)/.test(s.run ?? ""));
+      expect(guard, name).toBeLessThan(build);
+      const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+      expect(empty.exitCode, name).not.toBe(0);
+      const set = Bun.spawnSync(["bash", "-c", step.run], {
+        env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: "RWQkey" },
+      });
+      expect(set.exitCode, name).toBe(0);
+    }
+  });
+
+  describe("parallel macOS build", () => {
+    const jobs = (Bun.YAML.parse(wf) as any).jobs;
+    const uses = (j: any, action: string) => j.steps.filter((s: any) => (s.uses ?? "").startsWith(action));
+    const download = (j: any, name: string) =>
+      uses(j, "actions/download-artifact").find((s: any) => s.with.name === name);
+
+    test("no plugin packages are built or downloaded; the release is checked before compiling", () => {
+      expect(jobs.plugins).toBeUndefined();
+      for (const name of ["macos-build", "linux-build", "windows-build", "publish"]) {
+        expect(download(jobs[name], "release-client-plugins"), name).toBeUndefined();
+        expect(JSON.stringify(jobs[name]), name).not.toContain("PARLA_PREBUILT_CLIENT_PLUGINS");
+      }
+      for (const name of ["macos-build", "linux-build", "windows-build"]) {
+        expect(jobs[name].needs, name).toBeUndefined();
+      }
+      const steps = jobs["macos-build"].steps;
+      const at = (re: RegExp) => steps.findIndex((s: any) => re.test(s.run ?? ""));
+      expect(at(/release:version-check/)).toBeGreaterThanOrEqual(0);
+      expect(at(/i18n:check/)).toBeGreaterThanOrEqual(0);
+      expect(at(/release:version-check/)).toBeLessThan(at(/release:app/));
+      expect(at(/i18n:check/)).toBeLessThan(at(/release:app/));
+    });
+
+    test("each architecture compiles on its own runner with its own Cargo cache", () => {
+      const b = jobs["macos-build"];
+      expect(b.strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+      const setup = b.steps.find((s: any) => s.uses === "./.github/actions/setup");
+      expect(setup.with["rust-cache-key"]).toContain("${{ matrix.target }}");
+      const build = b.steps.find((s: any) => /release:app/.test(s.run ?? ""));
+      expect(build.run).toBe("mise run release:app -- --binary");
+      expect(build.env.PARLA_RELEASE_TARGETS).toBe("${{ matrix.target }}");
+      expect(build.env.PARLA_UPDATE_PUBLIC_KEY).toBe("${{ vars.PARLA_UPDATE_PUBLIC_KEY }}");
+      expect(build.env.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY).toBe("${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+      const up = uses(b, "actions/upload-artifact");
+      expect(up.map((s: any) => s.with.name)).toEqual(["release-binary-${{ matrix.target }}"]);
+      expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
+    });
+
+    test("macos-bundle packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
+      const j = jobs["macos-bundle"];
+      expect(j.needs).toBe("macos-build");
+      for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
+        expect(download(j, `release-binary-${t}`)?.with.path, t).toBe(`target/${t}/release`);
+      }
+      const assemble = j.steps.find((s: any) => /release:app/.test(s.run ?? ""));
+      expect(assemble.run).toBe("mise run release:app -- --assemble");
+      expect(assemble.env?.PARLA_RELEASE_TARGETS ?? "aarch64-apple-darwin x86_64-apple-darwin").toBe(
+        "aarch64-apple-darwin x86_64-apple-darwin",
+      );
+      const names = uses(j, "actions/upload-artifact").map((s: any) => s.with.name);
+      expect(names).toEqual([
+        "release-app-arm64",
+        "release-app-x86_64",
+        "release-app-universal",
+        "release-sbom",
+      ]);
+      expect(jobs["macos-package"].needs).toBe("macos-bundle");
+      expect(jobs["macos-sign"]).toBeUndefined();
+      expect(jobs["macos-unsigned"]).toBeUndefined();
+    });
+
+    test("macos-package runs one job per variant, each with its own app, dmg and artifact", () => {
+      const j = jobs["macos-package"];
+      expect(j.name).toBe("macos-package-${{ matrix.variant }}");
+      expect(j.strategy.matrix.variant).toEqual(["arm64", "x86_64", "universal"]);
+      expect(j.env.VARIANT).toBe("${{ matrix.variant }}");
+      expect(download(j, "release-app-${{ matrix.variant }}")?.with.path).toBe("target/release-assets");
+      const text = JSON.stringify(j.steps);
+      expect(text).toContain("Parla-unsigned-${VARIANT}.zip");
+      expect(text).not.toContain("macos-universal");
+      const dmg = j.steps.filter((s: any) => /release:dmg/.test(s.run ?? ""));
+      expect(dmg.length).toBe(1);
+      expect(dmg[0].run).toContain('--variant "$VARIANT"');
+      expect(dmg[0].if).toBeUndefined();
+      for (const step of ["Notarize dmg", "Sign update", "Verify"]) {
+        const run = j.steps.find((x: any) => x.name === step).run;
+        expect(run, step).toContain("Parla-${VERSION}-macos-${VARIANT}.dmg");
+      }
+      const up = uses(j, "actions/upload-artifact");
+      expect(up.map((u: any) => u.with.name)).toEqual([
+        "release-signed-${{ matrix.variant }}",
+        "release-unsigned-dmg-${{ matrix.variant }}",
+      ]);
+      expect(up[0].with.path).toContain("Parla-*-macos-${{ matrix.variant }}.dmg.minisig");
+      expect(up[0].if).toBe(TAG);
+      expect(up[1].with.path).toBe("target/release-assets/Parla-*-macos-${{ matrix.variant }}.dmg");
+      expect(up[1].if).toBe(NOT_TAG);
+    });
+
+    test("macos-package signs, notarizes and update-signs only on client-v tags, in the release-client environment", () => {
+      const j = jobs["macos-package"];
+      expect(j.if).toBeUndefined();
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      const step = (name: string) => {
+        const s = j.steps.find((x: any) => x.name === name);
+        expect(s, name).toBeDefined();
+        return s;
+      };
+      for (const name of [
+        "Signing mode",
+        "Create signing keychain",
+        "Notarize app",
+        "Notarize dmg",
+        "Sign update",
+      ]) {
+        expect(step(name).if, name).toBe(TAG);
+      }
+      expect(step("Create throwaway self-signed certificate").if).toBe(NOT_TAG);
+      expect(step("Create throwaway signing keychain").if).toBe(NOT_TAG);
+      // Every step that reads a secret runs on a tag only.
+      for (const s of j.steps) {
+        if (JSON.stringify(s).includes("secrets.")) expect(s.if, s.name).toBe(TAG);
+      }
+      for (const name of ["Signing arguments", "Sign app", "Create dmg", "Verify", "Cleanup signing material"]) {
+        expect(step(name).if ?? "", name).not.toContain("refs/tags");
+      }
+      expect(step("Signing arguments").env.PARLA_SIGNING_MODE).toBe("${{ steps.mode.outputs.mode || 'self-signed' }}");
+    });
+
+    test("publish downloads all three signed variants and ships no plugin packages", () => {
+      const d = uses(jobs.publish, "actions/download-artifact").find((s: any) => s.with.pattern);
+      expect(d.with.pattern).toBe("release-signed-*");
+      expect(d.with["merge-multiple"]).toBe(true);
+      expect(d.with.path).toBe("target/release-assets");
+      const up = jobs.publish.steps.find((s: any) => s.name === "Upload release assets").run;
+      expect(up).not.toContain("parlaclientplugin");
+    });
   });
 
   /** The `run:` script of a step of `jobName`, dedented. */
@@ -290,27 +495,122 @@ describe("release workflow", () => {
       .join("\n");
   };
 
+  describe("package-sign", () => {
+    const j = jobs["package-sign"] ?? { steps: [] };
+    const uses = (job: any, action: string) => job.steps.filter((s: any) => (s.uses ?? "").startsWith(action));
+    const step = (name: string) => {
+      const s = j.steps.find((x: any) => x.name === name);
+      expect(s, name).toBeDefined();
+      return s;
+    };
+
+    test("signs the Linux and Windows packages on ubuntu once both builds finish, in release-client only on a tag", () => {
+      expect(j.needs).toEqual(["linux-build", "windows-build"]);
+      expect(j.if).toBe("${{ always() && github.event_name != 'push' }}");
+      expect(j["runs-on"]).toBe("ubuntu-latest");
+      expect(j.permissions).toEqual({ contents: "read" });
+      expect(j.environment).toBe("${{ startsWith(github.ref, 'refs/tags/client-v') && 'release-client' || '' }}");
+      for (const pattern of ["release-linux-*", "release-windows-*"]) {
+        const d = uses(j, "actions/download-artifact").find((s: any) => s.with.pattern === pattern);
+        expect(d, pattern).toBeDefined();
+        expect(d["continue-on-error"], pattern).toBe(true);
+        expect(d.with["merge-multiple"], pattern).toBe(true);
+        expect(d.with.path, pattern).toBe("target/release-assets");
+      }
+      const setup = uses(j, "jdx/mise-action")[0];
+      expect(setup.with.install_args).toBe("aqua:jedisct1/minisign");
+    });
+
+    test("the build jobs stay secret-free and outside any environment (they run on pull requests)", () => {
+      for (const name of ["linux-build", "windows-build"]) {
+        expect(jobs[name].environment, name).toBeUndefined();
+        expect(JSON.stringify(jobs[name]), name).not.toContain("secrets.");
+      }
+    });
+
+    test("the update key is read on a tag only; elsewhere a throwaway key signs", () => {
+      for (const s of j.steps) {
+        if (JSON.stringify(s).includes("secrets.")) expect(s.if, s.name).toBe(TAG);
+      }
+      const real = step("Sign packages");
+      expect(real.if).toBe(TAG);
+      expect(real.env.PARLA_UPDATE_SECRET_KEY).toBe("${{ secrets.PARLA_UPDATE_SECRET_KEY }}");
+      expect(real.env.PARLA_UPDATE_PUBLIC_KEY).toBe("${{ vars.PARLA_UPDATE_PUBLIC_KEY }}");
+      expect(real.run).toBe('mise run release:package-sign -- target/release-assets "$VERSION"');
+      const throwaway = step("Sign packages with a throwaway key");
+      expect(throwaway.if).toBe(NOT_TAG);
+      expect(JSON.stringify(throwaway)).not.toContain("secrets.");
+      expect(throwaway.run).toContain("minisign -G -W");
+      expect(throwaway.run).toContain("trap");
+      expect(throwaway.run).toContain("mise run release:package-sign -- target/release-assets");
+      const up = uses(j, "actions/upload-artifact");
+      expect(up.map((u: any) => u.with.name)).toEqual(["release-package-signatures"]);
+      expect(up[0].if).toBe(TAG);
+      expect(up[0].with.path).toBe("target/release-assets/*.minisig");
+    });
+
+    test("the throwaway step signs every package and leaves no key behind", () => {
+      const dir = mkdtempSync(join(tmpdir(), "parla-throwaway-sign-"));
+      const assets = join(dir, "target/release-assets");
+      mkdirSync(assets, { recursive: true });
+      const names = ["Parla-0.0.7-linux-x86_64.deb", "Parla-0.0.7-linux-x86_64.AppImage", "Parla-0.0.7-windows-arm64-setup.exe"];
+      for (const f of names) writeFileSync(join(assets, f), f);
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      // `mise run release:<task> -- args` runs the task file directly.
+      writeFileSync(join(bin, "mise"), `#!/bin/sh\nshift\ntask=$1\nshift\nexec sh ${sh(root)}/mise-tasks/release/\${task#release:} "$@"\n`);
+      chmodSync(join(bin, "mise"), 0o755);
+      const runnerTemp = join(dir, "runner");
+      mkdirSync(runnerTemp);
+      const script = join(dir, "step.sh");
+      writeFileSync(script, stepScript("package-sign", "Sign packages with a throwaway key"));
+      const p = Bun.spawnSync(["bash", "-eo", "pipefail", script], {
+        cwd: dir,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: runnerTemp, TMPDIR: runnerTemp },
+      });
+      const err = new TextDecoder().decode(p.stderr);
+      expect(p.exitCode, err).toBe(0);
+      for (const f of names) {
+        expect(readFileSync(join(assets, `${f}.minisig`), "utf8"), f).toContain(`trusted comment: parla 0.0.7 ${f}\n`);
+      }
+      expect(readdirSync(runnerTemp)).toEqual([]);
+    });
+  });
+
   test("a Linux or Windows failure never blocks the macOS release", () => {
-    expect(job("linux")).toContain("continue-on-error: true");
-    expect(job("windows")).toContain("continue-on-error: true");
+    expect(job("linux-build")).toContain("continue-on-error: true");
+    expect(job("windows-build")).toContain("continue-on-error: true");
     const p = job("publish");
-    expect(p).toMatch(/needs: \[sign, linux, windows\]/);
+    expect(p).toMatch(/needs: \[macos-package, linux-build, windows-build, package-sign\]/);
     // Runs once the others finish, whatever their result, if macOS signed.
     expect(p).toContain(
-      "if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.sign.result == 'success' }}",
+      "if: ${{ always() && startsWith(github.ref, 'refs/tags/client-v') && needs.macos-package.result == 'success' }}",
     );
-    for (const step of ["Download Linux packages", "Download Windows installer"]) {
+    for (const step of ["Download Linux packages", "Download Windows installers", "Download package signatures"]) {
       const at = p.indexOf(`- name: ${step}`);
       expect(p.slice(at, p.indexOf("uses:", at)), step).toContain("continue-on-error: true");
     }
-    // The macOS dmg and SBOM are always checksummed and uploaded; the other
-    // platforms come only from the list of packages that exist.
+    // Every architecture's artifact, into one directory.
+    const downloads = jobs.publish.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/download-artifact"));
+    for (const pattern of ["release-linux-*", "release-windows-*"]) {
+      const d = downloads.find((s: any) => s.with.pattern === pattern);
+      expect(d, pattern).toBeDefined();
+      expect(d.with["merge-multiple"], pattern).toBe(true);
+      expect(d.with.path, pattern).toBe("target/release-assets");
+    }
+    // The three macOS dmgs (and their update signatures) and the SBOM are
+    // always checksummed and uploaded; the other platforms come only from the
+    // list of packages that exist.
     for (const step of ["Generate checksums", "Upload release assets"]) {
       const script = stepScript("publish", step);
-      expect(script, step).toContain('dmg="target/release-assets/Parla-${VERSION}-macos-universal.dmg"');
-      expect(script, step).toMatch(/set -- "\$dmg" "\$sbom"/);
+      expect(script, step).toContain("for variant in arm64 x86_64 universal; do");
+      expect(script, step).toContain('dmg="target/release-assets/Parla-${VERSION}-macos-${variant}.dmg"');
+      expect(script, step).toContain('"$dmg.minisig"');
+      expect(script, step).toContain('sbom="target/release-assets/Parla-${VERSION}.cdx.json"');
       expect(script, step).toContain('done < "$RUNNER_TEMP/platform-assets"');
-      expect(script, step).not.toContain("linux-amd64.deb");
+      expect(script, step).not.toContain("linux-x86_64.deb");
     }
     expect(p).toContain("subject-path: ${{ steps.platforms.outputs.subjects }}");
   });
@@ -338,48 +638,92 @@ describe("release workflow", () => {
     };
   }
 
-  const linuxFiles = [
-    "Parla-1.2.3-linux-amd64.deb",
-    "Parla-1.2.3-linux-x86_64.AppImage",
-    "Parla-1.2.3-x86_64-unknown-linux-gnu.cdx.json",
+  const linuxFiles = (arch: string, target: string) => [
+    `Parla-1.2.3-linux-${arch}.deb`,
+    `Parla-1.2.3-linux-${arch}.AppImage`,
+    `Parla-1.2.3-${target}.cdx.json`,
   ];
-  const windowsFiles = ["Parla-1.2.3-windows-x64-setup.exe", "Parla-1.2.3-x86_64-pc-windows-msvc.cdx.json"];
+  const windowsFiles = (arch: string, target: string) => [
+    `Parla-1.2.3-windows-${arch}-setup.exe`,
+    `Parla-1.2.3-${target}.cdx.json`,
+  ];
+  const linuxX64 = linuxFiles("x86_64", "x86_64-unknown-linux-gnu");
+  const linuxArm = linuxFiles("arm64", "aarch64-unknown-linux-gnu");
+  const windowsX64 = windowsFiles("x86_64", "x86_64-pc-windows-msvc");
+  const windowsArm = windowsFiles("arm64", "aarch64-pc-windows-msvc");
+  const macSubjects =
+    "target/release-assets/Parla-1.2.3-macos-arm64.dmg\n" +
+    "target/release-assets/Parla-1.2.3-macos-x86_64.dmg\n" +
+    "target/release-assets/Parla-1.2.3-macos-universal.dmg\n";
+
+  /** The update signatures package-sign writes for the packages in `files`. */
+  const sigsOf = (files: string[]) => files.filter((f) => !f.endsWith(".cdx.json")).map((f) => `${f}.minisig`);
 
   test("with every package built, publish lists, attests and reports them all", () => {
-    const r = platformStep([...linuxFiles, ...windowsFiles]);
-    expect(r.assets).toEqual([...linuxFiles, ...windowsFiles].map((f) => `target/release-assets/${f}`));
+    const all = [...linuxX64, ...linuxArm, ...windowsX64, ...windowsArm];
+    const r = platformStep([...all, ...sigsOf(all)]);
+    // Each platform's files, then its packages' signatures.
+    const expected = [linuxX64, linuxArm, windowsX64, windowsArm].flatMap((p) => [...p, ...sigsOf(p)]);
+    expect(r.assets).toEqual(expected.map((f) => `target/release-assets/${f}`));
     expect(r.output).toBe(
       "subjects<<EOF\n" +
-        "target/release-assets/Parla-1.2.3-macos-universal.dmg\n" +
-        "target/release-assets/Parla-1.2.3-linux-amd64.deb\n" +
+        macSubjects +
+        "target/release-assets/Parla-1.2.3-linux-x86_64.deb\n" +
         "target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n" +
-        "target/release-assets/Parla-1.2.3-windows-x64-setup.exe\n" +
+        "target/release-assets/Parla-1.2.3-linux-arm64.deb\n" +
+        "target/release-assets/Parla-1.2.3-linux-arm64.AppImage\n" +
+        "target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe\n" +
+        "target/release-assets/Parla-1.2.3-windows-arm64-setup.exe\n" +
         "EOF\n",
     );
-    expect(r.summary).toBe("- linux: published\n- windows: published\n");
+    expect(r.summary).toBe(
+      "- linux-x86_64: published\n- linux-arm64: published\n- windows-x86_64: published\n- windows-arm64: published\n",
+    );
   });
 
   test("a failed platform is skipped and named in the summary; macOS is still attested", () => {
-    const r = platformStep(linuxFiles);
-    expect(r.assets).toEqual(linuxFiles.map((f) => `target/release-assets/${f}`));
-    expect(r.output).toContain("Parla-1.2.3-macos-universal.dmg");
+    const r = platformStep([...linuxX64, ...linuxArm]);
+    expect(r.assets).toEqual([...linuxX64, ...linuxArm].map((f) => `target/release-assets/${f}`));
+    for (const v of ["arm64", "x86_64", "universal"]) expect(r.output).toContain(`Parla-1.2.3-macos-${v}.dmg`);
     expect(r.output).not.toContain("windows");
-    expect(r.summary).toContain("- linux: published");
-    expect(r.summary).toMatch(/- windows: skipped \(missing: .*windows-x64-setup\.exe/);
+    expect(r.summary).toContain("- linux-x86_64: published");
+    expect(r.summary).toMatch(/- windows-x86_64: skipped \(missing: .*windows-x86_64-setup\.exe/);
+    expect(r.summary).toMatch(/- windows-arm64: skipped \(missing: .*windows-arm64-setup\.exe/);
+  });
+
+  test("a failed architecture is skipped alone; the other one of the platform still ships", () => {
+    const r = platformStep([...linuxX64, ...windowsX64, ...windowsArm]);
+    expect(r.assets.some((f) => f.includes("arm64") && f.includes("linux"))).toBe(false);
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.deb");
+    expect(r.summary).toContain("- linux-x86_64: published");
+    expect(r.summary).toMatch(/- linux-arm64: skipped \(missing: .*linux-arm64\.deb .*aarch64-unknown-linux-gnu\.cdx\.json\)/);
+    expect(r.summary).toContain("- windows-arm64: published");
+  });
+
+  test("a package without its signature is still published, with a warning in the summary", () => {
+    const r = platformStep([...linuxX64, ...sigsOf(linuxX64).slice(0, 1), ...windowsX64, ...sigsOf(windowsX64)]);
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.deb.minisig");
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-linux-x86_64.AppImage");
+    expect(r.assets).toContain("target/release-assets/Parla-1.2.3-windows-x86_64-setup.exe.minisig");
+    expect(r.summary).toContain("- linux-x86_64: published, no .minisig for: target/release-assets/Parla-1.2.3-linux-x86_64.AppImage\n");
+    expect(r.summary).toContain("- windows-x86_64: published\n");
+    // Signatures are not attestation subjects.
+    expect(r.output).not.toContain(".minisig");
   });
 
   test("a platform missing one of its files is skipped whole", () => {
-    const r = platformStep([linuxFiles[0], ...windowsFiles]);
+    const r = platformStep([linuxX64[0], ...windowsX64]);
     expect(r.assets.some((f) => f.includes("linux"))).toBe(false);
-    expect(r.summary).toMatch(/- linux: skipped \(missing: .*AppImage .*cdx\.json\)/);
+    expect(r.summary).toMatch(/- linux-x86_64: skipped \(missing: .*AppImage .*cdx\.json\)/);
   });
 
   test("with neither platform built, only macOS is published", () => {
     const r = platformStep([]);
     expect(r.assets).toEqual([]);
-    expect(r.output).toBe("subjects<<EOF\ntarget/release-assets/Parla-1.2.3-macos-universal.dmg\nEOF\n");
-    expect(r.summary).toContain("- linux: skipped");
-    expect(r.summary).toContain("- windows: skipped");
+    expect(r.output).toBe("subjects<<EOF\n" + macSubjects + "EOF\n");
+    for (const p of ["linux-x86_64", "linux-arm64", "windows-x86_64", "windows-arm64"]) {
+      expect(r.summary).toContain(`- ${p}: skipped`);
+    }
   });
 
   test("pull requests that touch the Linux or Windows packaging run it", () => {
@@ -388,16 +732,24 @@ describe("release workflow", () => {
     expect(paths).toContain("crates/parla/windows/**");
   });
 
-  test("the release notes say the Linux and Windows packages are not signed", () => {
+  test("the release notes say the Linux and Windows packages carry no code signature, only the update one", () => {
     const notes = wf.match(/^# [\s\S]*?\n(?=name:)/)![0];
-    expect(notes).toMatch(/Linux and Windows packages are not signed/);
+    expect(notes).toMatch(/Linux and Windows packages are not code-signed/);
+    expect(notes).toMatch(/\.minisig/);
     for (const page of ["install.mdx", "install.es.mdx", "install.ca.mdx"]) {
       const text = read(`site/content/docs/${page}`);
       expect(text, page).toContain("Parla-");
-      expect(text, page).toMatch(/\.deb/);
-      expect(text, page).toMatch(/AppImage/);
-      expect(text, page).toMatch(/setup\.exe/);
+      // Every asset name the release uploads, both architectures.
+      for (const arch of ["x86_64", "arm64"]) {
+        expect(text, page).toContain(`-linux-${arch}.deb`);
+        expect(text, page).toContain(`-linux-${arch}.AppImage`);
+        expect(text, page).toContain(`-windows-${arch}-setup.exe`);
+      }
+      expect(text, page).not.toMatch(/linux-amd64|windows-x64/);
       expect(text, page).toMatch(/SmartScreen/);
+      // How to check a download's update signature, with the published key.
+      expect(text, page).toContain("minisign -V -P RWSzNEMEjHkKwHSSKFDbNnymnw3Jupp1Ih/aXOQXkoGSyOTqLHRk+geH");
+      expect(text, page).toContain(".minisig");
     }
   });
 });

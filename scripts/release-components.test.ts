@@ -1,0 +1,450 @@
+// Covers the independent releases: the client and each official plugin are
+// separate release-please components (release-please-config.json, the
+// manifest), release.yml dispatches only the components that released,
+// release-client-plugin.yml builds and publishes one plugin, and
+// release:version-check accepts each component's tag.
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const root = join(import.meta.dir, "..");
+const read = (p: string) => readFileSync(join(root, p), "utf8");
+const config = JSON.parse(read("release-please-config.json"));
+const manifest = JSON.parse(read(".release-please-manifest.json"));
+const pluginsLock = Bun.TOML.parse(read("plugins/client/Cargo.lock")) as any;
+const workflow = (name: string) => read(join(".github/workflows", name));
+
+// Every official plugin: a directory under plugins/client/ with a plugin.toml.
+// Nothing else lists them, so a new plugin is picked up (and checked) here.
+const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && existsSync(join(root, "plugins/client", d.name, "plugin.toml")))
+  .map((d) => d.name)
+  .sort();
+
+// The keys release-please's config schema allows
+// (googleapis/release-please schemas/config.json, ReleaserConfigOptions and
+// the top level), plus `component` and `package-name`, which the manifest
+// releaser reads per package but the schema does not list.
+const PACKAGE_KEYS = new Set([
+  "always-update",
+  "bump-minor-pre-major",
+  "bump-patch-for-minor-pre-major",
+  "changelog-host",
+  "changelog-path",
+  "changelog-sections",
+  "changelog-type",
+  "component",
+  "component-no-space",
+  "date-format",
+  "draft",
+  "draft-pull-request",
+  "exclude-paths",
+  "extra-files",
+  "extra-label",
+  "force-tag-creation",
+  "include-commit-authors",
+  "include-component-in-tag",
+  "include-v-in-release-name",
+  "include-v-in-tag",
+  "initial-version",
+  "make-latest",
+  "package-name",
+  "prerelease",
+  "prerelease-type",
+  "pull-request-footer",
+  "pull-request-header",
+  "pull-request-title-pattern",
+  "release-as",
+  "release-type",
+  "separate-pull-requests",
+  "skip-changelog",
+  "skip-github-release",
+  "skip-snapshot",
+  "snapshot-label",
+  "tag-separator",
+  "version-file",
+  "versioning",
+]);
+const TOP_KEYS = new Set([
+  ...PACKAGE_KEYS,
+  "$schema",
+  "packages",
+  "bootstrap-sha",
+  "last-release-sha",
+  "always-link-local",
+  "plugins",
+  "label",
+  "release-label",
+  "sequential-calls",
+  "release-search-depth",
+  "commit-search-depth",
+  "group-pull-request-title-pattern",
+]);
+
+const tomlVersion = (path: string): string => (Bun.TOML.parse(read(path)) as any).version;
+const crateVersion = (path: string): unknown => (Bun.TOML.parse(read(path)) as any).package.version;
+
+describe("release-please components", () => {
+  test("every key is one release-please knows", () => {
+    for (const k of Object.keys(config)) expect(TOP_KEYS.has(k), k).toBe(true);
+    for (const [path, pkg] of Object.entries<any>(config.packages)) {
+      for (const k of Object.keys(pkg)) expect(PACKAGE_KEYS.has(k), `${path}: ${k}`).toBe(true);
+    }
+  });
+
+  test("one Release PR per component, and exactly the client and every plugin with a plugin.toml", () => {
+    expect(PLUGINS.length).toBeGreaterThan(0);
+    expect(config["separate-pull-requests"]).toBe(true);
+    const expected = [".", ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
+    expect(Object.keys(config.packages).sort()).toEqual(expected);
+    expect(Object.keys(manifest).sort()).toEqual(expected);
+    for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
+  });
+
+  test("the client is component `client`, tags client-vX.Y.Z and ignores plugin commits", () => {
+    const app = config.packages["."];
+    expect(app.component).toBe("client");
+    expect(app["include-component-in-tag"]).toBe(true);
+    expect(app["exclude-paths"]).toEqual(["plugins"]);
+    expect(app["changelog-path"]).toBe("CHANGELOG.md");
+  });
+
+  test("last-release-sha stays the v0.0.7 commit for every component", () => {
+    expect(config["last-release-sha"]).toBe("7ac63580418fa9fc7653cb3f0033abc20b2e368c");
+    for (const pkg of Object.values<any>(config.packages)) expect(pkg["last-release-sha"]).toBeUndefined();
+  });
+
+  for (const id of PLUGINS) {
+    describe(`plugin ${id}`, () => {
+      const path = `plugins/client/${id}`;
+      const pkg = config.packages[path];
+
+      test("is component client-plugin-<id>, tagged client-plugin-<id>-vX.Y.Z, never the latest release", () => {
+        expect(pkg.component).toBe(`client-plugin-${id}`);
+        expect(pkg["package-name"]).toBe(`client-plugin-${id}`);
+        expect(pkg["include-component-in-tag"]).toBe(true);
+        expect(config["include-v-in-tag"]).toBe(true);
+        expect(pkg["tag-separator"] ?? config["tag-separator"] ?? "-").toBe("-");
+        expect(pkg["release-type"] ?? config["release-type"]).toBe("simple");
+        expect(pkg["make-latest"]).toBe(false);
+        expect(pkg["exclude-paths"]).toBeUndefined();
+      });
+
+      test("keeps its own changelog in the plugin directory", () => {
+        expect(pkg["changelog-path"]).toBe("CHANGELOG.md");
+      });
+
+      test("bumps its crate, its plugin.toml and its plugins/client/Cargo.lock entry", () => {
+        expect(pkg["extra-files"]).toEqual([
+          { type: "toml", path: "Cargo.toml", jsonpath: "$.package.version" },
+          { type: "toml", path: "plugin.toml", jsonpath: "$.version" },
+          {
+            type: "toml",
+            path: "/plugins/client/Cargo.lock",
+            // release-please parses TOML into tagged values: `.value` holds the string.
+            jsonpath: `$.package[?(@.name.value == '${id}')].version`,
+          },
+        ]);
+      });
+
+      test("manifest, crate, plugin.toml and lock agree, off the workspace version", () => {
+        const v = manifest[path];
+        expect(v).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(crateVersion(`${path}/Cargo.toml`)).toBe(v);
+        expect(tomlVersion(`${path}/plugin.toml`)).toBe(v);
+        const entries = pluginsLock.package.filter((p: any) => p.name === id && !p.source);
+        expect(entries.length).toBe(1);
+        expect(entries[0].version).toBe(v);
+        expect((Bun.TOML.parse(read(`${path}/plugin.toml`)) as any).id).toBe(id);
+      });
+    });
+  }
+});
+
+describe("release.yml dispatch", () => {
+  const release = workflow("release.yml");
+
+  test("the client build runs only when the client released, on its tag", () => {
+    expect(release).toContain("if: needs.release-please.outputs.release_created == 'true'");
+    expect(release).toContain('gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
+  });
+
+  test("released plugins come from release-please's paths_released, not a list of ids", () => {
+    const rp = Bun.YAML.parse(release) as any;
+    const job = rp.jobs["release-please"];
+    expect(job.outputs.plugin_tags).toBe("${{ steps.plugins.outputs.tags }}");
+    const step = job.steps.find((s: any) => s.id === "plugins");
+    expect(step.env.PATHS).toBe("${{ steps.rp.outputs.paths_released }}");
+    expect(step.env.OUTPUTS).toBe("${{ toJSON(steps.rp.outputs) }}");
+    expect(step.run).toContain('startswith("plugins/client/")');
+    expect(step.run).toContain('--tag_name"');
+    const loop = rp.jobs.dispatch.steps.find((s: any) => (s.run ?? "").includes("release-client-plugin.yml"));
+    expect(loop.env.PLUGIN_TAGS).toBe("${{ needs.release-please.outputs.plugin_tags }}");
+    expect(loop.run).toContain('gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"');
+    expect(loop.run).not.toContain("release-build.yml");
+  });
+
+  test("no workflow or mise task names a plugin", () => {
+    const files = readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`);
+    for (const f of [...files, "mise.toml"]) {
+      for (const id of PLUGINS) expect(read(f), `${f}: ${id}`).not.toContain(`plugins/client/${id}`);
+      expect(read(f), f).not.toMatch(/\bplugin_[a-z]+_(release_created|tag_name)\b/);
+    }
+  });
+
+  test("the dispatch job runs when any component released", () => {
+    expect(release).toContain("if: needs.release-please.outputs.releases_created == 'true'");
+  });
+});
+
+describe("release-client-plugin.yml", () => {
+  const wf = workflow("release-client-plugin.yml");
+  const job = (name: string) => {
+    const start = wf.indexOf(`\n  ${name}:\n`);
+    expect(start, name).toBeGreaterThan(-1);
+    const rest = wf.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z-]+:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+
+  test("publish fails first thing when the plugin index secret key is empty", () => {
+    const steps = (Bun.YAML.parse(wf) as any).jobs.publish.steps as any[];
+    const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
+    // Right after checkout, before any tool install or download.
+    expect(guard).toBe(1);
+    const step = steps[guard];
+    expect(step.env.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY).toBe("${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}");
+    const empty = Bun.spawnSync(["bash", "-c", step.run], { env: { PATH: process.env.PATH ?? "" } });
+    expect(empty.exitCode).not.toBe(0);
+    const set = Bun.spawnSync(["bash", "-c", step.run], {
+      env: { PATH: process.env.PATH ?? "", PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: "secret" },
+    });
+    expect(set.exitCode).toBe(0);
+    expect(set.stdout.toString() + set.stderr.toString()).not.toContain("secret");
+  });
+
+  test("runs on dispatch, derives the plugin id and version from a client-plugin tag", () => {
+    expect(wf).toMatch(/\non:\n {2}workflow_dispatch:/);
+    expect(wf).toContain("refs/tags/client-plugin-");
+    expect(wf).toContain("mise run release:version-check");
+  });
+
+  test("builds, tests and packs only that plugin", () => {
+    const build = job("build");
+    expect(build).toContain("runs-on: ubuntu-latest");
+    expect(build).toContain("mise run client-plugins:test");
+    expect(build).toContain("mise run client-plugins:package");
+    expect(build).toContain("PARLA_CLIENT_PLUGIN: ${{ steps.vars.outputs.id }}");
+  });
+
+  test("publishes from the plugin's own environment, signed, attested and never latest", () => {
+    const publish = job("publish");
+    expect(publish).toContain("environment: release-client-plugin-${{ needs.build.outputs.id }}");
+    expect(publish).toContain("secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
+    expect(publish).toContain("minisign");
+    expect(publish).toContain("actions/attest-build-provenance@");
+    expect(publish).toContain("--latest=false");
+    expect(publish).not.toContain("--latest ");
+    expect(publish).toContain("CHANGELOG.md");
+    expect(publish).not.toContain("TODO");
+    expect(publish).toContain("if: startsWith(github.ref, 'refs/tags/client-plugin-')");
+  });
+
+  test("updates the signed index in its own serialized job after publish", () => {
+    const update = job("update-index");
+    expect(update).toMatch(/needs: \[build, publish\]/);
+    expect(update).toContain("if: startsWith(github.ref, 'refs/tags/client-plugin-')");
+    expect(update).toContain("environment: release-client-plugin-${{ needs.build.outputs.id }}");
+    expect(update).toMatch(/concurrency:\n {6}group: client-plugins-index\n {6}cancel-in-progress: false\n/);
+    expect(update).toMatch(/permissions:\n {6}contents: write\n {4}[a-z]/);
+    expect(update).toContain("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: ${{ secrets.PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY }}");
+    expect(update).toContain("PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: ${{ vars.PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY }}");
+    expect(update).toContain('mise run release:client-plugin-index -- "$TAG"');
+    expect(update).toContain("umask 077");
+    expect(update).toMatch(/keyfile=\$\(mktemp /);
+    expect(update).toContain(`trap 'rm -f "\${keyfile:?}"' EXIT`);
+    expect(update).toContain("env -u PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
+    // The key is never printed: no echo, no xtrace, no key in a command line.
+    for (const line of update.split("\n")) {
+      if (line.includes("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY") && /\b(echo|cat)\b/.test(line)) {
+        throw new Error(`echoes the key: ${line}`);
+      }
+    }
+    expect(update).not.toContain("set -x");
+    expect(update).not.toMatch(/--[a-z-]+[ =]"?\$\{?PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY/);
+    // The plugin's publish job no longer touches the index.
+    expect(job("publish")).not.toContain("client-plugins-index");
+  });
+
+  test("the index task runs the tested script", () => {
+    expect(read("mise.toml")).toMatch(
+      /\[tasks\."release:client-plugin-index"\]\n[^[]*run = "bun scripts\/client-plugin-index\.ts"/,
+    );
+  });
+
+  test("never touches the client build or the client environment", () => {
+    const code = wf
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("#"))
+      .join("\n");
+    expect(code).not.toContain("release-build.yml");
+    expect(code).not.toContain("environment: release-client\n");
+    expect(code).not.toContain("PARLA_UPDATE_SECRET_KEY");
+  });
+});
+
+describe("release:version-check per component", () => {
+  // A throwaway tree with one plugin, and saved `cargo metadata` output, so
+  // the cases need no cargo run.
+  function tree(opts: { crate: string; manifest: string; lock: string; id?: string }) {
+    const dir = mkdtempSync(join(tmpdir(), "version-check-plugin-"));
+    mkdirSync(join(dir, "plugins", "client", "giphy"), { recursive: true });
+    writeFileSync(
+      join(dir, "plugins/client/giphy/plugin.toml"),
+      `id = "${opts.id ?? "giphy"}"\nname = "GIF search: Giphy"\nversion = "${opts.manifest}"\napi = "0.1"\n\n[grants]\nversion = "9.9.9"\n`,
+    );
+    writeFileSync(
+      join(dir, "plugins/client/Cargo.lock"),
+      `version = 4\n\n[[package]]\nname = "giphy"\nversion = "${opts.lock}"\n\n[[package]]\nname = "klipy"\nversion = "7.7.7"\n`,
+    );
+    const meta = {
+      workspace_members: ["path+file:///x/plugins/client/giphy#0.0.0", "path+file:///x/plugins/client/klipy#0.0.0"],
+      packages: [
+        { id: "path+file:///x/plugins/client/giphy#0.0.0", name: "giphy", version: opts.crate, manifest_path: "/x/plugins/client/giphy/Cargo.toml" },
+        { id: "path+file:///x/plugins/client/klipy#0.0.0", name: "klipy", version: "7.7.7", manifest_path: "/x/plugins/client/klipy/Cargo.toml" },
+      ],
+    };
+    const saved = join(dir, "metadata.json");
+    writeFileSync(saved, JSON.stringify(meta));
+    return (...args: string[]) => {
+      const p = Bun.spawnSync(
+        ["env", `PARLA_CARGO_METADATA_FILE=${saved}`, join(root, "mise-tasks/release/version-check"), ...args],
+        { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      );
+      return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+    };
+  }
+
+  test("accepts client-plugin-<id>-v<version> when the crate, plugin.toml and lock agree", () => {
+    const check = tree({ crate: "0.2.0", manifest: "0.2.0", lock: "0.2.0" });
+    const ok = check("--", "client-plugin-giphy-v0.2.0");
+    expect(ok.out).toContain("ok: client-plugin-giphy-v0.2.0");
+    expect(ok.code).toBe(0);
+  });
+
+  test("rejects a version none of them has", () => {
+    const check = tree({ crate: "0.2.0", manifest: "0.2.0", lock: "0.2.0" });
+    expect(check("client-plugin-giphy-v0.3.0").code).not.toBe(0);
+  });
+
+  test("rejects a crate, plugin.toml or lock that disagrees", () => {
+    for (const bad of [
+      { crate: "0.1.0", manifest: "0.2.0", lock: "0.2.0" },
+      { crate: "0.2.0", manifest: "0.1.0", lock: "0.2.0" },
+      { crate: "0.2.0", manifest: "0.2.0", lock: "0.1.0" },
+    ]) {
+      const r = tree(bad)("client-plugin-giphy-v0.2.0");
+      expect(r.code, JSON.stringify(bad)).not.toBe(0);
+    }
+  });
+
+  test("rejects an unknown plugin, a manifest id that differs and a malformed tag", () => {
+    const check = tree({ crate: "0.2.0", manifest: "0.2.0", lock: "0.2.0" });
+    expect(check("client-plugin-nope-v0.2.0").code).not.toBe(0);
+    expect(check("client-plugin-../giphy-v0.2.0").code).not.toBe(0);
+    expect(check("client-plugin-giphy-0.2.0").code).not.toBe(0);
+    const wrongId = tree({ crate: "0.2.0", manifest: "0.2.0", lock: "0.2.0", id: "klipy" });
+    expect(wrongId("client-plugin-giphy-v0.2.0").code).not.toBe(0);
+  });
+});
+
+function task(name: string, args: string[], env: Record<string, string> = {}, cwd = root) {
+  const p = Bun.spawnSync([join(root, "mise-tasks/release", name), ...args], {
+    cwd,
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
+}
+
+describe("release:changelog-section", () => {
+  const changelog = [
+    "# Changelog",
+    "",
+    "## [0.2.0](https://github.com/o/r/compare/client-plugin-giphy-v0.1.1...client-plugin-giphy-v0.2.0) (2026-12-05)",
+    "",
+    "### Features",
+    "",
+    "* search stickers ([#9](https://github.com/o/r/issues/9))",
+    "",
+    "## 0.1.1 (2026-12-04)",
+    "",
+    "### Fixes",
+    "",
+    "* retry on 429",
+    "",
+  ].join("\n");
+  const file = join(mkdtempSync(join(tmpdir(), "changelog-")), "CHANGELOG.md");
+  writeFileSync(file, changelog);
+
+  test("prints only that version's section, without its heading", () => {
+    const r = task("changelog-section", ["--", file, "0.2.0"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("* search stickers");
+    expect(r.stdout).not.toContain("retry on 429");
+    expect(r.stdout).not.toMatch(/^## /m);
+    const older = task("changelog-section", [file, "0.1.1"]);
+    expect(older.stdout.trim()).toBe("### Fixes\n\n* retry on 429");
+  });
+
+  test("fails on a version with no section", () => {
+    expect(task("changelog-section", [file, "0.2"]).code).not.toBe(0);
+    expect(task("changelog-section", [file, "9.9.9"]).code).not.toBe(0);
+  });
+});
+
+describe("release:client-plugin-sign", () => {
+  const minisign = Bun.which("minisign");
+  if (!minisign) throw new Error("minisign is not installed; run `mise install` first");
+  const dir = mkdtempSync(join(tmpdir(), "client-plugin-sign-"));
+  const pub = join(dir, "key.pub");
+  const key = join(dir, "key.sec");
+  expect(Bun.spawnSync([minisign, "-G", "-W", "-p", pub, "-s", key, "-f"]).exitCode).toBe(0);
+  const pubKey = readFileSync(pub, "utf8").trim().split("\n").pop()!;
+  const pkg = join(dir, "giphy-0.2.0.parlaclientplugin");
+  writeFileSync(pkg, "package bytes");
+
+  test("signs the package with a trusted comment naming the plugin, version and file", () => {
+    const r = task("client-plugin-sign", ["--", pkg, "giphy", "0.2.0"], {
+      PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
+      PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: pubKey,
+    });
+    expect(r.stderr).toBe("");
+    expect(r.code).toBe(0);
+    const v = Bun.spawnSync([minisign, "-V", "-P", pubKey, "-m", pkg, "-x", `${pkg}.minisig`]);
+    expect(v.exitCode).toBe(0);
+    expect(v.stdout.toString()).toContain("Trusted comment: parla-client-plugin giphy 0.2.0 giphy-0.2.0.parlaclientplugin");
+  });
+
+  test("refuses to publish unsigned: no secret key is an error", () => {
+    const r = task("client-plugin-sign", [pkg, "giphy", "0.2.0"]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain("PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY");
+  });
+
+  test("a public key that does not match the secret fails and leaves no signature", () => {
+    const other = join(dir, "other");
+    Bun.spawnSync([minisign, "-G", "-W", "-p", `${other}.pub`, "-s", `${other}.sec`, "-f"]);
+    const otherPub = readFileSync(`${other}.pub`, "utf8").trim().split("\n").pop()!;
+    const fresh = join(dir, "klipy-0.2.0.parlaclientplugin");
+    writeFileSync(fresh, "x");
+    const r = task("client-plugin-sign", [fresh, "klipy", "0.2.0"], {
+      PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY: readFileSync(key, "utf8"),
+      PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY: otherPub,
+    });
+    expect(r.code).not.toBe(0);
+    expect(Bun.file(`${fresh}.minisig`).size).toBe(0);
+  });
+});

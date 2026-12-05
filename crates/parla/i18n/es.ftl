@@ -992,7 +992,7 @@ settings-gif-uninstall-failed = No se ha podido desinstalar el complemento. Int�
 # Vistas previas de enlaces (la página Complementos)
 settings-plugin-renderer-heading = Vistas previas de enlaces
 settings-plugin-renderer-desc = Complementos que añaden vistas previas debajo de los mensajes. Lean los enlaces localmente mediante los programas que autorizas.
-settings-plugin-github-title = Vista previa de GitHub
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Muestra pull requests, incidencias, confirmaciones y archivos de GitHub como vistas previas debajo de los mensajes. Usa tu comando local gh y puede publicar una respuesta o una revisión cuando lo pides.
 settings-plugin-enabled = Activar este complemento
 settings-plugin-install = Instalar
@@ -1002,10 +1002,10 @@ settings-plugin-uninstall-failed = No se ha podido desinstalar el complemento. I
 settings-plugins-browse = Explorar complementos
 settings-plugins-install-file = Instalar desde archivo…
 settings-plugins-local-heading = Instalados desde archivos
-settings-plugins-local-desc = Complementos que instalaste desde un archivo .parlaplugin. No tienen la suma de comprobación verificada y nunca se actualizan solos.
+settings-plugins-local-desc = Complementos que instalaste desde un archivo .parlaclientplugin. No tienen la suma de comprobación verificada y nunca se actualizan solos.
 settings-plugins-local-source = Archivo local
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = Ese archivo no es un paquete de complemento de Parla (.parlaplugin).
+settings-plugins-file-not-package = Ese archivo no es un paquete de complemento de Parla (.parlaclientplugin).
 settings-plugins-file-too-large = Ese paquete de complemento supera el límite de tamaño.
 settings-plugins-file-invalid = Ese paquete de complemento está dañado o no es válido.
 settings-plugins-file-official = Ese paquete usa el id de un complemento oficial. Instala los complementos oficiales desde Explorar complementos.
@@ -1033,6 +1033,7 @@ plugin-browser-program-missing = No se ha encontrado { $program }. Instálalo o 
 plugin-browser-install-failed = No se ha podido instalar el complemento. Inténtalo de nuevo; el registro tiene los detalles.
 settings-plugin-install-program-missing = No se ha encontrado { $program }. Instálalo o indica su ruta abajo.
 plugin-install-error-not-in-build = Este complemento no está disponible en esta versión de Parla.
+plugin-install-error-index-unavailable = No se ha podido cargar de GitHub la lista de complementos oficiales. Comprueba la conexión e inténtalo de nuevo.
 plugin-install-error-offline = No se ha podido conectar con GitHub para descargar el complemento. Comprueba la conexión e inténtalo de nuevo.
 plugin-install-error-not-published = No se ha encontrado en GitHub el paquete del complemento para esta versión de Parla.
 plugin-install-error-download = La descarga del complemento ha fallado. Inténtalo más tarde.
@@ -1049,7 +1050,7 @@ plugin-browser-installed-empty-title = No hay complementos instalados
 plugin-browser-installed-empty-hint = Instala uno desde Descubrir.
 plugin-browser-about-giphy = Busca en GIPHY y envía GIF desde el editor.
 plugin-browser-about-klipy = Busca en KLIPY y envía GIF desde el editor.
-plugin-browser-about-github-previewer = Muestra vistas previas de enlaces de GitHub con tu gh local.
+plugin-browser-about-github = Muestra vistas previas de enlaces de GitHub con tu gh local.
 plugin-browser-chip-network = { $count ->
     [one] red · 1 host
    *[other] red · { $count } hosts
@@ -1109,7 +1110,7 @@ plugin-denied-bare = { $name } intentó usar { $capability } (no permitido)
 plugin-denied-review = Revisar
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = Ver el nombre del espacio de trabajo y tu cuenta
 plugin-cap-conversations-read = Ver tus canales y conversaciones
 plugin-cap-messages-read = Leer los mensajes de las conversaciones que abras

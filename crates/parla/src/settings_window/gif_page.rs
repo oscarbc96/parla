@@ -1,7 +1,7 @@
 //! The Plugins page of the Settings window: the official GIF search providers
 //! (GIPHY, KLIPY) with their switch, their API key and the hosts they talk to,
 //! plus the rating limit and how a picked GIF is sent. The same page also
-//! lists renderer plugins such as the GitHub previewer, with their own
+//! lists renderer plugins such as the GitHub plugin, with their own
 //! install controls and local executable paths.
 //!
 //! A provider runs only when it is on and has an `api_key`: the key lives in
@@ -14,13 +14,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use client_plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
 use components::controls::{ButtonKind, button, compact};
 use components::settings_controls::{
     segment, segmented, settings_row, stepper, stepper_button, switch, tag,
 };
 use components::text_input::{TextInput, TextInputEvent};
 use gpui::{AnyElement, Context, Entity, Focusable as _, Subscription, Window, div, prelude::*};
-use plugin_host::manifest::{ArgPattern, Manifest, SettingKind, SettingSpec, SettingValue};
 use settings::{GifSendAs, Settings};
 use themes::{ActiveTheme as _, metrics};
 
@@ -31,10 +31,10 @@ use crate::plugins::manager::FileInstallError;
 use crate::plugins::{
     InstallFailure, PluginManager, PluginStop, ProviderInfo, ProviderState, official,
 };
+use client_plugin_host::lifecycle::FailureReason;
 use components::gif_picker::folder::MY_GIFS;
-use plugin_host::lifecycle::FailureReason;
 
-const GH_PLUGIN: &str = "github-previewer";
+const GH_PLUGIN: &str = "github";
 const GH_PROGRAM: &str = "gh";
 
 /// Which card an install was started from (where its error shows).
@@ -125,6 +125,7 @@ pub(crate) fn install_failure_text(
             )
         }
         InstallFailure::NotInBuild => t!(l, "plugin-install-error-not-in-build"),
+        InstallFailure::IndexUnavailable => t!(l, "plugin-install-error-index-unavailable"),
         InstallFailure::Offline => t!(l, "plugin-install-error-offline"),
         InstallFailure::NotPublished => t!(l, "plugin-install-error-not-published"),
         InstallFailure::Download => t!(l, "plugin-install-error-download"),
@@ -160,7 +161,7 @@ impl gpui::Global for GithubExecState {}
 
 /// Set by the visual tests: every official plugin counts as packaged in this
 /// build, at its manifest's version, so the plugin browser's golden does not
-/// depend on whether `plugins:package` ran before the build (CI's UI job does
+/// depend on whether `client-plugins:package` ran before the build (CI's UI job does
 /// not run it).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PinnedCatalogPackaged;
@@ -271,7 +272,7 @@ pub enum PluginChange {
 
 impl PluginChange {
     /// Writes `plugins.<id>.exec.<program>`: the GitHub card uses
-    /// `github-previewer` and `gh`.
+    /// `github` and `gh`.
     pub fn exec(
         plugin: impl Into<String>,
         program: impl Into<String>,
@@ -370,7 +371,7 @@ pub(super) struct GifUi {
     inputs: BTreeMap<String, Entity<TextInput>>,
     /// Why the last Save or Remove failed, in the active language.
     error: Option<String>,
-    /// The GitHub previewer's `gh` path field, made once.
+    /// The GitHub plugin's `gh` path field, made once.
     gh: Option<Entity<TextInput>>,
     /// Why the last renderer Install or Uninstall failed, in the active language.
     plugin_error: Option<String>,
@@ -436,7 +437,8 @@ fn rows(s: &Settings, cx: &gpui::App) -> Vec<Row> {
                 enabled: s.plugins.entry(o.id).is_some_and(|e| e.enabled),
                 key_saved: None,
                 installed: false,
-                unavailable: o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>(),
+                // No manager, no plugin index.
+                unavailable: !cx.has_global::<PinnedCatalogPackaged>(),
             })
             .collect(),
     }
@@ -457,7 +459,7 @@ fn row_from_info(p: ProviderInfo, s: &Settings, m: &PluginManager) -> Row {
     }
 }
 
-/// The GitHub previewer's state. The manager's cached provider list is the
+/// The GitHub plugin's state. The manager's cached provider list is the
 /// source of truth for what is installed; it only lists `gifs.providers`, so
 /// ask it about this one plugin without changing that list. Without a manager
 /// (a bare settings window) the plugin's settings entry is the best guess.
@@ -472,7 +474,7 @@ fn github_state(s: &Settings, cx: &gpui::App) -> (bool, bool) {
     });
     let state = manager_state.flatten().unwrap_or_else(|| {
         if crate::plugins::official::get(GH_PLUGIN)
-            .is_none_or(|o| o.package.is_none() && !cx.has_global::<PinnedCatalogPackaged>())
+            .is_none_or(|_| !cx.has_global::<PinnedCatalogPackaged>())
         {
             ProviderState::Unavailable
         } else if s.plugins.entry(GH_PLUGIN).is_some() {
@@ -1358,7 +1360,7 @@ impl SettingsView {
         )
     }
 
-    /// "Install from file…" (board SettingsPlugins): picks a `.parlaplugin`
+    /// "Install from file…" (board SettingsPlugins): picks a `.parlaclientplugin`
     /// and shows the install dialog for it, marked as an unverified file.
     fn install_from_file_button(
         &self,
@@ -1738,7 +1740,7 @@ impl SettingsView {
         input
     }
 
-    /// The GitHub previewer's card: install controls, the `gh` path and status,
+    /// The GitHub plugin's card: install controls, the `gh` path and status,
     /// the plugin's own settings once installed, and the permission block that
     /// is shown both before and after install. The manifest is the source of
     /// every shape, pattern, default and range on the card.
@@ -2607,7 +2609,7 @@ impl SettingsView {
         &mut self,
         id: String,
         card: InstallCard,
-        consent: &plugin_host::install::ConsentRequest,
+        consent: &client_plugin_host::install::ConsentRequest,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2784,6 +2786,9 @@ impl SettingsView {
             let future = async move {
                 // An install from a previous session lives in the plugins
                 // folder; open it so the page offers Uninstall, not Install.
+                // Launch refreshes the plugin index when an official plugin
+                // is installed, and an install fetches it first: no second
+                // fetch here.
                 manager.refresh(&plugins).await;
                 manager.prime_keys().await;
             };
@@ -2827,6 +2832,7 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for f in [
             InstallFailure::NotInBuild,
+            InstallFailure::IndexUnavailable,
             InstallFailure::Offline,
             InstallFailure::NotPublished,
             InstallFailure::Download,

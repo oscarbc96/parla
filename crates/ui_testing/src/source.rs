@@ -145,7 +145,7 @@ pub struct ScenarioSession {
     /// Link preview cards, with the timestamp of the message they hang under.
     previews: Vec<(domain::MessageTs, LinkPreview)>,
     /// Preview card events the source has seen (used by end-to-end scripts).
-    preview_events: Vec<(plugin_view::ViewId, plugin_view::ViewEvent)>,
+    preview_events: Vec<(client_plugin_view::ViewId, client_plugin_view::ViewEvent)>,
 }
 
 impl ScenarioSession {
@@ -677,8 +677,8 @@ impl TimelineSource for ScenarioSession {
     }
     fn link_preview_event(
         &mut self,
-        view: &plugin_view::ViewId,
-        event: plugin_view::ViewEvent,
+        view: &client_plugin_view::ViewId,
+        event: client_plugin_view::ViewEvent,
         _cx: &mut App,
     ) {
         self.preview_events.push((view.clone(), event));

@@ -16,10 +16,14 @@ aparece cuando hay al menos un proveedor de GIF activado.
 
 GIPHY y KLIPY son complementos oficiales, pero no forman parte de Parla: la
 aplicación solo incluye su ficha de catálogo. Instala uno desde su pestaña en el
-selector o desde **Ajustes, Complementos**. Parla descarga el paquete de ese
-complemento del lanzamiento de Parla en GitHub correspondiente a la versión que
-estás usando, comprueba su suma de verificación SHA-256 y solo entonces lo
-instala; una descarga que no coincide no instala nada. La tarjeta de instalación
+selector o desde **Ajustes, Complementos**. Parla busca el complemento en el índice firmado de complementos (una lista de
+lanzamientos de complementos oficiales, firmada con una clave incluida en
+Parla), elige la versión más nueva que funciona con el Parla que estás usando,
+descarga ese paquete del lanzamiento propio del complemento en GitHub, comprueba
+su suma de verificación SHA-256 y solo entonces lo instala; una descarga que no
+coincide no instala nada. Si no se puede acceder al índice y Parla no tiene una
+copia guardada, el complemento aparece como no disponible; los complementos
+instalados siguen funcionando. La tarjeta de instalación
 indica los servidores con los que hablará el complemento antes de que pulses
 **Instalar**.
 Desde **Ajustes, Complementos**, **Instalar** abre primero el diálogo de

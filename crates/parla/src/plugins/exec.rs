@@ -12,8 +12,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-pub use plugin_host::install::ExecPathProblem;
-use plugin_host::install::{check_executable, resolve_on_path};
+pub use client_plugin_host::install::ExecPathProblem;
+use client_plugin_host::install::{check_executable, resolve_on_path};
 
 /// The result of reading a user-given path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,8 +177,8 @@ fn read_setting(file: &Path, plugin: &str, program: &str) -> Option<String> {
 }
 
 /// Turns a resolver into the closure the installer takes at consent.
-pub fn installer_resolver(resolver: ExecResolver) -> plugin_host::install::ExecResolver {
-    Box::new(move |program| resolver.resolve("github-previewer", program))
+pub fn installer_resolver(resolver: ExecResolver) -> client_plugin_host::install::ExecResolver {
+    Box::new(move |program| resolver.resolve("github", program))
 }
 
 #[cfg(test)]
@@ -192,6 +192,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn a_user_path_wins_and_a_bad_one_is_not_found() {
         let dir = temp();
         let bin = dir.path().join("gh");
@@ -205,21 +206,21 @@ mod tests {
         fs::write(
             &file,
             format!(
-                r#"{{"plugins":{{"github-previewer":{{"exec":{{"gh":{:?}}}}}}}}}"#,
+                r#"{{"plugins":{{"github":{{"exec":{{"gh":{:?}}}}}}}}}"#,
                 bin.to_string_lossy()
             ),
         )
         .unwrap();
         let resolver = ExecResolver::new(&file).with_path("");
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(fs::canonicalize(&bin).unwrap())
         );
         assert_eq!(
-            resolver.user_path("github-previewer", "gh"),
+            resolver.user_path("github", "gh"),
             UserPath::Found(fs::canonicalize(&bin).unwrap())
         );
-        assert_eq!(resolver.resolve("github-previewer", "other"), None);
+        assert_eq!(resolver.resolve("github", "other"), None);
 
         // A relative path, a directory and a non-executable file are all
         // "not found", not a fallback to PATH.
@@ -233,19 +234,19 @@ mod tests {
             fs::write(
                 &file,
                 serde_json::json!({
-                    "plugins": {"github-previewer": {"exec": {"gh": bad}}}
+                    "plugins": {"github": {"exec": {"gh": bad}}}
                 })
                 .to_string(),
             )
             .unwrap();
             assert_eq!(
-                resolver.resolve("github-previewer", "gh"),
+                resolver.resolve("github", "gh"),
                 None,
                 "{bad} must not be run"
             );
         }
         fs::write(&file, "{}").unwrap();
-        assert_eq!(resolver.user_path("github-previewer", "gh"), UserPath::None);
+        assert_eq!(resolver.user_path("github", "gh"), UserPath::None);
     }
 
     fn exe(path: &Path, body: &str) {
@@ -258,6 +259,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn a_user_path_says_why_it_is_invalid() {
         let dir = temp();
         let root = fs::canonicalize(dir.path()).unwrap();
@@ -310,21 +312,21 @@ mod tests {
         fs::write(
             &file,
             serde_json::json!({
-                "plugins": {"github-previewer": {"exec": {"gh": root.join("shims/gh")}}}
+                "plugins": {"github": {"exec": {"gh": root.join("shims/gh")}}}
             })
             .to_string(),
         )
         .unwrap();
         let resolver = ExecResolver::new(&file).with_path("");
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(root.join("shims/gh"))
         );
         // And found on the PATH the same way.
         fs::write(&file, "{}").unwrap();
         let resolver = ExecResolver::new(&file).with_path(root.join("shims").into_os_string());
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(root.join("shims/gh"))
         );
     }
@@ -384,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "Unix exec bits and login PATH")]
     fn searches_the_login_path_in_order() {
         let dir = temp();
         let first = dir.path().join("first");
@@ -404,7 +407,7 @@ mod tests {
         let path = std::env::join_paths([&first, &second]).unwrap();
         let resolver = ExecResolver::new(&file).with_path(path.clone());
         assert_eq!(
-            resolver.resolve("github-previewer", "gh"),
+            resolver.resolve("github", "gh"),
             Some(fs::canonicalize(first.join("gh")).unwrap())
         );
         let child_path = resolver.path();

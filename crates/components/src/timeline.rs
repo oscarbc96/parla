@@ -105,7 +105,7 @@ pub type ClipOpened = Box<dyn FnOnce(Result<(), crate::clip::ClipHandoff>, &mut 
 #[derive(Clone, Debug)]
 pub struct LinkPreview {
     /// The host-assigned id of this card's view; events name it.
-    pub view: plugin_view::ViewId,
+    pub view: client_plugin_view::ViewId,
     pub url: SharedString,
     /// The display name of the plugin that draws it.
     pub plugin: SharedString,
@@ -118,7 +118,7 @@ pub struct LinkPreview {
 pub enum LinkPreviewState {
     /// The plugin is still rendering it.
     Loading,
-    Ready(Arc<plugin_view::ViewTree>),
+    Ready(Arc<client_plugin_view::ViewTree>),
     /// It could not be rendered; the text says why in one line (may be empty).
     Failed(SharedString),
 }
@@ -129,7 +129,7 @@ struct PreviewRow {
     /// See [`previews_signature`]; the row is laid out again when it changes.
     sig: u64,
     /// The host-kept state of each drawn view, by view id.
-    uis: Vec<(plugin_view::ViewId, ViewUi)>,
+    uis: Vec<(client_plugin_view::ViewId, ViewUi)>,
 }
 
 /// Hash of what the height of a message's previews depends on: which views
@@ -170,8 +170,8 @@ pub trait TimelineSource {
     /// The user did something in the preview card `view`.
     fn link_preview_event(
         &mut self,
-        _view: &plugin_view::ViewId,
-        _event: plugin_view::ViewEvent,
+        _view: &client_plugin_view::ViewId,
+        _event: client_plugin_view::ViewEvent,
         _cx: &mut App,
     ) {
     }

@@ -2,20 +2,14 @@
 //! entities and globals and does not `cx.notify()` would paint stale content.
 //! The oracle renders every scenario for a few frames with retention on and off
 //! and requires identical images.
-// Windows has no headless renderer at this rev; `harness = false` still needs a `main`
-// there, so the target compiles to a no-op.
 
-#[cfg(not(windows))]
 use ui_testing::stage::{self, StageOptions};
-#[cfg(not(windows))]
 use ui_testing::{UiHarness, Variant, scenario};
 
-#[cfg(not(windows))]
 const FRAMES: usize = 3;
 
 /// Flags that take a value: the argument after one is that flag's value, not
 /// a scenario name (`--test-threads 2` must not ask for a scenario "2").
-#[cfg(not(windows))]
 const VALUE_FLAGS: &[&str] = &[
     "--test-threads",
     "--format",
@@ -25,7 +19,6 @@ const VALUE_FLAGS: &[&str] = &[
     "-Z",
 ];
 
-#[cfg(not(windows))]
 fn frames(v: Variant, name: &str, retention: bool) -> Vec<image::RgbaImage> {
     let mut h = UiHarness::with_catalogs(v, &[parla::catalog()]).unwrap();
     h.set_view_retention(retention);
@@ -33,12 +26,8 @@ fn frames(v: Variant, name: &str, retention: bool) -> Vec<image::RgbaImage> {
     stage::capture_frames(&mut h, s, StageOptions::default(), FRAMES).unwrap()
 }
 
-#[cfg(windows)]
-fn main() {}
-
 /// The scenario names `args` asks for: every argument that is not a flag and
 /// not the value of a flag that takes one.
-#[cfg(not(windows))]
 fn asked_names(args: &[String]) -> Vec<&str> {
     let mut asked = Vec::new();
     let mut args = args.iter();
@@ -60,7 +49,6 @@ fn asked_names(args: &[String]) -> Vec<&str> {
 /// the listing nextest sees no tests and never runs the oracle; one test per
 /// scenario lets nextest spread them over its workers and stay inside its
 /// per-test timeout.
-#[cfg(not(windows))]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list") {
@@ -106,7 +94,6 @@ fn main() {
 }
 
 /// Frames of `name` that differ between retention on and off, in every variant.
-#[cfg(not(windows))]
 fn retention_differences(name: &'static str, skipped: &mut Vec<&'static str>) -> Vec<String> {
     let mut stale = Vec::new();
     for v in Variant::defaults() {

@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  clientVersion,
   dmgFileName,
   isClientTag,
   latestRelease,
@@ -53,6 +54,63 @@ describe("latestRelease", () => {
     expect(release!.date).toBe("2031-06-01T12:00:00Z");
   });
 
+  test("offers the Apple silicon, Intel and universal dmgs", async () => {
+    const release = await latestRelease("tests/fixtures/release.json");
+    expect(release!.dmgs.arm64).toContain("Parla-0.1.0-macos-arm64.dmg");
+    expect(release!.dmgs.x86_64).toContain("Parla-0.1.0-macos-x86_64.dmg");
+    expect(release!.dmgs.universal).toBe(release!.dmgUrl);
+  });
+
+  test("a release from before the per-architecture dmgs offers the universal one only", async () => {
+    const base = JSON.parse(
+      await Bun.file("tests/fixtures/release.json").text(),
+    ) as { assets: { name: string }[] };
+    const file = join(dir, "universal-only.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...base,
+        assets: base.assets.filter((a) => !/arm64|x86_64/.test(a.name)),
+      }),
+    );
+    const release = await latestRelease(file);
+    expect(release!.dmgUrl).toContain("macos-universal.dmg");
+    expect(release!.dmgs.arm64).toBeUndefined();
+    expect(release!.dmgs.x86_64).toBeUndefined();
+  });
+
+  test("is null with an architecture dmg but no universal one", async () => {
+    const base = JSON.parse(
+      await Bun.file("tests/fixtures/release.json").text(),
+    ) as { assets: { name: string }[] };
+    const file = join(dir, "arch-only.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        ...base,
+        assets: base.assets.filter((a) => !/universal/.test(a.name)),
+      }),
+    );
+    expect(await latestRelease(file)).toBeNull();
+  });
+
+  test("shows a client-v release by its version", async () => {
+    const base = JSON.parse(
+      await Bun.file("tests/fixtures/release.json").text(),
+    ) as Record<string, unknown>;
+    const file = join(dir, "client-tag.json");
+    await writeFile(
+      file,
+      JSON.stringify({ ...base, tag_name: "client-v0.1.0" }),
+    );
+    expect((await latestRelease(file))?.version).toBe("v0.1.0");
+    await writeFile(
+      file,
+      JSON.stringify({ ...base, tag_name: "client-plugin-giphy-v1.0.0" }),
+    );
+    expect(await latestRelease(file)).toBeNull();
+  });
+
   test("is null for prerelease, draft or missing asset", async () => {
     const base = JSON.parse(
       await Bun.file("tests/fixtures/release.json").text(),
@@ -101,7 +159,13 @@ describe("latestRelease", () => {
 
 describe("isClientTag", () => {
   test("accepts client tags, with or without a prerelease suffix", () => {
-    for (const tag of ["v0.0.7", "v1.20.300", "v0.2.0-rc.1"]) {
+    for (const tag of [
+      "v0.0.7",
+      "v1.20.300",
+      "v0.2.0-rc.1",
+      "client-v0.0.8",
+      "client-v0.2.0-rc.1",
+    ]) {
       expect(isClientTag(tag)).toBe(true);
     }
   });
@@ -110,9 +174,12 @@ describe("isClientTag", () => {
     for (const tag of [
       "giphy-v0.2.0",
       "klipy-v0.1.1",
-      "github-previewer-v0.1.0",
+      "github-v0.1.0",
       "plugin-sdk-v0.1.0",
-      "plugins-index",
+      "client-plugins-index",
+      "client-plugin-giphy-v1.0.0",
+      "client-v0.1",
+      "client-0.1.0",
       "0.1.0",
       "v0.1",
       "",
@@ -123,7 +190,33 @@ describe("isClientTag", () => {
   });
 });
 
+describe("clientVersion", () => {
+  test("shows a client tag as v<version>, whichever form it has", () => {
+    expect(clientVersion("v0.0.7")).toBe("v0.0.7");
+    expect(clientVersion("client-v0.0.8")).toBe("v0.0.8");
+    expect(clientVersion("client-v0.2.0-rc.1")).toBe("v0.2.0-rc.1");
+    expect(clientVersion("Parla 0.1.0")).toBe("Parla 0.1.0");
+  });
+});
+
 describe("releaseHistory", () => {
+  test("lists old v and new client-v releases by version, without plugins", async () => {
+    const file = join(dir, "history-mixed.json");
+    await writeFile(
+      file,
+      JSON.stringify([
+        { tag_name: "client-v0.0.8", published_at: "2031-02-01T00:00:00Z" },
+        {
+          tag_name: "client-plugin-giphy-v1.0.0",
+          published_at: "2031-03-01T00:00:00Z",
+        },
+        { tag_name: "v0.0.7", published_at: "2031-01-01T00:00:00Z" },
+      ]),
+    );
+    const entries = await releaseHistory(file);
+    expect(entries.map((entry) => entry.version)).toEqual(["v0.0.8", "v0.0.7"]);
+  });
+
   test("reads the changelog fixture and skips prereleases", async () => {
     const entries = await releaseHistory("tests/fixtures/releases.json");
     expect(entries.map((entry) => entry.version)).toEqual(["v0.1.0"]);
@@ -155,12 +248,28 @@ describe("releaseHistory", () => {
           name: "Parla-0.2.0-macos-universal.dmg",
           browser_download_url: "https://example.test/Parla-0.2.0.dmg",
         },
+        {
+          name: "Parla-0.2.0-macos-arm64.dmg",
+          browser_download_url: "https://example.test/Parla-0.2.0-arm64.dmg",
+        },
+        {
+          name: "Parla-0.2.0-macos-arm64.dmg.minisig",
+          browser_download_url:
+            "https://example.test/Parla-0.2.0-arm64.dmg.minisig",
+        },
       ],
     };
     await writeFile(file, JSON.stringify([[newer], [older]]));
     const entries = await releaseHistory(file);
     expect(entries.map((entry) => entry.version)).toEqual(["v0.2.0", "v0.1.0"]);
     expect(entries[0].dmgUrl).toBe("https://example.test/Parla-0.2.0.dmg");
+    expect(entries[0].dmgs).toEqual({
+      universal: "https://example.test/Parla-0.2.0.dmg",
+      arm64: "https://example.test/Parla-0.2.0-arm64.dmg",
+    });
+    expect(entries[1].dmgs).toEqual({
+      universal: "https://example.test/Parla-0.1.0.dmg",
+    });
     expect(entries[1].sumsUrl).toBe("https://example.test/sums");
   });
 
@@ -174,7 +283,7 @@ describe("releaseHistory", () => {
     await writeFile(
       file,
       JSON.stringify([
-        at("plugins-index", "2031-03-01T00:00:00Z"),
+        at("client-plugins-index", "2031-03-01T00:00:00Z"),
         at("giphy-v0.2.0", "2031-02-01T00:00:00Z"),
         at("v0.2.0", "2031-01-15T00:00:00Z"),
         at("plugin-sdk-v0.1.0", "2031-01-10T00:00:00Z"),
@@ -195,8 +304,37 @@ describe("releaseChecksum", () => {
   const release = (sumsUrl: string) => ({
     version: "v0.1.0",
     dmgUrl: "https://example.test/download/Parla-0.1.0-macos-universal.dmg",
+    dmgs: {
+      universal:
+        "https://example.test/download/Parla-0.1.0-macos-universal.dmg",
+      arm64: "https://example.test/download/Parla-0.1.0-macos-arm64.dmg",
+    },
     sumsUrl,
     date: "",
+  });
+
+  test("reads the hash of another dmg of the release", async () => {
+    const arm = "c".repeat(64);
+    let requests = 0;
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => {
+        requests++;
+        return new Response(
+          `${hash}  Parla-0.1.0-macos-universal.dmg\n${arm}  Parla-0.1.0-macos-arm64.dmg\n`,
+        );
+      },
+    });
+    try {
+      const r = release(`http://localhost:${server.port}/SHA256SUMS`);
+      expect(await releaseChecksum(r, r.dmgs.arm64)).toBe(arm);
+      expect(await releaseChecksum(r, r.dmgs.universal)).toBe(hash);
+      expect(await releaseChecksum(r)).toBe(hash);
+      // One download of SHA256SUMS serves every dmg.
+      expect(requests).toBe(1);
+    } finally {
+      server.stop(true);
+    }
   });
 
   test("reads the hash of the dmg from SHA256SUMS", async () => {
@@ -256,7 +394,7 @@ describe("release file discovery", () => {
         PARLA_STARS_FIXTURE: "none",
       });
       const html = await read(out, "downloads/index.html");
-      expect(html).toContain("Download for macOS");
+      expect(html).toContain("Download for Apple silicon");
       expect(html).toContain("v0.1.0");
       expect(html).toContain("Parla-0.1.0-macos-universal.dmg");
       expect(html).not.toContain('data-testid="no-release"');
@@ -269,12 +407,23 @@ describe("release file discovery", () => {
 describe("downloads and home pages", () => {
   test("show the download button with version when a release exists", async () => {
     const html = await read(releaseOut, "downloads/index.html");
-    expect(html).toContain("Download for macOS");
     expect(html).toContain("v0.1.0");
     expect(html).toContain("Parla-0.1.0-macos-universal.dmg");
     expect(html).toContain("macOS 14 or later, Apple silicon and Intel");
     expect(html).toContain("SHA256SUMS");
     expect(html).toContain("gh attestation verify");
+    // Three downloads, each verifiable under its own file name.
+    for (const variant of ["arm64", "x86_64", "universal"]) {
+      expect(html).toContain(
+        `href="https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-${variant}.dmg"`,
+      );
+      expect(html).toContain(
+        `gh attestation verify Parla-0.1.0-macos-${variant}.dmg --repo oscarbc96/parla`,
+      );
+    }
+    expect(html).toContain("Download for Apple silicon");
+    expect(html).toContain("Download for Intel");
+    expect(html).toContain("Download universal");
     expect(html).not.toContain('data-testid="no-release"');
 
     const home = await read(releaseOut, "index.html");

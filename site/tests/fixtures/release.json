@@ -7,6 +7,14 @@
   "html_url": "https://github.com/oscarbc96/parla/releases/tag/v0.1.0",
   "assets": [
     {
+      "name": "Parla-0.1.0-macos-arm64.dmg",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-arm64.dmg"
+    },
+    {
+      "name": "Parla-0.1.0-macos-x86_64.dmg",
+      "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-x86_64.dmg"
+    },
+    {
       "name": "Parla-0.1.0-macos-universal.dmg",
       "browser_download_url": "https://github.com/oscarbc96/parla/releases/download/v0.1.0/Parla-0.1.0-macos-universal.dmg"
     },

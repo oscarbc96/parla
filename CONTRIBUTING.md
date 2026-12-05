@@ -43,10 +43,58 @@ Never copy code from GPL-licensed projects such as Zed.
    contributors are merged after the maintainer's review; the maintainer
    self-merges features once they are green locally (squash merge, signed
    commits).
-5. CI re-runs the checks on macOS and Linux; `mise run check:windows` covers
-   the Windows-only code locally. A red run is fixed forward.
+5. CI re-runs the checks on Linux, macOS and Windows (see "CI" below);
+   `mise run check:windows` covers the Windows-only code locally. A red run
+   is fixed forward.
 
 Small fixes and docs may go straight to `main` for the maintainer.
+
+### CI
+
+`ci.yml` maps the diff to the parts of the repo it touches and runs only
+those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
+(`scripts/repo-config.test.ts` asserts their shape):
+
+| Job | Runners | Runs |
+| --- | --- | --- |
+| `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
+| `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
+| `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
+| `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
+| `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
+
+Jobs show as `test-<os>`, `ui-<os>` and `deps-<leg>`; a push to `main` or a
+manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
+A site package whose license is outside the allowlist goes in
+`site/license-exceptions.json` with its exact license string and a reason
+(a trailing `*` covers a family of platform packages).
+
+`ci.yml` does not package the app. A pull request that changes a packaging
+input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
+`.github/actions/`, the manifests and `Cargo.lock`, `mise.toml`, the release
+workflows) runs `release-build.yml` instead, which builds, packages and
+self-signs every macOS variant and builds the Linux and Windows packages for
+x86_64 and arm64, each on a native runner (`ubuntu-22.04` and
+`ubuntu-22.04-arm`, `windows-2025` and `windows-11-arm`), with one release
+Cargo cache per target (`release-<target>`).
+
+A crate that gains `target_os = "macos"` code must join the `ci-macos`
+filter, and one that gains `cfg(windows)`, `cfg(unix)` (or `cfg!`,
+`cfg_attr`) or `target_os = "windows"` code the `ci-windows` filter; the repo
+test fails otherwise, so no test runs on no runner. Code that differs on
+Windows without a cfg (path separators, drive letters) is tested only where
+its crate is in the filter.
+
+Caches (`.github/actions/setup`): only `main` saves the Cargo cache, one entry
+per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` and the
+`Visual baselines` workflow restore it with `rust-cache-save: "false"`), and
+one per macOS target for the release build (`release-<target>`). A push to
+`main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin
+in `mise.toml`, Cargo config, the setup action) runs `release-build.yml`'s
+`macos-build` jobs only, so a release tag restores warm per-target
+caches instead of building fat LTO from cold. GitHub evicts the least recently
+used entries past the 10 GB repo quota.
 
 Debugging what the app shows: `mise run app:shot -- --fixture` launches Parla on
 the synthetic fixture and saves a PNG of its window under `target/shots/`
@@ -86,18 +134,34 @@ pre-commit hook and CI run it too.
 
 ## Official plugins
 
-The app carries no plugin code. The official GIPHY and KLIPY plugins are built
-and packaged separately: `mise run plugins:build` builds their components and
-`mise run plugins:package` writes `target/plugins/packages/<id>-<version>.parlaplugin`
-plus the `index.json` whose versions and SHA-256 checksums `crates/parla/build.rs`
-embeds at build time. The release build uploads exactly those package files to
-the tag, and the app downloads and verifies the package when the user installs
-it.
+The app carries no plugin code and no plugin packages. The official GIPHY,
+KLIPY and GitHub plugins are built, packaged and released on their own
+(`client-plugin-<id>-vX.Y.Z`, see "Plugin releases"). The app embeds only
+their manifests and finds each package in the signed plugin index on the
+`client-plugins-index` release: `index.json` and `index.json.minisig`,
+verified against the public keys baked in at build time from the repository
+variable `PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY` (several keys separated by
+`;`, for a rotation). The trusted comment must carry the index's own
+`sequence`, and the app never takes an index with a lower sequence than the
+one it cached. For each plugin it picks the newest entry whose plugin API it
+supports, whose `min_app` it meets and that is not blocked, downloads the
+package from that entry's release tag, checks its SHA-256 and checks that the
+package's `plugin.toml` names the entry's id, version and API.
 
-A debug build does not need a release. After `mise run plugins:package`, run
-`PARLA_OFFICIAL_PLUGINS_DIR=target/plugins/packages mise run run` to install
-from the local packages instead of downloading them; the checksum is still
-verified.
+The app fetches the index at launch only when an official plugin is installed
+(or waits for a compatible version), when Settings > Plugins opens and when an
+install starts; it never polls. The last good index is cached in the data
+directory under `plugin-index/` and used offline. A build without the
+variable has no index: official plugins show as not available, and installed
+ones keep working.
+
+A debug build does not need a release or the key. `mise run client-plugins:build`
+builds the components and `mise run client-plugins:package` writes
+`target/plugins/packages/<id>-<version>.parlaclientplugin` plus a local
+`index.json`; run
+`PARLA_OFFICIAL_CLIENT_PLUGINS_DIR=target/plugins/packages mise run run` to install
+from those packages, unsigned, instead of the published index; the checksum
+and the manifest are still verified. Release builds ignore the variable.
 
 ## UI tests
 
@@ -112,8 +176,14 @@ A failing visual test writes `target/visual/<os>/` (expected, actual and diff
 images plus `report.md` and `report.html`). CI stores no artifacts: the `ui` job prints the
 report into its job summary. Run `mise run test:visual:update` only when
 the change is meant to alter pixels, then review the PNG diff before
-committing. CI covers macOS for now; other platforms' baselines are added once
-their capture works.
+committing. CI renders macOS (Metal), and Linux and Windows with wgpu on
+Mesa's software Vulkan driver (lavapipe): `apt` on Linux, and on Windows the
+setup action's pinned, checksummed lavapipe from mesa-dist-win with LunarG's
+Vulkan loader. Linux and Windows baselines cannot be rendered on a Mac: run
+the `Visual baselines` workflow with `os: ubuntu-latest` or
+`os: windows-latest` (`gh workflow run visual-baselines.yml -f ref=<branch>
+-f os=windows-latest`), download its `baselines-<run id>-Linux` or
+`baselines-<run id>-Windows` artifact and commit the PNGs.
 
 For PR evidence, run `mise run test:visual:shots` before and after the change:
 it renders every `FakeProvider` scenario, light and dark, to
@@ -129,8 +199,74 @@ changes (`mise run site:check-shots`, part of `mise run lint`, fails otherwise).
 
 ## Releases
 
+The client and each official plugin release independently: each is its own
+release-please component (`release-please-config.json`, with
+`separate-pull-requests`), with its own Release PR, changelog, tag and
+environment, and it releases only when a commit touches its own files.
+
+| Component | Path | Tag | Changelog | Environment |
+| --- | --- | --- | --- | --- |
+| `client` | `.` (excludes `plugins/`) | `client-vX.Y.Z` | `CHANGELOG.md` | `release-client` |
+| `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
+| `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
+| `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
+
+Each environment admits only its own tag pattern. The SDK and the examples
+under `plugins/client/` are not released: a change there releases nothing. A plugin
+has its own version in its `Cargo.toml` and `plugin.toml` (not the workspace
+version); its Release PR bumps both and its `plugins/client/Cargo.lock` entry.
+
+When a Release PR merges, `release.yml` tags the commit, creates a draft
+release and dispatches only what released: `release-build.yml` on a
+`client-v` tag, and `release-client-plugin.yml` once per plugin tag (the
+plugins are found from release-please's `paths_released` output, so no
+workflow or task names a plugin; the official plugins are the directories
+under `plugins/client/` with a `plugin.toml`).
+
+A new official plugin needs its package in `release-please-config.json` and
+`.release-please-manifest.json` (component `client-plugin-<id>`;
+`scripts/release-components.test.ts` fails without them) and one manual
+step: create the GitHub environment `release-client-plugin-<id>` with the tag
+rule `client-plugin-<id>-v*` and the secret
+`PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`. A plugin release
+checks its version (`mise run release:version-check -- client-plugin-<id>-vX.Y.Z`
+checks its crate, `plugin.toml` and lock entry), tests and packs only that
+plugin (`PARLA_CLIENT_PLUGIN=<id> mise run client-plugins:test` and `client-plugins:package`),
+signs the package with minisign and `PARLA_CLIENT_PLUGIN_INDEX_SECRET_KEY`
+(`mise run release:client-plugin-sign`), attests it and publishes the release with
+its changelog section as notes, never as latest.
+
+A separate `update-index` job then adds the release to the signed plugin
+index: `index.json` and `index.json.minisig` on the permanent release
+`client-plugins-index` (never latest), signed with the same key and the
+trusted comment `parla-client-plugin-index <sequence>`
+(`mise run release:client-plugin-index -- client-plugin-<id>-vX.Y.Z`). The task
+fetches the current index and verifies it against
+`PARLA_CLIENT_PLUGIN_INDEX_PUBLIC_KEY`, keeps the newest entry per plugin and
+api line (it never lowers a version), raises `sequence` by one, signs and
+uploads it, then reads it back. The job's concurrency group
+`client-plugins-index` (never cancelled in progress) runs one index update at
+a time across plugins; if the read-back shows another writer, the task retries
+from the fetch, up to five times, then fails. GitHub drops a pending run when
+a third one queues, so each run also adds any published plugin release newer
+than what the index holds: a cancelled or failed update heals on the next
+plugin release. The app installs official plugins only from this index, so
+publish a plugin release before a client that offers it ships.
+
+`last-release-sha` marks `v0.0.7`, the last release tagged `vX.Y.Z`. The
+in-app updater, `mise run release:version-check` and the release workflows
+accept only `client-v` tags for the client, so apps at 0.0.7 or older do not
+offer the first `client-v` release; install it by hand once. The site lists
+both tag forms by version (`v0.0.8`) and never lists plugin releases.
+
+`release-build.yml` packages each macOS variant (arm64, x86_64, universal) in
+one `macos-package` matrix job. On a `client-v` tag it runs in the
+`release-client` environment and signs, notarizes and update-signs the dmg;
+anywhere else it has no environment and no secrets, signs with a throwaway
+self-signed certificate and uploads the dmg as `release-unsigned-dmg-<variant>`.
+
 Release builds on a version tag pick one signing mode (`mise run
-release:signing-mode`, printed in the `sign` job summary):
+release:signing-mode`, printed in the `macos-package` job summary):
 
 - **developer-id** when `MACOS_DEVELOPER_ID_P12` and
   `MACOS_DEVELOPER_ID_PASSWORD` are set (it wins over self-signed). The app and
@@ -153,7 +289,7 @@ Control-click (right-click) Parla in Applications and choose **Open**, then
 ### Release signing with a Developer ID
 
 Needs a paid Apple Developer Program membership. All five secrets live in the
-tag-only `release` environment; never commit the files below or put them in the
+tag-only `release-client` environment; never commit the files below or put them in the
 repository.
 
 1. **Certificate.** In the Apple Developer portal (Certificates, Identifiers &
@@ -169,16 +305,16 @@ repository.
 3. **Secrets.**
 
    ```sh
-   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release
-   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release   # paste the .p12 password
-   gh secret set NOTARY_KEY_P8 --env release < AuthKey_<KEYID>.p8
-   gh secret set NOTARY_KEY_ID --env release --body "<KEYID>"
-   gh secret set NOTARY_ISSUER --env release --body "<issuer-id>"
+   base64 -i DeveloperID.p12 | tr -d '\n' | gh secret set MACOS_DEVELOPER_ID_P12 --env release-client
+   gh secret set MACOS_DEVELOPER_ID_PASSWORD --env release-client   # paste the .p12 password
+   gh secret set NOTARY_KEY_P8 --env release-client < AuthKey_<KEYID>.p8
+   gh secret set NOTARY_KEY_ID --env release-client --body "<KEYID>"
+   gh secret set NOTARY_ISSUER --env release-client --body "<issuer-id>"
    ```
 
    Then delete the local `.p12` and `.p8` copies, or keep them offline.
 
-The `sign` job then imports the certificate into a temporary keychain, with
+On a tag, the `macos-package` job then imports the certificate into a temporary keychain, with
 Apple's Developer ID G2 intermediate so codesign can build the chain even when
 the `.p12` holds only the leaf. `release:keychain` downloads it from
 <https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer> and fails the
@@ -209,21 +345,34 @@ again. New installs open with no Gatekeeper prompt.
 The owner creates the self-signed certificate once with
 `mise run release:self-signed-cert -- <dir outside the repo>` and sets the
 `MACOS_SELF_SIGNED_P12` and `MACOS_SELF_SIGNED_PASSWORD` secrets it prints in
-the tag-only `release` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
+the tag-only `release-client` environment. The build job bakes `PARLA_UPDATE_PUBLIC_KEY`
 into the app, so it is a repository variable:
 
 ```sh
 gh variable set PARLA_UPDATE_PUBLIC_KEY --body "<public key>"
 ```
 
-`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release` environment, read by
-the tag-only `sign` job:
+`PARLA_UPDATE_SECRET_KEY` stays a secret of the `release-client` environment, read by
+the `macos-package` and `package-sign` jobs, which enter that environment only
+on a `client-v` tag:
 
 ```sh
-gh secret set PARLA_UPDATE_SECRET_KEY --env release
+gh secret set PARLA_UPDATE_SECRET_KEY --env release-client
 ```
 
-Together they sign and verify the in-app update.
+Together they sign and verify the in-app update. The same key signs the Linux
+and Windows packages: `linux-build` and `windows-build` run on pull requests
+too, so they stay secret-free, and `package-sign` (ubuntu, after both) runs
+`mise run release:package-sign -- <dir> <version>`, which writes
+`<package>.minisig` next to every `.deb`, `.AppImage` and `-setup.exe` through
+`release:update-sign` (key in a umask 077 temporary file removed on exit,
+trusted comment `parla <version> <file name>`, checked with `minisign -V`
+before it is kept). `publish` uploads each signature next to its package and
+lists it in `SHA256SUMS`; a package without one is still published and named
+in the job summary. Off a tag, `package-sign` signs the same packages with a
+throwaway key and uploads nothing. The in-app updater does not download on
+Linux or Windows (it links to the release page), so these signatures are for
+users, as the install page explains.
 
 ## Rules
 

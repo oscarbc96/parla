@@ -4,10 +4,13 @@ name: CI
 # of the repo it touches (scripts/changes.ts) and every heavy job runs only
 # when its part changed. `ci-ok` always reports, so a required check can be
 # just `ci-ok`. Tools and caches come from .github/actions/setup.
+# A manual dispatch runs everything, like a push to main. Packaging (the app
+# bundle, signing, the dmg) runs in release-build.yml, on its own path filter.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -31,7 +34,6 @@ jobs:
       rust: ${{ steps.map.outputs.rust }}
       site: ${{ steps.map.outputs.site }}
       deps: ${{ steps.map.outputs.deps }}
-      package: ${{ steps.map.outputs.package }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,20 +46,21 @@ jobs:
           tools: bun
       # Pull requests run only the parts their diff touches. Every push to main
       # runs everything: GitHub drops a pending main run when a newer one is
-      # queued, so a diff against the previous push could skip a change.
+      # queued, so a diff against the previous push could skip a change. A
+      # dispatch has no previous push; it runs everything too.
       - name: Map the diff to parts of the repo
         id: map
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$EVENT" = push ]; then
+          if [ "$EVENT" != pull_request ]; then
             bun scripts/changes.ts --base "$BASE_SHA" --all --github-output
           else
             bun scripts/changes.ts --base "$BASE_SHA" --github-output
           fi
 
-  # OS-independent checks run once. Clippy runs per OS (in `rust`) so
+  # OS-independent checks run once. Clippy runs per OS (in `test`) so
   # platform-specific cfg code is linted too.
   lint:
     name: lint
@@ -74,18 +77,27 @@ jobs:
         uses: ./.github/actions/setup
         with:
           bun-install: site
-      # Only the files the change touches; each hk step has its own glob.
+      # Only the files the change touches; each hk step has its own glob. A
+      # dispatch (no previous push) lints its last commit.
       - name: Lint
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
         run: mise exec -- hk check --from-ref "$BASE_SHA" --to-ref HEAD --skip-step cargo_clippy
 
-  deny:
-    name: cargo-deny
+  # One leg per ecosystem, and only the legs whose inputs changed (`changes`
+  # lists them: Cargo manifests for rust; site/bun.lock, site/package.json,
+  # site/license-exceptions.json and scripts/site-licenses.ts for site;
+  # deny.toml, which holds the license allowlist, for both).
+  deps:
+    name: deps-${{ matrix.ecosystem }}
     needs: changes
-    if: needs.changes.outputs.deps == 'true'
+    if: needs.changes.outputs.deps != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ecosystem: ${{ fromJSON(needs.changes.outputs.deps) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,14 +105,28 @@ jobs:
           persist-credentials: false
       - name: Set up
         uses: ./.github/actions/setup
+        with:
+          tools: ${{ matrix.ecosystem == 'site' && 'bun' || '' }}
+          bun-install: ${{ matrix.ecosystem == 'site' && 'site' || '' }}
       - name: Cargo deny
+        if: matrix.ecosystem == 'rust'
         run: mise exec -- cargo deny check
+      # bun audit, then every npm license (prod and dev) against deny.toml's
+      # allowlist and site/license-exceptions.json.
+      - name: Site audit and licenses
+        if: matrix.ecosystem == 'site'
+        # Only bun, set up above: `mise run` would otherwise install every tool.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run deny:site
 
-  # Clippy and tests share one runner and one Cargo cache per OS. Windows is
-  # not in the matrix; `mise run check:windows` compile-checks the
-  # Windows-only code from any host.
-  rust:
-    name: rust-${{ matrix.os }}
+  # Clippy and tests share one runner and one Cargo cache per OS (the ui job
+  # restores the same entry). Linux runs the whole suite; macOS and Windows
+  # run clippy and only the crates with code for their OS (the nextest
+  # `ci-macos` and `ci-windows` profiles' default filters), since the rest is
+  # the same code Linux already tests.
+  test:
+    name: test-${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
@@ -108,7 +134,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-latest]
+        include:
+          - os: ubuntu-latest
+            test-profile: ci
+          - os: macos-latest
+            test-profile: ci-macos
+          - os: windows-latest
+            test-profile: ci-windows
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,12 +150,22 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
+          # The Cargo cache entry keeps the job's old id, so main's saved
+          # entries still serve after the rename from `rust` to `test`.
+          rust-cache-key: rust
       - name: Clippy
         run: mise run clippy
       - name: Test
-        run: mise run test -- --profile ci --locked
+        # bash on every OS: PowerShell would read "$TEST_PROFILE" as its own
+        # (empty) variable and pass nextest `--profile ''`.
+        shell: bash
+        env:
+          TEST_PROFILE: ${{ matrix.test-profile }}
+        run: mise run test -- --profile "$TEST_PROFILE" --locked
 
-  # The visual baselines render on Metal, so macOS only for now.
+  # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
+  # Vulkan (lavapipe) on Linux and Windows (the setup action installs it).
+  # Each OS compares with its own baselines.
   ui:
     name: ui-${{ matrix.os }}
     needs: changes
@@ -133,7 +175,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    # Windows' default shell is PowerShell; every step here is POSIX shell.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,7 +189,11 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: visual-${{ runner.os }}
+          # The test job's entry for this OS: it builds every crate ui
+          # builds, so one entry per OS serves both and only test saves it.
+          rust-cache-key: rust
+          rust-cache-save: "false"
+          vulkan: "true"
       - name: Visual tests
         run: mise run test:visual
       - name: E2E tests
@@ -173,12 +223,16 @@ jobs:
       - name: Set up
         uses: ./.github/actions/setup
         with:
-          tools: bun
+          # The repo tooling tests also sign with minisign; cargo comes from
+          # the runner image (they only run `cargo metadata`).
+          tools: bun aqua:jedisct1/minisign
           bun-install: site
       # Keyed by the lock file and turbo.json, then by the task inputs; a miss
-      # restores the newest entry for the same lock file.
-      - name: Cache Turborepo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # restores the newest entry for the same lock file. Only main saves, after
+      # a green build; pull requests and tags restore main's entry.
+      - name: Restore Turborepo
+        id: turbo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: site/.turbo/cache
           key: turbo-${{ runner.os }}-${{ hashFiles('site/bun.lock', 'site/turbo.json') }}-${{ hashFiles('site/src/**', 'site/content/**', 'site/public/**', 'site/tests/**', 'site/astro.config.mjs', 'site/lighthouserc.cjs', 'site/scripts/serve-dist.ts') }}
@@ -187,61 +241,29 @@ jobs:
       - name: Build and test
         working-directory: site
         run: bun run t:ci
+      - name: Save Turborepo
+        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: site/.turbo/cache
+          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
       - name: Repo tooling tests
+        # Only the tools set up above: `mise run` would otherwise install every
+        # tool in mise.toml here, Rust and the cargo-binstall ones included.
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run test:repo
       - name: Translations in step with English
         working-directory: site
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/check-translations.ts --base "$BASE_SHA"
-
-  # Pull requests run only `fast` (Apple silicon, no LTO): it checks that the
-  # release profile compiles and that bundling, signing, the dmg and
-  # verification work. Main runs both: `release` is the real universal build
-  # and saves the cache the release build job restores (same key); `fast` saves
-  # the cache pull requests restore.
-  package:
-    name: package-${{ matrix.variant }}
-    needs: changes
-    if: needs.changes.outputs.package == 'true'
-    runs-on: macos-15
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: ${{ fromJSON(github.event_name == 'pull_request' && '["fast"]' || '["release","fast"]') }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The release build job restores the release entry (same key).
-      # Runs on pull requests only when a packaging input changed
-      # (scripts/changes.ts) and on every push to main.
-      - name: Set up
-        uses: ./.github/actions/setup
-        with:
-          rust: "true"
-          rust-cache-key: ${{ matrix.variant == 'fast' && 'package-fast' || 'release' }}-${{ runner.os }}
-          release-profile: ${{ matrix.variant == 'fast' && 'fast' || '' }}
-      - name: Build app
-        env:
-          PARLA_RELEASE_TARGETS: ${{ matrix.variant == 'fast' && 'aarch64-apple-darwin' || 'aarch64-apple-darwin x86_64-apple-darwin' }}
-        run: mise run release:app
-      - name: Ad-hoc sign
-        run: mise run release:sign -- target/release-assets/Parla.app --adhoc
-      - name: Create ad-hoc dmg
-        run: mise run release:dmg -- target/release-assets/Parla.app ci --adhoc
-      - name: Verify
-        run: mise run release:verify -- target/release-assets/Parla.app target/release-assets/Parla-ci-macos-universal.dmg --adhoc
 
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, lint, deny, rust, ui, site, package]
+    needs: [changes, lint, deps, test, ui, site]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

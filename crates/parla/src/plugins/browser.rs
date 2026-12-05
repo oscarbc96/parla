@@ -8,8 +8,8 @@
 //! known, so the board's Popular, New and Updated sorts are left out; the
 //! list keeps the catalog's order.
 
+use client_plugin_host::manifest::Manifest;
 use components::icon::IconName;
-use plugin_host::manifest::Manifest;
 use semver::Version;
 
 use super::official::OfficialKind;
@@ -166,7 +166,7 @@ pub enum Action {
     /// This build has no package for it.
     Unavailable,
     /// Install or Update, but a program it declares does not resolve
-    /// (the GitHub previewer without gh): the button is disabled.
+    /// (the GitHub plugin without gh): the button is disabled.
     MissingProgram,
 }
 

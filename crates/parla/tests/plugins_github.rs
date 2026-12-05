@@ -1,31 +1,33 @@
-//! The GitHub previewer end to end: the real packaged guest, a scripted
+//! The GitHub plugin end to end: the real packaged guest, a scripted
 //! `gh` executable and a scripted UI sink. No network and no real GitHub CLI
-//! is used. The package comes from `target/plugins/packages`, the same one
-//! the app downloads at runtime.
+//! is used. The package is packed from `target/plugins/github.wasm` and
+//! listed in a plugin index signed with a test key, the way the app finds a
+//! released plugin.
 //!
-//! The tests skip with a note when the package is missing or its checksum no
-//! longer matches the build's catalog (run `mise run plugins:package` and
-//! rebuild).
+//! The tests skip with a note when the guest is not built (run
+//! `mise run client-plugins:build`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use client_plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
 use futures::future::BoxFuture;
 use parla::plugins::backend::Transport;
 use parla::plugins::download::{DownloadError, Downloader};
 use parla::plugins::manager::{ManagerConfig, PluginManager};
 use parla::plugins::official;
+
+use crate::support::plugin_index::{WithIndex, signed_index};
 use parla::plugins::secrets::MemorySecrets;
 use parla::plugins::ui::{OpenUrlHosts, ScopedUi, UiSink};
-use plugin_host::backend::{ApiError, HttpRequest, HttpResponse, UiReply, UiRequest};
 use settings::{ConfigPaths, SettingsStore};
 use sha2::{Digest, Sha256};
 use store::{AppStore as _, MemoryAppStore};
 use tokio::runtime::Runtime;
 
-const ID: &str = "github-previewer";
+const ID: &str = "github";
 const PR_URL: &str = "https://github.com/northwind/parla/pull/385";
-const VIEW: &str = "github-previewer:test";
+const VIEW: &str = "github:test";
 
 fn runtime() -> Runtime {
     tokio::runtime::Builder::new_current_thread()
@@ -41,25 +43,21 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-/// The bytes of the release package, checked against the catalog digest.
+/// The package packed from the built guest and the catalog's plugin folder.
 fn packaged() -> Option<Vec<u8>> {
-    let meta = official::get(ID)?.package?;
-    let path = repo_root().join("target/plugins/packages").join(meta.file);
-    let bytes = std::fs::read(&path).ok()?;
-    let digest: [u8; 32] = Sha256::digest(&bytes).into();
-    if digest != meta.sha256 {
-        eprintln!(
-            "skipped: {} differs from the catalog checksum",
-            path.display()
-        );
+    let wasm = repo_root().join("target/plugins/github.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:build`");
         return None;
     }
-    Some(bytes)
+    client_plugin_host::package::pack_source(&repo_root().join("plugins/client").join(ID), &wasm)
+        .map_err(|e| eprintln!("skipped: cannot pack {ID}: {e}"))
+        .ok()
 }
 
 fn fixture_path(name: &str) -> PathBuf {
     repo_root()
-        .join("plugins")
+        .join("plugins/client")
         .join(ID)
         .join("tests/fixtures")
         .join(name)
@@ -67,6 +65,42 @@ fn fixture_path(name: &str) -> PathBuf {
 
 fn quote(path: &Path) -> String {
     format!("'{}'", path.display())
+}
+
+/// Writes an executable script. A script another process may be running
+/// (a relaunched manager rewrites its compiler while the first one still
+/// runs it) is replaced by a rename, never rewritten in place: opening a
+/// file for writing while the kernel execs it fails with ETXTBSY on Linux.
+fn write_executable(path: &Path, body: &str) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name().unwrap().to_string_lossy();
+    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::rename(&tmp, path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rewritten_script_is_a_new_file_not_the_running_one() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = temp_dir();
+    let script = dir.path().join("tool.sh");
+    write_executable(&script, "#!/bin/sh\nexit 0\n");
+    let first = std::fs::metadata(&script).unwrap().ino();
+    write_executable(&script, "#!/bin/sh\nexit 1\n");
+    let second = std::fs::metadata(&script).unwrap();
+    assert_ne!(first, second.ino(), "the script was rewritten in place");
+    assert_eq!(
+        std::fs::read_to_string(&script).unwrap(),
+        "#!/bin/sh\nexit 1\n"
+    );
+    assert_eq!(second.mode() & 0o777, 0o755);
 }
 
 /// A real executable file the host may run: it records its arguments and
@@ -79,12 +113,7 @@ fn scripted_gh(dir: &Path, fixture: &str) -> PathBuf {
         quote(&log),
         quote(&fixture_path(fixture))
     );
-    std::fs::write(&bin, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&bin, &body);
     bin
 }
 
@@ -272,12 +301,7 @@ cp "$hit" "$3"
         shared = quote(&shared),
         exe = quote(&exe),
     );
-    std::fs::write(&script, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&script, &body);
     script
 }
 
@@ -289,18 +313,43 @@ fn build_manager(
     package: &[u8],
     confirmer: Option<&Arc<ScriptedConfirmer>>,
 ) -> PluginManager {
+    build_manager_with(
+        paths,
+        store,
+        ui,
+        secrets,
+        secrets.clone(),
+        package,
+        confirmer,
+    )
+}
+
+fn build_manager_with(
+    paths: &ConfigPaths,
+    store: &Arc<MemoryAppStore>,
+    ui: &Arc<RecordingUi>,
+    secrets: &Arc<MemorySecrets>,
+    remover: Arc<dyn client_plugin_host::install::PluginSecrets>,
+    package: &[u8],
+    confirmer: Option<&Arc<ScriptedConfirmer>>,
+) -> PluginManager {
+    let index = signed_index(&[(ID, package)]);
     let mut config = ManagerConfig::new(paths.root.join("cache"), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_store(store.clone())
         .with_compiler_program(shared_compiler(&paths.root))
-        .with_downloader(Arc::new(ScriptedDownload {
-            bytes: Mutex::new(Some(package.to_vec())),
-        }))
+        .with_index_keys(vec![index.key.clone()])
+        .with_downloader(WithIndex::new(
+            index,
+            Arc::new(ScriptedDownload {
+                bytes: Mutex::new(Some(package.to_vec())),
+            }),
+        ))
         .with_ui(ui.clone());
     if let Some(confirmer) = confirmer {
         config = config.with_confirmer(confirmer.clone());
     }
-    PluginManager::with_parts(config, secrets.clone(), secrets.clone(), Arc::new(NoHttp))
+    PluginManager::with_parts(config, secrets.clone(), remover, Arc::new(NoHttp))
 }
 
 impl Harness {
@@ -378,9 +427,14 @@ impl Harness {
     }
 
     fn check_package(&self) {
-        let meta = official::get(ID).unwrap().package.unwrap();
+        runtime().block_on(self.manager.refresh_index());
+        let meta = self
+            .manager
+            .package(ID)
+            .expect("the index lists the plugin");
         let digest: [u8; 32] = Sha256::digest(&self.package).into();
         assert_eq!(digest, meta.sha256);
+        assert_eq!(meta.version, official::manifest(ID).unwrap().version);
     }
 }
 
@@ -467,7 +521,6 @@ fn packaged_catalog_entry_matches_the_release_file() {
     };
     let h = Harness::new(package, &scripted_gh(temp_dir().path(), "pr.json"));
     h.check_package();
-    assert!(official::get(ID).unwrap().package.is_some());
 }
 
 fn temp_dir() -> tempfile::TempDir {
@@ -475,6 +528,7 @@ fn temp_dir() -> tempfile::TempDir {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn install_grants_the_resolved_exec_path() {
     needs_package!();
     let dir = temp_dir();
@@ -495,6 +549,7 @@ fn install_grants_the_resolved_exec_path() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
     needs_package!();
     let dir = temp_dir();
@@ -508,7 +563,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
             &plugins,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap_or_else(|e| panic!("render: {e}"));
     assert!(rendered.cache_seconds >= 30);
@@ -517,7 +572,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
             .tree
             .nodes
             .iter()
-            .any(|n| plugin_view::kind_name(&n.kind) == "button"),
+            .any(|n| client_plugin_view::kind_name(&n.kind) == "button"),
         "the card has an action: {:?}",
         rendered.tree
     );
@@ -539,6 +594,7 @@ fn renderer_runs_the_scripted_gh_under_the_granted_shapes() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_view_event_opens_a_panel_through_the_ui_sink() {
     needs_package!();
     let dir = temp_dir();
@@ -552,14 +608,14 @@ fn a_view_event_opens_a_panel_through_the_ui_sink() {
             &plugins,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     runtime()
         .block_on(h.manager.view_event(
             &plugins,
             VIEW,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
         ))
         .unwrap();
     let calls = h.ui.requests();
@@ -568,6 +624,7 @@ fn a_view_event_opens_a_panel_through_the_ui_sink() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
     needs_package!();
     let dir = temp_dir();
@@ -589,12 +646,7 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
         "#!/bin/sh\ncat {}\n",
         quote(&fixture_path("pr-merged.json"))
     );
-    std::fs::write(&moved, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&moved, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&moved, &body);
     h.set_exec(&moved);
 
     assert!(
@@ -618,7 +670,7 @@ fn moving_the_grant_updates_the_exec_path_and_the_child_path() {
             &h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     assert!(!rendered.tree.nodes.is_empty());
@@ -655,6 +707,7 @@ fn a_moved_grant_stops_the_plugin_once() {
 /// The picker closing drops the instances as it always did: it is not a stop,
 /// so no panel closes and no prompt is declined, for any loaded plugin.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn closing_the_picker_stops_nothing() {
     needs_package!();
     let dir = temp_dir();
@@ -667,7 +720,7 @@ fn closing_the_picker_stops_nothing() {
             &h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     h.manager.closed();
@@ -679,6 +732,7 @@ fn closing_the_picker_stops_nothing() {
 /// closes the panels and the old instance's prompts, and is not delivered to
 /// the new instance; the next click is.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
     needs_package!();
     let dir = temp_dir();
@@ -692,7 +746,7 @@ fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
             &before,
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let mut value: serde_json::Value =
@@ -700,7 +754,8 @@ fn a_settings_change_reloads_closes_panels_and_drops_the_click() {
     value["plugins"][ID]["config"]["auto_expand"] = serde_json::Value::Bool(false);
     std::fs::write(&h.paths.settings, value.to_string()).unwrap();
     let after = h.plugins();
-    let click = || plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned());
+    let click =
+        || client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned());
     runtime()
         .block_on(h.manager.view_event(&after, VIEW, click()))
         .unwrap();
@@ -757,12 +812,7 @@ esac
         diff = quote(&fixture_path("pr.diff")),
         refuse = quote(&dir.join("refuse")),
     );
-    std::fs::write(&bin, body).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_executable(&bin, &body);
     bin
 }
 
@@ -788,8 +838,8 @@ fn strings(list: &[&str]) -> Vec<String> {
 }
 
 /// Every text a tree shows.
-fn tree_texts(tree: &plugin_view::ViewTree) -> Vec<String> {
-    use plugin_view::NodeKind;
+fn tree_texts(tree: &client_plugin_view::ViewTree) -> Vec<String> {
+    use client_plugin_view::NodeKind;
     let mut out = Vec::new();
     for node in &tree.nodes {
         match &node.kind {
@@ -806,7 +856,7 @@ fn tree_texts(tree: &plugin_view::ViewTree) -> Vec<String> {
     out
 }
 
-fn has_node(tree: &plugin_view::ViewTree, id: &str) -> bool {
+fn has_node(tree: &client_plugin_view::ViewTree, id: &str) -> bool {
     tree.nodes.iter().any(|n| n.id.as_deref() == Some(id))
 }
 
@@ -815,7 +865,7 @@ fn toasts(ui: &RecordingUi) -> Vec<String> {
         .into_iter()
         .filter_map(|request| match request {
             UiRequest::Toast { text, kind } => {
-                assert_eq!(kind, plugin_host::backend::ToastKind::Success);
+                assert_eq!(kind, client_plugin_host::backend::ToastKind::Success);
                 Some(text)
             }
             _ => None,
@@ -824,7 +874,7 @@ fn toasts(ui: &RecordingUi) -> Vec<String> {
 }
 
 /// The last tree the plugin drew in the reply area of the panel.
-fn last_compose(ui: &RecordingUi) -> plugin_view::ViewTree {
+fn last_compose(ui: &RecordingUi) -> client_plugin_view::ViewTree {
     ui.requests()
         .into_iter()
         .rev()
@@ -857,7 +907,7 @@ impl Panel {
                 &plugins,
                 PR_URL,
                 VIEW,
-                plugin_host::view::InvokeContext::default(),
+                client_plugin_host::view::InvokeContext::default(),
             ))
             .unwrap_or_else(|e| panic!("render: {e}"));
         let panel = Self {
@@ -867,7 +917,7 @@ impl Panel {
         };
         panel.event_in(
             VIEW,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
         );
         let opened = panel.h.ui.requests();
         let Some(UiRequest::OpenPanel { tree, .. }) = opened.last() else {
@@ -879,7 +929,7 @@ impl Panel {
             assert!(has_node(tree, button), "{button}");
         }
         assert!(has_node(tree, "body") && has_node(tree, "compose"));
-        panel.event(plugin_view::ViewEvent::Tab {
+        panel.event(client_plugin_view::ViewEvent::Tab {
             node: "tab|northwind/parla|385".to_owned(),
             index: 3,
         });
@@ -887,31 +937,34 @@ impl Panel {
         Some(panel)
     }
 
-    fn event_in(&self, view: &str, event: plugin_view::ViewEvent) {
+    fn event_in(&self, view: &str, event: client_plugin_view::ViewEvent) {
         runtime()
             .block_on(self.h.manager.view_event(&self.h.plugins(), view, event))
             .unwrap_or_else(|e| panic!("view event: {e}"));
     }
 
-    fn event(&self, event: plugin_view::ViewEvent) {
+    fn event(&self, event: client_plugin_view::ViewEvent) {
         self.event_in(&self.view, event);
     }
 
     fn click(&self, node: &str) {
-        self.event(plugin_view::ViewEvent::Click(node.to_owned()));
+        self.event(client_plugin_view::ViewEvent::Click(node.to_owned()));
     }
 
     /// A press of `button` in the reply form with `text` in its field, as
     /// the window sends it: the field, then the pressed button.
     fn submit(&self, button: &str, text: &str) {
-        self.event(plugin_view::ViewEvent::Submit {
+        self.event(client_plugin_view::ViewEvent::Submit {
             form: FORM.to_owned(),
             values: vec![
                 (
                     "body".to_owned(),
-                    plugin_view::FieldValue::Text(text.to_owned()),
+                    client_plugin_view::FieldValue::Text(text.to_owned()),
                 ),
-                (button.to_owned(), plugin_view::FieldValue::Toggle(true)),
+                (
+                    button.to_owned(),
+                    client_plugin_view::FieldValue::Toggle(true),
+                ),
             ],
         });
     }
@@ -926,7 +979,7 @@ impl Panel {
                 let write_confirm::WriteAction::RunCommand { text, .. } = &req.action else {
                     panic!("not a command: {:?}", req.action);
                 };
-                assert_eq!(req.requester.name(), "GitHub previewer");
+                assert_eq!(req.requester.name(), "GitHub");
                 assert!(req.requester.is_plugin());
                 // Every write asks: nothing is offered to be remembered.
                 assert_eq!(*req.remember_offer(), write_confirm::AllowOffer::None);
@@ -940,6 +993,7 @@ impl Panel {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn an_allowed_reply_runs_gh_pr_comment_with_the_text() {
     let Some(panel) = Panel::open() else {
         return;
@@ -992,6 +1046,7 @@ fn an_allowed_reply_runs_gh_pr_comment_with_the_text() {
 /// No in the window (or no answer in time): gh never runs, nothing is read
 /// again, and the panel says so beside the untouched text field.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_declined_post_never_runs_gh() {
     use write_confirm::Confirmation;
     for (answer, button, text, command) in [
@@ -1046,6 +1101,7 @@ fn a_declined_post_never_runs_gh() {
 
 /// An app with no confirmation window refuses every write.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn without_a_confirmer_nothing_is_posted() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1057,7 +1113,7 @@ fn without_a_confirmer_nothing_is_posted() {
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let before = gh_calls(panel.dir.path()).len();
@@ -1065,14 +1121,17 @@ fn without_a_confirmer_nothing_is_posted() {
         .block_on(manager.view_event(
             &panel.h.plugins(),
             &panel.view,
-            plugin_view::ViewEvent::Submit {
+            client_plugin_view::ViewEvent::Submit {
                 form: FORM.to_owned(),
                 values: vec![
                     (
                         "body".to_owned(),
-                        plugin_view::FieldValue::Text("Hello".to_owned()),
+                        client_plugin_view::FieldValue::Text("Hello".to_owned()),
                     ),
-                    (REPLY.to_owned(), plugin_view::FieldValue::Toggle(true)),
+                    (
+                        REPLY.to_owned(),
+                        client_plugin_view::FieldValue::Toggle(true),
+                    ),
                 ],
             },
         ))
@@ -1083,6 +1142,7 @@ fn without_a_confirmer_nothing_is_posted() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_write_drops_the_cached_previews_and_a_read_does_not() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1105,7 +1165,7 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     let calls = gh_calls(panel.dir.path());
@@ -1126,6 +1186,7 @@ fn a_write_drops_the_cached_previews_and_a_read_does_not() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn approve_asks_in_the_window_and_runs_with_or_without_a_text() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1168,6 +1229,7 @@ fn approve_asks_in_the_window_and_runs_with_or_without_a_text() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn request_changes_needs_a_text_and_posts_it() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1204,6 +1266,7 @@ fn request_changes_needs_a_text_and_posts_it() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_refusal_by_gh_is_shown_in_the_panel() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1227,19 +1290,20 @@ fn a_refusal_by_gh_is_shown_in_the_panel() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_write_never_runs_outside_a_user_action() {
     let Some(panel) = Panel::open() else {
         return;
     };
     // The panel's own refresh timer is no user action; rendering a link and
     // refreshing the panel never post, whatever was drawn before.
-    panel.event(plugin_view::ViewEvent::Refresh);
+    panel.event(client_plugin_view::ViewEvent::Refresh);
     runtime()
         .block_on(panel.h.manager.render(
             &panel.h.plugins(),
             PR_URL,
             VIEW,
-            plugin_host::view::InvokeContext::default(),
+            client_plugin_host::view::InvokeContext::default(),
         ))
         .unwrap();
     // A click that names the form or one of its buttons posts nothing.
@@ -1253,6 +1317,7 @@ fn a_write_never_runs_outside_a_user_action() {
 
 /// A tab change draws from what the panel already holds: gh is not run.
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn a_tab_change_runs_no_gh() {
     let Some(panel) = Panel::open() else {
         return;
@@ -1260,7 +1325,7 @@ fn a_tab_change_runs_no_gh() {
     let before = gh_calls(panel.dir.path()).len();
     let drawn = panel.h.ui.requests().len();
     for index in [0, 1, 2, 3] {
-        panel.event(plugin_view::ViewEvent::Tab {
+        panel.event(client_plugin_view::ViewEvent::Tab {
             node: "tab|northwind/parla|385".to_owned(),
             index,
         });
@@ -1309,6 +1374,7 @@ fn settle_until(cx: &mut gpui::TestAppContext, what: &str, mut done: impl FnMut(
 /// so the installed set is read, the link rendered and a click delivered the
 /// way the app does all three.
 #[gpui::test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestAppContext) {
     use components::timeline::{LinkPreview, LinkPreviewState};
     use parla::plugins::previews::LinkPreviews;
@@ -1357,7 +1423,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
     let first = collect(cx);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].url, PR_URL);
-    assert_eq!(first[0].plugin, "GitHub previewer");
+    assert_eq!(first[0].plugin, "GitHub");
     assert!(matches!(first[0].state, LinkPreviewState::Loading));
     let mut last = first[0].clone();
     for _ in 0..24_000 {
@@ -1376,7 +1442,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
         "{tree:?}"
     );
     assert_eq!(last.view, first[0].view, "the card keeps its view id");
-    assert_eq!(last.plugin, "GitHub previewer");
+    assert_eq!(last.plugin, "GitHub");
     assert_eq!(args_log(dir.path())[..3], strings(&["pr", "view", "385"]));
 
     // A click in the card reaches the plugin the same way.
@@ -1385,7 +1451,7 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
             &manager,
             &plugins,
             &last.view,
-            plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
+            client_plugin_view::ViewEvent::Click("open-panel|northwind/parla|385".to_owned()),
             gpui::WeakEntity::new_invalid(),
             cx,
         )
@@ -1398,9 +1464,9 @@ fn the_preview_service_runs_the_plugin_on_the_tokio_runtime(cx: &mut gpui::TestA
 }
 
 /// The message the timeline hands over for "Create issue from message".
-fn issue_draft_event() -> plugin_view::ViewEvent {
-    let text = |s: &str| plugin_view::FieldValue::Text(s.to_owned());
-    plugin_view::ViewEvent::Submit {
+fn issue_draft_event() -> client_plugin_view::ViewEvent {
+    let text = |s: &str| client_plugin_view::FieldValue::Text(s.to_owned());
+    client_plugin_view::ViewEvent::Submit {
         form: parla::plugins::previews::ISSUE_DRAFT_FORM.to_owned(),
         values: vec![
             (
@@ -1417,9 +1483,9 @@ fn issue_draft_event() -> plugin_view::ViewEvent {
 }
 
 /// A press in the issue form, as the window sends it.
-fn issue_submit(title: &str, body: &str, button: &str) -> plugin_view::ViewEvent {
-    use plugin_view::FieldValue::{Choice, Text, Toggle};
-    plugin_view::ViewEvent::Submit {
+fn issue_submit(title: &str, body: &str, button: &str) -> client_plugin_view::ViewEvent {
+    use client_plugin_view::FieldValue::{Choice, Text, Toggle};
+    client_plugin_view::ViewEvent::Submit {
         form: "issue-form".to_owned(),
         values: vec![
             ("issue-repo".to_owned(), Choice(SLUG.to_owned())),
@@ -1447,7 +1513,7 @@ fn the_menu_offers_create_issue_only_with_the_plugin_on_and_gh_found() {
     runtime().block_on(h.manager.refresh(&h.plugins()));
     assert_eq!(
         previews.issue_offer(&h.manager, &h.plugins()).as_deref(),
-        Some("GitHub previewer")
+        Some("GitHub")
     );
     // Turned off: no entry.
     let mut off = h.plugins();
@@ -1463,6 +1529,7 @@ fn the_menu_offers_create_issue_only_with_the_plugin_on_and_gh_found() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the fake gh and compiler are #!/bin/sh scripts")]
 fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
     let Some(package) = packaged() else {
         return;
@@ -1567,4 +1634,385 @@ fn an_issue_from_a_message_runs_gh_issue_create_only_after_a_yes() {
         "{texts:?}"
     );
     assert!(has_node(tree, "issue-form"));
+}
+
+/// The package of the plugin as it was named before it became `github`:
+/// the same component and manifest under the id `github-previewer`.
+fn legacy_package() -> Option<Vec<u8>> {
+    let wasm = repo_root().join("target/plugins/github.wasm");
+    if !wasm.is_file() {
+        eprintln!("skipped: github.wasm is missing; run `mise run client-plugins:package`");
+        return None;
+    }
+    let src = repo_root().join("plugins/client").join(ID);
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["README.md", "LICENSE-APACHE", "LICENSE-MIT", "icon.svg"] {
+        std::fs::copy(src.join(name), dir.path().join(name)).unwrap();
+    }
+    let manifest = std::fs::read_to_string(src.join("plugin.toml"))
+        .unwrap()
+        .replacen(r#"id = "github""#, r#"id = "github-previewer""#, 1);
+    std::fs::write(dir.path().join("plugin.toml"), manifest).unwrap();
+    Some(client_plugin_host::package::pack_source(dir.path(), &wasm).unwrap())
+}
+
+/// A component built against the plugin API before it was renamed: it
+/// imports `parla:plugin/host`, which this app no longer provides.
+pub fn pre_rename_component() -> Vec<u8> {
+    use wasm_encoder::{
+        Component, ComponentImportSection, ComponentTypeRef, ComponentTypeSection, InstanceType,
+    };
+    let mut types = ComponentTypeSection::new();
+    types.instance(&InstanceType::new());
+    let mut imports = ComponentImportSection::new();
+    imports.import("parla:plugin/host@0.1.0", ComponentTypeRef::Instance(0));
+    let mut component = Component::new();
+    component.section(&types);
+    component.section(&imports);
+    component.finish()
+}
+
+/// The github package as an app before the rename installed it: the same
+/// manifest, with a component that targets `parla:plugin`.
+fn pre_rename_package() -> Vec<u8> {
+    let src = repo_root().join("plugins/client").join(ID);
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "README.md",
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "icon.svg",
+        "plugin.toml",
+    ] {
+        std::fs::copy(src.join(name), dir.path().join(name)).unwrap();
+    }
+    let wasm_dir = tempfile::tempdir().unwrap();
+    let wasm = wasm_dir.path().join("github.wasm");
+    std::fs::write(&wasm, pre_rename_component()).unwrap();
+    client_plugin_host::package::pack_source(dir.path(), &wasm).unwrap()
+}
+
+/// An install of the official plugin built for the old plugin API is
+/// reinstalled from this build's package on launch, keeping the user's
+/// choices and its grant.
+#[test]
+fn an_official_plugin_built_for_the_old_api_is_reinstalled() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &pre_rename_package(), &gh);
+    let before = serde_json::json!({
+        "plugins": {
+            ID: {
+                "enabled": false,
+                "config": { "max_lines": 12 },
+                "exec": { "gh": gh.to_string_lossy() }
+            }
+        }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+    let rt = runtime();
+    let version = |h: &Harness| {
+        rt.block_on(h.store.plugins())
+            .unwrap()
+            .into_iter()
+            .find(|r| &*r.id == ID)
+            .map(|r| r.version.to_string())
+            .unwrap()
+    };
+    let wasm = |h: &Harness| {
+        std::fs::read(
+            h.paths
+                .plugins_dir
+                .join(ID)
+                .join(version(h))
+                .join("plugin.wasm"),
+        )
+        .unwrap()
+    };
+    let targets_old_api = |w: &[u8]| w.windows(13).any(|s| s == b"parla:plugin/");
+    assert!(targets_old_api(&wasm(&h)));
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    assert!(h.manager.installed_manifest(ID).is_some(), "reinstalled");
+    assert!(h.manager.incompatible(ID).is_none());
+    assert!(!targets_old_api(&wasm(&h)), "this build's component");
+    assert_eq!(row_ids(&h), [ID]);
+    assert!(!rt.block_on(h.store.grants(ID)).unwrap().is_empty());
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap();
+    assert_eq!(after["plugins"][ID]["enabled"], false, "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12);
+    assert_eq!(
+        after["plugins"][ID]["exec"]["gh"],
+        gh.to_string_lossy().as_ref()
+    );
+    assert!(h.manager.renderers(&h.plugins()).is_empty(), "it stays off");
+
+    // A new launch loads it as it is.
+    let again = h.relaunched();
+    rt.block_on(again.refresh(&h.plugins()));
+    assert!(again.installed_manifest(ID).is_some());
+    assert!(again.incompatible(ID).is_none());
+}
+
+struct NoSecrets;
+
+impl client_plugin_host::install::PluginSecrets for NoSecrets {
+    fn remove_all(&self, _id: &client_plugin_host::manifest::PluginId) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct NoPrecompile;
+
+impl client_plugin_host::install::PrecompileQueue for NoPrecompile {
+    fn queue(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str, _wasm: PathBuf) {}
+    fn forget(&self, _id: &client_plugin_host::manifest::PluginId, _version: &str) {}
+}
+
+/// Installs `package` as an earlier app did, under its own id, with `gh`.
+fn install_as_before(paths: &ConfigPaths, store: &Arc<MemoryAppStore>, package: &[u8], gh: &Path) {
+    use client_plugin_host::install::{Installer, InstallerConfig, NoBlocklist, SettingsFile};
+    let gh = gh.to_path_buf();
+    let mut installer = Installer::new(InstallerConfig {
+        plugins_dir: paths.plugins_dir.clone(),
+        app_version: semver::Version::new(0, 0, 7),
+        store: store.clone(),
+        settings: Arc::new(SettingsFile(paths.settings.clone())),
+        secrets: Arc::new(NoSecrets),
+        precompile: Arc::new(NoPrecompile),
+        blocklist: Arc::new(NoBlocklist),
+        resolve_exec: Box::new(move |_| Some(gh.clone())),
+    });
+    std::fs::create_dir_all(&paths.plugins_dir).unwrap();
+    let sha: [u8; 32] = Sha256::digest(package).into();
+    let staged = installer.stage_from_bytes(package, sha).unwrap();
+    let consent = runtime()
+        .block_on(installer.consent_request(&staged))
+        .unwrap();
+    runtime()
+        .block_on(installer.commit(staged, consent.grant))
+        .unwrap();
+}
+
+#[test]
+fn an_install_under_the_old_id_carries_over_to_github() {
+    const OLD: &str = "github-previewer";
+    let Some(package) = packaged() else {
+        return;
+    };
+    let Some(legacy) = legacy_package() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    // The user's choices under the old id: switched off, a setting changed
+    // and their own gh.
+    let before = serde_json::json!({
+        "plugins": {
+            OLD: {
+                "enabled": false,
+                "config": { "max_lines": 12 },
+                "exec": { "gh": gh.to_string_lossy() }
+            }
+        }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+    let rt = runtime();
+    assert!(
+        rt.block_on(h.store.plugins())
+            .unwrap()
+            .iter()
+            .any(|r| &*r.id == OLD)
+    );
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    let rows = rt.block_on(h.store.plugins()).unwrap();
+    let ids: Vec<&str> = rows.iter().map(|r| &*r.id).collect();
+    assert_eq!(ids, [ID], "the old row is gone, the new one installed");
+    assert!(h.manager.installed_manifest(ID).is_some());
+    assert!(h.manager.installed_manifest(OLD).is_none());
+    assert!(!h.paths.plugins_dir.join(OLD).exists());
+    assert!(rt.block_on(h.store.grants(OLD)).unwrap().is_empty());
+    let grant = rt.block_on(h.store.grants(ID)).unwrap();
+    assert!(!grant.is_empty(), "the new install has its grant");
+
+    let after: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap();
+    assert_eq!(after["plugins"][ID]["enabled"], false);
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12);
+    assert_eq!(
+        after["plugins"][ID]["exec"]["gh"],
+        gh.to_string_lossy().as_ref()
+    );
+    assert!(after["plugins"].get(OLD).is_none(), "{after}");
+    let plugins = h.plugins();
+    assert!(
+        h.manager.renderers(&plugins).is_empty(),
+        "it stays off as it was"
+    );
+
+    // A new launch finds it as it left it and migrates nothing again.
+    let again = h.relaunched();
+    rt.block_on(again.refresh(&plugins));
+    assert!(again.installed_manifest(ID).is_some());
+    let ids: Vec<String> = rt
+        .block_on(h.store.plugins())
+        .unwrap()
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect();
+    assert_eq!(ids, [ID]);
+}
+
+const OLD_ID: &str = "github-previewer";
+
+/// Both packages installed, as a migration that stopped after the new
+/// install committed leaves them, or as a user who installed `github` by hand.
+fn both_installed(settings: serde_json::Value) -> Option<(Harness, PathBuf, tempfile::TempDir)> {
+    let package = packaged()?;
+    let legacy = legacy_package()?;
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package.clone(), &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    install_as_before(&h.paths, &h.store, &package, &gh);
+    let mut settings = settings;
+    for id in [OLD_ID, ID] {
+        if let Some(entry) = settings["plugins"].get_mut(id) {
+            entry["exec"] = serde_json::json!({ "gh": gh.to_string_lossy() });
+        }
+    }
+    std::fs::write(&h.paths.settings, settings.to_string()).unwrap();
+    Some((h, gh, dir))
+}
+
+fn row_ids(h: &Harness) -> Vec<String> {
+    runtime()
+        .block_on(h.store.plugins())
+        .unwrap()
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect()
+}
+
+fn settings_json(h: &Harness) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(&h.paths.settings).unwrap()).unwrap()
+}
+
+#[test]
+fn a_left_over_old_id_goes_and_its_settings_fill_a_default_new_entry() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": { OLD_ID: { "enabled": false, "config": { "max_lines": 12 } } }
+    })) else {
+        return;
+    };
+    assert_eq!(row_ids(&h), [ID, OLD_ID]);
+
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID], "the old row is gone");
+    assert!(h.manager.installed_manifest(OLD_ID).is_none());
+    assert!(!h.paths.plugins_dir.join(OLD_ID).exists());
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12, "{after}");
+    assert_eq!(after["plugins"][ID]["enabled"], false, "{after}");
+}
+
+#[test]
+fn a_left_over_old_id_goes_and_the_new_entry_keeps_its_own_settings() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": {
+            OLD_ID: { "config": { "max_lines": 12 } },
+            ID: { "config": { "max_lines": 30 } }
+        }
+    })) else {
+        return;
+    };
+
+    runtime().block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID]);
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 30, "{after}");
+}
+
+/// Fails to clear the keychain of one plugin id.
+struct FailingRemover(Arc<MemorySecrets>, &'static str);
+
+impl client_plugin_host::install::PluginSecrets for FailingRemover {
+    fn remove_all(&self, id: &client_plugin_host::manifest::PluginId) -> Result<(), String> {
+        if id.as_str() == self.1 {
+            return Err("keychain locked".to_owned());
+        }
+        client_plugin_host::install::PluginSecrets::remove_all(&*self.0, id)
+    }
+}
+
+#[test]
+fn a_keychain_error_for_the_old_id_does_not_stop_the_move() {
+    let Some((h, _gh, _dir)) = both_installed(serde_json::json!({
+        "plugins": { OLD_ID: { "config": { "max_lines": 12 } } }
+    })) else {
+        return;
+    };
+    let manager = build_manager_with(
+        &h.paths,
+        &h.store,
+        &h.ui,
+        &h.secrets,
+        Arc::new(FailingRemover(h.secrets.clone(), OLD_ID)),
+        &h.package,
+        Some(&h.confirmer),
+    );
+
+    runtime().block_on(manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [ID]);
+    let after = settings_json(&h);
+    assert!(after["plugins"].get(OLD_ID).is_none(), "{after}");
+    assert_eq!(after["plugins"][ID]["config"]["max_lines"], 12, "{after}");
+}
+
+#[test]
+fn a_quarantined_old_install_is_left_as_is() {
+    let Some(package) = packaged() else {
+        return;
+    };
+    let Some(legacy) = legacy_package() else {
+        return;
+    };
+    let dir = temp_dir();
+    let gh = scripted_gh(dir.path(), "pr.json");
+    let h = Harness::new(package, &gh);
+    install_as_before(&h.paths, &h.store, &legacy, &gh);
+    let rt = runtime();
+    let mut row = rt
+        .block_on(h.store.plugins())
+        .unwrap()
+        .into_iter()
+        .find(|r| &*r.id == OLD_ID)
+        .unwrap();
+    row.state = "quarantined".into();
+    rt.block_on(h.store.upsert_plugin(row)).unwrap();
+    let before = serde_json::json!({
+        "plugins": { OLD_ID: { "config": { "max_lines": 12 }, "exec": { "gh": gh.to_string_lossy() } } }
+    });
+    std::fs::write(&h.paths.settings, before.to_string()).unwrap();
+
+    rt.block_on(h.manager.refresh(&h.plugins()));
+
+    assert_eq!(row_ids(&h), [OLD_ID], "nothing is installed or removed");
+    assert!(h.manager.installed_manifest(ID).is_none());
+    assert_eq!(settings_json(&h), before);
 }

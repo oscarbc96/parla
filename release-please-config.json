@@ -2,7 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "release-type": "simple",
   "include-v-in-tag": true,
-  "include-component-in-tag": false,
+  "separate-pull-requests": true,
+  "last-release-sha": "7ac63580418fa9fc7653cb3f0033abc20b2e368c",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
   "draft": true,
@@ -22,11 +23,50 @@
   "packages": {
     ".": {
       "package-name": "parla",
+      "component": "client",
+      "include-component-in-tag": true,
       "initial-version": "0.0.1",
       "changelog-path": "CHANGELOG.md",
+      "exclude-paths": ["plugins"],
       "extra-files": [
         { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
         { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+      ]
+    },
+    "plugins/client/giphy": {
+      "package-name": "client-plugin-giphy",
+      "component": "client-plugin-giphy",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'giphy')].version" }
+      ]
+    },
+    "plugins/client/klipy": {
+      "package-name": "client-plugin-klipy",
+      "component": "client-plugin-klipy",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'klipy')].version" }
+      ]
+    },
+    "plugins/client/github": {
+      "package-name": "client-plugin-github",
+      "component": "client-plugin-github",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "make-latest": false,
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
+        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'github')].version" }
       ]
     }
   }

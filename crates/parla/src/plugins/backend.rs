@@ -19,14 +19,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use domain::SecretText;
-use futures::future::BoxFuture;
-use plugin_host::backend::{
+use client_plugin_host::backend::{
     ApiError, AppInfo, ExecOutput, ExecRequest, HostBackend, HttpMethod, HttpRequest, HttpResponse,
     SettingValue, UiReply, UiRequest, WriteRun,
 };
-use plugin_host::exec::{EXEC_TIMEOUT, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, run_process_with_path};
-use plugin_host::manifest::{Manifest, PluginId};
+use client_plugin_host::exec::{
+    EXEC_TIMEOUT, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, run_process_with_path,
+};
+use client_plugin_host::manifest::{Manifest, PluginId};
+use domain::SecretText;
+use futures::future::BoxFuture;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use settings::PluginsSettings;
 use url::{Host, Url};
@@ -308,7 +310,7 @@ impl AppBackend {
     fn requester(&self) -> write_confirm::Requester {
         let id = self.manifest.id.as_str();
         let name = match (&self.manifest.name, super::official::get(id)) {
-            (plugin_host::manifest::LocalisedText::Literal(name), _) => name.clone(),
+            (client_plugin_host::manifest::LocalisedText::Literal(name), _) => name.clone(),
             (_, Some(official)) => official.title.to_owned(),
             _ => id.to_owned(),
         };
@@ -506,7 +508,7 @@ impl HostBackend for AppBackend {
             guard.check()?;
             let result = run_process_with_path(
                 request,
-                plugin_host::exec::ExecLimits {
+                client_plugin_host::exec::ExecLimits {
                     timeout: EXEC_TIMEOUT,
                     max_stdout: MAX_STDOUT_BYTES,
                     max_stderr: MAX_STDERR_BYTES,
@@ -551,7 +553,7 @@ fn is_write(manifest: &Manifest, program: &str, args: &[String]) -> bool {
         .iter()
         .filter(|rule| rule.program == program);
     let matches =
-        |shapes: &[plugin_host::manifest::ArgShape]| shapes.iter().any(|s| s.matches(args));
+        |shapes: &[client_plugin_host::manifest::ArgShape]| shapes.iter().any(|s| s.matches(args));
     rules.clone().any(|rule| matches(&rule.write)) && !rules.any(|rule| matches(&rule.allow))
 }
 
@@ -654,13 +656,8 @@ mod tests {
             "--json",
             "title",
         ]);
-        let line = exec_log_line(
-            "github-previewer",
-            &exec_summary(&pr.program, &pr.args),
-            "exit 0",
-            12,
-        );
-        assert_eq!(line, "plugin exec: github-previewer gh pr view exit 0 12ms");
+        let line = exec_log_line("github", &exec_summary(&pr.program, &pr.args), "exit 0", 12);
+        assert_eq!(line, "plugin exec: github gh pr view exit 0 12ms");
         for data in [
             "385",
             "-R",
@@ -673,12 +670,12 @@ mod tests {
         let api = request(&["api", "repos/northwind/parla/commits/abc"]);
         assert_eq!(
             exec_log_line(
-                "github-previewer",
+                "github",
                 &exec_summary(&api.program, &api.args),
                 "exit 1",
                 7,
             ),
-            "plugin exec: github-previewer gh api exit 1 7ms"
+            "plugin exec: github gh api exit 1 7ms"
         );
         assert_eq!(
             exec_error_kind(&ApiError::Limit("exec time".into())),
@@ -693,11 +690,11 @@ mod tests {
         for (args, wanted) in [
             (
                 vec!["pr", "comment", "385", "-R", "northwind/parla", body],
-                "plugin exec: github-previewer gh pr comment exit 0 9ms",
+                "plugin exec: github gh pr comment exit 0 9ms",
             ),
             (
                 vec!["pr", "review", "385", "-R", "northwind/parla", "--approve"],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
             (
                 vec![
@@ -709,7 +706,7 @@ mod tests {
                     "--approve",
                     body,
                 ],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
             (
                 vec![
@@ -721,11 +718,11 @@ mod tests {
                     "--request-changes",
                     body,
                 ],
-                "plugin exec: github-previewer gh pr review exit 0 9ms",
+                "plugin exec: github gh pr review exit 0 9ms",
             ),
         ] {
             let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
-            let line = exec_log_line("github-previewer", &exec_summary("gh", &args), "exit 0", 9);
+            let line = exec_log_line("github", &exec_summary("gh", &args), "exit 0", 9);
             assert_eq!(line, wanted);
             for data in [
                 "LGTM",
@@ -743,7 +740,7 @@ mod tests {
 
     #[test]
     fn only_a_write_shape_is_a_write() {
-        let manifest = plugin_host::manifest::parse(
+        let manifest = client_plugin_host::manifest::parse(
             r#"id = "writer"
 name = "Writer"
 version = "0.1.0"
@@ -754,7 +751,7 @@ program = "gh"
 allow = [["pr", "view", "*"], ["pr", "review", "*", "--approve"]]
 write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]]
 "#,
-            plugin_host::manifest::ManifestSource::Package,
+            client_plugin_host::manifest::ManifestSource::Package,
         )
         .expect("a valid manifest");
         let is = |args: &[&str]| {
@@ -778,7 +775,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
     // ----------------------------------------------------- stopped plugins
 
     use super::super::ui::StopGen;
-    use plugin_host::backend::{Appearance, Density};
+    use client_plugin_host::backend::{Appearance, Density};
 
     struct NoNet;
 
@@ -833,9 +830,9 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         stop_while_asking: bool,
     ) -> (AppBackend, Arc<Approves>) {
         let manifest = Arc::new(
-            plugin_host::manifest::parse(
+            client_plugin_host::manifest::parse(
                 "id = \"writer\"\nname = \"Writer\"\nversion = \"0.1.0\"\napi = \"0.1\"\n",
-                plugin_host::manifest::ManifestSource::Package,
+                client_plugin_host::manifest::ManifestSource::Package,
             )
             .expect("a valid manifest"),
         );
@@ -889,7 +886,7 @@ write = [["pr", "comment", "*", "--body=**"], ["pr", "review", "*", "--approve"]
         let (backend, confirmer) = stoppable(&generation, ui.clone(), false);
         let open = || UiRequest::OpenPanel {
             panel_id: "p".into(),
-            tree: plugin_view::ViewTree { nodes: vec![] },
+            tree: client_plugin_view::ViewTree { nodes: vec![] },
         };
         rt().block_on(async {
             assert!(backend.ui(&id(), open()).await.is_ok());

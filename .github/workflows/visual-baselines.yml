@@ -1,8 +1,10 @@
 name: Visual baselines
 run-name: Visual baselines for ${{ github.event.inputs.ref || github.head_ref }}
 
-# Renders the visual baselines (and the site shots that come from them) for a
-# branch on the macOS runner and uploads the changed PNGs as an artifact.
+# Renders the visual baselines for a branch on each OS the ui job tests
+# (macOS and Linux; the dispatch's `os` input picks one) and uploads each OS's
+# changed PNGs as its own artifact. The site shots come from the macOS
+# baselines, so only macOS renders them.
 # Contributors without a Mac, or without a local build, regenerate baselines
 # here and commit the artifact's files with their own signed commit; a commit
 # from this workflow's token would not trigger CI. Read-only: it never pushes.
@@ -12,6 +14,11 @@ on:
       ref:
         description: Branch or commit to render
         required: true
+      os:
+        description: Runner to render on
+        type: choice
+        options: [all, macos-latest, ubuntu-latest, windows-latest]
+        default: all
   pull_request:
     types: [labeled]
 
@@ -33,8 +40,16 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event.label.name == 'update-baselines' &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: macos-15
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event.inputs.os == '' || github.event.inputs.os == 'all') && '["macos-latest","ubuntu-latest","windows-latest"]' || format('["{0}"]', github.event.inputs.os)) }}
+    # Windows' default shell is PowerShell; every step here is POSIX shell.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,10 +60,13 @@ jobs:
         uses: ./.github/actions/setup
         with:
           rust: "true"
-          rust-cache-key: visual-${{ runner.os }}
+          rust-cache-key: rust
+          rust-cache-save: "false"
+          vulkan: "true"
       - name: Render baselines
         run: mise run test:visual:update
       - name: Render site shots
+        if: runner.os == 'macOS'
         run: mise run site:shots
       # Uncommitted files the two render steps wrote (tracked and new).
       - name: Find changed baselines
@@ -67,7 +85,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/baselines"
           # Space-separated (the action's default); no repo path has a space.
-          printf '%s' "$CHANGED" | tr ' ' '\n' | sed '/^$/d' > "$RUNNER_TEMP/changed.txt"
+          # The trailing newline keeps the last file: `read` drops an
+          # unterminated line and `wc -l` does not count it.
+          printf '%s\n' "$CHANGED" | tr ' ' '\n' | sed '/^$/d' > "$RUNNER_TEMP/changed.txt"
           while read -r f; do
             [ -f "$f" ] || continue
             mkdir -p "$RUNNER_TEMP/baselines/$(dirname "$f")"
@@ -90,6 +110,6 @@ jobs:
         if: steps.verify.outputs.files_changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: baselines-${{ github.run_id }}
+          name: baselines-${{ github.run_id }}-${{ runner.os }}
           path: ${{ runner.temp }}/baselines
           retention-days: 3

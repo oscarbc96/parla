@@ -116,6 +116,12 @@ export interface Ui {
     lede: string;
     macTitle: string;
     downloadMac: string;
+    /** Download buttons of the three macOS builds. */
+    downloadMacArm: string;
+    downloadMacIntel: string;
+    downloadMacUniversal: string;
+    /** Help to pick the build: which Macs are Apple silicon. */
+    macArchHint: string;
     macRequirements: string;
     /** Tag next to the macOS version. */
     latest: string;

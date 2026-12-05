@@ -14,7 +14,8 @@ bun = "1.4.4"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 cargo-binstall = "1.28.0"
 "cargo:cargo-packager" = "0.11.8"
-"github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-" }
+# No Windows arm64 build upstream; Windows on Arm runs the x64 one emulated.
+"github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-", platforms = { windows-arm64 = { asset_pattern = "cargo-cyclonedx-x86_64-pc-windows-msvc.zip" } } }
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 # Security linter for the workflows (config: .github/zizmor.yml).
@@ -65,10 +66,10 @@ description = "Create the local \"Parla Dev (local)\" signing identity once (mac
 run = "scripts/dev-cert.sh"
 
 [tasks.test]
-description = "Run all tests with nextest (builds and packs the plugin guests first)"
-# plugins:package before the build: the app embeds the packages' checksums, and the
-# install tests skip without them.
-depends = ["test:repo", "plugins:package", "plugins:test"]
+description = "Run all tests with nextest (builds the plugin guests first)"
+# client-plugins:test builds target/plugins/*.wasm; the install tests pack them
+# and skip without them.
+depends = ["test:repo", "client-plugins:test"]
 run = "cargo nextest run --workspace --no-tests=pass"
 
 [tasks."test:affected"]
@@ -126,39 +127,56 @@ run = "bun scripts/perf-ab.ts"
 description = "Report the stripped release binary size"
 run = "cargo build --release -p parla && scripts/perf-size.sh target/release/parla"
 
-[tasks."plugins:build"]
+[tasks."client-plugins:build"]
 description = "Build the guest plugin workspace for wasm32-wasip2 into target/plugins"
 run = """
 set -euo pipefail
-cargo build --manifest-path plugins/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/target/build
+cargo build --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build
 mkdir -p target/plugins
-cp plugins/target/build/wasm32-wasip2/release/*.wasm target/plugins/
+cp plugins/client/target/build/wasm32-wasip2/release/*.wasm target/plugins/
 ls -l target/plugins/*.wasm
 """
 
-[tasks."plugins:test"]
+[tasks."client-plugins:test"]
 description = "Test the guest plugin workspace with the SDK's fake host"
-depends = ["plugins:build"]
-# The engine test guests are wasm-only; plugin_host's tests run them.
-run = "cargo test --manifest-path plugins/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --target-dir plugins/target/test"
-
-[tasks."plugins:package"]
-description = "Pack the official plugins and write target/plugins/packages/index.json"
-depends = ["plugins:build"]
-# Cargo names a crate's wasm with underscores; the packer looks up the
-# manifest id (`github-previewer`), so provide that name too.
+depends = ["client-plugins:build"]
+# The engine test guests are wasm-only; client_plugin_host's tests run them.
+# PARLA_CLIENT_PLUGIN=<id> tests only that official plugin (release-client-plugin.yml).
 run = """
 set -euo pipefail
-cp target/plugins/github_previewer.wasm target/plugins/github-previewer.wasm
-cargo run -q -p plugin_host --bin parla-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins plugins/giphy plugins/klipy plugins/github-previewer
+if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
+  set -- -p "$PARLA_CLIENT_PLUGIN"
+else
+  set -- --workspace --exclude 'test-guest-*'
+fi
+cargo test --manifest-path plugins/client/Cargo.toml --locked "$@" --features parla_client_plugin_sdk/testing --target-dir plugins/client/target/test
+"""
+
+[tasks."client-plugins:package"]
+description = "Pack the official plugins and write target/plugins/packages/index.json"
+depends = ["client-plugins:build"]
+# The packer looks up `<manifest id>.wasm`; each crate is named after its id.
+# The official plugins are the directories under plugins/client/ with a plugin.toml.
+# PARLA_CLIENT_PLUGIN=<id> packs only that official plugin (release-client-plugin.yml).
+run = """
+set -euo pipefail
+dirs=""
+for manifest in plugins/client/*/plugin.toml; do
+  dirs="$dirs ${manifest%/plugin.toml}"
+done
+if [ -n "${PARLA_CLIENT_PLUGIN:-}" ]; then
+  dirs="plugins/client/$PARLA_CLIENT_PLUGIN"
+fi
+# shellcheck disable=SC2086 # one word per plugin directory
+cargo run -q -p client_plugin_host --bin parla-client-plugin-pack -- --out target/plugins/packages --wasm-dir target/plugins $dirs
 """
 
 [tasks.clippy]
 description = "Clippy with warnings denied for the host and guest workspaces"
 run = [
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo clippy --manifest-path plugins/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_plugin_sdk/testing --all-targets --target-dir plugins/target/test -- -D warnings",
-  "cargo clippy --manifest-path plugins/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/target/build -- -D warnings",
+  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --exclude 'test-guest-*' --features parla_client_plugin_sdk/testing --all-targets --target-dir plugins/client/target/test -- -D warnings",
+  "cargo clippy --manifest-path plugins/client/Cargo.toml --workspace --locked --release --target wasm32-wasip2 --target-dir plugins/client/target/build -- -D warnings",
 ]
 
 [tasks."perf:soak"]
@@ -168,6 +186,9 @@ run = "cargo run --release -p parla --features fixture -- --perf-scenario soak"
 [tasks."test:repo"]
 description = "Test the repo tooling and release scripts (scripts/*.test.ts)"
 run = "bun test ./scripts"
+# The scripts are Unix tooling and the Linux CI job tests them; on Windows
+# their fake `gh` scripts, `:` PATHs and GNU tar paths cannot work.
+run_windows = "echo test:repo skipped on Windows: the repo scripts are Unix tooling, tested on Linux"
 
 [tasks."docs:keymap"]
 description = "Rewrite the keymap action reference from the actions snapshot: docs:keymap -- [--check]"
@@ -213,6 +234,26 @@ run = [
 description = "Install the docs site dependencies"
 dir = "site"
 run = "bun install --frozen-lockfile"
+
+[tasks.deny]
+description = "Check every dependency's advisories and licenses (Rust and site)"
+depends = ["deny:rust", "deny:site"]
+
+[tasks."deny:rust"]
+description = "Check the Rust dependencies' advisories, bans, licenses and sources (deny.toml)"
+run = "cargo deny check"
+
+[tasks."deny:site"]
+description = "Audit the site's npm packages and check their licenses against deny.toml's allowlist"
+depends = ["site:install"]
+dir = "site"
+# --audit-level=high: the moderate advisories open today are in dev-only
+# tools (glob and minimatch under linkinator and lighthouse), never shipped.
+# `bun pm licenses` reads node_modules, hence the install first.
+run = [
+  "bun audit --audit-level=high",
+  "bun pm licenses --json | bun ../scripts/site-licenses.ts",
+]
 
 [tasks."site:shots"]
 description = "Render the site screenshots from the visual baselines in scripts/site-shots.config.json"
@@ -325,7 +366,7 @@ run = "bun crates/providers/slack/markup/gen_emoji_table.ts"
 
 [tasks.bundle]
 description = "Build target/release/Parla.app signed with the dev identity (ad hoc without it)"
-depends = ["release:notice", "plugins:package"]
+depends = ["release:notice"]
 run = [
   "cargo build --release -p parla",
   "cargo packager -p parla --release --formats app --out-dir target/release",
@@ -342,12 +383,16 @@ run = "target/release/Parla.app/Contents/MacOS/parla"
 description = "Notarize and staple a Developer ID signed Parla.app or .dmg (developer-id mode only)"
 run = "sh scripts/release/notarize.sh"
 
+[tasks."release:client-plugin-index"]
+description = "Add a released plugin to the signed client plugin index and reconcile missed releases: release:client-plugin-index -- client-plugin-<id>-vX.Y.Z"
+run = "bun scripts/client-plugin-index.ts"
+
 [tasks."release:linux"]
-description = "Build the Linux packages (.deb and AppImage, x86_64) into target/release-assets"
+description = "Build the Linux packages (.deb and AppImage; x86_64, or PARLA_LINUX_TARGET) into target/release-assets"
 depends = ["release:notice"]
 run = "sh scripts/release/linux.sh"
 
 [tasks."release:windows"]
-description = "Build the Windows installer (NSIS setup .exe, x64) into target/release-assets"
+description = "Build the Windows installer (NSIS setup .exe; x86_64, or PARLA_WINDOWS_TARGET) into target/release-assets"
 depends = ["release:notice"]
 run = "sh scripts/release/windows.sh"

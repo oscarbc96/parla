@@ -64,9 +64,9 @@ Every release on
 
 - **macOS** 14 or later: one universal `.dmg` for Apple silicon and Intel,
   self-signed.
-- **Linux** x86_64: a `.deb` for Debian and Ubuntu, and an `AppImage` for other
-  distributions. Not signed.
-- **Windows** x64: a `setup.exe` installer for your user. Not signed, so
+- **Linux** x86_64 and arm64: a `.deb` for Debian and Ubuntu, and an `AppImage`
+  for other distributions. Not signed.
+- **Windows** x86_64 and arm64: a `setup.exe` installer for your user. Not signed, so
   SmartScreen warns on the first run.
 
 `SHA256SUMS` in each release lists the checksums. The

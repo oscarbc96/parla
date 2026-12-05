@@ -11,17 +11,17 @@ it.
 | What | Licence | Where it is stated |
 | --- | --- | --- |
 | App and host-side crates (`crates/`, 24 crates) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
-| Plugin API (`crates/parla_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Plugin SDK (`plugins/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Example plugins (`plugins/examples/hello-command`, `plugins/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
-| Test-only plugin guests (`plugins/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
+| Plugin API (`crates/parla_client_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Plugin SDK (`plugins/client/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Example plugins (`plugins/client/examples/hello-command`, `plugins/client/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| Test-only plugin guests (`plugins/client/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |
 | Incoming huddle chime | `CC0-1.0` | `assets/sounds/README.md`, `NOTICE` |
 | Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/ui_testing/fonts/` |
 | Third-party crates and native libraries | permissive licences only | `deny.toml`, `NOTICE`, release `NOTICE` |
 
-Both Cargo workspaces (`/` and `plugins/`) inherit `license = "MPL-2.0"`;
+Both Cargo workspaces (`/` and `plugins/client/`) inherit `license = "MPL-2.0"`;
 only the three permissive plugin crates override it. No crate is missing a
 licence field.
 
@@ -50,10 +50,20 @@ and chime provenance is asserted by the commits that introduced them (the icon
 set and the chime generator); the licensing check in `scripts/licensing.test.ts`
 fails on a Slack path or name under `assets/` or `site/public/`.
 
+## Site dependencies
+
+`mise run deny:site` (CI's `deps-site` leg) runs `bun audit --audit-level=high`
+in `site/` and checks every installed npm package, prod and dev, against the
+same `deny.toml` allow list (`scripts/site-licenses.ts`). Packages outside it
+are listed in `site/license-exceptions.json`, each with its exact licence and a
+reason: BlueOak-1.0.0 helpers, the OFL-1.1 fonts, sharp's LGPL libvips (build
+time only), and the dev-only Lighthouse tooling (FSL-1.1-Apache-2.0,
+PSF-2.0).
+
 ## Rust dependencies
 
 `cargo deny check` passes `advisories`, `bans`, `licenses` and `sources` for
-the root workspace and for the `plugins/` workspace (the latter reads the root
+the root workspace and for the `plugins/client/` workspace (the latter reads the root
 `deny.toml`, which cargo-deny finds by walking up).
 
 The root graph has 1,110 packages: 24 local crates and 1,086 from crates.io.

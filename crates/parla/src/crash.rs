@@ -6,7 +6,6 @@
 
 use std::backtrace::Backtrace;
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -146,6 +145,7 @@ fn write_report(
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
+        use std::io::Write as _;
         use std::os::unix::fs::OpenOptionsExt as _;
         let mut f = fs::OpenOptions::new()
             .create(true)

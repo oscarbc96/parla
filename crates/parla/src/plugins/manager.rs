@@ -4,7 +4,7 @@
 //! The app ships no plugin code. A catalog entry names the release package
 //! (`crate::plugins::official`); the user presses Install in the picker or
 //! Settings, the package is downloaded and checksum-verified, staged and
-//! committed through [`plugin_host::install::Installer`], and only then can
+//! committed through [`client_plugin_host::install::Installer`], and only then can
 //! its component run.
 //!
 //! - Created at startup as a GPUI global, doing no work then: no engine, no
@@ -26,26 +26,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use client_plugin_host::backend::{AppInfo, Appearance, Density};
+use client_plugin_host::cache::{
+    Compiler, CwasmHashes, MemoryCwasmHashes, PRECOMPILE_SUBCOMMAND, PrecompileCache,
+};
+use client_plugin_host::caps::Grant;
+use client_plugin_host::context::PluginContext;
+use client_plugin_host::engine::{PluginEngine, PluginInstance};
+use client_plugin_host::install::{
+    Blocklist, ConsentRequest, Installer, InstallerConfig, LoadOutcome, NoBlocklist, PluginSecrets,
+    PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
+};
+use client_plugin_host::lifecycle::{FailureReason, PluginState};
+use client_plugin_host::manifest::{Manifest, PluginId};
+use client_plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
+use client_plugin_host::wasmtime::component::Val;
 use components::gif_picker::folder::{FOLDER_LIMIT, MY_GIFS, filter, list_folder};
 use components::gif_picker::{
     GifError, GifItem, GifPage, GifSource, GifSources, GifTab, GifTabState,
 };
 use gpui::{App, Global, SharedString, Task};
-use plugin_host::backend::{AppInfo, Appearance, Density};
-use plugin_host::cache::{
-    Compiler, CwasmHashes, MemoryCwasmHashes, PRECOMPILE_SUBCOMMAND, PrecompileCache,
-};
-use plugin_host::caps::Grant;
-use plugin_host::context::PluginContext;
-use plugin_host::engine::{PluginEngine, PluginInstance};
-use plugin_host::install::{
-    Blocklist, ConsentRequest, Installer, InstallerConfig, NoBlocklist, PluginSecrets,
-    PrecompileQueue, SettingsFile, Staged, grant_from_rows, grant_rows,
-};
-use plugin_host::lifecycle::FailureReason;
-use plugin_host::manifest::{Manifest, PluginId};
-use plugin_host::media::{self, ContentRating, MediaError, MediaItem, MediaPage};
-use plugin_host::wasmtime::component::Val;
 use settings::{ConfigPaths, GifSettings, PluginsSettings, Settings, SettingsStore};
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -67,10 +67,17 @@ const CRASH_LIMIT: u32 = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
 /// `activate`'s deadline (`lifecycle.activate` in the plugin API).
 const ACTIVATE_DEADLINE: Duration = Duration::from_secs(1);
-/// Debug builds read packages from here when set (`mise run plugins:package`).
-const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_PLUGINS_DIR";
+/// Debug builds read packages and the packer's unsigned `index.json` from
+/// here when set (`mise run client-plugins:package`), instead of the signed
+/// index.
+#[cfg(debug_assertions)]
+const OFFICIAL_PLUGINS_DIR: &str = "PARLA_OFFICIAL_CLIENT_PLUGINS_DIR";
 /// How long [`PluginManager::program_found`] keeps its answer.
 pub const PROGRAM_FOUND_FOR: Duration = Duration::from_secs(30);
+/// Official plugins whose id changed, as (old, new). An install under the
+/// old id moves to the new one when the installed plugins load
+/// ([`PluginManager::migrate_renamed`]).
+const RENAMED: &[(&str, &str)] = &[("github-previewer", "github")];
 
 /// One answer of [`PluginManager::program_found`].
 struct Found {
@@ -100,8 +107,16 @@ pub struct ManagerConfig {
     pub store: Option<Arc<dyn store::AppStore>>,
     /// `app.db` itself, opened on the installer's first use.
     pub sqlite: Option<store_sqlite::SqliteStore>,
-    /// Whether the catalog's package metadata is used (tests turn it off).
+    /// Whether official packages are offered at all (tests turn it off).
     packages: bool,
+    /// The plugin index's public keys; empty: no index, no official package.
+    index_keys: Vec<String>,
+    /// Where the last good index and its signature are kept (`<data_dir>`).
+    /// `None` keeps it in memory only.
+    index_cache_dir: Option<PathBuf>,
+    /// A folder with packages and the packer's unsigned `index.json`, used
+    /// instead of the signed index (debug builds, tests).
+    local_packages: Option<PathBuf>,
     /// Where a package comes from (tests script it).
     downloader: Arc<dyn Downloader>,
     /// Where the plugin's `ui` calls go. The app hops them to the UI thread;
@@ -134,6 +149,12 @@ impl ManagerConfig {
             store: None,
             sqlite: None,
             packages: true,
+            index_keys: super::index::public_keys(),
+            index_cache_dir: None,
+            #[cfg(debug_assertions)]
+            local_packages: std::env::var_os(OFFICIAL_PLUGINS_DIR).map(PathBuf::from),
+            #[cfg(not(debug_assertions))]
+            local_packages: None,
             downloader: Arc::new(HttpDownloader::new()),
             ui: Arc::new(NoUi),
             confirmer: None,
@@ -183,6 +204,26 @@ impl ManagerConfig {
     /// turns that plugin off ([`super::safe_mode`]).
     pub fn with_loading_marker(mut self, marker: Arc<LoadingMarker>) -> Self {
         self.loading_marker = Some(marker);
+        self
+    }
+
+    /// The plugin index's public keys (the build's baked-in ones by default).
+    pub fn with_index_keys(mut self, keys: Vec<String>) -> Self {
+        self.index_keys = keys;
+        self
+    }
+
+    /// Keeps the last good plugin index in `dir`, for offline launches.
+    pub fn with_index_cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.index_cache_dir = Some(dir.into());
+        self
+    }
+
+    /// Reads official packages from `dir` and its unsigned `index.json`
+    /// (what `mise run client-plugins:package` writes) instead of the signed
+    /// index.
+    pub fn with_local_packages(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.local_packages = Some(dir.into());
         self
     }
 
@@ -344,7 +385,7 @@ impl Precompiler {
     fn new(cache: Arc<PrecompileCache>) -> Self {
         let (tx, rx) = std::sync::mpsc::channel::<PrecompileJob>();
         std::thread::Builder::new()
-            .name("parla-plugin-precompile".into())
+            .name("parla-client-plugin-precompile".into())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
                     match job {
@@ -408,6 +449,19 @@ struct State {
     found: Mutex<Option<Found>>,
     /// One stop generation per plugin id that stopped or ran.
     gens: Mutex<HashMap<String, super::ui::StopGen>>,
+    /// Installed plugins the last load could not run, with the reason
+    /// (bounded by the installed plugins).
+    incompatible: Mutex<HashMap<String, String>>,
+    /// The last verified plugin index (one), or the local packer index.
+    index: Mutex<Option<Arc<CurrentIndex>>>,
+    /// Whether the on-disk index cache was read (once per launch).
+    index_cache_read: AtomicBool,
+}
+
+/// Where official packages come from right now.
+enum CurrentIndex {
+    Signed(super::index::Index),
+    Local(Vec<super::index::LocalEntry>),
 }
 
 impl State {
@@ -488,6 +542,9 @@ pub enum InstallFailure {
     ProgramMissing(String),
     /// This build carries no package for the plugin.
     NotInBuild,
+    /// The plugin index could not be loaded (offline, nothing cached, or
+    /// refused), so whether a package exists is unknown.
+    IndexUnavailable,
     /// The download could not reach the server.
     Offline,
     /// The release has no such package (HTTP 404).
@@ -516,7 +573,7 @@ pub enum InstallFailure {
 /// installed. The settings page words each one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileInstallError {
-    /// Not a `.parlaplugin` file.
+    /// Not a `.parlaclientplugin` file.
     NotAPackage,
     /// Over the package size, file or folder limits.
     TooLarge,
@@ -578,6 +635,9 @@ impl PluginManager {
                 loaded: AtomicBool::new(false),
                 found: Mutex::new(None),
                 gens: Mutex::new(HashMap::new()),
+                incompatible: Mutex::new(HashMap::new()),
+                index: Mutex::new(None),
+                index_cache_read: AtomicBool::new(false),
             }),
             secrets,
             secret_remover,
@@ -636,13 +696,213 @@ impl PluginManager {
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
-        installer
+        let outcomes = installer
             .load(plugins, Instant::now())
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
-        self.state.loaded.store(true, Ordering::Relaxed);
+        self.record_incompatible(&outcomes);
+        let first = !self.state.loaded.swap(true, Ordering::Relaxed);
+        drop(guard);
+        if first {
+            self.migrate_renamed(plugins).await;
+            // The cached index right away. A plugin built for an old plugin
+            // API cannot run until it is reinstalled, so that waits (the
+            // install fetches the index first). Otherwise the network only
+            // when an official plugin is installed, and in the background: a
+            // slow or stuck fetch must not hold the plugins back.
+            self.read_index_cache();
+            if self.official_incompatible() {
+                self.reinstall_incompatible(plugins).await;
+            } else {
+                if self.official_installed() {
+                    let this = self.clone();
+                    let run = async move { this.refresh_index().await };
+                    match tokio::runtime::Handle::try_current() {
+                        Ok(handle) => drop(handle.spawn(run)),
+                        Err(_) => run.await,
+                    }
+                }
+                // Only third-party ones, which are logged, not reinstalled.
+                self.reinstall_incompatible(plugins).await;
+            }
+        }
         Ok(())
+    }
+
+    /// Replaces the incompatible set with the last load's.
+    fn record_incompatible(&self, outcomes: &[LoadOutcome]) {
+        let mut map = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        map.clear();
+        map.extend(outcomes.iter().filter_map(|o| match o {
+            LoadOutcome::Incompatible(id, reason) => Some((id.as_str().to_owned(), reason.clone())),
+            _ => None,
+        }));
+    }
+
+    /// Reinstalls each official plugin built for a plugin API this app no
+    /// longer provides with this build's package, keeping its data and the
+    /// user's `plugins.<id>` entry (on or off, settings, program paths). A
+    /// local one is only logged: the user installs a new build. A failed
+    /// reinstall (offline, no package) is logged and tried at the next launch.
+    async fn reinstall_incompatible(&self, plugins: &PluginsSettings) {
+        let found: Vec<(String, String)> = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, reason)| (id.clone(), reason.clone()))
+            .collect();
+        for (id, reason) in found {
+            if official::get(&id).is_none() {
+                crate::log::warn(&format!("plugin {id}: not loaded: {reason}"));
+                continue;
+            }
+            match self.reinstall(&id, plugins).await {
+                Ok(()) => {
+                    self.state
+                        .incompatible
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&id);
+                    crate::log::info(&format!("plugin {id}: reinstalled for this plugin API"));
+                }
+                Err(e) => crate::log::warn(&format!("plugin {id}: not reinstalled: {e}")),
+            }
+        }
+    }
+
+    async fn reinstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), String> {
+        let entry = plugins.entry(id).cloned().unwrap_or_default();
+        self.prepare_install(id)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        self.commit_install(id, true)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // The install wrote `{ "enabled": true }`; the user's entry wins.
+        self.write_entry(id, &entry)?;
+        if !entry.enabled {
+            self.disable(id).await?;
+        }
+        Ok(())
+    }
+
+    /// Moves an install of an official plugin under its old id
+    /// ([`RENAMED`]) to the new id: the new package is installed with the
+    /// permissions the user already accepted for the same manifest, the
+    /// user's `plugins.<old>` entry (on or off, settings, program paths)
+    /// becomes `plugins.<new>`, and the old install and entry are removed.
+    /// When both ids are installed (a move that stopped after the new
+    /// install, or `new` installed by hand) only the old one is removed.
+    /// A quarantined or blocked old install is left as it is. When a move
+    /// fails (offline, no package in this build) the old install stays and
+    /// the next load tries again.
+    async fn migrate_renamed(&self, plugins: &PluginsSettings) {
+        for (old, new) in RENAMED {
+            if !self.state.is_installed(old) {
+                continue;
+            }
+            if let Some(state) = self.held_state(old).await {
+                crate::log::info(&format!("plugin {old}: {state:?}, not moved to {new}"));
+                continue;
+            }
+            let moved = if self.state.is_installed(new) {
+                self.finish_rename(old, new, plugins).await
+            } else {
+                self.migrate(old, new, plugins).await
+            };
+            match moved {
+                Ok(()) => crate::log::info(&format!("plugin {old}: moved to {new}")),
+                Err(e) => crate::log::warn(&format!("plugin {old}: not moved to {new}: {e}")),
+            }
+        }
+    }
+
+    /// `Quarantined` or `Blocked` when `id` is held by the host.
+    async fn held_state(&self, id: &str) -> Option<PluginState> {
+        let plugin = PluginId::parse(id)?;
+        let guard = self.state.installer.lock().await;
+        let state = guard.as_ref()?.lifecycle(&plugin)?.state;
+        matches!(state, PluginState::Quarantined | PluginState::Blocked).then_some(state)
+    }
+
+    async fn migrate(&self, old: &str, new: &str, plugins: &PluginsSettings) -> Result<(), String> {
+        let entry = plugins.entry(old).cloned().unwrap_or_default();
+        // The new id resolves the user's program paths from its own entry.
+        self.write_entry(new, &entry)?;
+        self.prepare_install(new)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        self.commit_install(new, true)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // The install wrote `{ "enabled": true }`; the user's entry wins.
+        self.write_entry(new, &entry)?;
+        if !entry.enabled {
+            self.disable(new).await?;
+        }
+        self.drop_renamed(old).await
+    }
+
+    /// Both ids are installed: the new entry keeps its own settings unless
+    /// it is missing or untouched, then takes the old one's.
+    async fn finish_rename(
+        &self,
+        old: &str,
+        new: &str,
+        plugins: &PluginsSettings,
+    ) -> Result<(), String> {
+        let untouched = plugins
+            .entry(new)
+            .is_none_or(|e| *e == settings::PluginEntry::default());
+        if let Some(entry) = plugins.entry(old).filter(|_| untouched) {
+            self.write_entry(new, entry)?;
+            if !entry.enabled {
+                self.disable(new).await?;
+            }
+        }
+        self.drop_renamed(old).await
+    }
+
+    fn write_entry(&self, id: &str, entry: &settings::PluginEntry) -> Result<(), String> {
+        let json = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+        settings::edit_file(&self.state.config.settings_file, &["plugins", id], &json)
+            .map_err(|e| format!("cannot save the plugin setting: {e}"))
+            .map(drop)
+    }
+
+    async fn disable(&self, id: &str) -> Result<(), String> {
+        let plugin = PluginId::parse(id).ok_or_else(|| id.to_owned())?;
+        let mut guard = self.state.installer.lock().await;
+        let installer = guard.as_mut().ok_or("the installer is unavailable")?;
+        installer
+            .set_enabled(&plugin, false, Instant::now())
+            .await
+            .map_err(|e| e.to_string())?;
+        self.state.capture(installer);
+        Ok(())
+    }
+
+    /// Removes the old id's install and entry. Its keychain secrets failing
+    /// to clear is logged, not fatal: the install and entry are gone.
+    async fn drop_renamed(&self, old: &str) -> Result<(), String> {
+        let old_id = PluginId::parse(old).ok_or_else(|| old.to_owned())?;
+        if let Some(e) = self
+            .remove_reporting_secrets(&old_id)
+            .await
+            .map_err(|e| format!("{e:?}"))?
+        {
+            crate::log::warn(&format!("plugin {old}: secrets not removed: {e}"));
+        }
+        settings::remove_key_in_file(&self.state.config.settings_file, &["plugins", old])
+            .map_err(|e| format!("cannot save the plugin setting: {e}"))
+            .map(drop)
     }
 
     /// Creates the installer on first use. `app.db` is opened here, once.
@@ -700,8 +960,17 @@ impl PluginManager {
     /// plugin replaces the first.
     pub async fn prepare_install(&self, id: &str) -> Result<ConsentRequest, InstallFailure> {
         let official = official::get(id).ok_or(InstallFailure::NotInBuild)?;
-        let Some(package) = official.package.filter(|_| self.state.config.packages) else {
-            crate::log::warn(&format!("plugin {id}: no package in this build"));
+        if !self.state.config.packages {
+            return Err(InstallFailure::NotInBuild);
+        }
+        // An install start reads the newest index (or keeps the cached one).
+        self.refresh_index().await;
+        let Some(package) = self.package(id) else {
+            if self.index_expected_but_missing() {
+                crate::log::warn(&format!("plugin {id}: the plugin index is not loaded"));
+                return Err(InstallFailure::IndexUnavailable);
+            }
+            crate::log::warn(&format!("plugin {id}: no package in the plugin index"));
             return Err(InstallFailure::NotInBuild);
         };
         // The UI disables Install until every declared program resolves. Do
@@ -723,7 +992,7 @@ impl PluginManager {
         }
         // An earlier staged package for this plugin goes first.
         self.drop_pending(official.id);
-        let bytes = self.download(official.id, package).await?;
+        let bytes = self.download(official.id, &package).await?;
         self.ensure_installer().await.map_err(|e| {
             crate::log::warn(&format!("plugin {id}: installer: {e:?}"));
             InstallFailure::Failed
@@ -741,6 +1010,24 @@ impl PluginManager {
         let staged = installer
             .stage_from_bytes(&bytes, package.sha256)
             .map_err(|e| install_failure(id, e))?;
+        // The package must be the one the index describes, not only bytes
+        // with its checksum: same id, version and plugin API.
+        let m = staged.manifest();
+        if m.id.as_str() != id
+            || m.version != package.version
+            || package.api.is_some_and(|api| api != m.api)
+        {
+            crate::log::warn(&format!(
+                "plugin {id}: the package says {} {} api {}.{}, the index {} {:?}",
+                m.id.as_str(),
+                m.version,
+                m.api.0,
+                m.api.1,
+                package.version,
+                package.api
+            ));
+            return Err(InstallFailure::Verification);
+        }
         let consent = installer
             .consent_request(&staged)
             .await
@@ -803,7 +1090,7 @@ impl PluginManager {
         Ok(())
     }
 
-    /// Stages a `.parlaplugin` chosen with "Install from file…" and returns
+    /// Stages a `.parlaclientplugin` chosen with "Install from file…" and returns
     /// what the install dialog shows: an unverified file (no checksum) with
     /// every capability its manifest declares. Nothing is installed: the
     /// staged package waits for [`Self::commit_file_install`]. A package
@@ -814,7 +1101,8 @@ impl PluginManager {
         &self,
         path: &std::path::Path,
     ) -> Result<ConsentRequest, FileInstallError> {
-        if path.extension().and_then(|e| e.to_str()) != Some(plugin_host::package::EXTENSION) {
+        if path.extension().and_then(|e| e.to_str()) != Some(client_plugin_host::package::EXTENSION)
+        {
             return Err(FileInstallError::NotAPackage);
         }
         // An earlier staged file goes first: at most one waits.
@@ -920,8 +1208,8 @@ impl PluginManager {
             .map(|(id, p)| LocalPlugin {
                 id: id.clone(),
                 name: match &p.manifest.name {
-                    plugin_host::manifest::LocalisedText::Literal(name) => name.clone(),
-                    plugin_host::manifest::LocalisedText::Key(_) => id.clone(),
+                    client_plugin_host::manifest::LocalisedText::Literal(name) => name.clone(),
+                    client_plugin_host::manifest::LocalisedText::Key(_) => id.clone(),
                 },
                 version: p.version.clone(),
             })
@@ -956,12 +1244,30 @@ impl PluginManager {
     pub async fn uninstall(&self, id: &str, plugins: &PluginsSettings) -> Result<(), GifError> {
         let plugin = PluginId::parse(id).ok_or(GifError::NeedsSetup)?;
         self.load_installed(plugins).await?;
+        self.remove(&plugin).await
+    }
+
+    /// [`Self::uninstall`] once the installed plugins are loaded.
+    async fn remove(&self, plugin: &PluginId) -> Result<(), GifError> {
+        match self.remove_reporting_secrets(plugin).await? {
+            Some(e) => Err(GifError::Failed(e)),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::remove`], with a keychain error returned apart: the plugin is
+    /// removed either way.
+    async fn remove_reporting_secrets(
+        &self,
+        plugin: &PluginId,
+    ) -> Result<Option<String>, GifError> {
+        let id = plugin.as_str();
         let mut guard = self.state.installer.lock().await;
         let Some(installer) = guard.as_mut() else {
             return Err(GifError::Failed("the installer is unavailable".to_owned()));
         };
         let removed = installer
-            .uninstall(&plugin, false)
+            .uninstall(plugin, false)
             .await
             .map_err(install_error)?;
         self.state.capture(installer);
@@ -975,31 +1281,232 @@ impl PluginManager {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
-        match removed.secrets_error {
-            Some(e) => Err(GifError::Failed(e)),
-            None => Ok(()),
+        Ok(removed.secrets_error)
+    }
+
+    /// The package an install of official plugin `id` uses now: the signed
+    /// index's newest entry this app can run, or the local packer index's
+    /// row. `None` before an index was read, without a key, or when no entry
+    /// fits. Memory only: no disk or network.
+    pub fn package(&self, id: &str) -> Option<PackageMeta> {
+        if !self.state.config.packages {
+            return None;
+        }
+        let current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        match &*current {
+            CurrentIndex::Local(rows) => rows.iter().find(|r| r.id == id).map(|r| PackageMeta {
+                version: r.version.clone(),
+                file: r.file.clone(),
+                sha256: r.sha256,
+                url: String::new(),
+                api: None,
+            }),
+            CurrentIndex::Signed(index) => {
+                let app = semver::Version::parse(&self.state.config.app_version).ok()?;
+                let e = super::index::select(index, id, &app, parla_client_plugin_api::supports)?;
+                Some(PackageMeta {
+                    version: e.version.clone(),
+                    file: e.file.clone(),
+                    sha256: e.sha256,
+                    url: e.url(),
+                    api: Some(e.api),
+                })
+            }
         }
     }
 
-    async fn download(&self, id: &str, package: PackageMeta) -> Result<Vec<u8>, InstallFailure> {
-        #[cfg(debug_assertions)]
-        if let Some(dir) = std::env::var_os(OFFICIAL_PLUGINS_DIR) {
-            let path = PathBuf::from(dir).join(package.file);
+    /// Whether an official plugin is installed.
+    fn official_installed(&self) -> bool {
+        official::all().any(|o| self.state.is_installed(o.id))
+    }
+
+    /// Whether an official plugin failed to load for its plugin API (and
+    /// needs a reinstall from the index).
+    fn official_incompatible(&self) -> bool {
+        let incompatible = self
+            .state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        official::all().any(|o| incompatible.contains_key(o.id))
+    }
+
+    /// Whether this build has an index key but holds no index (offline with
+    /// nothing cached, or every copy refused).
+    fn index_expected_but_missing(&self) -> bool {
+        let config = &self.state.config;
+        config.local_packages.is_none()
+            && !config.index_keys.is_empty()
+            && self
+                .state
+                .index
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none()
+    }
+
+    /// Fetches the signed plugin index once, verifies it and keeps it (in
+    /// memory and in the cache folder) unless it is older than the one held.
+    /// Called in the background at launch with an official plugin installed
+    /// and when an install starts; never on a timer. Offline or
+    /// on a bad index the last good one stays. Without a key nothing is
+    /// fetched.
+    pub async fn refresh_index(&self) {
+        let config = &self.state.config;
+        if !config.packages {
+            return;
+        }
+        if let Some(dir) = &config.local_packages {
+            let rows = std::fs::read(dir.join(super::index::INDEX_FILE))
+                .map(|b| super::index::parse_local(&b))
+                .unwrap_or_else(|e| {
+                    crate::log::warn(&format!("plugin index: cannot read the local index: {e}"));
+                    Vec::new()
+                });
+            self.set_index(CurrentIndex::Local(rows));
+            return;
+        }
+        if config.index_keys.is_empty() {
+            return;
+        }
+        self.read_index_cache();
+        let fetch = |file: &'static str| {
+            let url = super::index::index_url(file);
+            let downloader = config.downloader.clone();
+            async move { downloader.fetch(&url).await }
+        };
+        let (bytes, sig) = match futures::future::join(
+            fetch(super::index::INDEX_FILE),
+            fetch(super::index::SIG_FILE),
+        )
+        .await
+        {
+            (Ok(bytes), Ok(sig)) => (bytes, sig),
+            (Err(e), _) | (_, Err(e)) => {
+                crate::log::info(&format!("plugin index: not fetched: {e}"));
+                return;
+            }
+        };
+        let Ok(sig) = String::from_utf8(sig) else {
+            crate::log::warn("plugin index: the signature is not text");
+            return;
+        };
+        if let Err(e) = self.accept_index(&bytes, &sig, true) {
+            crate::log::warn(&format!("plugin index: refused: {e}"));
+        }
+    }
+
+    /// Verifies an index and keeps it unless it is older than the one held.
+    /// With `persist`, a kept index is also written to the cache folder while
+    /// the index lock is held, so two refreshes cannot leave the older one on
+    /// disk. `Ok(true)` when it was kept.
+    fn accept_index(
+        &self,
+        bytes: &[u8],
+        sig: &str,
+        persist: bool,
+    ) -> Result<bool, super::index::IndexError> {
+        let index = super::index::verify(bytes, sig, &self.state.config.index_keys)?;
+        let mut current = self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let last = match current.as_deref() {
+            Some(CurrentIndex::Signed(held)) => Some(held.sequence),
+            _ => None,
+        };
+        super::index::accept(&index, last)?;
+        if last == Some(index.sequence) {
+            return Ok(false);
+        }
+        *current = Some(Arc::new(CurrentIndex::Signed(index)));
+        if persist {
+            self.write_index_cache(bytes, sig);
+        }
+        Ok(true)
+    }
+
+    fn set_index(&self, index: CurrentIndex) {
+        *self
+            .state
+            .index
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(index));
+    }
+
+    /// Reads the cached index once per launch, verified like a fetched one.
+    fn read_index_cache(&self) {
+        if self.state.config.index_keys.is_empty()
+            || self.state.index_cache_read.swap(true, Ordering::Relaxed)
+        {
+            return;
+        }
+        let Some(dir) = &self.state.config.index_cache_dir else {
+            return;
+        };
+        let (Ok(bytes), Ok(sig)) = (
+            std::fs::read(dir.join(super::index::INDEX_FILE)),
+            std::fs::read_to_string(dir.join(super::index::SIG_FILE)),
+        ) else {
+            return;
+        };
+        if let Err(e) = self.accept_index(&bytes, &sig, false) {
+            crate::log::warn(&format!("plugin index: the cached copy is refused: {e}"));
+        }
+    }
+
+    /// Keeps the index and its signature for offline launches. Each file is
+    /// replaced whole through its own temporary file (unique per process and
+    /// write, so another launch writing at once never shares it); a pair
+    /// torn by a crash fails verification and is ignored. Called only with
+    /// the index lock held.
+    fn write_index_cache(&self, bytes: &[u8], sig: &str) {
+        static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let Some(dir) = &self.state.config.index_cache_dir else {
+            return;
+        };
+        let write = |name: &str, data: &[u8]| -> std::io::Result<()> {
+            std::fs::create_dir_all(dir)?;
+            let n = WRITES.fetch_add(1, Ordering::Relaxed);
+            let tmp = dir.join(format!("{name}.{}.{n}.tmp", std::process::id()));
+            // A failed write removes its temporary file: names never repeat,
+            // so a leftover would stay for good.
+            std::fs::write(&tmp, data)
+                .and_then(|()| std::fs::rename(&tmp, dir.join(name)))
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(&tmp);
+                })
+        };
+        if let Err(e) = write(super::index::INDEX_FILE, bytes)
+            .and_then(|()| write(super::index::SIG_FILE, sig.as_bytes()))
+        {
+            crate::log::warn(&format!("plugin index: not cached: {e}"));
+        }
+    }
+
+    async fn download(&self, id: &str, package: &PackageMeta) -> Result<Vec<u8>, InstallFailure> {
+        if let Some(dir) = &self.state.config.local_packages {
+            let path = dir.join(&package.file);
             return std::fs::read(&path).map_err(|e| {
                 crate::log::warn(&format!("gif plugin {id}: cannot read the package: {e}"));
                 InstallFailure::Download
             });
         }
-        let url = format!(
-            "{}v{}/{}",
-            crate::updates::package::DOWNLOAD_PREFIX,
-            self.state.config.app_version,
-            package.file
-        );
-        self.state.config.downloader.fetch(&url).await.map_err(|e| {
-            crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
-            download_failure(&e)
-        })
+        self.state
+            .config
+            .downloader
+            .fetch(&package.url)
+            .await
+            .map_err(|e| {
+                crate::log::warn(&format!("gif plugin {id}: download failed: {e}"));
+                download_failure(&e)
+            })
     }
 
     /// The catalog providers in `gifs.providers` order, reading each one's key
@@ -1049,11 +1556,16 @@ impl PluginManager {
     }
 
     fn state_for(&self, official: Official, plugins: &PluginsSettings) -> ProviderState {
-        if official.package.is_none() || !self.state.config.packages {
+        if !self.state.config.packages {
             return ProviderState::Unavailable;
         }
+        // An installed plugin runs whether or not the index is reachable.
         if !self.state.is_installed(official.id) {
-            return ProviderState::NotInstalled;
+            return if self.package(official.id).is_some() {
+                ProviderState::NotInstalled
+            } else {
+                ProviderState::Unavailable
+            };
         }
         let has_key = self.key_known(official.id);
         if enabled(plugins, official.id) && has_key != Some(false) {
@@ -1128,7 +1640,7 @@ impl PluginManager {
         gifs: &GifSettings,
         plugins: &PluginsSettings,
     ) -> Result<GifPage, GifError> {
-        let Some(_official) = official::get(id).filter(|o| o.package.is_some()) else {
+        let Some(_official) = official::get(id).filter(|_| self.state.config.packages) else {
             return Err(GifError::NeedsSetup);
         };
         self.load_installed(plugins).await?;
@@ -1341,7 +1853,11 @@ impl PluginManager {
 
     /// Lists `id` in the loading marker until the guard drops (no marker,
     /// no guard).
-    fn loading(&self, id: &str, name: &plugin_host::manifest::LocalisedText) -> Option<LoadGuard> {
+    fn loading(
+        &self,
+        id: &str,
+        name: &client_plugin_host::manifest::LocalisedText,
+    ) -> Option<LoadGuard> {
         let marker = self.state.config.loading_marker.as_ref()?;
         Some(marker.begin(id, &literal_or(name, id)))
     }
@@ -1517,7 +2033,7 @@ pub struct PresendCheck {
 pub struct PresendIssue {
     pub plugin: String,
     pub name: String,
-    pub issue: plugin_host::composer_checks::CheckIssue,
+    pub issue: client_plugin_host::composer_checks::CheckIssue,
 }
 
 /// One `[[message_actions]]` entry of an installed, enabled plugin.
@@ -1536,10 +2052,10 @@ fn manifest_name(id: &str, manifest: &Manifest) -> String {
     literal_or(&manifest.name, id)
 }
 
-fn literal_or(text: &plugin_host::manifest::LocalisedText, fallback: &str) -> String {
+fn literal_or(text: &client_plugin_host::manifest::LocalisedText, fallback: &str) -> String {
     match text {
-        plugin_host::manifest::LocalisedText::Literal(t) => t.clone(),
-        plugin_host::manifest::LocalisedText::Key(_) => fallback.to_owned(),
+        client_plugin_host::manifest::LocalisedText::Literal(t) => t.clone(),
+        client_plugin_host::manifest::LocalisedText::Key(_) => fallback.to_owned(),
     }
 }
 
@@ -1567,7 +2083,7 @@ impl PluginManager {
             .into_iter()
             .flat_map(|(id, m)| {
                 let name = manifest_name(&id, &m);
-                plugin_host::composer_checks::checks(&m)
+                client_plugin_host::composer_checks::checks(&m)
                     .map(|t| PresendCheck {
                         plugin: id.clone(),
                         name: name.clone(),
@@ -1606,11 +2122,12 @@ impl PluginManager {
         plugin: &str,
         check: &str,
         draft: &str,
-    ) -> Result<Vec<plugin_host::composer_checks::CheckIssue>, String> {
+    ) -> Result<Vec<client_plugin_host::composer_checks::CheckIssue>, String> {
         let (check, draft) = (check.to_owned(), draft.to_owned());
         self.with_instance(plugins, plugin, move |engine, instance| {
             Box::pin(async move {
-                plugin_host::composer_checks::check_draft(engine, instance, &check, &draft).await
+                client_plugin_host::composer_checks::check_draft(engine, instance, &check, &draft)
+                    .await
             })
         })
         .await
@@ -1663,9 +2180,9 @@ impl PluginManager {
         plugins: &PluginsSettings,
         plugin: &str,
         action: &str,
-        message: plugin_host::view::MessageRef,
-        context: plugin_host::view::InvokeContext,
-        handoff: Option<(String, plugin_view::ViewEvent)>,
+        message: client_plugin_host::view::MessageRef,
+        context: client_plugin_host::view::InvokeContext,
+        handoff: Option<(String, client_plugin_view::ViewEvent)>,
     ) -> Result<(), String> {
         let action = action.to_owned();
         // Message content only with the grant to read messages.
@@ -1676,16 +2193,16 @@ impl PluginManager {
         };
         self.with_instance(plugins, plugin, move |engine, instance| {
             Box::pin(async move {
-                plugin_host::message_actions::message_action(
+                client_plugin_host::message_actions::message_action(
                     engine, instance, &action, &message, &context,
                 )
                 .await?;
                 if let Some((view, event)) = handoff
                     && instance
-                        .export_func("parla:plugin/views@0.1.0", "view-event")
+                        .export_func("parla:client-plugin/views@0.1.0", "view-event")
                         .is_some()
                 {
-                    plugin_host::views::view_event(engine, instance, &view, &event).await?;
+                    client_plugin_host::views::view_event(engine, instance, &view, &event).await?;
                 }
                 Ok(())
             })
@@ -1698,21 +2215,26 @@ impl PluginManager {
 /// (and the link to it) only with `messages:read`; without it, only the
 /// `action` field, so the plugin learns which entry was picked and nothing
 /// of the message beyond the ids `message-action` already carries.
-pub fn scoped_handoff(grant: &Grant, handoff: plugin_view::ViewEvent) -> plugin_view::ViewEvent {
+pub fn scoped_handoff(
+    grant: &Grant,
+    handoff: client_plugin_view::ViewEvent,
+) -> client_plugin_view::ViewEvent {
     if grant
         .read
-        .contains(&plugin_host::manifest::ReadArea::Messages)
+        .contains(&client_plugin_host::manifest::ReadArea::Messages)
     {
         return handoff;
     }
     match handoff {
-        plugin_view::ViewEvent::Submit { form, values } => plugin_view::ViewEvent::Submit {
-            form,
-            values: values
-                .into_iter()
-                .filter(|(k, _)| k == super::previews::MESSAGE_ACTION_ID)
-                .collect(),
-        },
+        client_plugin_view::ViewEvent::Submit { form, values } => {
+            client_plugin_view::ViewEvent::Submit {
+                form,
+                values: values
+                    .into_iter()
+                    .filter(|(k, _)| k == super::previews::MESSAGE_ACTION_ID)
+                    .collect(),
+            }
+        }
         other => other,
     }
 }
@@ -1749,9 +2271,9 @@ pub async fn within_budget<T: Send + 'static>(
 
 /// What the settings page says about a refused file package. The error's
 /// own text (which can quote paths from the package) is not kept.
-fn file_install_error(e: plugin_host::install::InstallError) -> FileInstallError {
-    use plugin_host::install::InstallError as E;
-    use plugin_host::package::PackageError as P;
+fn file_install_error(e: client_plugin_host::install::InstallError) -> FileInstallError {
+    use client_plugin_host::install::InstallError as E;
+    use client_plugin_host::package::PackageError as P;
     match e {
         E::Package(P::TooLarge { .. } | P::TooManyFiles | P::TooManyDirs) => {
             FileInstallError::TooLarge
@@ -1775,8 +2297,8 @@ fn download_failure(e: &super::download::DownloadError) -> InstallFailure {
 
 /// What the settings page says about a failed stage, consent or commit; the
 /// error itself goes to the log.
-fn install_failure(id: &str, e: plugin_host::install::InstallError) -> InstallFailure {
-    use plugin_host::install::InstallError as E;
+fn install_failure(id: &str, e: client_plugin_host::install::InstallError) -> InstallFailure {
+    use client_plugin_host::install::InstallError as E;
     crate::log::warn(&format!("plugin {id}: install failed: {e}"));
     match e {
         E::Package(_) => InstallFailure::Verification,
@@ -1789,7 +2311,7 @@ fn install_failure(id: &str, e: plugin_host::install::InstallError) -> InstallFa
     }
 }
 
-fn install_error(e: plugin_host::install::InstallError) -> GifError {
+fn install_error(e: client_plugin_host::install::InstallError) -> GifError {
     // Paths and package details are diagnostics, never a key or a URL.
     GifError::Failed(e.to_string())
 }
@@ -1816,7 +2338,7 @@ fn entry_fingerprint(plugins: &PluginsSettings, id: &str) -> String {
 }
 
 fn set_enabled(file: &std::path::Path, id: &str, on: bool) -> Result<(), String> {
-    use plugin_host::install::SettingsWriter as _;
+    use client_plugin_host::install::SettingsWriter as _;
     SettingsFile(file.to_path_buf())
         .set_enabled(id, on)
         .map_err(|e| format!("cannot save the plugin setting: {e}"))
@@ -1832,7 +2354,7 @@ async fn activate(
     instance: &mut PluginInstance,
     id: &str,
 ) -> Result<(), GifError> {
-    let Some(func) = instance.export_func("parla:plugin/lifecycle@0.1.0", "activate") else {
+    let Some(func) = instance.export_func("parla:client-plugin/lifecycle@0.1.0", "activate") else {
         return Err(GifError::Failed("the provider has no lifecycle".to_owned()));
     };
     let mut results = [Val::Result(Err(None))];
@@ -1939,6 +2461,17 @@ impl PluginManager {
         found
     }
 
+    /// Why installed plugin `id` was not loaded, when it was built for a
+    /// plugin API this app no longer provides.
+    pub fn incompatible(&self, id: &str) -> Option<String> {
+        self.state
+            .incompatible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
+    }
+
     /// The installed manifest of `id`, when the package is loaded. The
     /// Settings card reads its capabilities and declared settings from here.
     pub fn installed_manifest(&self, id: &str) -> Option<Arc<Manifest>> {
@@ -1953,15 +2486,15 @@ impl PluginManager {
         plugins: &PluginsSettings,
         url: &str,
         view: &str,
-        context: plugin_host::view::InvokeContext,
-    ) -> Result<plugin_host::renderer::Rendered, String> {
+        context: client_plugin_host::view::InvokeContext,
+    ) -> Result<client_plugin_host::renderer::Rendered, String> {
         let parsed = url::Url::parse(url).map_err(|e| e.to_string())?;
         self.load_installed(plugins)
             .await
             .map_err(|e| format!("{e:?}"))?;
         let candidates = self.renderers(plugins);
         let Some((id, _manifest, renderer)) = candidates.iter().find_map(|(id, manifest)| {
-            plugin_host::renderer::renderer_for(manifest, &parsed)
+            client_plugin_host::renderer::renderer_for(manifest, &parsed)
                 .map(|r| (id.clone(), manifest.clone(), r.id.clone()))
         }) else {
             return Err("no renderer for this link".to_owned());
@@ -1979,7 +2512,7 @@ impl PluginManager {
             .prepare(&slot, Some(&installed), &id, plugins, &mut guard)
             .await?;
         let loaded = guard.as_mut().expect("prepared above");
-        let result = plugin_host::renderer::render(
+        let result = client_plugin_host::renderer::render(
             &self.state.engine,
             &mut loaded.instance,
             view,
@@ -2014,7 +2547,7 @@ impl PluginManager {
         &self,
         plugins: &PluginsSettings,
         view: &str,
-        event: plugin_view::ViewEvent,
+        event: client_plugin_view::ViewEvent,
     ) -> Result<(), String> {
         let Some(id) = view
             .split_once(':')
@@ -2051,9 +2584,13 @@ impl PluginManager {
             return Ok(());
         }
         let loaded = guard.as_mut().expect("prepared above");
-        let result =
-            plugin_host::views::view_event(&self.state.engine, &mut loaded.instance, view, &event)
-                .await;
+        let result = client_plugin_host::views::view_event(
+            &self.state.engine,
+            &mut loaded.instance,
+            view,
+            &event,
+        )
+        .await;
         match result {
             Ok(()) => {
                 slot.survived();
@@ -2086,7 +2623,7 @@ impl PluginManager {
             &'a mut PluginInstance,
         ) -> futures::future::BoxFuture<
             'a,
-            Result<T, plugin_host::guest::GuestError>,
+            Result<T, client_plugin_host::guest::GuestError>,
         >,
     ) -> Result<T, String> {
         if !enabled(plugins, id) {
@@ -2511,6 +3048,8 @@ pub fn install(cx: &mut App, paths: &ConfigPaths) {
     let mut config = ManagerConfig::new(settings::paths::cache_dir(), paths.settings.clone())
         .with_plugins_dir(paths.plugins_dir.clone())
         .with_loading_marker(marker)
+        // The last good plugin index, for offline launches.
+        .with_index_cache_dir(settings::paths::data_dir().join("plugin-index"))
         .with_ui(ui)
         // A plugin's writes are confirmed in the app's own prompt window,
         // the one MCP writes use; both share its one-at-a-time queue.
@@ -2551,7 +3090,7 @@ mod tests {
     #[test]
     fn install_failures_keep_their_cause() {
         use super::super::download::DownloadError as D;
-        use plugin_host::install::InstallError as E;
+        use client_plugin_host::install::InstallError as E;
         assert_eq!(download_failure(&D::Offline), InstallFailure::Offline);
         assert_eq!(
             download_failure(&D::Status(404)),
@@ -2559,7 +3098,7 @@ mod tests {
         );
         assert_eq!(download_failure(&D::Status(500)), InstallFailure::Download);
         assert_eq!(download_failure(&D::Invalid), InstallFailure::Download);
-        let id = "github-previewer";
+        let id = "github";
         assert_eq!(
             install_failure(id, E::ExecNotFound("gh".into())),
             InstallFailure::ProgramMissing("gh".into())
@@ -2571,7 +3110,7 @@ mod tests {
         assert_eq!(
             install_failure(
                 id,
-                E::Package(plugin_host::package::PackageError::HashMismatch)
+                E::Package(client_plugin_host::package::PackageError::HashMismatch)
             ),
             InstallFailure::Verification
         );

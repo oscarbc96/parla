@@ -1,9 +1,9 @@
 #!/bin/sh
-#MISE description="Create and sign a Parla .dmg from a signed app bundle"
+#MISE description="Create and sign a Parla .dmg from a signed app bundle: release:dmg -- <app> <version> [--variant arm64|x86_64|universal] ..."
 set -eu
 
 usage() {
-  echo "usage: mise run release:dmg -- <app> <version> (--adhoc | --identity-file <path>)" >&2
+  echo "usage: mise run release:dmg -- <app> <version> [--variant arm64|x86_64|universal] (--adhoc | --identity-file <path>)" >&2
   exit 2
 }
 
@@ -12,16 +12,26 @@ version=""
 adhoc=0
 identity_file=""
 identity_pending=0
+# The image is named for the architectures of the app inside it. Universal is
+# the default so existing callers keep the name they always got.
+variant=universal
+variant_pending=0
 for arg in "$@"; do
   if [ "$identity_pending" -eq 1 ]; then
     identity_file=$arg
     identity_pending=0
     continue
   fi
+  if [ "$variant_pending" -eq 1 ]; then
+    variant=$arg
+    variant_pending=0
+    continue
+  fi
   case "$arg" in
     --) ;;
     --adhoc) adhoc=1 ;;
     --identity-file) identity_pending=1 ;;
+    --variant) variant_pending=1 ;;
     -*) echo "unknown option: $arg" >&2; usage ;;
     *)
       if [ -z "$app" ]; then
@@ -36,6 +46,16 @@ for arg in "$@"; do
   esac
 done
 
+if [ "$variant_pending" -eq 1 ]; then
+  usage
+fi
+case $variant in
+  arm64 | x86_64 | universal) ;;
+  *)
+    echo "unknown variant: $variant (expected arm64, x86_64 or universal)" >&2
+    usage
+    ;;
+esac
 if [ "$identity_pending" -eq 1 ] || [ -z "$app" ] || [ -z "$version" ]; then
   usage
 fi
@@ -54,7 +74,7 @@ fi
 
 root=$(git rev-parse --show-toplevel)
 out=${PARLA_RELEASE_ASSETS:-$root/target/release-assets}
-dmg="$out/Parla-${version}-macos-universal.dmg"
+dmg="$out/Parla-${version}-macos-${variant}.dmg"
 sign_identity=""
 if [ "$adhoc" -eq 0 ]; then
   sign_identity=$(cat "$identity_file")
@@ -115,7 +135,11 @@ rw="$stage/Parla-rw.dmg"
 hdiutil create -volname Parla -srcfolder "$src" -fs HFS+ -format UDRW "$rw" >/dev/null
 
 if [ "$layout" = 1 ]; then
-  mnt=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen | awk -F '\t' '/\/Volumes\//{print $NF; exit}')
+  attached=$(hdiutil attach "$rw" -readwrite -noverify -noautoopen)
+  mnt=$(printf '%s\n' "$attached" | awk -F '\t' '/\/Volumes\//{print $NF; exit}')
+  # The whole image's device (/dev/diskN), detached by force if the volume
+  # unmounts but the image stays attached.
+  dev=$(printf '%s\n' "$attached" | awk -F '\t' 'NR==1{sub(/[ \t]+$/, "", $1); print $1; exit}')
   if [ -n "$mnt" ]; then
     if ! osascript "$root/crates/parla/macos/dmg-layout.applescript" "${mnt##*/}"; then
       echo "warning: Finder could not lay out the dmg window; using the plain window" >&2
@@ -141,7 +165,20 @@ if [ "$layout" = 1 ]; then
   fi
 fi
 
-hdiutil convert "$rw" -format UDZO -o "$dmg" >/dev/null
+# An eject refused as busy can unmount the volume yet leave the image
+# attached, and convert then fails with "Resource temporarily unavailable":
+# detach the image's device by force and convert again.
+tries=0
+until hdiutil convert "$rw" -format UDZO -o "$dmg" >/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 4 ] || [ -z "${dev:-}" ]; then
+    echo "error: could not convert $rw" >&2
+    exit 1
+  fi
+  rm -f "$dmg"
+  hdiutil detach -force "$dev" >/dev/null 2>&1 || true
+  sleep 2
+done
 
 if [ "$adhoc" -eq 1 ]; then
   codesign --force --sign - "$dmg"

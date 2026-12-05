@@ -6,9 +6,11 @@ cd "$root"
 
 # One Rust target; PARLA_LINUX_TARGET picks another (aarch64-unknown-linux-gnu).
 target=${PARLA_LINUX_TARGET:-x86_64-unknown-linux-gnu}
+# deb_arch and appimage_arch are the names cargo-packager gives its files;
+# arch is the one the release assets carry, the macOS dmgs' x86_64 or arm64.
 case $target in
-  x86_64-*) deb_arch=amd64 appimage_arch=x86_64 ;;
-  aarch64-*) deb_arch=arm64 appimage_arch=aarch64 ;;
+  x86_64-*) deb_arch=amd64 appimage_arch=x86_64 arch=x86_64 ;;
+  aarch64-*) deb_arch=arm64 appimage_arch=aarch64 arch=arm64 ;;
   *)
     echo "unsupported Linux target: $target" >&2
     exit 1
@@ -23,14 +25,6 @@ fi
 
 out="$root/target/release-assets"
 mkdir -p "$out"
-
-# build.rs embeds the official plugin packages' hashes from this index. The
-# release workflow downloads the macOS build's packages (the files it
-# publishes) first, so every platform names the same packages; locally they
-# are built here.
-if [ ! -f target/plugins/packages/index.json ]; then
-  mise run plugins:package
-fi
 
 # The hicolor icons (crates/parla/Cargo.toml) are the app PNGs, 16 to 512 px.
 for px in 16 32 64 128 256 512 512@2x; do
@@ -70,9 +64,9 @@ if ! pack; then
   pack
 fi
 
-# Stable asset names beside the macOS dmg.
-deb="$out/Parla-${version}-linux-${deb_arch}.deb"
-appimage="$out/Parla-${version}-linux-${appimage_arch}.AppImage"
+# Stable asset names beside the macOS dmgs: Parla-<version>-linux-<arch>.
+deb="$out/Parla-${version}-linux-${arch}.deb"
+appimage="$out/Parla-${version}-linux-${arch}.AppImage"
 mv "$out/parla_${version}_${deb_arch}.deb" "$deb"
 mv "$out/parla_${version}_${appimage_arch}.AppImage" "$appimage"
 chmod +x "$appimage"

@@ -2,16 +2,16 @@
 //! built its packages: the hosts it advertises are the manifest's, and the
 //! package metadata embedded at build time matches the index it came from.
 //!
-//! The packages and the wasm are built by `mise run plugins:build` and
-//! `mise run plugins:package`; the wasm checks skip without the former.
+//! The packages and the wasm are built by `mise run client-plugins:build` and
+//! `mise run client-plugins:package`; the wasm checks skip without the former.
 
 use std::path::PathBuf;
 use std::process::Command;
 
+use client_plugin_host::cache::PRECOMPILE_SUBCOMMAND;
+use client_plugin_host::manifest::{ManifestSource, parse};
 use parla::plugins::official;
 use parla::settings_window::{github_exec_lines, github_pattern_lines};
-use plugin_host::cache::PRECOMPILE_SUBCOMMAND;
-use plugin_host::manifest::{ManifestSource, parse};
 use wasmparser::{ComponentExternalKind, Parser, Payload};
 
 fn repo_root() -> PathBuf {
@@ -21,8 +21,11 @@ fn repo_root() -> PathBuf {
         .expect("repo root")
 }
 
-fn plugin_manifest(id: &str) -> plugin_host::manifest::Manifest {
-    let path = repo_root().join("plugins").join(id).join("plugin.toml");
+fn plugin_manifest(id: &str) -> client_plugin_host::manifest::Manifest {
+    let path = repo_root()
+        .join("plugins/client")
+        .join(id)
+        .join("plugin.toml");
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
     parse(&src, ManifestSource::Package).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
@@ -61,12 +64,12 @@ fn the_catalog_names_one_provider_each_with_its_manifest_hosts() {
 /// The renderer's catalog card describes the packaged manifest: its exec
 /// shapes and URL patterns, but no API key or network host.
 #[test]
-fn the_github_previewer_card_matches_its_manifest() {
-    let o = official::get("github-previewer").expect("renderer plugin");
+fn the_github_card_matches_its_manifest() {
+    let o = official::get("github").expect("renderer plugin");
     assert_eq!(o.kind, official::OfficialKind::Renderer);
     assert!(o.key_url.is_none());
     assert!(o.hosts.is_empty());
-    let manifest = plugin_manifest("github-previewer");
+    let manifest = plugin_manifest("github");
     assert!(manifest.capabilities.network.is_empty());
     assert_eq!(manifest.contributions.media_providers.len(), 0);
     assert_eq!(manifest.contributions.renderers.len(), 1);
@@ -88,7 +91,7 @@ fn the_github_previewer_card_matches_its_manifest() {
             })
         })
         .collect();
-    let catalog_manifest = official::manifest("github-previewer").expect("catalog manifest");
+    let catalog_manifest = official::manifest("github").expect("catalog manifest");
     assert_eq!(shapes, github_exec_lines(&catalog_manifest));
 
     let patterns: Vec<&str> = manifest.contributions.renderers[0]
@@ -110,49 +113,35 @@ fn the_github_previewer_card_matches_its_manifest() {
     }
 }
 
-/// The build embeds only the metadata of `target/plugins/packages/index.json`.
+/// The packer's local index (what a debug build reads through
+/// `PARLA_OFFICIAL_CLIENT_PLUGINS_DIR`) lists each official plugin at its
+/// catalog manifest's version, with the file it wrote and that file's digest.
 #[test]
-fn embedded_packages_match_the_packages_index() {
-    let index = repo_root().join("target/plugins/packages/index.json");
-    let text = match std::fs::read_to_string(&index) {
-        Ok(text) => text,
-        Err(_) => {
-            eprintln!(
-                "skipped: {} is missing; run `mise run plugins:package`",
-                index.display()
-            );
-            for o in official::all() {
-                assert_eq!(o.package, None, "{} has no index at build time", o.id);
-            }
-            return;
-        }
+fn local_packages_index_matches_the_catalog() {
+    let dir = repo_root().join("target/plugins/packages");
+    let Ok(bytes) = std::fs::read(dir.join("index.json")) else {
+        eprintln!("skipped: no local packages; run `mise run client-plugins:package`");
+        return;
     };
-    let entries: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let entries = parla::plugins::index::parse_local(&bytes);
     for o in official::all() {
-        let Some(package) = o.package else {
-            eprintln!(
-                "skipped: {} had no package at build time; rebuild after `mise run plugins:package`",
-                o.id
-            );
+        let Some(entry) = entries.iter().find(|e| e.id == o.id) else {
+            eprintln!("skipped: {} is not in the local packages", o.id);
             continue;
         };
-        let entry = entries
-            .iter()
-            .find(|e| e["id"] == o.id)
-            .unwrap_or_else(|| panic!("{}: in the index", o.id));
-        assert_eq!(entry["version"], package.version, "{}", o.id);
-        assert_eq!(entry["file"], package.file, "{}", o.id);
-        let sha: String = entry["sha256"].as_str().unwrap().to_owned();
-        let hex: String = package.sha256.iter().map(|b| format!("{b:02x}")).collect();
-        assert_eq!(sha, hex, "{}", o.id);
         let version = plugin_manifest(o.id).version.to_string();
-        assert_eq!(package.version, version, "{}", o.id);
+        assert_eq!(entry.version.to_string(), version, "{}", o.id);
         assert_eq!(
-            package.file,
-            format!("{}-{version}.parlaplugin", o.id),
+            entry.file,
+            format!("{}-{version}.parlaclientplugin", o.id),
             "{}",
             o.id
         );
+        let Ok(package) = std::fs::read(dir.join(&entry.file)) else {
+            continue;
+        };
+        let sha: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(&package).into();
+        assert_eq!(sha, entry.sha256, "{}", o.id);
     }
 }
 
@@ -165,7 +154,7 @@ fn the_precompile_subcommand_compiles_a_component() {
         Ok(bytes) => bytes,
         Err(_) => {
             eprintln!(
-                "skipped: {} is missing; run `mise run plugins:build`",
+                "skipped: {} is missing; run `mise run client-plugins:build`",
                 wasm_path.display()
             );
             return;
@@ -183,7 +172,8 @@ fn the_precompile_subcommand_compiles_a_component() {
     }
     assert!(
         exports.iter().any(|(name, kind)| {
-            *name == "parla:plugin/media-provider@0.1.0" && *kind == ComponentExternalKind::Instance
+            *name == "parla:client-plugin/media-provider@0.1.0"
+                && *kind == ComponentExternalKind::Instance
         }),
         "giphy: exports {exports:?}"
     );
@@ -229,7 +219,7 @@ fn the_precompile_subcommand_fails_on_a_bad_file() {
 #[test]
 fn each_plugin_has_a_current_colour_icon() {
     for id in ["giphy", "klipy"] {
-        let path = repo_root().join("plugins").join(id).join("icon.svg");
+        let path = repo_root().join("plugins/client").join(id).join("icon.svg");
         let svg = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{e}"));
         assert!(svg.contains("currentColor"), "{id}: {}", path.display());
         let lower = svg.to_ascii_lowercase();
@@ -239,14 +229,14 @@ fn each_plugin_has_a_current_colour_icon() {
 }
 
 /// Each official plugin shows its own glyph on its store card and in the
-/// install dialog: GIF providers the GIF glyph, the GitHub previewer code.
+/// install dialog: GIF providers the GIF glyph, the GitHub plugin code.
 #[test]
 fn each_official_plugin_has_its_own_glyph() {
     use components::icon::IconName;
     assert_eq!(official::get("giphy").map(|o| o.glyph), Some(IconName::Gif));
     assert_eq!(official::get("klipy").map(|o| o.glyph), Some(IconName::Gif));
     assert_eq!(
-        official::get("github-previewer").map(|o| o.glyph),
+        official::get("github").map(|o| o.glyph),
         Some(IconName::Code)
     );
 }
@@ -256,7 +246,7 @@ fn each_official_plugin_has_its_own_glyph() {
 /// source have something to show.
 #[test]
 fn official_manifests_name_their_authors_and_repository() {
-    for id in ["giphy", "klipy", "github-previewer"] {
+    for id in ["giphy", "klipy", "github"] {
         let m = plugin_manifest(id);
         assert_eq!(m.authors, ["Parla contributors"], "{id}");
         assert_eq!(

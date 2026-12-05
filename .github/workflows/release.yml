@@ -1,8 +1,14 @@
-# Keeps one Release PR open (release-please) and, when it merges, tags the
-# commit and creates a draft GitHub Release. A tag or Release made with
-# GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
-# release-build.yml on the tag (build, sign, publish; configure the `release`
-# environment to admit only tags `v*`).
+# Keeps one Release PR open per component (release-please,
+# release-please-config.json: the client `.` and each official plugin under
+# plugins/client/) and, when one merges, tags the commit and creates a draft GitHub
+# Release. A component releases only when its own files changed: the client
+# excludes plugins/, and each plugin is its own path. A tag or Release made
+# with GITHUB_TOKEN triggers no other workflow, so the dispatch job starts
+# each released component's workflow on its tag, and only those:
+# release-build.yml on `client-vX.Y.Z` (build, sign, publish; the
+# `release-client` environment admits only tags `client-v*`) and
+# release-client-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
+# `release-client-plugin-<id>` environment admits only that plugin's tags).
 name: Release
 
 on:
@@ -24,10 +30,15 @@ jobs:
       contents: write
       pull-requests: write
       issues: write # its `autorelease:` labels
+    # The action names the root path's outputs bare and every other path's
+    # `<path>--<key>` (release-please-action v5.0.0 src/index.ts).
     outputs:
+      releases_created: ${{ steps.rp.outputs.releases_created }}
       release_created: ${{ steps.rp.outputs.release_created }}
       tag_name: ${{ steps.rp.outputs.tag_name }}
       version: ${{ steps.rp.outputs.version }}
+      # The tags of the plugins that released, as a JSON list.
+      plugin_tags: ${{ steps.plugins.outputs.tags }}
     steps:
       - name: Release PR
         id: rp
@@ -36,18 +47,43 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           token: ${{ github.token }}
+      # paths_released lists every path that released (a JSON array); the
+      # plugins are the ones under plugins/client/, and each one's tag is the
+      # `<path>--tag_name` output. No plugin is named here, so a new plugin
+      # needs only its release-please package.
+      - name: Released plugins
+        id: plugins
+        env:
+          PATHS: ${{ steps.rp.outputs.paths_released }}
+          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
+        run: |
+          tags=$(jq -cn --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
+            '[$paths[] | select(startswith("plugins/client/")) | $out[. + "--tag_name"]]')
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "released plugin tags: $tags"
 
+  # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
+  # is then the tag, which the environments' tag rules check.
   dispatch:
     name: dispatch
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.releases_created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.release-please.outputs.tag_name }}
     steps:
-      - name: Dispatch the release build on the tag
+      - name: Dispatch the client release build on its tag
+        if: needs.release-please.outputs.release_created == 'true'
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: gh workflow run release-build.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch each released plugin's release on its tag
+        env:
+          PLUGIN_TAGS: ${{ needs.release-please.outputs.plugin_tags }}
+        run: |
+          jq -r '.[]' <<< "${PLUGIN_TAGS:-[]}" | while read -r tag; do
+            gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
+          done

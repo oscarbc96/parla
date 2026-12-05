@@ -1009,7 +1009,7 @@ settings-gif-uninstall-failed = Could not uninstall the plugin. Try again.
 # Link previews (the Plugins page)
 settings-plugin-renderer-heading = Link previews
 settings-plugin-renderer-desc = Plugins that add previews under messages. They read links locally through the programs you allow.
-settings-plugin-github-title = GitHub previewer
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Shows GitHub pull requests, issues, commits and files as previews under messages. It uses your local gh command, and can post a reply or a review when you ask.
 settings-plugin-enabled = Enable this plugin
 settings-plugin-install = Install
@@ -1019,10 +1019,10 @@ settings-plugin-uninstall-failed = Could not uninstall the plugin. Try again.
 settings-plugins-browse = Browse plugins
 settings-plugins-install-file = Install from file…
 settings-plugins-local-heading = Installed from files
-settings-plugins-local-desc = Plugins you installed from a .parlaplugin file. They are not checksum verified and never update on their own.
+settings-plugins-local-desc = Plugins you installed from a .parlaclientplugin file. They are not checksum verified and never update on their own.
 settings-plugins-local-source = Local file
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = That file is not a Parla plugin package (.parlaplugin).
+settings-plugins-file-not-package = That file is not a Parla plugin package (.parlaclientplugin).
 settings-plugins-file-too-large = That plugin package is over the size limit.
 settings-plugins-file-invalid = That plugin package is damaged or not valid.
 settings-plugins-file-official = That package uses the id of an official plugin. Install official plugins from Browse plugins.
@@ -1050,6 +1050,7 @@ plugin-browser-program-missing = { $program } was not found. Install it, or set 
 plugin-browser-install-failed = Could not install the plugin. Try again; the log has the details.
 settings-plugin-install-program-missing = { $program } was not found. Install it, or set its path below.
 plugin-install-error-not-in-build = This plugin is not available in this build of Parla.
+plugin-install-error-index-unavailable = Could not load the list of official plugins from GitHub. Check your connection and try again.
 plugin-install-error-offline = Could not reach GitHub to download the plugin. Check your connection and try again.
 plugin-install-error-not-published = The plugin package for this version of Parla was not found on GitHub.
 plugin-install-error-download = The plugin download failed. Try again later.
@@ -1066,7 +1067,7 @@ plugin-browser-installed-empty-title = No plugins installed
 plugin-browser-installed-empty-hint = Install one from Discover.
 plugin-browser-about-giphy = Search GIPHY and send GIFs from the composer.
 plugin-browser-about-klipy = Search KLIPY and send GIFs from the composer.
-plugin-browser-about-github-previewer = Previews pasted GitHub links with your local gh.
+plugin-browser-about-github = Previews pasted GitHub links with your local gh.
 plugin-browser-chip-network = { $count ->
     [one] network · 1 host
    *[other] network · { $count } hosts
@@ -1126,7 +1127,7 @@ plugin-denied-bare = { $name } tried to use { $capability } (not allowed)
 plugin-denied-review = Review
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = See the workspace's name and your account
 plugin-cap-conversations-read = See your channels and conversations
 plugin-cap-messages-read = Read messages in conversations you open

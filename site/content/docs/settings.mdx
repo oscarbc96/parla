@@ -208,7 +208,8 @@ listed on its card.
 back arrow beside its **Plugins** heading, or **Plugins** in the Settings list,
 returns to the page). In its left column, **Discover** lists
 every official plugin this version can install, **Installed** the ones you have,
-and **Updates** the installed ones that this version has a newer package for.
+and **Updates** the installed ones with a newer version in the signed plugin
+index that works with this version of Parla.
 The categories (GIF search, Link previews) show how many plugins each holds; the
 search field matches names and descriptions. Each card shows what the plugin may
 use (network hosts, programs it runs, a panel), who made it, its category and
@@ -221,7 +222,7 @@ The install dialog names the plugin's version and authors, its repository and
 whether its checksum was verified; **View source** opens the repository in your
 browser.
 
-**Install from file…** installs a plugin package (`.parlaplugin`) from your
+**Install from file…** installs a plugin package (`.parlaclientplugin`) from your
 computer. A file has no checksum to check, so the install dialog marks it
 **Unverified file** and lists every permission its `plugin.toml` asks for; the
 plugin gets exactly those, and nothing is installed until you press **Install**.
@@ -281,14 +282,14 @@ memory limit, and the plugin's `plugin.toml`, read-only. **Install** in the
 dialog (or Enter) installs it with exactly those permissions; **Cancel** (or
 Escape) deletes the downloaded package and changes nothing.
 
-| Key                                | What it does                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------- |
-| `gifs.providers`                   | The picker's tabs, in order: official provider ids and `my-gifs`; others are skipped  |
-| `gifs.folder`                      | The folder the My GIFs tab lists, for example `~/Pictures/GIFs`; `null` for none      |
-| `plugins.<id>.enabled`             | Whether provider `<id>` runs. The official providers start off                        |
-| `plugins.github-previewer.exec.gh` | Absolute path (or `~/...`) to the local GitHub CLI to use instead of auto-detection   |
-| `gifs.rating`                      | Highest rating to show: `g`, `pg`, `pg-13` or `r`                                     |
-| `gifs.send_as`                     | `upload` (default) downloads the GIF and sends it as a file; `link` sends its address |
+| Key                      | What it does                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| `gifs.providers`         | The picker's tabs, in order: official provider ids and `my-gifs`; others are skipped  |
+| `gifs.folder`            | The folder the My GIFs tab lists, for example `~/Pictures/GIFs`; `null` for none      |
+| `plugins.<id>.enabled`   | Whether provider `<id>` runs. The official providers start off                        |
+| `plugins.github.exec.gh` | Absolute path (or `~/...`) to the local GitHub CLI to use instead of auto-detection   |
+| `gifs.rating`            | Highest rating to show: `g`, `pg`, `pg-13` or `r`                                     |
+| `gifs.send_as`           | `upload` (default) downloads the GIF and sends it as a file; `link` sends its address |
 
 ## AI and MCP
 

@@ -3,17 +3,17 @@ title: GitHub previews
 description: Preview GitHub pull requests, issues, commits and files with your local GitHub CLI, reply or review from the panel, and file an issue from a message.
 ---
 
-**GitHub previewer** turns GitHub links in messages into previews. It is an
-official plugin, but it is not bundled with Parla: the app carries only its
+The **GitHub** plugin turns GitHub links in messages into previews. It is
+official, but it is not bundled with Parla: the app carries only its
 catalog entry. It talks to GitHub through your own `gh`, with your own sign-in,
 and Parla never sees or stores a GitHub token.
 
 ## Install it
 
-Open **Settings > Plugins**, find **GitHub previewer** in the **Link previews**
-section and choose **Install**. As with GIPHY and KLIPY, Parla downloads the
-plugin's package from the Parla GitHub release for the version you are running,
-verifies its SHA-256 checksum and only then installs it. A download that does
+Open **Settings > Plugins**, find **GitHub** in the **Link previews**
+section and choose **Install**. As with GIPHY and KLIPY, Parla finds the
+plugin in the signed plugin index, downloads its package from the plugin's own
+GitHub release, verifies its SHA-256 checksum and only then installs it. A download that does
 not match installs nothing. If no `gh` can be found, **Install** stays disabled
 until you install the GitHub CLI or give its path on the card.
 
@@ -60,7 +60,7 @@ and asdf shims (`~/.local/share/mise/shims`, or `$MISE_DATA_DIR/shims`;
 from the Finder does not see your shell's `PATH`, so these folders are searched
 even when your terminal finds `gh` elsewhere. The resolved absolute path is
 shown with a **gh found at** label. A path you set in Settings wins over all of
-them: `plugins.github-previewer.exec.gh` must be an absolute path (a leading
+them: `plugins.github.exec.gh` must be an absolute path (a leading
 `~/` means your home folder) to an executable file; a relative path, a missing
 file, a folder or a file that is not executable is rejected with an inline error
 that says which, and nothing is saved. A saved path that stops working shows the
@@ -110,7 +110,7 @@ lines** opens with those lines only.
 
 A message shows cards for its first three links by itself. When it has more
 GitHub links than that, its actions menu (**More actions** on the hover bar, or
-Enter on a selected message) has a **GitHub previewer** section with **Show
+Enter on a selected message) has a **GitHub** section with **Show
 link previews**, which draws cards for the others too, up to six per message.
 The entry is shown only while the plugin is installed and on, and only while a
 link it can preview has no card yet. The same section has
@@ -247,7 +247,7 @@ browser instead.
 ## Create an issue from a message
 
 A message's actions menu (**More actions** on the hover bar, or Enter on a
-selected message) has **Create issue from message** in its **GitHub previewer**
+selected message) has **Create issue from message** in its **GitHub**
 section. The entry is shown only while the plugin is installed and on and Parla
 can find `gh`.
 
@@ -289,11 +289,17 @@ In **Settings > Plugins > Link previews**, the installed card has switches for
 **Auto-expand previews** and **Show code for file links** and a stepper for
 **Max lines**. The defaults and the 5–200 range come from the plugin's manifest:
 
-| Key                                           | What it does                                       |
-| --------------------------------------------- | -------------------------------------------------- |
-| `plugins.github-previewer.config.auto_expand` | On by default; when off, show a **Preview** button |
-| `plugins.github-previewer.config.show_code`   | On by default; when off, show metadata only        |
-| `plugins.github-previewer.config.max_lines`   | Lines shown at once, 5–200; 40 by default          |
+| Key                                 | What it does                                       |
+| ----------------------------------- | -------------------------------------------------- |
+| `plugins.github.config.auto_expand` | On by default; when off, show a **Preview** button |
+| `plugins.github.config.show_code`   | On by default; when off, show metadata only        |
+| `plugins.github.config.max_lines`   | Lines shown at once, 5–200; 40 by default          |
+
+The plugin's id used to be `github-previewer`. If you installed it under that
+id, Parla moves it to `github` the next time it loads your plugins: it
+installs the new package with the permissions you already accepted, keeps your
+settings, your `gh` path and whether it was on, and removes the old one. If the
+download fails, Parla tries again on the next launch.
 
 ## Uninstall
 

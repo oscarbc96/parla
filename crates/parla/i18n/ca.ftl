@@ -992,7 +992,7 @@ settings-gif-uninstall-failed = No s'ha pogut desinstal·lar el complement. Torn
 # Previsualitzacions d'enllaços (la pàgina Connectors)
 settings-plugin-renderer-heading = Previsualitzacions d'enllaços
 settings-plugin-renderer-desc = Connectors que afegeixen previsualitzacions sota els missatges. Llegeixen els enllaços localment mitjançant els programes que autoritzes.
-settings-plugin-github-title = Previsualització de GitHub
+settings-plugin-github-title = GitHub
 settings-plugin-github-desc = Mostra pull requests, incidències, commits i fitxers de GitHub com a previsualitzacions sota els missatges. Fa servir la teva comanda local gh i pot publicar una resposta o una revisió quan ho demanes.
 settings-plugin-enabled = Activa aquest connector
 settings-plugin-install = Instal·la
@@ -1002,10 +1002,10 @@ settings-plugin-uninstall-failed = No s'ha pogut desinstal·lar el connector. To
 settings-plugins-browse = Explora connectors
 settings-plugins-install-file = Instal·la des d'un fitxer…
 settings-plugins-local-heading = Instal·lats des de fitxers
-settings-plugins-local-desc = Connectors que has instal·lat des d'un fitxer .parlaplugin. No tenen la suma de comprovació verificada i mai s'actualitzen sols.
+settings-plugins-local-desc = Connectors que has instal·lat des d'un fitxer .parlaclientplugin. No tenen la suma de comprovació verificada i mai s'actualitzen sols.
 settings-plugins-local-source = Fitxer local
 settings-plugins-local-version = v{ $version }
-settings-plugins-file-not-package = Aquest fitxer no és un paquet de connector de Parla (.parlaplugin).
+settings-plugins-file-not-package = Aquest fitxer no és un paquet de connector de Parla (.parlaclientplugin).
 settings-plugins-file-too-large = Aquest paquet de connector supera el límit de mida.
 settings-plugins-file-invalid = Aquest paquet de connector està malmès o no és vàlid.
 settings-plugins-file-official = Aquest paquet fa servir l'id d'un connector oficial. Instal·la els connectors oficials des d'Explora connectors.
@@ -1033,6 +1033,7 @@ plugin-browser-program-missing = No s'ha trobat { $program }. Instal·la'l o ind
 plugin-browser-install-failed = No s'ha pogut instal·lar el connector. Torna-ho a provar; el registre té els detalls.
 settings-plugin-install-program-missing = No s'ha trobat { $program }. Instal·la'l o indica'n la ruta a continuació.
 plugin-install-error-not-in-build = Aquest connector no està disponible en aquesta versió de Parla.
+plugin-install-error-index-unavailable = No s'ha pogut carregar de GitHub la llista de connectors oficials. Comprova la connexió i torna-ho a provar.
 plugin-install-error-offline = No s'ha pogut connectar amb GitHub per baixar el connector. Comprova la connexió i torna-ho a provar.
 plugin-install-error-not-published = No s'ha trobat a GitHub el paquet del connector per a aquesta versió de Parla.
 plugin-install-error-download = La baixada del connector ha fallat. Torna-ho a provar més tard.
@@ -1049,7 +1050,7 @@ plugin-browser-installed-empty-title = No hi ha cap connector instal·lat
 plugin-browser-installed-empty-hint = Instal·la'n un des de Descobreix.
 plugin-browser-about-giphy = Cerca a GIPHY i envia GIF des de l'editor.
 plugin-browser-about-klipy = Cerca a KLIPY i envia GIF des de l'editor.
-plugin-browser-about-github-previewer = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
+plugin-browser-about-github = Mostra previsualitzacions d'enllaços de GitHub amb el teu gh local.
 plugin-browser-chip-network = { $count ->
     [one] xarxa · 1 amfitrió
    *[other] xarxa · { $count } amfitrions
@@ -1109,7 +1110,7 @@ plugin-denied-bare = { $name } ha intentat fer servir { $capability } (no permè
 plugin-denied-review = Revisa
 plugin-window-title = { $title } - { $plugin }
 
-# Plugin install dialog: one row per capability (plugin_host card rows)
+# Plugin install dialog: one row per capability (client_plugin_host card rows)
 plugin-cap-workspace-read = Veure el nom de l'espai de treball i el teu compte
 plugin-cap-conversations-read = Veure els teus canals i converses
 plugin-cap-messages-read = Llegir els missatges de les converses que obris

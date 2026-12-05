@@ -1,0 +1,18 @@
+[package]
+name = "klipy"
+version = "0.1.0"
+edition.workspace = true
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "GIF search plugin for Parla: Klipy media provider."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+parla_client_plugin_sdk.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+parla_client_plugin_sdk = { workspace = true, features = ["testing"] }
+toml.workspace = true

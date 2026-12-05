@@ -10,7 +10,13 @@ release page.
 ## Automatic check
 
 When update checks are on, Parla checks GitHub Releases at most once every 24
-hours. Draft and pre-release versions are ignored.
+hours. Draft and pre-release versions are ignored, and so are plugin releases:
+Parla looks only for app releases, tagged `client-v` and the version (for
+example `client-v0.0.8`).
+
+Parla 0.0.7 and earlier look for the older `v0.0.7` tags, so they do not offer
+0.0.8 or later. Download the new version once from the
+[download page](/parla/downloads/); later updates are offered again.
 
 If a newer version is available, Parla shows a notice with **Release notes**,
 which opens the release page, a filled **Download** when Parla cannot install the

@@ -16,6 +16,6 @@ pub use fonts::{
     INTER_BOLD, INTER_ITALIC, INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD, JETBRAINS_MONO_REGULAR,
     NOTO_EMOJI_SUBSET, require_family,
 };
-pub use harness::{LOGICAL_H, LOGICAL_W, UiHarness, text_system};
+pub use harness::{LOGICAL_H, LOGICAL_W, UiHarness, headless_renderer, text_system};
 pub use text_system::{ParleyTextSystem, TestTextSystem};
 pub use variant::{Appearance, Os, Variant};

@@ -1,5 +1,5 @@
 /target
-/plugins/target
+/plugins/*/target
 /.claude/worktrees/
 /site/node_modules
 /site/dist
@@ -13,4 +13,3 @@
 /site/.turbo
 /site/.lighthouseci
 /site/.linkinator
-/plugins/target

@@ -295,7 +295,9 @@ fn scan_t_ids(
             .strip_prefix(crate_dir)
             .unwrap_or(&f)
             .display()
-            .to_string();
+            .to_string()
+            // One spelling on every OS: `src/lib.rs`, not `src\lib.rs`.
+            .replace('\\', "/");
         for cap in re.captures_iter(&text) {
             let id = cap[1].to_string();
             if !en.contains_key(&id) {

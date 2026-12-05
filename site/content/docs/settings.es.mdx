@@ -218,8 +218,9 @@ solo los permisos que indica su tarjeta.
 la página (la flecha junto a su título **Complementos**, o **Complementos** en la
 lista de Ajustes, vuelve a la página). Su columna izquierda muestra en
 **Descubrir** todos los complementos oficiales que esta versión puede
-instalar, **Instalados** los que tienes y **Actualizaciones** los instalados para
-los que esta versión trae un paquete más nuevo. Las categorías (Búsqueda de GIF,
+instalar, **Instalados** los que tienes y **Actualizaciones** los instalados que tienen
+una versión más nueva en el índice firmado de complementos que funciona con
+esta versión de Parla. Las categorías (Búsqueda de GIF,
 Vistas previas de enlaces) indican cuántos complementos tiene cada una; el campo
 de búsqueda busca en nombres y descripciones. Cada tarjeta muestra lo que el
 complemento puede usar (hosts de red, programas que ejecuta, un panel), quién lo
@@ -233,7 +234,7 @@ El diálogo de instalación indica la versión y los autores del complemento, su
 repositorio y si se verificó su suma de comprobación; **Ver código fuente** abre
 el repositorio en tu navegador.
 
-**Instalar desde archivo…** instala un paquete de complemento (`.parlaplugin`)
+**Instalar desde archivo…** instala un paquete de complemento (`.parlaclientplugin`)
 desde tu ordenador. Un archivo no tiene suma de comprobación que verificar, así
 que el diálogo de instalación lo marca como **Archivo sin verificar** y muestra
 todos los permisos que pide su `plugin.toml`; el complemento recibe exactamente
@@ -295,14 +296,14 @@ Escribe), el límite de memoria y el `plugin.toml` del complemento, de solo
 lectura. **Instalar** en el diálogo (o Intro) lo instala con exactamente esos
 permisos; **Cancelar** (o Escape) borra el paquete descargado y no cambia nada.
 
-| Clave                              | Qué hace                                                                                         |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `gifs.providers`                   | Las pestañas del selector, en orden: ids de proveedores oficiales y `my-gifs`; el resto se omite |
-| `gifs.folder`                      | La carpeta que muestra la pestaña Mis GIF, por ejemplo `~/Pictures/GIFs`; `null` para ninguna    |
-| `plugins.<id>.enabled`             | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados                   |
-| `plugins.github-previewer.exec.gh` | Ruta absoluta (o `~/...`) a la CLI de GitHub local en lugar de detectarla                        |
-| `gifs.rating`                      | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
-| `gifs.send_as`                     | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
+| Clave                    | Qué hace                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------ |
+| `gifs.providers`         | Las pestañas del selector, en orden: ids de proveedores oficiales y `my-gifs`; el resto se omite |
+| `gifs.folder`            | La carpeta que muestra la pestaña Mis GIF, por ejemplo `~/Pictures/GIFs`; `null` para ninguna    |
+| `plugins.<id>.enabled`   | Si el proveedor `<id>` se ejecuta. Los proveedores oficiales empiezan apagados                   |
+| `plugins.github.exec.gh` | Ruta absoluta (o `~/...`) a la CLI de GitHub local en lugar de detectarla                        |
+| `gifs.rating`            | Clasificación máxima que mostrar: `g`, `pg`, `pg-13` o `r`                                       |
+| `gifs.send_as`           | `upload` (por defecto) descarga el GIF y lo envía como archivo; `link` envía su dirección        |
 
 ## IA y MCP
 

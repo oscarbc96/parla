@@ -119,7 +119,7 @@ pub fn plugin_ids(
                 .filter_map(|e| e.file_name().into_string().ok()),
         );
     }
-    ids.retain(|id| plugin_host::manifest::PluginId::parse(id).is_some());
+    ids.retain(|id| client_plugin_host::manifest::PluginId::parse(id).is_some());
     ids.sort();
     ids.dedup();
     ids

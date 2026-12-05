@@ -31,8 +31,8 @@ async fn no_request_when_check_off(cx: &mut gpui::TestAppContext) {
     Mock::given(method("GET"))
         .and(path("/releases/latest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(release(
-            "v0.6.0",
-            &format!("{RELEASES_PAGE_PREFIX}tag/v0.6.0"),
+            "client-v0.6.0",
+            &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.6.0"),
             false,
             false,
         )))
@@ -76,8 +76,8 @@ async fn at_most_once_per_day_across_restarts() {
     Mock::given(method("GET"))
         .and(path("/releases/latest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(release(
-            "v0.5.0",
-            &format!("{RELEASES_PAGE_PREFIX}tag/v0.5.0"),
+            "client-v0.5.0",
+            &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.5.0"),
             false,
             false,
         )))
@@ -99,11 +99,14 @@ async fn at_most_once_per_day_across_restarts() {
 #[tokio::test]
 async fn newer_tag_offers_download() {
     let server = MockServer::start().await;
-    let url = format!("{RELEASES_PAGE_PREFIX}tag/v0.6.0");
+    let url = format!("{RELEASES_PAGE_PREFIX}tag/client-v0.6.0");
     Mock::given(method("GET"))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_json(release("v0.6.0", &url, false, false)),
-        )
+        .respond_with(ResponseTemplate::new(200).set_body_json(release(
+            "client-v0.6.0",
+            &url,
+            false,
+            false,
+        )))
         .mount(&server)
         .await;
     let dir = tempfile::tempdir().unwrap();
@@ -113,7 +116,7 @@ async fn newer_tag_offers_download() {
             assert_eq!(version, semver::Version::parse("0.6.0").unwrap());
             assert_eq!(
                 url.as_str(),
-                "https://github.com/oscarbc96/parla/releases/tag/v0.6.0"
+                "https://github.com/oscarbc96/parla/releases/tag/client-v0.6.0"
             );
         }
         other => panic!("expected available, got {other:?}"),
@@ -124,7 +127,7 @@ async fn newer_tag_offers_download() {
 async fn same_or_older_is_up_to_date() {
     let server = MockServer::start().await;
     let dir = tempfile::tempdir().unwrap();
-    for tag in ["v0.5.0", "v0.4.9"] {
+    for tag in ["client-v0.5.0", "client-v0.4.9"] {
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(200).set_body_json(release(
                 tag,
@@ -151,8 +154,8 @@ async fn prerelease_and_draft_ignored() {
     for (draft, pre) in [(true, false), (false, true)] {
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(200).set_body_json(release(
-                "v0.6.0",
-                &format!("{RELEASES_PAGE_PREFIX}tag/v0.6.0"),
+                "client-v0.6.0",
+                &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.6.0"),
                 draft,
                 pre,
             )))
@@ -172,8 +175,8 @@ async fn foreign_release_url_rejected() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(ResponseTemplate::new(200).set_body_json(release(
-            "v0.6.0",
-            "https://example.com/releases/tag/v0.6.0",
+            "client-v0.6.0",
+            "https://example.com/releases/tag/client-v0.6.0",
             false,
             false,
         )))
@@ -202,6 +205,76 @@ async fn malformed_tag_is_up_to_date() {
 }
 
 #[tokio::test]
+async fn client_tag_offers_download_with_its_package() {
+    let server = MockServer::start().await;
+    let tag = "client-v0.6.0";
+    let mut body = release(
+        tag,
+        &format!("{RELEASES_PAGE_PREFIX}tag/{tag}"),
+        false,
+        false,
+    );
+    let dl = format!("https://github.com/oscarbc96/parla/releases/download/{tag}/");
+    body["assets"] = serde_json::json!([
+        {"name": "Parla-0.6.0-macos-universal.dmg", "browser_download_url": format!("{dl}Parla-0.6.0-macos-universal.dmg"), "size": 1},
+        {"name": "Parla-0.6.0-macos-universal.dmg.minisig", "browser_download_url": format!("{dl}Parla-0.6.0-macos-universal.dmg.minisig"), "size": 1},
+    ]);
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let c = checker(&server.uri(), &dir.path().join("updates.json"));
+    match c.check(Timestamp::now()).await {
+        UpdateStatus::Available {
+            version, package, ..
+        } => {
+            assert_eq!(version, semver::Version::parse("0.6.0").unwrap());
+            assert_eq!(package.expect("package").tag, tag);
+        }
+        other => panic!("expected available, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn plugin_and_other_releases_are_not_updates() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    for tag in [
+        "v0.6.0",
+        "client-plugin-giphy-v1.0.0",
+        "giphy-v1.0.0",
+        "client-plugins-index",
+    ] {
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(release(
+                tag,
+                &format!("{RELEASES_PAGE_PREFIX}tag/{tag}"),
+                false,
+                false,
+            )))
+            .mount(&server)
+            .await;
+        let c = checker(&server.uri(), &dir.path().join(format!("u-{tag}.json")));
+        assert_eq!(
+            c.check(Timestamp::now()).await,
+            UpdateStatus::UpToDate,
+            "{tag}"
+        );
+        server.reset().await;
+    }
+}
+
+#[test]
+fn skipped_client_tag_hides_that_version() {
+    let v = semver::Version::parse("0.6.0").unwrap();
+    assert!(!should_show_available(&v, Some("client-v0.6.0")));
+    assert!(should_show_available(&v, Some("client-v0.5.0")));
+    // A skip saved before the switch still hides its version.
+    assert!(!should_show_available(&v, Some("v0.6.0")));
+}
+
+#[tokio::test]
 async fn request_carries_only_accept_and_user_agent() {
     struct Capture(Arc<std::sync::Mutex<Vec<(String, String)>>>);
     impl Respond for Capture {
@@ -215,8 +288,8 @@ async fn request_carries_only_accept_and_user_agent() {
                 ));
             }
             ResponseTemplate::new(200).set_body_json(release(
-                "v0.5.0",
-                &format!("{RELEASES_PAGE_PREFIX}tag/v0.5.0"),
+                "client-v0.5.0",
+                &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.5.0"),
                 false,
                 false,
             ))
@@ -273,17 +346,17 @@ async fn skip_version_writes_the_setting_and_hides_the_version(cx: &mut gpui::Te
     cx.update(|cx| {
         parla::init_without_watcher(cx, paths);
         cx.set_global(parla::toast::ConfigBanner::default());
-        parla::updates::skip_version("v0.6.0", cx);
+        parla::updates::skip_version("client-v0.6.0", cx);
     });
     let text = std::fs::read_to_string(&settings_path).unwrap();
     let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(saved["updates"]["skip"], "v0.6.0", "{text}");
+    assert_eq!(saved["updates"]["skip"], "client-v0.6.0", "{text}");
 
     let available = semver::Version::parse("0.6.0").unwrap();
-    assert!(!should_show_available(&available, Some("v0.6.0")));
+    assert!(!should_show_available(&available, Some("client-v0.6.0")));
     assert!(!should_show_available(&available, Some("0.6.0")));
     let newer = semver::Version::parse("0.6.1").unwrap();
-    assert!(should_show_available(&newer, Some("v0.6.0")));
+    assert!(should_show_available(&newer, Some("client-v0.6.0")));
 }
 
 #[gpui::test]
@@ -325,8 +398,8 @@ async fn unwritable_state_does_not_loop(cx: &mut gpui::TestAppContext) {
     Mock::given(method("GET"))
         .and(path("/releases/latest"))
         .respond_with(ResponseTemplate::new(200).set_body_json(release(
-            "v0.5.0",
-            &format!("{RELEASES_PAGE_PREFIX}tag/v0.5.0"),
+            "client-v0.5.0",
+            &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.5.0"),
             false,
             false,
         )))
@@ -412,8 +485,8 @@ async fn manual_check_says_when_up_to_date(cx: &mut gpui::TestAppContext) {
         cx,
         200,
         release(
-            "v0.0.0",
-            &format!("{RELEASES_PAGE_PREFIX}tag/v0.0.0"),
+            "client-v0.0.0",
+            &format!("{RELEASES_PAGE_PREFIX}tag/client-v0.0.0"),
             false,
             false,
         ),

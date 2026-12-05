@@ -29,7 +29,7 @@ fn main() {
     // cache runs it). Before the crash hook, settings, store and GPUI.
     if std::env::args_os()
         .nth(1)
-        .is_some_and(|a| a == plugin_host::cache::PRECOMPILE_SUBCOMMAND)
+        .is_some_and(|a| a == client_plugin_host::cache::PRECOMPILE_SUBCOMMAND)
     {
         std::process::exit(precompile_child());
     }
@@ -352,11 +352,11 @@ fn precompile_child() -> i32 {
     let (Some(wasm), Some(out), None) = (args.next(), args.next(), args.next()) else {
         eprintln!(
             "usage: parla {} <wasm> <out>",
-            plugin_host::cache::PRECOMPILE_SUBCOMMAND
+            client_plugin_host::cache::PRECOMPILE_SUBCOMMAND
         );
         return 1;
     };
-    match plugin_host::cache::precompile_child(
+    match client_plugin_host::cache::precompile_child(
         std::path::Path::new(&wasm),
         std::path::Path::new(&out),
     ) {

@@ -13,16 +13,12 @@ use mcp::ipc::IpcError;
 use parla::instance::{Hooks, Instance, LaunchMode, handoff};
 use parla::workspaces::WorkspacesHandle;
 
-/// A short temp dir: socket paths must fit `sun_path`.
 fn run_dir() -> tempfile::TempDir {
-    tempfile::Builder::new()
-        .prefix("t")
-        .tempdir_in("/tmp")
-        .unwrap()
+    ipc_dir()
 }
 
 fn sock(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().join("run").join("mcp.sock")
+    ipc_path(dir.path())
 }
 
 fn runtime() -> tokio::runtime::Runtime {

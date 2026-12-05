@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { toEntry } from "../src/lib/github";
+import {
+  clientReleasePr,
+  clientReleaseBranch,
+  compareBase,
+  toEntry,
+} from "../src/lib/github";
 
 describe("toEntry (GitHub API shape)", () => {
   test("an unnamed release falls back to its tag", () => {
@@ -13,6 +18,20 @@ describe("toEntry (GitHub API shape)", () => {
     expect(e?.title).toBe("v0.1.0");
     expect(e?.id).toBe("v0.1.0");
     expect(e?.date.toISOString()).toBe("2026-11-01T00:00:00.000Z");
+  });
+
+  test("a client-v release is listed by its version", () => {
+    const e = toEntry({
+      tag_name: "client-v0.0.8",
+      name: "client: v0.0.8",
+      body: "notes",
+      published_at: "2031-01-01T00:00:00Z",
+    });
+    expect(e?.id).toBe("v0.0.8");
+    expect(e?.title).toBe("v0.0.8");
+    expect(toEntry({ tag_name: "client-v0.0.8", name: "" })?.title).toBe(
+      "v0.0.8",
+    );
   });
 
   test("drafts are dropped", () => {
@@ -31,9 +50,10 @@ describe("toEntry (GitHub API shape)", () => {
     for (const tag_name of [
       "giphy-v0.2.0",
       "klipy-v0.1.1",
-      "github-previewer-v0.1.0",
+      "github-v0.1.0",
       "plugin-sdk-v0.1.0",
-      "plugins-index",
+      "client-plugins-index",
+      "client-plugin-giphy-v1.0.0",
     ]) {
       expect(toEntry({ tag_name, name: tag_name })).toBeUndefined();
     }
@@ -46,5 +66,42 @@ describe("toEntry (GitHub API shape)", () => {
     expect(toEntry({ id: "v0.1.0", title: "Parla 0.1.0" })?.title).toBe(
       "Parla 0.1.0",
     );
+  });
+});
+
+describe("unreleased sources", () => {
+  const pending = { name: "autorelease: pending" };
+
+  test("only the client Release PR is the unreleased source", () => {
+    const plugin = {
+      title: "chore(main): release client-plugin-giphy 1.1.0",
+      body: "plugin notes",
+      labels: [pending],
+      head: { ref: `${clientReleaseBranch}-plugin-giphy` },
+    };
+    const client = {
+      title: "chore(main): release client 0.0.9",
+      body: "client notes",
+      labels: [pending],
+      head: { ref: clientReleaseBranch },
+    };
+    expect(clientReleasePr([plugin])).toBeUndefined();
+    expect(clientReleasePr([plugin, client])).toBe(client);
+  });
+
+  test("a client PR without the pending label is ignored", () => {
+    expect(
+      clientReleasePr([{ labels: [], head: { ref: clientReleaseBranch } }]),
+    ).toBeUndefined();
+  });
+
+  test("the compare base is the raw tag, the id stays the version", () => {
+    const e = toEntry({ tag_name: "client-v0.0.8", name: "client: v0.0.8" });
+    expect(e?.id).toBe("v0.0.8");
+    expect(e?.tag).toBe("client-v0.0.8");
+    expect(compareBase([e!])).toBe("client-v0.0.8");
+    const old = toEntry({ tag_name: "v0.0.7", name: "v0.0.7" });
+    expect(compareBase([old!])).toBe("v0.0.7");
+    expect(compareBase([])).toBeUndefined();
   });
 });

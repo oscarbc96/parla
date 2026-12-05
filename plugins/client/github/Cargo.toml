@@ -1,0 +1,19 @@
+[package]
+name = "github"
+version = "0.1.0"
+edition.workspace = true
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "GitHub link previews for Parla through the local GitHub CLI."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+parla_client_plugin_sdk.workspace = true
+pulldown-cmark.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+parla_client_plugin_sdk = { workspace = true, features = ["testing"] }
+toml.workspace = true

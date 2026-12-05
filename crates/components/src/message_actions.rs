@@ -24,7 +24,7 @@ pub enum MessageAction {
     OpenInNewWindow,
     /// Ask a previewer plugin to draw the links that show no card yet.
     PreviewLinks,
-    /// Open the GitHub previewer's issue form filled in from the message.
+    /// Open the GitHub plugin's issue form filled in from the message.
     CreateIssue,
     /// A plugin's own message action: the index into the source's
     /// [`PluginMenuAction`] list for the message.

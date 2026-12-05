@@ -4,8 +4,9 @@
 
 pub mod call_fake;
 pub mod mcp_env;
+pub mod plugin_index;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use domain::test_support::{FakeFactory, FakeProvider, cid, conv, member, msg, uid};
@@ -16,6 +17,31 @@ use parla::root_view::SqliteHandle;
 use parla::workspaces::Workspaces;
 use settings::{ConfigPaths, WorkspaceKey};
 use store_sqlite::{MemoryKeySource, SqliteConfig, SqliteStore};
+
+/// A scratch directory for an IPC endpoint. Unix socket paths must fit
+/// `sun_path`, so Unix uses a short dir under `/tmp`.
+pub fn ipc_dir() -> tempfile::TempDir {
+    if cfg!(unix) {
+        tempfile::Builder::new()
+            .prefix("t")
+            .tempdir_in("/tmp")
+            .unwrap()
+    } else {
+        tempfile::tempdir().unwrap()
+    }
+}
+
+/// The IPC endpoint for a test: `<dir>/run/mcp.sock` on Unix; on Windows a
+/// named pipe (`\\.\pipe\...`, a file path is not a valid pipe name), unique
+/// per scratch dir so parallel tests never share one.
+pub fn ipc_path(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        let name = dir.file_name().unwrap().to_string_lossy();
+        PathBuf::from(format!(r"\\.\pipe\parla-test-{name}"))
+    } else {
+        dir.join("run").join("mcp.sock")
+    }
+}
 
 pub struct Env {
     pub dir: tempfile::TempDir,

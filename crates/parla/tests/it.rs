@@ -64,6 +64,7 @@ mod plugin_safe_mode;
 mod plugin_stopped;
 mod plugins_gifs;
 mod plugins_github;
+mod plugins_index;
 mod plugins_local;
 mod plugins_presend;
 mod popout;

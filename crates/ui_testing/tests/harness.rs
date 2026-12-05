@@ -1,5 +1,4 @@
 //! the deterministic offscreen harness.
-#![cfg(not(target_os = "windows"))]
 
 use gpui::{AppContext as _, Context, IntoElement, ParentElement as _, Styled as _, div, px};
 use themes::ActiveTheme as _;
@@ -18,6 +17,15 @@ fn pixel_matches(img: &image::RgbaImage, c: gpui::Hsla) -> bool {
     let want = [rgba.r, rgba.g, rgba.b].map(|v| (v * 255.0).round() as i32);
     let got = img.get_pixel(img.width() / 2, img.height() / 2).0;
     (0..3).all(|i| (got[i] as i32 - want[i]).abs() <= 2)
+}
+
+/// Every OS the visual tests run on draws with a real headless renderer:
+/// Metal on macOS, wgpu (lavapipe) on Linux, wgpu over Direct3D 12 (WARP on a
+/// GPU-less runner) on Windows. `None` would compare blank frames.
+#[test]
+fn every_os_has_a_headless_renderer() {
+    let renderer = ui_testing::headless_renderer().expect("the headless renderer starts");
+    assert!(renderer.is_some(), "no headless renderer on this OS");
 }
 
 #[test]

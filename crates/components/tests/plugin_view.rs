@@ -5,6 +5,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use client_plugin_view::{
+    ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, TextInput, ToggleInput, ViewEvent,
+    ViewTree,
+};
 use components::message_actions::{MessageAction, PluginMenuAction};
 use components::plugin_view::{LinkGate, ViewUi, is_drawable, render_tree};
 use components::timeline::{LinkPreview, LinkPreviewState};
@@ -18,10 +22,6 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
     Modifiers, ParentElement as _, Render, SharedString, Styled as _, TestAppContext,
     VisualTestContext, Window, div,
-};
-use plugin_view::{
-    ButtonBlock, ButtonLook, FieldValue, Node, NodeKind, Span, TextInput, ToggleInput, ViewEvent,
-    ViewTree,
 };
 use settings::{Clock, WorkspaceKey};
 
@@ -449,7 +449,7 @@ fn a_long_code_line_stays_inside_the_view(cx: &mut TestAppContext) {
             node(
                 Some("code"),
                 Some(0),
-                NodeKind::Code(plugin_view::CodeBlock {
+                NodeKind::Code(client_plugin_view::CodeBlock {
                     text: format!("{long}\nshort();"),
                     language: Some("rust".into()),
                     line_numbers: false,
@@ -660,7 +660,12 @@ impl TimelineSource for Src {
             started.set(started.get() + 1);
         }))
     }
-    fn link_preview_event(&mut self, view: &plugin_view::ViewId, event: ViewEvent, _: &mut App) {
+    fn link_preview_event(
+        &mut self,
+        view: &client_plugin_view::ViewId,
+        event: ViewEvent,
+        _: &mut App,
+    ) {
         self.events.push((view.clone(), event));
     }
     fn open_code(&mut self, gallery: components::media_viewer::Gallery, _: &mut App) {
@@ -1129,7 +1134,7 @@ fn file_card() -> Arc<ViewTree> {
         node(
             None,
             Some(0),
-            NodeKind::Code(plugin_view::CodeBlock {
+            NodeKind::Code(client_plugin_view::CodeBlock {
                 text: " 9  fn resolve() {\n10      tokens()\n11  }".into(),
                 language: Some("rust".into()),
                 line_numbers: false,
@@ -1216,8 +1221,8 @@ fn create_issue_sits_in_the_plugin_group_and_only_hands_the_message_over(cx: &mu
     });
 
     src.update(vcx, |s, cx| {
-        s.offer = Some("GitHub previewer".into());
-        s.issue = Some("GitHub previewer".into());
+        s.offer = Some("GitHub".into());
+        s.issue = Some("GitHub".into());
         cx.notify();
     });
     vcx.run_until_parked();
@@ -1267,7 +1272,7 @@ fn plugin_message_actions_join_the_plugin_group_and_run_by_index(cx: &mut TestAp
         label: label.to_owned().into(),
     };
     src.update(vcx, |s, cx| {
-        s.issue = Some("GitHub previewer".into());
+        s.issue = Some("GitHub".into());
         s.plugin_actions = vec![
             action("Lingo", "Translate with Lingo"),
             action("Standup helper", "Add to standup"),

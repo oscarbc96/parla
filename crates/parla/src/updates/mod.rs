@@ -236,13 +236,12 @@ impl UpdateChecker {
         if !release.html_url.starts_with(RELEASES_PAGE_PREFIX) {
             return UpdateStatus::UpToDate;
         }
-        let tag = release
-            .tag_name
-            .strip_prefix('v')
-            .unwrap_or(&release.tag_name);
-        let version = match semver::Version::parse(tag) {
-            Ok(v) => v,
-            Err(_) => return UpdateStatus::UpToDate,
+        let Some(version) = package::client_tag_version(&release.tag_name) else {
+            crate::log::debug(&format!(
+                "update check: latest release {} is not an app release",
+                release.tag_name
+            ));
+            return UpdateStatus::UpToDate;
         };
         let url = match Url::parse(&release.html_url) {
             Ok(u) => u,
@@ -266,7 +265,11 @@ pub fn should_show_available(version: &semver::Version, skip: Option<&str>) -> b
     match skip {
         None => true,
         Some(tag) => {
-            let skipped = tag.strip_prefix('v').unwrap_or(tag);
+            // Settings written before the `client-v` tags hold `v0.6.0`.
+            let skipped = tag
+                .strip_prefix(package::CLIENT_TAG_PREFIX)
+                .or_else(|| tag.strip_prefix('v'))
+                .unwrap_or(tag);
             match semver::Version::parse(skipped) {
                 Ok(s) => version > &s,
                 Err(_) => true,
@@ -756,7 +759,7 @@ pub fn notice_for(
         download_label: t!(l, "update-download").into_owned(),
         skip_label: t!(l, "update-skip").into_owned(),
         url: url.to_string(),
-        tag: format!("v{version}"),
+        tag: package::client_tag(version),
         phase,
         install_label,
         restart_label,

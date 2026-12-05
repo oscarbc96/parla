@@ -782,7 +782,7 @@ impl RootView {
     /// Moves the plugin panel in the right column into a window of its own.
     /// Called from the panel's own subscription, inside an update of this
     /// view: the pane (and that subscription) is dropped once it returned.
-    fn pop_out_plugin(&mut self, view: &plugin_view::ViewId, cx: &mut Context<Self>) {
+    fn pop_out_plugin(&mut self, view: &client_plugin_view::ViewId, cx: &mut Context<Self>) {
         let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) else {
             return;
         };
@@ -823,7 +823,11 @@ impl RootView {
                         PluginPanelEvent::Close => {
                             if let Some(session) = session {
                                 session.update(cx, |s, cx| {
-                                    s.plugin_view_event(&id, plugin_view::ViewEvent::Closed, cx)
+                                    s.plugin_view_event(
+                                        &id,
+                                        client_plugin_view::ViewEvent::Closed,
+                                        cx,
+                                    )
                                 });
                             }
                             if let Some(handle) = cx
@@ -855,7 +859,7 @@ impl RootView {
             }
             PluginUiEvent::Changed(_) => cx.notify(),
             PluginUiEvent::Refresh(view) => {
-                let event = plugin_view::ViewEvent::Refresh;
+                let event = client_plugin_view::ViewEvent::Refresh;
                 let id = view.clone();
                 if let Some(session) = self.ready.as_ref().map(|r| r.session.clone()) {
                     session.update(cx, |s, cx| s.plugin_view_event(&id, event, cx));

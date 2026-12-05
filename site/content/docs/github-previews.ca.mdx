@@ -3,18 +3,18 @@ title: Previsualitzacions de GitHub
 description: Previsualitza pull requests, issues, commits i fitxers de GitHub amb la teva GitHub CLI local; respon, revisa o crea una issue des d'un missatge.
 ---
 
-**GitHub previewer** converteix els enllaços de GitHub dels missatges en
-previsualitzacions. És un connector oficial, però no forma part de Parla:
+El connector **GitHub** converteix els enllaços de GitHub dels missatges en
+previsualitzacions. És oficial, però no forma part de Parla:
 l'aplicació només inclou la seva fitxa de catàleg. Parla amb GitHub a través del
 teu `gh` local, amb la teva sessió, i mai ve ni desa un testimoni de GitHub.
 
 ## Instal·la'l
 
-Obre **Paràmetres > Connectors**, troba **GitHub previewer** a la secció
+Obre **Paràmetres > Connectors**, troba **GitHub** a la secció
 **Previsualitzacions d'enllaços** i tria **Instal·la**. Com amb GIPHY i KLIPY,
-Parla baixa el paquet del connector de la versió de Parla a GitHub que estàs
-fent servir, en comprova la suma de verificació SHA-256 i només llavors
-l'instal·la; una baixada que no coincideix no instal·la res. Si no es troba cap
+Parla busca el connector a l'índex signat de connectors, baixa el seu paquet de
+la versió pròpia del connector a GitHub, en comprova la suma de verificació
+SHA-256 i només llavors l'instal·la; una baixada que no coincideix no instal·la res. Si no es troba cap
 `gh`, **Instal·la** resta desactivat fins que instal·lis la CLI de GitHub o
 indiquis el seu camí a la targeta.
 
@@ -64,7 +64,7 @@ de mise i asdf (`~/.local/share/mise/shims`, o `$MISE_DATA_DIR/shims`;
 des del Finder no veu el `PATH` del teu shell, així que aquestes carpetes es
 busquen encara que el terminal trobi `gh` en un altre lloc. El camí absolut
 resolt es mostra amb l'etiqueta **gh trobat a**. Un camí que defineixis als
-Paràmetres preval sobre tots: `plugins.github-previewer.exec.gh` ha de ser un
+Paràmetres preval sobre tots: `plugins.github.exec.gh` ha de ser un
 camí absolut (un `~/` inicial és la teva carpeta personal) a un fitxer
 executable; un camí relatiu, un fitxer que no existeix, una carpeta o un fitxer
 que no sigui executable es rebutja amb un error sota el camp que diu quin és el
@@ -119,8 +119,8 @@ aquestes línies.
 
 Un missatge mostra per si sol targetes per als seus tres primers enllaços. Quan
 té més enllaços de GitHub, el seu menú d'accions (**Més accions** a la barra
-flotant, o Retorn sobre un missatge seleccionat) té una secció **GitHub
-previewer** amb **Mostra les previsualitzacions dels enllaços**, que dibuixa
+flotant, o Retorn sobre un missatge seleccionat) té una secció **GitHub**
+amb **Mostra les previsualitzacions dels enllaços**, que dibuixa
 targetes també per als altres, fins a sis per missatge. L'opció només apareix
 mentre el connector està instal·lat i activat, i només mentre un enllaç que pot
 previsualitzar no té targeta. La mateixa secció té
@@ -266,7 +266,7 @@ màxim. **Open on GitHub** obre el pull request al navegador.
 
 El menú d'accions d'un missatge (**Més accions** a la barra flotant, o Retorn
 sobre un missatge seleccionat) té **Crea una incidència a partir del missatge**
-a la secció **GitHub previewer**. L'opció només apareix mentre el connector
+a la secció **GitHub**. L'opció només apareix mentre el connector
 està instal·lat i activat i Parla troba `gh`.
 
 Obre el panell **New issue**, emplenat a partir del missatge. Encara no s'envia
@@ -310,11 +310,17 @@ automàticament** i **Mostrar el codi dels fitxers enllaçats**, i un control de
 passos per a **Línies màximes**. Els valors per defecte i el rang de 5 a 200
 provenen del manifest del connector:
 
-| Clau                                          | Què fa                                                       |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `plugins.github-previewer.config.auto_expand` | Actiu per defecte; si es desactiva, mostra **Previsualitza** |
-| `plugins.github-previewer.config.show_code`   | Actiu per defecte; si es desactiva, només mostra metadades   |
-| `plugins.github-previewer.config.max_lines`   | Línies mostrades alhora, de 5 a 200; 40 per defecte          |
+| Clau                                | Què fa                                                       |
+| ----------------------------------- | ------------------------------------------------------------ |
+| `plugins.github.config.auto_expand` | Actiu per defecte; si es desactiva, mostra **Previsualitza** |
+| `plugins.github.config.show_code`   | Actiu per defecte; si es desactiva, només mostra metadades   |
+| `plugins.github.config.max_lines`   | Línies mostrades alhora, de 5 a 200; 40 per defecte          |
+
+L'id del connector abans era `github-previewer`. Si el vas instal·lar amb aquest
+id, Parla el passa a `github` la propera vegada que carrega els teus connectors:
+instal·la el paquet nou amb els permisos que ja vas acceptar, conserva els teus
+paràmetres, el camí de `gh` i si estava activat, i treu l'antic. Si la baixada
+falla, Parla ho torna a provar en el proper inici.
 
 ## Desinstal·la'l
 

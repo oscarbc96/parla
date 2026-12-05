@@ -16,10 +16,14 @@ quan hi ha almenys un proveïdor de GIF activat.
 
 GIPHY i KLIPY són complements oficials, però no formen part de Parla:
 l'aplicació només inclou la seva fitxa de catàleg. Instal·la'n un des de la seva
-pestanya al selector o des de **Paràmetres, Connectors**. Parla baixa el paquet
-d'aquell complement de la versió de Parla a GitHub que estàs fent servir, en
-comprova la suma de verificació SHA-256 i només llavors l'instal·la; una baixada
-que no coincideix no instal·la res. La targeta d'instal·lació indica els
+pestanya al selector o des de **Paràmetres, Connectors**. Parla busca el complement a l'índex signat de complements (una llista de
+versions de complements oficials, signada amb una clau inclosa a Parla), tria la
+versió més nova que funciona amb el Parla que fas servir, baixa aquell paquet
+de la versió pròpia del complement a GitHub, en comprova la suma de verificació
+SHA-256 i només llavors l'instal·la; una baixada que no coincideix no instal·la
+res. Si no es pot accedir a l'índex i Parla no en té cap còpia desada, el
+complement apareix com a no disponible; els complements instal·lats continuen
+funcionant. La targeta d'instal·lació indica els
 servidors amb què parlarà el complement abans que premis **Instal·la**.
 Des de **Paràmetres, Connectors**, **Instal·la** obre primer el diàleg
 d'instal·lació amb tots els permisos que demana el complement i el seu
