@@ -7,7 +7,7 @@ set -euo pipefail
 bin="${1:?usage: dev-bundle.sh <binary> <out.app>}"
 app="${2:?usage: dev-bundle.sh <binary> <out.app>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
-plist_src="$root/crates/parla/macos/Info.plist"
+plist_src="$root/apps/desktop/macos/Info.plist"
 id="com.justparla.parla"
 
 if [ "$(uname -s)" != Darwin ]; then
@@ -22,7 +22,7 @@ fi
 # Locales come from i18n/locales.toml, the one list the packager check also reads.
 for l in $(awk -F'"' '/^code = /{print $2}' "$root/i18n/locales.toml"); do
   mkdir -p "$app/Contents/Resources/$l.lproj"
-  cp "$root/crates/parla/macos/$l.lproj/InfoPlist.strings" "$app/Contents/Resources/$l.lproj/"
+  cp "$root/apps/desktop/macos/$l.lproj/InfoPlist.strings" "$app/Contents/Resources/$l.lproj/"
 done
 # App icon: an .icns from the release PNGs (assets/icons/app), rebuilt only
 # when a source image is newer. Not committed. dev-sign.sh runs after this.

@@ -15,7 +15,7 @@ describe("CONTRIBUTING.md translation guide", () => {
     "i18n/locales.toml",
     "site/src/i18n/config.json",
     "crates/**/i18n/<code>.ftl",
-    "crates/parla/macos/<code>.lproj/InfoPlist.strings",
+    "apps/desktop/macos/<code>.lproj/InfoPlist.strings",
     "site/src/i18n/<code>.ts",
     "site/content/docs/*.<code>.mdx",
     "meta.<code>.json",

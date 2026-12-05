@@ -74,27 +74,27 @@ describe("design-check", () => {
   });
   test("only added lines in components and parla src count", () => {
     expect(
-      checkDiff(diffOf("crates/components/src/a.rs", ".h(px(29.0))"), scale),
+      checkDiff(diffOf("crates/desktop/components/src/a.rs", ".h(px(29.0))"), scale),
     ).toHaveLength(1);
     expect(
-      checkDiff(diffOf("crates/parla/src/a.rs", "rgb(0x1)"), scale)[0].line,
+      checkDiff(diffOf("apps/desktop/src/a.rs", "rgb(0x1)"), scale)[0].line,
     ).toBe(10);
     expect(
-      checkDiff(diffOf("crates/components/tests/a.rs", ".h(px(29.0))"), scale),
+      checkDiff(diffOf("crates/desktop/components/tests/a.rs", ".h(px(29.0))"), scale),
     ).toEqual([]);
     expect(
-      checkDiff(diffOf("crates/store/src/a.rs", ".h(px(29.0))"), scale),
+      checkDiff(diffOf("crates/core/store/src/a.rs", ".h(px(29.0))"), scale),
     ).toEqual([]);
-    expect(inScope("crates/parla/src/x/y.rs")).toBe(true);
+    expect(inScope("apps/desktop/src/x/y.rs")).toBe(true);
   });
   test("line numbers and previous line follow the hunk", () => {
     const a = addedLines(
-      diffOf("crates/parla/src/a.rs", "// design: allow x", ".h(px(29.0))"),
+      diffOf("apps/desktop/src/a.rs", "// design: allow x", ".h(px(29.0))"),
     );
     expect(a[1]).toMatchObject({ line: 11, prev: "// design: allow x" });
     expect(
       checkDiff(
-        diffOf("crates/parla/src/a.rs", "// design: allow x", ".h(px(29.0))"),
+        diffOf("apps/desktop/src/a.rs", "// design: allow x", ".h(px(29.0))"),
         scale,
       ),
     ).toEqual([]);

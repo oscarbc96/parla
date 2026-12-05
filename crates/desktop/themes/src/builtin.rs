@@ -4,7 +4,8 @@
 use crate::model::ThemeRegistry;
 
 const PARLA_THEMES: &str = include_str!("../../../../assets/themes/parla.json");
-const HIGH_CONTRAST_THEMES: &str = include_str!("../../../../assets/themes/parla-high-contrast.json");
+const HIGH_CONTRAST_THEMES: &str =
+    include_str!("../../../../assets/themes/parla-high-contrast.json");
 
 /// Loads the built-in themes into `registry`.
 pub(crate) fn load(registry: &ThemeRegistry) {

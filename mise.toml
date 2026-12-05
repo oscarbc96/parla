@@ -216,7 +216,7 @@ run = [
 
 # Native clients live in mise-tasks/mobile/: `mobile:check`, `mobile:ios`,
 # `mobile:ios-app`, `mobile:ios-store`, `mobile:android`, etc. The Rust sources
-# stay the implementation: those tasks cross-compile `crates/ffi`, generate the
+# stay the implementation: those tasks cross-compile `crates/mobile/ffi`, generate the
 # UniFFI bindings and hand them to the Swift and Kotlin shells in apps/.
 
 [tasks.gates]

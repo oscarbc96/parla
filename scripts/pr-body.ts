@@ -48,18 +48,18 @@ const NA_REASON = /\bN\/A:\s*\S/;
 const BARE_NA = /^\s*N\/A\s*:?\s*$/;
 
 const UI_PATHS = [
-  /^crates\/components\/src\//,
-  /^crates\/themes\//,
-  /^crates\/parla\/src\//,
-  /^crates\/ui_testing\/baselines\//,
+  /^crates\/desktop\/components\/src\//,
+  /^crates\/desktop\/themes\//,
+  /^apps\/desktop\/src\//,
+  /^crates\/desktop\/ui_testing\/baselines\//,
   /^assets\/(themes|icons)\//,
   /^site\/src\//,
   /^site\/public\//,
 ];
 const HOT_PATHS = [
-  /^crates\/(domain|store|store_sqlite|components|parla|calls|i18n)\/src\//,
+  /^(crates\/(core\/(domain|store|store_sqlite|i18n)|desktop\/(components|calls))|apps\/desktop)\/src\//,
   /^crates\/providers\/[^/]+\/(realtime|markup|provider)\/src\//,
-  /^crates\/parla\/tests\/perf(\.rs|_budget\.toml)$/,
+  /^apps\/desktop\/tests\/perf(\.rs|_budget\.toml)$/,
 ];
 
 export const isUiPath = (p: string) => UI_PATHS.some((r) => r.test(p));

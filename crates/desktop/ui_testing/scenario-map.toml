@@ -7,239 +7,239 @@
 # time, never coverage. `--scenarios a,b` overrides all of this.
 
 [[map]]
-glob = "crates/components/src/composer.rs"
+glob = "crates/desktop/components/src/composer.rs"
 scenarios = ["composer_*", "empty_conversation"]
 
 [[map]]
-glob = "crates/components/src/{clip_recorder,composer/recorder}.rs"
+glob = "crates/desktop/components/src/{clip_recorder,composer/recorder}.rs"
 scenarios = ["composer_record_button", "composer_clip_*"]
 
 [[map]]
-glob = "crates/components/src/presend.rs"
+glob = "crates/desktop/components/src/presend.rs"
 scenarios = ["composer_presend_check"]
 
 [[map]]
-glob = "crates/components/src/external_editor.rs"
+glob = "crates/desktop/components/src/external_editor.rs"
 scenarios = ["composer_open_in_editor", "code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed"]
 
 [[map]]
-glob = "crates/components/src/text_input/**"
+glob = "crates/desktop/components/src/text_input/**"
 scenarios = ["composer_custom_emoji"]
 
 [[map]]
-glob = "crates/domain/src/typing.rs"
+glob = "crates/core/domain/src/typing.rs"
 scenarios = ["composer_typing"]
 
 [[map]]
-glob = "crates/components/src/{format_toolbar,slash_menu,send_later,datetime_picker,completion,emoji_picker}.rs"
+glob = "crates/desktop/components/src/{format_toolbar,slash_menu,send_later,datetime_picker,completion,emoji_picker}.rs"
 scenarios = ["composer_*", "emoji_picker_open", "emoji_picker_custom"]
 
 [[map]]
-glob = "crates/components/src/{gif_picker,gif_picker/**.rs}"
+glob = "crates/desktop/components/src/{gif_picker,gif_picker/**.rs}"
 scenarios = ["gif_picker_*"]
 
 [[map]]
-glob = "crates/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
+glob = "crates/desktop/components/src/{timeline,message_row,rich_text,reactions,message_actions}.rs"
 scenarios = ["timeline_*", "plugin_link_previews", "reactions", "message_actions_menu", "long_names", "unresolved_names", "thread_open", "dm_header", "dm_intro", "dm_group_intro", "people_directory*"]
 
 [[map]]
-glob = "crates/components/src/{plugin_view,plugin_panel}.rs"
+glob = "crates/desktop/components/src/{plugin_view,plugin_panel}.rs"
 scenarios = ["plugin_link_previews", "plugin_panel", "plugin_panel_conversation", "plugin_panel_issue", "plugin_panel_markdown", "plugin_window"]
 
 [[map]]
-glob = "crates/components/src/{thread_panel,thread_summary,threads_view}.rs"
+glob = "crates/desktop/components/src/{thread_panel,thread_summary,threads_view}.rs"
 scenarios = ["thread_open", "thread_followed", "thread_load*", "threads_view", "popout_thread"]
 
 [[map]]
-glob = "crates/components/src/load_state.rs"
+glob = "crates/desktop/components/src/load_state.rs"
 scenarios = ["timeline_load*", "thread_load*"]
 
 [[map]]
-glob = "crates/components/src/search_panel.rs"
+glob = "crates/desktop/components/src/search_panel.rs"
 scenarios = ["search_*"]
 
 [[map]]
-glob = "crates/components/src/toast_stack.rs"
+glob = "crates/desktop/components/src/toast_stack.rs"
 scenarios = ["toast_stack", "plugin_denied_toast"]
 
 [[map]]
-glob = "crates/parla/src/plugins/denied.rs"
+glob = "apps/desktop/src/plugins/denied.rs"
 scenarios = ["plugin_denied_toast"]
 
 [[map]]
-glob = "crates/components/src/quick_switcher.rs"
+glob = "crates/desktop/components/src/quick_switcher.rs"
 scenarios = ["quick_switcher_open"]
 
 [[map]]
-glob = "crates/components/src/command_palette.rs"
+glob = "crates/desktop/components/src/command_palette.rs"
 scenarios = ["command_palette_open"]
 
 [[map]]
-glob = "crates/components/src/{huddle_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker}.rs"
+glob = "crates/desktop/components/src/{huddle_bar,call_card,ring_banner,call_bar,call_mini,video_stage,share_picker}.rs"
 scenarios = ["huddle_*", "banner_incoming_huddle", "call_bar_*", "call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
-glob = "crates/parla/src/{call_window,call_mini_window,call_video}.rs"
+glob = "apps/desktop/src/{call_window,call_mini_window,call_video}.rs"
 scenarios = ["call_video_*", "call_window_*", "call_mini_window", "call_share_*"]
 
 [[map]]
-glob = "crates/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
+glob = "crates/desktop/components/src/{sidebar,sidebar_sections,rail,header,badge}.rs"
 scenarios = ["rail_*", "sidebar_busy", "dm_section_*", "presence_dots", "conversation_menu_open", "notify_menu_open", "sidebar_starred", "sidebar_timed_mute", "sidebar_sections_collapsed", "sidebar_custom_sections", "sidebar_organise", "sidebar_section_menu", "sidebar_settings_popover", "drafts_view", "huddle_awareness", "dm_header", "dm_intro", "dm_group_intro", "people_directory*", "files_tab*", "title_menu_*"]
 
 [[map]]
-glob = "crates/components/src/people_directory.rs"
+glob = "crates/desktop/components/src/people_directory.rs"
 scenarios = ["people_directory*"]
 
 [[map]]
-glob = "crates/components/src/{aggregate_views,saved_view,scheduled_view,reminders_view,drafts_view}.rs"
+glob = "crates/desktop/components/src/{aggregate_views,saved_view,scheduled_view,reminders_view,drafts_view}.rs"
 scenarios = ["all_*", "later_view", "scheduled_*", "reminders_*", "reminder_*", "drafts_*"]
 
 [[map]]
-glob = "crates/components/src/aggregate_views/later.rs"
+glob = "crates/desktop/components/src/aggregate_views/later.rs"
 scenarios = ["all_unreads*", "later_view"]
 
 [[map]]
-glob = "crates/components/src/files_tab.rs"
+glob = "crates/desktop/components/src/files_tab.rs"
 scenarios = ["files_tab*"]
 
 [[map]]
-glob = "crates/components/src/{files,upload}.rs"
+glob = "crates/desktop/components/src/{files,upload}.rs"
 scenarios = ["files*", "composer_attachments", "snippet_card*"]
 
 [[map]]
-glob = "crates/components/src/snippet.rs"
+glob = "crates/desktop/components/src/snippet.rs"
 scenarios = ["snippet_card*", "snippet_diff", "code_file_card", "composer_snippet_offer", "composer_snippet_languages", "composer_attachments"]
 
 [[map]]
-glob = "crates/components/src/{sign_in,workspace_picker}.rs"
+glob = "crates/desktop/components/src/{sign_in,workspace_picker}.rs"
 scenarios = ["sign_in*", "workspace_picker"]
 
 [[map]]
-glob = "crates/components/src/onboarding.rs"
+glob = "crates/desktop/components/src/onboarding.rs"
 scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "onboarding_first_sync", "onboarding_transition"]
 
 [[map]]
-glob = "crates/components/src/nav_stack.rs"
+glob = "crates/desktop/components/src/nav_stack.rs"
 scenarios = ["onboarding_transition"]
 
 [[map]]
-glob = "crates/components/src/tour.rs"
+glob = "crates/desktop/components/src/tour.rs"
 scenarios = ["onboarding_tour"]
 
 [[map]]
-glob = "crates/components/src/{status_dialog,profile_panel,dnd_menu,notify_menu}.rs"
+glob = "crates/desktop/components/src/{status_dialog,profile_panel,dnd_menu,notify_menu}.rs"
 scenarios = ["status_dialog", "status_dialog_custom", "status_presets", "profile_panel", "profile_load_error", "pause_menu_*", "notify_controls", "notify_menu_open", "notify_menu_extras", "sidebar_timed_mute", "conversation_menu_open", "title_menu_*"]
 
 [[map]]
-glob = "crates/components/src/channel_admin.rs"
+glob = "crates/desktop/components/src/channel_admin.rs"
 scenarios = ["channel_create*", "channel_browser*", "channel_edit", "channel_invite", "channel_*_confirm", "workspace_remove_confirm", "delete_all_confirm", "channel_details_about_admin", "channel_details_settings_admin"]
 
 [[map]]
-glob = "crates/components/src/{pins_popover,bookmarks_bar}.rs"
+glob = "crates/desktop/components/src/{pins_popover,bookmarks_bar}.rs"
 scenarios = ["pins_popover", "bookmarks_bar"]
 
 [[map]]
-glob = "crates/components/src/audit_log.rs"
+glob = "crates/desktop/components/src/audit_log.rs"
 scenarios = ["audit_log"]
 
 [[map]]
-glob = "crates/components/src/confirm_write.rs"
+glob = "crates/desktop/components/src/confirm_write.rs"
 scenarios = ["confirm_write", "confirm_write_plugin_send", "confirm_write_plugin_delete", "confirm_write_plugin_remember", "confirm_write_plugin_mark_read"]
 
 [[map]]
-glob = "crates/parla/src/write_confirm_window.rs"
+glob = "apps/desktop/src/write_confirm_window.rs"
 scenarios = ["confirm_write", "confirm_write_plugin_send", "confirm_write_plugin_delete", "confirm_write_plugin_remember", "confirm_write_plugin_mark_read"]
 
 [[map]]
-glob = "crates/write_confirm/src/**"
+glob = "crates/core/write_confirm/src/**"
 scenarios = ["confirm_write", "confirm_write_plugin_send", "confirm_write_plugin_delete", "confirm_write_plugin_remember", "confirm_write_plugin_mark_read"]
 
 [[map]]
-glob = "crates/mcp/src/confirm.rs"
+glob = "crates/desktop/mcp/src/confirm.rs"
 scenarios = ["confirm_write"]
 
 [[map]]
-glob = "crates/parla/src/{expiry_banner,store_banner}.rs"
+glob = "apps/desktop/src/{expiry_banner,store_banner}.rs"
 scenarios = ["banner_*", "composer_session_expired"]
 
 [[map]]
-glob = "crates/parla/src/offline_banner.rs"
+glob = "apps/desktop/src/offline_banner.rs"
 scenarios = ["timeline_offline"]
 
 [[map]]
-glob = "crates/components/src/settings_controls.rs"
+glob = "crates/desktop/components/src/settings_controls.rs"
 scenarios = ["onboarding_welcome", "onboarding_provider", "onboarding_language_open", "settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "crates/parla/src/settings_window.rs"
+glob = "apps/desktop/src/settings_window.rs"
 scenarios = ["settings_general*", "settings_appearance*", "settings_theme_editor", "settings_notifications*", "settings_keymap*", "settings_mcp", "settings_ai*", "settings_calls*", "settings_accounts", "settings_advanced*", "settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/notify_overrides.rs"
+glob = "apps/desktop/src/settings_window/notify_overrides.rs"
 scenarios = ["settings_notifications*"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/gif_page.rs"
+glob = "apps/desktop/src/settings_window/gif_page.rs"
 scenarios = ["settings_github_previewer*", "settings_plugin_browser"]
 
 [[map]]
-glob = "crates/parla/src/{settings_window/plugin_browser,plugins/browser}.rs"
+glob = "apps/desktop/src/{settings_window/plugin_browser,plugins/browser}.rs"
 scenarios = ["settings_plugin_browser"]
 
 [[map]]
-glob = "crates/parla/src/{settings_window/keymap_page,shortcuts}.rs"
+glob = "apps/desktop/src/{settings_window/keymap_page,shortcuts}.rs"
 scenarios = ["settings_keymap*", "shortcuts_sheet"]
 
 [[map]]
-glob = "crates/components/src/shortcuts_sheet.rs"
+glob = "crates/desktop/components/src/shortcuts_sheet.rs"
 scenarios = ["shortcuts_sheet", "settings_keymap*"]
 
 [[map]]
-glob = "crates/components/src/icon.rs"
+glob = "crates/desktop/components/src/icon.rs"
 scenarios = ["icons_gallery"]
 
 [[map]]
-glob = "crates/components/src/{channel_details,header}.rs"
+glob = "crates/desktop/components/src/{channel_details,header}.rs"
 scenarios = ["channel_details_*", "profile_pictures", "presence_dots", "profile_panel", "profile_load_error", "timeline_*", "thread_open", "empty_conversation"]
 
 [[map]]
-glob = "crates/{parla/src/media_viewer,components/src/media_viewer,components/src/media/viewer}.rs"
+glob = "{apps/desktop/src/media_viewer,crates/desktop/components/src/media_viewer,crates/desktop/components/src/media/viewer}.rs"
 scenarios = ["media_viewer_*"]
 
 [[map]]
-glob = "crates/{parla/src/code_viewer,components/src/code_viewer,components/src/snippet_highlight}.rs"
+glob = "{apps/desktop/src/code_viewer,crates/desktop/components/src/code_viewer,crates/desktop/components/src/snippet_highlight}.rs"
 scenarios = ["code_viewer", "code_viewer_en_xa", "code_viewer_editor_failed"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/theme_editor*.rs"
+glob = "apps/desktop/src/settings_window/theme_editor*.rs"
 scenarios = ["settings_theme_editor"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/mcp_page.rs"
+glob = "apps/desktop/src/settings_window/mcp_page.rs"
 scenarios = ["settings_mcp"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/calls_page.rs"
+glob = "apps/desktop/src/settings_window/calls_page.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/device_tests.rs"
+glob = "apps/desktop/src/settings_window/device_tests.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "crates/parla/src/device_check.rs"
+glob = "apps/desktop/src/device_check.rs"
 scenarios = ["settings_calls*"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/accounts_page.rs"
+glob = "apps/desktop/src/settings_window/accounts_page.rs"
 scenarios = ["settings_accounts"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/advanced_page.rs"
+glob = "apps/desktop/src/settings_window/advanced_page.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/live_readout.rs"
+glob = "apps/desktop/src/settings_window/live_readout.rs"
 scenarios = ["settings_advanced*"]
 
 [[map]]
@@ -247,49 +247,49 @@ glob = "assets/themes/parla-high-contrast.json"
 scenarios = ["timeline_rich_high_contrast", "settings_appearance", "settings_appearance_high_contrast"]
 
 [[map]]
-glob = "crates/parla/src/idle_lock.rs"
+glob = "apps/desktop/src/idle_lock.rs"
 scenarios = ["lock_screen*"]
 
 [[map]]
-glob = "crates/components/src/{clip,vtt}.rs"
+glob = "crates/desktop/components/src/{clip,vtt}.rs"
 scenarios = ["clip_controls", "clip_speed_menu"]
 
 [[map]]
-glob = "crates/parla/src/{update_banner,updates/mod,updates/flow}.rs"
+glob = "apps/desktop/src/{update_banner,updates/mod,updates/flow}.rs"
 scenarios = ["update_*"]
 
 [[map]]
-glob = "crates/{components/src/plugin_install.rs,parla/src/plugins/consent.rs}"
+glob = "{crates/desktop/components/src/plugin_install.rs,apps/desktop/src/plugins/consent.rs}"
 scenarios = ["plugin_install_giphy", "plugin_install_local_file"]
 
 [[map]]
-glob = "crates/parla/src/settings_window/ai_page.rs"
+glob = "apps/desktop/src/settings_window/ai_page.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]
-glob = "crates/parla/src/ai_backend.rs"
+glob = "apps/desktop/src/ai_backend.rs"
 scenarios = ["settings_ai*"]
 
 [[map]]
-glob = "crates/parla/src/secret_store.rs"
+glob = "apps/desktop/src/secret_store.rs"
 scenarios = ["settings_ai_key*"]
 
 [[map]]
-glob = "crates/components/src/ai_problem.rs"
+glob = "crates/desktop/components/src/ai_problem.rs"
 scenarios = ["ai_provider_errors", "ask_error"]
 
 [[map]]
-glob = "crates/components/src/{catch_up,ai_problem}.rs"
+glob = "crates/desktop/components/src/{catch_up,ai_problem}.rs"
 scenarios = ["catch_up_*"]
 
 [[map]]
-glob = "crates/components/src/ask.rs"
+glob = "crates/desktop/components/src/ask.rs"
 scenarios = ["ask_answer", "ask_error"]
 
 [[map]]
-glob = "crates/components/src/{catch_up_all,catch_up,ai_problem}.rs"
+glob = "crates/desktop/components/src/{catch_up_all,catch_up,ai_problem}.rs"
 scenarios = ["catch_up_all_*"]
 
 [[map]]
-glob = "crates/parla/src/plugins/safe_mode.rs"
+glob = "apps/desktop/src/plugins/safe_mode.rs"
 scenarios = ["plugin_turned_off_notice"]

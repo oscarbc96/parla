@@ -58,7 +58,7 @@ export function outputsOf(config: ShotConfig) {
 }
 
 export const sourceOf = (platform: string) => (scenario: string, appearance: string) =>
-  `crates/ui_testing/baselines/${platform}/components/${scenario}@2x-${appearance}.png`;
+  `crates/desktop/ui_testing/baselines/${platform}/components/${scenario}@2x-${appearance}.png`;
 
 /** Problems between the config, the manifest and the baselines on disk (empty = in sync). */
 export function checkManifest(

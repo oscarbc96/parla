@@ -6,9 +6,9 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
-      - "crates/ffi/**"
-      - "crates/settings/**"
-      - "crates/i18n/**"
+      - "crates/mobile/ffi/**"
+      - "crates/core/settings/**"
+      - "crates/core/i18n/**"
       - "assets/settings/default.json"
       - "assets/settings/initial_user_settings.jsonc"
       - "i18n/locales.toml"
@@ -25,9 +25,9 @@ on:
     branches: [main]
     paths:
       - "apps/android/**"
-      - "crates/ffi/**"
-      - "crates/settings/**"
-      - "crates/i18n/**"
+      - "crates/mobile/ffi/**"
+      - "crates/core/settings/**"
+      - "crates/core/i18n/**"
       - "assets/settings/default.json"
       - "assets/settings/initial_user_settings.jsonc"
       - "i18n/locales.toml"

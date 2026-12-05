@@ -68,7 +68,7 @@ describe("licensing", () => {
       "assets/fonts",
       "site/public/favicon.svg",
       "site/public/shots",
-      "crates/ui_testing/fonts",
+      "crates/desktop/ui_testing/fonts",
     ]) {
       expect(notice).toContain(path);
     }
@@ -93,7 +93,7 @@ describe("licensing", () => {
     expect(pluginLicense).toBe("MPL-2.0");
 
     const permissive = new Set([
-      "crates/parla_client_plugin_api/Cargo.toml",
+      "crates/plugins/parla_client_plugin_api/Cargo.toml",
       "plugins/client/sdk-rust/Cargo.toml",
       "plugins/client/examples/hello-command/Cargo.toml",
       "plugins/client/examples/todo-check/Cargo.toml",
@@ -119,7 +119,7 @@ describe("licensing", () => {
     expect(read("assets/sounds/README.md")).toContain("CC0 1.0");
     expect(existsSync(join(root, "scripts/gen_chime.ts"))).toBe(true);
     // Every bundled font has its OFL text next to it.
-    for (const dir of ["assets/fonts", "crates/ui_testing/fonts"]) {
+    for (const dir of ["assets/fonts", "crates/desktop/ui_testing/fonts"]) {
       const files = readdirSync(join(root, dir));
       const licenses = files.filter((f) => /LICENSE|OFL/.test(f));
       for (const font of files.filter((f) => f.endsWith(".ttf"))) {
@@ -128,7 +128,7 @@ describe("licensing", () => {
       }
     }
     // Fixture images are generated, not third-party artwork.
-    expect(read("crates/domain/src/test_support/fixture.rs")).toContain(
+    expect(read("crates/core/domain/src/test_support/fixture.rs")).toContain(
       "Everything is generated; nothing comes from a real workspace.",
     );
   });

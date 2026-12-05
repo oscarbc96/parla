@@ -1,6 +1,6 @@
 /**
  * Repeats the perf scenarios on one release build and compares the medians
- * with the limits in `crates/parla/tests/perf_budget.toml`
+ * with the limits in `apps/desktop/tests/perf_budget.toml`
  * (`[limits]`, the same source `perf:check` uses).
  *
  *   mise run perf:suite -- [--runs 3] [--scenarios idle,scroll,scroll-input]
@@ -179,7 +179,7 @@ export function suiteMarkdown(
 
 function loadLimits(root: string): Record<string, number> {
   const t = Bun.TOML.parse(
-    readFileSync(join(root, "crates/parla/tests/perf_budget.toml"), "utf8"),
+    readFileSync(join(root, "apps/desktop/tests/perf_budget.toml"), "utf8"),
   ) as { limits: Record<string, number> };
   return t.limits;
 }

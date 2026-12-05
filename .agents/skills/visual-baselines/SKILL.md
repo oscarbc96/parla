@@ -5,19 +5,19 @@ description: Use when adding or changing a Parla visual (golden image) scenario,
 
 # Visual baselines
 
-Golden PNGs live in `crates/ui_testing/baselines/<os>/components/<name>@2x-{light,dark}.png`.
+Golden PNGs live in `crates/desktop/ui_testing/baselines/<os>/components/<name>@2x-{light,dark}.png`.
 Each scenario renders in light and dark (`Variant::defaults()`).
 
 ## Add a scenario
 
-1. `crates/ui_testing/src/scenario.rs`: a `fn <name>() -> Scenario` with
+1. `crates/desktop/ui_testing/src/scenario.rs`: a `fn <name>() -> Scenario` with
    `FakeProvider` data (synthetic names only), listed in `all()`. The name is
    the baseline name: stable, unique, snake_case.
 2. New data the components read: `src/source.rs` (component source traits);
    new layout or open state: `src/stage.rs` (`StageOptions`).
-3. `crates/ui_testing/tests/visual_components.rs`: add the name to
+3. `crates/desktop/ui_testing/tests/visual_components.rs`: add the name to
    `plain_tests!(..)`, or a `#[test]` calling `run(name, opts)` for options.
-4. `crates/ui_testing/scenario-map.toml`: map the source files that can change
+4. `crates/desktop/ui_testing/scenario-map.toml`: map the source files that can change
    it, so a source change names the affected scenarios.
 5. Write the baselines (below) and Read both PNGs before committing.
 
@@ -28,7 +28,7 @@ mise run test:visual:update -- <name> [<name> ..]   # sets PARLA_VISUAL_UPDATE=1
 mise run test:visual -- --no-fail-fast        # list every failing scenario
 ```
 
-- Never run a blanket update; `git status crates/ui_testing/baselines` must
+- Never run a blanket update; `git status crates/desktop/ui_testing/baselines` must
   show only the scenarios you named. Revert others (`git checkout -- <png>`).
 - A failure you did not cause (stale after a rebase): take main's PNG, then
   regenerate only your scenarios.

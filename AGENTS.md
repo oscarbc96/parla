@@ -30,7 +30,7 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
   translation (`*.<locale>.mdx`, today `es` and `ca`), in the same change (also
   `meta.json` and `src/i18n`; `mise run site:check-translations` and CI
   enforce it). App text is documented the same way: an English `.ftl`
-  change (`crates/**/i18n/en.ftl`) updates every locale in the same change
+  change (`crates/**/i18n/en.ftl`, `apps/desktop/i18n/en.ftl`) updates every locale in the same change
   and `mise run i18n:check` must pass (CONTRIBUTING.md "Translations").
   For a typo or formatting-only English edit add a
   `Translations-Unchanged: <reason>` line to the commit message or PR body;
@@ -107,15 +107,22 @@ Not created by, affiliated with, or supported by Slack Technologies, LLC.
 
 ## Conventions
 
-- Crates are unprefixed snake_case under `crates/` (`settings`, `themes`,
-  `domain`, ...); the binary crate is `parla`. Only globally named things keep
-  the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars, `parla://`).
-- Provider-agnostic: the core (`domain`, `store`, `components`, `settings`,
-  `redact`, `recon`, ...) is neutral; Slack is only the first provider.
+- Layout: `apps/` holds the clients (`apps/desktop` is the `parla` binary
+  crate; `apps/ios` and `apps/android` are the native mobile apps). Crates are
+  unprefixed snake_case under `crates/` in role groups: `crates/core`
+  (provider-neutral: `domain`, `store`, `store_sqlite`, `settings`, `i18n`,
+  `redact`, `ai`, `chime_signal`, `write_confirm`), `crates/desktop` (GPUI UI:
+  `components`, `themes`, `calls`, `mcp`, `ui_testing`), `crates/plugins`
+  (client plugin host, view and API), `crates/mobile` (`ffi`, the UniFFI
+  bridge), `crates/tools` (`recon`) and `crates/providers`. Only globally named
+  things keep the `parla_` prefix (plugin API/SDK, `PARLA_*` env vars,
+  `parla://`).
+- Provider-agnostic: the core (`crates/core`, `crates/desktop`, `crates/tools`,
+  ...) is neutral; Slack is only the first provider.
   Provider code lives under `crates/providers/<codename>/` in crates named
   `<codename>_*`; Slack's codename is `slack` (`slack_api`,
   `slack_realtime`, `slack_auth`, ...). Core never depends on a provider
-  crate; only the `parla` binary wires providers through its registry. No
+  crate; only the `parla` binary (`apps/desktop`) wires providers through its registry. No
   provider types or names in core code, tests or paths: core tests use
   `domain`'s `FakeProvider`, and provider tests, fixtures and docs stay under
   `crates/providers/<codename>/` and `docs/providers/<codename>/`.

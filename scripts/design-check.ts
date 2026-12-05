@@ -26,7 +26,7 @@ export interface Violation {
 
 /** Files the guard applies to (never tests/). */
 export function inScope(file: string): boolean {
-  return /^crates\/(components|parla)\/src\/.*\.rs$/.test(file);
+  return /^(crates\/desktop\/components|apps\/desktop)\/src\/.*\.rs$/.test(file);
 }
 
 const px = (v: unknown) => Number.parseFloat(String(v).replace("px", ""));
@@ -157,16 +157,16 @@ function lineAbove(file: string, line: number): string {
   }
 }
 
+// No pathspec: limiting the diff to the UI directories would hide the old side
+// of a moved file, and every line of it would read as added. `inScope` filters.
 function gitDiff(range: string[]): string {
   const r = Bun.spawnSync(
     [
       "git",
       "diff",
       "-U0",
+      "-M",
       ...range,
-      "--",
-      "crates/components/src",
-      "crates/parla/src",
     ],
     { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
   );

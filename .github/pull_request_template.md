@@ -88,7 +88,7 @@ Otherwise `N/A: <reason>`.
 <!-- Tick or mark `N/A: <reason>`. Pure refactors, test-only and CI-only changes may mark these N/A. -->
 
 - [ ] User docs: `site/content/docs/*.mdx` **and** every translation (`*.<locale>.mdx`, `meta.<locale>.json`, `src/i18n`); for a typo or formatting-only English edit add a `Translations-Unchanged: <reason>` line to this body
-- [ ] App catalogs (`crates/**/i18n/*.ftl`) updated in every locale
+- [ ] App catalogs (`crates/**/i18n/*.ftl`, `apps/desktop/i18n/*.ftl`) updated in every locale
 - [ ] Docs updated (`docs/`, `site/content/docs/`) if behaviour, design or a budget changed
 - [ ] Provider docs (`docs/providers/<codename>/`) if endpoints, events or fixtures changed
 - [ ] `AGENTS.md` and `CONTRIBUTING.md` if the workflow changed

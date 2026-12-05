@@ -9,7 +9,7 @@ describe("classify", () => {
     expect(c).toEqual({ rust: false, site: true, deps: [] });
   });
   test("a Rust-only change runs no site work", () => {
-    const c = classify(["crates/store/src/lib.rs", "crates/parla/src/main.rs"]);
+    const c = classify(["crates/core/store/src/lib.rs", "apps/desktop/src/main.rs"]);
     expect(c.rust).toBe(true);
     expect(c.site).toBe(false);
   });
@@ -22,18 +22,18 @@ describe("classify", () => {
       "apps/ios/ParlaApp/ParlaApp.swift",
       "apps/android/app/src/main/java/com/justparla/parla/MainActivity.kt",
       "apps/ios/CHANGELOG.md",
-      "crates/ffi/src/lib.rs",
+      "crates/mobile/ffi/src/lib.rs",
     ]) {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });
   test("catalogs and the lockfile reach both sides", () => {
-    expect(classify(["crates/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
+    expect(classify(["crates/desktop/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
     expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: ["rust"] });
     expect(classify(["site/bun.lock"])).toMatchObject({ rust: false, deps: ["site"] });
   });
   test("packaging is not a CI output: release-build.yml's path filter runs it", () => {
-    expect(Object.keys(classify(["crates/parla/macos/Info.plist"])).sort()).toEqual(["deps", "rust", "site"]);
+    expect(Object.keys(classify(["apps/desktop/macos/Info.plist"])).sort()).toEqual(["deps", "rust", "site"]);
     expect(classify(["mise-tasks/release/app"])).toMatchObject({ rust: true });
     expect(classify(["Cargo.toml"])).toMatchObject({ rust: true, deps: ["rust"] });
     expect(classify(["mise.toml"])).toMatchObject({ rust: true, site: true });
@@ -75,7 +75,7 @@ describe("classify", () => {
 describe("deps legs", () => {
   // The deps job is a matrix over these legs; each runs only when its inputs change.
   test("Rust manifests and deny.toml run the rust leg", () => {
-    for (const f of ["Cargo.lock", "Cargo.toml", "crates/store/Cargo.toml", "plugins/client/Cargo.lock"]) {
+    for (const f of ["Cargo.lock", "Cargo.toml", "crates/core/store/Cargo.toml", "plugins/client/Cargo.lock"]) {
       expect(classify([f]).deps, f).toEqual(["rust"]);
     }
   });
@@ -88,7 +88,7 @@ describe("deps legs", () => {
     expect(classify(["deny.toml"]).deps).toEqual(["rust", "site"]);
   });
   test("other changes run no leg", () => {
-    expect(classify(["crates/store/src/lib.rs", "site/src/a.ts", "scripts/changes.ts"]).deps).toEqual([]);
+    expect(classify(["crates/core/store/src/lib.rs", "site/src/a.ts", "scripts/changes.ts"]).deps).toEqual([]);
   });
   test("everything runs both legs", () => {
     expect(ALL.deps).toEqual(["rust", "site"]);
@@ -107,7 +107,7 @@ describe("pre-push tasks", () => {
     expect(tasks(["site/src/i18n/en.ts"])).toEqual(["site:verify"]);
   });
   test("Rust-only pushes run the tests only", () => {
-    expect(tasks(["crates/store/src/lib.rs"])).toEqual(["test"]);
+    expect(tasks(["crates/core/store/src/lib.rs"])).toEqual(["test"]);
   });
   test("tooling pushes run the repo tests; workflow pushes rely on lint (actionlint, zizmor)", () => {
     expect(tasks(["scripts/pr-body.ts"])).toEqual(["test:repo"]);
@@ -116,7 +116,7 @@ describe("pre-push tasks", () => {
     expect(tasks(["mise-tasks/release/app"])).toEqual(["test", "test:repo"]);
   });
   test("mixed pushes run each affected task once, in order", () => {
-    expect(tasks(["crates/parla/src/a.rs", "site/src/a.ts", "scripts/changes.test.ts"])).toEqual([
+    expect(tasks(["apps/desktop/src/a.rs", "site/src/a.ts", "scripts/changes.test.ts"])).toEqual([
       "test",
       "site:verify",
       "test:repo",

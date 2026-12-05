@@ -2,7 +2,7 @@
 
 Parla's native clients are thin Swift/SwiftUI and Kotlin/Jetpack Compose shells
 over the same provider-neutral core as the desktop app. The bridge lives in
-`crates/ffi`; [UniFFI](https://mozilla.github.io/uniffi-rs/) generates the Swift
+`crates/mobile/ffi`; [UniFFI](https://mozilla.github.io/uniffi-rs/) generates the Swift
 and Kotlin bindings from its exported types, so there is no hand-written FFI
 glue and no second implementation of the model.
 
@@ -32,7 +32,7 @@ jobs need no Bun: run `mobile:lottie` after editing the brand animation.
 ## Layout
 
 ```
-crates/ffi/                 Rust bridge (UniFFI exports, no GPUI, no provider)
+crates/mobile/ffi/          Rust bridge (UniFFI exports, no GPUI, no provider)
 apps/ios/                   Swift Package (ParlaCore) + XcodeGen project (ParlaApp)
 apps/android/               Gradle project + Jetpack Compose activity
 mise-tasks/mobile/          Cross-compile, binding generation and app builds
@@ -105,12 +105,12 @@ changelogs and tags:
 | iOS | `apps/ios` | `apps/ios/version.txt` | `apps/ios/CHANGELOG.md` | `ios-vX.Y.Z` |
 | Android | `apps/android` | `apps/android/version.txt` | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
 
-`apps/` and `crates/ffi` are excluded from the desktop release-please package,
+`apps/ios`, `apps/android` and `crates/mobile` are excluded from the desktop release-please package,
 so a mobile commit does not bump the desktop version.
 
 release-please has no `additional-paths` option and assigns a commit to a
 package only when it touches a file under that package's path, so the shared
-bridge (`crates/ffi`, `crates/settings`, `crates/i18n` and the compiled-in
+bridge (`crates/mobile/ffi`, `crates/core/settings`, `crates/core/i18n` and the compiled-in
 settings and locale files) is stamped into both apps: `apps/ios/bridge.sha256`
 and `apps/android/bridge.sha256` hold one hash of the tracked bridge inputs. A
 bridge change changes the hash, which touches both apps and releases them.
@@ -187,7 +187,7 @@ mobile store jobs only cover the two native stores.
 
 ## Adding API
 
-Add records and methods to `crates/ffi/src/lib.rs` with the UniFFI derives and
+Add records and methods to `crates/mobile/ffi/src/lib.rs` with the UniFFI derives and
 run `mise run mobile:check`. The next `mobile:ios` / `mobile:android` run
 regenerates both bindings; the native shells import the generated types
 directly. Keep the crate free of GPUI and provider crates: it must compile for
@@ -201,7 +201,7 @@ keeps the native clients on the same model as the desktop app.
 
 ## Why a separate crate
 
-`crates/ffi` depends on `settings` with `default-features = false`, which keeps
+`crates/mobile/ffi` depends on `settings` with `default-features = false`, which keeps
 GPUI (and its platform window/audio stack) out of the mobile binary. It does not
 depend on `store_sqlite`: SQLCipher's vendored OpenSSL is a separate
 cross-compilation problem. The first mobile slice only needs the settings

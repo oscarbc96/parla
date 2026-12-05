@@ -13,10 +13,11 @@ on:
     paths:
       - "site/**"
       - "assets/brand/**"
-      - "crates/settings/tests/snapshots/settings.schema.json"
-      - "crates/parla/tests/snapshots/actions.json"
+      - "crates/core/settings/tests/snapshots/settings.schema.json"
+      - "apps/desktop/tests/snapshots/actions.json"
       - "i18n/**"
       - "crates/**/i18n/**"
+      - "apps/desktop/i18n/**"
       - "CONTRIBUTING.md"
       - "mise.toml"
       - ".github/workflows/pages.yml"

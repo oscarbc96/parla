@@ -194,8 +194,9 @@ describe("release-please components", () => {
     expect(app["include-component-in-tag"]).toBe(true);
     expect(app["exclude-paths"]).toEqual([
       "plugins",
-      "apps",
-      "crates/ffi",
+      "apps/ios",
+      "apps/android",
+      "crates/mobile",
       "mise-tasks/mobile",
     ]);
     // release-please matches exclude-paths as directory prefixes, so a single
@@ -551,7 +552,7 @@ describe("mobile pipeline", () => {
   };
 
   test("the bridge's include_str! inputs are found", () => {
-    expect(BRIDGE_CRATES).toEqual(["crates/ffi", "crates/i18n", "crates/settings"]);
+    expect(BRIDGE_CRATES).toEqual(["crates/core/i18n", "crates/core/settings", "crates/mobile/ffi"]);
     expect(BRIDGE_FILES).toContain("assets/settings/default.json");
     expect(BRIDGE_FILES).toContain("assets/settings/initial_user_settings.jsonc");
     expect(BRIDGE_FILES).toContain("i18n/locales.toml");

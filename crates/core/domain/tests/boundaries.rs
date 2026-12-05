@@ -158,7 +158,10 @@ fn core_names_no_provider() {
         }
     }
     assert!(checked > 10, "scanned only {checked} files");
-    assert!(checked_app > 10, "scanned only {checked_app} files in apps/desktop");
+    assert!(
+        checked_app > 10,
+        "scanned only {checked_app} files in apps/desktop"
+    );
 }
 
 /// Core catalogs (`<crate>/i18n/*.ftl`) name no provider: provider text,
@@ -187,5 +190,8 @@ fn core_catalogs_name_no_provider() {
     }
     // Core crates with catalogs: components, domain, i18n, parla, three locales each.
     assert!(seen >= 12, "scanned only {seen} catalog files");
-    assert!(seen_app > 0, "found no catalog files under apps/desktop/i18n");
+    assert!(
+        seen_app > 0,
+        "found no catalog files under apps/desktop/i18n"
+    );
 }

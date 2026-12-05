@@ -24,7 +24,7 @@ fi
 # cargo-cyclonedx 0.5.10 has no output-dir flag; override the filename and run
 # from the crate directory so it writes a single deterministic BOM we can move.
 base="Parla-${version}.cdx"
-bom="crates/parla/${base}.json"
+bom="apps/desktop/${base}.json"
 rm -f "$bom"
 
 if ! cargo cyclonedx --help >/dev/null 2>&1; then
@@ -33,9 +33,9 @@ if ! cargo cyclonedx --help >/dev/null 2>&1; then
 fi
 
 if [ -n "$target" ]; then
-  (cd crates/parla && cargo cyclonedx --format json --target "$target" --override-filename "$base" >/dev/null)
+  (cd apps/desktop && cargo cyclonedx --format json --target "$target" --override-filename "$base" >/dev/null)
 else
-  (cd crates/parla && cargo cyclonedx --format json --override-filename "$base" >/dev/null)
+  (cd apps/desktop && cargo cyclonedx --format json --override-filename "$base" >/dev/null)
 fi
 
 if [ ! -f "$bom" ]; then

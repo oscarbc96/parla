@@ -1,5 +1,5 @@
 ---
-source: crates/components/tests/rich_text.rs
+source: crates/desktop/components/tests/rich_text.rs
 expression: "build_nodes(&rt, &rcx(&s))"
 ---
 [

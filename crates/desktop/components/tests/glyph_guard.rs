@@ -34,10 +34,15 @@ fn root() -> PathBuf {
 #[test]
 fn ui_strings_never_force_text_presentation() {
     let mut all = Vec::new();
-    files(&root().join("crates/desktop/components/src"), "rs", &mut all);
+    files(
+        &root().join("crates/desktop/components/src"),
+        "rs",
+        &mut all,
+    );
     files(&root().join("apps/desktop/src"), "rs", &mut all);
     assert!(
-        all.iter().any(|p| p.starts_with(root().join("apps/desktop/src"))),
+        all.iter()
+            .any(|p| p.starts_with(root().join("apps/desktop/src"))),
         "found no sources under apps/desktop/src"
     );
     // Built at run time so this file does not match itself.
@@ -91,7 +96,8 @@ fn key_symbols_and_check_marks_are_icons_not_text() {
         files(&root().join(dir), "rs", &mut all);
     }
     assert!(
-        all.iter().any(|p| p.starts_with(root().join("apps/desktop/src"))),
+        all.iter()
+            .any(|p| p.starts_with(root().join("apps/desktop/src"))),
         "found no sources under apps/desktop/src"
     );
     let allowed = ["keycap.rs", "shortcuts.rs"];
@@ -131,7 +137,8 @@ fn catalog_strings_hold_symbols_only_under_allowed_keys() {
         files(&root().join(dir), "ftl", &mut all);
     }
     assert!(
-        all.iter().any(|p| p.starts_with(root().join("apps/desktop/i18n"))),
+        all.iter()
+            .any(|p| p.starts_with(root().join("apps/desktop/i18n"))),
         "found no catalogs under apps/desktop/i18n"
     );
     let mut bad = Vec::new();

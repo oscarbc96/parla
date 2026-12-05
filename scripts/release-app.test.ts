@@ -337,7 +337,7 @@ describe("release app task", () => {
     // aborts with "No matching IconType" for a size the .icns format has no
     // slot for: v0.0.2's release failed on a plain 1024 px icon.
     const slots: Record<number, number[]> = { 1: [16, 32, 64, 128, 256, 512], 2: [32, 64, 256, 512, 1024] };
-    const cargo = readFileSync(join(root, "crates/parla/Cargo.toml"), "utf8");
+    const cargo = readFileSync(join(root, "apps/desktop/Cargo.toml"), "utf8");
     const icons = [...cargo.matchAll(/"\.\.\/\.\.\/(assets\/icons\/app\/[^"]+\.png)"/g)].map((m) => m[1]);
     expect(icons.length).toBeGreaterThan(0);
     for (const icon of icons) {
@@ -349,7 +349,7 @@ describe("release app task", () => {
   });
 
   test("the packager lists every icon size the task checks", () => {
-    const cargo = readFileSync(join(root, "crates/parla/Cargo.toml"), "utf8");
+    const cargo = readFileSync(join(root, "apps/desktop/Cargo.toml"), "utf8");
     const task = readFileSync(join(root, "mise-tasks/release/app"), "utf8");
     const listed = [...cargo.matchAll(/assets\/icons\/app\/icon-(\d+(?:@2x)?)\.png/g)].map((m) => m[1]);
     const checked = task.match(/for px in ([\d@x ]+); do/)?.[1].trim().split(" ");

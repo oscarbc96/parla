@@ -1,5 +1,5 @@
 ---
-source: crates/mcp/tests/read_tools.rs
+source: crates/desktop/mcp/tests/read_tools.rs
 assertion_line: 36
 expression: "serde_json::to_string_pretty(&canon(&shapes[0])).unwrap()"
 ---

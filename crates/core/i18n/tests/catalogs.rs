@@ -103,7 +103,8 @@ fn real_workspace_is_complete() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     // The scan must not silently lose the app crate.
     assert!(
-        root.join("apps/desktop/i18n").is_dir() && root.join("crates/desktop/components/i18n").is_dir(),
+        root.join("apps/desktop/i18n").is_dir()
+            && root.join("crates/desktop/components/i18n").is_dir(),
         "expected apps/desktop/i18n and crates/desktop/components/i18n under {}",
         root.display()
     );

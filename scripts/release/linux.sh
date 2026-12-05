@@ -26,7 +26,7 @@ fi
 out="$root/target/release-assets"
 mkdir -p "$out"
 
-# The hicolor icons (crates/parla/Cargo.toml) are the app PNGs, 16 to 512 px.
+# The hicolor icons (apps/desktop/Cargo.toml) are the app PNGs, 16 to 512 px.
 for px in 16 32 64 128 256 512 512@2x; do
   if [ ! -f "assets/icons/app/icon-$px.png" ]; then
     echo "assets/icons/app/icon-$px.png is missing; rendering the app icons"
@@ -38,7 +38,7 @@ done
 cargo build --release -p parla --target "$target"
 
 # cargo-packager 0.11.8: the .deb carries /usr/bin/parla, the hicolor icons and
-# crates/parla/linux/parla.desktop; the AppImage is built from the same tree
+# apps/desktop/linux/parla.desktop; the AppImage is built from the same tree
 # (linuxdeploy, downloaded by the packager on first use).
 # cargo-packager caches linuxdeploy's AppRun with mode 0744 and copies it into
 # the AppDir; appimagetool rejects an AppRun other users cannot run (v0.0.4's

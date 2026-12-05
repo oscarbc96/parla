@@ -27,12 +27,12 @@ const docsCollections = Object.fromEntries(
 );
 const schemaSource = resolve(
   root,
-  "../crates/settings/tests/snapshots/settings.schema.json",
+  "../crates/core/settings/tests/snapshots/settings.schema.json",
 );
 const schemaTarget = resolve(root, "public/settings.schema.json");
 const actionsSource = resolve(
   root,
-  "../crates/parla/tests/snapshots/actions.json",
+  "../apps/desktop/tests/snapshots/actions.json",
 );
 const actionsTarget = resolve(root, "public/actions.json");
 

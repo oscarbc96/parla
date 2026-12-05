@@ -97,7 +97,7 @@ ln -s /Applications "$src/Applications"
 
 # The window (AppIconPackaging board): a background with the signature
 # stripe, the arrow, "Drag Parla to Applications to install" and the version
-# line, drawn by crates/parla/macos/dmg-background.js, then laid out by Finder
+# line, drawn by apps/desktop/macos/dmg-background.js, then laid out by Finder
 # (dmg-layout.applescript). The layout is best effort: without it (no Finder,
 # PARLA_DMG_LAYOUT=0) the image is the plain folder, still installable.
 layout=${PARLA_DMG_LAYOUT:-1}
@@ -117,7 +117,7 @@ if command -v lipo >/dev/null 2>&1; then
 fi
 if [ "$layout" = 1 ]; then
   mkdir -p "$src/.background"
-  if osascript -l JavaScript "$root/crates/parla/macos/dmg-background.js" \
+  if osascript -l JavaScript "$root/apps/desktop/macos/dmg-background.js" \
     "$src/.background" "$version" "$arch" "$root/docs/design/parla.tokens.json" &&
     tiffutil -cathidpicheck "$src/.background/background.png" "$src/.background/background@2x.png" \
       -out "$src/.background/background.tiff" >/dev/null 2>&1; then
@@ -141,7 +141,7 @@ if [ "$layout" = 1 ]; then
   # unmounts but the image stays attached.
   dev=$(printf '%s\n' "$attached" | awk -F '\t' 'NR==1{sub(/[ \t]+$/, "", $1); print $1; exit}')
   if [ -n "$mnt" ]; then
-    if ! osascript "$root/crates/parla/macos/dmg-layout.applescript" "${mnt##*/}"; then
+    if ! osascript "$root/apps/desktop/macos/dmg-layout.applescript" "${mnt##*/}"; then
       echo "warning: Finder could not lay out the dmg window; using the plain window" >&2
     fi
     sync

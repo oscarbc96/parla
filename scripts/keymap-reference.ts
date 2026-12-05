@@ -5,8 +5,8 @@
  *   mise run docs:keymap          rewrite the table in en, es and ca
  *   mise run docs:keymap --check  fail when a page is out of date
  *
- * The source is `crates/parla/tests/snapshots/actions.json`, the same snapshot
- * `crates/parla/tests/print_actions.rs` reads, so every action the binary
+ * The source is `apps/desktop/tests/snapshots/actions.json`, the same snapshot
+ * `apps/desktop/tests/print_actions.rs` reads, so every action the binary
  * registers is documented with its default keys. The curated part of each page
  * stays hand-written; only the text between the two markers is generated.
  * Tested by scripts/keymap-reference.test.ts.
@@ -26,7 +26,7 @@ export interface ActionEntry {
 
 export type Locale = "en" | "es" | "ca";
 
-export const SNAPSHOT = "crates/parla/tests/snapshots/actions.json";
+export const SNAPSHOT = "apps/desktop/tests/snapshots/actions.json";
 export const START = "{/* keymap-actions:start */}";
 export const END = "{/* keymap-actions:end */}";
 

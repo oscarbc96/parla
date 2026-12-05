@@ -4,7 +4,7 @@ The tokens and the rules in this folder are the public source of truth for
 Parla's look. The design boards the app was drawn from are the maintainer's
 reference and are not published; the tokens, the built-in themes, the
 `design-system` skill and the visual baselines under
-`crates/ui_testing/baselines` show the expected result.
+`crates/desktop/ui_testing/baselines` show the expected result.
 
 ## Files
 
@@ -22,12 +22,12 @@ Dark** (the defaults). They mirror the tokens file. `assets/themes/parla-high-co
 **Parla High Contrast Light** and **Parla High Contrast Dark** (tokens
 `theme.high-contrast-light` and `theme.high-contrast-dark`): every text pair
 at 7:1 or more (WCAG AAA), focus rings and control borders at 4.5:1, other
-borders and indicators at 3:1, checked by `crates/themes/tests/high_contrast.rs`.
+borders and indicators at 3:1, checked by `crates/desktop/themes/tests/high_contrast.rs`.
 They replace Parla Light and Parla Dark while macOS "Increase contrast" is on
 and the user has not set `theme.light` / `theme.dark`, and can be picked by
 name anywhere. HC Light has a light sidebar so badges, presence and rings hold
 3:1 and 4.5:1 there too. The test `brand_themes_match_design_tokens` in
-`crates/themes/tests/themes.rs` compares the sidebar background, text,
+`crates/desktop/themes/tests/themes.rs` compares the sidebar background, text,
 background and element background of all four themes with the tokens, so the two
 files cannot drift. Change a colour in the tokens first, then in the theme.
 
@@ -41,9 +41,9 @@ and edit the colours. Parla reloads it live; select it by name under `theme` in
 ## Rules for contributors and agents
 
 UI code takes every colour from the active theme and every size from
-`themes::metrics` (generated from the tokens; `crates/themes/tests/metrics.rs`
+`themes::metrics` (generated from the tokens; `crates/desktop/themes/tests/metrics.rs`
 keeps them equal). Raw `rgb`/`hsla`/`#hex` and off-scale `px(..)` in
-`crates/components` and `crates/parla` fail `mise run lint:design`. A missing
+`crates/desktop/components` and `apps/desktop` fail `mise run lint:design`. A missing
 token is added here first, then to the themes. The full rules, the token to
 Rust map and the board to code map are in the `design-system` skill
 (`.agents/skills/design-system/SKILL.md`); the `design-reviewer` subagent

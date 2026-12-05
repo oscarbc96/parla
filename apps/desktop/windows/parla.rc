@@ -1,7 +1,7 @@
 // Windows resources of parla.exe, compiled by build.rs (embed-resource) when
 // the target is Windows: the app icon (Explorer, the taskbar and the
 // installer's shortcuts read it from the binary) and the version resource.
-// The path is relative to crates/parla, the build script's directory.
+// The path is relative to apps/desktop, the build script's directory.
 // PARLA_VERSION ("0.1.2") and PARLA_VERSION_COMMA (0,1,2,0) come from build.rs.
 
 1 ICON "../../assets/icons/app/icon.ico"

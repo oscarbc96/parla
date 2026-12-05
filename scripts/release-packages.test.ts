@@ -222,7 +222,7 @@ describe("release:windows", () => {
 
 describe("packager formats", () => {
   test("every format in the packager config is built by exactly one release task", () => {
-    const cargo = read("crates/parla/Cargo.toml");
+    const cargo = read("apps/desktop/Cargo.toml");
     const formats = JSON.parse(cargo.match(/^formats = (\[.*\])$/m)![1]) as string[];
     const passed = ["mise-tasks/release/app", "scripts/release/linux.sh", "scripts/release/windows.sh"].flatMap((task) =>
       [...read(task).matchAll(/cargo packager .*--formats ([a-z,]+)/g)].flatMap((m) =>
@@ -728,8 +728,8 @@ describe("release workflow", () => {
 
   test("pull requests that touch the Linux or Windows packaging run it", () => {
     const paths = wf.slice(wf.indexOf("pull_request:"), wf.indexOf("permissions:"));
-    expect(paths).toContain("crates/parla/linux/**");
-    expect(paths).toContain("crates/parla/windows/**");
+    expect(paths).toContain("apps/desktop/linux/**");
+    expect(paths).toContain("apps/desktop/windows/**");
   });
 
   test("the release notes say the Linux and Windows packages carry no code signature, only the update one", () => {

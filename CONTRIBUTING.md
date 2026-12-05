@@ -71,7 +71,7 @@ A site package whose license is outside the allowlist goes in
 (a trailing `*` covers a family of platform packages).
 
 `ci.yml` does not package the app. A pull request that changes a packaging
-input (`crates/parla/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
+input (`apps/desktop/macos/`, `assets/icons/app/`, `mise-tasks/release/`,
 `.github/actions/`, the manifests and `Cargo.lock`, `mise.toml`, the release
 workflows) runs `release-build.yml` instead, which builds, packages and
 self-signs every macOS variant and builds the Linux and Windows packages for
@@ -134,10 +134,10 @@ To add a locale, with `<code>` a language tag such as `fr`:
 
 1. Add the entry to `i18n/locales.toml` (the one list of locales) and mirror it
    in `site/src/i18n/config.json`.
-2. Add `crates/**/i18n/<code>.ftl` (or one `<code>.<component>.ftl` per
+2. Add `crates/**/i18n/<code>.ftl` and `apps/desktop/i18n/<code>.ftl` (or one `<code>.<component>.ftl` per
    component file) next to every English catalog, and
    `plugins/client/*/i18n/<code>.ftl` for the client plugins.
-3. Add `crates/parla/macos/<code>.lproj/InfoPlist.strings`.
+3. Add `apps/desktop/macos/<code>.lproj/InfoPlist.strings`.
 4. Add `site/src/i18n/<code>.ts` with the same keys as `en.ts`.
 5. Add `site/content/docs/*.<code>.mdx` for every English page and
    `meta.<code>.json`.
@@ -184,7 +184,7 @@ Three layers, all on `FakeProvider`, none needing a display:
 
 - View tests: plain unit tests on components.
 - Visual (golden image): `mise run test:visual` renders offscreen and compares
-  with the PNG baselines in `crates/ui_testing/baselines/<os>/`.
+  with the PNG baselines in `crates/desktop/ui_testing/baselines/<os>/`.
 - End to end: `mise run test:e2e`.
 
 A failing visual test writes `target/visual/<os>/` (expected, actual and diff
@@ -337,7 +337,7 @@ job unless its SHA-256 is
 `f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a` (valid
 until 2031-09-17; update the pin in the task and here if Apple reissues it). It
 signs the app inside-out with the hardened runtime, a timestamp and
-`crates/parla/macos/Parla.entitlements`, notarizes the zipped app and staples
+`apps/desktop/macos/Parla.entitlements`, notarizes the zipped app and staples
 it, builds and signs the dmg, notarizes and staples the dmg, and only then
 writes the update signature. Both are stapled so the app a user copies out of
 the dmg (or the in-app updater installs) carries its own ticket and opens
