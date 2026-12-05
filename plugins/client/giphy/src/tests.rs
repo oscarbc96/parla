@@ -495,7 +495,10 @@ fn manifest_matches_host_expectations() {
     assert_eq!(manifest["id"].as_str(), Some("giphy"));
     assert_eq!(manifest["name"].as_str(), Some("GIF search: Giphy"));
     // release-please bumps Cargo.toml and plugin.toml together.
-    assert_eq!(manifest["version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+    assert_eq!(
+        manifest["version"].as_str(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
     assert_eq!(manifest["api"].as_str(), Some("0.1"));
     assert_eq!(manifest["license"].as_str(), Some("Apache-2.0 OR MIT"));
 
