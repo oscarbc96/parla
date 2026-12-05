@@ -368,7 +368,11 @@ fn gif_install_asks_for_consent_first(cx: &mut TestAppContext) {
     // The focus starts on Cancel; Install is a click.
     click(vcx, "plugin-install-confirm");
     let done = installed.clone();
-    support::settle_visual_until(vcx, move |_| done.join("0.1.0/plugin.wasm").is_file());
+    let version =
+        official::manifest("giphy").map_or_else(|| "0.1.0".to_owned(), |m| m.version.to_string());
+    support::settle_visual_until(vcx, move |_| {
+        done.join(&version).join("plugin.wasm").is_file()
+    });
     reload(vcx);
     assert!(live(vcx).plugins.entry("giphy").is_some_and(|e| e.enabled));
 }

@@ -325,17 +325,23 @@ fn install_puts_the_package_in_place_and_asks_for_a_key() {
         h.version_dir("giphy").join("plugin.wasm").is_file(),
         "the package landed under the temp plugins dir"
     );
-    assert_eq!(
-        entries(&h.version_dir("giphy")),
-        [
-            "LICENSE",
-            "README.md",
-            "i18n",
-            "icon.svg",
-            "plugin.toml",
-            "plugin.wasm"
-        ]
-    );
+    // Release PRs add a CHANGELOG.md to the plugin folder, and the packer
+    // ships it, so it is expected exactly when the source has one.
+    let mut expected = vec![
+        "LICENSE",
+        "README.md",
+        "i18n",
+        "icon.svg",
+        "plugin.toml",
+        "plugin.wasm",
+    ];
+    let source =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/client/giphy");
+    if source.join("CHANGELOG.md").is_file() {
+        expected.push("CHANGELOG.md");
+        expected.sort_unstable();
+    }
+    assert_eq!(entries(&h.version_dir("giphy")), expected);
     runtime().block_on(async {
         let providers = h.manager.providers(&h.gifs(), &h.plugins()).await;
         let giphy = providers.iter().find(|p| p.id == "giphy").unwrap();
@@ -432,7 +438,10 @@ fn prepare_then_accept_installs() {
             .installed_manifest("giphy")
             .map(|m| m.id.as_str().to_owned());
         assert_eq!(grant.as_deref(), Some("giphy"));
-        assert_eq!(consent.summary.version.to_string(), "0.1.0");
+        assert_eq!(
+            consent.summary.version.to_string(),
+            catalog_version("giphy")
+        );
     });
     assert!(h.version_dir("giphy").join("plugin.wasm").is_file());
     assert!(
