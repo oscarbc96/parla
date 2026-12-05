@@ -525,20 +525,20 @@ describe("release build cache warming", () => {
     }
   });
 
-  test("a push runs only macos-binary; nothing else builds, signs or publishes", () => {
-    for (const job of ["macos-build", "linux-build", "windows-build"]) {
+  test("a push runs only macos-build; nothing else builds, signs or publishes", () => {
+    for (const job of ["macos-bundle", "linux-build", "windows-build"]) {
       expect(wf.jobs[job].if, job).toBe("github.event_name != 'push'");
     }
     expect(wf.jobs.plugins).toBeUndefined();
-    expect(wf.jobs["macos-binary"].if).toBeUndefined();
-    // Downstream jobs need macos-build (skipped on push) or are tag-only.
-    expect(wf.jobs["macos-package"].needs).toBe("macos-build");
+    expect(wf.jobs["macos-build"].if).toBeUndefined();
+    // Downstream jobs need macos-bundle (skipped on push) or are tag-only.
+    expect(wf.jobs["macos-package"].needs).toBe("macos-bundle");
     expect(wf.jobs.publish.if).toContain("refs/tags/client-v");
   });
 
   test("one Cargo cache entry per target, the same key on main and tags", () => {
-    expect(wf.jobs["macos-binary"].strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
-    const setup = wf.jobs["macos-binary"].steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(wf.jobs["macos-build"].strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
+    const setup = wf.jobs["macos-build"].steps.find((s: any) => s.uses === "./.github/actions/setup");
     expect(setup.with["rust-cache-key"]).toBe("release-${{ matrix.target }}");
     // Linux and Windows build both architectures: one entry per target there too.
     for (const job of ["linux-build", "windows-build"]) {

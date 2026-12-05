@@ -14,7 +14,8 @@ bun = "1.4.4"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 cargo-binstall = "1.28.0"
 "cargo:cargo-packager" = "0.11.8"
-"github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-" }
+# No Windows arm64 build upstream; Windows on Arm runs the x64 one emulated.
+"github:CycloneDX/cyclonedx-rust-cargo" = { version = "0.5.10", version_prefix = "cargo-cyclonedx-", platforms = { windows-arm64 = { asset_pattern = "cargo-cyclonedx-x86_64-pc-windows-msvc.zip" } } }
 "github:EmbarkStudios/cargo-about" = "0.9.3"
 "aqua:rhysd/actionlint" = "1.7.12"
 # Security linter for the workflows (config: .github/zizmor.yml).

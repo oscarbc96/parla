@@ -331,7 +331,7 @@ describe("release workflow", () => {
     // Without the key the app could never verify the plugin index, so a
     // release would ship with no way to install official plugins.
     const jobs = (Bun.YAML.parse(wf) as any).jobs;
-    for (const name of ["macos-binary", "linux-build", "windows-build"]) {
+    for (const name of ["macos-build", "linux-build", "windows-build"]) {
       const steps = jobs[name].steps as any[];
       const guard = steps.findIndex((s) => s.name === "Require the plugin index key");
       expect(guard, name).toBeGreaterThan(-1);
@@ -359,14 +359,14 @@ describe("release workflow", () => {
 
     test("no plugin packages are built or downloaded; the release is checked before compiling", () => {
       expect(jobs.plugins).toBeUndefined();
-      for (const name of ["macos-binary", "linux-build", "windows-build", "publish"]) {
+      for (const name of ["macos-build", "linux-build", "windows-build", "publish"]) {
         expect(download(jobs[name], "release-client-plugins"), name).toBeUndefined();
         expect(JSON.stringify(jobs[name]), name).not.toContain("PARLA_PREBUILT_CLIENT_PLUGINS");
       }
-      for (const name of ["macos-binary", "linux-build", "windows-build"]) {
+      for (const name of ["macos-build", "linux-build", "windows-build"]) {
         expect(jobs[name].needs, name).toBeUndefined();
       }
-      const steps = jobs["macos-binary"].steps;
+      const steps = jobs["macos-build"].steps;
       const at = (re: RegExp) => steps.findIndex((s: any) => re.test(s.run ?? ""));
       expect(at(/release:version-check/)).toBeGreaterThanOrEqual(0);
       expect(at(/i18n:check/)).toBeGreaterThanOrEqual(0);
@@ -375,8 +375,8 @@ describe("release workflow", () => {
     });
 
     test("each architecture compiles on its own runner with its own Cargo cache", () => {
-      const b = jobs["macos-binary"];
-      expect(b.strategy.matrix.target).toEqual(["aarch64-apple-darwin", "x86_64-apple-darwin"]);
+      const b = jobs["macos-build"];
+      expect(b.strategy.matrix.include.map((m: any) => [m.arch, m.target])).toEqual([["arm64", "aarch64-apple-darwin"], ["x86_64", "x86_64-apple-darwin"]]);
       const setup = b.steps.find((s: any) => s.uses === "./.github/actions/setup");
       expect(setup.with["rust-cache-key"]).toContain("${{ matrix.target }}");
       const build = b.steps.find((s: any) => /release:app/.test(s.run ?? ""));
@@ -389,9 +389,9 @@ describe("release workflow", () => {
       expect(up[0].with.path).toBe("target/${{ matrix.target }}/release/parla");
     });
 
-    test("macos-build packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
-      const j = jobs["macos-build"];
-      expect(j.needs).toBe("macos-binary");
+    test("macos-bundle packages the arm64, x86_64 and universal apps, one artifact each, for the signing jobs", () => {
+      const j = jobs["macos-bundle"];
+      expect(j.needs).toBe("macos-build");
       for (const t of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
         expect(download(j, `release-binary-${t}`)?.with.path, t).toBe(`target/${t}/release`);
       }
@@ -407,7 +407,7 @@ describe("release workflow", () => {
         "release-app-universal",
         "release-sbom",
       ]);
-      expect(jobs["macos-package"].needs).toBe("macos-build");
+      expect(jobs["macos-package"].needs).toBe("macos-bundle");
       expect(jobs["macos-sign"]).toBeUndefined();
       expect(jobs["macos-unsigned"]).toBeUndefined();
     });

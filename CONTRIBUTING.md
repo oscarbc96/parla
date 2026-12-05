@@ -92,7 +92,7 @@ per OS for the debug builds (the `test` job saves it under the key `rust`; `ui` 
 one per macOS target for the release build (`release-<target>`). A push to
 `main` that changes a build input (`Cargo.lock`, a `Cargo.toml`, the Rust pin
 in `mise.toml`, Cargo config, the setup action) runs `release-build.yml`'s
-`plugins` and `macos-binary` jobs only, so a release tag restores warm per-target
+`macos-build` jobs only, so a release tag restores warm per-target
 caches instead of building fat LTO from cold. GitHub evicts the least recently
 used entries past the 10 GB repo quota.
 
