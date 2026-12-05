@@ -1,0 +1,5 @@
+#!/bin/sh
+#MISE description="Clippy the FFI bridge with warnings denied"
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+cargo clippy -p ffi --all-targets --all-features --locked -- -D warnings
