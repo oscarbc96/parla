@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.8](https://github.com/oscarbc96/parla/compare/v0.0.7...v0.0.8) (2026-12-05)
+
+
+### Fixes
+
+* **site:** list only Parla app releases in the changelog and downloads ([#311](https://github.com/oscarbc96/parla/issues/311)) ([ae6f3e8](https://github.com/oscarbc96/parla/commit/ae6f3e87ecec418e93c1ef45f4f4323bb4be1d8b))
+
 ## [0.0.7](https://github.com/oscarbc96/parla/compare/v0.0.6...v0.0.7) (2026-12-04)
 
 
