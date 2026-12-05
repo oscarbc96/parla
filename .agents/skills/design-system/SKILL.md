@@ -13,14 +13,14 @@ Parla has one design system. Its source of truth is
 | Tokens | `docs/design/parla.tokens.json` | source of truth |
 | Built-in themes | `assets/themes/parla.json` (Parla Light, Parla Dark), `assets/themes/parla-high-contrast.json` (Parla High Contrast Light, Dark) | `brand_themes_match_design_tokens` and `high_contrast` tests |
 | Rust colours | `themes::Theme::colors()`, `status()`, `themes::parla_tokens()` | theme loader |
-| Rust sizes | `themes::metrics` (`SPACE_*`, `RADIUS_*`, `FONT_SIZE_*`, `LAYOUT_*`, `DURATION_*`) | `crates/themes/tests/metrics.rs` |
+| Rust sizes | `themes::metrics` (`SPACE_*`, `RADIUS_*`, `FONT_SIZE_*`, `LAYOUT_*`, `DURATION_*`) | `crates/desktop/themes/tests/metrics.rs` |
 | CSS (site, mockups) | `docs/design/tokens.css` | kept by hand in step with the tokens; change it in the same PR |
-| Screens | the design boards (the maintainer's reference) and the visual baselines in `crates/ui_testing/baselines` | this skill |
+| Screens | the design boards (the maintainer's reference) and the visual baselines in `crates/desktop/ui_testing/baselines` | this skill |
 
 ## Rules
 
 1. **No raw colours in UI code.** Never write `rgb(0x..)`, `hsla(..)` numbers,
-   `Hsla { .. }` or `#RRGGBB` in `crates/components` or `crates/parla`. Read the
+   `Hsla { .. }` or `#RRGGBB` in `crates/desktop/components` or `apps/desktop`. Read the
    colour from the active theme. Users fork themes, so a literal breaks their
    theme.
 2. **Sizes come from the scale.** Every `px(..)` is a token: spacing
@@ -32,7 +32,7 @@ Parla has one design system. Its source of truth is
    `LAYOUT_*` value must be used by name, never as a literal.
 3. **Missing token? Add it, do not hardcode.** If the design needs a colour or
    size the theme lacks (for example `signal`, `bg.sunken`, `border.focus`),
-   add it to `parla.tokens.json`, the theme model (`crates/themes`), both themes
+   add it to `parla.tokens.json`, the theme model (`crates/desktop/themes`), both themes
    in `assets/themes/parla.json`, and the user theme docs, in the same PR.
 4. **Escape hatch, rarely.** A computed colour (avatar hue from a name) or an
    intrinsic size (an image's pixels) may carry `// design: allow <reason>` on
@@ -96,21 +96,21 @@ The design boards the app was drawn from are the maintainer's reference and
 are not published. Each board is named below; find the board for the view you
 touch and match its layout, spacing and states (empty, loading, error,
 offline), in light and dark. The same states are covered by the visual
-baselines in `crates/ui_testing/baselines`, which every contributor can run
+baselines in `crates/desktop/ui_testing/baselines`, which every contributor can run
 and read. If you cannot see the boards, follow the tokens, the rules above and
 the baselines, and say so in the PR.
 
 | App section | Boards | Code |
 | --- | --- | --- |
-| Sign in | Welcome, ProviderPicker, SignInBrowser, ManualEntry, WorkspacePicker, FirstSync, FirstRunTour, Stepper | `onboarding.rs`, `tour.rs`, `sign_in.rs`, `workspace_picker.rs`, `crates/parla/src/sign_in_window.rs` |
+| Sign in | Welcome, ProviderPicker, SignInBrowser, ManualEntry, WorkspacePicker, FirstSync, FirstRunTour, Stepper | `onboarding.rs`, `tour.rs`, `sign_in.rs`, `workspace_picker.rs`, `apps/desktop/src/sign_in_window.rs` |
 | Channel and messages | Main, Thread, MessageStates, DirectMessages | `timeline.rs`, `message_row.rs`, `thread_panel.rs`, `sidebar.rs`, `rail.rs`, `header.rs` |
 | Composer and media | ComposerExtras, Popovers, CodeSnippets, VideoClip | `composer.rs`, `format_toolbar.rs`, `slash_menu.rs`, `emoji_picker.rs`, `clip.rs`, `files.rs` |
 | Find and organise | QuickSwitcher, Search, Activity, SidebarOrganise, ChannelDetails, ChannelMenus, Profile | `quick_switcher.rs`, `search_panel.rs`, `conversation_menu.rs`, `profile_panel.rs` |
 | Reminders and scheduled | Reminders, Scheduled, InlineEditors | `reminders_view.rs`, `scheduled_view.rs`, `send_later.rs` |
-| Huddles and calls | HuddleInChannel, Huddle, CallWindows, ScreenShare | `huddle_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/calls` |
-| Windows | MultiWindow, PopoutThread, MediaViewer, CodeViewer, About | `crates/parla/src/popout.rs`, `media.rs`, `about.rs`, `titlebar.rs`, `workspaces.rs` |
+| Huddles and calls | HuddleInChannel, Huddle, CallWindows, ScreenShare | `huddle_bar.rs`, `call_bar.rs`, `call_card.rs`, `crates/desktop/calls` |
+| Windows | MultiWindow, PopoutThread, MediaViewer, CodeViewer, About | `apps/desktop/src/popout.rs`, `media.rs`, `about.rs`, `titlebar.rs`, `workspaces.rs` |
 | Plugins | PluginRegistry, PluginInstall, PluginPanel, PluginWindow, GithubPreview | `plugin_install.rs` (PluginInstall); the rest not built yet (spec plugin milestone) |
-| Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/settings` (model), `crates/parla/src/write_confirm_window.rs` |
+| Settings | SettingsAppearance, ThemeEditor, SettingsGeneral ... SettingsAI, SettingsMCP, McpConfirm | `crates/core/settings` (model), `apps/desktop/src/write_confirm_window.rs` |
 | States and accessibility | States, ErrorStates, A11yFocus, Localised | every view |
 
 ## Checks

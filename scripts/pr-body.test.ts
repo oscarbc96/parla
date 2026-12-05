@@ -156,17 +156,17 @@ describe("UI evidence", () => {
     "## Screenshots and visual diff\n\nN/A: no UI change\n\n",
   );
   test("classifies UI paths", () => {
-    expect(isUiPath("crates/components/src/sidebar.rs")).toBe(true);
-    expect(isUiPath("crates/ui_testing/baselines/macos/sidebar-dark.png")).toBe(
+    expect(isUiPath("crates/desktop/components/src/sidebar.rs")).toBe(true);
+    expect(isUiPath("crates/desktop/ui_testing/baselines/macos/sidebar-dark.png")).toBe(
       true,
     );
     expect(isUiPath("assets/themes/parla-dark.json")).toBe(true);
     expect(isUiPath("site/src/components/Hero.tsx")).toBe(true);
-    expect(isUiPath("crates/store_sqlite/src/lib.rs")).toBe(false);
+    expect(isUiPath("crates/core/store_sqlite/src/lib.rs")).toBe(false);
     expect(isUiPath("site/content/docs/index.mdx")).toBe(false);
   });
   test("UI change without screenshots or a visual report fails", () => {
-    expect(check(noShots, ["crates/components/src/sidebar.rs"])).toContainEqual(
+    expect(check(noShots, ["crates/desktop/components/src/sidebar.rs"])).toContainEqual(
       expect.stringContaining("Screenshots and visual diff: UI files changed"),
     );
   });
@@ -178,15 +178,15 @@ describe("UI evidence", () => {
       "N/A: no UI change",
       "Visual report: https://github.com/o/r/actions/runs/1/artifacts/2",
     );
-    expect(check(body, ["crates/components/src/sidebar.rs"])).toEqual([]);
+    expect(check(body, ["crates/desktop/components/src/sidebar.rs"])).toEqual([]);
   });
   test("UI-Unchanged with a reason skips the rule", () => {
     const body = `${noShots}\nUI-Unchanged: runtime wiring only, nothing rendered\n`;
-    expect(check(body, ["crates/parla/src/runtime.rs"])).toEqual([]);
+    expect(check(body, ["apps/desktop/src/runtime.rs"])).toEqual([]);
   });
   test("UI-Unchanged inside a comment does not count", () => {
     const body = `${noShots}\n<!-- UI-Unchanged: hidden -->\n`;
-    expect(check(body, ["crates/components/src/sidebar.rs"]).length).toBe(1);
+    expect(check(body, ["crates/desktop/components/src/sidebar.rs"]).length).toBe(1);
   });
 });
 
@@ -196,16 +196,16 @@ describe("performance evidence", () => {
     "## Performance\n\nN/A: not a hot path\n\n",
   );
   test("classifies hot paths", () => {
-    expect(isHotPath("crates/domain/src/reducer.rs")).toBe(true);
-    expect(isHotPath("crates/parla/tests/perf_budget.toml")).toBe(true);
+    expect(isHotPath("crates/core/domain/src/reducer.rs")).toBe(true);
+    expect(isHotPath("apps/desktop/tests/perf_budget.toml")).toBe(true);
     expect(isHotPath("crates/providers/slack/realtime/src/conn.rs")).toBe(
       true,
     );
-    expect(isHotPath("crates/recon/src/main.rs")).toBe(false);
-    expect(isHotPath("crates/domain/tests/reducer.rs")).toBe(false);
+    expect(isHotPath("crates/tools/recon/src/main.rs")).toBe(false);
+    expect(isHotPath("crates/core/domain/tests/reducer.rs")).toBe(false);
   });
   test("hot path without numbers fails", () => {
-    expect(check(noNumbers, ["crates/domain/src/reducer.rs"])).toContainEqual(
+    expect(check(noNumbers, ["crates/core/domain/src/reducer.rs"])).toContainEqual(
       expect.stringContaining("Performance: hot-path files changed"),
     );
   });
@@ -214,7 +214,7 @@ describe("performance evidence", () => {
       "N/A: not a hot path",
       "Perf-Unaffected: renames a private field",
     );
-    expect(check(body, ["crates/domain/src/reducer.rs"])).toEqual([]);
+    expect(check(body, ["crates/core/domain/src/reducer.rs"])).toEqual([]);
   });
   test("no hot path: N/A is fine", () => {
     expect(check(noNumbers, ["README.md"])).toEqual([]);

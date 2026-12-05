@@ -10,7 +10,7 @@
  * worktree is removed afterwards. Each side runs scripts/perf-suite.ts, so
  * every argument but --base passes through. A metric is flagged REGRESSION when
  * it is more than 10% worse than before, OVER BUDGET when it exceeds the
- * crates/parla/tests/perf_budget.toml limit. Lower is better for every metric.
+ * apps/desktop/tests/perf_budget.toml limit. Lower is better for every metric.
  * Pure parts are tested by scripts/perf-ab.test.ts; the run is not.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -134,7 +134,7 @@ function main(): number {
     console.log(`perf:ab: measuring HEAD ${headSha.slice(0, 12)}`);
     suite(root);
     const after = medians(join(root, "target/perf/suite.json"));
-    const limits = (Bun.TOML.parse(readFileSync(join(root, "crates/parla/tests/perf_budget.toml"), "utf8")) as {
+    const limits = (Bun.TOML.parse(readFileSync(join(root, "apps/desktop/tests/perf_budget.toml"), "utf8")) as {
       limits: Record<string, number>;
     }).limits;
     const md = abMarkdown(diffMetrics(before, after, limits), baseSha.slice(0, 12), headSha.slice(0, 12));

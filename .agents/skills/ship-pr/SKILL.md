@@ -47,7 +47,7 @@ mise run test:perf -- long_alert              # timeline/message rows: alloc_per
 ```
 
 The long_alert test prints `alloc.redraw_long_alerts measured: N`; the ceiling
-is `alloc_per_long_alert_redraw` in `crates/parla/tests/perf_budget.toml`.
+is `alloc_per_long_alert_redraw` in `apps/desktop/tests/perf_budget.toml`.
 Over budget: fix the code; a budget changes only by a deliberate, reviewed edit.
 
 ## 4. Screenshots

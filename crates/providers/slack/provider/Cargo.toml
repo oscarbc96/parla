@@ -15,16 +15,16 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-domain = { path = "../../../domain" }
-i18n = { path = "../../../i18n" }
-settings = { path = "../../../settings" }
-components = { path = "../../../components" }
+domain = { path = "../../../core/domain" }
+i18n = { path = "../../../core/i18n" }
+settings = { path = "../../../core/settings" }
+components = { path = "../../../desktop/components" }
 gpui.workspace = true
 slack_api = { path = "../api" }
 slack_auth = { path = "../auth" }
 slack_markup = { path = "../markup" }
 slack_realtime = { path = "../realtime" }
-redact = { path = "../../../redact" }
+redact = { path = "../../../core/redact" }
 futures.workspace = true
 log.workspace = true
 serde.workspace = true
@@ -43,7 +43,7 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }
 wiremock.workspace = true
 # Native huddle media spike example (examples/native_spike.rs).
-chime_signal = { path = "../../../chime_signal" }
+chime_signal = { path = "../../../core/chime_signal" }
 str0m.workspace = true
 opus.workspace = true
 tokio-tungstenite.workspace = true

@@ -64,8 +64,9 @@
       "changelog-path": "CHANGELOG.md",
       "exclude-paths": [
         "plugins",
-        "apps",
-        "crates/ffi",
+        "apps/ios",
+        "apps/android",
+        "crates/mobile",
         "mise-tasks/mobile"
       ],
       "extra-files": [

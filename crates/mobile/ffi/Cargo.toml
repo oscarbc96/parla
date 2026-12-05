@@ -1,0 +1,39 @@
+[package]
+name = "ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lib]
+name = "parla_ffi"
+path = "src/lib.rs"
+# `cdylib` is what UniFFI reads its metadata from and what Android loads;
+# `staticlib` is what the iOS XCFramework links; `lib` keeps Rust tests fast.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[features]
+default = []
+# The `uniffi-bindgen` binary needs UniFFI's generator and clap; mobile builds
+# of the library itself never enable it.
+cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+# One integration test binary per crate keeps link time down; add new test files to tests/it.rs.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+settings = { path = "../../core/settings", default-features = false }
+serde_json.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

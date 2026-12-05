@@ -44,14 +44,14 @@ on:
       - .github/workflows/release.yml
       - .github/actions/**
       - assets/icons/app/**
-      - crates/parla/Cargo.toml
-      - crates/parla/build.rs
+      - apps/desktop/Cargo.toml
+      - apps/desktop/build.rs
       - Cargo.toml
       - Cargo.lock
       - mise.toml
-      - crates/parla/macos/**
-      - crates/parla/linux/**
-      - crates/parla/windows/**
+      - apps/desktop/macos/**
+      - apps/desktop/linux/**
+      - apps/desktop/windows/**
       - release-please-config.json
 
 permissions: {}

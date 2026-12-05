@@ -15,11 +15,11 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-redact = { path = "../../../redact" }
+redact = { path = "../../../core/redact" }
 regex.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-recon = { path = "../../../recon" }
+recon = { path = "../../../tools/recon" }
 serde_json.workspace = true
 tempfile.workspace = true

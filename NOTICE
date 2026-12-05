@@ -6,7 +6,7 @@ The documentation in this repository (docs/, site/content/docs/, the README and
 other prose files) is licensed under the Creative Commons Attribution 4.0
 International licence (CC-BY-4.0). See LICENSE-DOCS.
 
-The plugin API (crates/parla_client_plugin_api), the plugin SDK
+The plugin API (crates/plugins/parla_client_plugin_api), the plugin SDK
 (plugins/client/sdk-rust) and the first-party example plugin
 (plugins/client/examples/hello-command) are licensed under either of the Apache
 License, version 2.0 (LICENSE-APACHE) or the MIT licence (LICENSE-MIT), at
@@ -28,9 +28,9 @@ Everything below was made for Parla and is licensed like the code
 - assets/keymaps: the default macOS, Linux and Windows keymaps.
 - assets/settings: the default and initial user settings templates.
 - site/public/favicon.svg: the Parla logo, as served by the website.
-- site/public/shots and crates/ui_testing/baselines: screenshots of Parla
+- site/public/shots and crates/desktop/ui_testing/baselines: screenshots of Parla
   rendered from the FakeProvider fixtures; they show only synthetic data.
-- crates/domain/src/test_support/solved.png and party.gif: generated 32 px
+- crates/core/domain/src/test_support/solved.png and party.gif: generated 32 px
   test images for the fixture's custom emoji.
 - crates/providers/*/tests/fixtures: synthetic and redacted API samples for
   the tests; they contain no third-party creative work.
@@ -42,7 +42,7 @@ assets/sounds/README.md.
 assets/fonts bundles Inter 4.1 (Regular, Italic, Medium, SemiBold and Bold)
 under the SIL Open Font License 1.1, with the licence text next to the files.
 Inter is the default UI font and Parla registers it at start-up; the visual
-test harness renders from the same bytes. crates/ui_testing/fonts bundles the
+test harness renders from the same bytes. crates/desktop/ui_testing/fonts bundles the
 test-only JetBrains Mono and Noto Emoji fonts under the same licence, with the
 licence text next to each family. It is never packaged with the app.
 
@@ -90,10 +90,10 @@ Nothing in the dependency tree is GPL-only, AGPL or SSPL: self_cell offers
 Apache-2.0 and r-efi offers MIT/Apache-2.0 alternatives, and Parla uses
 those.
 
-crates/chime_signal vendors the Apache-2.0 Chime signalling protobuf from
-aws/amazon-chime-sdk-js; see crates/chime_signal/NOTICE. The text system in
+crates/core/chime_signal vendors the Apache-2.0 Chime signalling protobuf from
+aws/amazon-chime-sdk-js; see crates/core/chime_signal/NOTICE. The text system in
 ui_testing is ported from gpui-ce under Apache-2.0; see
-crates/ui_testing/NOTICE.
+crates/desktop/ui_testing/NOTICE.
 
 The website bundles Inter and JetBrains Mono webfonts from @fontsource
 (SIL OFL 1.1) and Lucide icons (ISC). Its build tools are not shipped:

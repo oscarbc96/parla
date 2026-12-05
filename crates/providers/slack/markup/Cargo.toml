@@ -19,7 +19,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-domain = { path = "../../../domain" }
+domain = { path = "../../../core/domain" }
 winnow.workspace = true
 emojis.workspace = true
 serde_json.workspace = true

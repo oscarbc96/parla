@@ -10,7 +10,7 @@ name = "slack_recon"
 path = "src/main.rs"
 
 [dependencies]
-recon = { path = "../../../recon" }
+recon = { path = "../../../tools/recon" }
 slack_redact = { path = "../redact_rules" }
 
 [dev-dependencies]

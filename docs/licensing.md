@@ -10,15 +10,15 @@ it.
 
 | What | Licence | Where it is stated |
 | --- | --- | --- |
-| App and host-side crates (`crates/`, 24 crates) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
-| Plugin API (`crates/parla_client_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
+| App and host-side crates (`apps/desktop`, the app binary, plus the 27 crates under `crates/`) | `MPL-2.0` | `LICENSE`, each `Cargo.toml` (`license.workspace = true`) |
+| Plugin API (`crates/plugins/parla_client_plugin_api`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Plugin SDK (`plugins/client/sdk-rust`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Example plugins (`plugins/client/examples/hello-command`, `plugins/client/examples/todo-check`) | `Apache-2.0 OR MIT` | its `Cargo.toml`, `LICENSE-APACHE`, `LICENSE-MIT` |
 | Test-only plugin guests (`plugins/client/examples/test-guests/*`) | `MPL-2.0` | guest workspace `Cargo.toml` |
 | Documentation (`docs/`, `site/content/docs/`, prose files) | `CC-BY-4.0` | `LICENSE-DOCS`, docs index, `NOTICE` |
 | Original artwork, themes, keymaps, settings templates, screenshots | `MPL-2.0` | `NOTICE` |
 | Incoming huddle chime | `CC0-1.0` | `assets/sounds/README.md`, `NOTICE` |
-| Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/ui_testing/fonts/` |
+| Bundled test fonts | `SIL OFL 1.1` | licence text beside each font in `crates/desktop/ui_testing/fonts/` |
 | Third-party crates and native libraries | permissive licences only | `deny.toml`, `NOTICE`, release `NOTICE` |
 
 Both Cargo workspaces (`/` and `plugins/client/`) inherit `license = "MPL-2.0"`;
@@ -37,11 +37,11 @@ licence field.
 | `assets/keymaps/*.json` | Default keymaps | Original, Zed file format | MPL-2.0 | `NOTICE` |
 | `assets/settings/*` | Settings templates | Original | MPL-2.0 | `NOTICE` |
 | `assets/sounds/parla-chime.wav` | Huddle chime | Synthesised by `scripts/gen_chime.ts` | CC0-1.0 | `assets/sounds/README.md` |
-| `crates/ui_testing/fonts/*.ttf` | Inter, JetBrains Mono, Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
-| `crates/ui_testing/baselines/**` | 398 app screenshots | Rendered from `FakeProvider` | MPL-2.0 | `NOTICE` |
+| `crates/desktop/ui_testing/fonts/*.ttf` | Inter, JetBrains Mono, Noto Emoji subset | Upstream releases | OFL-1.1 | OFL text beside each family |
+| `crates/desktop/ui_testing/baselines/**` | 398 app screenshots | Rendered from `FakeProvider` | MPL-2.0 | `NOTICE` |
 | `site/public/favicon.svg` | Website icon | Parla logo | MPL-2.0 | `NOTICE` |
 | `site/public/shots/*.webp` | Website screenshots | Rendered from the baselines | MPL-2.0 | `NOTICE` |
-| `crates/domain/src/test_support/{solved.png,party.gif}` | Test emoji | Generated 32 px images | MPL-2.0 | `NOTICE` |
+| `crates/core/domain/src/test_support/{solved.png,party.gif}` | Test emoji | Generated 32 px images | MPL-2.0 | `NOTICE` |
 | `crates/providers/slack/markup/src/emoji_table.rs` | Emoji names generated from iamcal/emoji-data v16.0.0 | Upstream release | MIT | `crates/providers/slack/markup/EMOJI-DATA-LICENSE`, `NOTICE` |
 | `crates/providers/*/tests/fixtures/**` | 259 API samples | Synthetic or redacted; no real accounts | MPL-2.0 | `NOTICE` |
 
@@ -97,9 +97,9 @@ includes the licence texts in the bundled `NOTICE`.
 | libopus 1.6.1 | `opusic-sys` 0.7.7 | BSD-3-Clause plus its patent licences |
 
 Vendored source is covered by its own notice: the Chime signalling protobuf
-in `crates/chime_signal` (Apache-2.0, `crates/chime_signal/NOTICE`) and the
-gpui-ce text system in `crates/ui_testing` (Apache-2.0,
-`crates/ui_testing/NOTICE`).
+in `crates/core/chime_signal` (Apache-2.0, `crates/core/chime_signal/NOTICE`) and the
+gpui-ce text system in `crates/desktop/ui_testing` (Apache-2.0,
+`crates/desktop/ui_testing/NOTICE`).
 
 ## JavaScript dependencies
 

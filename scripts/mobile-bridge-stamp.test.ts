@@ -16,11 +16,11 @@ function fixture(): string {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
     writeFileSync(join(dir, p), body);
   };
-  put("crates/ffi/Cargo.toml", '[package]\nname="ffi"\n[dependencies]\nsettings={path="../settings"}\n');
-  put("crates/ffi/src/lib.rs", 'const A: &str = include_str!("../../../assets/a.json");\n');
-  put("crates/settings/Cargo.toml", '[package]\nname="settings"\n');
-  put("crates/settings/src/lib.rs", "pub fn f() {}\n");
-  put("crates/other/Cargo.toml", '[package]\nname="other"\n');
+  put("crates/mobile/ffi/Cargo.toml", '[package]\nname="ffi"\n[dependencies]\nsettings={path="../../core/settings"}\n');
+  put("crates/mobile/ffi/src/lib.rs", 'const A: &str = include_str!("../../../../assets/a.json");\n');
+  put("crates/core/settings/Cargo.toml", '[package]\nname="settings"\n');
+  put("crates/core/settings/src/lib.rs", "pub fn f() {}\n");
+  put("crates/core/other/Cargo.toml", '[package]\nname="other"\n');
   put("assets/a.json", "{}\n");
   put("apps/ios/version.txt", "0.0.1\n");
   put("apps/android/version.txt", "0.0.1\n");
@@ -33,7 +33,7 @@ async function gitInit(dir: string) {
 describe("mobile bridge stamp", () => {
   test("the derived inputs are the bridge crates and the files they compile in", async () => {
     const inputs = await bridgeInputs(root);
-    expect(inputs.crates).toEqual(expect.arrayContaining(["crates/ffi", "crates/settings", "crates/i18n"]));
+    expect(inputs.crates).toEqual(expect.arrayContaining(["crates/mobile/ffi", "crates/core/settings", "crates/core/i18n"]));
     expect(inputs.files).toEqual(
       expect.arrayContaining([
         "assets/settings/default.json",
@@ -56,7 +56,7 @@ describe("mobile bridge stamp", () => {
     const dir = fixture();
     await gitInit(dir);
     const inputs = await bridgeInputs(dir);
-    expect(inputs.crates).toEqual(["crates/ffi", "crates/settings"]);
+    expect(inputs.crates).toEqual(["crates/core/settings", "crates/mobile/ffi"]);
     expect(inputs.files).toEqual(["assets/a.json"]);
   });
 
@@ -75,7 +75,7 @@ describe("mobile bridge stamp", () => {
     expect((await checkStamps(dir)).length).toBe(2);
     await writeStamps(dir);
     expect(await checkStamps(dir)).toEqual([]);
-    writeFileSync(join(dir, "crates/settings/src/lib.rs"), "pub fn g() {}\n");
+    writeFileSync(join(dir, "crates/core/settings/src/lib.rs"), "pub fn g() {}\n");
     expect((await checkStamps(dir)).length).toBe(2);
     await writeStamps(dir);
     expect(await checkStamps(dir)).toEqual([]);
@@ -85,10 +85,10 @@ describe("mobile bridge stamp", () => {
     const dir = fixture();
     await gitInit(dir);
     const before = await computeStamp(dir);
-    writeFileSync(join(dir, "crates/settings/untracked.rs"), "x");
+    writeFileSync(join(dir, "crates/core/settings/untracked.rs"), "x");
     expect(await computeStamp(dir)).toBe(before);
-    writeFileSync(join(dir, "crates/other/Cargo.toml"), "changed");
-    await $`git add crates/other`.cwd(dir).quiet();
+    writeFileSync(join(dir, "crates/core/other/Cargo.toml"), "changed");
+    await $`git add crates/core/other`.cwd(dir).quiet();
     expect(await computeStamp(dir)).toBe(before);
     writeFileSync(join(dir, "assets/a.json"), '{"a":1}');
     await $`git add assets`.cwd(dir).quiet();

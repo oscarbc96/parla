@@ -2,7 +2,7 @@
 
 Rust guest SDK for Parla plugins. A plugin is a
 WebAssembly component built for `wasm32-wasip2` against the WIT package
-`parla:client-plugin@0.1.0` (`crates/parla_client_plugin_api/wit`).
+`parla:client-plugin@0.1.0` (`crates/plugins/parla_client_plugin_api/wit`).
 
 ```rust
 use parla_client_plugin_sdk::host::ui::{self, ToastKind};
@@ -54,7 +54,7 @@ Build with `cargo build --release --target wasm32-wasip2`; the `.wasm` in
   `button(id, label).look(..)`, `input(id, label).placeholder(..)`, ...)
   that flatten to the WIT flat node list; `validate` and `size`, the rules
   and byte measure in `wit/view.wit`, tested against the shared vectors in
-  `crates/parla_client_plugin_api/tests/fixtures/view-trees/`.
+  `crates/plugins/parla_client_plugin_api/tests/fixtures/view-trees/`.
 - `testing::FakeHost` (feature `testing`, native targets): an in-memory
   host with the plugin's grants and the documented limits, so plugin logic
   runs under plain `cargo test`:

@@ -125,7 +125,7 @@ describe("hk globs", () => {
     expect(stepGlob("site")).toContain("site/**");
     expect(stepGlob("site_translations")).toContain("i18n/**");
     expect(stepGlob("recon_check")).toContain("docs/providers/");
-    expect(stepGlob("visual_baselines")).toContain("crates/ui_testing/baselines/**");
+    expect(stepGlob("visual_baselines")).toContain("crates/desktop/ui_testing/baselines/**");
   });
   test("pre-push goes through the change mapping, not a blanket test run", () => {
     const pre = hk.slice(hk.indexOf('["pre-push"]'), hk.indexOf('["check"]'));
@@ -209,12 +209,12 @@ describe("packaging runs in release-build.yml, not ci.yml", () => {
   test("a pull request that changes a packaging input runs the release build", () => {
     const paths = release.on.pull_request.paths as string[];
     for (const p of [
-      "crates/parla/macos/**",
+      "apps/desktop/macos/**",
       "assets/icons/app/**",
       "mise-tasks/release/**",
       ".github/actions/**",
-      "crates/parla/Cargo.toml",
-      "crates/parla/build.rs",
+      "apps/desktop/Cargo.toml",
+      "apps/desktop/build.rs",
       "Cargo.toml",
       "Cargo.lock",
       "mise.toml",
@@ -337,11 +337,11 @@ describe("ci matrices", () => {
   // The packages whose source or Cargo.toml matches `code`.
   const packagesWith = (code: RegExp) => {
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
-    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml'`, { cwd: root, encoding: "utf8" })
+    const files = execSync(`git ls-files 'crates/**/*.rs' 'crates/**/Cargo.toml' 'apps/desktop/**/*.rs' 'apps/desktop/Cargo.toml'`, { cwd: root, encoding: "utf8" })
       .split("\n")
       .filter(Boolean)
       .filter((f) => code.test(read(f)));
-    const crateOf = (f: string) => f.match(/^(crates\/(?:providers\/[^/]+\/)?[^/]+)\//)![1];
+    const crateOf = (f: string) => f.match(/^(crates\/(?:providers\/[^/]+|core|desktop|plugins|mobile|tools)\/[^/]+|apps\/desktop)\//)![1];
     return [...new Set(files.map(crateOf))].map(
       (dir) => (Bun.TOML.parse(read(`${dir}/Cargo.toml`)) as any).package.name as string,
     );

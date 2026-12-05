@@ -11,7 +11,7 @@ import { join } from "node:path";
 setDefaultTimeout(60_000);
 
 const root = join(import.meta.dir, "..");
-const entitlements = join(root, "crates/parla/macos/Parla.entitlements");
+const entitlements = join(root, "apps/desktop/macos/Parla.entitlements");
 
 function run(
   args: string[],

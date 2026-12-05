@@ -291,6 +291,7 @@ export function countDrafts(repoRoot: string): Record<string, number> {
   const codes = app.locales.map((l) => l.code);
   for (const f of [
     ...walk(join(repoRoot, "crates")),
+    ...walk(join(repoRoot, "apps")),
     ...walk(join(repoRoot, "i18n")),
   ]) {
     const m = /(?:^|\/)i18n\/([^/]+)\.ftl$/.exec(f);
@@ -351,7 +352,10 @@ async function main(argv: string[]): Promise<number> {
   } else if (bi >= 0) {
     const base = argv[bi + 1];
     if (base && !/^0+$/.test(base)) {
-      changed = lines(git(["diff", "--name-only", `${base}...HEAD`]));
+      // Pure renames (R100, e.g. a crate moved to another directory) change no content.
+      changed = lines(git(["diff", "--name-status", "-M", `${base}...HEAD`]))
+        .filter((l) => !l.startsWith("R100"))
+        .map((l) => l.split("\t").pop() as string);
       message += `\n${process.env.PR_BODY ?? ""}\n${git(["log", `${base}..HEAD`, "--format=%B"])}`;
     }
   }

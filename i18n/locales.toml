@@ -1,4 +1,4 @@
-# The one list of locales. The app (crates/i18n) embeds it; the docs site
+# The one list of locales. The app (crates/core/i18n) embeds it; the docs site
 # mirrors it in site/src/i18n/config.json and its check keeps them equal.
 source = "en"
 

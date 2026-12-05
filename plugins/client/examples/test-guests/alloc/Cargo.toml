@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "client_plugin_host engine test guest (alloc); see crates/client_plugin_host/tests/engine.rs."
+description = "client_plugin_host engine test guest (alloc); see crates/plugins/client_plugin_host/tests/engine.rs."
 
 [lib]
 crate-type = ["cdylib"]

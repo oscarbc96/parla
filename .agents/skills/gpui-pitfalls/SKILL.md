@@ -13,8 +13,8 @@ the cited names.
 - **Do not call `cx.dispatch_action` (App) in a click handler.** Why: the
   clicked window is already being updated, so GPUI logs "window not found"
   and drops it. Fix: call the function directly, e.g.
-  `crate::app_state::open_settings(cx)` (`crates/parla/src/app_state.rs`,
-  test `crates/parla/tests/settings_triggers.rs`), or use
+  `crate::app_state::open_settings(cx)` (`apps/desktop/src/app_state.rs`,
+  test `apps/desktop/tests/settings_triggers.rs`), or use
   `window.dispatch_action(Box::new(..), cx)` (`root_view.rs` OpenAuditLog).
   Test the real click, not the action.
 
@@ -22,8 +22,8 @@ the cited names.
 
 - **Float them: `gpui::deferred(gpui::anchored()..)`.** Why: an inline child
   takes layout space and pushes its siblings. Fix:
-  `crates/parla/src/root_view.rs` (notify menu),
-  `crates/components/src/composer.rs`, `reminders_view.rs`; or
+  `apps/desktop/src/root_view.rs` (notify menu),
+  `crates/desktop/components/src/composer.rs`, `reminders_view.rs`; or
   `deferred(div().absolute()..)` (`call_bar.rs` `device_menu`).
 - **Close on click-outside and Escape.** `.on_mouse_down_out(..)` plus
   `.on_key_down` on `"escape"` with `cx.stop_propagation()` (`call_bar.rs`).

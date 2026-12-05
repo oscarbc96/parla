@@ -3,56 +3,56 @@
     "thread-light.webp": {
       "scenario": "thread_open",
       "appearance": "light",
-      "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-light.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-light.png",
       "hash": "f7a1f9d5dc2f23c0222d0284d21c5b7acc263752620e8318eb5325021dce3142",
       "bytes": 55938
     },
     "thread-dark.webp": {
       "scenario": "thread_open",
       "appearance": "dark",
-      "source": "crates/ui_testing/baselines/macos/components/thread_open@2x-dark.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-dark.png",
       "hash": "2c3af49b51ec21086ffa4aef4b882842ab4efafc46483953d61017c92d3aa12d",
       "bytes": 55798
     },
     "search-light.webp": {
       "scenario": "search_results",
       "appearance": "light",
-      "source": "crates/ui_testing/baselines/macos/components/search_results@2x-light.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/search_results@2x-light.png",
       "hash": "5b4bf020562887bfc85b7a167c49ef126b800e39366e0000336d1f26e8c8f564",
       "bytes": 57598
     },
     "search-dark.webp": {
       "scenario": "search_results",
       "appearance": "dark",
-      "source": "crates/ui_testing/baselines/macos/components/search_results@2x-dark.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/search_results@2x-dark.png",
       "hash": "39203f03b2bc8629f81a938e3f803e3ff79cd835f7be599c4a90c115cb97c5b8",
       "bytes": 57788
     },
     "switcher-light.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "light",
-      "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-light.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/quick_switcher_open@2x-light.png",
       "hash": "277d9f2ee5a69b5d7f9dc2a08087bc6b292ec7ba15e9c2c427d947b0ee43c0fe",
       "bytes": 27692
     },
     "switcher-dark.webp": {
       "scenario": "quick_switcher_open",
       "appearance": "dark",
-      "source": "crates/ui_testing/baselines/macos/components/quick_switcher_open@2x-dark.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/quick_switcher_open@2x-dark.png",
       "hash": "951c0c9d50c3053cbf1796f5f2e71e23581d264f74576d77ec2f7e84973ab4cb",
       "bytes": 23496
     },
     "huddle-light.webp": {
       "scenario": "huddle_awareness",
       "appearance": "light",
-      "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-light.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/huddle_awareness@2x-light.png",
       "hash": "aad15d2726396728ee2a6864f6c273475f95fb429ed73282e68d401d74bdc452",
       "bytes": 47352
     },
     "huddle-dark.webp": {
       "scenario": "huddle_awareness",
       "appearance": "dark",
-      "source": "crates/ui_testing/baselines/macos/components/huddle_awareness@2x-dark.png",
+      "source": "crates/desktop/ui_testing/baselines/macos/components/huddle_awareness@2x-dark.png",
       "hash": "40bf9f5768725281e71d2fecf83a3cb2a67f4edb48439b3fab793b8789217a1f",
       "bytes": 46716
     }

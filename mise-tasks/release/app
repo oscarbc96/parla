@@ -64,7 +64,7 @@ mkdir -p target/release-assets target/universal-apple-darwin/release
 # NOTICE, the packager resource.
 mise run release:notice
 
-# The packager's icons (crates/parla/Cargo.toml): every .icns slot rendered
+# The packager's icons (apps/desktop/Cargo.toml): every .icns slot rendered
 # from the SVG. Render them here when one is missing, so packaging never fails
 # on an icon that was not committed yet.
 for px in 16 32 64 128 256 512 512@2x; do

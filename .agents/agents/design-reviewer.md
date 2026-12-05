@@ -1,6 +1,6 @@
 ---
 name: design-reviewer
-description: Read-only check that a UI change follows the Parla design system (tokens, themes, metrics, screens, accessibility) before it merges. Use on any PR or diff that touches crates/components, crates/parla views, crates/themes, assets/themes, assets/icons or site/src.
+description: Read-only check that a UI change follows the Parla design system (tokens, themes, metrics, screens, accessibility) before it merges. Use on any PR or diff that touches crates/desktop/components, apps/desktop views, crates/desktop/themes, assets/themes, assets/icons or site/src.
 ---
 
 # Role

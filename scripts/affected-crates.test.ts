@@ -7,21 +7,21 @@ import {
 } from "./affected-crates";
 
 const crates: Crate[] = [
-  { name: "domain", dir: "crates/domain", deps: [] },
-  { name: "store", dir: "crates/store", deps: ["domain"] },
-  { name: "store_sqlite", dir: "crates/store_sqlite", deps: ["store", "domain"] },
+  { name: "domain", dir: "crates/core/domain", deps: [] },
+  { name: "store", dir: "crates/core/store", deps: ["domain"] },
+  { name: "store_sqlite", dir: "crates/core/store_sqlite", deps: ["store", "domain"] },
   { name: "slack_api", dir: "crates/providers/slack/api", deps: ["domain"] },
-  { name: "parla", dir: "crates/parla", deps: ["store_sqlite", "slack_api"] },
+  { name: "parla", dir: "apps/desktop", deps: ["store_sqlite", "slack_api"] },
   { name: "tools", dir: "crates/tools", deps: [] },
 ];
 
 describe("affectedCrates", () => {
   test("a leaf change selects the crate and its reverse dependents", () => {
-    const r = affectedCrates(crates, ["crates/store/src/lib.rs"]);
+    const r = affectedCrates(crates, ["crates/core/store/src/lib.rs"]);
     expect(r).toEqual({ kind: "crates", names: ["parla", "store", "store_sqlite"] });
   });
   test("a core change reaches everything that depends on it transitively", () => {
-    const r = affectedCrates(crates, ["crates/domain/src/a.rs"]);
+    const r = affectedCrates(crates, ["crates/core/domain/src/a.rs"]);
     expect(r).toEqual({
       kind: "crates",
       names: ["domain", "parla", "slack_api", "store", "store_sqlite"],
@@ -37,7 +37,7 @@ describe("affectedCrates", () => {
     }
   });
   test("non-Rust changes run nothing", () => {
-    const r = affectedCrates(crates, ["site/src/a.astro", "docs/x.md", "scripts/a.ts", "crates/store/README.md"]);
+    const r = affectedCrates(crates, ["site/src/a.astro", "docs/x.md", "scripts/a.ts", "crates/core/store/README.md"]);
     expect(r).toEqual({ kind: "none" });
   });
   test("an unclaimed Rust input fails safe to all", () => {

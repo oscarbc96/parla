@@ -20,7 +20,7 @@ path = "tests/it.rs"
 
 [dependencies]
 slack_api = { path = "../api" }
-redact = { path = "../../../redact" }
+redact = { path = "../../../core/redact" }
 backon.workspace = true
 futures.workspace = true
 serde.workspace = true

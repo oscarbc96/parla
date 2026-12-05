@@ -46,7 +46,7 @@ const NOT_RUST_EXACT = new Set([
 const isRust = (f: string) => {
   if (isMarkdown(f) || NOT_RUST_EXACT.has(f)) return false;
   // The native apps and their bridge have their own workflows and jobs.
-  if (starts(f, "apps/", "crates/ffi/")) return false;
+  if (starts(f, "apps/ios/", "apps/android/", "crates/mobile/")) return false;
   if (starts(f, "site/", "docs/", ".agents/", ".claude/")) return false;
   if (starts(f, "scripts/")) return f.endsWith(".sh") || f.endsWith(".swift");
   if (starts(f, ".github/actions/")) return true;
@@ -60,7 +60,7 @@ const isSite = (f: string) =>
   f === "mise.toml" ||
   f === "hk.pkl" ||
   f === "renovate.json" ||
-  /^crates\/.*\/i18n\//.test(f) ||
+  /^(crates|apps)\/.*\/i18n\//.test(f) ||
   starts(f, "i18n/");
 
 // deny.toml holds the license allowlist both legs check.

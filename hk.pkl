@@ -43,13 +43,13 @@ local steps_all = new Mapping<String, Step> {
   // Every locale changes with its English page, meta or UI strings. The
   // escape hatch for a staged check is TRANSLATIONS_UNCHANGED="<reason>".
   ["site_translations"] {
-    glob = List("site/**", "i18n/**", "crates/**/i18n/**")
+    glob = List("site/**", "i18n/**", "crates/**/i18n/**", "apps/desktop/i18n/**")
     check = "mise run site:check-translations -- --staged"
   }
   // Site screenshots are rendered from visual baselines: a changed baseline
   // needs `mise run site:shots`. No builtin does this.
   ["site_shots"] {
-    glob = List("site/public/shots/**", "crates/ui_testing/baselines/**", "scripts/site-shots*")
+    glob = List("site/public/shots/**", "crates/desktop/ui_testing/baselines/**", "scripts/site-shots*")
     check = "mise run site:check-shots"
   }
   // The apps carry a hash of the shared bridge (apps/*/bridge.sha256) so
@@ -57,7 +57,7 @@ local steps_all = new Mapping<String, Step> {
   // pinned by scripts/mobile-bridge-stamp.test.ts). `hk fix` and the pre-commit
   // hook rewrite the stamps. No builtin does this.
   ["mobile_bridge_stamp"] {
-    glob = List("crates/ffi/**", "crates/settings/**", "crates/i18n/**", "assets/settings/default.json", "assets/settings/initial_user_settings.jsonc", "i18n/locales.toml", "apps/*/bridge.sha256")
+    glob = List("crates/mobile/ffi/**", "crates/core/settings/**", "crates/core/i18n/**", "assets/settings/default.json", "assets/settings/initial_user_settings.jsonc", "i18n/locales.toml", "apps/*/bridge.sha256")
     check = "mise run mobile:bridge-stamp -- --check"
     fix = "mise run mobile:bridge-stamp"
     stage = List("apps/ios/bridge.sha256", "apps/android/bridge.sha256")
@@ -72,7 +72,7 @@ local steps_all = new Mapping<String, Step> {
   // scale (scripts/design-check.ts, scripts/design-check.test.ts). Reads the
   // staged diff. No builtin does this.
   ["design"] {
-    glob = List("crates/components/src/**/*.rs", "crates/parla/src/**/*.rs")
+    glob = List("crates/desktop/components/src/**/*.rs", "apps/desktop/src/**/*.rs")
     check = "mise run lint:design"
   }
   // renovate.json passes Renovate's validator (strict: no pending migrations).
@@ -82,15 +82,15 @@ local steps_all = new Mapping<String, Step> {
   }
   // Golden images stay small and are real PNG files.
   ["visual_baselines"] {
-    glob = "crates/ui_testing/baselines/**"
+    glob = "crates/desktop/ui_testing/baselines/**"
     check = """
       bad=0
-      for f in $(find crates/ui_testing/baselines -type f ! -name .gitkeep); do
+      for f in $(find crates/desktop/ui_testing/baselines -type f ! -name .gitkeep); do
         case "$f" in *.png) ;; *) echo "$f is not a .png"; bad=1; continue;; esac
         [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || { echo "$f is not a PNG"; bad=1; }
         [ "$(wc -c < "$f")" -le 204800 ] || { echo "$f is over 200 KB"; bad=1; }
       done
-      for d in crates/ui_testing/baselines/*/; do
+      for d in crates/desktop/ui_testing/baselines/*/; do
         total=$(find "$d" -type f -exec cat {} + | wc -c)
         [ "$total" -le 67108864 ] || { echo "$d baselines are over 64 MB"; bad=1; }
       done

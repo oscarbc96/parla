@@ -69,7 +69,7 @@ if [ -n "$self_signed" ]; then
 fi
 
 root=$(git rev-parse --show-toplevel)
-entitlements="$root/crates/parla/macos/Parla.entitlements"
+entitlements="$root/apps/desktop/macos/Parla.entitlements"
 
 if [ ! -d "$app" ]; then
   echo "app bundle not found: $app" >&2

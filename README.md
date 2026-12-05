@@ -24,8 +24,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="crates/ui_testing/baselines/macos/components/thread_open@2x-dark.png">
-    <img src="crates/ui_testing/baselines/macos/components/thread_open@2x-light.png" alt="A thread open beside its conversation in Parla, with the sidebar on the left." width="820">
+    <source media="(prefers-color-scheme: dark)" srcset="crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-dark.png">
+    <img src="crates/desktop/ui_testing/baselines/macos/components/thread_open@2x-light.png" alt="A thread open beside its conversation in Parla, with the sidebar on the left." width="820">
   </picture>
 </p>
 
