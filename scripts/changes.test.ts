@@ -17,6 +17,16 @@ describe("classify", () => {
     const c = classify(["docs/licensing.md", "README.md"]);
     expect(c).toEqual({ rust: false, site: false, deps: [] });
   });
+  test("native app and bridge source changes run the mobile workflows only", () => {
+    for (const f of [
+      "apps/ios/ParlaApp/ParlaApp.swift",
+      "apps/android/app/src/main/java/com/justparla/parla/MainActivity.kt",
+      "apps/ios/CHANGELOG.md",
+      "crates/ffi/src/lib.rs",
+    ]) {
+      expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
+    }
+  });
   test("catalogs and the lockfile reach both sides", () => {
     expect(classify(["crates/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
     expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: ["rust"] });
