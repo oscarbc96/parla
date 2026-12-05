@@ -27,6 +27,11 @@ describe("classify", () => {
       expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
     }
   });
+  test("server and guest-page changes run the server workflow only", () => {
+    for (const f of ["apps/server/src/main.rs", "crates/server/ext/src/lib.rs", "apps/call-guest/src/lib.rs"]) {
+      expect(classify([f]), f).toEqual({ rust: false, site: false, deps: [] });
+    }
+  });
   test("catalogs and the lockfile reach both sides", () => {
     expect(classify(["crates/desktop/components/i18n/en.ftl"])).toMatchObject({ rust: true, site: true });
     expect(classify(["Cargo.lock"])).toMatchObject({ rust: true, deps: ["rust"] });

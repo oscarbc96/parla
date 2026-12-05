@@ -25,6 +25,9 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 
 // The native apps are independent release-please components too.
 const MOBILE_APPS = ["apps/ios", "apps/android"];
+// The server is one too: a new package (absent from the manifest, first release 0.0.1).
+const SERVER_APP = "apps/server";
+const NEW_PACKAGES = [...MOBILE_APPS, SERVER_APP];
 
 // The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
 const { crates: BRIDGE_CRATES, files: BRIDGE_FILES } = await bridgeInputs(root);
@@ -100,14 +103,14 @@ describe("release-please components", () => {
     }
   });
 
-  test("one Release PR per component: the desktop app, every plugin and both mobile apps", () => {
+  test("one Release PR per component: the desktop app, every plugin, both mobile apps and the server", () => {
     expect(PLUGINS.length).toBeGreaterThan(0);
     expect(config["separate-pull-requests"]).toBe(true);
-    const expected = [".", ...MOBILE_APPS, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
+    const expected = [".", ...NEW_PACKAGES, ...PLUGINS.map((id) => `plugins/client/${id}`)].sort();
     expect(Object.keys(config.packages).sort()).toEqual(expected);
     // The apps are new packages: absent from the manifest, they start at
     // `initial-version` with no compare link to a release that never existed.
-    expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !MOBILE_APPS.includes(p)));
+    expect(Object.keys(manifest).sort()).toEqual(expected.filter((p) => !NEW_PACKAGES.includes(p)));
     for (const id of PLUGINS) expect(config.packages[`plugins/client/${id}`].component).toBe(`client-plugin-${id}`);
   });
 
@@ -198,6 +201,11 @@ describe("release-please components", () => {
       "apps/android",
       "crates/mobile",
       "mise-tasks/mobile",
+      "apps/server",
+      "crates/server",
+      "apps/call-guest",
+      "docs/server",
+      "scripts/server",
     ]);
     // release-please matches exclude-paths as directory prefixes, so a single
     // file entry would do nothing.
@@ -614,5 +622,89 @@ describe("mobile pipeline", () => {
     const uploads = w.jobs.android.steps.filter((s: any) => (s.uses ?? "").startsWith("actions/upload-artifact"));
     expect(uploads).toEqual([]);
     expect(text).not.toContain("download-artifact");
+  });
+});
+
+describe("server release", () => {
+  const server = config.packages[SERVER_APP];
+  test("is component `server`, tagged server-vX.Y.Z, never the latest release", () => {
+    expect(server.component).toBe("server");
+    expect(server["include-component-in-tag"]).toBe(true);
+    expect(server["make-latest"]).toBe(false);
+    expect(server["changelog-path"]).toBe("CHANGELOG.md");
+    expect(server["initial-version"]).toBe("0.0.1");
+    expect(existsSync(join(root, SERVER_APP, "CHANGELOG.md"))).toBe(true);
+    expect(read(join(SERVER_APP, "version.txt")).trim()).toBe(server["initial-version"]);
+  });
+  test("has no additional-paths (release-please ignores it): a stamp file under the package carries the inputs", () => {
+    expect(server["additional-paths"]).toBeUndefined();
+    expect(existsSync(join(root, SERVER_APP, "inputs.sha256"))).toBe(true);
+    expect(read("hk.pkl")).toContain("scripts/server-input-stamp.ts --check");
+  });
+  test("bumps its workspace version and each server crate's lock entry", () => {
+    const files = server["extra-files"];
+    expect(files).toContainEqual({ type: "toml", path: "Cargo.toml", jsonpath: "$.workspace.package.version" });
+    for (const name of ["parla_server", "parla_server_ext", "parla_conformance"]) {
+      expect(files).toContainEqual({
+        type: "toml",
+        path: "Cargo.lock",
+        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
+      });
+    }
+  });
+  test("the desktop release also bumps the shared crates' entries in the server lock", () => {
+    const files = config.packages["."]["extra-files"];
+    for (const name of ["parla_protocol", "parla_call_crypto"]) {
+      expect(files).toContainEqual({
+        type: "toml",
+        path: "/apps/server/Cargo.lock",
+        jsonpath: `$.package[?(@.name.value == '${name}')].version`,
+      });
+    }
+  });
+  test("release.yml dispatches release-server.yml only on the server's own tag", () => {
+    const rel = workflow("release.yml");
+    expect(rel).toContain('select(. == "apps/server")');
+    expect(rel).toContain("needs.release-please.outputs.server_tag != ''");
+    expect(rel).toContain('gh workflow run release-server.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"');
+  });
+  test("release-server.yml publishes from release-server on server-v tags, never as latest", () => {
+    const wf = workflow("release-server.yml");
+    expect(wf).toContain("environment: release-server");
+    expect(wf).toContain("startsWith(github.ref, 'refs/tags/server-v')");
+    expect(wf).toContain("gh release edit \"$TAG\" --draft=false --latest=false");
+    expect(wf).toContain("x86_64-unknown-linux-gnu");
+    expect(wf).toContain("aarch64-unknown-linux-gnu");
+  });
+  test("the desktop updater ignores server tags", () => {
+    const src = readFileSync(join(root, "apps/desktop/src/updates/mod.rs"), "utf8");
+    expect(src).not.toContain("server-v");
+  });
+  test("version-check accepts server-v<version> only when the server workspace and lock agree", () => {
+    const dir = mkdtempSync(join(tmpdir(), "version-check-server-"));
+    mkdirSync(join(dir, "apps/server"), { recursive: true });
+    writeFileSync(
+      join(dir, "apps/server/Cargo.lock"),
+      `version = 4\n\n[[package]]\nname = "parla_server"\nversion = "1.2.3"\n\n[[package]]\nname = "parla_server_ext"\nversion = "1.2.3"\n`,
+    );
+    const meta = (v: string) => ({
+      workspace_members: ["a", "b"],
+      packages: [
+        { id: "a", name: "parla_server", version: v },
+        { id: "b", name: "parla_server_ext", version: "1.2.3" },
+      ],
+    });
+    const run = (v: string, tag: string) => {
+      const saved = join(dir, "metadata.json");
+      writeFileSync(saved, JSON.stringify(meta(v)));
+      const p = Bun.spawnSync(
+        ["env", `PARLA_CARGO_METADATA_FILE=${saved}`, join(root, "mise-tasks/release/version-check"), tag],
+        { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      );
+      return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
+    };
+    expect(run("1.2.3", "server-v1.2.3").code).toBe(0);
+    expect(run("1.2.3", "server-v1.2.4").code).toBe(1);
+    expect(run("1.2.2", "server-v1.2.3").code).toBe(1);
   });
 });

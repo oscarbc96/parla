@@ -1,0 +1,24 @@
+title = "Parla gitleaks config"
+
+[extend]
+useDefault = true
+
+# Narrow allowlist: public test vectors and lockfile checksums that match the
+# generic-api-key entropy rule. Nothing else is exempt.
+[[allowlists]]
+description = "RFC 9605 / SFrame public test vectors and the RFC 6455 sample nonce"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''crates/core/call_crypto/tests/(rfc9605_vectors|vectors)\.(json|rs)$''',
+  '''apps/server/tests/calls_media\.rs$''',
+]
+
+[[allowlists]]
+description = "Cargo lockfile package checksums"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''apps/server/Cargo\.lock$''',
+  '''apps/call-guest/Cargo\.lock$''',
+]

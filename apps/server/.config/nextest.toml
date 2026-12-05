@@ -1,0 +1,7 @@
+# Tests that measure wall-clock time. On a loaded machine they can miss
+# their budget, so they run alone and get retries; every other test fails
+# on the first run.
+[[profile.default.overrides]]
+filter = 'test(unknown_users_cost_the_same_work) | test(a_huge_body_is_cut_before_it_is_rendered)'
+retries = 2
+threads-required = "num-cpus"

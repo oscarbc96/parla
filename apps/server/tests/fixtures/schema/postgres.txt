@@ -1,0 +1,1907 @@
+extension plpgsql
+relation activity | r
+relation activity_document | i
+relation activity_id_key | i
+relation activity_pkey | i
+relation activity_seq_seq | S
+relation activity_user | i
+relation analytics_conv | r
+relation analytics_conv_pkey | i
+relation analytics_daily | r
+relation analytics_daily_pkey | i
+relation analytics_members | r
+relation analytics_members_pkey | i
+relation app_grants | r
+relation app_grants_pkey | i
+relation app_grants_token_hash_key | i
+relation app_grants_user | i
+relation app_grants_ws | i
+relation auth_settings | r
+relation auth_settings_pkey | i
+relation auth_state | r
+relation auth_state_expires | i
+relation auth_state_pkey | i
+relation auth_throttle | r
+relation auth_throttle_last | i
+relation auth_throttle_pkey | i
+relation auth_tokens | r
+relation auth_tokens_expires | i
+relation auth_tokens_pkey | i
+relation auth_tokens_rowid_seq | S
+relation auto_assistants | r
+relation auto_assistants_pkey | i
+relation auto_replies | r
+relation auto_replies_phrase | i
+relation auto_replies_pkey | i
+relation blob_gc | r
+relation blob_gc_pkey | i
+relation bookmark_folders | r
+relation bookmark_folders_conversation | i
+relation bookmark_folders_pkey | i
+relation bookmarks | r
+relation bookmarks_conversation | i
+relation bookmarks_order | i
+relation bookmarks_pkey | i
+relation bot_homes | r
+relation bot_homes_pkey | i
+relation bot_shortcuts | r
+relation bot_shortcuts_pkey | i
+relation bot_shortcuts_ws | i
+relation bots | r
+relation bots_pkey | i
+relation bots_workspace | i
+relation call_guest_links | r
+relation call_guest_links_call | i
+relation call_guest_links_code_hash_key | i
+relation call_guest_links_pkey | i
+relation call_guests | r
+relation call_guests_call | i
+relation call_guests_pkey | i
+relation call_guests_secret_hash_key | i
+relation call_notes | r
+relation call_notes_document | i
+relation call_notes_pkey | i
+relation call_participants | r
+relation call_participants_pkey | i
+relation call_participants_user | i
+relation call_question_votes | r
+relation call_question_votes_call | i
+relation call_question_votes_pkey | i
+relation call_questions | r
+relation call_questions_call | i
+relation call_questions_pkey | i
+relation call_rings | r
+relation call_rings_pkey | i
+relation call_roles | r
+relation call_roles_pkey | i
+relation calls | r
+relation calls_active | i
+relation calls_pkey | i
+relation calls_workspace | i
+relation commands | r
+relation commands_bot | i
+relation commands_pkey | i
+relation conversation_members | r
+relation conversation_members_pkey | i
+relation conversation_members_user | i
+relation conversation_posters | r
+relation conversation_posters_pkey | i
+relation conversations | r
+relation conversations_direct_key_key | i
+relation conversations_general | i
+relation conversations_name | i
+relation conversations_pkey | i
+relation conversations_workspace | i
+relation credentials | r
+relation credentials_rowid | i
+relation credentials_rowid_seq | S
+relation credentials_user | i
+relation deleted_memberships | r
+relation deleted_memberships_pkey | i
+relation device_activity | r
+relation device_activity_pkey | i
+relation device_activity_user | i
+relation devices | r
+relation devices_pkey | i
+relation devices_user | i
+relation dnd | r
+relation dnd_pkey | i
+relation dnd_vips | r
+relation dnd_vips_pkey | i
+relation document_comments | r
+relation document_comments_document | i
+relation document_comments_id_key | i
+relation document_comments_pkey | i
+relation document_comments_seq_seq | S
+relation document_editors | r
+relation document_editors_pkey | i
+relation document_mentions | r
+relation document_mentions_pkey | i
+relation document_revisions | r
+relation document_revisions_pkey | i
+relation document_shares | r
+relation document_shares_conversation | i
+relation document_shares_everyone | i
+relation document_shares_pkey | i
+relation document_shares_target_conv | i
+relation document_shares_target_user | i
+relation document_shares_user | i
+relation documents | r
+relation documents_author | i
+relation documents_channel | i
+relation documents_fts | r
+relation documents_fts_pkey | i
+relation documents_fts_tsv | i
+relation documents_pkey | i
+relation documents_rowid | i
+relation documents_rowid_seq | S
+relation documents_updated | i
+relation documents_uuid | i
+relation drafts | r
+relation drafts_conversation | i
+relation drafts_id_key | i
+relation drafts_listing | i
+relation drafts_pkey | i
+relation email_addresses | r
+relation email_addresses_live | i
+relation email_addresses_pkey | i
+relation email_addresses_secret_hash_key | i
+relation email_addresses_workspace | i
+relation email_pending | r
+relation email_pending_pkey | i
+relation email_post_seen | r
+relation email_post_seen_pkey | i
+relation emoji | r
+relation emoji_file | i
+relation emoji_pkey | i
+relation enc_keys | r
+relation enc_keys_pkey | i
+relation events | r
+relation events_pkey | i
+relation export_jobs | r
+relation export_jobs_pkey | i
+relation export_jobs_requester | i
+relation export_jobs_schedule | i
+relation export_schedules | r
+relation export_schedules_pkey | i
+relation export_schedules_workspace | i
+relation file_clips | r
+relation file_clips_pkey | i
+relation file_config | r
+relation file_config_pkey | i
+relation file_previews | r
+relation file_previews_blob | i
+relation file_previews_pkey | i
+relation file_snippets | r
+relation file_snippets_pkey | i
+relation file_text | r
+relation file_text_pkey | i
+relation file_thumbs | r
+relation file_thumbs_key | i
+relation file_thumbs_pkey | i
+relation files | r
+relation files_idem | i
+relation files_pkey | i
+relation files_sha | i
+relation files_state | i
+relation files_workspace | i
+relation forms | r
+relation forms_expires | i
+relation forms_live_view | i
+relation forms_pkey | i
+relation forms_stack | i
+relation forms_view | i
+relation groups | r
+relation groups_pkey | i
+relation groups_workspace | i
+relation idempotency | r
+relation idempotency_created | i
+relation idempotency_pkey | i
+relation import_map | r
+relation import_map_local | i
+relation import_map_pkey | i
+relation integration_clients | r
+relation integration_clients_pkey | i
+relation integration_clients_ws | i
+relation integration_log | r
+relation integration_log_pkey | i
+relation integration_log_ws | i
+relation integration_requests | r
+relation integration_requests_pkey | i
+relation integration_requests_requester | i
+relation integration_requests_workspace | i
+relation integrations | r
+relation integrations_client | i
+relation integrations_pkey | i
+relation invite_requests | r
+relation invite_requests_pkey | i
+relation invite_requests_ws | i
+relation invites | r
+relation invites_pkey | i
+relation invites_token_hash_key | i
+relation jobs | r
+relation jobs_dedupe | i
+relation jobs_due | i
+relation jobs_held_user | i
+relation jobs_pkey | i
+relation link_cards | r
+relation link_cards_pkey | i
+relation link_domains | r
+relation link_domains_bot | i
+relation link_domains_pkey | i
+relation list_card_order | r
+relation list_card_order_pkey | i
+relation list_card_order_row | i
+relation list_imports | r
+relation list_imports_pkey | i
+relation list_imports_workspace | i
+relation list_row_comments | r
+relation list_row_comments_id_key | i
+relation list_row_comments_list | i
+relation list_row_comments_pkey | i
+relation list_row_comments_row | i
+relation list_row_comments_seq_seq | S
+relation list_row_follows | r
+relation list_row_follows_list | i
+relation list_row_follows_pkey | i
+relation list_row_follows_user | i
+relation list_rows | r
+relation list_rows_fts | r
+relation list_rows_fts_pkey | i
+relation list_rows_fts_tsv | i
+relation list_rows_list | i
+relation list_rows_pkey | i
+relation list_rows_rowid | i
+relation list_rows_rowid_seq | S
+relation list_shares | r
+relation list_shares_conversation | i
+relation list_shares_pkey | i
+relation list_shares_target_conv | i
+relation list_shares_user | i
+relation lists | r
+relation lists_conversation | i
+relation lists_fts | r
+relation lists_fts_pkey | i
+relation lists_fts_tsv | i
+relation lists_pkey | i
+relation lists_rowid | i
+relation lists_rowid_seq | S
+relation lists_updated | i
+relation lists_uuid | i
+relation memberships | r
+relation memberships_pkey | i
+relation memberships_user | i
+relation memberships_workspace | i
+relation message_files | r
+relation message_files_file | i
+relation message_files_pkey | i
+relation message_mentions | r
+relation message_mentions_pkey | i
+relation message_mentions_user | i
+relation message_mentions_user_conv | i
+relation messages | r
+relation messages_pkey | i
+relation messages_thread | i
+relation messages_uuid_key | i
+relation notified_anyway | r
+relation notified_anyway_pkey | i
+relation notify_anyway_windows | r
+relation notify_anyway_windows_pkey | i
+relation oauth_codes | r
+relation oauth_codes_expires | i
+relation oauth_codes_pkey | i
+relation org | r
+relation org_pkey | i
+relation passkeys | r
+relation passkeys_pkey | i
+relation passkeys_user | i
+relation pats | r
+relation pats_hash_key | i
+relation pats_pkey | i
+relation pats_user | i
+relation pins | r
+relation pins_listing | i
+relation pins_pkey | i
+relation poll_options | r
+relation poll_options_pkey | i
+relation poll_votes | r
+relation poll_votes_option | i
+relation poll_votes_pkey | i
+relation polls | r
+relation polls_message | i
+relation polls_pkey | i
+relation preview_images | r
+relation preview_images_pkey | i
+relation preview_settings | r
+relation preview_settings_pkey | i
+relation public_links | r
+relation public_links_file_key | i
+relation public_links_pkey | i
+relation push_devices | r
+relation push_devices_pkey | i
+relation push_devices_user_token_hash_key | i
+relation reactions | r
+relation reactions_pkey | i
+relation reminders | r
+relation reminders_creator | i
+relation reminders_due | i
+relation reminders_pkey | i
+relation reminders_user | i
+relation response_handles | r
+relation response_handles_expires | i
+relation response_handles_pkey | i
+relation saved | r
+relation saved_listing | i
+relation saved_pkey | i
+relation scheduled | r
+relation scheduled_due | i
+relation scheduled_pkey | i
+relation scheduled_user | i
+relation schema_applied | r
+relation schema_applied_pkey | i
+relation schema_meta | r
+relation schema_meta_pkey | i
+relation search_docs | r
+relation search_docs_file | i
+relation search_docs_id_seq | S
+relation search_docs_key | i
+relation search_docs_pkey | i
+relation search_fts | r
+relation search_fts_pkey | i
+relation search_fts_tsv | i
+relation section_items | r
+relation section_items_conversation | i
+relation section_items_pkey | i
+relation section_items_section | i
+relation sections | r
+relation sections_pkey | i
+relation sections_user | i
+relation sign_in_records | r
+relation sign_in_records_at | i
+relation sign_in_records_pkey | i
+relation sign_in_records_user | i
+relation stars | r
+relation stars_conversation | i
+relation stars_pkey | i
+relation status | r
+relation status_expires | i
+relation status_pkey | i
+relation sub_deliveries | r
+relation sub_deliveries_pkey | i
+relation sub_deliveries_sub | i
+relation subscriptions | r
+relation subscriptions_active | i
+relation subscriptions_bot | i
+relation subscriptions_pkey | i
+relation templates | r
+relation templates_pkey | i
+relation templates_workspace | i
+relation thread_followers | r
+relation thread_followers_pkey | i
+relation thread_followers_user | i
+relation tokens | r
+relation tokens_device | i
+relation tokens_expires | i
+relation tokens_pkey | i
+relation upload_tokens | r
+relation upload_tokens_expires | i
+relation upload_tokens_pkey | i
+relation user_field_values | r
+relation user_field_values_pkey | i
+relation user_group_channels | r
+relation user_group_channels_conversation | i
+relation user_group_channels_pkey | i
+relation user_group_members | r
+relation user_group_members_pkey | i
+relation user_groups | r
+relation user_groups_pkey | i
+relation user_groups_workspace_handle_key | i
+relation user_prefs | r
+relation user_prefs_pkey | i
+relation user_security | r
+relation user_security_pkey | i
+relation user_settings | r
+relation user_settings_pkey | i
+relation user_settings_value | i
+relation users | r
+relation users_email_key | i
+relation users_handle_key | i
+relation users_pkey | i
+relation web_sessions | r
+relation web_sessions_addr | i
+relation web_sessions_expires | i
+relation web_sessions_pkey | i
+relation web_sessions_rowid_seq | S
+relation web_sessions_user | i
+relation webhooks | r
+relation webhooks_pkey | i
+relation wf_channels | r
+relation wf_channels_owner | i
+relation workflow_app_steps | r
+relation workflow_app_steps_pkey | i
+relation workflow_bots | r
+relation workflow_bots_pkey | i
+relation workflow_posts | r
+relation workflow_posts_pkey | i
+relation workflow_runs | r
+relation workflow_runs_actor | i
+relation workflow_runs_pkey | i
+relation workflow_runs_wf | i
+relation workflow_versions | r
+relation workflow_versions_pkey | i
+relation workflow_waits | r
+relation workflow_waits_bot | i
+relation workflow_waits_message | i
+relation workflow_waits_pkey | i
+relation workflow_waits_run | i
+relation workflows | r
+relation workflows_hook | i
+relation workflows_owner | i
+relation workflows_pkey | i
+relation workflows_trigger | i
+relation workflows_ws | i
+relation workspaces | r
+relation workspaces_pkey | i
+column activity | 1 | seq | bigint | not null | nextval('activity_seq_seq'::regclass) | NULL | NULL | public.activity_seq_seq
+column activity | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column activity | 3 | workspace | text | not null | NULL | NULL | NULL | NULL
+column activity | 4 | user | text | not null | NULL | NULL | NULL | NULL
+column activity | 5 | type | text | not null | NULL | NULL | NULL | NULL
+column activity | 6 | conversation | text | not null | NULL | NULL | NULL | NULL
+column activity | 7 | ts | bigint | not null | 0 | NULL | NULL | NULL
+column activity | 8 | thread_root | bigint | null | NULL | NULL | NULL | NULL
+column activity | 9 | actor | text | null | NULL | NULL | NULL | NULL
+column activity | 10 | detail | text | null | NULL | NULL | NULL | NULL
+column activity | 11 | created | bigint | not null | NULL | NULL | NULL | NULL
+column activity | 12 | is_read | bigint | not null | 0 | NULL | NULL | NULL
+column activity | 13 | document | text | null | NULL | NULL | NULL | NULL
+column activity | 14 | comment | text | null | NULL | NULL | NULL | NULL
+column activity | 15 | list | text | null | NULL | NULL | NULL | NULL
+column activity | 16 | list_row | text | null | NULL | NULL | NULL | NULL
+column activity | 17 | reminder | text | null | NULL | NULL | NULL | NULL
+column analytics_conv | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column analytics_conv | 2 | day | bigint | not null | NULL | NULL | NULL | NULL
+column analytics_conv | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column analytics_conv | 4 | msgs | bigint | not null | NULL | NULL | NULL | NULL
+column analytics_daily | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column analytics_daily | 2 | day | bigint | not null | NULL | NULL | NULL | NULL
+column analytics_daily | 3 | public_msgs | bigint | not null | 0 | NULL | NULL | NULL
+column analytics_daily | 4 | private_msgs | bigint | not null | 0 | NULL | NULL | NULL
+column analytics_daily | 5 | direct_msgs | bigint | not null | 0 | NULL | NULL | NULL
+column analytics_daily | 6 | files | bigint | not null | 0 | NULL | NULL | NULL
+column analytics_daily | 7 | bytes | bigint | not null | 0 | NULL | NULL | NULL
+column analytics_members | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column analytics_members | 2 | day | bigint | not null | NULL | NULL | NULL | NULL
+column analytics_members | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column analytics_members | 4 | msgs | bigint | not null | NULL | NULL | NULL | NULL
+column app_grants | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 3 | client | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 4 | user | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 5 | scopes | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 6 | token_hash | text | not null | NULL | NULL | NULL | NULL
+column app_grants | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column app_grants | 8 | last_used | bigint | null | NULL | NULL | NULL | NULL
+column app_grants | 9 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column auth_settings | 1 | key | text | not null | NULL | NULL | NULL | NULL
+column auth_settings | 2 | value | text | not null | NULL | NULL | NULL | NULL
+column auth_state | 1 | kind | text | not null | NULL | NULL | NULL | NULL
+column auth_state | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column auth_state | 3 | value | text | not null | NULL | NULL | NULL | NULL
+column auth_state | 4 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 2 | fails | bigint | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 3 | locked_until | bigint | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 4 | last_at | bigint | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 5 | provisional | bigint | not null | NULL | NULL | NULL | NULL
+column auth_throttle | 6 | prov_at | bigint | not null | NULL | NULL | NULL | NULL
+column auth_tokens | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column auth_tokens | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column auth_tokens | 3 | user | text | null | NULL | NULL | NULL | NULL
+column auth_tokens | 4 | payload | text | not null | ''::text | NULL | NULL | NULL
+column auth_tokens | 5 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column auth_tokens | 6 | rowid | bigint | not null | NULL | a | NULL | public.auth_tokens_rowid_seq
+column auto_assistants | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column auto_assistants | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 3 | phrase | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 4 | phrase_lc | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 5 | reply | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 6 | created_by | text | not null | NULL | NULL | NULL | NULL
+column auto_replies | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column blob_gc | 1 | key | text | not null | NULL | NULL | NULL | NULL
+column bookmark_folders | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column bookmark_folders | 2 | conversation | text | not null | NULL | NULL | NULL | NULL
+column bookmark_folders | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column bookmark_folders | 4 | position | bigint | not null | 0 | NULL | NULL | NULL
+column bookmarks | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column bookmarks | 2 | conversation | text | not null | NULL | NULL | NULL | NULL
+column bookmarks | 3 | title | text | not null | NULL | NULL | NULL | NULL
+column bookmarks | 4 | url | text | not null | NULL | NULL | NULL | NULL
+column bookmarks | 5 | emoji | text | null | NULL | NULL | NULL | NULL
+column bookmarks | 6 | position | bigint | not null | 0 | NULL | NULL | NULL
+column bookmarks | 7 | folder | text | null | NULL | NULL | NULL | NULL
+column bot_homes | 1 | bot | text | not null | NULL | NULL | NULL | NULL
+column bot_homes | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column bot_homes | 3 | content_json | text | not null | NULL | NULL | NULL | NULL
+column bot_homes | 4 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 2 | bot | text | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 3 | id | text | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 4 | kind | text | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 5 | name | text | not null | NULL | NULL | NULL | NULL
+column bot_shortcuts | 6 | description | text | not null | ''::text | NULL | NULL | NULL
+column bot_shortcuts | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column bots | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column bots | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column bots | 3 | owner | text | not null | NULL | NULL | NULL | NULL
+column bots | 4 | description | text | not null | ''::text | NULL | NULL | NULL
+column bots | 5 | avatar_file | text | null | NULL | NULL | NULL | NULL
+column bots | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column bots | 7 | deleted | bigint | not null | 0 | NULL | NULL | NULL
+column call_guest_links | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 2 | call | text | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 3 | code_hash | text | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 4 | creator | text | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 6 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 7 | uses | bigint | not null | 0 | NULL | NULL | NULL
+column call_guest_links | 8 | max_uses | bigint | not null | NULL | NULL | NULL | NULL
+column call_guest_links | 9 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column call_guest_links | 10 | lobby | bigint | not null | 1 | NULL | NULL | NULL
+column call_guests | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 2 | call | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 3 | link | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 4 | display_name | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 5 | secret_hash | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 6 | state | text | not null | NULL | NULL | NULL | NULL
+column call_guests | 7 | admitted_by | text | null | NULL | NULL | NULL | NULL
+column call_guests | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column call_guests | 9 | hand | bigint | not null | 0 | NULL | NULL | NULL
+column call_guests | 10 | hand_ts | bigint | not null | 0 | NULL | NULL | NULL
+column call_guests | 11 | flags_at | bigint | not null | 0 | NULL | NULL | NULL
+column call_notes | 1 | call | text | not null | NULL | NULL | NULL | NULL
+column call_notes | 2 | document | text | not null | NULL | NULL | NULL | NULL
+column call_participants | 1 | call | text | not null | NULL | NULL | NULL | NULL
+column call_participants | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column call_participants | 3 | joined | bigint | not null | NULL | NULL | NULL | NULL
+column call_participants | 4 | left | bigint | null | NULL | NULL | NULL | NULL
+column call_participants | 5 | muted | bigint | not null | 0 | NULL | NULL | NULL
+column call_participants | 6 | camera | bigint | not null | 0 | NULL | NULL | NULL
+column call_participants | 7 | screen | bigint | not null | 0 | NULL | NULL | NULL
+column call_participants | 8 | hand | bigint | not null | 0 | NULL | NULL | NULL
+column call_participants | 9 | flags_at | bigint | not null | 0 | NULL | NULL | NULL
+column call_participants | 10 | hand_ts | bigint | not null | 0 | NULL | NULL | NULL
+column call_question_votes | 1 | call | text | not null | NULL | NULL | NULL | NULL
+column call_question_votes | 2 | question | text | not null | NULL | NULL | NULL | NULL
+column call_question_votes | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column call_questions | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column call_questions | 2 | call | text | not null | NULL | NULL | NULL | NULL
+column call_questions | 3 | author | text | not null | NULL | NULL | NULL | NULL
+column call_questions | 4 | anonymous | bigint | not null | 0 | NULL | NULL | NULL
+column call_questions | 5 | text | text | not null | NULL | NULL | NULL | NULL
+column call_questions | 6 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column call_questions | 7 | state | text | not null | 'open'::text | NULL | NULL | NULL
+column call_rings | 1 | call | text | not null | NULL | NULL | NULL | NULL
+column call_rings | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column call_rings | 3 | state | text | not null | NULL | NULL | NULL | NULL
+column call_rings | 4 | invited_by | text | null | NULL | NULL | NULL | NULL
+column call_rings | 5 | rings | bigint | not null | 1 | NULL | NULL | NULL
+column call_roles | 1 | call | text | not null | NULL | NULL | NULL | NULL
+column call_roles | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column call_roles | 3 | role | text | not null | NULL | NULL | NULL | NULL
+column calls | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column calls | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column calls | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column calls | 4 | created_by | text | not null | NULL | NULL | NULL | NULL
+column calls | 5 | name | text | null | NULL | NULL | NULL | NULL
+column calls | 6 | room | text | not null | NULL | NULL | NULL | NULL
+column calls | 7 | is_direct | bigint | not null | 0 | NULL | NULL | NULL
+column calls | 8 | started | bigint | not null | NULL | NULL | NULL | NULL
+column calls | 9 | ended | bigint | null | NULL | NULL | NULL | NULL
+column calls | 10 | outcome | text | null | NULL | NULL | NULL | NULL
+column calls | 11 | message_ts | bigint | null | NULL | NULL | NULL | NULL
+column calls | 12 | kind | text | not null | 'meeting'::text | NULL | NULL | NULL
+column calls | 13 | qa | bigint | not null | 0 | NULL | NULL | NULL
+column commands | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column commands | 2 | name | text | not null | NULL | NULL | NULL | NULL
+column commands | 3 | bot | text | not null | NULL | NULL | NULL | NULL
+column commands | 4 | description | text | not null | NULL | NULL | NULL | NULL
+column commands | 5 | usage | text | not null | ''::text | NULL | NULL | NULL
+column commands | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column conversation_members | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column conversation_members | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column conversation_members | 3 | joined | bigint | not null | NULL | NULL | NULL | NULL
+column conversation_members | 4 | last_read | bigint | not null | 0 | NULL | NULL | NULL
+column conversation_members | 5 | mentions | bigint | not null | 0 | NULL | NULL | NULL
+column conversation_members | 6 | is_open | bigint | not null | 1 | NULL | NULL | NULL
+column conversation_members | 7 | is_muted | bigint | not null | 0 | NULL | NULL | NULL
+column conversation_members | 8 | notify_level | text | not null | 'default'::text | NULL | NULL | NULL
+column conversation_members | 9 | role | text | not null | 'member'::text | NULL | NULL | NULL
+column conversation_members | 10 | ignore_broadcasts | bigint | not null | 0 | NULL | NULL | NULL
+column conversation_members | 11 | push_level | text | not null | 'default'::text | NULL | NULL | NULL
+column conversation_posters | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column conversation_posters | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column conversation_posters | 3 | subject | text | not null | NULL | NULL | NULL | NULL
+column conversations | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column conversations | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column conversations | 3 | kind | text | not null | NULL | NULL | NULL | NULL
+column conversations | 4 | name | text | null | NULL | NULL | NULL | NULL
+column conversations | 5 | topic | text | not null | ''::text | NULL | NULL | NULL
+column conversations | 6 | purpose | text | not null | ''::text | NULL | NULL | NULL
+column conversations | 7 | group_id | text | null | NULL | NULL | NULL | NULL
+column conversations | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column conversations | 9 | creator | text | null | NULL | NULL | NULL | NULL
+column conversations | 10 | archived | bigint | not null | 0 | NULL | NULL | NULL
+column conversations | 11 | last_ts | bigint | not null | 0 | NULL | NULL | NULL
+column conversations | 12 | direct_key | text | null | NULL | NULL | NULL | NULL
+column conversations | 13 | is_general | bigint | not null | 0 | NULL | NULL | NULL
+column conversations | 14 | posting | text | not null | 'everyone'::text | NULL | NULL | NULL
+column conversations | 15 | is_default | bigint | not null | 0 | NULL | NULL | NULL
+column conversations | 16 | retention_days | bigint | null | NULL | NULL | NULL | NULL
+column conversations | 17 | thread_replies | bigint | not null | 0 | NULL | NULL | NULL
+column conversations | 18 | calls_allowed | bigint | not null | 1 | NULL | NULL | NULL
+column conversations | 19 | broadcast | text | not null | 'everyone'::text | NULL | NULL | NULL
+column credentials | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column credentials | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column credentials | 3 | data | text | not null | NULL | NULL | NULL | NULL
+column credentials | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column credentials | 5 | rowid | bigint | not null | NULL | a | NULL | public.credentials_rowid_seq
+column deleted_memberships | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column deleted_memberships | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column deleted_memberships | 3 | role | text | not null | NULL | NULL | NULL | NULL
+column deleted_memberships | 4 | joined | bigint | not null | NULL | NULL | NULL | NULL
+column deleted_memberships | 5 | expires | bigint | null | NULL | NULL | NULL | NULL
+column deleted_memberships | 6 | guest_kind | text | not null | 'multi'::text | NULL | NULL | NULL
+column deleted_memberships | 7 | guest_conv | text | null | NULL | NULL | NULL | NULL
+column device_activity | 1 | device | text | not null | NULL | NULL | NULL | NULL
+column device_activity | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column device_activity | 3 | active | bigint | not null | NULL | NULL | NULL | NULL
+column devices | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column devices | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column devices | 3 | name | text | not null | ''::text | NULL | NULL | NULL
+column devices | 4 | kind | text | not null | ''::text | NULL | NULL | NULL
+column devices | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column devices | 6 | last_seen | bigint | null | NULL | NULL | NULL | NULL
+column devices | 7 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column devices | 8 | call_identity | text | null | NULL | NULL | NULL | NULL
+column dnd | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column dnd | 2 | snooze_until | bigint | null | NULL | NULL | NULL | NULL
+column dnd | 3 | schedule_json | text | null | NULL | NULL | NULL | NULL
+column dnd | 4 | allow_notify_anyway | bigint | not null | 1 | NULL | NULL | NULL
+column dnd | 5 | snooze_started | bigint | null | NULL | NULL | NULL | NULL
+column dnd_vips | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column dnd_vips | 2 | vip | text | not null | NULL | NULL | NULL | NULL
+column document_comments | 1 | seq | bigint | not null | nextval('document_comments_seq_seq'::regclass) | NULL | NULL | public.document_comments_seq_seq
+column document_comments | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column document_comments | 3 | document | text | not null | NULL | NULL | NULL | NULL
+column document_comments | 4 | author | text | not null | NULL | NULL | NULL | NULL
+column document_comments | 5 | text | text | not null | NULL | NULL | NULL | NULL
+column document_comments | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column document_comments | 7 | edited | bigint | null | NULL | NULL | NULL | NULL
+column document_comments | 8 | resolved_by | text | null | NULL | NULL | NULL | NULL
+column document_comments | 9 | resolved_at | bigint | null | NULL | NULL | NULL | NULL
+column document_comments | 10 | mentions_json | text | not null | '[]'::text | NULL | NULL | NULL
+column document_editors | 1 | document | text | not null | NULL | NULL | NULL | NULL
+column document_editors | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column document_mentions | 1 | document | text | not null | NULL | NULL | NULL | NULL
+column document_mentions | 2 | source | text | not null | NULL | NULL | NULL | NULL
+column document_mentions | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column document_revisions | 1 | document | text | not null | NULL | NULL | NULL | NULL
+column document_revisions | 2 | revision | bigint | not null | NULL | NULL | NULL | NULL
+column document_revisions | 3 | author | text | not null | NULL | NULL | NULL | NULL
+column document_revisions | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column document_revisions | 5 | content_json | text | not null | NULL | NULL | NULL | NULL
+column document_revisions | 6 | size | bigint | not null | NULL | NULL | NULL | NULL
+column document_revisions | 7 | block_meta | text | not null | ''::text | NULL | NULL | NULL
+column document_revisions | 8 | ops_json | text | not null | ''::text | NULL | NULL | NULL
+column document_revisions | 9 | client_op | text | not null | ''::text | NULL | NULL | NULL
+column document_shares | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column document_shares | 2 | document | text | not null | NULL | NULL | NULL | NULL
+column document_shares | 3 | user | text | null | NULL | NULL | NULL | NULL
+column document_shares | 4 | conversation | text | null | NULL | NULL | NULL | NULL
+column document_shares | 5 | permission | text | not null | NULL | NULL | NULL | NULL
+column document_shares | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column document_shares | 7 | everyone | bigint | not null | 0 | NULL | NULL | NULL
+column documents | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column documents | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column documents | 3 | title | text | not null | NULL | NULL | NULL | NULL
+column documents | 4 | conversation | text | null | NULL | NULL | NULL | NULL
+column documents | 5 | author | text | not null | NULL | NULL | NULL | NULL
+column documents | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column documents | 7 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column documents | 8 | updated_by | text | not null | NULL | NULL | NULL | NULL
+column documents | 9 | revision | bigint | not null | NULL | NULL | NULL | NULL
+column documents | 10 | content_json | text | not null | NULL | NULL | NULL | NULL
+column documents | 11 | body | text | not null | ''::text | NULL | NULL | NULL
+column documents | 12 | size | bigint | not null | NULL | NULL | NULL | NULL
+column documents | 13 | rowid | bigint | not null | NULL | a | NULL | public.documents_rowid_seq
+column documents | 14 | block_meta | text | not null | ''::text | NULL | NULL | NULL
+column documents | 15 | uuid | text | null | NULL | NULL | NULL | NULL
+column documents | 16 | edit_mode | text | not null | 'members'::text | NULL | NULL | NULL
+column documents | 17 | share_by | text | not null | 'author'::text | NULL | NULL | NULL
+column documents_fts | 1 | rowid | bigint | not null | NULL | NULL | NULL | NULL
+column documents_fts | 2 | title | text | not null | NULL | NULL | NULL | NULL
+column documents_fts | 3 | body | text | not null | NULL | NULL | NULL | NULL
+column documents_fts | 4 | tsv | tsvector | null | (setweight(to_tsvector('simple'::regconfig, search_fold(title)), 'A'::"char") || setweight(to_tsvector('simple'::regconfig, search_fold(body)), 'B'::"char")) | NULL | s | NULL
+column drafts | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column drafts | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column drafts | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column drafts | 4 | conversation | text | not null | NULL | NULL | NULL | NULL
+column drafts | 5 | thread_root | bigint | not null | 0 | NULL | NULL | NULL
+column drafts | 6 | content_json | text | null | NULL | NULL | NULL | NULL
+column drafts | 7 | text | text | not null | ''::text | NULL | NULL | NULL
+column drafts | 8 | files_json | text | not null | '[]'::text | NULL | NULL | NULL
+column drafts | 9 | revision | bigint | not null | NULL | NULL | NULL | NULL
+column drafts | 10 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column email_addresses | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column email_addresses | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column email_addresses | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column email_addresses | 4 | created_by | text | not null | NULL | NULL | NULL | NULL
+column email_addresses | 5 | secret_hash | text | not null | NULL | NULL | NULL | NULL
+column email_addresses | 6 | allow_bulk | bigint | not null | 0 | NULL | NULL | NULL
+column email_addresses | 7 | disabled | bigint | not null | 0 | NULL | NULL | NULL
+column email_addresses | 8 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column email_addresses | 9 | created | bigint | not null | NULL | NULL | NULL | NULL
+column email_addresses | 10 | last_used | bigint | null | NULL | NULL | NULL | NULL
+column email_pending | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column email_pending | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column email_pending | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column email_pending | 4 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column email_pending | 5 | kind | text | not null | NULL | NULL | NULL | NULL
+column email_post_seen | 1 | address | text | not null | NULL | NULL | NULL | NULL
+column email_post_seen | 2 | message_id | text | not null | NULL | NULL | NULL | NULL
+column email_post_seen | 3 | seen | bigint | not null | NULL | NULL | NULL | NULL
+column emoji | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column emoji | 2 | name | text | not null | NULL | NULL | NULL | NULL
+column emoji | 3 | file | text | null | NULL | NULL | NULL | NULL
+column emoji | 4 | alias_for | text | null | NULL | NULL | NULL | NULL
+column emoji | 5 | creator | text | null | NULL | NULL | NULL | NULL
+column emoji | 6 | created | bigint | not null | 0 | NULL | NULL | NULL
+column enc_keys | 1 | id | bigint | not null | NULL | NULL | NULL | NULL
+column enc_keys | 2 | wrapped | bytea | not null | NULL | NULL | NULL | NULL
+column enc_keys | 3 | master_id | text | not null | NULL | NULL | NULL | NULL
+column enc_keys | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column events | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column events | 2 | seq | bigint | not null | NULL | NULL | NULL | NULL
+column events | 3 | conversation | text | null | NULL | NULL | NULL | NULL
+column events | 4 | audience | text | not null | NULL | NULL | NULL | NULL
+column events | 5 | type | text | not null | NULL | NULL | NULL | NULL
+column events | 6 | payload_json | text | not null | NULL | NULL | NULL | NULL
+column events | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column export_jobs | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column export_jobs | 2 | requester | text | not null | NULL | NULL | NULL | NULL
+column export_jobs | 3 | scope | text | not null | NULL | NULL | NULL | NULL
+column export_jobs | 4 | options_json | text | not null | '{}'::text | NULL | NULL | NULL
+column export_jobs | 5 | state | text | not null | 'queued'::text | NULL | NULL | NULL
+column export_jobs | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column export_jobs | 7 | finished | bigint | null | NULL | NULL | NULL | NULL
+column export_jobs | 8 | path | text | null | NULL | NULL | NULL | NULL
+column export_jobs | 9 | size | bigint | null | NULL | NULL | NULL | NULL
+column export_jobs | 10 | error | text | null | NULL | NULL | NULL | NULL
+column export_jobs | 11 | link_hash | text | null | NULL | NULL | NULL | NULL
+column export_jobs | 12 | link_expires | bigint | null | NULL | NULL | NULL | NULL
+column export_jobs | 13 | schedule | text | null | NULL | NULL | NULL | NULL
+column export_schedules | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column export_schedules | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column export_schedules | 3 | creator | text | not null | NULL | NULL | NULL | NULL
+column export_schedules | 4 | frequency | text | not null | NULL | NULL | NULL | NULL
+column export_schedules | 5 | no_files | bigint | not null | 0 | NULL | NULL | NULL
+column export_schedules | 6 | keep | bigint | not null | NULL | NULL | NULL | NULL
+column export_schedules | 7 | next_run | bigint | not null | NULL | NULL | NULL | NULL
+column export_schedules | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column file_clips | 1 | file | text | not null | NULL | NULL | NULL | NULL
+column file_clips | 2 | duration_ms | bigint | not null | NULL | NULL | NULL | NULL
+column file_clips | 3 | poster | text | null | NULL | NULL | NULL | NULL
+column file_clips | 4 | waveform | text | null | NULL | NULL | NULL | NULL
+column file_clips | 5 | transcript | text | null | NULL | NULL | NULL | NULL
+column file_config | 1 | id | bigint | not null | NULL | NULL | NULL | NULL
+column file_config | 2 | json | text | not null | NULL | NULL | NULL | NULL
+column file_previews | 1 | file | text | not null | NULL | NULL | NULL | NULL
+column file_previews | 2 | blob_key | text | not null | NULL | NULL | NULL | NULL
+column file_previews | 3 | mime | text | not null | NULL | NULL | NULL | NULL
+column file_previews | 4 | width | bigint | not null | NULL | NULL | NULL | NULL
+column file_previews | 5 | height | bigint | not null | NULL | NULL | NULL | NULL
+column file_previews | 6 | size | bigint | not null | NULL | NULL | NULL | NULL
+column file_snippets | 1 | file | text | not null | NULL | NULL | NULL | NULL
+column file_snippets | 2 | language | text | null | NULL | NULL | NULL | NULL
+column file_text | 1 | file | text | not null | NULL | NULL | NULL | NULL
+column file_text | 2 | state | text | not null | NULL | NULL | NULL | NULL
+column file_text | 3 | body | text | not null | ''::text | NULL | NULL | NULL
+column file_text | 4 | excerpt | text | null | NULL | NULL | NULL | NULL
+column file_text | 5 | pages | bigint | null | NULL | NULL | NULL | NULL
+column file_text | 6 | indexed | bigint | not null | NULL | NULL | NULL | NULL
+column file_text | 7 | tries | bigint | not null | 0 | NULL | NULL | NULL
+column file_thumbs | 1 | sha256 | text | not null | NULL | NULL | NULL | NULL
+column file_thumbs | 2 | width | bigint | not null | NULL | NULL | NULL | NULL
+column file_thumbs | 3 | thumb_key | text | not null | NULL | NULL | NULL | NULL
+column file_thumbs | 4 | out_w | bigint | not null | NULL | NULL | NULL | NULL
+column file_thumbs | 5 | out_h | bigint | not null | NULL | NULL | NULL | NULL
+column file_thumbs | 6 | mime | text | not null | NULL | NULL | NULL | NULL
+column files | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column files | 2 | uploader | text | null | NULL | NULL | NULL | NULL
+column files | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column files | 4 | title | text | null | NULL | NULL | NULL | NULL
+column files | 5 | mime | text | not null | 'application/octet-stream'::text | NULL | NULL | NULL
+column files | 6 | size | bigint | not null | 0 | NULL | NULL | NULL
+column files | 7 | kind | text | not null | 'file'::text | NULL | NULL | NULL
+column files | 8 | blob_key | text | null | NULL | NULL | NULL | NULL
+column files | 9 | sha256 | text | null | NULL | NULL | NULL | NULL
+column files | 10 | width | bigint | null | NULL | NULL | NULL | NULL
+column files | 11 | height | bigint | null | NULL | NULL | NULL | NULL
+column files | 12 | duration_ms | bigint | null | NULL | NULL | NULL | NULL
+column files | 13 | state | text | not null | 'pending'::text | NULL | NULL | NULL
+column files | 14 | created | bigint | not null | NULL | NULL | NULL | NULL
+column files | 15 | deleted | bigint | not null | 0 | NULL | NULL | NULL
+column files | 16 | workspace | text | null | NULL | NULL | NULL | NULL
+column files | 17 | preview | text | null | NULL | NULL | NULL | NULL
+column files | 18 | idem_key | text | null | NULL | NULL | NULL | NULL
+column files | 19 | idem_hash | text | null | NULL | NULL | NULL | NULL
+column forms | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column forms | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column forms | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column forms | 4 | kind | text | not null | NULL | NULL | NULL | NULL
+column forms | 5 | target | text | not null | NULL | NULL | NULL | NULL
+column forms | 6 | conversation | text | not null | ''::text | NULL | NULL | NULL
+column forms | 7 | title | text | not null | NULL | NULL | NULL | NULL
+column forms | 8 | fields_json | text | not null | NULL | NULL | NULL | NULL
+column forms | 9 | submit_label | text | not null | ''::text | NULL | NULL | NULL
+column forms | 10 | meta_json | text | not null | '{}'::text | NULL | NULL | NULL
+column forms | 11 | state | text | not null | 'open'::text | NULL | NULL | NULL
+column forms | 12 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column forms | 13 | created | bigint | not null | NULL | NULL | NULL | NULL
+column forms | 14 | view_id | text | not null | ''::text | NULL | NULL | NULL
+column forms | 15 | stack_id | text | not null | ''::text | NULL | NULL | NULL
+column forms | 16 | depth | bigint | not null | 1 | NULL | NULL | NULL
+column forms | 17 | view_hash | text | not null | ''::text | NULL | NULL | NULL
+column groups | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column groups | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column groups | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column groups | 4 | position | bigint | not null | 0 | NULL | NULL | NULL
+column idempotency | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column idempotency | 2 | key | text | not null | NULL | NULL | NULL | NULL
+column idempotency | 3 | request_hash | text | not null | NULL | NULL | NULL | NULL
+column idempotency | 4 | response_json | text | not null | NULL | NULL | NULL | NULL
+column idempotency | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column import_map | 1 | source | text | not null | NULL | NULL | NULL | NULL
+column import_map | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column import_map | 3 | source_id | text | not null | NULL | NULL | NULL | NULL
+column import_map | 4 | local_id | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 4 | description | text | not null | ''::text | NULL | NULL | NULL
+column integration_clients | 5 | redirect_uris | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 6 | scopes | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 7 | secret_hash | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 8 | created_by | text | not null | NULL | NULL | NULL | NULL
+column integration_clients | 9 | created | bigint | not null | NULL | NULL | NULL | NULL
+column integration_clients | 10 | user_scopes | text | not null | ''::text | NULL | NULL | NULL
+column integration_clients | 11 | approved | bigint | not null | 0 | NULL | NULL | NULL
+column integration_log | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 3 | at | bigint | not null | NULL | NULL | NULL | NULL
+column integration_log | 4 | actor | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 5 | kind | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 6 | target_kind | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 7 | target_id | text | not null | NULL | NULL | NULL | NULL
+column integration_log | 8 | target_name | text | not null | ''::text | NULL | NULL | NULL
+column integration_requests | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column integration_requests | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column integration_requests | 3 | requester | text | not null | NULL | NULL | NULL | NULL
+column integration_requests | 4 | client | text | not null | NULL | NULL | NULL | NULL
+column integration_requests | 5 | scopes | text | not null | NULL | NULL | NULL | NULL
+column integration_requests | 6 | reason | text | not null | ''::text | NULL | NULL | NULL
+column integration_requests | 7 | state | text | not null | 'pending'::text | NULL | NULL | NULL
+column integration_requests | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column integration_requests | 9 | decided_by | text | null | NULL | NULL | NULL | NULL
+column integration_requests | 10 | decided_at | bigint | null | NULL | NULL | NULL | NULL
+column integration_requests | 11 | note | text | null | NULL | NULL | NULL | NULL
+column integration_requests | 12 | installation | text | null | NULL | NULL | NULL | NULL
+column integrations | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column integrations | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column integrations | 3 | client | text | not null | NULL | NULL | NULL | NULL
+column integrations | 4 | bot | text | not null | NULL | NULL | NULL | NULL
+column integrations | 5 | scopes | text | not null | NULL | NULL | NULL | NULL
+column integrations | 6 | installed_by | text | not null | NULL | NULL | NULL | NULL
+column integrations | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column invite_requests | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column invite_requests | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column invite_requests | 3 | requester | text | not null | NULL | NULL | NULL | NULL
+column invite_requests | 4 | email | text | not null | NULL | NULL | NULL | NULL
+column invite_requests | 5 | reason | text | not null | ''::text | NULL | NULL | NULL
+column invite_requests | 6 | channels_json | text | not null | '[]'::text | NULL | NULL | NULL
+column invite_requests | 7 | state | text | not null | 'pending'::text | NULL | NULL | NULL
+column invite_requests | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column invite_requests | 9 | decided_by | text | null | NULL | NULL | NULL | NULL
+column invite_requests | 10 | decided_at | bigint | null | NULL | NULL | NULL | NULL
+column invite_requests | 11 | note | text | null | NULL | NULL | NULL | NULL
+column invite_requests | 12 | invite_id | text | null | NULL | NULL | NULL | NULL
+column invites | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column invites | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column invites | 3 | email | text | null | NULL | NULL | NULL | NULL
+column invites | 4 | role | text | not null | 'member'::text | NULL | NULL | NULL
+column invites | 5 | token_hash | text | not null | NULL | NULL | NULL | NULL
+column invites | 6 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column invites | 7 | used_by | text | null | NULL | NULL | NULL | NULL
+column invites | 8 | max_uses | bigint | not null | 1 | NULL | NULL | NULL
+column invites | 9 | uses | bigint | not null | 0 | NULL | NULL | NULL
+column invites | 10 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column invites | 11 | created_by | text | null | NULL | NULL | NULL | NULL
+column invites | 12 | created | bigint | not null | 0 | NULL | NULL | NULL
+column invites | 13 | conversations_json | text | not null | '[]'::text | NULL | NULL | NULL
+column invites | 14 | guest_kind | text | not null | 'multi'::text | NULL | NULL | NULL
+column invites | 15 | resent | bigint | not null | 0 | NULL | NULL | NULL
+column invites | 16 | lifetime | bigint | null | NULL | NULL | NULL | NULL
+column invites | 17 | message | text | null | NULL | NULL | NULL | NULL
+column invites | 18 | guest_expires | bigint | null | NULL | NULL | NULL | NULL
+column jobs | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column jobs | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column jobs | 3 | due | bigint | not null | NULL | NULL | NULL | NULL
+column jobs | 4 | payload_json | text | not null | '{}'::text | NULL | NULL | NULL
+column jobs | 5 | lease_owner | text | null | NULL | NULL | NULL | NULL
+column jobs | 6 | lease_until | bigint | null | NULL | NULL | NULL | NULL
+column jobs | 7 | attempts | bigint | not null | 0 | NULL | NULL | NULL
+column jobs | 8 | dedupe_key | text | null | NULL | NULL | NULL | NULL
+column jobs | 9 | last_error | text | null | NULL | NULL | NULL | NULL
+column jobs | 10 | held_user | text | null | NULL | NULL | NULL | NULL
+column link_cards | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column link_cards | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column link_cards | 3 | url | text | not null | NULL | NULL | NULL | NULL
+column link_cards | 4 | pos | bigint | not null | NULL | NULL | NULL | NULL
+column link_cards | 5 | card_json | text | null | NULL | NULL | NULL | NULL
+column link_cards | 6 | hidden | bigint | not null | 0 | NULL | NULL | NULL
+column link_cards | 7 | fetched | bigint | not null | NULL | NULL | NULL | NULL
+column link_cards | 8 | app_bot | text | null | NULL | NULL | NULL | NULL
+column link_domains | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column link_domains | 2 | bot | text | not null | NULL | NULL | NULL | NULL
+column link_domains | 3 | domain | text | not null | NULL | NULL | NULL | NULL
+column link_domains | 4 | state | text | not null | NULL | NULL | NULL | NULL
+column link_domains | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column list_card_order | 1 | list | text | not null | NULL | NULL | NULL | NULL
+column list_card_order | 2 | view_id | text | not null | NULL | NULL | NULL | NULL
+column list_card_order | 3 | group_key | text | not null | NULL | NULL | NULL | NULL
+column list_card_order | 4 | row_id | text | not null | NULL | NULL | NULL | NULL
+column list_card_order | 5 | pos | bigint | not null | NULL | NULL | NULL | NULL
+column list_imports | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column list_imports | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column list_imports | 3 | creator | text | not null | NULL | NULL | NULL | NULL
+column list_imports | 4 | state | text | not null | NULL | NULL | NULL | NULL
+column list_imports | 5 | spec_json | text | not null | NULL | NULL | NULL | NULL
+column list_imports | 6 | list | text | null | NULL | NULL | NULL | NULL
+column list_imports | 7 | row_count | bigint | not null | 0 | NULL | NULL | NULL
+column list_imports | 8 | error | text | null | NULL | NULL | NULL | NULL
+column list_imports | 9 | created | bigint | not null | NULL | NULL | NULL | NULL
+column list_imports | 10 | finished | bigint | null | NULL | NULL | NULL | NULL
+column list_row_comments | 1 | seq | bigint | not null | nextval('list_row_comments_seq_seq'::regclass) | NULL | NULL | public.list_row_comments_seq_seq
+column list_row_comments | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 3 | list | text | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 4 | row_id | text | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 5 | author | text | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 6 | text | text | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column list_row_comments | 8 | edited | bigint | null | NULL | NULL | NULL | NULL
+column list_row_comments | 9 | content_json | text | null | NULL | NULL | NULL | NULL
+column list_row_follows | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column list_row_follows | 2 | list | text | not null | NULL | NULL | NULL | NULL
+column list_row_follows | 3 | row_id | text | not null | NULL | NULL | NULL | NULL
+column list_row_follows | 4 | user | text | not null | NULL | NULL | NULL | NULL
+column list_row_follows | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column list_rows | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column list_rows | 2 | list | text | not null | NULL | NULL | NULL | NULL
+column list_rows | 3 | cells_json | text | not null | NULL | NULL | NULL | NULL
+column list_rows | 4 | body | text | not null | ''::text | NULL | NULL | NULL
+column list_rows | 5 | revision | bigint | not null | NULL | NULL | NULL | NULL
+column list_rows | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column list_rows | 7 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column list_rows | 8 | updated_by | text | not null | NULL | NULL | NULL | NULL
+column list_rows | 9 | rowid | bigint | not null | NULL | a | NULL | public.list_rows_rowid_seq
+column list_rows | 10 | due_notified | text | null | NULL | NULL | NULL | NULL
+column list_rows | 11 | created_by | text | null | NULL | NULL | NULL | NULL
+column list_rows_fts | 1 | rowid | bigint | not null | NULL | NULL | NULL | NULL
+column list_rows_fts | 2 | body | text | not null | NULL | NULL | NULL | NULL
+column list_rows_fts | 3 | tsv | tsvector | null | to_tsvector('simple'::regconfig, search_fold(body)) | NULL | s | NULL
+column list_shares | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column list_shares | 2 | list | text | not null | NULL | NULL | NULL | NULL
+column list_shares | 3 | user | text | null | NULL | NULL | NULL | NULL
+column list_shares | 4 | conversation | text | null | NULL | NULL | NULL | NULL
+column list_shares | 5 | permission | text | not null | NULL | NULL | NULL | NULL
+column list_shares | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column lists | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column lists | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column lists | 3 | title | text | not null | NULL | NULL | NULL | NULL
+column lists | 4 | conversation | text | null | NULL | NULL | NULL | NULL
+column lists | 5 | author | text | not null | NULL | NULL | NULL | NULL
+column lists | 6 | created | bigint | not null | NULL | NULL | NULL | NULL
+column lists | 7 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column lists | 8 | updated_by | text | not null | NULL | NULL | NULL | NULL
+column lists | 9 | revision | bigint | not null | NULL | NULL | NULL | NULL
+column lists | 10 | columns_json | text | not null | NULL | NULL | NULL | NULL
+column lists | 11 | views_json | text | not null | NULL | NULL | NULL | NULL
+column lists | 12 | row_count | bigint | not null | 0 | NULL | NULL | NULL
+column lists | 13 | rowid | bigint | not null | NULL | a | NULL | public.lists_rowid_seq
+column lists | 14 | uuid | text | null | NULL | NULL | NULL | NULL
+column lists_fts | 1 | rowid | bigint | not null | NULL | NULL | NULL | NULL
+column lists_fts | 2 | title | text | not null | NULL | NULL | NULL | NULL
+column lists_fts | 3 | tsv | tsvector | null | to_tsvector('simple'::regconfig, search_fold(title)) | NULL | s | NULL
+column memberships | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column memberships | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column memberships | 3 | role | text | not null | 'member'::text | NULL | NULL | NULL
+column memberships | 4 | joined | bigint | not null | NULL | NULL | NULL | NULL
+column memberships | 5 | expires | bigint | null | NULL | NULL | NULL | NULL
+column memberships | 6 | guest_kind | text | not null | 'multi'::text | NULL | NULL | NULL
+column memberships | 7 | guest_conv | text | null | NULL | NULL | NULL | NULL
+column message_files | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column message_files | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column message_files | 3 | file | text | not null | NULL | NULL | NULL | NULL
+column message_files | 4 | position | bigint | not null | 0 | NULL | NULL | NULL
+column message_mentions | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column message_mentions | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column message_mentions | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column messages | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column messages | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column messages | 3 | uuid | text | not null | NULL | NULL | NULL | NULL
+column messages | 4 | author | text | null | NULL | NULL | NULL | NULL
+column messages | 5 | kind | text | not null | '"user"'::text | NULL | NULL | NULL
+column messages | 6 | content_json | text | null | NULL | NULL | NULL | NULL
+column messages | 7 | text | text | not null | ''::text | NULL | NULL | NULL
+column messages | 8 | thread_root | bigint | null | NULL | NULL | NULL | NULL
+column messages | 9 | broadcast | bigint | not null | 0 | NULL | NULL | NULL
+column messages | 10 | edited | bigint | null | NULL | NULL | NULL | NULL
+column messages | 11 | deleted | bigint | not null | 0 | NULL | NULL | NULL
+column messages | 12 | client_msg_id | text | null | NULL | NULL | NULL | NULL
+column messages | 13 | reply_count | bigint | not null | 0 | NULL | NULL | NULL
+column messages | 14 | latest_reply | bigint | null | NULL | NULL | NULL | NULL
+column messages | 15 | webhook | text | null | NULL | NULL | NULL | NULL
+column messages | 16 | fwd_conversation | text | null | NULL | NULL | NULL | NULL
+column messages | 17 | fwd_ts | bigint | null | NULL | NULL | NULL | NULL
+column messages | 18 | announced | text | null | NULL | NULL | NULL | NULL
+column messages | 19 | override_name | text | null | NULL | NULL | NULL | NULL
+column messages | 20 | override_icon | text | null | NULL | NULL | NULL | NULL
+column messages | 21 | metadata | text | null | NULL | NULL | NULL | NULL
+column notified_anyway | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column notified_anyway | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column notify_anyway_windows | 1 | sender | text | not null | NULL | NULL | NULL | NULL
+column notify_anyway_windows | 2 | recipient | text | not null | NULL | NULL | NULL | NULL
+column notify_anyway_windows | 3 | window_end | bigint | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 3 | challenge | text | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 4 | redirect | text | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 5 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column oauth_codes | 6 | client | text | not null | ''::text | NULL | NULL | NULL
+column oauth_codes | 7 | scope | text | not null | ''::text | NULL | NULL | NULL
+column oauth_codes | 8 | used | bigint | not null | 0 | NULL | NULL | NULL
+column oauth_codes | 9 | device | text | null | NULL | NULL | NULL | NULL
+column oauth_codes | 10 | created | bigint | not null | 0 | NULL | NULL | NULL
+column oauth_codes | 11 | method | text | not null | ''::text | NULL | NULL | NULL
+column oauth_codes | 12 | user_scopes | text | not null | ''::text | NULL | NULL | NULL
+column org | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column org | 2 | name | text | not null | NULL | NULL | NULL | NULL
+column org | 3 | icon_file | text | null | NULL | NULL | NULL | NULL
+column org | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column org | 5 | settings_json | text | not null | '{}'::text | NULL | NULL | NULL
+column passkeys | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column passkeys | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column passkeys | 3 | name | text | not null | ''::text | NULL | NULL | NULL
+column passkeys | 4 | alg | bigint | not null | NULL | NULL | NULL | NULL
+column passkeys | 5 | public_key | bytea | not null | NULL | NULL | NULL | NULL
+column passkeys | 6 | sign_count | bigint | not null | 0 | NULL | NULL | NULL
+column passkeys | 7 | user_verified | bigint | not null | 0 | NULL | NULL | NULL
+column passkeys | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column passkeys | 9 | last_used | bigint | null | NULL | NULL | NULL | NULL
+column pats | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column pats | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column pats | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column pats | 4 | prefix | text | not null | NULL | NULL | NULL | NULL
+column pats | 5 | hash | text | not null | NULL | NULL | NULL | NULL
+column pats | 6 | scopes | text | not null | NULL | NULL | NULL | NULL
+column pats | 7 | expires | bigint | null | NULL | NULL | NULL | NULL
+column pats | 8 | created | bigint | not null | NULL | NULL | NULL | NULL
+column pats | 9 | last_used | bigint | null | NULL | NULL | NULL | NULL
+column pats | 10 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column pins | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column pins | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column pins | 3 | pinned_by | text | not null | NULL | NULL | NULL | NULL
+column pins | 4 | pinned_at | bigint | not null | NULL | NULL | NULL | NULL
+column poll_options | 1 | poll | text | not null | NULL | NULL | NULL | NULL
+column poll_options | 2 | id | text | not null | NULL | NULL | NULL | NULL
+column poll_options | 3 | position | bigint | not null | NULL | NULL | NULL | NULL
+column poll_options | 4 | text | text | not null | NULL | NULL | NULL | NULL
+column poll_votes | 1 | poll | text | not null | NULL | NULL | NULL | NULL
+column poll_votes | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column poll_votes | 3 | option | text | not null | NULL | NULL | NULL | NULL
+column polls | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column polls | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column polls | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column polls | 4 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column polls | 5 | author | text | not null | NULL | NULL | NULL | NULL
+column polls | 6 | question | text | not null | NULL | NULL | NULL | NULL
+column polls | 7 | multiple | bigint | not null | NULL | NULL | NULL | NULL
+column polls | 8 | anonymous | bigint | not null | NULL | NULL | NULL | NULL
+column polls | 9 | closes_at | bigint | null | NULL | NULL | NULL | NULL
+column polls | 10 | closed | bigint | not null | 0 | NULL | NULL | NULL
+column polls | 11 | closed_at | bigint | null | NULL | NULL | NULL | NULL
+column preview_images | 1 | sha256 | text | not null | NULL | NULL | NULL | NULL
+column preview_images | 2 | mime | text | not null | NULL | NULL | NULL | NULL
+column preview_images | 3 | size | bigint | not null | NULL | NULL | NULL | NULL
+column preview_images | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column preview_settings | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column preview_settings | 2 | enabled | bigint | not null | NULL | NULL | NULL | NULL
+column public_links | 1 | token | text | not null | NULL | NULL | NULL | NULL
+column public_links | 2 | file | text | not null | NULL | NULL | NULL | NULL
+column public_links | 3 | workspace | text | not null | NULL | NULL | NULL | NULL
+column public_links | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column public_links | 5 | created_by | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 4 | platform | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 5 | token_hash | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 6 | token | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 7 | app_id | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 8 | locale | text | null | NULL | NULL | NULL | NULL
+column push_devices | 9 | device_class | text | not null | NULL | NULL | NULL | NULL
+column push_devices | 10 | created | bigint | not null | NULL | NULL | NULL | NULL
+column push_devices | 11 | session | text | null | NULL | NULL | NULL | NULL
+column reactions | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column reactions | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column reactions | 3 | emoji | text | not null | NULL | NULL | NULL | NULL
+column reactions | 4 | user | text | not null | NULL | NULL | NULL | NULL
+column reactions | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column reminders | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column reminders | 2 | creator | text | not null | NULL | NULL | NULL | NULL
+column reminders | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column reminders | 4 | text | text | not null | NULL | NULL | NULL | NULL
+column reminders | 5 | at | bigint | not null | NULL | NULL | NULL | NULL
+column reminders | 6 | recurrence | text | null | NULL | NULL | NULL | NULL
+column reminders | 7 | complete | bigint | not null | 0 | NULL | NULL | NULL
+column reminders | 8 | conversation | text | null | NULL | NULL | NULL | NULL
+column reminders | 9 | ts | bigint | null | NULL | NULL | NULL | NULL
+column reminders | 10 | workspace | text | not null | ''::text | NULL | NULL | NULL
+column reminders | 11 | fired_at | bigint | null | NULL | NULL | NULL | NULL
+column reminders | 12 | target_conversation | text | null | NULL | NULL | NULL | NULL
+column response_handles | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 3 | bot | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 4 | kind | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 5 | user | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 6 | conversation | text | not null | NULL | NULL | NULL | NULL
+column response_handles | 7 | thread_root | bigint | not null | 0 | NULL | NULL | NULL
+column response_handles | 8 | message_ts | bigint | not null | 0 | NULL | NULL | NULL
+column response_handles | 9 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column response_handles | 10 | uses_left | bigint | not null | NULL | NULL | NULL | NULL
+column saved | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column saved | 2 | conversation | text | not null | NULL | NULL | NULL | NULL
+column saved | 3 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column saved | 4 | saved_at | bigint | not null | NULL | NULL | NULL | NULL
+column saved | 5 | due | bigint | null | NULL | NULL | NULL | NULL
+column saved | 6 | state | text | not null | 'open'::text | NULL | NULL | NULL
+column scheduled | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column scheduled | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column scheduled | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column scheduled | 4 | thread_root | bigint | null | NULL | NULL | NULL | NULL
+column scheduled | 5 | content_json | text | not null | NULL | NULL | NULL | NULL
+column scheduled | 6 | post_at | bigint | not null | NULL | NULL | NULL | NULL
+column scheduled | 7 | workspace | text | not null | ''::text | NULL | NULL | NULL
+column scheduled | 8 | text | text | not null | ''::text | NULL | NULL | NULL
+column scheduled | 9 | broadcast | bigint | not null | 0 | NULL | NULL | NULL
+column scheduled | 10 | files_json | text | not null | '[]'::text | NULL | NULL | NULL
+column scheduled | 11 | failure | text | null | NULL | NULL | NULL | NULL
+column scheduled | 12 | created | bigint | not null | 0 | NULL | NULL | NULL
+column schema_applied | 1 | version | bigint | not null | NULL | NULL | NULL | NULL
+column schema_meta | 1 | id | bigint | not null | NULL | NULL | NULL | NULL
+column schema_meta | 2 | version | bigint | not null | NULL | NULL | NULL | NULL
+column schema_meta | 3 | min_binary | bigint | not null | NULL | NULL | NULL | NULL
+column search_docs | 1 | id | bigint | not null | nextval('search_docs_id_seq'::regclass) | NULL | NULL | public.search_docs_id_seq
+column search_docs | 2 | kind | text | not null | NULL | NULL | NULL | NULL
+column search_docs | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column search_docs | 4 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column search_docs | 5 | file | text | not null | ''::text | NULL | NULL | NULL
+column search_fts | 1 | rowid | bigint | not null | NULL | NULL | NULL | NULL
+column search_fts | 2 | body | text | not null | NULL | NULL | NULL | NULL
+column search_fts | 3 | tsv | tsvector | null | to_tsvector('simple'::regconfig, search_fold(body)) | NULL | s | NULL
+column section_items | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column section_items | 2 | section | text | not null | NULL | NULL | NULL | NULL
+column section_items | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column section_items | 4 | position | bigint | not null | NULL | NULL | NULL | NULL
+column sections | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column sections | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column sections | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column sections | 4 | name | text | not null | NULL | NULL | NULL | NULL
+column sections | 5 | emoji | text | null | NULL | NULL | NULL | NULL
+column sections | 6 | collapsed | bigint | not null | 0 | NULL | NULL | NULL
+column sections | 7 | position | bigint | not null | NULL | NULL | NULL | NULL
+column sign_in_records | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column sign_in_records | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column sign_in_records | 3 | at | bigint | not null | NULL | NULL | NULL | NULL
+column sign_in_records | 4 | address | text | not null | ''::text | NULL | NULL | NULL
+column sign_in_records | 5 | device | text | not null | ''::text | NULL | NULL | NULL
+column sign_in_records | 6 | method | text | not null | ''::text | NULL | NULL | NULL
+column stars | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column stars | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column stars | 3 | conversation | text | not null | NULL | NULL | NULL | NULL
+column stars | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column status | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column status | 2 | emoji | text | not null | ''::text | NULL | NULL | NULL
+column status | 3 | text | text | not null | ''::text | NULL | NULL | NULL
+column status | 4 | expires | bigint | null | NULL | NULL | NULL | NULL
+column sub_deliveries | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column sub_deliveries | 2 | subscription | text | not null | NULL | NULL | NULL | NULL
+column sub_deliveries | 3 | kind | text | not null | NULL | NULL | NULL | NULL
+column sub_deliveries | 4 | payload_json | text | not null | NULL | NULL | NULL | NULL
+column sub_deliveries | 5 | created | bigint | not null | NULL | NULL | NULL | NULL
+column subscriptions | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 3 | bot | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 4 | url | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 5 | secret | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 6 | events | text | not null | NULL | NULL | NULL | NULL
+column subscriptions | 7 | state | text | not null | 'active'::text | NULL | NULL | NULL
+column subscriptions | 8 | failures | bigint | not null | 0 | NULL | NULL | NULL
+column subscriptions | 9 | dropped | bigint | not null | 0 | NULL | NULL | NULL
+column subscriptions | 10 | created | bigint | not null | NULL | NULL | NULL | NULL
+column subscriptions | 11 | include_bots | bigint | not null | 0 | NULL | NULL | NULL
+column templates | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column templates | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column templates | 3 | kind | text | not null | NULL | NULL | NULL | NULL
+column templates | 4 | name | text | not null | NULL | NULL | NULL | NULL
+column templates | 5 | spec_json | text | not null | NULL | NULL | NULL | NULL
+column templates | 6 | created_by | text | not null | NULL | NULL | NULL | NULL
+column templates | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column thread_followers | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column thread_followers | 2 | root_ts | bigint | not null | NULL | NULL | NULL | NULL
+column thread_followers | 3 | user | text | not null | NULL | NULL | NULL | NULL
+column thread_followers | 4 | last_read | bigint | not null | 0 | NULL | NULL | NULL
+column thread_followers | 5 | following | bigint | not null | 1 | NULL | NULL | NULL
+column tokens | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column tokens | 2 | device | text | not null | NULL | NULL | NULL | NULL
+column tokens | 3 | kind | text | not null | NULL | NULL | NULL | NULL
+column tokens | 4 | scope | text | not null | ''::text | NULL | NULL | NULL
+column tokens | 5 | expires | bigint | null | NULL | NULL | NULL | NULL
+column tokens | 6 | rotated_from | text | null | NULL | NULL | NULL | NULL
+column tokens | 7 | used | bigint | not null | 0 | NULL | NULL | NULL
+column tokens | 8 | created | bigint | not null | 0 | NULL | NULL | NULL
+column upload_tokens | 1 | hash | text | not null | NULL | NULL | NULL | NULL
+column upload_tokens | 2 | file | text | not null | NULL | NULL | NULL | NULL
+column upload_tokens | 3 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column user_field_values | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column user_field_values | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column user_field_values | 3 | field | text | not null | NULL | NULL | NULL | NULL
+column user_field_values | 4 | value | text | not null | NULL | NULL | NULL | NULL
+column user_field_values | 5 | folded | text | not null | NULL | NULL | NULL | NULL
+column user_group_channels | 1 | group | text | not null | NULL | NULL | NULL | NULL
+column user_group_channels | 2 | conversation | text | not null | NULL | NULL | NULL | NULL
+column user_group_members | 1 | group | text | not null | NULL | NULL | NULL | NULL
+column user_group_members | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column user_groups | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column user_groups | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column user_groups | 3 | handle | text | not null | NULL | NULL | NULL | NULL
+column user_groups | 4 | name | text | not null | NULL | NULL | NULL | NULL
+column user_groups | 5 | description | text | not null | ''::text | NULL | NULL | NULL
+column user_groups | 6 | disabled | bigint | not null | 0 | NULL | NULL | NULL
+column user_prefs | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column user_prefs | 2 | doc_json | text | not null | NULL | NULL | NULL | NULL
+column user_prefs | 3 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column user_security | 1 | user | text | not null | NULL | NULL | NULL | NULL
+column user_security | 2 | force_reset | bigint | not null | 0 | NULL | NULL | NULL
+column user_settings | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column user_settings | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column user_settings | 3 | key | text | not null | NULL | NULL | NULL | NULL
+column user_settings | 4 | value_json | text | not null | NULL | NULL | NULL | NULL
+column users | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column users | 2 | handle | text | not null | NULL | NULL | NULL | NULL
+column users | 3 | email | text | null | NULL | NULL | NULL | NULL
+column users | 4 | display_name | text | not null | ''::text | NULL | NULL | NULL
+column users | 5 | real_name | text | null | NULL | NULL | NULL | NULL
+column users | 6 | avatar_file | text | null | NULL | NULL | NULL | NULL
+column users | 7 | title | text | null | NULL | NULL | NULL | NULL
+column users | 8 | pronouns | text | null | NULL | NULL | NULL | NULL
+column users | 9 | tz | text | null | NULL | NULL | NULL | NULL
+column users | 10 | locale | text | null | NULL | NULL | NULL | NULL
+column users | 11 | is_bot | bigint | not null | 0 | NULL | NULL | NULL
+column users | 12 | org_role | text | not null | 'member'::text | NULL | NULL | NULL
+column users | 13 | deactivated | bigint | not null | 0 | NULL | NULL | NULL
+column users | 14 | created | bigint | not null | NULL | NULL | NULL | NULL
+column users | 15 | fields_json | text | not null | '{}'::text | NULL | NULL | NULL
+column users | 16 | presence_setting | text | not null | 'auto'::text | NULL | NULL | NULL
+column users | 17 | phone | text | null | NULL | NULL | NULL | NULL
+column users | 18 | pending_email | text | null | NULL | NULL | NULL | NULL
+column users | 19 | fields_text | text | not null | ''::text | NULL | NULL | NULL
+column users | 20 | pronunciation | text | null | NULL | NULL | NULL | NULL
+column web_sessions | 1 | id_hash | text | not null | NULL | NULL | NULL | NULL
+column web_sessions | 2 | csrf | text | not null | NULL | NULL | NULL | NULL
+column web_sessions | 3 | user | text | null | NULL | NULL | NULL | NULL
+column web_sessions | 4 | stage | text | not null | NULL | NULL | NULL | NULL
+column web_sessions | 5 | authz_json | text | null | NULL | NULL | NULL | NULL
+column web_sessions | 6 | extra_json | text | null | NULL | NULL | NULL | NULL
+column web_sessions | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column web_sessions | 8 | expires | bigint | not null | NULL | NULL | NULL | NULL
+column web_sessions | 9 | addr | text | null | NULL | NULL | NULL | NULL
+column web_sessions | 10 | rowid | bigint | not null | NULL | a | NULL | public.web_sessions_rowid_seq
+column webhooks | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column webhooks | 2 | conversation | text | not null | NULL | NULL | NULL | NULL
+column webhooks | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column webhooks | 4 | secret_hash | text | not null | NULL | NULL | NULL | NULL
+column webhooks | 5 | can_broadcast | bigint | not null | 0 | NULL | NULL | NULL
+column webhooks | 6 | created_by | text | null | NULL | NULL | NULL | NULL
+column webhooks | 7 | created | bigint | not null | 0 | NULL | NULL | NULL
+column webhooks | 8 | avatar_file | text | null | NULL | NULL | NULL | NULL
+column webhooks | 9 | last_used | bigint | null | NULL | NULL | NULL | NULL
+column webhooks | 10 | revoked | bigint | not null | 0 | NULL | NULL | NULL
+column wf_channels | 1 | owner | text | not null | NULL | NULL | NULL | NULL
+column wf_channels | 2 | at | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 2 | bot | text | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 4 | description | text | not null | ''::text | NULL | NULL | NULL
+column workflow_app_steps | 5 | inputs_json | text | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 6 | outputs_json | text | not null | NULL | NULL | NULL | NULL
+column workflow_app_steps | 7 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_bots | 1 | workspace | text | not null | NULL | NULL | NULL | NULL
+column workflow_bots | 2 | user | text | not null | NULL | NULL | NULL | NULL
+column workflow_posts | 1 | conversation | text | not null | NULL | NULL | NULL | NULL
+column workflow_posts | 2 | ts | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_posts | 3 | depth | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_posts | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 2 | workflow | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 3 | workspace | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 4 | version | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 5 | actor | text | not null | ''::text | NULL | NULL | NULL
+column workflow_runs | 6 | status | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 7 | trigger_json | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 8 | vars_json | text | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 9 | depth | bigint | not null | 0 | NULL | NULL | NULL
+column workflow_runs | 10 | steps_json | text | not null | '[]'::text | NULL | NULL | NULL
+column workflow_runs | 11 | step_index | bigint | not null | 0 | NULL | NULL | NULL
+column workflow_runs | 12 | started | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_runs | 13 | finished | bigint | null | NULL | NULL | NULL | NULL
+column workflow_versions | 1 | workflow | text | not null | NULL | NULL | NULL | NULL
+column workflow_versions | 2 | version | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_versions | 3 | author | text | not null | NULL | NULL | NULL | NULL
+column workflow_versions | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_versions | 5 | definition_json | text | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 3 | run | text | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 4 | step_index | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 5 | kind | text | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 6 | bot | text | null | NULL | NULL | NULL | NULL
+column workflow_waits | 7 | conversation | text | null | NULL | NULL | NULL | NULL
+column workflow_waits | 8 | ts | bigint | null | NULL | NULL | NULL | NULL
+column workflow_waits | 9 | actions_json | text | null | NULL | NULL | NULL | NULL
+column workflow_waits | 10 | state | text | not null | 'waiting'::text | NULL | NULL | NULL
+column workflow_waits | 11 | deadline | bigint | not null | NULL | NULL | NULL | NULL
+column workflow_waits | 12 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workflows | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column workflows | 2 | workspace | text | not null | NULL | NULL | NULL | NULL
+column workflows | 3 | name | text | not null | NULL | NULL | NULL | NULL
+column workflows | 4 | description | text | not null | ''::text | NULL | NULL | NULL
+column workflows | 5 | owner | text | not null | NULL | NULL | NULL | NULL
+column workflows | 6 | state | text | not null | 'draft'::text | NULL | NULL | NULL
+column workflows | 7 | reason | text | null | NULL | NULL | NULL | NULL
+column workflows | 8 | version | bigint | not null | 1 | NULL | NULL | NULL
+column workflows | 9 | allow_automated | bigint | not null | 0 | NULL | NULL | NULL
+column workflows | 10 | definition_json | text | not null | NULL | NULL | NULL | NULL
+column workflows | 11 | trigger_kind | text | not null | NULL | NULL | NULL | NULL
+column workflows | 12 | trigger_conv | text | not null | ''::text | NULL | NULL | NULL
+column workflows | 13 | webhook_hash | text | null | NULL | NULL | NULL | NULL
+column workflows | 14 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workflows | 15 | updated | bigint | not null | NULL | NULL | NULL | NULL
+column workspaces | 1 | id | text | not null | NULL | NULL | NULL | NULL
+column workspaces | 2 | name | text | not null | NULL | NULL | NULL | NULL
+column workspaces | 3 | icon_file | text | null | NULL | NULL | NULL | NULL
+column workspaces | 4 | created | bigint | not null | NULL | NULL | NULL | NULL
+column workspaces | 5 | archived | bigint | not null | 0 | NULL | NULL | NULL
+column workspaces | 6 | head_seq | bigint | not null | 0 | NULL | NULL | NULL
+column workspaces | 7 | settings_json | text | not null | '{}'::text | NULL | NULL | NULL
+column workspaces | 8 | retention_days | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 9 | primary_owner | text | null | NULL | NULL | NULL | NULL
+column workspaces | 10 | retention_public_days | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 11 | retention_private_days | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 12 | retention_direct_days | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 13 | retention_files_days | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 14 | deleted_at | bigint | null | NULL | NULL | NULL | NULL
+column workspaces | 15 | deleted_by | text | null | NULL | NULL | NULL | NULL
+constraint activity | activity_id_key | u | UNIQUE (id)
+constraint activity | activity_pkey | p | PRIMARY KEY (seq)
+constraint analytics_conv | analytics_conv_pkey | p | PRIMARY KEY (workspace, day, conversation)
+constraint analytics_daily | analytics_daily_pkey | p | PRIMARY KEY (workspace, day)
+constraint analytics_members | analytics_members_pkey | p | PRIMARY KEY (workspace, day, "user")
+constraint app_grants | app_grants_pkey | p | PRIMARY KEY (id)
+constraint app_grants | app_grants_token_hash_key | u | UNIQUE (token_hash)
+constraint auth_settings | auth_settings_pkey | p | PRIMARY KEY (key)
+constraint auth_state | auth_state_pkey | p | PRIMARY KEY (kind, id)
+constraint auth_throttle | auth_throttle_pkey | p | PRIMARY KEY (id)
+constraint auth_tokens | auth_tokens_pkey | p | PRIMARY KEY (hash)
+constraint auto_assistants | auto_assistants_pkey | p | PRIMARY KEY (workspace)
+constraint auto_replies | auto_replies_pkey | p | PRIMARY KEY (id)
+constraint blob_gc | blob_gc_pkey | p | PRIMARY KEY (key)
+constraint bookmark_folders | bookmark_folders_pkey | p | PRIMARY KEY (id)
+constraint bookmarks | bookmarks_conversation_fkey | f | FOREIGN KEY (conversation) REFERENCES conversations(id)
+constraint bookmarks | bookmarks_pkey | p | PRIMARY KEY (id)
+constraint bot_homes | bot_homes_pkey | p | PRIMARY KEY (bot, "user")
+constraint bot_shortcuts | bot_shortcuts_pkey | p | PRIMARY KEY (bot, id)
+constraint bots | bots_pkey | p | PRIMARY KEY (id)
+constraint call_guest_links | call_guest_links_code_hash_key | u | UNIQUE (code_hash)
+constraint call_guest_links | call_guest_links_pkey | p | PRIMARY KEY (id)
+constraint call_guests | call_guests_pkey | p | PRIMARY KEY (id)
+constraint call_guests | call_guests_secret_hash_key | u | UNIQUE (secret_hash)
+constraint call_notes | call_notes_pkey | p | PRIMARY KEY (call)
+constraint call_participants | call_participants_pkey | p | PRIMARY KEY (call, "user")
+constraint call_question_votes | call_question_votes_pkey | p | PRIMARY KEY (question, "user")
+constraint call_questions | call_questions_pkey | p | PRIMARY KEY (id)
+constraint call_rings | call_rings_pkey | p | PRIMARY KEY (call, "user")
+constraint call_roles | call_roles_pkey | p | PRIMARY KEY (call, "user")
+constraint calls | calls_pkey | p | PRIMARY KEY (id)
+constraint commands | commands_pkey | p | PRIMARY KEY (workspace, name)
+constraint conversation_members | conversation_members_conversation_fkey | f | FOREIGN KEY (conversation) REFERENCES conversations(id)
+constraint conversation_members | conversation_members_pkey | p | PRIMARY KEY (conversation, "user")
+constraint conversation_members | conversation_members_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint conversation_posters | conversation_posters_pkey | p | PRIMARY KEY (conversation, kind, subject)
+constraint conversations | conversations_creator_fkey | f | FOREIGN KEY (creator) REFERENCES users(id)
+constraint conversations | conversations_direct_key_key | u | UNIQUE (direct_key)
+constraint conversations | conversations_group_id_fkey | f | FOREIGN KEY (group_id) REFERENCES groups(id)
+constraint conversations | conversations_pkey | p | PRIMARY KEY (id)
+constraint conversations | conversations_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint credentials | credentials_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint deleted_memberships | deleted_memberships_pkey | p | PRIMARY KEY (workspace, "user")
+constraint device_activity | device_activity_pkey | p | PRIMARY KEY (device)
+constraint devices | devices_pkey | p | PRIMARY KEY (id)
+constraint devices | devices_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint dnd | dnd_pkey | p | PRIMARY KEY ("user")
+constraint dnd | dnd_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint dnd_vips | dnd_vips_pkey | p | PRIMARY KEY ("user", vip)
+constraint document_comments | document_comments_id_key | u | UNIQUE (id)
+constraint document_comments | document_comments_pkey | p | PRIMARY KEY (seq)
+constraint document_editors | document_editors_pkey | p | PRIMARY KEY (document, "user")
+constraint document_mentions | document_mentions_pkey | p | PRIMARY KEY (document, source, "user")
+constraint document_revisions | document_revisions_pkey | p | PRIMARY KEY (document, revision)
+constraint document_shares | document_shares_pkey | p | PRIMARY KEY (id)
+constraint documents | documents_pkey | p | PRIMARY KEY (id)
+constraint documents_fts | documents_fts_pkey | p | PRIMARY KEY (rowid)
+constraint drafts | drafts_id_key | u | UNIQUE (id)
+constraint drafts | drafts_pkey | p | PRIMARY KEY ("user", conversation, thread_root)
+constraint email_addresses | email_addresses_pkey | p | PRIMARY KEY (id)
+constraint email_addresses | email_addresses_secret_hash_key | u | UNIQUE (secret_hash)
+constraint email_pending | email_pending_pkey | p | PRIMARY KEY ("user", conversation, ts)
+constraint email_post_seen | email_post_seen_pkey | p | PRIMARY KEY (address, message_id)
+constraint emoji | emoji_pkey | p | PRIMARY KEY (workspace, name)
+constraint emoji | emoji_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint enc_keys | enc_keys_pkey | p | PRIMARY KEY (id)
+constraint events | events_pkey | p | PRIMARY KEY (workspace, seq)
+constraint events | events_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint export_jobs | export_jobs_pkey | p | PRIMARY KEY (id)
+constraint export_schedules | export_schedules_pkey | p | PRIMARY KEY (id)
+constraint file_clips | file_clips_pkey | p | PRIMARY KEY (file)
+constraint file_config | file_config_id_check | c | CHECK ((id = 1))
+constraint file_config | file_config_pkey | p | PRIMARY KEY (id)
+constraint file_previews | file_previews_pkey | p | PRIMARY KEY (file)
+constraint file_snippets | file_snippets_pkey | p | PRIMARY KEY (file)
+constraint file_text | file_text_pkey | p | PRIMARY KEY (file)
+constraint file_thumbs | file_thumbs_pkey | p | PRIMARY KEY (sha256, width)
+constraint files | files_pkey | p | PRIMARY KEY (id)
+constraint files | files_uploader_fkey | f | FOREIGN KEY (uploader) REFERENCES users(id)
+constraint forms | forms_pkey | p | PRIMARY KEY (hash)
+constraint groups | groups_pkey | p | PRIMARY KEY (id)
+constraint groups | groups_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint idempotency | idempotency_pkey | p | PRIMARY KEY ("user", key)
+constraint import_map | import_map_pkey | p | PRIMARY KEY (source, kind, source_id)
+constraint integration_clients | integration_clients_pkey | p | PRIMARY KEY (id)
+constraint integration_log | integration_log_pkey | p | PRIMARY KEY (id)
+constraint integration_requests | integration_requests_pkey | p | PRIMARY KEY (id)
+constraint integrations | integrations_pkey | p | PRIMARY KEY (id)
+constraint invite_requests | invite_requests_pkey | p | PRIMARY KEY (id)
+constraint invites | invites_pkey | p | PRIMARY KEY (id)
+constraint invites | invites_token_hash_key | u | UNIQUE (token_hash)
+constraint invites | invites_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint jobs | jobs_pkey | p | PRIMARY KEY (id)
+constraint link_cards | link_cards_pkey | p | PRIMARY KEY (conversation, ts, url)
+constraint link_domains | link_domains_pkey | p | PRIMARY KEY (workspace, bot, domain)
+constraint list_card_order | list_card_order_pkey | p | PRIMARY KEY (list, view_id, row_id)
+constraint list_imports | list_imports_pkey | p | PRIMARY KEY (id)
+constraint list_row_comments | list_row_comments_id_key | u | UNIQUE (id)
+constraint list_row_comments | list_row_comments_pkey | p | PRIMARY KEY (seq)
+constraint list_row_follows | list_row_follows_pkey | p | PRIMARY KEY (row_id, "user")
+constraint list_rows | list_rows_pkey | p | PRIMARY KEY (id)
+constraint list_rows_fts | list_rows_fts_pkey | p | PRIMARY KEY (rowid)
+constraint list_shares | list_shares_pkey | p | PRIMARY KEY (id)
+constraint lists | lists_pkey | p | PRIMARY KEY (id)
+constraint lists_fts | lists_fts_pkey | p | PRIMARY KEY (rowid)
+constraint memberships | memberships_pkey | p | PRIMARY KEY (workspace, "user")
+constraint memberships | memberships_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint memberships | memberships_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint message_files | message_files_file_fkey | f | FOREIGN KEY (file) REFERENCES files(id)
+constraint message_files | message_files_pkey | p | PRIMARY KEY (conversation, ts, file)
+constraint message_mentions | message_mentions_pkey | p | PRIMARY KEY (conversation, ts, "user")
+constraint messages | messages_author_fkey | f | FOREIGN KEY (author) REFERENCES users(id)
+constraint messages | messages_conversation_fkey | f | FOREIGN KEY (conversation) REFERENCES conversations(id)
+constraint messages | messages_pkey | p | PRIMARY KEY (conversation, ts)
+constraint messages | messages_uuid_key | u | UNIQUE (uuid)
+constraint notified_anyway | notified_anyway_pkey | p | PRIMARY KEY (conversation, ts)
+constraint notify_anyway_windows | notify_anyway_windows_pkey | p | PRIMARY KEY (sender, recipient)
+constraint oauth_codes | oauth_codes_pkey | p | PRIMARY KEY (hash)
+constraint oauth_codes | oauth_codes_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint org | org_pkey | p | PRIMARY KEY (id)
+constraint passkeys | passkeys_pkey | p | PRIMARY KEY (id)
+constraint pats | pats_hash_key | u | UNIQUE (hash)
+constraint pats | pats_pkey | p | PRIMARY KEY (id)
+constraint pats | pats_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint pins | pins_pkey | p | PRIMARY KEY (conversation, ts)
+constraint poll_options | poll_options_pkey | p | PRIMARY KEY (poll, id)
+constraint poll_votes | poll_votes_pkey | p | PRIMARY KEY (poll, "user", option)
+constraint polls | polls_pkey | p | PRIMARY KEY (id)
+constraint preview_images | preview_images_pkey | p | PRIMARY KEY (sha256)
+constraint preview_settings | preview_settings_pkey | p | PRIMARY KEY (workspace)
+constraint public_links | public_links_file_key | u | UNIQUE (file)
+constraint public_links | public_links_pkey | p | PRIMARY KEY (token)
+constraint push_devices | push_devices_pkey | p | PRIMARY KEY (id)
+constraint push_devices | push_devices_user_token_hash_key | u | UNIQUE ("user", token_hash)
+constraint reactions | reactions_pkey | p | PRIMARY KEY (conversation, ts, emoji, "user")
+constraint reminders | reminders_pkey | p | PRIMARY KEY (id)
+constraint response_handles | response_handles_pkey | p | PRIMARY KEY (hash)
+constraint saved | saved_pkey | p | PRIMARY KEY ("user", conversation, ts)
+constraint scheduled | scheduled_pkey | p | PRIMARY KEY (id)
+constraint schema_applied | schema_applied_pkey | p | PRIMARY KEY (version)
+constraint schema_meta | schema_meta_id_check | c | CHECK ((id = 1))
+constraint schema_meta | schema_meta_pkey | p | PRIMARY KEY (id)
+constraint search_docs | search_docs_pkey | p | PRIMARY KEY (id)
+constraint search_fts | search_fts_pkey | p | PRIMARY KEY (rowid)
+constraint section_items | section_items_pkey | p | PRIMARY KEY ("user", conversation)
+constraint sections | sections_pkey | p | PRIMARY KEY (id)
+constraint sign_in_records | sign_in_records_pkey | p | PRIMARY KEY (id)
+constraint stars | stars_pkey | p | PRIMARY KEY ("user", conversation)
+constraint status | status_pkey | p | PRIMARY KEY ("user")
+constraint status | status_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint sub_deliveries | sub_deliveries_pkey | p | PRIMARY KEY (id)
+constraint subscriptions | subscriptions_pkey | p | PRIMARY KEY (id)
+constraint templates | templates_pkey | p | PRIMARY KEY (id)
+constraint thread_followers | thread_followers_pkey | p | PRIMARY KEY (conversation, root_ts, "user")
+constraint tokens | tokens_device_fkey | f | FOREIGN KEY (device) REFERENCES devices(id)
+constraint tokens | tokens_pkey | p | PRIMARY KEY (hash)
+constraint upload_tokens | upload_tokens_pkey | p | PRIMARY KEY (hash)
+constraint user_field_values | user_field_values_pkey | p | PRIMARY KEY (workspace, "user", field)
+constraint user_group_channels | user_group_channels_pkey | p | PRIMARY KEY ("group", conversation)
+constraint user_group_members | user_group_members_group_fkey | f | FOREIGN KEY ("group") REFERENCES user_groups(id)
+constraint user_group_members | user_group_members_pkey | p | PRIMARY KEY ("group", "user")
+constraint user_group_members | user_group_members_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint user_groups | user_groups_pkey | p | PRIMARY KEY (id)
+constraint user_groups | user_groups_workspace_fkey | f | FOREIGN KEY (workspace) REFERENCES workspaces(id)
+constraint user_groups | user_groups_workspace_handle_key | u | UNIQUE (workspace, handle)
+constraint user_prefs | user_prefs_pkey | p | PRIMARY KEY ("user")
+constraint user_security | user_security_pkey | p | PRIMARY KEY ("user")
+constraint user_settings | user_settings_pkey | p | PRIMARY KEY (workspace, "user", key)
+constraint users | users_email_key | u | UNIQUE (email)
+constraint users | users_handle_key | u | UNIQUE (handle)
+constraint users | users_pkey | p | PRIMARY KEY (id)
+constraint web_sessions | web_sessions_pkey | p | PRIMARY KEY (id_hash)
+constraint web_sessions | web_sessions_user_fkey | f | FOREIGN KEY ("user") REFERENCES users(id)
+constraint webhooks | webhooks_conversation_fkey | f | FOREIGN KEY (conversation) REFERENCES conversations(id)
+constraint webhooks | webhooks_pkey | p | PRIMARY KEY (id)
+constraint workflow_app_steps | workflow_app_steps_pkey | p | PRIMARY KEY (workspace, bot, name)
+constraint workflow_bots | workflow_bots_pkey | p | PRIMARY KEY (workspace)
+constraint workflow_posts | workflow_posts_pkey | p | PRIMARY KEY (conversation, ts)
+constraint workflow_runs | workflow_runs_pkey | p | PRIMARY KEY (id)
+constraint workflow_versions | workflow_versions_pkey | p | PRIMARY KEY (workflow, version)
+constraint workflow_waits | workflow_waits_pkey | p | PRIMARY KEY (id)
+constraint workflows | workflows_pkey | p | PRIMARY KEY (id)
+constraint workspaces | workspaces_pkey | p | PRIMARY KEY (id)
+index activity | activity_document | CREATE INDEX activity_document ON public.activity USING btree (document) WHERE (document IS NOT NULL)
+index activity | activity_id_key | CREATE UNIQUE INDEX activity_id_key ON public.activity USING btree (id)
+index activity | activity_pkey | CREATE UNIQUE INDEX activity_pkey ON public.activity USING btree (seq)
+index activity | activity_user | CREATE INDEX activity_user ON public.activity USING btree ("user", seq)
+index analytics_conv | analytics_conv_pkey | CREATE UNIQUE INDEX analytics_conv_pkey ON public.analytics_conv USING btree (workspace, day, conversation)
+index analytics_daily | analytics_daily_pkey | CREATE UNIQUE INDEX analytics_daily_pkey ON public.analytics_daily USING btree (workspace, day)
+index analytics_members | analytics_members_pkey | CREATE UNIQUE INDEX analytics_members_pkey ON public.analytics_members USING btree (workspace, day, "user")
+index app_grants | app_grants_pkey | CREATE UNIQUE INDEX app_grants_pkey ON public.app_grants USING btree (id)
+index app_grants | app_grants_token_hash_key | CREATE UNIQUE INDEX app_grants_token_hash_key ON public.app_grants USING btree (token_hash)
+index app_grants | app_grants_user | CREATE INDEX app_grants_user ON public.app_grants USING btree ("user")
+index app_grants | app_grants_ws | CREATE INDEX app_grants_ws ON public.app_grants USING btree (workspace, client)
+index auth_settings | auth_settings_pkey | CREATE UNIQUE INDEX auth_settings_pkey ON public.auth_settings USING btree (key)
+index auth_state | auth_state_expires | CREATE INDEX auth_state_expires ON public.auth_state USING btree (expires)
+index auth_state | auth_state_pkey | CREATE UNIQUE INDEX auth_state_pkey ON public.auth_state USING btree (kind, id)
+index auth_throttle | auth_throttle_last | CREATE INDEX auth_throttle_last ON public.auth_throttle USING btree (last_at)
+index auth_throttle | auth_throttle_pkey | CREATE UNIQUE INDEX auth_throttle_pkey ON public.auth_throttle USING btree (id)
+index auth_tokens | auth_tokens_expires | CREATE INDEX auth_tokens_expires ON public.auth_tokens USING btree (expires)
+index auth_tokens | auth_tokens_pkey | CREATE UNIQUE INDEX auth_tokens_pkey ON public.auth_tokens USING btree (hash)
+index auto_assistants | auto_assistants_pkey | CREATE UNIQUE INDEX auto_assistants_pkey ON public.auto_assistants USING btree (workspace)
+index auto_replies | auto_replies_phrase | CREATE UNIQUE INDEX auto_replies_phrase ON public.auto_replies USING btree (workspace, phrase_lc)
+index auto_replies | auto_replies_pkey | CREATE UNIQUE INDEX auto_replies_pkey ON public.auto_replies USING btree (id)
+index blob_gc | blob_gc_pkey | CREATE UNIQUE INDEX blob_gc_pkey ON public.blob_gc USING btree (key)
+index bookmark_folders | bookmark_folders_conversation | CREATE INDEX bookmark_folders_conversation ON public.bookmark_folders USING btree (conversation)
+index bookmark_folders | bookmark_folders_pkey | CREATE UNIQUE INDEX bookmark_folders_pkey ON public.bookmark_folders USING btree (id)
+index bookmarks | bookmarks_conversation | CREATE INDEX bookmarks_conversation ON public.bookmarks USING btree (conversation)
+index bookmarks | bookmarks_order | CREATE INDEX bookmarks_order ON public.bookmarks USING btree (conversation, "position")
+index bookmarks | bookmarks_pkey | CREATE UNIQUE INDEX bookmarks_pkey ON public.bookmarks USING btree (id)
+index bot_homes | bot_homes_pkey | CREATE UNIQUE INDEX bot_homes_pkey ON public.bot_homes USING btree (bot, "user")
+index bot_shortcuts | bot_shortcuts_pkey | CREATE UNIQUE INDEX bot_shortcuts_pkey ON public.bot_shortcuts USING btree (bot, id)
+index bot_shortcuts | bot_shortcuts_ws | CREATE INDEX bot_shortcuts_ws ON public.bot_shortcuts USING btree (workspace, created)
+index bots | bots_pkey | CREATE UNIQUE INDEX bots_pkey ON public.bots USING btree (id)
+index bots | bots_workspace | CREATE INDEX bots_workspace ON public.bots USING btree (workspace, deleted, created, id)
+index call_guest_links | call_guest_links_call | CREATE INDEX call_guest_links_call ON public.call_guest_links USING btree (call)
+index call_guest_links | call_guest_links_code_hash_key | CREATE UNIQUE INDEX call_guest_links_code_hash_key ON public.call_guest_links USING btree (code_hash)
+index call_guest_links | call_guest_links_pkey | CREATE UNIQUE INDEX call_guest_links_pkey ON public.call_guest_links USING btree (id)
+index call_guests | call_guests_call | CREATE INDEX call_guests_call ON public.call_guests USING btree (call, state)
+index call_guests | call_guests_pkey | CREATE UNIQUE INDEX call_guests_pkey ON public.call_guests USING btree (id)
+index call_guests | call_guests_secret_hash_key | CREATE UNIQUE INDEX call_guests_secret_hash_key ON public.call_guests USING btree (secret_hash)
+index call_notes | call_notes_document | CREATE UNIQUE INDEX call_notes_document ON public.call_notes USING btree (document)
+index call_notes | call_notes_pkey | CREATE UNIQUE INDEX call_notes_pkey ON public.call_notes USING btree (call)
+index call_participants | call_participants_pkey | CREATE UNIQUE INDEX call_participants_pkey ON public.call_participants USING btree (call, "user")
+index call_participants | call_participants_user | CREATE INDEX call_participants_user ON public.call_participants USING btree ("user") WHERE ("left" IS NULL)
+index call_question_votes | call_question_votes_call | CREATE INDEX call_question_votes_call ON public.call_question_votes USING btree (call)
+index call_question_votes | call_question_votes_pkey | CREATE UNIQUE INDEX call_question_votes_pkey ON public.call_question_votes USING btree (question, "user")
+index call_questions | call_questions_call | CREATE INDEX call_questions_call ON public.call_questions USING btree (call, ts)
+index call_questions | call_questions_pkey | CREATE UNIQUE INDEX call_questions_pkey ON public.call_questions USING btree (id)
+index call_rings | call_rings_pkey | CREATE UNIQUE INDEX call_rings_pkey ON public.call_rings USING btree (call, "user")
+index call_roles | call_roles_pkey | CREATE UNIQUE INDEX call_roles_pkey ON public.call_roles USING btree (call, "user")
+index calls | calls_active | CREATE UNIQUE INDEX calls_active ON public.calls USING btree (conversation) WHERE (ended IS NULL)
+index calls | calls_pkey | CREATE UNIQUE INDEX calls_pkey ON public.calls USING btree (id)
+index calls | calls_workspace | CREATE INDEX calls_workspace ON public.calls USING btree (workspace, ended)
+index commands | commands_bot | CREATE INDEX commands_bot ON public.commands USING btree (bot)
+index commands | commands_pkey | CREATE UNIQUE INDEX commands_pkey ON public.commands USING btree (workspace, name)
+index conversation_members | conversation_members_pkey | CREATE UNIQUE INDEX conversation_members_pkey ON public.conversation_members USING btree (conversation, "user")
+index conversation_members | conversation_members_user | CREATE INDEX conversation_members_user ON public.conversation_members USING btree ("user")
+index conversation_posters | conversation_posters_pkey | CREATE UNIQUE INDEX conversation_posters_pkey ON public.conversation_posters USING btree (conversation, kind, subject)
+index conversations | conversations_direct_key_key | CREATE UNIQUE INDEX conversations_direct_key_key ON public.conversations USING btree (direct_key)
+index conversations | conversations_general | CREATE UNIQUE INDEX conversations_general ON public.conversations USING btree (workspace) WHERE (is_general = 1)
+index conversations | conversations_name | CREATE UNIQUE INDEX conversations_name ON public.conversations USING btree (workspace, lower(name)) WHERE ((kind = ANY (ARRAY['channel'::text, 'private'::text])) AND (name IS NOT NULL))
+index conversations | conversations_pkey | CREATE UNIQUE INDEX conversations_pkey ON public.conversations USING btree (id)
+index conversations | conversations_workspace | CREATE INDEX conversations_workspace ON public.conversations USING btree (workspace, kind)
+index credentials | credentials_rowid | CREATE UNIQUE INDEX credentials_rowid ON public.credentials USING btree (rowid)
+index credentials | credentials_user | CREATE INDEX credentials_user ON public.credentials USING btree ("user", kind)
+index deleted_memberships | deleted_memberships_pkey | CREATE UNIQUE INDEX deleted_memberships_pkey ON public.deleted_memberships USING btree (workspace, "user")
+index device_activity | device_activity_pkey | CREATE UNIQUE INDEX device_activity_pkey ON public.device_activity USING btree (device)
+index device_activity | device_activity_user | CREATE INDEX device_activity_user ON public.device_activity USING btree ("user")
+index devices | devices_pkey | CREATE UNIQUE INDEX devices_pkey ON public.devices USING btree (id)
+index devices | devices_user | CREATE INDEX devices_user ON public.devices USING btree ("user")
+index dnd | dnd_pkey | CREATE UNIQUE INDEX dnd_pkey ON public.dnd USING btree ("user")
+index dnd_vips | dnd_vips_pkey | CREATE UNIQUE INDEX dnd_vips_pkey ON public.dnd_vips USING btree ("user", vip)
+index document_comments | document_comments_document | CREATE INDEX document_comments_document ON public.document_comments USING btree (document, seq)
+index document_comments | document_comments_id_key | CREATE UNIQUE INDEX document_comments_id_key ON public.document_comments USING btree (id)
+index document_comments | document_comments_pkey | CREATE UNIQUE INDEX document_comments_pkey ON public.document_comments USING btree (seq)
+index document_editors | document_editors_pkey | CREATE UNIQUE INDEX document_editors_pkey ON public.document_editors USING btree (document, "user")
+index document_mentions | document_mentions_pkey | CREATE UNIQUE INDEX document_mentions_pkey ON public.document_mentions USING btree (document, source, "user")
+index document_revisions | document_revisions_pkey | CREATE UNIQUE INDEX document_revisions_pkey ON public.document_revisions USING btree (document, revision)
+index document_shares | document_shares_conversation | CREATE UNIQUE INDEX document_shares_conversation ON public.document_shares USING btree (document, conversation) WHERE (conversation IS NOT NULL)
+index document_shares | document_shares_everyone | CREATE UNIQUE INDEX document_shares_everyone ON public.document_shares USING btree (document) WHERE (everyone = 1)
+index document_shares | document_shares_pkey | CREATE UNIQUE INDEX document_shares_pkey ON public.document_shares USING btree (id)
+index document_shares | document_shares_target_conv | CREATE INDEX document_shares_target_conv ON public.document_shares USING btree (conversation) WHERE (conversation IS NOT NULL)
+index document_shares | document_shares_target_user | CREATE INDEX document_shares_target_user ON public.document_shares USING btree ("user") WHERE ("user" IS NOT NULL)
+index document_shares | document_shares_user | CREATE UNIQUE INDEX document_shares_user ON public.document_shares USING btree (document, "user") WHERE ("user" IS NOT NULL)
+index documents | documents_author | CREATE INDEX documents_author ON public.documents USING btree (workspace, author, updated DESC, id DESC)
+index documents | documents_channel | CREATE UNIQUE INDEX documents_channel ON public.documents USING btree (conversation) WHERE (conversation IS NOT NULL)
+index documents | documents_pkey | CREATE UNIQUE INDEX documents_pkey ON public.documents USING btree (id)
+index documents | documents_rowid | CREATE UNIQUE INDEX documents_rowid ON public.documents USING btree (rowid)
+index documents | documents_updated | CREATE INDEX documents_updated ON public.documents USING btree (workspace, updated DESC, id DESC)
+index documents | documents_uuid | CREATE UNIQUE INDEX documents_uuid ON public.documents USING btree (uuid)
+index documents_fts | documents_fts_pkey | CREATE UNIQUE INDEX documents_fts_pkey ON public.documents_fts USING btree (rowid)
+index documents_fts | documents_fts_tsv | CREATE INDEX documents_fts_tsv ON public.documents_fts USING gin (tsv)
+index drafts | drafts_conversation | CREATE INDEX drafts_conversation ON public.drafts USING btree (conversation)
+index drafts | drafts_id_key | CREATE UNIQUE INDEX drafts_id_key ON public.drafts USING btree (id)
+index drafts | drafts_listing | CREATE INDEX drafts_listing ON public.drafts USING btree ("user", workspace, updated DESC, id DESC)
+index drafts | drafts_pkey | CREATE UNIQUE INDEX drafts_pkey ON public.drafts USING btree ("user", conversation, thread_root)
+index email_addresses | email_addresses_live | CREATE UNIQUE INDEX email_addresses_live ON public.email_addresses USING btree (conversation, created_by) WHERE (revoked = 0)
+index email_addresses | email_addresses_pkey | CREATE UNIQUE INDEX email_addresses_pkey ON public.email_addresses USING btree (id)
+index email_addresses | email_addresses_secret_hash_key | CREATE UNIQUE INDEX email_addresses_secret_hash_key ON public.email_addresses USING btree (secret_hash)
+index email_addresses | email_addresses_workspace | CREATE INDEX email_addresses_workspace ON public.email_addresses USING btree (workspace, created_by)
+index email_pending | email_pending_pkey | CREATE UNIQUE INDEX email_pending_pkey ON public.email_pending USING btree ("user", conversation, ts)
+index email_post_seen | email_post_seen_pkey | CREATE UNIQUE INDEX email_post_seen_pkey ON public.email_post_seen USING btree (address, message_id)
+index emoji | emoji_file | CREATE INDEX emoji_file ON public.emoji USING btree (file) WHERE (file IS NOT NULL)
+index emoji | emoji_pkey | CREATE UNIQUE INDEX emoji_pkey ON public.emoji USING btree (workspace, name)
+index enc_keys | enc_keys_pkey | CREATE UNIQUE INDEX enc_keys_pkey ON public.enc_keys USING btree (id)
+index events | events_pkey | CREATE UNIQUE INDEX events_pkey ON public.events USING btree (workspace, seq)
+index export_jobs | export_jobs_pkey | CREATE UNIQUE INDEX export_jobs_pkey ON public.export_jobs USING btree (id)
+index export_jobs | export_jobs_requester | CREATE INDEX export_jobs_requester ON public.export_jobs USING btree (requester, created)
+index export_jobs | export_jobs_schedule | CREATE INDEX export_jobs_schedule ON public.export_jobs USING btree (schedule)
+index export_schedules | export_schedules_pkey | CREATE UNIQUE INDEX export_schedules_pkey ON public.export_schedules USING btree (id)
+index export_schedules | export_schedules_workspace | CREATE INDEX export_schedules_workspace ON public.export_schedules USING btree (workspace)
+index file_clips | file_clips_pkey | CREATE UNIQUE INDEX file_clips_pkey ON public.file_clips USING btree (file)
+index file_config | file_config_pkey | CREATE UNIQUE INDEX file_config_pkey ON public.file_config USING btree (id)
+index file_previews | file_previews_blob | CREATE INDEX file_previews_blob ON public.file_previews USING btree (blob_key)
+index file_previews | file_previews_pkey | CREATE UNIQUE INDEX file_previews_pkey ON public.file_previews USING btree (file)
+index file_snippets | file_snippets_pkey | CREATE UNIQUE INDEX file_snippets_pkey ON public.file_snippets USING btree (file)
+index file_text | file_text_pkey | CREATE UNIQUE INDEX file_text_pkey ON public.file_text USING btree (file)
+index file_thumbs | file_thumbs_key | CREATE INDEX file_thumbs_key ON public.file_thumbs USING btree (thumb_key)
+index file_thumbs | file_thumbs_pkey | CREATE UNIQUE INDEX file_thumbs_pkey ON public.file_thumbs USING btree (sha256, width)
+index files | files_idem | CREATE UNIQUE INDEX files_idem ON public.files USING btree (uploader, idem_key) WHERE (idem_key IS NOT NULL)
+index files | files_pkey | CREATE UNIQUE INDEX files_pkey ON public.files USING btree (id)
+index files | files_sha | CREATE INDEX files_sha ON public.files USING btree (sha256) WHERE (sha256 IS NOT NULL)
+index files | files_state | CREATE INDEX files_state ON public.files USING btree (state, created)
+index files | files_workspace | CREATE INDEX files_workspace ON public.files USING btree (workspace)
+index forms | forms_expires | CREATE INDEX forms_expires ON public.forms USING btree (expires)
+index forms | forms_live_view | CREATE UNIQUE INDEX forms_live_view ON public.forms USING btree (view_id) WHERE ((view_id <> ''::text) AND (state = ANY (ARRAY['open'::text, 'submitted'::text])))
+index forms | forms_pkey | CREATE UNIQUE INDEX forms_pkey ON public.forms USING btree (hash)
+index forms | forms_stack | CREATE INDEX forms_stack ON public.forms USING btree (stack_id, state)
+index forms | forms_view | CREATE INDEX forms_view ON public.forms USING btree (view_id)
+index groups | groups_pkey | CREATE UNIQUE INDEX groups_pkey ON public.groups USING btree (id)
+index groups | groups_workspace | CREATE INDEX groups_workspace ON public.groups USING btree (workspace)
+index idempotency | idempotency_created | CREATE INDEX idempotency_created ON public.idempotency USING btree (created)
+index idempotency | idempotency_pkey | CREATE UNIQUE INDEX idempotency_pkey ON public.idempotency USING btree ("user", key)
+index import_map | import_map_local | CREATE INDEX import_map_local ON public.import_map USING btree (local_id)
+index import_map | import_map_pkey | CREATE UNIQUE INDEX import_map_pkey ON public.import_map USING btree (source, kind, source_id)
+index integration_clients | integration_clients_pkey | CREATE UNIQUE INDEX integration_clients_pkey ON public.integration_clients USING btree (id)
+index integration_clients | integration_clients_ws | CREATE INDEX integration_clients_ws ON public.integration_clients USING btree (workspace, created)
+index integration_log | integration_log_pkey | CREATE UNIQUE INDEX integration_log_pkey ON public.integration_log USING btree (id)
+index integration_log | integration_log_ws | CREATE INDEX integration_log_ws ON public.integration_log USING btree (workspace, at)
+index integration_requests | integration_requests_pkey | CREATE UNIQUE INDEX integration_requests_pkey ON public.integration_requests USING btree (id)
+index integration_requests | integration_requests_requester | CREATE INDEX integration_requests_requester ON public.integration_requests USING btree (requester, created)
+index integration_requests | integration_requests_workspace | CREATE INDEX integration_requests_workspace ON public.integration_requests USING btree (workspace, state, created)
+index integrations | integrations_client | CREATE UNIQUE INDEX integrations_client ON public.integrations USING btree (client, workspace)
+index integrations | integrations_pkey | CREATE UNIQUE INDEX integrations_pkey ON public.integrations USING btree (id)
+index invite_requests | invite_requests_pkey | CREATE UNIQUE INDEX invite_requests_pkey ON public.invite_requests USING btree (id)
+index invite_requests | invite_requests_ws | CREATE INDEX invite_requests_ws ON public.invite_requests USING btree (workspace, state, created)
+index invites | invites_pkey | CREATE UNIQUE INDEX invites_pkey ON public.invites USING btree (id)
+index invites | invites_token_hash_key | CREATE UNIQUE INDEX invites_token_hash_key ON public.invites USING btree (token_hash)
+index jobs | jobs_dedupe | CREATE UNIQUE INDEX jobs_dedupe ON public.jobs USING btree (dedupe_key) WHERE (dedupe_key IS NOT NULL)
+index jobs | jobs_due | CREATE INDEX jobs_due ON public.jobs USING btree (due)
+index jobs | jobs_held_user | CREATE INDEX jobs_held_user ON public.jobs USING btree (held_user)
+index jobs | jobs_pkey | CREATE UNIQUE INDEX jobs_pkey ON public.jobs USING btree (id)
+index link_cards | link_cards_pkey | CREATE UNIQUE INDEX link_cards_pkey ON public.link_cards USING btree (conversation, ts, url)
+index link_domains | link_domains_bot | CREATE INDEX link_domains_bot ON public.link_domains USING btree (bot)
+index link_domains | link_domains_pkey | CREATE UNIQUE INDEX link_domains_pkey ON public.link_domains USING btree (workspace, bot, domain)
+index list_card_order | list_card_order_pkey | CREATE UNIQUE INDEX list_card_order_pkey ON public.list_card_order USING btree (list, view_id, row_id)
+index list_card_order | list_card_order_row | CREATE INDEX list_card_order_row ON public.list_card_order USING btree (row_id)
+index list_imports | list_imports_pkey | CREATE UNIQUE INDEX list_imports_pkey ON public.list_imports USING btree (id)
+index list_imports | list_imports_workspace | CREATE INDEX list_imports_workspace ON public.list_imports USING btree (workspace)
+index list_row_comments | list_row_comments_id_key | CREATE UNIQUE INDEX list_row_comments_id_key ON public.list_row_comments USING btree (id)
+index list_row_comments | list_row_comments_list | CREATE INDEX list_row_comments_list ON public.list_row_comments USING btree (list)
+index list_row_comments | list_row_comments_pkey | CREATE UNIQUE INDEX list_row_comments_pkey ON public.list_row_comments USING btree (seq)
+index list_row_comments | list_row_comments_row | CREATE INDEX list_row_comments_row ON public.list_row_comments USING btree (row_id, seq)
+index list_row_follows | list_row_follows_list | CREATE INDEX list_row_follows_list ON public.list_row_follows USING btree (list)
+index list_row_follows | list_row_follows_pkey | CREATE UNIQUE INDEX list_row_follows_pkey ON public.list_row_follows USING btree (row_id, "user")
+index list_row_follows | list_row_follows_user | CREATE INDEX list_row_follows_user ON public.list_row_follows USING btree ("user", workspace)
+index list_rows | list_rows_list | CREATE INDEX list_rows_list ON public.list_rows USING btree (list)
+index list_rows | list_rows_pkey | CREATE UNIQUE INDEX list_rows_pkey ON public.list_rows USING btree (id)
+index list_rows | list_rows_rowid | CREATE UNIQUE INDEX list_rows_rowid ON public.list_rows USING btree (rowid)
+index list_rows_fts | list_rows_fts_pkey | CREATE UNIQUE INDEX list_rows_fts_pkey ON public.list_rows_fts USING btree (rowid)
+index list_rows_fts | list_rows_fts_tsv | CREATE INDEX list_rows_fts_tsv ON public.list_rows_fts USING gin (tsv)
+index list_shares | list_shares_conversation | CREATE UNIQUE INDEX list_shares_conversation ON public.list_shares USING btree (list, conversation) WHERE (conversation IS NOT NULL)
+index list_shares | list_shares_pkey | CREATE UNIQUE INDEX list_shares_pkey ON public.list_shares USING btree (id)
+index list_shares | list_shares_target_conv | CREATE INDEX list_shares_target_conv ON public.list_shares USING btree (conversation) WHERE (conversation IS NOT NULL)
+index list_shares | list_shares_user | CREATE UNIQUE INDEX list_shares_user ON public.list_shares USING btree (list, "user") WHERE ("user" IS NOT NULL)
+index lists | lists_conversation | CREATE INDEX lists_conversation ON public.lists USING btree (conversation) WHERE (conversation IS NOT NULL)
+index lists | lists_pkey | CREATE UNIQUE INDEX lists_pkey ON public.lists USING btree (id)
+index lists | lists_rowid | CREATE UNIQUE INDEX lists_rowid ON public.lists USING btree (rowid)
+index lists | lists_updated | CREATE INDEX lists_updated ON public.lists USING btree (workspace, updated DESC, id DESC)
+index lists | lists_uuid | CREATE UNIQUE INDEX lists_uuid ON public.lists USING btree (uuid)
+index lists_fts | lists_fts_pkey | CREATE UNIQUE INDEX lists_fts_pkey ON public.lists_fts USING btree (rowid)
+index lists_fts | lists_fts_tsv | CREATE INDEX lists_fts_tsv ON public.lists_fts USING gin (tsv)
+index memberships | memberships_pkey | CREATE UNIQUE INDEX memberships_pkey ON public.memberships USING btree (workspace, "user")
+index memberships | memberships_user | CREATE INDEX memberships_user ON public.memberships USING btree ("user")
+index memberships | memberships_workspace | CREATE INDEX memberships_workspace ON public.memberships USING btree (workspace, "user")
+index message_files | message_files_file | CREATE INDEX message_files_file ON public.message_files USING btree (file)
+index message_files | message_files_pkey | CREATE UNIQUE INDEX message_files_pkey ON public.message_files USING btree (conversation, ts, file)
+index message_mentions | message_mentions_pkey | CREATE UNIQUE INDEX message_mentions_pkey ON public.message_mentions USING btree (conversation, ts, "user")
+index message_mentions | message_mentions_user | CREATE INDEX message_mentions_user ON public.message_mentions USING btree ("user")
+index message_mentions | message_mentions_user_conv | CREATE INDEX message_mentions_user_conv ON public.message_mentions USING btree ("user", conversation, ts)
+index messages | messages_pkey | CREATE UNIQUE INDEX messages_pkey ON public.messages USING btree (conversation, ts)
+index messages | messages_thread | CREATE INDEX messages_thread ON public.messages USING btree (conversation, thread_root, ts)
+index messages | messages_uuid_key | CREATE UNIQUE INDEX messages_uuid_key ON public.messages USING btree (uuid)
+index notified_anyway | notified_anyway_pkey | CREATE UNIQUE INDEX notified_anyway_pkey ON public.notified_anyway USING btree (conversation, ts)
+index notify_anyway_windows | notify_anyway_windows_pkey | CREATE UNIQUE INDEX notify_anyway_windows_pkey ON public.notify_anyway_windows USING btree (sender, recipient)
+index oauth_codes | oauth_codes_expires | CREATE INDEX oauth_codes_expires ON public.oauth_codes USING btree (expires)
+index oauth_codes | oauth_codes_pkey | CREATE UNIQUE INDEX oauth_codes_pkey ON public.oauth_codes USING btree (hash)
+index org | org_pkey | CREATE UNIQUE INDEX org_pkey ON public.org USING btree (id)
+index passkeys | passkeys_pkey | CREATE UNIQUE INDEX passkeys_pkey ON public.passkeys USING btree (id)
+index passkeys | passkeys_user | CREATE INDEX passkeys_user ON public.passkeys USING btree ("user")
+index pats | pats_hash_key | CREATE UNIQUE INDEX pats_hash_key ON public.pats USING btree (hash)
+index pats | pats_pkey | CREATE UNIQUE INDEX pats_pkey ON public.pats USING btree (id)
+index pats | pats_user | CREATE INDEX pats_user ON public.pats USING btree ("user")
+index pins | pins_listing | CREATE INDEX pins_listing ON public.pins USING btree (conversation, pinned_at DESC, ts DESC)
+index pins | pins_pkey | CREATE UNIQUE INDEX pins_pkey ON public.pins USING btree (conversation, ts)
+index poll_options | poll_options_pkey | CREATE UNIQUE INDEX poll_options_pkey ON public.poll_options USING btree (poll, id)
+index poll_votes | poll_votes_option | CREATE INDEX poll_votes_option ON public.poll_votes USING btree (poll, option)
+index poll_votes | poll_votes_pkey | CREATE UNIQUE INDEX poll_votes_pkey ON public.poll_votes USING btree (poll, "user", option)
+index polls | polls_message | CREATE UNIQUE INDEX polls_message ON public.polls USING btree (conversation, ts)
+index polls | polls_pkey | CREATE UNIQUE INDEX polls_pkey ON public.polls USING btree (id)
+index preview_images | preview_images_pkey | CREATE UNIQUE INDEX preview_images_pkey ON public.preview_images USING btree (sha256)
+index preview_settings | preview_settings_pkey | CREATE UNIQUE INDEX preview_settings_pkey ON public.preview_settings USING btree (workspace)
+index public_links | public_links_file_key | CREATE UNIQUE INDEX public_links_file_key ON public.public_links USING btree (file)
+index public_links | public_links_pkey | CREATE UNIQUE INDEX public_links_pkey ON public.public_links USING btree (token)
+index push_devices | push_devices_pkey | CREATE UNIQUE INDEX push_devices_pkey ON public.push_devices USING btree (id)
+index push_devices | push_devices_user_token_hash_key | CREATE UNIQUE INDEX push_devices_user_token_hash_key ON public.push_devices USING btree ("user", token_hash)
+index reactions | reactions_pkey | CREATE UNIQUE INDEX reactions_pkey ON public.reactions USING btree (conversation, ts, emoji, "user")
+index reminders | reminders_creator | CREATE INDEX reminders_creator ON public.reminders USING btree (creator)
+index reminders | reminders_due | CREATE INDEX reminders_due ON public.reminders USING btree (at) WHERE (complete = 0)
+index reminders | reminders_pkey | CREATE UNIQUE INDEX reminders_pkey ON public.reminders USING btree (id)
+index reminders | reminders_user | CREATE INDEX reminders_user ON public.reminders USING btree ("user", at)
+index response_handles | response_handles_expires | CREATE INDEX response_handles_expires ON public.response_handles USING btree (expires)
+index response_handles | response_handles_pkey | CREATE UNIQUE INDEX response_handles_pkey ON public.response_handles USING btree (hash)
+index saved | saved_listing | CREATE INDEX saved_listing ON public.saved USING btree ("user", saved_at DESC, conversation, ts)
+index saved | saved_pkey | CREATE UNIQUE INDEX saved_pkey ON public.saved USING btree ("user", conversation, ts)
+index scheduled | scheduled_due | CREATE INDEX scheduled_due ON public.scheduled USING btree (post_at)
+index scheduled | scheduled_pkey | CREATE UNIQUE INDEX scheduled_pkey ON public.scheduled USING btree (id)
+index scheduled | scheduled_user | CREATE INDEX scheduled_user ON public.scheduled USING btree ("user", post_at)
+index schema_applied | schema_applied_pkey | CREATE UNIQUE INDEX schema_applied_pkey ON public.schema_applied USING btree (version)
+index schema_meta | schema_meta_pkey | CREATE UNIQUE INDEX schema_meta_pkey ON public.schema_meta USING btree (id)
+index search_docs | search_docs_file | CREATE INDEX search_docs_file ON public.search_docs USING btree (file) WHERE (file <> ''::text)
+index search_docs | search_docs_key | CREATE UNIQUE INDEX search_docs_key ON public.search_docs USING btree (kind, conversation, ts, file)
+index search_docs | search_docs_pkey | CREATE UNIQUE INDEX search_docs_pkey ON public.search_docs USING btree (id)
+index search_fts | search_fts_pkey | CREATE UNIQUE INDEX search_fts_pkey ON public.search_fts USING btree (rowid)
+index search_fts | search_fts_tsv | CREATE INDEX search_fts_tsv ON public.search_fts USING gin (tsv)
+index section_items | section_items_conversation | CREATE INDEX section_items_conversation ON public.section_items USING btree (conversation)
+index section_items | section_items_pkey | CREATE UNIQUE INDEX section_items_pkey ON public.section_items USING btree ("user", conversation)
+index section_items | section_items_section | CREATE INDEX section_items_section ON public.section_items USING btree (section, "position")
+index sections | sections_pkey | CREATE UNIQUE INDEX sections_pkey ON public.sections USING btree (id)
+index sections | sections_user | CREATE INDEX sections_user ON public.sections USING btree ("user", workspace, "position")
+index sign_in_records | sign_in_records_at | CREATE INDEX sign_in_records_at ON public.sign_in_records USING btree (at)
+index sign_in_records | sign_in_records_pkey | CREATE UNIQUE INDEX sign_in_records_pkey ON public.sign_in_records USING btree (id)
+index sign_in_records | sign_in_records_user | CREATE INDEX sign_in_records_user ON public.sign_in_records USING btree ("user", at)
+index stars | stars_conversation | CREATE INDEX stars_conversation ON public.stars USING btree (conversation)
+index stars | stars_pkey | CREATE UNIQUE INDEX stars_pkey ON public.stars USING btree ("user", conversation)
+index status | status_expires | CREATE INDEX status_expires ON public.status USING btree (expires) WHERE (expires IS NOT NULL)
+index status | status_pkey | CREATE UNIQUE INDEX status_pkey ON public.status USING btree ("user")
+index sub_deliveries | sub_deliveries_pkey | CREATE UNIQUE INDEX sub_deliveries_pkey ON public.sub_deliveries USING btree (id)
+index sub_deliveries | sub_deliveries_sub | CREATE INDEX sub_deliveries_sub ON public.sub_deliveries USING btree (subscription)
+index subscriptions | subscriptions_active | CREATE INDEX subscriptions_active ON public.subscriptions USING btree (workspace, state)
+index subscriptions | subscriptions_bot | CREATE INDEX subscriptions_bot ON public.subscriptions USING btree (bot)
+index subscriptions | subscriptions_pkey | CREATE UNIQUE INDEX subscriptions_pkey ON public.subscriptions USING btree (id)
+index templates | templates_pkey | CREATE UNIQUE INDEX templates_pkey ON public.templates USING btree (id)
+index templates | templates_workspace | CREATE INDEX templates_workspace ON public.templates USING btree (workspace, kind)
+index thread_followers | thread_followers_pkey | CREATE UNIQUE INDEX thread_followers_pkey ON public.thread_followers USING btree (conversation, root_ts, "user")
+index thread_followers | thread_followers_user | CREATE INDEX thread_followers_user ON public.thread_followers USING btree ("user")
+index tokens | tokens_device | CREATE INDEX tokens_device ON public.tokens USING btree (device)
+index tokens | tokens_expires | CREATE INDEX tokens_expires ON public.tokens USING btree (expires)
+index tokens | tokens_pkey | CREATE UNIQUE INDEX tokens_pkey ON public.tokens USING btree (hash)
+index upload_tokens | upload_tokens_expires | CREATE INDEX upload_tokens_expires ON public.upload_tokens USING btree (expires)
+index upload_tokens | upload_tokens_pkey | CREATE UNIQUE INDEX upload_tokens_pkey ON public.upload_tokens USING btree (hash)
+index user_field_values | user_field_values_pkey | CREATE UNIQUE INDEX user_field_values_pkey ON public.user_field_values USING btree (workspace, "user", field)
+index user_group_channels | user_group_channels_conversation | CREATE INDEX user_group_channels_conversation ON public.user_group_channels USING btree (conversation)
+index user_group_channels | user_group_channels_pkey | CREATE UNIQUE INDEX user_group_channels_pkey ON public.user_group_channels USING btree ("group", conversation)
+index user_group_members | user_group_members_pkey | CREATE UNIQUE INDEX user_group_members_pkey ON public.user_group_members USING btree ("group", "user")
+index user_groups | user_groups_pkey | CREATE UNIQUE INDEX user_groups_pkey ON public.user_groups USING btree (id)
+index user_groups | user_groups_workspace_handle_key | CREATE UNIQUE INDEX user_groups_workspace_handle_key ON public.user_groups USING btree (workspace, handle)
+index user_prefs | user_prefs_pkey | CREATE UNIQUE INDEX user_prefs_pkey ON public.user_prefs USING btree ("user")
+index user_security | user_security_pkey | CREATE UNIQUE INDEX user_security_pkey ON public.user_security USING btree ("user")
+index user_settings | user_settings_pkey | CREATE UNIQUE INDEX user_settings_pkey ON public.user_settings USING btree (workspace, "user", key)
+index user_settings | user_settings_value | CREATE INDEX user_settings_value ON public.user_settings USING btree (key, value_json)
+index users | users_email_key | CREATE UNIQUE INDEX users_email_key ON public.users USING btree (email)
+index users | users_handle_key | CREATE UNIQUE INDEX users_handle_key ON public.users USING btree (handle)
+index users | users_pkey | CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)
+index web_sessions | web_sessions_addr | CREATE INDEX web_sessions_addr ON public.web_sessions USING btree (addr) WHERE (addr IS NOT NULL)
+index web_sessions | web_sessions_expires | CREATE INDEX web_sessions_expires ON public.web_sessions USING btree (expires)
+index web_sessions | web_sessions_pkey | CREATE UNIQUE INDEX web_sessions_pkey ON public.web_sessions USING btree (id_hash)
+index web_sessions | web_sessions_user | CREATE INDEX web_sessions_user ON public.web_sessions USING btree ("user")
+index webhooks | webhooks_pkey | CREATE UNIQUE INDEX webhooks_pkey ON public.webhooks USING btree (id)
+index wf_channels | wf_channels_owner | CREATE INDEX wf_channels_owner ON public.wf_channels USING btree (owner, at)
+index workflow_app_steps | workflow_app_steps_pkey | CREATE UNIQUE INDEX workflow_app_steps_pkey ON public.workflow_app_steps USING btree (workspace, bot, name)
+index workflow_bots | workflow_bots_pkey | CREATE UNIQUE INDEX workflow_bots_pkey ON public.workflow_bots USING btree (workspace)
+index workflow_posts | workflow_posts_pkey | CREATE UNIQUE INDEX workflow_posts_pkey ON public.workflow_posts USING btree (conversation, ts)
+index workflow_runs | workflow_runs_actor | CREATE INDEX workflow_runs_actor ON public.workflow_runs USING btree (actor, started)
+index workflow_runs | workflow_runs_pkey | CREATE UNIQUE INDEX workflow_runs_pkey ON public.workflow_runs USING btree (id)
+index workflow_runs | workflow_runs_wf | CREATE INDEX workflow_runs_wf ON public.workflow_runs USING btree (workflow, started DESC, id DESC)
+index workflow_versions | workflow_versions_pkey | CREATE UNIQUE INDEX workflow_versions_pkey ON public.workflow_versions USING btree (workflow, version)
+index workflow_waits | workflow_waits_bot | CREATE INDEX workflow_waits_bot ON public.workflow_waits USING btree (bot)
+index workflow_waits | workflow_waits_message | CREATE INDEX workflow_waits_message ON public.workflow_waits USING btree (conversation, ts)
+index workflow_waits | workflow_waits_pkey | CREATE UNIQUE INDEX workflow_waits_pkey ON public.workflow_waits USING btree (id)
+index workflow_waits | workflow_waits_run | CREATE INDEX workflow_waits_run ON public.workflow_waits USING btree (run)
+index workflows | workflows_hook | CREATE UNIQUE INDEX workflows_hook ON public.workflows USING btree (webhook_hash) WHERE (webhook_hash IS NOT NULL)
+index workflows | workflows_owner | CREATE INDEX workflows_owner ON public.workflows USING btree (owner)
+index workflows | workflows_pkey | CREATE UNIQUE INDEX workflows_pkey ON public.workflows USING btree (id)
+index workflows | workflows_trigger | CREATE INDEX workflows_trigger ON public.workflows USING btree (workspace, state, trigger_kind, trigger_conv)
+index workflows | workflows_ws | CREATE INDEX workflows_ws ON public.workflows USING btree (workspace, created, id)
+index workspaces | workspaces_pkey | CREATE UNIQUE INDEX workspaces_pkey ON public.workspaces USING btree (id)
+trigger files | search_file_deleted | CREATE TRIGGER search_file_deleted AFTER UPDATE OF deleted ON public.files FOR EACH ROW WHEN ((new.deleted = 1)) EXECUTE FUNCTION search_file_deleted()
+trigger message_files | search_file_attach | CREATE TRIGGER search_file_attach AFTER INSERT ON public.message_files FOR EACH ROW EXECUTE FUNCTION search_file_attach()
+trigger message_files | search_file_detach | CREATE TRIGGER search_file_detach AFTER DELETE ON public.message_files FOR EACH ROW EXECUTE FUNCTION search_file_detach()
+trigger messages | search_msg_delete | CREATE TRIGGER search_msg_delete AFTER DELETE ON public.messages FOR EACH ROW EXECUTE FUNCTION search_msg_index()
+trigger messages | search_msg_insert | CREATE TRIGGER search_msg_insert AFTER INSERT ON public.messages FOR EACH ROW EXECUTE FUNCTION search_msg_index()
+trigger messages | search_msg_update | CREATE TRIGGER search_msg_update AFTER UPDATE OF text, deleted ON public.messages FOR EACH ROW EXECUTE FUNCTION search_msg_index()
+function search_clean | CREATE OR REPLACE FUNCTION public.search_clean(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $function$ SELECT replace(replace(t, chr(2), ' '), chr(3), ' ') $function$
+function search_file_attach | CREATE OR REPLACE FUNCTION public.search_file_attach() RETURNS trigger LANGUAGE plpgsql AS $function$ DECLARE new_id BIGINT; fname TEXT; BEGIN PERFORM 1 FROM files WHERE id = NEW.file FOR UPDATE; SELECT name || ' ' || COALESCE(title, '') || ' ' || COALESCE((SELECT transcript FROM file_clips WHERE file = files.id), '') || ' ' || COALESCE((SELECT body FROM file_text WHERE file = files.id), '') INTO fname FROM files WHERE id = NEW.file AND deleted = 0; IF fname IS NOT NULL THEN INSERT INTO search_docs (kind, conversation, ts, file) VALUES ('f', '', 0, NEW.file) ON CONFLICT (kind, conversation, ts, file) DO NOTHING RETURNING id INTO new_id; IF new_id IS NOT NULL THEN INSERT INTO search_fts (rowid, body) VALUES (new_id, search_clean(fname)); END IF; END IF; RETURN NULL; END $function$
+function search_file_deleted | CREATE OR REPLACE FUNCTION public.search_file_deleted() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'f' AND file = NEW.id); DELETE FROM search_docs WHERE kind = 'f' AND file = NEW.id; RETURN NULL; END $function$
+function search_file_detach | CREATE OR REPLACE FUNCTION public.search_file_detach() RETURNS trigger LANGUAGE plpgsql AS $function$ BEGIN PERFORM 1 FROM files WHERE id = OLD.file FOR UPDATE; IF NOT EXISTS (SELECT 1 FROM message_files WHERE file = OLD.file) THEN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'f' AND file = OLD.file); DELETE FROM search_docs WHERE kind = 'f' AND file = OLD.file; END IF; RETURN NULL; END $function$
+function search_fold | CREATE OR REPLACE FUNCTION public.search_fold(t text) RETURNS text LANGUAGE sql IMMUTABLE AS $function$ SELECT regexp_replace(translate(lower(t), 'áàâäãåāăąçćčďéèêëēėęěíìîïīįłñńňóòôöõøōőřśšťúùûüūůűųýÿźżž', 'aaaaaaaaacccdeeeeeeeeiiiiiilnnnoooooooorsstuuuuuuuuyyzzz'), '[\x01-\x2F\x3A-\x40\x5B-\x60\x7B-\x7F]+', ' ', 'g') $function$
+function search_msg_index | CREATE OR REPLACE FUNCTION public.search_msg_index() RETURNS trigger LANGUAGE plpgsql AS $function$ DECLARE new_id BIGINT; BEGIN IF TG_OP IN ('UPDATE', 'DELETE') THEN DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts); DELETE FROM search_docs WHERE kind = 'm' AND conversation = OLD.conversation AND ts = OLD.ts; END IF; IF TG_OP IN ('INSERT', 'UPDATE') AND NEW.deleted = 0 AND NEW.kind IN ('user', 'webhook') AND NEW.text <> '' THEN INSERT INTO search_docs (kind, conversation, ts) VALUES ('m', NEW.conversation, NEW.ts) RETURNING id INTO new_id; INSERT INTO search_fts (rowid, body) VALUES (new_id, search_clean(NEW.text)); END IF; RETURN NULL; END $function$
+sequence activity_seq_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence auth_tokens_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence credentials_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence document_comments_seq_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence documents_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence list_row_comments_seq_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence list_rows_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence lists_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence search_docs_id_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false
+sequence web_sessions_rowid_seq | bigint | 1 | 1 | 1 | 9223372036854775807 | false

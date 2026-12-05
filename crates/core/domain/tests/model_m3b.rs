@@ -121,6 +121,7 @@ async fn fake_scripts_huddles_and_pins_async() {
         started: 100,
         created_by: Some(uid("U2")),
         is_dm: false,
+        webinar: None,
     };
     p.set_huddles(vec![h.clone()]);
     assert_eq!(p.huddles().await.unwrap().len(), 1);

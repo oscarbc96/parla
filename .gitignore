@@ -29,3 +29,4 @@
 *.jks
 *.keystore
 /apps/android/keystore.properties
+/apps/server/target

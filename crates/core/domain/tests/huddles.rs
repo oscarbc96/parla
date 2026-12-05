@@ -44,6 +44,7 @@ fn huddle(c: &str, id: &str, who: &[&str]) -> Huddle {
         started: 900,
         created_by: Some(uid("other")),
         is_dm: c.starts_with('D'),
+        webinar: None,
     }
 }
 fn ev(s: &mut WorkspaceState, e: ProviderEvent) -> Vec<Effect> {

@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 #[derive(Default, Clone)]
 pub struct ProviderRegistry {
     factories: Vec<Arc<dyn ProviderFactory>>,
-    sign_ins: Vec<Rc<dyn SignIn>>,
+    sign_ins: Vec<(Option<String>, Rc<dyn SignIn>)>,
     /// Workspaces with a live session; shared by every clone of the registry.
     running: Arc<std::sync::Mutex<std::collections::HashSet<WorkspaceKey>>>,
 }
@@ -62,17 +62,30 @@ impl ProviderRegistry {
 
     /// Registers a provider's sign-in screen.
     pub fn add_sign_in(&mut self, s: Rc<dyn SignIn>) {
-        self.sign_ins.push(s);
+        self.sign_ins.push((None, s));
     }
 
-    /// The sign-in to show. With one provider it opens directly.
+    /// Registers the sign-in screen of provider `id`, so signing out a
+    /// workspace of that provider reaches it.
+    pub fn add_sign_in_for(&mut self, id: &str, s: Rc<dyn SignIn>) {
+        self.sign_ins.push((Some(id.to_owned()), s));
+    }
+
+    /// The sign-in to show. With one provider it opens directly; with several
+    /// one screen offers every provider's options.
     pub fn sign_in(&self) -> Option<Rc<dyn SignIn>> {
-        self.sign_ins.first().cloned()
+        match self.sign_ins.as_slice() {
+            [] => None,
+            [(_, only)] => Some(only.clone()),
+            many => Some(Rc::new(crate::multi_sign_in::MultiSignIn::new(
+                many.to_vec(),
+            ))),
+        }
     }
 
     /// Every registered sign-in, in registration order (the provider picker).
-    pub fn sign_ins(&self) -> &[Rc<dyn SignIn>] {
-        &self.sign_ins
+    pub fn sign_ins(&self) -> Vec<Rc<dyn SignIn>> {
+        self.sign_ins.iter().map(|(_, s)| s.clone()).collect()
     }
 
     /// Every registered provider factory.
@@ -147,8 +160,8 @@ impl ProviderRegistry {
     }
 }
 
-/// The app's registry: Slack with credentials from the OS keychain.
-pub fn registry<C: CredentialBackend + 'static>(
+/// The app's registry: every provider, with credentials from the OS keychain.
+pub fn registry<C: CredentialBackend + native::SecretStore + 'static>(
     rt: tokio::runtime::Handle,
     creds: Arc<C>,
 ) -> ProviderRegistry {
@@ -166,13 +179,42 @@ pub fn registry<C: CredentialBackend + 'static>(
         r.add(f);
         return r;
     }
-    let accounts_path: PathBuf = settings::paths::data_dir().join("accounts.json");
+    registry_in(rt, creds, &settings::paths::data_dir())
+}
+
+/// The providers with their account files under `data_dir`.
+pub fn registry_in<C: CredentialBackend + native::SecretStore + 'static>(
+    rt: tokio::runtime::Handle,
+    creds: Arc<C>,
+    data_dir: &std::path::Path,
+) -> ProviderRegistry {
+    let accounts_path: PathBuf = data_dir.join("accounts.json");
     let mut r = ProviderRegistry::new();
     r.add(
         slack::SlackFactory::new(rt.clone(), accounts_path.clone(), creds.clone())
             .with_backend(creds.clone()),
     );
-    r.add_sign_in(Rc::new(slack::SlackSignIn::new(rt, accounts_path, creds)));
+    r.add_sign_in_for(
+        "slack",
+        Rc::new(slack::SlackSignIn::new(
+            rt.clone(),
+            accounts_path,
+            creds.clone(),
+        )),
+    );
+    // The self-hosted server: accounts in their own index, tokens in the same
+    // store as the other providers' secrets.
+    let native_accounts = data_dir.join("native_accounts.json");
+    let secrets: Arc<dyn native::SecretStore> = creds;
+    r.add(native::NativeFactory::stored(
+        rt.clone(),
+        native_accounts.clone(),
+        secrets.clone(),
+    ));
+    r.add_sign_in_for(
+        "native",
+        Rc::new(native::NativeSignIn::new(rt, native_accounts, secrets)),
+    );
     r
 }
 
@@ -226,9 +268,26 @@ type Reply<T> = oneshot::Sender<Result<T, AuthError>>;
 
 enum Request {
     Load(WorkspaceKey, Reply<Option<WorkspaceCredentials>>),
+    /// An opaque secret of a provider that keeps its own payload.
+    LoadSecret(WorkspaceKey, Reply<Option<Zeroizing<Vec<u8>>>>),
+    SaveSecret(WorkspaceKey, Zeroizing<Vec<u8>>, Reply<()>),
+    DeleteSecret(WorkspaceKey, Reply<()>),
     /// Credentials travel in their encoded, zeroizing form.
     Save(WorkspaceKey, String, Zeroizing<Vec<u8>>, Reply<()>),
     Delete(WorkspaceKey, Reply<()>),
+}
+
+/// The keychain item of a provider secret: one per workspace, next to the
+/// Slack provider's `parla://workspace/{id}` items.
+fn secret_url(ws: &WorkspaceKey) -> String {
+    format!("parla://account/{}/{}", ws.provider.0, ws.id.0)
+}
+
+/// The account label of those items.
+const SECRET_USER: &str = "parla";
+
+fn keychain_err(e: impl std::fmt::Display) -> AuthError {
+    AuthError::Keychain(e.to_string())
 }
 
 fn unavailable() -> AuthError {
@@ -261,6 +320,27 @@ impl KeychainCredentials {
                     }
                     Request::Delete(ws, reply) => {
                         let _ = reply.send(CredentialStore::delete(&store, &ws).await);
+                    }
+                    Request::LoadSecret(ws, reply) => {
+                        let url = secret_url(&ws);
+                        let found = cx.update(|cx| cx.read_credentials(&url)).await;
+                        let _ = reply.send(
+                            found
+                                .map(|f| f.map(|(_, bytes)| Zeroizing::new(bytes)))
+                                .map_err(keychain_err),
+                        );
+                    }
+                    Request::SaveSecret(ws, bytes, reply) => {
+                        let url = secret_url(&ws);
+                        let saved = cx
+                            .update(|cx| cx.write_credentials(&url, SECRET_USER, &bytes))
+                            .await;
+                        let _ = reply.send(saved.map_err(keychain_err));
+                    }
+                    Request::DeleteSecret(ws, reply) => {
+                        let url = secret_url(&ws);
+                        let gone = cx.update(|cx| cx.delete_credentials(&url)).await;
+                        let _ = reply.send(gone.map_err(keychain_err));
                     }
                 }
             }
@@ -295,6 +375,40 @@ impl CredentialBackend for KeychainCredentials {
 
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
         Box::pin(self.ask(|r| Request::Delete(ws.clone(), r)))
+    }
+}
+
+impl native::SecretStore for KeychainCredentials {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        Box::pin(async move {
+            self.ask(|r| Request::LoadSecret(ws.clone(), r))
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn save<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        let bytes = Zeroizing::new(secret.to_vec());
+        Box::pin(async move {
+            self.ask(|r| Request::SaveSecret(ws.clone(), bytes, r))
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.ask(|r| Request::DeleteSecret(ws.clone(), r))
+                .await
+                .map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -367,6 +481,93 @@ impl CredentialBackend for DevCredentials {
 
     fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), AuthError>> {
         Box::pin(async move { self.0.remove(&credentials_url(ws)).map_err(auth_err) })
+    }
+}
+
+impl native::SecretStore for DevCredentials {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        Box::pin(async move {
+            self.0
+                .get(&secret_url(ws))
+                .map(|f| f.map(|(_, bytes)| bytes))
+                .map_err(|e| auth_err(e).to_string())
+        })
+    }
+
+    fn save<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.0
+                .put(&secret_url(ws), SECRET_USER, secret)
+                .map_err(|e| auth_err(e).to_string())
+        })
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.0
+                .remove(&secret_url(ws))
+                .map_err(|e| auth_err(e).to_string())
+        })
+    }
+}
+
+impl native::SecretStore for AppCredentials {
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        match self {
+            Self::Keychain(k) => native::SecretStore::load(k, ws),
+            Self::Dev(k) => native::SecretStore::load(k, ws),
+        }
+    }
+
+    fn save<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        match self {
+            Self::Keychain(k) => native::SecretStore::save(k, ws, secret),
+            Self::Dev(k) => native::SecretStore::save(k, ws, secret),
+        }
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        match self {
+            Self::Keychain(k) => native::SecretStore::delete(k, ws),
+            Self::Dev(k) => native::SecretStore::delete(k, ws),
+        }
+    }
+}
+
+impl<C: CredentialBackend + native::SecretStore> native::SecretStore for CachingCredentials<C> {
+    // Tokens are read once when an account starts and written on a renewal, so
+    // there is nothing to cache: the inner store answers.
+    fn load<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+    ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+        native::SecretStore::load(&self.inner, ws)
+    }
+
+    fn save<'a>(
+        &'a self,
+        ws: &'a WorkspaceKey,
+        secret: &'a [u8],
+    ) -> BoxFuture<'a, Result<(), String>> {
+        native::SecretStore::save(&self.inner, ws, secret)
+    }
+
+    fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+        native::SecretStore::delete(&self.inner, ws)
     }
 }
 
@@ -586,4 +787,94 @@ mod dev_tests {
 /// the log path (crash reports).
 pub fn redaction_rules() -> Arc<dyn redact::RuleSet> {
     Arc::new(slack_redact::Rules::default())
+}
+
+#[cfg(test)]
+mod registry_tests {
+    //! The registry offers both providers: one sign-in screen with every
+    //! provider's options, and a workspace is routed to the provider that owns
+    //! it. Account files live in a temporary directory.
+
+    use super::*;
+
+    /// Both stores `registry_in` asks for, in memory.
+    #[derive(Default)]
+    struct Stores {
+        slack: slack_auth::MemoryStore,
+        native: native::MemorySecrets,
+    }
+
+    impl slack::CredentialSource for Stores {
+        fn load<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<Option<slack_auth::WorkspaceCredentials>, slack_auth::AuthError>>
+        {
+            slack::CredentialSource::load(&self.slack, ws)
+        }
+    }
+
+    impl slack::CredentialBackend for Stores {
+        fn save<'a>(
+            &'a self,
+            c: &'a slack_auth::WorkspaceCredentials,
+        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+            slack::CredentialBackend::save(&self.slack, c)
+        }
+        fn delete<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<(), slack_auth::AuthError>> {
+            slack::CredentialBackend::delete(&self.slack, ws)
+        }
+    }
+
+    impl native::SecretStore for Stores {
+        fn load<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+        ) -> BoxFuture<'a, Result<Option<Zeroizing<Vec<u8>>>, String>> {
+            native::SecretStore::load(&self.native, ws)
+        }
+        fn save<'a>(
+            &'a self,
+            ws: &'a WorkspaceKey,
+            secret: &'a [u8],
+        ) -> BoxFuture<'a, Result<(), String>> {
+            native::SecretStore::save(&self.native, ws, secret)
+        }
+        fn delete<'a>(&'a self, ws: &'a WorkspaceKey) -> BoxFuture<'a, Result<(), String>> {
+            native::SecretStore::delete(&self.native, ws)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_registry_lists_both_providers_and_one_sign_in_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = registry_in(
+            tokio::runtime::Handle::current(),
+            Arc::new(Stores::default()),
+            dir.path(),
+        );
+        let ids: Vec<_> = r.factories().iter().map(|f| f.id().0.clone()).collect();
+        assert_eq!(ids, ["slack", "native"]);
+        // Each provider's catalog is registered.
+        assert_eq!(r.catalogs().len(), 2);
+        assert!(r.accounts().is_empty(), "fresh data directory: no accounts");
+
+        let sign_in = r.sign_in().expect("a sign-in screen");
+        let options = sign_in.options();
+        assert!(
+            options
+                .iter()
+                .any(|o| o.id.ends_with(":browser") && o.fields.iter().any(|f| f.id == "address")),
+            "the server option asks for the address: {options:?}"
+        );
+        // Slack's own options are still there, under the first position.
+        assert!(options.iter().any(|o| o.id.starts_with("0:")));
+        assert_eq!(options.iter().filter(|o| o.id.starts_with("1:")).count(), 1);
+        // A workspace of the native provider is found through its factory.
+        let ws = WorkspaceKey::new("native", "w1");
+        assert_eq!(r.factory_for(&ws).unwrap().id().0, "native");
+    }
 }

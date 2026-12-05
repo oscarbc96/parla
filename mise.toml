@@ -413,3 +413,85 @@ run = "sh scripts/release/linux.sh"
 description = "Build the Windows installer (NSIS setup .exe; x86_64, or PARLA_WINDOWS_TARGET) into target/release-assets"
 depends = ["release:notice"]
 run = "sh scripts/release/windows.sh"
+
+# The Parla server is its own cargo workspace (apps/server: own licence, own lockfile, own release);
+# its libraries live in crates/server, the guest join page in apps/call-guest.
+[tasks."server:build"]
+description = "Build the Parla server workspace"
+dir = "apps/server"
+run = ["cargo build --workspace"]
+
+[tasks."server:test"]
+description = "Test the Parla server workspace with nextest (black-box HTTP and WebSocket tests against a real server)"
+dir = "apps/server"
+run = ["cargo nextest run --workspace --no-tests=pass"]
+
+[tasks."server:lint"]
+description = "Format check, clippy -D warnings and cargo deny for the Parla server workspace"
+dir = "apps/server"
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo deny check",
+]
+
+[tasks."server:conformance"]
+description = "Start a temporary Parla server and run the protocol conformance suite against it (extra arguments go to parla-conformance, for example --only P10 --json target/conformance.json); to test another server run `cargo run -p parla_conformance -- --url ... --token ... --token ...`"
+dir = "apps/server"
+run = "cargo build -q -p parla_server --bin parla-server -p parla_conformance --bin parla-conformance && sh ../../scripts/server/conformance.sh"
+
+[tasks."server:perf"]
+description = "Measure the server budgets (spec section 12) with an optimised build: builds only the parla-server binary with the perf profile, runs the ignored apps/server/tests/perf.rs, copies the report to target/perf-summary.md and deletes target/perf (PARLA_PERF_KEEP=1 keeps it)"
+dir = "apps/server"
+run = "sh ../../scripts/server/perf.sh"
+
+[tasks."server:guest-page"]
+description = "Build the call guest join page (apps/call-guest, a WebAssembly bundle on the upstream videocall-client) into apps/call-guest/dist; then build the server with --features guest-page to embed it. Fetches the upstream workers' source at its pinned tag and checks every dependency with cargo deny (PARLA_GUEST_PAGE_PROFILE=dev for a debug bundle)"
+dir = "apps/server"
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130", "aqua:WebAssembly/binaryen" = "133" }
+run = "sh ../../scripts/server/guest-page.sh"
+
+[tasks."server:guest-page-prepare"]
+description = "Fetch the upstream source and patch videocall-client for the guest page (apps/call-guest/.upstream), without building; needed once before plain cargo commands in apps/call-guest"
+dir = "apps/server"
+tools = { "github:wasm-bindgen/wasm-bindgen" = "0.2.130" }
+run = "sh ../../scripts/server/guest-page.sh --prepare"
+
+[tasks."server:guest-page-smoke"]
+description = "Smoke-test the call guest page in headless Chromium (Playwright through bun; downloads Playwright's Chromium once), outside the default gates: builds the server with --features guest-page and the MLS member helper smoke_member, starts it with the relay on a temporary data directory, and checks an end-to-end encrypted call: two admitted guests see and hear each other, the member decrypts both and all show the same safety code, the relay drops a plain packet and the guests refuse a forged one, a denied guest, leaving (a new epoch) and the call ending (needs `mise run server:guest-page` first; screenshots in apps/call-guest/smoke/out). The server is built into its own target directory, target/guest-page-smoke (PARLA_SMOKE_TARGET_DIR), deleted afterwards"
+dir = "apps/server"
+run = "sh ../../scripts/server/guest-page-smoke.sh"
+
+[tasks."server:guest-page-interop"]
+description = "The call encryption interoperability test (design doc 2026-11-27-call-e2ee-design.md 11.3), outside the default gates: the guest page smoke call with the real desktop engine as the member (interop_member, an example of the native provider crate on calls' RelayCall, MLS driver and synthetic devices, built with --features calls/video and $CARGO, default cargo). It admits two browser guests and denies a third; checks both guests and the desktop decrypt each other (audio both ways, video both ways), no frame refused, one safety code on all three, a new epoch and code when a guest leaves, the relay dropping a plain packet and every receiver refusing a forged one (needs `mise run server:guest-page` and `mise run deps:libvpx` first)"
+dir = "apps/server"
+env = { PARLA_SMOKE_INTEROP = "1" }
+run = "sh ../../scripts/server/guest-page-smoke.sh"
+
+[tasks."server:control-e2e"]
+description = "End-to-end check of call pointers and remote control (design doc 2026-11-28-call-remote-control-design.md) outside the default gates: a real parla-server with the media relay on, alice, bob and carol in one end-to-end encrypted relay call through the native provider and calls' RelayCall, alice's platform the recording fakes. Pointing, request and grant, input reaching the injector in order, a member without the grant ignored, the local-input pause, the stop shortcut, the 10 s and 60 s request rules and the end of the share, one PASS/FAIL line each (control_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about two minutes)"
+dir = "apps/server"
+run = "sh ../../scripts/server/control-e2e.sh"
+
+[tasks."server:webinar-e2e"]
+description = "End-to-end check of webinars (design doc 2026-11-29-call-webinars-design.md) outside the default gates: a real parla-server with the media relay on, a host, a panelist and three attendees in one end-to-end encrypted webinar through the native provider and calls' RelayCall. Roles, one MLS group with passive attendees, a listening audience, the audience count, hands, promotion and demotion, Q&A and summed reactions, one PASS/FAIL line each (webinar_e2e, an example of the native provider crate; builds with $CARGO, default cargo; about a minute)"
+dir = "apps/server"
+run = "sh ../../scripts/server/webinar-e2e.sh"
+
+[tasks."release:server"]
+description = "Build one Parla server release for a Linux target (release:server -- <target triple>; release-server.yml runs it on a runner of that architecture): parla-server --release --locked --features guest-page (needs `mise run server:guest-page` first), packed with the server licence into apps/server/target/release-assets/parla-server-<version>-<target>.tar.gz, plus its CycloneDX SBOM <same name>.cdx.json (PARLA_RELEASE_DRY_RUN=1 prints the commands)"
+run = "sh scripts/server/release.sh"
+
+[tasks."server:run"]
+description = "Run the Parla server on 127.0.0.1:8085 with the demo organisation (data in target/dev-data) and tokens alice=tok1, bob=tok2 (PARLA_SERVER_ADDR, PARLA_SERVER_DATA_DIR, PARLA_SERVER_PUBLIC_URL, PARLA_SERVER_DEV_TOKENS override)"
+dir = "apps/server"
+env = { PARLA_SERVER_DEV_TOKENS = "alice=tok1,bob=tok2", PARLA_SERVER_DATA_DIR = "target/dev-data" }
+run = "cargo run -p parla_server"
+
+[tasks."server:stamp"]
+description = "Rewrite apps/server/inputs.sha256, the hash of every input of the server build outside apps/server (release-please sees only apps/server; `hk fix` does this on commit)"
+run = "bun scripts/server-input-stamp.ts"
+
+[tasks."server:stamp-check"]
+description = "Fail when apps/server/inputs.sha256 is stale"
+run = "bun scripts/server-input-stamp.ts --check"

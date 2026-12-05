@@ -62,6 +62,14 @@ local steps_all = new Mapping<String, Step> {
     fix = "mise run mobile:bridge-stamp"
     stage = List("apps/ios/bridge.sha256", "apps/android/bridge.sha256")
   }
+  // The server releases independently, and release-please sees only apps/server:
+  // the stamp there hashes every other input of the server build (scripts/server-input-stamp.ts).
+  ["server_stamp"] {
+    glob = List("apps/server/**", "apps/call-guest/**", "crates/server/**", "crates/core/protocol/**", "crates/core/call_crypto/**", "scripts/server-input-stamp.ts")
+    check = "bun scripts/server-input-stamp.ts --check"
+    fix = "bun scripts/server-input-stamp.ts"
+    stage = List("apps/server/inputs.sha256")
+  }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.
   ["recon_check"] {

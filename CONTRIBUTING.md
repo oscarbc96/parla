@@ -225,6 +225,7 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-giphy` | `plugins/client/giphy` | `client-plugin-giphy-vX.Y.Z` | `plugins/client/giphy/CHANGELOG.md` | `release-client-plugin-giphy` |
 | `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
+| `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
 
 Each environment admits only its own tag pattern. The SDK and the examples
 under `plugins/client/` are not released: a change there releases nothing. A plugin
@@ -293,6 +294,20 @@ release:signing-mode`, printed in the `macos-package` job summary):
 - **self-signed** when `MACOS_SELF_SIGNED_P12` and `MACOS_SELF_SIGNED_PASSWORD`
   are set.
 - **adhoc** when neither is.
+
+Parla Server (`apps/server`, with `crates/server/*` and `apps/call-guest`) is
+a separate Cargo workspace with its own version in `apps/server/version.txt`
+(release-please bumps it with the Release PR; it is not in
+`.release-please-manifest.json` until the first release, which starts at
+0.0.1). release-please cannot watch paths outside a package, so
+`apps/server/inputs.sha256` stamps the git-tracked contents of the server's
+path dependencies (`crates/core/protocol`, `crates/core/call_crypto`,
+`crates/server/*`) and `apps/call-guest`: a change to one of them rewrites the
+stamp (`mise run server:stamp`, run by the `server_stamp` hook step), so the
+change touches `apps/server` and releases it. `release.yml` dispatches
+`release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64
+and publishes with `--draft=false --latest=false`, so the server never becomes
+the "latest" release the desktop updater reads (it ignores `server-v*` tags).
 
 macOS does not trust a self-signed or ad hoc signature: users approve the first
 open. On macOS 15 or later that means opening Parla once, then System Settings >

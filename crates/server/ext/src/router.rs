@@ -1,0 +1,46 @@
+//! The `RouterExt` seam: extra HTTP routes (spec 11, protocol 13).
+
+use axum::Router;
+use parla_protocol::Id;
+
+use crate::Principal;
+
+/// Added to the request's extensions of every route mounted by a
+/// [`RouterExt`], so handlers can read who is calling
+/// (`Extension<ExtRequest>`).
+#[derive(Clone, Debug)]
+pub struct ExtRequest {
+    pub org_id: Id,
+    /// The validated caller; `None` only on routes the extension declared
+    /// [`public`](RouterExt::public).
+    pub principal: Option<Principal>,
+}
+
+/// Adds routes under `/v1/ext/{name}` and an entry in discovery
+/// `extensions`.
+pub trait RouterExt: Send + Sync + 'static {
+    /// The extension name: lower-case letters, digits and `-`. It is the
+    /// path segment and the discovery entry's name.
+    fn name(&self) -> &str;
+
+    /// The extension's own version, listed in discovery.
+    fn version(&self) -> u32 {
+        1
+    }
+
+    /// The routes, relative to `/v1/ext/{name}`.
+    fn router(&self) -> Router;
+
+    /// When false (the default) the server checks the bearer token before
+    /// the route runs and answers `401` itself.
+    fn public(&self) -> bool {
+        false
+    }
+
+    /// Fixed path prefixes (for example `/hooks`) for standards that dictate their
+    /// own paths. A prefix that collides with the core is refused at start.
+    /// The same router answers under each prefix, with the same auth rule.
+    fn fixed_prefixes(&self) -> Vec<String> {
+        vec![]
+    }
+}

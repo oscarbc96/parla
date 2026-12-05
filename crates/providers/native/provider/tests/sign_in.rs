@@ -1,0 +1,213 @@
+//! The browser sign-in against a mock server: the test plays the browser by
+//! calling the loopback redirect itself.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use domain::ProviderFactory as _;
+use native::sign_in::{FlowError, browser_flow};
+use native::{MemorySecrets, NativeFactory, SecretStore};
+use serde_json::json;
+use settings::WorkspaceKey;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+fn access() -> String {
+    "a".repeat(32)
+}
+fn refresh() -> String {
+    "r".repeat(32)
+}
+
+async fn server() -> MockServer {
+    let s = MockServer::start().await;
+    let uri = s.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/parla"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "protocol": {"versions": [1], "preferred": 1},
+            "server": {"name": "s", "version": "0"},
+            "organisation": {"id": "o", "name": "O"},
+            "api_url": uri, "events_url": uri.replace("http", "ws"),
+            "auth": {"issuer": uri, "client_id": "parla-desktop"}
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/oauth-authorization-server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": uri,
+            "authorization_endpoint": format!("{uri}/oauth/authorize"),
+            "token_endpoint": format!("{uri}/oauth/token"),
+            "code_challenge_methods_supported": ["S256"]
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .and(body_string_contains("grant_type=authorization_code"))
+        .and(body_string_contains("code=the-code"))
+        .and(body_string_contains("code_verifier="))
+        .and(body_string_contains("device_kind=desktop"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": access(), "token_type": "Bearer", "expires_in": 3600,
+            "refresh_token": refresh(), "device_id": "d1", "user_id": "u1"
+        })))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "user": {"id": "u1", "handle": "ana"}, "device_id": "d1",
+            "workspaces": [{"id": "w1", "name": "Acme"}, {"id": "w2", "name": "Other"}]
+        })))
+        .mount(&s)
+        .await;
+    s
+}
+
+/// Plays the browser: junk first (which must be ignored), then the answer.
+fn browser(issuer: String, answer: &'static str) -> impl FnOnce(String) {
+    move |url: String| {
+        let u = url::Url::parse(&url).unwrap();
+        let q = |k: &str| {
+            u.query_pairs()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| v.into_owned())
+                .unwrap()
+        };
+        assert_eq!(q("client_id"), "parla-desktop");
+        assert_eq!(q("code_challenge_method"), "S256");
+        let (redirect, state) = (q("redirect_uri"), q("state"));
+        tokio::spawn(async move {
+            let c = reqwest::Client::new();
+            let stray = c.get(redirect.replace("/callback", "/other")).send().await;
+            assert_eq!(stray.unwrap().status(), 404);
+            let wrong = c
+                .get(format!("{redirect}?code=bad&state=nope&iss={issuer}"))
+                .send()
+                .await;
+            assert_eq!(wrong.unwrap().status(), 404);
+            let _ = c
+                .get(format!("{redirect}?{answer}&state={state}&iss={issuer}"))
+                .send()
+                .await;
+        });
+    }
+}
+
+#[tokio::test]
+async fn sign_in_keeps_the_account_and_the_tokens() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let index = dir.path().join("native_accounts.json");
+    let secrets = Arc::new(MemorySecrets::default());
+    let found = browser_flow(
+        &s.uri().replace("http://", ""),
+        &index,
+        &*secrets,
+        "done <b>",
+        Duration::from_secs(10),
+        browser(s.uri(), "code=the-code"),
+    )
+    .await
+    .unwrap();
+    let key = WorkspaceKey::new("native", "w1");
+    assert_eq!(
+        (found.key.clone(), found.name.as_str(), found.ready),
+        (key.clone(), "Acme", true)
+    );
+    let stored = secrets.load(&key).await.unwrap().unwrap();
+    let text = String::from_utf8(stored.to_vec()).unwrap();
+    assert!(text.contains(&access()) && text.contains(&refresh()));
+
+    // The factory the app builds sees the account.
+    let secrets: Arc<dyn SecretStore> = secrets;
+    let f = NativeFactory::stored(tokio::runtime::Handle::current(), index, secrets);
+    assert_eq!(f.accounts(), vec![key.clone()]);
+    assert_eq!(f.account_info()[0].name.as_ref(), "Acme");
+    // Signing the account out forgets the row and the tokens.
+    f.remove(&key).await.unwrap();
+    assert!(f.accounts().is_empty());
+}
+
+#[tokio::test]
+async fn no_address_is_asked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = browser_flow(
+        "  ",
+        &dir.path().join("a.json"),
+        &MemorySecrets::default(),
+        "",
+        Duration::from_secs(1),
+        |_| panic!("no browser without an address"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e, FlowError::Address);
+}
+
+#[tokio::test]
+async fn a_browser_that_never_answers_times_out_and_saves_nothing() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let index = dir.path().join("a.json");
+    let secrets = MemorySecrets::default();
+    let e = browser_flow(
+        &s.uri(),
+        &index,
+        &secrets,
+        "",
+        Duration::from_millis(200),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e, FlowError::Timeout);
+    assert!(!index.exists());
+}
+
+#[tokio::test]
+async fn a_refusal_in_the_browser_is_reported() {
+    let s = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = MemorySecrets::default();
+    let e = browser_flow(
+        &s.uri(),
+        &dir.path().join("a.json"),
+        &secrets,
+        "",
+        Duration::from_secs(10),
+        browser(
+            s.uri(),
+            "error=access_denied&error_description=not%20allowed",
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e, FlowError::Denied("not allowed".into()));
+    assert!(
+        secrets
+            .load(&WorkspaceKey::new("native", "w1"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn an_address_that_is_not_a_parla_server_is_an_error() {
+    let s = MockServer::start().await; // serves nothing: 404
+    let dir = tempfile::tempdir().unwrap();
+    let e = browser_flow(
+        &s.uri(),
+        &dir.path().join("a.json"),
+        &MemorySecrets::default(),
+        "",
+        Duration::from_secs(1),
+        |_| panic!("no browser for a server that is not Parla"),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, FlowError::Other(_)), "{e:?}");
+}

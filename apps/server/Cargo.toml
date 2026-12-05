@@ -1,0 +1,132 @@
+[package]
+name = "parla_server"
+version.workspace = true
+edition.workspace = true
+license = "Elastic-2.0"
+publish = false
+description = "Parla chat server core"
+
+[features]
+# Embeds the call guest join page (S 8.6.10) from `server/guest-page/dist`
+# (or `PARLA_GUEST_PAGE_DIST`), built by `mise run server:guest-page`.
+# Without it the server builds without the wasm toolchain and has no guest
+# links.
+guest-page = []
+
+[lib]
+name = "parla_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "parla-server"
+path = "src/main.rs"
+
+[[example]]
+name = "custom"
+path = "examples/custom.rs"
+
+# The member device of `mise run server:guest-page-smoke` (an MLS client on the
+# dev-dependency `parla_call_crypto`); development tooling, never shipped.
+[[example]]
+name = "smoke_member"
+path = "examples/smoke_member.rs"
+
+# The server is its own cargo workspace (own licence, own lockfile and release):
+# the root workspace never builds it.
+[workspace]
+resolver = "3"
+members = [".", "../../crates/server/ext", "../../crates/server/conformance"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+
+[workspace.dependencies]
+parla_protocol = { path = "../../crates/core/protocol" }
+parla_server_ext = { path = "../../crates/server/ext" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3.34"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Measuring the budgets of the server spec (section 12) needs an optimised
+# binary; this keeps its build short and small. Used only by `mise run server:perf`.
+[profile.perf]
+inherits = "release"
+debug = false
+codegen-units = 16
+lto = false
+
+[dependencies]
+parla_protocol.workspace = true
+parla_server_ext.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "process"] }
+axum.workspace = true
+futures-util.workspace = true
+rusqlite = { version = "0.43", features = ["bundled", "trace", "functions", "backup"] }
+uuid = { version = "1", features = ["v7", "v4"] }
+sha2 = "0.11"
+thiserror = "2"
+serde_urlencoded = "0.7"
+jiff = { version = "1.0", default-features = false, features = ["std", "tzdb-bundle-always"] }
+infer = { version = "0.22.0", default-features = false, features = ["alloc"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "password-hash"] }
+hmac = "0.13"
+sha1 = "0.11"
+getrandom = "0.4"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+url = "2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "getrandom"] }
+hkdf = "0.13"
+zeroize = "1"
+base64 = { version = "0.23", default-features = false, features = ["alloc"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
+bytes = "1"
+postgres = { version = "0.19", default-features = false }
+tokio-postgres-rustls = "0.14.0"
+# `std` carries the deadline (`Instant`) support the merge budget needs.
+similar = { version = "3.2", default-features = false, features = ["std"] }
+mail-parser = "1.0.3"
+lopdf = { version = "0.47", default-features = false }
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Call media (spec 8.6): the wire format of the relay, pinned exactly, and WebTransport.
+videocall-types = "=8.0.0"
+web-transport-quinn = "0.14"
+protobuf = "=3.7.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+parla_conformance = { path = "../../crates/server/conformance" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form"] }
+tokio-tungstenite = "0.30"
+futures = "0.3"
+# A self-signed certificate made at test time, never committed.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+# Real MLS output (openmls through the clients' own crate) for the E2EE parser and
+# route tests. A dev-dependency only: the server itself has no MLS library (D 6.5).
+parla_call_crypto = { path = "../../crates/core/call_crypto" }

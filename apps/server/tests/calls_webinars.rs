@@ -1,0 +1,1235 @@
+//! Webinars (P 9.5.5, design `2026-11-29-call-webinars-design.md`): the
+//! stage and the audience, roles, hands, Q&A, summed reactions, guests
+//! straight into the audience, the relay's rights per role and the passive
+//! E2EE membership of attendees.
+
+mod common;
+
+use std::time::Duration;
+
+use base64::Engine;
+use common::http::{Client, Events, Got, Opts, TestServer};
+use futures_util::{SinkExt, StreamExt};
+use parla_protocol::ErrorCode;
+use parla_server::media::RelayConfig;
+use protobuf::Message as _;
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message as Ws;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use videocall_types::protos::media_packet::MediaPacket;
+use videocall_types::protos::media_packet::media_packet::MediaType;
+use videocall_types::protos::meeting_packet::MeetingPacket;
+use videocall_types::protos::packet_wrapper::PacketWrapper;
+use videocall_types::protos::packet_wrapper::packet_wrapper::PacketType;
+
+type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+const SUITE: &str = "mls1-0x0001+sframe-0x0004";
+
+fn opts_with(cfg: RelayConfig) -> Opts {
+    Opts {
+        tweak: Box::new(move |c| {
+            c.relay = Some(cfg.clone());
+            let page = parla_server::guest_page::GuestPage::from_files([(
+                "index.html".to_owned(),
+                b"<!doctype html>".to_vec(),
+            )])
+            .expect("a page");
+            c.guest_page = Some(std::sync::Arc::new(page));
+        }),
+        ..Opts::default()
+    }
+}
+
+async fn server() -> TestServer {
+    TestServer::start_with(opts_with(RelayConfig::default())).await
+}
+
+async fn trio(srv: &TestServer) -> (Client, Client, Client) {
+    (
+        srv.client("alice").await,
+        srv.client("bob").await,
+        srv.client("carol").await,
+    )
+}
+
+/// Alice (an owner, so a manager) starts a webinar in #general.
+async fn webinar(a: &Client, body: Value) -> Value {
+    let g = a.conversation("general").await;
+    let r = a.call_start(&g.id, &json!({ "webinar": body })).await;
+    r.expect(201);
+    r.json()
+}
+
+fn id_of(v: &Value) -> String {
+    v["call"]["id"].as_str().expect("call id").to_owned()
+}
+
+async fn join(c: &Client, call: &str) -> Value {
+    let r = c.call_action(call, "join").await;
+    r.expect(200);
+    r.json()
+}
+
+async fn get_call(c: &Client, call: &str) -> Value {
+    c.wget(&format!("/calls/{call}")).await.expect(200).json()
+}
+
+/// The next ephemeral frame of `ty` within `within`, skipping others.
+async fn frame_within(e: &mut Events, ty: &str, within: Duration) -> Option<Value> {
+    let deadline = tokio::time::Instant::now() + within;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        match e.next(left).await {
+            Got::Frame(f) => {
+                let v = serde_json::to_value(&f).ok()?;
+                if v["type"] == ty {
+                    return Some(v);
+                }
+            }
+            Got::Ping => {}
+            _ => return None,
+        }
+    }
+}
+
+async fn frame(e: &mut Events, ty: &str) -> Value {
+    frame_within(e, ty, Duration::from_secs(5))
+        .await
+        .unwrap_or_else(|| panic!("no `{ty}` frame"))
+}
+
+/// The next frame of `ty` that `ok` accepts, skipping others.
+async fn frame_where(e: &mut Events, ty: &str, ok: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..10 {
+        let f = frame(e, ty).await;
+        if ok(&f) {
+            return f;
+        }
+    }
+    panic!("no matching `{ty}` frame");
+}
+
+/// Every frame of `ty` until the socket is quiet for 400 ms.
+async fn frames_of(e: &mut Events, ty: &str) -> Vec<Value> {
+    let mut out = vec![];
+    while let Some(f) = frame_within(e, ty, Duration::from_millis(400)).await {
+        out.push(f);
+    }
+    out
+}
+
+/// Every ephemeral frame until the socket is quiet for `quiet`.
+async fn all_frames(e: &mut Events, quiet: Duration) -> Vec<Value> {
+    let mut out = vec![];
+    loop {
+        match e.next(quiet).await {
+            Got::Frame(f) => out.push(serde_json::to_value(&f).unwrap()),
+            Got::Ping => {}
+            _ => return out,
+        }
+    }
+}
+
+async fn no_frame(e: &mut Events, ty: &str) -> bool {
+    frame_within(e, ty, Duration::from_millis(400))
+        .await
+        .is_none()
+}
+
+/// Durable events of `ty` (as JSON) until the socket is quiet.
+async fn durable(e: &mut Events, ty: &str) -> Vec<Value> {
+    e.settle()
+        .await
+        .iter()
+        .map(|d| serde_json::to_value(d).unwrap())
+        .filter(|v| v["event"]["type"] == ty || v["type"] == ty)
+        .collect()
+}
+
+// ------------------------------------------------------------------ start
+
+#[tokio::test]
+async fn a_webinar_starts_in_a_channel_under_the_policy_and_rings_its_stage() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let caps = a.bootstrap().await.capabilities;
+    assert!(caps.contains(&"call_webinars".into()), "{caps:?}");
+    let g = a.conversation("general").await;
+
+    // Not in a direct conversation.
+    let dm = a.dm_with(&b).await;
+    let e = a
+        .call_start(&dm, &json!({ "webinar": {} }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    assert_eq!(e.error.detail["field"], "webinar");
+    // Bob is no manager of #general: the default policy refuses him.
+    let e = b
+        .call_start(&g.id, &json!({ "webinar": {} }))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    assert_eq!(e.error.detail["policy"], "call_webinars");
+    // Too many people named, or someone outside the conversation.
+    let many: Vec<String> = (0..50).map(|n| format!("u_{n}")).collect();
+    let e = a
+        .call_start(&g.id, &json!({ "webinar": { "panelists": many } }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    assert_eq!(e.error.detail["field"], "webinar");
+
+    let mut live_b = b.live().await;
+    let v = webinar(&a, json!({ "panelists": [b.user_id] })).await;
+    assert_eq!(v["call"]["kind"], "webinar");
+    assert_eq!(v["join"]["role"], "host");
+    assert_eq!(v["call"]["webinar"]["qa"], true);
+    assert_eq!(v["call"]["webinar"]["roles"][&a.user_id], "host");
+    assert_eq!(v["call"]["webinar"]["roles"][&b.user_id], "panelist");
+    assert_eq!(v["call"]["webinar"]["attendees"], 0);
+    assert_eq!(v["call"]["ringing"], json!([b.user_id]));
+    let call = id_of(&v);
+    let rings = durable(&mut live_b, "call_ring").await;
+    assert_eq!(rings.len(), 1, "the panelist is rung, from the starter");
+
+    // One active call: another webinar is a conflict, a plain start joins.
+    a.call_start(&g.id, &json!({ "webinar": {} }))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    let r = c.call_start(&g.id, &json!({})).await;
+    r.expect(200);
+    assert_eq!(r.json()["join"]["role"], "attendee");
+    assert_eq!(r.json()["call"]["id"], call.as_str());
+    // Bob, named, joins on stage.
+    let j = join(&b, &call).await;
+    assert_eq!(j["join"]["role"], "panelist");
+    assert_eq!(
+        j["call"]["participants"],
+        json!([a.user_id, b.user_id]),
+        "the stage only"
+    );
+
+    // The setting opens webinars to every member.
+    a.patch_settings(&json!({ "call_webinars": "members" }))
+        .await
+        .expect(200);
+    let s = a.wget("/settings").await.expect(200).json();
+    assert_eq!(s["call_webinars"], "members");
+    a.patch_settings(&json!({ "call_webinars": "sometimes" }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    // A meeting's join answer says panelist.
+    let r = b.call_start(&b.dm_with(&c).await, &json!({})).await;
+    r.expect(201);
+    assert_eq!(r.json()["join"]["role"], "panelist");
+    assert_eq!(r.json()["call"]["kind"], "meeting");
+    assert!(r.json()["call"].get("webinar").is_none());
+}
+
+// ---------------------------------------------------------------- audience
+
+#[tokio::test]
+async fn attendees_are_counted_not_listed_and_raise_hands_to_the_stage() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    let mut live_a = a.live().await;
+    let mut live_c = c.live().await;
+    let j = join(&c, &call).await;
+    assert_eq!(j["join"]["role"], "attendee");
+    assert!(
+        !j["join"]["transports"].as_array().unwrap().is_empty(),
+        "an attendee gets tickets"
+    );
+    assert_eq!(j["call"]["participants"], json!([a.user_id]));
+    let f = frame(&mut live_a, "call_audience").await;
+    assert_eq!(
+        (f["attendees"].clone(), f["hands"].clone()),
+        (json!(1), json!(0))
+    );
+    assert_eq!(f["call"], call.as_str());
+    // No call_updated for an attendee's arrival.
+    let updated = durable(&mut live_a, "call_updated").await;
+    assert!(updated.is_empty(), "{updated:?}");
+    let v = get_call(&b, &call).await;
+    assert_eq!(v["webinar"]["attendees"], 1);
+    assert!(
+        v["states"].get(&c.user_id).is_none(),
+        "states cover the stage"
+    );
+
+    // An attendee sets a hand and nothing else.
+    let e = c
+        .wput(&format!("/calls/{call}/state"), &json!({ "muted": false }))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    assert_eq!(e.error.detail["role"], "attendee");
+    c.wput(&format!("/calls/{call}/state"), &json!({ "hand": true }))
+        .await
+        .expect(204);
+    let h = frame(&mut live_a, "call_hand").await;
+    assert_eq!(h["user"], c.user_id.as_str());
+    assert_eq!(h["hand"], true);
+    let f = frame(&mut live_a, "call_audience").await;
+    assert_eq!(
+        (f["attendees"].clone(), f["hands"].clone()),
+        (json!(1), json!(1))
+    );
+    assert!(
+        no_frame(&mut live_c, "call_state").await,
+        "no call_state for a hand"
+    );
+
+    // The stage sees the list, raised hands first; the audience does not.
+    b.call_action(&call, "join").await.expect(200);
+    let list = a
+        .wget(&format!("/calls/{call}/attendees?limit=10"))
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(list["items"][0]["user"], c.user_id.as_str());
+    assert_eq!(list["items"][0]["hand"], true);
+    assert!(list["items"][0]["hand_ts"].as_u64().is_some());
+    assert_eq!(list["items"][1]["user"], b.user_id.as_str());
+    assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    let page = a
+        .wget(&format!("/calls/{call}/attendees?limit=1"))
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    let cursor = page["next_cursor"].as_str().expect("a cursor").to_owned();
+    let rest = a
+        .wget(&format!("/calls/{call}/attendees?limit=1&cursor={cursor}"))
+        .await
+        .expect(200)
+        .json();
+    assert_eq!(rest["items"][0]["user"], b.user_id.as_str());
+    assert!(rest["next_cursor"].is_null());
+    a.wget(&format!("/calls/{call}/attendees?limit=0"))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    c.wget(&format!("/calls/{call}/attendees"))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+
+    // Leaving changes the numbers, not the call.
+    c.call_action(&call, "leave").await.expect(204);
+    frame_where(&mut live_a, "call_audience", |f| {
+        f["attendees"] == 1 && f["hands"] == 0
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_audience_is_held_to_its_limit() {
+    let cfg = RelayConfig {
+        webinar_attendees: 1,
+        ..RelayConfig::default()
+    };
+    let srv = TestServer::start_with(opts_with(cfg)).await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    join(&b, &call).await;
+    let e = c
+        .call_action(&call, "join")
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["limit"], "attendees");
+}
+
+// ------------------------------------------------------------------ roles
+
+#[tokio::test]
+async fn roles_follow_every_rule() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({ "panelists": [b.user_id] })).await);
+    join(&b, &call).await;
+    join(&c, &call).await;
+    let role = |who: &str| format!("/calls/{call}/roles/{who}");
+    let mut live_c = c.live().await;
+    let mut live_a = a.live().await;
+
+    // A host promotes an attendee: on stage at once, muted.
+    a.wput(&role(&c.user_id), &json!({ "role": "panelist" }))
+        .await
+        .expect(204);
+    let f = frame(&mut live_c, "call_role").await;
+    assert_eq!(f["role"], "panelist");
+    assert_eq!(f["by"], a.user_id.as_str());
+    let v = get_call(&a, &call).await;
+    assert!(
+        v["participants"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(c.user_id))
+    );
+    assert_eq!(v["states"][&c.user_id]["muted"], true);
+    assert_eq!(v["webinar"]["roles"][&c.user_id], "panelist");
+    assert_eq!(v["webinar"]["attendees"], 0);
+    assert_eq!(durable(&mut live_a, "call_updated").await.len(), 1);
+    // The same role again: nothing happens.
+    a.wput(&role(&c.user_id), &json!({ "role": "panelist" }))
+        .await
+        .expect(204);
+    assert!(no_frame(&mut live_c, "call_role").await);
+
+    // A panelist changes nobody else, and steps down only.
+    b.wput(&role(&c.user_id), &json!({ "role": "attendee" }))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    b.wput(&role(&b.user_id), &json!({ "role": "host" }))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    b.wput(&role(&b.user_id), &json!({ "role": "attendee" }))
+        .await
+        .expect(204);
+    // Bad role, someone not in the call.
+    a.wput(&role(&c.user_id), &json!({ "role": "speaker" }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    a.wput(&role("u_nobody"), &json!({ "role": "panelist" }))
+        .await
+        .expect_error(404, ErrorCode::NotFound);
+    // The last host stays.
+    let e = a
+        .wput(&role(&a.user_id), &json!({ "role": "attendee" }))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["reason"], "last_host");
+    // Two hosts: one may step down.
+    a.wput(&role(&c.user_id), &json!({ "role": "host" }))
+        .await
+        .expect(204);
+    a.wput(&role(&a.user_id), &json!({ "role": "panelist" }))
+        .await
+        .expect(204);
+    // A host removes an attendee.
+    c.wdelete(&format!("/calls/{call}/participants/{}", b.user_id))
+        .await
+        .expect(204);
+    let v = get_call(&a, &call).await;
+    assert_eq!(v["webinar"]["attendees"], 0);
+    // The conversation manager claims the host role back for themselves.
+    a.wput(&role(&a.user_id), &json!({ "role": "attendee" }))
+        .await
+        .expect(204);
+    a.wput(&role(&a.user_id), &json!({ "role": "host" }))
+        .await
+        .expect(204);
+    // A meeting has no roles.
+    let dm = b.dm_with(&c).await;
+    let m = b.call_start(&dm, &json!({})).await.json();
+    let mcall = id_of(&m);
+    b.wput(
+        &format!("/calls/{mcall}/roles/{}", b.user_id),
+        &json!({ "role": "host" }),
+    )
+    .await
+    .expect_error(409, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn a_promotion_past_the_stage_limit_is_refused() {
+    let cfg = RelayConfig {
+        max_people: 2,
+        ..RelayConfig::default()
+    };
+    let srv = TestServer::start_with(opts_with(cfg)).await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({ "panelists": [b.user_id] })).await);
+    join(&b, &call).await;
+    join(&c, &call).await;
+    let e = a
+        .wput(
+            &format!("/calls/{call}/roles/{}", c.user_id),
+            &json!({ "role": "panelist" }),
+        )
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["limit"], "stage");
+}
+
+// -------------------------------------------------------------------- Q&A
+
+#[tokio::test]
+async fn questions_are_asked_voted_and_moderated() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    join(&b, &call).await;
+    join(&c, &call).await;
+    let qs = format!("/calls/{call}/questions");
+    let mut live_a = a.live().await;
+    let mut live_c = c.live().await;
+
+    // Text rules.
+    for bad in ["   ", &"x".repeat(501), "bell\u{7}"] {
+        let e = b
+            .wpost(&qs, &json!({ "text": bad }))
+            .await
+            .expect_error(400, ErrorCode::InvalidRequest);
+        assert_eq!(e.error.detail["field"], "text");
+    }
+    let q1 = b
+        .wpost(
+            &qs,
+            &json!({ "text": "  When is the launch?\nAnd where?  " }),
+        )
+        .await;
+    q1.expect(201);
+    let q1 = q1.json();
+    assert_eq!(q1["text"], "When is the launch?\nAnd where?");
+    assert_eq!(q1["author"], b.user_id.as_str());
+    assert_eq!(q1["mine"], true);
+    assert_eq!(q1["state"], "open");
+    let f = frame(&mut live_a, "call_question").await;
+    assert_eq!(f["question"]["id"], q1["id"]);
+    assert!(
+        f["question"].get("mine").is_none(),
+        "no reader fields in frames"
+    );
+    // One every ten seconds.
+    let e = b
+        .wpost(&qs, &json!({ "text": "again" }))
+        .await
+        .expect_error(429, ErrorCode::RateLimited);
+    assert!(e.error.detail["retry_after_s"].as_u64().is_some());
+    // Anonymous: nobody sees the author, hosts included.
+    let q2 = c
+        .wpost(&qs, &json!({ "text": "Is it free?", "anonymous": true }))
+        .await
+        .json();
+    assert!(q2.get("author").is_none());
+    assert_eq!(q2["mine"], true);
+    let list = a.wget(&qs).await.expect(200).json();
+    let anon = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == q2["id"])
+        .unwrap();
+    assert!(anon.get("author").is_none());
+    assert!(anon.get("mine").is_none());
+
+    // Votes: idempotent, never one's own, counted once a second.
+    let q2id = q2["id"].as_str().unwrap();
+    let vote = format!("{qs}/{q2id}/vote");
+    a.wput(&vote, &json!({})).await.expect(204);
+    a.wput(&vote, &json!({})).await.expect(204);
+    b.wput(&vote, &json!({})).await.expect(204);
+    let e = c
+        .wput(&vote, &json!({}))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["reason"], "own");
+    let mut seen = 0;
+    for _ in 0..3 {
+        let f = frame(&mut live_c, "call_question_votes").await;
+        seen = f["votes"][q2id].as_u64().unwrap();
+        if seen == 2 {
+            break;
+        }
+    }
+    assert_eq!(seen, 2);
+    // Sorted: open by votes, then time.
+    let list = b.wget(&qs).await.expect(200).json();
+    assert_eq!(list["items"][0]["id"], q2["id"]);
+    assert_eq!(list["items"][0]["votes"], 2);
+    assert_eq!(list["items"][0]["voted"], true);
+    a.delete(&a.wpath(&vote)).await.expect(204);
+
+    // Moderation: the stage only. A dismissed question leaves the
+    // audience's list but its author's.
+    let q1id = q1["id"].as_str().unwrap();
+    c.wpatch(&format!("{qs}/{q1id}"), &json!({ "state": "answered" }))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    let r = a
+        .wpatch(&format!("{qs}/{q1id}"), &json!({ "state": "dismissed" }))
+        .await;
+    r.expect(200);
+    assert_eq!(r.json()["state"], "dismissed");
+    let seen = frames_of(&mut live_c, "call_question").await;
+    assert!(
+        seen.iter().all(|f| f["question"]["state"] != "dismissed"),
+        "a dismissed question is not sent to other attendees: {seen:?}"
+    );
+    let theirs = c.wget(&qs).await.expect(200).json();
+    assert_eq!(theirs["items"].as_array().unwrap().len(), 1);
+    let mine = b.wget(&qs).await.expect(200).json();
+    assert_eq!(mine["items"].as_array().unwrap().len(), 2);
+    let all = a.wget(&qs).await.expect(200).json();
+    assert_eq!(all["items"][1]["state"], "dismissed");
+    // Deleting: the author while open, or a host.
+    b.wdelete(&format!("{qs}/{q2id}"))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    c.wdelete(&format!("{qs}/{q2id}")).await.expect(204);
+    let f = frame_where(&mut live_a, "call_question", |f| {
+        f["question"]["deleted"] == true
+    })
+    .await;
+    assert_eq!(f["question"]["id"], q2id);
+    a.wdelete(&format!("{qs}/{q1id}")).await.expect(204);
+    assert!(
+        a.wget(&qs).await.json()["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn questions_need_a_webinar_with_qa_on() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({ "qa": false })).await);
+    join(&b, &call).await;
+    let e = b
+        .wpost(
+            &format!("/calls/{call}/questions"),
+            &json!({ "text": "hi" }),
+        )
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["reason"], "qa_off");
+    a.call_action(&call, "leave").await.expect(204);
+    b.call_action(&call, "leave").await.expect(204);
+    // A meeting has none either.
+    let dm = a.dm_with(&b).await;
+    let m = id_of(&a.call_start(&dm, &json!({})).await.json());
+    let e = a
+        .wpost(&format!("/calls/{m}/questions"), &json!({ "text": "hi" }))
+        .await
+        .expect_error(409, ErrorCode::Conflict);
+    assert_eq!(e.error.detail["reason"], "qa_off");
+}
+
+// -------------------------------------------------------------- reactions
+
+#[tokio::test]
+async fn the_audiences_reactions_are_summed_and_the_stages_stay_single() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({})).await);
+    join(&b, &call).await;
+    join(&c, &call).await;
+    let mut live_a = a.live().await;
+    let mut live_b = b.live().await;
+    let react = format!("/calls/{call}/reactions");
+    for who in [&b, &c, &b] {
+        who.wpost(&react, &json!({ "emoji": "👏" }))
+            .await
+            .expect(204);
+    }
+    let seen = all_frames(&mut live_a, Duration::from_millis(1500)).await;
+    assert!(
+        seen.iter().all(|f| f["type"] != "call_reaction"),
+        "{seen:?}"
+    );
+    let sums: Vec<&Value> = seen
+        .iter()
+        .filter(|f| f["type"] == "call_reactions")
+        .collect();
+    assert!(sums.iter().all(|f| f["ts"].as_u64().is_some()));
+    let total: u64 = sums
+        .iter()
+        .map(|f| f["counts"]["👏"].as_u64().unwrap())
+        .sum();
+    assert_eq!(total, 3, "{sums:?}");
+    // A host's reaction is a reaction as in any call.
+    a.wpost(&react, &json!({ "emoji": "🎉" })).await.expect(204);
+    let f = frame(&mut live_b, "call_reaction").await;
+    assert_eq!(f["user"], a.user_id.as_str());
+}
+
+// ----------------------------------------------------------------- guests
+
+async fn guest_frame(ws: &mut WsStream, ty: &str) -> Value {
+    for _ in 0..20 {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+            Ok(Some(Ok(Ws::Text(t)))) => {
+                let f: Value = serde_json::from_str(t.as_str()).unwrap();
+                if f["type"] == ty {
+                    return f;
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+            other => panic!("no `{ty}` guest frame: {other:?}"),
+        }
+    }
+    panic!("no `{ty}` guest frame");
+}
+
+async fn guest_close(ws: &mut WsStream) -> u16 {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), ws.next()).await {
+            Ok(Some(Ok(Ws::Close(Some(c))))) => return u16::from(c.code),
+            Ok(Some(Ok(_))) => {}
+            _ => return 1006,
+        }
+    }
+}
+
+/// A guest from `code`, with its socket open: `(guest id, socket)`.
+async fn guest(srv: &TestServer, code: &str, name: &str) -> (String, WsStream) {
+    let anon = Client::raw(&srv.base, "");
+    let r = anon
+        .post_json(
+            &format!("/v1/call-guests/{code}"),
+            &json!({ "display_name": name }),
+        )
+        .await;
+    r.expect(201);
+    let v = r.json();
+    let url = format!(
+        "{}/v1/call-guests/socket",
+        srv.base.replacen("http", "ws", 1)
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    ws.send(Ws::Text(
+        json!({ "guest_secret": v["guest_secret"] })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    (v["guest_id"].as_str().unwrap().to_owned(), ws)
+}
+
+fn code_of(link: &Value) -> String {
+    link["url"]
+        .as_str()
+        .unwrap()
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_webinar_guest_goes_straight_into_the_audience() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({ "panelists": [b.user_id] })).await);
+    join(&b, &call).await;
+    let links = format!("/calls/{call}/guest-links");
+    // Hosts only, and max_uses within the audience.
+    b.wpost(&links, &json!({}))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    let e = a
+        .wpost(&links, &json!({ "max_uses": 501 }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    assert_eq!(e.error.detail["field"], "max_uses");
+    let link = a.wpost(&links, &json!({})).await;
+    link.expect(201);
+    assert_eq!(link.json()["max_uses"], 100);
+    let code = code_of(&link.json());
+
+    let mut live_a = a.live().await;
+    let (gid, mut gs) = guest(&srv, &code, "Dana").await;
+    // No lobby: admitted at once, as an attendee, with questions on.
+    let admitted = guest_frame(&mut gs, "admitted").await;
+    assert_eq!(admitted["role"], "attendee");
+    assert_eq!(admitted["qa"], true);
+    assert!(!admitted["transports"].as_array().unwrap().is_empty());
+    let p = guest_frame(&mut gs, "participants").await;
+    let names: Vec<&str> = p["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["user"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        vec![a.user_id.as_str(), b.user_id.as_str()],
+        "the stage"
+    );
+    let seen = all_frames(&mut live_a, Duration::from_millis(600)).await;
+    assert!(
+        seen.iter().all(|f| f["type"] != "call_guest_waiting"),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|f| f["type"] == "call_audience" && f["attendees"] == 1),
+        "{seen:?}"
+    );
+    let g = guest_frame(&mut gs, "audience").await;
+    assert_eq!(g["attendees"], 1);
+
+    // The guest raises a hand, asks, votes and reacts.
+    let who = format!("guest:{gid}");
+    gs.send(Ws::Text(
+        json!({ "type": "hand", "up": true }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    let h = frame(&mut live_a, "call_hand").await;
+    assert_eq!(h["user"], who.as_str());
+    gs.send(Ws::Text(
+        json!({ "type": "question", "text": "From outside?" })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let q = frame(&mut live_a, "call_question").await;
+    assert_eq!(q["question"]["author"], who.as_str());
+    let gq = guest_frame(&mut gs, "question").await;
+    assert_eq!(gq["question"]["text"], "From outside?");
+    let bq = b
+        .wpost(
+            &format!("/calls/{call}/questions"),
+            &json!({ "text": "Mine" }),
+        )
+        .await
+        .json();
+    gs.send(Ws::Text(
+        json!({ "type": "vote", "question": bq["id"], "on": true })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let v = guest_frame(&mut gs, "question_votes").await;
+    assert_eq!(v["votes"][bq["id"].as_str().unwrap()], 1);
+    gs.send(Ws::Text(
+        json!({ "type": "reaction", "emoji": "❤️" })
+            .to_string()
+            .into(),
+    ))
+    .await
+    .unwrap();
+    let r = frame(&mut live_a, "call_reactions").await;
+    assert_eq!(r["counts"]["❤️"], 1);
+    let gr = guest_frame(&mut gs, "reactions").await;
+    assert_eq!(gr["counts"]["❤️"], 1);
+
+    // Brought on stage (never a host).
+    let role = format!("/calls/{call}/roles/{who}");
+    a.wput(&role, &json!({ "role": "host" }))
+        .await
+        .expect_error(400, ErrorCode::InvalidRequest);
+    a.wput(&role, &json!({ "role": "panelist" }))
+        .await
+        .expect(204);
+    let f = guest_frame(&mut gs, "role").await;
+    assert_eq!(f["role"], "panelist");
+    assert_eq!(f["call"], call.as_str());
+    let v = get_call(&a, &call).await;
+    assert_eq!(v["webinar"]["roles"][&who], "panelist");
+
+    // A malformed audience frame closes the socket.
+    gs.send(Ws::Text(
+        json!({ "type": "vote", "on": 3 }).to_string().into(),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(guest_close(&mut gs).await, 1008);
+}
+
+#[tokio::test]
+async fn a_webinar_link_with_a_lobby_queues_and_only_hosts_admit() {
+    let srv = server().await;
+    let (a, b, _) = trio(&srv).await;
+    let call = id_of(&webinar(&a, json!({ "panelists": [b.user_id] })).await);
+    join(&b, &call).await;
+    let link = a
+        .wpost(
+            &format!("/calls/{call}/guest-links"),
+            &json!({ "lobby": true, "max_uses": 3 }),
+        )
+        .await
+        .json();
+    assert_eq!(link["max_uses"], 3);
+    let (gid, mut gs) = guest(&srv, &code_of(&link), "Eve").await;
+    guest_frame(&mut gs, "waiting").await;
+    b.wpost(&format!("/calls/{call}/guests/{gid}/admit"), &json!({}))
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    a.wpost(&format!("/calls/{call}/guests/{gid}/admit"), &json!({}))
+        .await
+        .expect(204);
+    let f = guest_frame(&mut gs, "admitted").await;
+    assert_eq!(f["role"], "attendee");
+}
+
+// ------------------------------------------------------------------ relay
+
+fn wrap(m: MediaPacket) -> Vec<u8> {
+    PacketWrapper {
+        packet_type: PacketType::MEDIA.into(),
+        data: m.write_to_bytes().unwrap(),
+        ..Default::default()
+    }
+    .write_to_bytes()
+    .unwrap()
+}
+
+fn audio(data: &[u8]) -> Vec<u8> {
+    wrap(MediaPacket {
+        media_type: MediaType::AUDIO.into(),
+        data: data.to_vec(),
+        ..Default::default()
+    })
+}
+
+async fn connect(j: &Value) -> WsStream {
+    let t = j["join"]["transports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "websocket")
+        .unwrap()
+        .clone();
+    let (mut ws, _) = tokio_tungstenite::connect_async(t["url"].as_str().unwrap())
+        .await
+        .unwrap();
+    ws.send(Ws::Text(t["ticket"].as_str().unwrap().to_owned().into()))
+        .await
+        .unwrap();
+    // The session id comes first: the session is in the room.
+    let first = tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .expect("a first packet");
+    assert!(matches!(first, Some(Ok(Ws::Binary(_)))), "{first:?}");
+    ws
+}
+
+/// Packets until one carries `fence`: `(audio data seen, meeting targets)`.
+async fn until(ws: &mut WsStream, fence: &[u8]) -> (Vec<Vec<u8>>, Vec<String>) {
+    let (mut media, mut meeting) = (vec![], vec![]);
+    loop {
+        let m = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("the fence arrives")
+            .expect("open")
+            .expect("a message");
+        let Ws::Binary(b) = m else { continue };
+        let w = PacketWrapper::parse_from_bytes(&b).unwrap();
+        match w.packet_type.enum_value() {
+            Ok(PacketType::MEETING) => {
+                let p = MeetingPacket::parse_from_bytes(&w.data).unwrap();
+                meeting.push(String::from_utf8(p.target_user_id).unwrap());
+            }
+            Ok(PacketType::MEDIA) => {
+                let p = MediaPacket::parse_from_bytes(&w.data).unwrap();
+                let done = p.data == fence;
+                media.push(p.data);
+                if done {
+                    return (media, meeting);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_relay_drops_attendee_media_and_promotes_live() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    let host = webinar(&a, json!({})).await;
+    let call = id_of(&host);
+    let jb = join(&b, &call).await;
+    let jc = join(&c, &call).await;
+    let mut wa = connect(&host).await;
+    let mut wb = connect(&jb).await;
+    let mut wc = connect(&jc).await;
+
+    // Attendees' audio reaches nobody; the host's reaches them all.
+    wb.send(Ws::Binary(audio(b"from bob").into()))
+        .await
+        .unwrap();
+    wa.send(Ws::Binary(audio(b"fence 1").into())).await.unwrap();
+    let (seen, meeting) = until(&mut wc, b"fence 1").await;
+    assert!(!seen.contains(&b"from bob".to_vec()));
+    assert!(
+        !meeting.contains(&b.user_id),
+        "no meeting packet names an attendee: {meeting:?}"
+    );
+    let (_, meeting_b) = until(&mut wb, b"fence 1").await;
+    assert!(
+        meeting_b.contains(&a.user_id),
+        "attendees hear of the stage"
+    );
+    wc.send(Ws::Binary(audio(b"from carol").into()))
+        .await
+        .unwrap();
+    let relay = srv.state.features.relay().unwrap();
+    for _ in 0..50 {
+        if relay.stats().no_right >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(relay.stats().no_right >= 2, "{:?}", relay.stats());
+
+    // Promotion grants publish on the open session.
+    a.wput(
+        &format!("/calls/{call}/roles/{}", b.user_id),
+        &json!({ "role": "panelist" }),
+    )
+    .await
+    .expect(204);
+    wb.send(Ws::Binary(audio(b"bob on stage").into()))
+        .await
+        .unwrap();
+    let (seen, meeting) = until(&mut wa, b"bob on stage").await;
+    assert!(!seen.contains(&b"from carol".to_vec()));
+    assert!(
+        meeting.contains(&b.user_id),
+        "the stage hears of the promotion"
+    );
+    assert!(!meeting.contains(&c.user_id), "never of an attendee");
+    // Demotion revokes it at once.
+    a.wput(
+        &format!("/calls/{call}/roles/{}", b.user_id),
+        &json!({ "role": "attendee" }),
+    )
+    .await
+    .expect(204);
+    wb.send(Ws::Binary(audio(b"bob again").into()))
+        .await
+        .unwrap();
+    wa.send(Ws::Binary(audio(b"fence 3").into())).await.unwrap();
+    let (seen, _) = until(&mut wc, b"fence 3").await;
+    assert!(!seen.contains(&b"bob again".to_vec()));
+}
+
+// ------------------------------------------------------------------- E2EE
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn unb64(s: &str) -> Vec<u8> {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .unwrap()
+}
+
+fn varint(n: usize) -> Vec<u8> {
+    if n < 64 {
+        vec![n as u8]
+    } else if n < 16_384 {
+        vec![0x40 | (n >> 8) as u8, n as u8]
+    } else {
+        vec![
+            0x80 | (n >> 24) as u8,
+            (n >> 16) as u8,
+            (n >> 8) as u8,
+            n as u8,
+        ]
+    }
+}
+
+fn vec8(bytes: &[u8]) -> Vec<u8> {
+    let mut v = varint(bytes.len());
+    v.extend_from_slice(bytes);
+    v
+}
+
+fn mls_commit(group: &[u8], epoch: u64) -> Vec<u8> {
+    let mut v = vec![];
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend_from_slice(&2u16.to_be_bytes());
+    v.extend(vec8(group));
+    v.extend_from_slice(&epoch.to_be_bytes());
+    v.push(3);
+    v.extend(varint(0));
+    v.extend(varint(0));
+    v.extend(vec8(&[7u8; 16]));
+    v
+}
+
+fn key_package(identity: &str, signature_key: &[u8]) -> Vec<u8> {
+    let mut v = vec![];
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend_from_slice(&5u16.to_be_bytes());
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend(vec8(&[1u8; 32]));
+    v.extend(vec8(&[2u8; 32]));
+    v.extend(vec8(signature_key));
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend(vec8(identity.as_bytes()));
+    v.extend(vec8(&1u16.to_be_bytes()));
+    v.extend(vec8(&1u16.to_be_bytes()));
+    v.extend(varint(0));
+    v.extend(varint(0));
+    v.extend(vec8(&1u16.to_be_bytes()));
+    v.push(1);
+    v.extend_from_slice(&0u64.to_be_bytes());
+    v.extend_from_slice(&u64::MAX.to_be_bytes());
+    v.extend(varint(0));
+    v.extend(vec8(&[3u8; 64]));
+    v.extend(varint(0));
+    v.extend(vec8(&[3u8; 64]));
+    v
+}
+
+async fn device_id(c: &Client) -> String {
+    let s: Value = c.get("/v1/session").await.expect(200).json();
+    s["device_id"].as_str().unwrap().to_owned()
+}
+
+async fn identity(c: &Client, fill: u8) -> String {
+    let key = b64(&[fill; 32]);
+    c.put_json(
+        "/v1/devices/current/call-identity",
+        &json!({ "public_key": key }),
+    )
+    .await
+    .expect(204);
+    key
+}
+
+async fn joined_e2ee(who: &Client, call: &str) -> Value {
+    let r = who
+        .wpost(
+            &format!("/calls/{call}/join"),
+            &json!({ "e2ee": { "suite": SUITE } }),
+        )
+        .await;
+    r.expect(200);
+    r.json()
+}
+
+#[tokio::test]
+async fn attendees_are_passive_members_of_the_group() {
+    let srv = server().await;
+    let (a, b, c) = trio(&srv).await;
+    identity(&a, 1).await;
+    identity(&b, 2).await;
+    let kc = identity(&c, 3).await;
+    let g = a.conversation("general").await;
+    let e2ee = json!({ "suite": SUITE, "create": true });
+    let r = a
+        .call_start(
+            &g.id,
+            &json!({ "webinar": { "panelists": [b.user_id] }, "e2ee": e2ee }),
+        )
+        .await;
+    r.expect(201);
+    let call = id_of(&r.json());
+    let group = unb64(r.json()["join"]["e2ee"]["group_id"].as_str().unwrap());
+    joined_e2ee(&b, &call).await;
+    let mut watch = a.live().await;
+    let jc = joined_e2ee(&c, &call).await;
+    let updates = durable(&mut watch, "call_updated").await;
+    assert!(
+        updates.is_empty(),
+        "an attendee's device is not announced: {updates:?}"
+    );
+    assert_eq!(
+        jc["join"]["e2ee"]["group_id"],
+        b64(&group),
+        "the same group"
+    );
+    // The roster on the Call is the stage's; the group holds Carol too.
+    let v = get_call(&a, &call).await;
+    let users: Vec<&str> = v["roster"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["user"].as_str().unwrap())
+        .collect();
+    assert!(!users.contains(&c.user_id.as_str()), "{users:?}");
+    assert_eq!(users.len(), 2);
+
+    // Carol's key package reaches the stage, with her identity key.
+    let mut live_a = a.live().await;
+    let mut live_b = b.live().await;
+    let cd = device_id(&c).await;
+    let kp = key_package(&format!("{}/{cd}", c.user_id), &unb64(&kc));
+    c.wpost(
+        &format!("/calls/{call}/e2ee/key-packages"),
+        &json!({ "key_package": b64(&kp) }),
+    )
+    .await
+    .expect(202);
+    for live in [&mut live_a, &mut live_b] {
+        let f = frame(live, "call_e2ee_key_package").await;
+        assert_eq!(f["user"], c.user_id.as_str());
+        assert_eq!(f["identity_key"], kc.as_str());
+    }
+    // An attendee never commits.
+    let e = c
+        .wpost(
+            &format!("/calls/{call}/e2ee/commits"),
+            &json!({ "epoch": 0, "commit": b64(&mls_commit(&group, 0)) }),
+        )
+        .await
+        .expect_error(403, ErrorCode::Forbidden);
+    assert_eq!(e.error.detail["role"], "attendee");
+    // A webinar's Welcome may be up to 1 MiB.
+    a.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({
+            "epoch": 0,
+            "commit": b64(&mls_commit(&group, 0)),
+            "welcome": b64(&vec![5u8; 1024 * 1024]),
+            "welcome_to": [cd],
+        }),
+    )
+    .await
+    .expect(204);
+    a.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({
+            "epoch": 1,
+            "commit": b64(&mls_commit(&group, 1)),
+            "welcome": b64(&vec![5u8; 1024 * 1024 + 1]),
+            "welcome_to": [cd],
+        }),
+    )
+    .await
+    .expect_error(413, ErrorCode::TooLarge);
+    // Once on stage, Carol commits.
+    a.wput(
+        &format!("/calls/{call}/roles/{}", c.user_id),
+        &json!({ "role": "panelist" }),
+    )
+    .await
+    .expect(204);
+    c.wpost(
+        &format!("/calls/{call}/e2ee/commits"),
+        &json!({ "epoch": 1, "commit": b64(&mls_commit(&group, 1)) }),
+    )
+    .await
+    .expect(204);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_webinar_conformance_checks_pass_on_the_relay() {
+    use parla_conformance::{Outcome, Settings, run};
+    let srv = server().await;
+    let mut s = Settings::new(
+        &srv.base,
+        ["alice", "bob", "carol"]
+            .iter()
+            .map(|h| format!("tok-{h}"))
+            .collect(),
+    );
+    s.select.only = vec!["P9.5.5".into()];
+    let report = run(&s).await.expect("suite runs");
+    println!("{}", report.table());
+    assert_eq!(report.rows.len(), 4, "{}", report.table());
+    for r in &report.rows {
+        assert!(
+            matches!(r.outcome, Outcome::Pass),
+            "{}: {:?}",
+            r.id,
+            r.outcome
+        );
+    }
+}

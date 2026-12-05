@@ -16,6 +16,15 @@ pub struct Capabilities {
     pub call_surface: bool,
     /// A native call join can be built (`ChatProvider::native_call_join`).
     pub native_calls: bool,
+    /// A relay call join can be built (`ChatProvider::relay_call_join`): the
+    /// call's media goes through a packet relay.
+    pub relay_calls: bool,
+    /// Relay calls are end-to-end encrypted (the join carries
+    /// `RelayCallJoin::e2ee`). Without it the app refuses relay calls.
+    pub call_e2ee: bool,
+    /// Webinars can be started and run (`ChatProvider::start_webinar` and
+    /// the role, attendee, hand and question methods after it).
+    pub call_webinars: bool,
     pub custom_emoji: bool,
     pub canvases: bool,
     pub lists: bool,

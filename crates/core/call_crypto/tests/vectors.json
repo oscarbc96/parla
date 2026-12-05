@@ -1,0 +1,329 @@
+{
+  "description": "Parla call media E2EE vectors (docs/specs/2026-11-27-call-e2ee-design.md, section 11.2). Suite mls1-0x0001+sframe-0x0004, KID epoch bits E=4, metadata format parla-m1. Hex strings are bytes; kid is a 16-digit hex number; media_type is the protobuf MediaType value.",
+  "frames": [
+    {
+      "base_key": "00112233445566778899aabbccddeeff",
+      "ctr": 0,
+      "epoch": 5,
+      "expected": {
+        "kid": "0000000000000015",
+        "sframe": "8015f1ea2f6540207a0b3e40513eb12dfcbbbacc901b82d8e38f91add1b8e1",
+        "sframe_key": "04436af548eefb5f9084b5eb54695fb8",
+        "sframe_salt": "d1d8fbd3179fbe0cd0d4c6bd"
+      },
+      "leaf_count": 3,
+      "packet": "audio opus",
+      "payload": "616e206f707573206672616d65",
+      "sender_leaf": 1,
+      "stream": "audio"
+    },
+    {
+      "base_key": "00112233445566778899aabbccddeeff",
+      "ctr": 300,
+      "epoch": 5,
+      "expected": {
+        "kid": "0000000000000065",
+        "sframe": "8965012cdff4a545e3a8edbc4b47a86c38ab973cbbdeb40f54107593f396591a7cac9b",
+        "sframe_key": "89647b90d85544f04fc34f0766094181",
+        "sframe_salt": "48cd92e28b3e24a32b09b572"
+      },
+      "leaf_count": 3,
+      "packet": "video key frame",
+      "payload": "6120767039206b6579206672616d65",
+      "sender_leaf": 2,
+      "stream": "video"
+    },
+    {
+      "base_key": "ffeeddccbbaa99887766554433221100",
+      "ctr": 7,
+      "epoch": 6,
+      "expected": {
+        "kid": "00000000000000d6",
+        "sframe": "87d6ce3ce1c01fde2e38c1d0c795be55eb62",
+        "sframe_key": "96c07b441dbb87c0e404ea580e5b7d4c",
+        "sframe_salt": "396892c85f27017971ddb48c"
+      },
+      "leaf_count": 3,
+      "packet": "heartbeat",
+      "payload": "",
+      "sender_leaf": 1,
+      "stream": "heartbeat"
+    }
+  ],
+  "kids": [
+    {
+      "epoch": 0,
+      "kid": "0000000000000000",
+      "leaf": 0,
+      "leaf_count": 1,
+      "stream": "audio"
+    },
+    {
+      "epoch": 1,
+      "kid": "0000000000000011",
+      "leaf": 1,
+      "leaf_count": 2,
+      "stream": "audio"
+    },
+    {
+      "epoch": 1,
+      "kid": "0000000000000031",
+      "leaf": 1,
+      "leaf_count": 2,
+      "stream": "video"
+    },
+    {
+      "epoch": 17,
+      "kid": "00000000000000a1",
+      "leaf": 2,
+      "leaf_count": 3,
+      "stream": "screen"
+    },
+    {
+      "epoch": 17,
+      "kid": "00000000000000e1",
+      "leaf": 2,
+      "leaf_count": 3,
+      "stream": "heartbeat"
+    },
+    {
+      "epoch": 123456,
+      "kid": "0000000000000630",
+      "leaf": 99,
+      "leaf_count": 100,
+      "stream": "audio"
+    },
+    {
+      "epoch": 123456,
+      "kid": "0000000000000e30",
+      "leaf": 99,
+      "leaf_count": 100,
+      "stream": "video"
+    },
+    {
+      "epoch": 18446744073709551615,
+      "kid": "0000000000001fff",
+      "leaf": 127,
+      "leaf_count": 128,
+      "stream": "heartbeat"
+    }
+  ],
+  "packets": [
+    {
+      "fields": {
+        "audio_channels": 1,
+        "audio_format": "opus",
+        "audio_frames": 960,
+        "duration": 20.0,
+        "heartbeat": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "key_frame": false,
+        "media_type": 2,
+        "sequence": 4242,
+        "timestamp": 1764240000123.25,
+        "user_id": "553031323341424344",
+        "video_codec": 0
+      },
+      "metadata": "7061726c612d6d3102004279ac4e6047b4004034000000000000000000000000109200046f707573000103c00955303132334142434400000000",
+      "name": "audio opus"
+    },
+    {
+      "fields": {
+        "audio_channels": 2,
+        "audio_format": "red/opus",
+        "audio_frames": 960,
+        "duration": 20.0,
+        "heartbeat": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "key_frame": false,
+        "media_type": 2,
+        "sequence": 1,
+        "timestamp": 20.0,
+        "user_id": "553031323341424344",
+        "video_codec": 0
+      },
+      "metadata": "7061726c612d6d31020040340000000000004034000000000000000000000000000100087265642f6f707573000203c00955303132334142434400000000",
+      "name": "audio red"
+    },
+    {
+      "fields": {
+        "audio_channels": 0,
+        "audio_format": "",
+        "audio_frames": 0,
+        "duration": 33.333333333333336,
+        "heartbeat": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "key_frame": true,
+        "media_type": 1,
+        "sequence": 90,
+        "timestamp": 1764240000456.0,
+        "user_id": "553031323341424344",
+        "video_codec": 2
+      },
+      "metadata": "7061726c612d6d3101014279ac4e605c80004040aaaaaaaaaaab000000000000005a0200000000000955303132334142434400000000",
+      "name": "video key frame"
+    },
+    {
+      "fields": {
+        "audio_channels": 0,
+        "audio_format": "",
+        "audio_frames": 0,
+        "duration": 33.0,
+        "heartbeat": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "key_frame": false,
+        "media_type": 1,
+        "sequence": 91,
+        "timestamp": 1764240000489.5,
+        "user_id": "553031323341424344",
+        "video_codec": 2
+      },
+      "metadata": "7061726c612d6d3101004279ac4e605e98004040800000000000000000000000005b0200000000000955303132334142434400000000",
+      "name": "video delta frame"
+    },
+    {
+      "fields": {
+        "audio_channels": 0,
+        "audio_format": "",
+        "audio_frames": 0,
+        "duration": 100.0,
+        "heartbeat": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "key_frame": true,
+        "media_type": 3,
+        "sequence": 3,
+        "timestamp": 5.0,
+        "user_id": "67756573743a37663361",
+        "video_codec": 2
+      },
+      "metadata": "7061726c612d6d3103014014000000000000405900000000000000000000000000030200000000000a67756573743a3766336100000000",
+      "name": "screen"
+    },
+    {
+      "fields": {
+        "audio_channels": 0,
+        "audio_format": "",
+        "audio_frames": 0,
+        "duration": 0.0,
+        "heartbeat": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "key_frame": false,
+        "media_type": 4,
+        "sequence": 0,
+        "timestamp": 1764240001000.0,
+        "user_id": "553031323341424344",
+        "video_codec": 0
+      },
+      "metadata": "7061726c612d6d3104004279ac4e607e8000000000000000000000000000000000000000000000000955303132334142434401010001",
+      "name": "heartbeat"
+    }
+  ],
+  "safety_codes": [
+    {
+      "epoch_authenticator": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "expected": {
+        "digits": "004 886 718 345",
+        "emoji": "🐶🦄🌵🌙🐧🍓🎂🐓",
+        "emoji_indices": [
+          0,
+          4,
+          17,
+          20,
+          10,
+          25,
+          28,
+          9
+        ],
+        "emoji_names": [
+          "dog",
+          "unicorn",
+          "cactus",
+          "moon",
+          "penguin",
+          "strawberry",
+          "cake",
+          "rooster"
+        ]
+      }
+    },
+    {
+      "epoch_authenticator": "ffffffffff00000000000000000000000000000000000000000000000000000000",
+      "expected": {
+        "digits": "099 511 627 775",
+        "emoji": "🤖🤖🤖🤖🤖🤖🤖🤖",
+        "emoji_indices": [
+          31,
+          31,
+          31,
+          31,
+          31,
+          31,
+          31,
+          31
+        ],
+        "emoji_names": [
+          "robot",
+          "robot",
+          "robot",
+          "robot",
+          "robot",
+          "robot",
+          "robot",
+          "robot"
+        ]
+      }
+    },
+    {
+      "epoch_authenticator": "a5a5a5a5a5",
+      "expected": {
+        "digits": "711 448 700 325",
+        "emoji": "🌙🔥🍄🌽🐢🐓🐙🐷",
+        "emoji_indices": [
+          20,
+          22,
+          18,
+          26,
+          11,
+          9,
+          13,
+          5
+        ],
+        "emoji_names": [
+          "moon",
+          "fire",
+          "mushroom",
+          "corn",
+          "turtle",
+          "rooster",
+          "octopus",
+          "pig"
+        ]
+      }
+    }
+  ],
+  "suite": "mls1-0x0001+sframe-0x0004"
+}

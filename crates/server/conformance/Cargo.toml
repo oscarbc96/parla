@@ -1,0 +1,24 @@
+[package]
+name = "parla_conformance"
+workspace = "../../../apps/server"
+version.workspace = true
+edition.workspace = true
+license = "Elastic-2.0"
+publish = false
+description = "Black-box conformance suite for servers speaking the Parla protocol"
+
+[lib]
+name = "parla_conformance"
+path = "src/lib.rs"
+
+[[bin]]
+name = "parla-conformance"
+path = "src/main.rs"
+
+[dependencies]
+parla_protocol.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time", "rt-multi-thread", "macros"] }
+futures-util.workspace = true
+reqwest = { version = "0.13", default-features = false }
+tokio-tungstenite = "0.30"

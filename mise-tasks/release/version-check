@@ -70,6 +70,32 @@ case "$tag" in
     ;;
 esac
 
+# The server's tag, server-v<version> (its own release-please component, package
+# apps/server): the server workspace (apps/server/Cargo.toml) members all carry
+# <version> and so do their entries in apps/server/Cargo.lock.
+case "$tag" in
+  server-v*)
+    version=${tag#server-v}
+    meta=$(metadata --manifest-path apps/server/Cargo.toml)
+    names=$(printf '%s\n' "$meta" | jq -r '.workspace_members as $m | .packages[] | select(.id as $id | $m | index($id)) | "\(.name) \(.version)"')
+    [ -n "$names" ] || { echo "no server workspace members" >&2; exit 1; }
+    fail=0
+    while read -r name v; do
+      [ "$v" = "$version" ] || { echo "apps/server $name Cargo.toml version $v != $version (tag $tag)" >&2; fail=1; }
+      lock=$(awk -v n="$name" '
+        /^\[\[package\]\]/ { name = ""; next }
+        $1 == "name" { gsub(/"/, "", $3); name = $3 }
+        $1 == "version" && name == n { gsub(/"/, "", $3); print $3; exit }' apps/server/Cargo.lock)
+      [ "$lock" = "$version" ] || { echo "apps/server/Cargo.lock $name version ${lock:-missing} != $version (tag $tag)" >&2; fail=1; }
+    done <<EOF2
+$names
+EOF2
+    [ "$fail" -eq 0 ] || exit 1
+    echo "ok: $tag matches the server workspace $version"
+    exit 0
+    ;;
+esac
+
 meta=$(metadata)
 members=$(printf '%s\n' "$meta" | jq -r '.workspace_members[]')
 count=$(printf '%s\n' "$members" | wc -l | tr -d ' ')

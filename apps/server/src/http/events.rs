@@ -1,0 +1,422 @@
+//! The event socket (protocol 10): `hello`, `reset` or replay, then live.
+//!
+//! Order of operations is what makes it lossless: register with the fan-out
+//! first, read the log head, replay in pages, and drop live frames whose
+//! `seq` the socket already sent.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::response::Response;
+use parla_protocol::{ClientFrame, ServerFrame};
+use parla_server_ext::OrgContext;
+use serde::Deserialize;
+use tokio::time::Instant;
+
+use super::discovery::workspace_role;
+use super::error::ApiResult;
+use super::extract::{Authed, P, Q};
+use crate::realtime::{Registration, WsKey};
+use crate::state::AppState;
+use crate::store::{Resume, Storage, blocking, sql};
+
+#[derive(Deserialize, Default)]
+pub struct EventsParams {
+    after: Option<u64>,
+    epoch: Option<String>,
+    /// The client's id for this connection (echo suppression).
+    connection: Option<String>,
+}
+
+pub async fn events(
+    State(st): State<Arc<AppState>>,
+    auth: Authed,
+    P(w): P<String>,
+    Q(q): Q<EventsParams>,
+    upgrade: WebSocketUpgrade,
+) -> ApiResult<Response> {
+    workspace_role(&st, &auth, &w).await?;
+    let Authed { org, principal } = auth;
+    // A guest's membership may end on a date: the socket ends with it.
+    let member_expires_us = {
+        let (ws, u) = (w.clone(), principal.user_id.clone());
+        blocking(&org.storage, move |s| {
+            crate::store::sql(s).member_expiry(&ws, &u)
+        })
+        .await?
+    };
+    // A personal or bot token hears the events its scopes cover.
+    let scope = principal
+        .device_id
+        .starts_with(crate::auth::pat::ID_PREFIX)
+        .then(|| principal.scope.clone());
+    let who = Who {
+        member_expires_us,
+        user: principal.user_id,
+        device: principal.device_id,
+        expires_us: principal.expires_us,
+        scope,
+    };
+    Ok(super::small_buffers(upgrade.max_message_size(64 * 1024))
+        .on_upgrade(move |socket| run(st, org, w, who, q, socket)))
+}
+
+fn text(frame: &ServerFrame) -> Message {
+    Message::Text(serde_json::to_string(frame).unwrap_or_default().into())
+}
+
+fn close(code: u16) -> Message {
+    Message::Close(Some(CloseFrame {
+        code,
+        reason: "".into(),
+    }))
+}
+
+struct Out<'a> {
+    socket: &'a mut WebSocket,
+    write_timeout: Duration,
+    last_out: Instant,
+}
+
+impl Out<'_> {
+    /// Sends one message; false when the peer is gone or too slow.
+    async fn send(&mut self, m: Message) -> bool {
+        self.last_out = Instant::now();
+        matches!(
+            tokio::time::timeout(self.write_timeout, self.socket.send(m)).await,
+            Ok(Ok(()))
+        )
+    }
+}
+
+/// Who opened a socket and when its token ends.
+struct Who {
+    member_expires_us: Option<u64>,
+    user: String,
+    device: String,
+    expires_us: Option<u64>,
+    scope: Option<String>,
+}
+
+async fn run(
+    st: Arc<AppState>,
+    org: OrgContext<dyn Storage>,
+    ws: String,
+    who: Who,
+    q: EventsParams,
+    mut socket: WebSocket,
+) {
+    let Who {
+        member_expires_us,
+        user,
+        device,
+        expires_us,
+        scope,
+    } = who;
+    let keepalive = Duration::from_secs(st.config.limits.keepalive_s.max(1));
+    let dead_after = keepalive.mul_f64(2.5);
+    let storage = org.storage.clone();
+    let key = WsKey {
+        org: org.org_id.clone(),
+        ws: ws.clone(),
+    };
+
+    // One idle job per person, there from the first socket on.
+    {
+        let u = user.clone();
+        let queued = blocking(&org.storage, move |s| sql(s).ensure_idle_away(&u)).await;
+        if matches!(queued, Ok(true)) {
+            st.jobs.wake_kind(&org.org_id, crate::store::KIND_IDLE_AWAY);
+        }
+    }
+
+    // Register before reading the head: whatever commits after this point is
+    // published to us.
+    let head0 = {
+        let w = ws.clone();
+        match blocking(&storage, move |s| s.log_head(&w)).await {
+            Ok(h) => h,
+            Err(_) => return fail(socket).await,
+        }
+    };
+    let mut reg = st.fanout.register_scoped(
+        key.clone(),
+        storage.clone(),
+        user.clone(),
+        device.clone(),
+        scope.clone(),
+        head0,
+    );
+    if member_expires_us.is_some() {
+        st.fanout.set_expiring(&key, reg.id());
+    }
+    if let Some(c) = q
+        .connection
+        .as_deref()
+        .filter(|c| super::drafts::valid_connection(c))
+    {
+        st.fanout.set_connection(&key, reg.id(), c);
+    }
+    let (head, epoch) = {
+        let w = ws.clone();
+        match blocking(&storage, move |s| {
+            Ok::<_, crate::store::StoreError>((s.log_head(&w)?, s.epoch()?))
+        })
+        .await
+        {
+            Ok(v) => v,
+            Err(_) => return fail(socket).await,
+        }
+    };
+    let mut out = Out {
+        socket: &mut socket,
+        write_timeout: dead_after,
+        last_out: Instant::now(),
+    };
+    if !out
+        .send(text(&ServerFrame::Hello {
+            seq: head,
+            epoch: epoch.clone(),
+        }))
+        .await
+    {
+        return;
+    }
+
+    // The highest `seq` this socket has handled.
+    let mut last_seq = head;
+    if let Some(after) = q.after {
+        let (w, e) = (ws.clone(), q.epoch.clone());
+        match blocking(&storage, move |s| {
+            s.resume_decision(&w, after, e.as_deref())
+        })
+        .await
+        {
+            Ok(Resume::Ok) => {}
+            Ok(Resume::Reset(reason)) => {
+                let _ = out.send(text(&ServerFrame::Reset { reason })).await;
+                let _ = out.send(close(1000)).await;
+                return;
+            }
+            Err(_) => return,
+        }
+        last_seq = after;
+        let page_size = st.config.replay_page.max(1);
+        loop {
+            let (w, u, cur, sc) = (ws.clone(), user.clone(), last_seq, scope.clone());
+            let page = blocking(&storage, move |s| {
+                let page = s.events_after(&w, &u, cur, page_size)?;
+                // A token's socket is replayed what its scopes cover only.
+                let frames = match &sc {
+                    Some(sc) => {
+                        let rows: Vec<_> = page
+                            .events
+                            .iter()
+                            .filter(|r| crate::auth::scopes::hears(sc, &r.kind))
+                            .cloned()
+                            .collect();
+                        s.frames(&w, &u, &rows)?
+                    }
+                    None => s.frames(&w, &u, &page.events)?,
+                };
+                Ok::<_, crate::store::StoreError>((page.last_seq, page.has_more, frames))
+            })
+            .await;
+            let Ok((page_last, has_more, mut frames)) = page else {
+                return;
+            };
+            for f in &mut frames {
+                if let parla_protocol::Event::CallStarted { call }
+                | parla_protocol::Event::CallUpdated { call } = &mut f.event
+                {
+                    call.roster = st.e2ee.roster(&org.org_id, &call.id);
+                }
+            }
+            for f in frames {
+                if !out.send(text(&ServerFrame::Event(f))).await {
+                    return;
+                }
+            }
+            last_seq = last_seq.max(page_last);
+            if !has_more {
+                break;
+            }
+        }
+    }
+
+    let ctx = Live {
+        user: &user,
+        device: &device,
+        st: &st,
+        org: &org,
+        ws: &ws,
+    };
+    live(
+        &mut out,
+        &mut reg,
+        last_seq,
+        keepalive,
+        dead_after,
+        &ctx,
+        (expires_us, member_expires_us),
+    )
+    .await;
+}
+
+async fn fail(mut socket: WebSocket) {
+    let _ = socket.send(close(1011)).await;
+}
+
+/// What the live loop needs to answer client frames.
+struct Live<'a> {
+    user: &'a str,
+    device: &'a str,
+    st: &'a Arc<AppState>,
+    org: &'a OrgContext<dyn Storage>,
+    ws: &'a str,
+}
+
+async fn live(
+    out: &mut Out<'_>,
+    reg: &mut Registration,
+    mut last_seq: u64,
+    keepalive: Duration,
+    dead_after: Duration,
+    ctx: &Live<'_>,
+    (expires_us, member_expires_us): (Option<u64>, Option<u64>),
+) {
+    let mut clock_moved = ctx.st.auth.clock_watch();
+    let mut frame_bucket =
+        crate::ratelimit::LocalBucket::new(ctx.st.limiter.config().socket, ctx.st.clock.now_us());
+    let mut last_in = Instant::now();
+    let mut pinged = false;
+    // When this socket last made the server write its device's activity.
+    let mut active_written: Option<u64> = None;
+    let mut hold_epoch = crate::store::hold_epoch(&ctx.org.org_id);
+    loop {
+        let requested = *reg.close.borrow();
+        if let Some(code) = requested {
+            let _ = out.send(close(code)).await;
+            return;
+        }
+        // The token's expiry is one more deadline of this socket (no tick).
+        let now = ctx.st.clock.now_us();
+        if member_expires_us.is_some_and(|e| e <= now) {
+            let _ = out.send(close(parla_protocol::CLOSE_TOKEN_REVOKED)).await;
+            return;
+        }
+        let until_expiry = match expires_us {
+            Some(e) => {
+                if e <= now {
+                    let _ = out.send(close(parla_protocol::CLOSE_TOKEN_EXPIRED)).await;
+                    return;
+                }
+                Some(Duration::from_micros(e - now))
+            }
+            None => None,
+        };
+        let until_expiry = match (until_expiry, member_expires_us) {
+            (a, Some(e)) => {
+                let m = Duration::from_micros(e - now);
+                Some(a.map_or(m, |a| a.min(m)))
+            }
+            (a, None) => a,
+        };
+        // One deadline: the ping after a silent period, then the cut-off.
+        let deadline = if pinged {
+            last_in + dead_after
+        } else {
+            last_in.max(out.last_out) + keepalive
+        };
+        tokio::select! {
+            biased;
+            _ = reg.close.changed() => {}
+            _ = clock_moved.changed() => {}
+            _ = async { tokio::time::sleep(until_expiry.unwrap_or_default()).await },
+                if until_expiry.is_some() => {}
+            item = reg.rx.recv() => {
+                let Some(item) = item else { return };
+                if let Some(seq) = item.seq {
+                    if seq <= last_seq { continue; }
+                    last_seq = seq;
+                }
+                if !out.send(Message::Text(item.frame)).await { return; }
+            }
+            msg = out.socket.recv() => {
+                let Some(Ok(msg)) = msg else { return };
+                last_in = Instant::now();
+                pinged = false;
+                match msg {
+                    Message::Text(t) => {
+                        // Frames from the client are limited per socket.
+                        if ctx.st.limiter.config().enabled
+                            && !frame_bucket.take(ctx.st.clock.now_us())
+                        {
+                            let _ = out.send(close(1008)).await;
+                            return;
+                        }
+                        match serde_json::from_str::<ClientFrame>(t.as_str()) {
+                            Ok(ClientFrame::Ping {}) => {
+                                if !out.send(text(&ServerFrame::Pong)).await {
+                                    return;
+                                }
+                            }
+                            Ok(ClientFrame::Active {}) => {
+                                // At most one write per 30 seconds; the rest
+                                // are ignored without touching the database.
+                                let now = ctx.st.clock.now_us();
+                                // A push was held since the last report: the
+                                // store decides, whatever the window.
+                                let epoch = crate::store::hold_epoch(&ctx.org.org_id);
+                                if !ctx.device.is_empty()
+                                    && (epoch != hold_epoch
+                                        || active_written.is_none_or(|w| {
+                                            w + crate::store::ACTIVE_GRAIN_US <= now
+                                        }))
+                                {
+                                    hold_epoch = epoch;
+                                    let (d, u) = (ctx.device.to_owned(), ctx.user.to_owned());
+                                    let wrote = blocking(&ctx.org.storage, move |s| {
+                                        sql(s).touch_device_active(&d, &u)
+                                    })
+                                    .await;
+                                    // The window runs from a write; a report the
+                                    // store did not need leaves it as it was.
+                                    if matches!(wrote, Ok(true)) {
+                                        active_written = Some(now);
+                                        // The idle job moved; the person is back.
+                                        ctx.st.jobs.wake_kind(
+                                            &ctx.org.org_id,
+                                            crate::store::KIND_IDLE_AWAY,
+                                        );
+                                        ctx.st.people.presence.idle_changed(
+                                            &ctx.org.org_id,
+                                            ctx.user,
+                                            false,
+                                        );
+                                    }
+                                }
+                            }
+                            Ok(ClientFrame::PresenceSubscribe { users }) => {
+                                crate::services::people::subscribe(
+                                    ctx.st, ctx.org, ctx.ws, reg.id(), users,
+                                )
+                                .await;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Message::Close(_) => return,
+                    _ => {}
+                }
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                if pinged { return; }
+                pinged = true;
+                if !out.send(Message::Ping(Default::default())).await { return; }
+            }
+        }
+    }
+}

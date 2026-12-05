@@ -11,6 +11,8 @@
 # `release-client-plugin-<id>` environment admits only that plugin's tags).
 # The native apps are separate packages too: `ios-vX.Y.Z` starts ios-release.yml
 # and `android-vX.Y.Z` starts android-release.yml, only when that app released.
+# The server is its own package (apps/server): `server-vX.Y.Z` starts
+# release-server.yml (the `release-server` environment admits only `server-v*`).
 name: Release
 
 on:
@@ -44,6 +46,8 @@ jobs:
       # Each mobile app releases on its own tag; empty when it did not release.
       ios_tag: ${{ steps.mobile.outputs.ios_tag }}
       android_tag: ${{ steps.mobile.outputs.android_tag }}
+      # The server releases on its own tag; empty when it did not release.
+      server_tag: ${{ steps.server.outputs.server_tag }}
     steps:
       - name: Release PR
         id: rp
@@ -84,6 +88,17 @@ jobs:
           echo "android_tag=$android" >> "$GITHUB_OUTPUT"
           echo "released mobile tags: ios=$ios android=$android"
 
+      - name: Released server
+        id: server
+        env:
+          PATHS: ${{ steps.rp.outputs.paths_released }}
+          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
+        run: |
+          tag=$(jq -nr --argjson paths "${PATHS:-[]}" --argjson out "$OUTPUTS" \
+            '[ $paths[] | select(. == "apps/server") | $out[. + "--tag_name"] ][0] // empty')
+          echo "server_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "released server tag: $tag"
+
   # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
   # is then the tag, which the environments' tag rules check.
   dispatch:
@@ -121,3 +136,8 @@ jobs:
         env:
           TAG: ${{ needs.release-please.outputs.android_tag }}
         run: gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the server release on its tag
+        if: needs.release-please.outputs.server_tag != ''
+        env:
+          TAG: ${{ needs.release-please.outputs.server_tag }}
+        run: gh workflow run release-server.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

@@ -1,0 +1,215 @@
+//! One sign-in screen over several providers' sign-ins: every provider's
+//! options are listed (ids are prefixed with the provider's position), and a
+//! run or a sign-out goes to the provider it belongs to. Provider-neutral: it
+//! never names a provider.
+
+use std::rc::Rc;
+
+use components::sign_in::{SignIn, SignInError, SignInOption, SignInResult, SignInText};
+use components::workspace_picker::RefreshStep;
+use futures::channel::mpsc::UnboundedSender;
+use gpui::{App, Task, Window};
+use settings::WorkspaceKey;
+
+type Part = (Option<String>, Rc<dyn SignIn>);
+
+pub struct MultiSignIn {
+    parts: Vec<Part>,
+}
+
+impl MultiSignIn {
+    pub fn new(parts: Vec<Part>) -> Self {
+        Self { parts }
+    }
+}
+
+fn join(index: usize, id: &str) -> String {
+    format!("{index}:{id}")
+}
+
+fn split(id: &str) -> Option<(usize, &str)> {
+    let (i, rest) = id.split_once(':')?;
+    Some((i.parse().ok()?, rest))
+}
+
+impl SignIn for MultiSignIn {
+    fn provider_name(&self) -> String {
+        self.parts
+            .iter()
+            .map(|(_, s)| s.provider_name())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    fn notice(&self) -> Vec<SignInText> {
+        self.parts.iter().flat_map(|(_, s)| s.notice()).collect()
+    }
+
+    fn options(&self) -> Vec<SignInOption> {
+        self.parts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, (_, s))| {
+                s.options().into_iter().map(move |mut o| {
+                    o.id = join(i, &o.id);
+                    o
+                })
+            })
+            .collect()
+    }
+
+    fn run(
+        &self,
+        option: &str,
+        values: Vec<(String, String)>,
+        progress: UnboundedSender<RefreshStep>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<Result<SignInResult, SignInError>> {
+        let Some((i, inner)) = split(option) else {
+            return Task::ready(Err(SignInError::Failed(
+                i18n::LocalizedText::new("parla", "shell-unknown-sign-in-option").into(),
+            )));
+        };
+        let Some((_, s)) = self.parts.get(i) else {
+            return Task::ready(Err(SignInError::Failed(
+                i18n::LocalizedText::new("parla", "shell-unknown-sign-in-option").into(),
+            )));
+        };
+        let task = s.run(inner, values, progress, window, cx);
+        cx.spawn(async move |_| {
+            task.await.map_err(|e| match e {
+                SignInError::SwitchTo { option, reason } => SignInError::SwitchTo {
+                    option: join(i, &option),
+                    reason,
+                },
+                other => other,
+            })
+        })
+    }
+
+    fn set_top_inset(&self, inset: f32) {
+        for (_, s) in &self.parts {
+            s.set_top_inset(inset);
+        }
+    }
+
+    fn layout_window(&self, window: &Window) {
+        for (_, s) in &self.parts {
+            s.layout_window(window);
+        }
+    }
+
+    fn sign_out(&self, ws: &WorkspaceKey, cx: &mut App) -> Task<Result<(), String>> {
+        let owner = self
+            .parts
+            .iter()
+            .find(|(id, _)| id.as_deref() == Some(ws.provider.0.as_str()))
+            .or(self.parts.first());
+        match owner {
+            Some((_, s)) => s.sign_out(ws, cx),
+            None => Task::ready(Ok(())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct Part1 {
+        name: &'static str,
+        outs: Rc<RefCell<Vec<WorkspaceKey>>>,
+        runs: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl SignIn for Part1 {
+        fn provider_name(&self) -> String {
+            self.name.into()
+        }
+        fn notice(&self) -> Vec<SignInText> {
+            vec![SignInText::Plain(format!("notice {}", self.name))]
+        }
+        fn options(&self) -> Vec<SignInOption> {
+            vec![SignInOption {
+                id: "go".into(),
+                label: "Go".into(),
+                fields: vec![],
+                help: None,
+                copy: None,
+            }]
+        }
+        fn run(
+            &self,
+            option: &str,
+            _: Vec<(String, String)>,
+            _: UnboundedSender<RefreshStep>,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Task<Result<SignInResult, SignInError>> {
+            self.runs
+                .borrow_mut()
+                .push(format!("{}:{option}", self.name));
+            Task::ready(Err(SignInError::SwitchTo {
+                option: "other".into(),
+                reason: "why".into(),
+            }))
+        }
+        fn sign_out(&self, ws: &WorkspaceKey, _: &mut App) -> Task<Result<(), String>> {
+            self.outs.borrow_mut().push(ws.clone());
+            Task::ready(Ok(()))
+        }
+    }
+
+    type Outs = Rc<RefCell<Vec<WorkspaceKey>>>;
+
+    fn two() -> (MultiSignIn, Rc<RefCell<Vec<String>>>, [Outs; 2]) {
+        let runs = Rc::new(RefCell::new(Vec::new()));
+        let outs = [
+            Rc::new(RefCell::new(Vec::new())),
+            Rc::new(RefCell::new(Vec::new())),
+        ];
+        let mk = |name, o: &Outs| -> Rc<dyn SignIn> {
+            Rc::new(Part1 {
+                name,
+                outs: o.clone(),
+                runs: runs.clone(),
+            })
+        };
+        let m = MultiSignIn::new(vec![
+            (Some("a".into()), mk("A", &outs[0])),
+            (Some("b".into()), mk("B", &outs[1])),
+        ]);
+        (m, runs, outs)
+    }
+
+    #[test]
+    fn lists_every_providers_options_and_notices() {
+        let (m, _, _) = two();
+        let ids: Vec<_> = m.options().into_iter().map(|o| o.id).collect();
+        assert_eq!(ids, ["0:go", "1:go"]);
+        assert_eq!(m.notice().len(), 2);
+        assert_eq!(m.provider_name(), "A, B");
+    }
+
+    #[gpui::test]
+    fn runs_and_signs_out_in_the_owning_provider(cx: &mut gpui::TestAppContext) {
+        let (m, runs, outs) = two();
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let executor = cx.foreground_executor().clone();
+        let window = cx.add_empty_window();
+        let result = window.update(|window, cx| m.run("1:go", vec![], tx, window, cx));
+        let Err(err) = executor.block_test(result) else {
+            panic!("the part answers with an error");
+        };
+        assert_eq!(*runs.borrow(), ["B:go"]);
+        // The option a provider asks to switch to keeps its prefix.
+        assert!(matches!(err, SignInError::SwitchTo { option, .. } if option == "1:other"));
+
+        let ws = WorkspaceKey::new("a", "w");
+        window.update(|_, cx| m.sign_out(&ws, cx).detach());
+        assert_eq!(outs[0].borrow().len(), 1);
+        assert!(outs[1].borrow().is_empty());
+    }
+}
