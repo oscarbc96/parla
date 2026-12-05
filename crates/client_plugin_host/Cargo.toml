@@ -46,9 +46,9 @@ toml.workspace = true
 url.workspace = true
 wait-timeout = "0.2"
 wasmparser = "0.254"
-wasmtime = { version = "=48.0.10", default-features = false, features = ["runtime", "std", "component-model", "async", "cranelift", "pulley"] }
-wasmtime-wasi = { version = "=48.0.10", default-features = false, features = ["p2"] }
-wasmtime-wasi-io = { version = "=48.0.10", default-features = false, features = ["std"] }
+wasmtime = { version = "=48.0.11", default-features = false, features = ["runtime", "std", "component-model", "async", "cranelift", "pulley"] }
+wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
+wasmtime-wasi-io = { version = "=48.0.11", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 futures.workspace = true
