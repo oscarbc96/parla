@@ -24,6 +24,7 @@ test-support = []
 # needed: installed `.wasm` files are compiled on this machine.
 [dependencies]
 domain = { path = "../domain" }
+i18n = { path = "../i18n" }
 flate2 = "1"
 futures.workspace = true
 semver.workspace = true

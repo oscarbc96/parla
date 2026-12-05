@@ -41,14 +41,10 @@ pub(super) struct BrowserUi {
     _subs: Vec<Subscription>,
 }
 
-/// The one-line description of official plugin `id`, in the active language.
+/// The one-line description of official plugin `id`, from the plugin's own
+/// catalog, in the active language.
 fn about(id: &str, l: &i18n::Localizer) -> String {
-    match id {
-        "giphy" => t!(l, "plugin-browser-about-giphy").into_owned(),
-        "klipy" => t!(l, "plugin-browser-about-klipy").into_owned(),
-        GH_PLUGIN => t!(l, "plugin-browser-about-github").into_owned(),
-        _ => String::new(),
-    }
+    client_plugin_host::i18n::text(l, id, "about")
 }
 
 fn category_label(kind: OfficialKind, l: &i18n::Localizer) -> String {

@@ -1,0 +1,92 @@
+## Archivos y subidas
+file-deleted = Archivo eliminado
+file-click-to-show = Haz clic para mostrar
+file-download = Descargar
+file-play-inline = Reproducir aquí
+file-saved = { $name } guardado
+file-show-in-folder = Mostrar en la carpeta
+file-dismiss = Descartar
+toast-dismiss = Cerrar notificación
+toast-link-copied = Enlace copiado
+size-bytes = { $value } B
+size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
+size-mb = { NUMBER($value, minimumFractionDigits: 1) } MB
+size-gb = { NUMBER($value, minimumFractionDigits: 1) } GB
+upload-not-a-file = { $name } no es un archivo
+upload-too-large = { $name } supera 1 GB y no se subió
+upload-unreadable = No se puede leer { $name }: { $error }
+
+## Clips
+clip-play = Reproducir
+clip-downloading = Descargando...
+clip-opening = Abriendo...
+clip-pause = Pausar
+clip-resume = Reanudar
+clip-open-in-browser = Abrir en el navegador
+clip-error-no-source = No hay ninguna fuente reproducible.
+clip-error-download = Falló la descarga: { $detail }
+clip-error-unsupported = La reproducción aún no es compatible con este sistema.
+clip-error-file-missing = Falta el archivo.
+clip-error-path = No se puede abrir la ruta del archivo.
+clip-error-thread = El reproductor debe abrirse en el hilo principal.
+clip-error-no-item = El archivo no contiene nada reproducible.
+clip-error-decoder = Falló el decodificador.
+clip-error-decoder-detail = Falló el decodificador: { $detail }
+clip-mute = Silenciar
+clip-unmute = Activar sonido
+clip-captions = Subtítulos
+clip-captions-chip = CC
+clip-speed-label = Velocidad de reproducción, { $speed }
+clip-speed-value = { $fraction ->
+    [whole] { $whole }x
+   *[other] { $whole },{ $fraction }x
+}
+clip-seek-value = { $position } de { $total }
+clip-volume-value = { $percent } %
+clip-captions-error = No se pudieron cargar los subtítulos.
+clip-transcript = Transcripción
+clip-seek = Posición
+clip-volume = Volumen
+clip-open-in-viewer = Abrir en el visor
+clip-full-screen = Pantalla completa
+clip-exit-full-screen = Salir de pantalla completa
+
+## Texto enriquecido
+rich-open-in = Abrir en { $provider }
+rich-actions-disabled = Los controles interactivos de la app se abren en el navegador
+rich-image = [imagen]
+rich-image-alt = [imagen: { $alt }]
+
+## Inicio de sesión
+sign-in-title = Iniciar sesión en { $provider }
+sign-in-waiting = Esperando el inicio de sesión...
+sign-in-cancel = Cancelar
+sign-in-back = Atrás
+sign-in-copy = Copiar
+sign-in-submit = Iniciar sesión
+sign-in-pick = Elige un espacio de trabajo
+sign-in-no-workspace = No se pudo verificar ningún espacio de trabajo.
+sign-in-wordmark = Parla
+sign-in-independent = Parla es independiente y no está afiliado a ningún servicio de chat.
+sign-in-consent = Lo entiendo y lo acepto
+sign-in-private = Ventana privada
+sign-in-browser-note = Esta es la página de inicio de sesión de tu espacio de trabajo, mostrada en una vista web aislada que se destruye después.
+sign-in-keychain = Solo se guarda en tu llavero
+sign-in-manual-title = Pega tu sesión
+sign-in-show-secret = Mostrar
+sign-in-hide-secret = Ocultar
+sign-in-paste-secret = Pegar
+sign-in-where = Dónde encontrarlos
+sign-in-guide = Guía paso a paso
+sign-in-aside-title = Inicia sesión como siempre
+sign-in-aside-body = Usa la página de la derecha igual que tu navegador. Cuando llegues a tu espacio de trabajo, Parla recogerá la sesión y cerrará esta ventana.
+sign-in-aside-step-address = Dirección del espacio de trabajo
+sign-in-aside-step-signin = Inicia sesión en la página
+sign-in-aside-step-signin-detail = El correo, el SSO o el enlace mágico funcionan
+sign-in-aside-step-pick = Elige espacios de trabajo
+sign-in-aside-keeps = Lo que guarda Parla
+sign-in-aside-keeps-session = Token de sesión y cookie
+sign-in-aside-keeps-list = Tu lista de espacios de trabajo
+sign-in-aside-keeps-password = Tu contraseña, nunca
+sign-in-aside-info = La contraseña se queda dentro de esta página. Las credenciales van directamente al llavero de tu sistema, nunca a un servidor nuestro.
+sign-in-aside-manual = Entrar manualmente

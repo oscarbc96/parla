@@ -87,7 +87,7 @@ const DEFS: [Definition; 3] = [
     Definition {
         id: "giphy",
         title: "GIPHY",
-        description_key: "gif-provider-giphy-description",
+        description_key: "picker-description",
         hosts: GIPHY_HOSTS,
         key_url: Some("https://developers.giphy.com/dashboard/"),
         kind: OfficialKind::Media,
@@ -96,7 +96,7 @@ const DEFS: [Definition; 3] = [
     Definition {
         id: "klipy",
         title: "KLIPY",
-        description_key: "gif-provider-klipy-description",
+        description_key: "picker-description",
         hosts: KLIPY_HOSTS,
         key_url: Some("https://partner.klipy.com/"),
         kind: OfficialKind::Media,

@@ -577,6 +577,24 @@ pub fn pack_source(dir: &Path, wasm: &Path) -> Result<Vec<u8>, PackageError> {
             copy_file(&source, &out.join(name))?;
         }
     }
+    // The plugin's own Fluent catalogs travel in its package, so the client
+    // resolves its text from the plugin and never keeps a copy.
+    let i18n = dir.join("i18n");
+    if i18n.is_dir() {
+        fs::create_dir_all(out.join("i18n"))?;
+        let mut entries = Vec::new();
+        walk(dir, "i18n", &mut entries)?;
+        for (rel, is_dir) in entries {
+            if is_dir {
+                fs::create_dir_all(out.join(&rel))?;
+            } else {
+                if let Some(parent) = out.join(&rel).parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                copy_file(&dir.join(&rel), &out.join(&rel))?;
+            }
+        }
+    }
     if !out.join("icon.svg").is_file() {
         return Err(PackageError::Missing("icon.svg"));
     }

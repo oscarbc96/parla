@@ -6,6 +6,9 @@
 /// // t!(cx, "sidebar-unreads"); t!(cx, "thread-replies", count = n);
 /// ```
 ///
+/// A catalog is `i18n/en.ftl`, or one `i18n/en.<component>.ftl` per component;
+/// the getter below concatenates the component files for a locale.
+///
 /// `cx` is anything that derefs to a [`Translate`](crate::Translate): a
 /// `Localizer`, the app (and so any `Context`) once the global is installed.
 #[macro_export]
@@ -22,8 +25,30 @@ macro_rules! namespace {
         #[folder = $folder]
         struct I18nEmbedded;
 
+        // One file per locale (`en.ftl`) or several, one per component
+        // (`en.composer.ftl`, `en.timeline.ftl`, ...); the catalog concatenates
+        // the component files in name order. Small crates keep one file.
         fn i18n_embedded_get(path: &str) -> Option<::std::borrow::Cow<'static, [u8]>> {
-            <I18nEmbedded as $crate::rust_embed::Embed>::get(path).map(|f| f.data)
+            if let Some(f) = <I18nEmbedded as $crate::rust_embed::Embed>::get(path) {
+                return Some(f.data);
+            }
+            let code = path.strip_suffix(".ftl")?;
+            let prefix = format!("{code}.");
+            let mut names: Vec<_> =
+                <I18nEmbedded as $crate::rust_embed::Embed>::iter()
+                    .filter(|name| name.starts_with(&prefix) && name.ends_with(".ftl"))
+                    .collect();
+            names.sort();
+            if names.is_empty() {
+                return None;
+            }
+            let mut out = Vec::new();
+            for name in names {
+                let file = <I18nEmbedded as $crate::rust_embed::Embed>::get(&name)?;
+                out.extend_from_slice(&file.data);
+                out.push(b'\n');
+            }
+            Some(::std::borrow::Cow::Owned(out))
         }
 
         pub(crate) static CATALOG: $crate::Catalog =

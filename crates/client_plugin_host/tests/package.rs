@@ -487,6 +487,9 @@ fn pack_then_open_round_trips() {
     std::fs::write(d.join("plugin.wasm"), WASM).unwrap();
     std::fs::write(d.join("icon.svg"), "<svg/>").unwrap();
     std::fs::write(d.join("LICENSE"), "MIT").unwrap();
+    std::fs::create_dir_all(d.join("i18n")).unwrap();
+    std::fs::write(d.join("i18n/en.ftl"), "about = Hello\n").unwrap();
+    std::fs::write(d.join("i18n/es.ftl"), "about = Hola\n").unwrap();
     std::fs::create_dir_all(d.join("icons/a-very-long-icon-pack-name-to-pass-the-old-tar-limit"))
         .unwrap();
     let long = format!(
@@ -506,6 +509,10 @@ fn pack_then_open_round_trips() {
     assert_eq!(
         std::fs::read(staged.dir.path().join(&long)).unwrap(),
         b"<svg/>"
+    );
+    assert_eq!(
+        std::fs::read(staged.dir.path().join("i18n/es.ftl")).unwrap(),
+        b"about = Hola\n"
     );
 }
 

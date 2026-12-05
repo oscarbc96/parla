@@ -2815,13 +2815,11 @@ impl GifSource for GifSourceHandle {
             .providers_cached(&settings.gifs, &settings.plugins)
             .into_iter()
             .map(|p| {
+                let description = client_plugin_host::i18n::text(&l, &p.id, p.description_key);
                 let tab = GifTab {
                     id: p.id.into(),
                     title: p.title.into(),
-                    description: l
-                        .format("components", p.description_key, None)
-                        .into_owned()
-                        .into(),
+                    description: description.into(),
                     state: match p.state {
                         ProviderState::Ready => GifTabState::Ready,
                         ProviderState::NeedsSetup => GifTabState::NeedsSetup,

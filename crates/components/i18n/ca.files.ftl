@@ -1,0 +1,92 @@
+## Fitxers i pujades
+file-deleted = Fitxer eliminat
+file-click-to-show = Fes clic per mostrar
+file-saved = { $name } desat
+file-show-in-folder = Mostra a la carpeta
+file-dismiss = Descarta
+file-download = Baixa
+file-play-inline = Reprodueix aquí
+toast-dismiss = Tanca la notificació
+toast-link-copied = Enllaç copiat
+size-bytes = { $value } B
+size-kb = { NUMBER($value, minimumFractionDigits: 1) } KB
+size-mb = { NUMBER($value, minimumFractionDigits: 1) } MB
+size-gb = { NUMBER($value, minimumFractionDigits: 1) } GB
+upload-not-a-file = { $name } no és un fitxer
+upload-too-large = { $name } supera 1 GB i no s'ha pujat
+upload-unreadable = No es pot llegir { $name }: { $error }
+
+## Clips
+clip-play = Reprodueix
+clip-downloading = Baixant...
+clip-opening = Obrint...
+clip-pause = Pausa
+clip-resume = Reprèn
+clip-open-in-browser = Obre al navegador
+clip-error-no-source = No hi ha cap font reproduïble.
+clip-error-download = Ha fallat la baixada: { $detail }
+clip-error-unsupported = La reproducció encara no és compatible amb aquest sistema.
+clip-error-file-missing = Falta el fitxer.
+clip-error-path = No es pot obrir la ruta del fitxer.
+clip-error-thread = El reproductor s'ha d'obrir al fil principal.
+clip-error-no-item = El fitxer no conté res reproduïble.
+clip-error-decoder = Ha fallat el descodificador.
+clip-error-decoder-detail = Ha fallat el descodificador: { $detail }
+clip-mute = Silencia
+clip-unmute = Activa el so
+clip-captions = Subtítols
+clip-captions-chip = CC
+clip-speed-label = Velocitat de reproducció, { $speed }
+clip-speed-value = { $fraction ->
+    [whole] { $whole }x
+   *[other] { $whole },{ $fraction }x
+}
+clip-seek-value = { $position } de { $total }
+clip-volume-value = { $percent } %
+clip-captions-error = No s'han pogut carregar els subtítols.
+clip-transcript = Transcripció
+clip-seek = Posició
+clip-volume = Volum
+clip-open-in-viewer = Obre al visor
+clip-full-screen = Pantalla completa
+clip-exit-full-screen = Surt de la pantalla completa
+
+## Text enriquit
+rich-open-in = Obre a { $provider }
+rich-actions-disabled = Els controls interactius de l'aplicació s'obren al navegador
+rich-image = [imatge]
+rich-image-alt = [imatge: { $alt }]
+
+## Inici de sessió
+sign-in-title = Inicia la sessió a { $provider }
+sign-in-waiting = Esperant l'inici de sessió...
+sign-in-cancel = Cancel·la
+sign-in-back = Enrere
+sign-in-copy = Copia
+sign-in-submit = Inicia la sessió
+sign-in-pick = Tria un espai de treball
+sign-in-no-workspace = No s'ha pogut verificar cap espai de treball.
+sign-in-wordmark = Parla
+sign-in-independent = Parla és independent i no està afiliat a cap servei de xat.
+sign-in-consent = Ho entenc i ho accepto
+sign-in-private = Finestra privada
+sign-in-browser-note = Aquesta és la pàgina d'inici de sessió del teu espai de treball, mostrada en una vista web aïllada que es destrueix després.
+sign-in-keychain = Només es desa al teu clauer
+sign-in-manual-title = Enganxa la teva sessió
+sign-in-show-secret = Mostra
+sign-in-hide-secret = Amaga
+sign-in-paste-secret = Enganxa
+sign-in-where = On trobar-los
+sign-in-guide = Guia pas a pas
+sign-in-aside-title = Inicia la sessió com sempre
+sign-in-aside-body = Fes servir la pàgina de la dreta igual que el navegador. Quan arribis al teu espai de treball, la Parla recollirà la sessió i tancarà aquesta finestra.
+sign-in-aside-step-address = Adreça de l'espai de treball
+sign-in-aside-step-signin = Inicia la sessió a la pàgina
+sign-in-aside-step-signin-detail = El correu, l'SSO o l'enllaç màgic funcionen
+sign-in-aside-step-pick = Tria espais de treball
+sign-in-aside-keeps = Què desa la Parla
+sign-in-aside-keeps-session = Token de sessió i galeta
+sign-in-aside-keeps-list = La teva llista d'espais de treball
+sign-in-aside-keeps-password = La teva contrasenya, mai
+sign-in-aside-info = La contrasenya es queda dins d'aquesta pàgina. Les credencials van directament al clauer del sistema, mai a un servidor nostre.
+sign-in-aside-manual = Entra manualment

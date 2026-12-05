@@ -18,6 +18,11 @@ fn ok_case_is_clean() {
 }
 
 #[test]
+fn a_split_catalog_is_clean() {
+    assert_eq!(case("split"), Vec::<String>::new());
+}
+
+#[test]
 fn missing_id() {
     assert_eq!(case("missing-id"), ["i18n/es.ftl: missing message \"b\""]);
 }
