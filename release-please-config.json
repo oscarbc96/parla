@@ -9,16 +9,51 @@
   "draft": true,
   "force-tag-creation": true,
   "changelog-sections": [
-    { "type": "feat", "section": "Features" },
-    { "type": "fix", "section": "Fixes" },
-    { "type": "perf", "section": "Performance" },
-    { "type": "docs", "section": "Docs" },
-    { "type": "revert", "section": "Fixes" },
-    { "type": "refactor", "section": "Refactors", "hidden": true },
-    { "type": "test", "section": "Tests", "hidden": true },
-    { "type": "build", "section": "Build", "hidden": true },
-    { "type": "ci", "section": "CI", "hidden": true },
-    { "type": "chore", "section": "Chores", "hidden": true }
+    {
+      "type": "feat",
+      "section": "Features"
+    },
+    {
+      "type": "fix",
+      "section": "Fixes"
+    },
+    {
+      "type": "perf",
+      "section": "Performance"
+    },
+    {
+      "type": "docs",
+      "section": "Docs"
+    },
+    {
+      "type": "revert",
+      "section": "Fixes"
+    },
+    {
+      "type": "refactor",
+      "section": "Refactors",
+      "hidden": true
+    },
+    {
+      "type": "test",
+      "section": "Tests",
+      "hidden": true
+    },
+    {
+      "type": "build",
+      "section": "Build",
+      "hidden": true
+    },
+    {
+      "type": "ci",
+      "section": "CI",
+      "hidden": true
+    },
+    {
+      "type": "chore",
+      "section": "Chores",
+      "hidden": true
+    }
   ],
   "packages": {
     ".": {
@@ -27,10 +62,29 @@
       "include-component-in-tag": true,
       "initial-version": "0.0.1",
       "changelog-path": "CHANGELOG.md",
-      "exclude-paths": ["plugins"],
+      "exclude-paths": [
+        "plugins",
+        "apps",
+        "crates/ffi",
+        "mise-tasks/mobile",
+        "docs/mobile.md",
+        ".github/workflows/ios.yml",
+        ".github/workflows/android.yml",
+        ".github/workflows/ios-release.yml",
+        ".github/workflows/android-release.yml",
+        ".github/workflows/mobile-bindings.yml"
+      ],
       "extra-files": [
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
-        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(!@.source)].version"
+        }
       ]
     },
     "plugins/client/giphy": {
@@ -40,9 +94,21 @@
       "changelog-path": "CHANGELOG.md",
       "make-latest": false,
       "extra-files": [
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'giphy')].version" }
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'giphy')].version"
+        }
       ]
     },
     "plugins/client/klipy": {
@@ -52,9 +118,21 @@
       "changelog-path": "CHANGELOG.md",
       "make-latest": false,
       "extra-files": [
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'klipy')].version" }
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'klipy')].version"
+        }
       ]
     },
     "plugins/client/github": {
@@ -64,10 +142,40 @@
       "changelog-path": "CHANGELOG.md",
       "make-latest": false,
       "extra-files": [
-        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "plugin.toml", "jsonpath": "$.version" },
-        { "type": "toml", "path": "/plugins/client/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'github')].version" }
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "plugin.toml",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "toml",
+          "path": "/plugins/client/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'github')].version"
+        }
       ]
+    },
+    "apps/ios": {
+      "package-name": "ios-app",
+      "component": "ios",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "initial-version": "0.0.1",
+      "make-latest": false,
+      "version-file": "version.txt"
+    },
+    "apps/android": {
+      "package-name": "android-app",
+      "component": "android",
+      "include-component-in-tag": true,
+      "changelog-path": "CHANGELOG.md",
+      "initial-version": "0.0.1",
+      "make-latest": false,
+      "version-file": "version.txt"
     }
   }
 }

@@ -18,7 +18,9 @@ android {
         targetSdk = 37
         versionCode = (providers.gradleProperty("parlaVersionCode").orNull ?: "1").toInt()
         // `mise run mobile:android:app` passes the workspace version.
-        versionName = providers.gradleProperty("parlaVersion").orElse("0.0.0").get()
+        versionName = providers.gradleProperty("parlaVersion")
+            .orElse(rootProject.file("version.txt").takeIf { it.isFile }?.readText()?.trim() ?: "0.0.0")
+            .get()
     }
 
     signingConfigs {

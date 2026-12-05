@@ -16,9 +16,9 @@ next slice.
 crates/ffi/                 Rust bridge (UniFFI exports, no GPUI, no provider)
 apps/ios/                   Swift Package (ParlaCore) + XcodeGen project (ParlaApp)
 apps/android/               Gradle project + Jetpack Compose activity
-scripts/mobile.ts           Cross-compile and binding generation
-scripts/mobile.test.ts      Pipeline helper tests
-.github/workflows/mobile.yml
+mise-tasks/mobile/          Cross-compile, binding generation and app builds
+.github/workflows/          ios.yml, android.yml, mobile-bindings.yml,
+                           ios-release.yml, android-release.yml
 ```
 
 App icons are committed: iOS gets a light and a transparent dark `AppIcon`
@@ -59,23 +59,42 @@ and GitHub release artifacts use `mobile-release` (fat LTO, one codegen unit);
 
 ## CI
 
-`.github/workflows/mobile.yml` runs on pull requests that touch the bridge or
-the native shells: a host-only bindings job, an iOS XCFramework plus simulator
-build, and an Android four-ABI build plus APK. Every tool comes from mise
-(Java, Gradle, XcodeGen, the Android command-line tools and Rust); no
-`actions/setup-*` is involved.
+The app workflows are path-scoped and independent:
 
-`.github/workflows/mobile-release.yml` builds the release artifacts and attaches
-them to the GitHub Release: `ParlaFFI.xcframework.zip`, `ParlaKit.swift`, the
-unsigned release APK and the AAB. `release.yml` dispatches it on the tag that
-release-please creates, because a tag made with `GITHUB_TOKEN` starts no
-workflow of its own.
+- `.github/workflows/mobile-bindings.yml` runs only when the bridge or its
+  shared settings/i18n inputs change: `mobile:test` plus both generators.
+- `.github/workflows/ios.yml` runs only for iOS changes and builds the
+  XCFramework and simulator app.
+- `.github/workflows/android.yml` runs only for Android changes and builds the
+  four ABIs plus the debug APK.
+
+Every tool comes from mise (Java, Gradle, XcodeGen, the Android command-line
+tools and Rust); no `actions/setup-*` is involved. A change to `apps/ios` never
+builds Android, and vice versa.
+
+## Releases
+
+The apps are independent release-please packages with their own versions,
+changelogs and tags:
+
+| App | Package | Version | Changelog | Tag |
+|---|---|---|---|---|
+| iOS | `apps/ios` | `apps/ios/version.txt` | `apps/ios/CHANGELOG.md` | `ios-vX.Y.Z` |
+| Android | `apps/android` | `apps/android/version.txt` | `apps/android/CHANGELOG.md` | `android-vX.Y.Z` |
+
+`apps/` and `crates/ffi` are excluded from the client release-please package,
+so a mobile commit does not bump the desktop version. `release.yml` dispatches
+`.github/workflows/ios-release.yml` or
+`.github/workflows/android-release.yml` only when that app's package released.
+The iOS release attaches `ParlaFFI.xcframework.zip` and `ParlaKit.swift`; the
+Android release attaches the release APK and AAB. A tag made with
+`GITHUB_TOKEN` starts no workflow of its own, so the dispatch is explicit.
 
 ## Stores
 
-Store publishing lives in the same `mobile-release.yml`: dispatch it manually
-with `store: true` and pick `platform` (`both`, `ios`, `android`) and the Play
-`track`. The store jobs use the approved `app-store` and `play-store`
+Store publishing lives in the matching release workflow: dispatch **iOS
+release** with `store: true`, or **Android release** with `store: true` and a
+Play track. The store jobs use the approved `app-store` and `play-store`
 environments, so a branch or tag release never publishes by accident.
 
 ### Apple App Store / TestFlight
@@ -85,11 +104,11 @@ environments, so a branch or tag release never publishes by accident.
 2. An App Store Connect API key with App Manager access, stored in the
    `app-store` environment as `ASC_KEY_ID`, `ASC_ISSUER_ID`,
    `ASC_PRIVATE_KEY` (the `.p8` contents) and `APPLE_TEAM_ID`.
-3. Dispatch **Mobile release** with `store: true`, `platform: ios`. It archives
-   the Release build, exports an App Store IPA with automatic signing through
-   the API key and uploads it to TestFlight with `altool`. The first build needs
-   the App Store listing (screenshots, privacy answers, age rating) before it
-   can be submitted; later builds appear in TestFlight automatically.
+3. Dispatch **iOS release** with `store: true`. It archives the Release build,
+   exports an App Store IPA with automatic signing through the API key and
+   uploads it to TestFlight with `altool`. The first build needs the App Store
+   listing (screenshots, privacy answers, age rating) before it can be
+   submitted; later builds appear in TestFlight automatically.
 
 ### Google Play
 
@@ -99,18 +118,17 @@ environments, so a branch or tag release never publishes by accident.
    `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`,
    `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, plus
    `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
-3. Dispatch **Mobile release** with `store: true`, `platform: android` and a
-   track. It builds a signed AAB (`versionCode` from the workflow run number)
-   and uploads it with the upload-google-play action. The first release also
-   needs the Play store listing and a manual rollout.
+3. Dispatch **Android release** with `store: true` and a track. It builds a
+   signed AAB (`versionCode` from the workflow run number) and uploads it with
+   the upload-google-play action. The first release also needs the Play store
+   listing and a manual rollout.
 
 ### Not wired yet
 
 Store listings, screenshots, privacy manifests, iOS distribution certificates
-created outside Xcode, phased rollouts and a version bump separate from the
-workspace version are still manual. The desktop app already ships `.dmg`,
-`.deb` and AppImage through `release-build.yml`; the mobile store jobs only
-cover the two native stores.
+created outside Xcode and phased rollouts are still manual. The desktop app
+already ships `.dmg`, `.deb` and AppImage through `release-build.yml`; the
+mobile store jobs only cover the two native stores.
 
 ## Prerequisites
 

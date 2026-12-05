@@ -1,0 +1,59 @@
+# Host-only mobile bridge checks: the FFI crate, both binding generators and the
+# shared settings/i18n crates. App builds live in ios.yml and android.yml, so a
+# change to one app never builds the other.
+name: Mobile bindings
+
+on:
+  pull_request:
+    paths:
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - "mise-tasks/mobile/check"
+      - "mise-tasks/mobile/test"
+      - ".github/actions/setup/**"
+      - ".github/workflows/mobile-bindings.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - "mise-tasks/mobile/check"
+      - "mise-tasks/mobile/test"
+      - ".github/actions/setup/**"
+      - ".github/workflows/mobile-bindings.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-bindings-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bindings:
+    name: bindings
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: mobile-bindings-${{ runner.os }}
+      - name: Test the bridge
+        run: mise run mobile:test
+      - name: Generate Swift and Kotlin bindings
+        run: mise run mobile:check

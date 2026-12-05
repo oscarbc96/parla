@@ -9,6 +9,8 @@
 # `release-client` environment admits only tags `client-v*`) and
 # release-client-plugin.yml on `client-plugin-<id>-vX.Y.Z` (the
 # `release-client-plugin-<id>` environment admits only that plugin's tags).
+# The native apps are separate packages too: `ios-vX.Y.Z` starts ios-release.yml
+# and `android-vX.Y.Z` starts android-release.yml, only when that app released.
 name: Release
 
 on:
@@ -39,6 +41,9 @@ jobs:
       version: ${{ steps.rp.outputs.version }}
       # The tags of the plugins that released, as a JSON list.
       plugin_tags: ${{ steps.plugins.outputs.tags }}
+      # Each mobile app releases on its own tag; empty when it did not release.
+      ios_tag: ${{ steps.mobile.outputs.ios_tag }}
+      android_tag: ${{ steps.mobile.outputs.android_tag }}
     steps:
       - name: Release PR
         id: rp
@@ -61,6 +66,23 @@ jobs:
             '[$paths[] | select(startswith("plugins/client/")) | $out[. + "--tag_name"]]')
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
           echo "released plugin tags: $tags"
+      # The mobile apps are independent release-please packages, so only the
+      # app whose path released gets a tag (and a workflow dispatch).
+      - name: Released mobile apps
+        id: mobile
+        env:
+          PATHS: ${{ steps.rp.outputs.paths_released }}
+          OUTPUTS: ${{ toJSON(steps.rp.outputs) }}
+        run: |
+          paths="${PATHS:-[]}"
+          out="$OUTPUTS"
+          ios=$(jq -nr --argjson paths "$paths" --argjson out "$out" \
+            '[ $paths[] | select(. == "apps/ios") | $out[. + "--tag_name"] ][0] // empty')
+          android=$(jq -nr --argjson paths "$paths" --argjson out "$out" \
+            '[ $paths[] | select(. == "apps/android") | $out[. + "--tag_name"] ][0] // empty')
+          echo "ios_tag=$ios" >> "$GITHUB_OUTPUT"
+          echo "android_tag=$android" >> "$GITHUB_OUTPUT"
+          echo "released mobile tags: ios=$ios android=$android"
 
   # `gh workflow run --ref <tag>`, not a reusable workflow call: the run's ref
   # is then the tag, which the environments' tag rules check.
@@ -87,9 +109,15 @@ jobs:
           jq -r '.[]' <<< "${PLUGIN_TAGS:-[]}" | while read -r tag; do
             gh workflow run release-client-plugin.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
           done
-      # A tag created with GITHUB_TOKEN starts no workflow of its own, so the
-      # mobile artifacts are built the same way as the desktop release.
-      - name: Dispatch the mobile release on the tag
+      # A tag created with GITHUB_TOKEN starts no workflow of its own, so each
+      # released mobile app is dispatched on its own tag.
+      - name: Dispatch the iOS release on its tag
+        if: needs.release-please.outputs.ios_tag != ''
         env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          TAG: ${{ needs.release-please.outputs.ios_tag }}
+        run: gh workflow run ios-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - name: Dispatch the Android release on its tag
+        if: needs.release-please.outputs.android_tag != ''
+        env:
+          TAG: ${{ needs.release-please.outputs.android_tag }}
+        run: gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

@@ -4,7 +4,7 @@
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-version=$(awk -F'"' '/^\[workspace.package\]/{f=1} f&&/^version = /{print $2; exit}' Cargo.toml)
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
 cd apps/ios
 xcodegen generate
 xcodebuild \

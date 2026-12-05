@@ -5,7 +5,7 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 
 : "${APPLE_TEAM_ID:?APPLE_TEAM_ID is required for an App Store build}"
-version=$(awk -F'"' '/^\[workspace.package\]/{f=1} f&&/^version = /{print $2; exit}' Cargo.toml)
+version=$(tr -d "[:space:]" < apps/ios/version.txt)
 out=target/mobile/ios-store
 archive=$out/Parla.xcarchive
 exported=$out/export

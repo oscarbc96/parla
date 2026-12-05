@@ -1,0 +1,68 @@
+# Android app CI. Only runs when the Android shell, the FFI bridge or its shared
+# settings/i18n inputs change; iOS has its own workflow.
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - "mise-tasks/mobile/android*"
+      - "mise-tasks/mobile/check"
+      - "mise-tasks/mobile/test"
+      - "mise-tasks/mobile/icons"
+      - ".github/actions/setup/**"
+      - ".github/workflows/android.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - "crates/ffi/**"
+      - "crates/settings/**"
+      - "crates/i18n/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mise.toml"
+      - "mise-tasks/mobile/android*"
+      - "mise-tasks/mobile/check"
+      - "mise-tasks/mobile/test"
+      - "mise-tasks/mobile/icons"
+      - ".github/actions/setup/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: mobile-android-${{ runner.os }}
+      - name: Build the libraries, Kotlin bindings and app
+        run: mise run mobile:android-app
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parla-android-debug.apk
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
