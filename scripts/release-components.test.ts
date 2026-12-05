@@ -4,9 +4,10 @@
 // release-client-plugin.yml builds and publishes one plugin, and
 // release:version-check accepts each component's tag.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { join } from "node:path";
+import { bridgeInputs } from "./mobile-bridge-stamp";
 
 const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
@@ -25,51 +26,14 @@ const PLUGINS = readdirSync(join(root, "plugins/client"), { withFileTypes: true 
 // The native apps are independent release-please components too.
 const MOBILE_APPS = ["apps/ios", "apps/android"];
 
-// Everything the FFI bridge compiles in: its crate and in-workspace
-// dependencies (walked from Cargo.toml path dependencies) plus every file those
-// crates pull in with include_str!/include_bytes!.
-function bridgeCrates(): string[] {
-  const seen = new Set<string>();
-  const visit = (dir: string) => {
-    if (seen.has(dir)) return;
-    seen.add(dir);
-    const toml = Bun.TOML.parse(read(join(dir, "Cargo.toml"))) as any;
-    const deps = { ...toml.dependencies, ...toml["build-dependencies"] };
-    for (const d of Object.values<any>(deps)) {
-      const path = typeof d === "object" ? d.path : undefined;
-      if (path) visit(normalize(join(dir, path)));
-    }
-  };
-  visit("crates/ffi");
-  return [...seen].sort();
-}
-function includedFiles(crates: string[]): string[] {
-  const out = new Set<string>();
-  const walk = (dir: string) => {
-    for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(".rs")) {
-        for (const m of read(p).matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)/g)) {
-          const target = normalize(join(dirname(p), m[1]));
-          if (!target.startsWith(`${dir.split("/").slice(0, 2).join("/")}/`)) out.add(target);
-        }
-      }
-    }
-  };
-  for (const c of crates) walk(join(c, "src"));
-  return [...out].sort();
-}
-const BRIDGE_CRATES = bridgeCrates();
-const BRIDGE_FILES = includedFiles(BRIDGE_CRATES);
-const BRIDGE_PATHS = [...BRIDGE_CRATES, ...BRIDGE_FILES];
+// The bridge inputs, derived by the stamp script (mobile-bridge-stamp.test.ts).
+const { crates: BRIDGE_CRATES, files: BRIDGE_FILES } = await bridgeInputs(root);
 
 // The keys release-please's config schema allows
 // (googleapis/release-please schemas/config.json, ReleaserConfigOptions and
 // the top level), plus `component` and `package-name`, which the manifest
 // releaser reads per package but the schema does not list.
 const PACKAGE_KEYS = new Set([
-  "additional-paths",
   "always-update",
   "bump-minor-pre-major",
   "bump-patch-for-minor-pre-major",
@@ -165,10 +129,6 @@ describe("release-please components", () => {
         expect(pkg["initial-version"]).toBe("0.0.1");
       });
 
-      test("bridge crates and the files they compile in count as app changes", () => {
-        expect(pkg["additional-paths"]).toEqual(BRIDGE_PATHS);
-      });
-
       test("version file, manifest and changelog agree", () => {
         const version = read(`${path}/version.txt`).trim();
         expect(version).toMatch(/^\d+\.\d+\.\d+$/);
@@ -237,13 +197,10 @@ describe("release-please components", () => {
       "apps",
       "crates/ffi",
       "mise-tasks/mobile",
-      "docs/mobile.md",
-      ".github/workflows/ios.yml",
-      ".github/workflows/android.yml",
-      ".github/workflows/ios-release.yml",
-      ".github/workflows/android-release.yml",
-      ".github/workflows/mobile-bindings.yml",
     ]);
+    // release-please matches exclude-paths as directory prefixes, so a single
+    // file entry would do nothing.
+    for (const p of app["exclude-paths"]) expect(statSync(join(root, p)).isDirectory(), p).toBe(true);
     expect(app["changelog-path"]).toBe("CHANGELOG.md");
   });
 

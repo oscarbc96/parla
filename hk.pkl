@@ -52,6 +52,16 @@ local steps_all = new Mapping<String, Step> {
     glob = List("site/public/shots/**", "crates/ui_testing/baselines/**", "scripts/site-shots*")
     check = "mise run site:check-shots"
   }
+  // The apps carry a hash of the shared bridge (apps/*/bridge.sha256) so
+  // release-please releases them when it changes (scripts/mobile-bridge-stamp.ts,
+  // pinned by scripts/mobile-bridge-stamp.test.ts). `hk fix` and the pre-commit
+  // hook rewrite the stamps. No builtin does this.
+  ["mobile_bridge_stamp"] {
+    glob = List("crates/ffi/**", "crates/settings/**", "crates/i18n/**", "assets/settings/default.json", "assets/settings/initial_user_settings.jsonc", "i18n/locales.toml", "apps/*/bridge.sha256")
+    check = "mise run mobile:bridge-stamp -- --check"
+    fix = "mise run mobile:bridge-stamp"
+    stage = List("apps/ios/bridge.sha256", "apps/android/bridge.sha256")
+  }
   // Redacted captures and fixtures must be clean (secrets, real IDs, PII). Skipped by
   // hk when no matching file is staged or listed. No builtin does this.
   ["recon_check"] {
