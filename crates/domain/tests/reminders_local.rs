@@ -7,6 +7,7 @@ use domain::{
     Bootstrap, Changed, Effect, Input, PersistOp, Reminder, ReminderId, ReminderLink,
     ReminderRepeat, WorkspaceState, reduce,
 };
+use jiff::tz::TimeZone;
 use settings::WorkspaceKey;
 
 fn state() -> WorkspaceState {
@@ -140,7 +141,13 @@ fn tick_alerts_each_due_reminder_once_and_marks_it_fired() {
     add(&mut s, "late", 50);
     add(&mut s, "now", 100);
     add(&mut s, "later", 500);
-    let fx = reduce(&mut s, Input::ReminderTick { now: 100 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["late", "now"]);
     assert!(fx.iter().any(
         |e| matches!(e, Effect::Persist(PersistOp::LocalReminderPut(r)) if r.id == id("now") && r.fired)
@@ -150,10 +157,22 @@ fn tick_alerts_each_due_reminder_once_and_marks_it_fired() {
             .any(|e| matches!(e, Effect::Changed(Changed::Reminders)))
     );
     // Nothing alerts twice.
-    let fx = reduce(&mut s, Input::ReminderTick { now: 400 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 400,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(due_ids(&fx).is_empty());
     assert!(!fx.iter().any(|e| matches!(e, Effect::Persist(_))));
-    let fx = reduce(&mut s, Input::ReminderTick { now: 500 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 500,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["later"]);
 }
 
@@ -181,7 +200,13 @@ fn tick_skips_completed_fired_and_undated_reminders() {
             mk("due", Some(1), false, false),
         ]),
     );
-    let fx = reduce(&mut s, Input::ReminderTick { now: 10 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 10,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["due"]);
 }
 
@@ -192,7 +217,13 @@ fn next_reminder_due_is_the_earliest_unfired_open_one() {
     add(&mut s, "b", 300);
     add(&mut s, "a", 200);
     assert_eq!(domain::next_reminder_due(&s), Some(200));
-    reduce(&mut s, Input::ReminderTick { now: 200 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 200,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(domain::next_reminder_due(&s), Some(300));
     reduce(&mut s, Input::CompleteReminder(id("b")));
     assert_eq!(domain::next_reminder_due(&s), None);
@@ -210,16 +241,40 @@ fn tick_holds_alerts_while_notifications_are_paused() {
         },
     );
     // Paused until 1800: a due reminder stays unfired, nothing is persisted.
-    let fx = reduce(&mut s, Input::ReminderTick { now: 100 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(due_ids(&fx).is_empty());
     assert!(!fx.iter().any(|e| matches!(e, Effect::Persist(_))));
     assert_eq!(domain::next_reminder_due(&s), Some(100));
-    let fx = reduce(&mut s, Input::ReminderTick { now: 1799 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 1799,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(due_ids(&fx).is_empty());
     // The pause ended: it alerts once.
-    let fx = reduce(&mut s, Input::ReminderTick { now: 1800 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 1800,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["a"]);
-    let fx = reduce(&mut s, Input::ReminderTick { now: 1900 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 1900,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(due_ids(&fx).is_empty());
 }
 
@@ -234,10 +289,25 @@ fn tick_alerts_again_when_the_pause_is_cut_short() {
             now_unix: 0,
         },
     );
-    assert!(due_ids(&reduce(&mut s, Input::ReminderTick { now: 200 })).is_empty());
+    assert!(
+        due_ids(&reduce(
+            &mut s,
+            Input::ReminderTick {
+                now: 200,
+                zone: TimeZone::UTC
+            }
+        ))
+        .is_empty()
+    );
     reduce(&mut s, Input::EndSnooze);
     assert_eq!(
-        due_ids(&reduce(&mut s, Input::ReminderTick { now: 300 })),
+        due_ids(&reduce(
+            &mut s,
+            Input::ReminderTick {
+                now: 300,
+                zone: TimeZone::UTC
+            }
+        )),
         ["a"]
     );
 }
@@ -257,7 +327,13 @@ fn recurring_reminder_alerts_then_moves_to_its_next_due() {
             link: None,
         },
     );
-    let fx = reduce(&mut s, Input::ReminderTick { now: 100 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["weekly"]);
     let week = 7 * 86_400;
     let r = &s.reminders.as_ref().unwrap()[0];
@@ -268,11 +344,21 @@ fn recurring_reminder_alerts_then_moves_to_its_next_due() {
         Effect::Persist(PersistOp::LocalReminderPut(r)) if r.due == Some(100 + week) && !r.fired
     )));
     // Not again before the next due, and a long gap skips missed weeks.
-    assert!(due_ids(&reduce(&mut s, Input::ReminderTick { now: 200 })).is_empty());
+    assert!(
+        due_ids(&reduce(
+            &mut s,
+            Input::ReminderTick {
+                now: 200,
+                zone: TimeZone::UTC
+            }
+        ))
+        .is_empty()
+    );
     let fx = reduce(
         &mut s,
         Input::ReminderTick {
             now: 100 + 3 * week + 5,
+            zone: TimeZone::UTC,
         },
     );
     assert_eq!(due_ids(&fx), ["weekly"]);
@@ -294,13 +380,20 @@ fn daily_reminder_repeats_every_day() {
             link: None,
         },
     );
-    let fx = reduce(&mut s, Input::ReminderTick { now: 100 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["daily"]);
     assert_eq!(s.reminders.as_ref().unwrap()[0].due, Some(100 + 86_400));
     reduce(
         &mut s,
         Input::ReminderTick {
             now: 100 + 86_400 * 2 + 5,
+            zone: TimeZone::UTC,
         },
     );
     assert_eq!(s.reminders.as_ref().unwrap()[0].due, Some(100 + 86_400 * 3));
@@ -338,7 +431,13 @@ fn a_reminder_about_a_message_keeps_its_link() {
 fn snooze_moves_the_due_time_and_alerts_again() {
     let mut s = state();
     add(&mut s, "a", 100);
-    reduce(&mut s, Input::ReminderTick { now: 150 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 150,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(s.reminders.as_ref().unwrap()[0].fired);
     let fx = reduce(
         &mut s,
@@ -369,6 +468,7 @@ fn edit_changes_text_time_and_repeat() {
             due: Some(5_000),
             repeat: ReminderRepeat::Daily,
             now: 0,
+            zone: TimeZone::UTC,
         },
     );
     assert!(no_call(&fx));
@@ -390,6 +490,7 @@ fn edit_changes_text_time_and_repeat() {
             due: None,
             repeat: ReminderRepeat::Never,
             now: 0,
+            zone: TimeZone::UTC,
         },
     );
     let r = &s.reminders.as_ref().unwrap()[0];
@@ -431,6 +532,7 @@ fn a_provider_reminder_is_not_snoozed_or_edited_locally() {
             due: Some(99),
             repeat: ReminderRepeat::Never,
             now: 0,
+            zone: TimeZone::UTC,
         },
     );
     assert!(a.is_empty() && b.is_empty());
@@ -461,7 +563,13 @@ fn snoozing_a_daily_reminder_moves_only_that_occurrence() {
     let mut s = state();
     let day = 86_400;
     add_repeating(&mut s, "d", 100, day);
-    reduce(&mut s, Input::ReminderTick { now: 100 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(one(&s).due, Some(100 + day));
     // Snoozed 20 minutes: the series keeps its time.
     reduce(
@@ -474,11 +582,23 @@ fn snoozing_a_daily_reminder_moves_only_that_occurrence() {
     assert_eq!(one(&s).due, Some(100 + day), "the series is not moved");
     assert_eq!(one(&s).snoozed_until, Some(1_300));
     assert_eq!(domain::next_reminder_due(&s), Some(1_300));
-    let fx = reduce(&mut s, Input::ReminderTick { now: 1_300 });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 1_300,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["d"]);
     assert_eq!(one(&s).snoozed_until, None);
     assert_eq!(one(&s).due, Some(100 + day));
-    let fx = reduce(&mut s, Input::ReminderTick { now: 100 + day });
+    let fx = reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100 + day,
+            zone: TimeZone::UTC,
+        },
+    );
     assert_eq!(due_ids(&fx), ["d"]);
     assert_eq!(one(&s).due, Some(100 + 2 * day));
 }
@@ -488,7 +608,13 @@ fn snoozing_a_daily_reminder_to_next_week_keeps_the_days_between() {
     let mut s = state();
     let day = 86_400;
     add_repeating(&mut s, "d", 100, day);
-    reduce(&mut s, Input::ReminderTick { now: 100 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     reduce(
         &mut s,
         Input::SnoozeReminder {
@@ -518,7 +644,13 @@ fn fx_persists_snooze(s: &mut WorkspaceState) -> bool {
 fn a_fired_one_off_set_to_repeat_gets_a_future_due() {
     let mut s = state();
     add(&mut s, "a", 100);
-    reduce(&mut s, Input::ReminderTick { now: 150 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 150,
+            zone: TimeZone::UTC,
+        },
+    );
     assert!(one(&s).fired);
     reduce(
         &mut s,
@@ -528,6 +660,7 @@ fn a_fired_one_off_set_to_repeat_gets_a_future_due() {
             due: None,
             repeat: ReminderRepeat::Daily,
             now: 200_000,
+            zone: TimeZone::UTC,
         },
     );
     let r = one(&s);
@@ -541,7 +674,13 @@ fn a_fired_one_off_set_to_repeat_gets_a_future_due() {
 fn a_new_time_clears_a_snooze() {
     let mut s = state();
     add_repeating(&mut s, "d", 100, 86_400);
-    reduce(&mut s, Input::ReminderTick { now: 100 });
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: 100,
+            zone: TimeZone::UTC,
+        },
+    );
     reduce(
         &mut s,
         Input::SnoozeReminder {
@@ -557,6 +696,7 @@ fn a_new_time_clears_a_snooze() {
             due: Some(50_000),
             repeat: ReminderRepeat::Daily,
             now: 200,
+            zone: TimeZone::UTC,
         },
     );
     assert_eq!(one(&s).snoozed_until, None);
@@ -667,4 +807,75 @@ fn a_load_keeps_the_held_copy_when_an_id_clashes() {
     let all = s.reminders.as_ref().unwrap();
     assert_eq!(all.len(), 1);
     assert!(all[0].completed, "memory wins over the older disk row");
+}
+
+/// Central European time with its DST rule: summer time from the last Sunday
+/// of March, winter time from the last Sunday of October.
+fn cet() -> TimeZone {
+    TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap()
+}
+
+fn unix(instant: &str) -> i64 {
+    instant.parse::<jiff::Timestamp>().unwrap().as_second()
+}
+
+#[test]
+fn a_daily_reminder_keeps_its_wall_clock_time_across_dst() {
+    let mut s = state();
+    let due = unix("2026-03-28T09:00:00+01:00");
+    add_repeating(&mut s, "d", due, 86_400);
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: due,
+            zone: cet(),
+        },
+    );
+    // Summer time starts on the 29th: 09:00 is 23 hours later, not 24.
+    assert_eq!(one(&s).due, Some(unix("2026-03-29T09:00:00+02:00")));
+    // Missed while Parla was closed: the next one is still at 09:00.
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: unix("2026-03-31T12:00:00+02:00"),
+            zone: cet(),
+        },
+    );
+    assert_eq!(one(&s).due, Some(unix("2026-04-01T09:00:00+02:00")));
+}
+
+#[test]
+fn a_weekly_reminder_keeps_its_wall_clock_time_when_winter_time_starts() {
+    let mut s = state();
+    let due = unix("2026-10-20T09:00:00+02:00");
+    add_repeating(&mut s, "w", due, 7 * 86_400);
+    // Opened at 08:30 a week later (winter time): that week's 09:00 is still
+    // ahead, so the series lands on it rather than skipping a week.
+    reduce(
+        &mut s,
+        Input::ReminderTick {
+            now: unix("2026-10-27T08:30:00+01:00"),
+            zone: cet(),
+        },
+    );
+    assert_eq!(one(&s).due, Some(unix("2026-10-27T09:00:00+01:00")));
+}
+
+#[test]
+fn editing_to_repeat_daily_moves_past_now_on_the_wall_clock() {
+    let mut s = state();
+    let due = unix("2026-03-27T09:00:00+01:00");
+    add(&mut s, "e", due);
+    reduce(
+        &mut s,
+        Input::EditReminder {
+            id: id("e"),
+            text: Arc::from("e"),
+            due: None,
+            repeat: ReminderRepeat::Daily,
+            now: unix("2026-03-30T10:00:00+02:00"),
+            zone: cet(),
+        },
+    );
+    assert_eq!(one(&s).due, Some(unix("2026-03-31T09:00:00+02:00")));
 }
