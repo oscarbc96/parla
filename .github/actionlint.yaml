@@ -1,3 +1,4 @@
-# Every workflow runs on GitHub-hosted runners (ubuntu-*, macos-*, windows-*),
-# so there are no custom runner labels for actionlint to accept.
-{}
+# Runner labels GitHub provides but actionlint's built-in list does not know.
+self-hosted-runner:
+  labels:
+    - xcode-27

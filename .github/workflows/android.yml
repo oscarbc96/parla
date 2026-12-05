@@ -36,6 +36,11 @@ on:
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
+env:
+  # Only the tools installed above are needed; do not let `mise ls` install
+  # every tool in mise.toml (XcodeGen and packaging tools included).
+  MISE_AUTO_INSTALL: "false"
+
 permissions:
   contents: read
 
