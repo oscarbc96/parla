@@ -28,7 +28,7 @@ use crate::limits::MemoryLimiter;
 use crate::linker::{self, PluginState};
 
 /// The pinned wasmtime version (checked against `Cargo.toml` by a test).
-pub const WASMTIME_VERSION: &str = "48.0.10";
+pub const WASMTIME_VERSION: &str = "48.0.11";
 
 /// Describes [`config`]; part of [`engine_tag`], so change it with the config.
 const CONFIG_FINGERPRINT: &str = "component-model;cranelift;pulley;epoch-interruption;memory-init-cow;no-fuel;serial-compilation";
