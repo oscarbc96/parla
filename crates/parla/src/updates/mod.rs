@@ -267,7 +267,9 @@ pub fn should_show_available(version: &semver::Version, skip: Option<&str>) -> b
         Some(tag) => {
             // Settings written before the `desktop-v` tags hold `client-v0.6.0`
             // or `v0.6.0`.
-            let skipped = package::strip_tag_prefix(tag).unwrap_or(tag);
+            let skipped = package::strip_tag_prefix(tag)
+                .or_else(|| tag.strip_prefix('v'))
+                .unwrap_or(tag);
             match semver::Version::parse(skipped) {
                 Ok(s) => version > &s,
                 Err(_) => true,

@@ -27,14 +27,14 @@ pub const DOWNLOAD_PREFIX: &str = "https://github.com/oscarbc96/parla/releases/d
 /// as an app update.
 pub const DESKTOP_TAG_PREFIX: &str = "desktop-v";
 
-/// Prefixes the app's release tags used before `desktop-v`, still accepted
-/// when reading a tag: `client-v0.0.8`, and `v0.0.7` before that.
-pub const LEGACY_TAG_PREFIXES: [&str; 2] = ["client-v", "v"];
+/// The app's release tag prefix before `desktop-v` (`client-v0.0.8`), still
+/// accepted as an update. Releases tagged `v0.0.7` and older are not.
+pub const LEGACY_TAG_PREFIX: &str = "client-v";
 
-/// `tag` without its app release prefix (`desktop-v`, `client-v` or `v`).
+/// `tag` without its app release prefix (`desktop-v` or `client-v`).
 pub fn strip_tag_prefix(tag: &str) -> Option<&str> {
-    std::iter::once(DESKTOP_TAG_PREFIX)
-        .chain(LEGACY_TAG_PREFIXES)
+    [DESKTOP_TAG_PREFIX, LEGACY_TAG_PREFIX]
+        .into_iter()
         .find_map(|prefix| tag.strip_prefix(prefix))
 }
 
