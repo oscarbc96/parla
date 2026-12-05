@@ -1,7 +1,18 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigestsToSemver"],
-  "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise"],
+  "enabledManagers": ["cargo", "bun", "github-actions", "gradle", "mise", "swift"],
+  "customManagers": [
+    {
+      "description": "Swift Package manifest tools version (the compiler comes from Xcode).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^apps/ios/ParlaCore/Package\\.swift$/"],
+      "matchStrings": ["// swift-tools-version: (?<currentValue>\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "swiftlang/swift",
+      "extractVersionTemplate": "^swift-(?<version>\\d+\\.\\d+)"
+    }
+  ],
   "timezone": "Europe/Madrid",
   "schedule": ["before 7am on monday"],
   "prConcurrentLimit": 5,
@@ -77,9 +88,15 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "Bumped by hand: rust changes lints and output, bun matches site/bun.lock, hk matches hk.pkl.",
+      "description": "Rust toolchain: one PR, reviewed with CI because it changes lints and output.",
       "matchManagers": ["mise"],
-      "matchDepNames": ["rust", "bun", "aqua:jdx/hk"],
+      "matchDepNames": ["rust"],
+      "groupName": "rust"
+    },
+    {
+      "description": "Bumped by hand: bun matches site/bun.lock and hk matches hk.pkl.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["bun", "aqua:jdx/hk"],
       "enabled": false
     }
   ]
