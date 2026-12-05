@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::ids::UserId;
 use crate::model::{PersistOp, ProviderError};
@@ -233,7 +235,7 @@ pub(crate) fn edit(
     text: Arc<str>,
     due: Option<i64>,
     repeat: ReminderRepeat,
-    now: i64,
+    (now, zone): (i64, &TimeZone),
     fx: &mut Vec<Effect>,
 ) {
     let Some(r) = local_mut(state, id) else {
@@ -250,8 +252,7 @@ pub(crate) fn edit(
     if r.recurring {
         r.fired = false;
         if let Some(d) = r.due.filter(|d| *d <= now) {
-            let step = r.interval_secs;
-            r.due = Some(d.saturating_add(((now - d) / step + 1).saturating_mul(step)));
+            r.due = Some(next_due(d, r.interval_secs, now, zone));
         }
     } else {
         r.snoozed_until = None;
@@ -334,16 +335,54 @@ pub fn next_reminder_due(state: &WorkspaceState) -> Option<i64> {
     pending(state).map(|(_, d)| d).min()
 }
 
+/// The first occurrence after `now` of a series due at `due` and repeating
+/// every `step` seconds, skipping the ones already passed. A step of whole
+/// days counts calendar days in `zone`, so a daily or weekly reminder keeps
+/// its wall-clock time when daylight saving time starts or ends.
+fn next_due(due: i64, step: i64, now: i64, zone: &TimeZone) -> i64 {
+    let fixed = || {
+        let missed = (now - due) / step + 1;
+        due.saturating_add(missed.saturating_mul(step))
+    };
+    if step % DAY_SECS != 0 {
+        return fixed();
+    }
+    let days = step / DAY_SECS;
+    let Ok(start) = jiff::Timestamp::from_second(due) else {
+        return fixed();
+    };
+    let start = start.to_zoned_datetime(zone.clone());
+    // A DST change moves an occurrence by at most an hour, so the fixed
+    // estimate is at most one step ahead: start one before it.
+    let mut n = ((now - due) / step).max(0);
+    loop {
+        let Some(at) = n
+            .checked_mul(days)
+            .and_then(|d| jiff::Span::new().try_days(d).ok())
+            .and_then(|span| start.checked_add(span).ok())
+            .map(|z| z.timestamp().as_second())
+        else {
+            return fixed();
+        };
+        if at > now {
+            return at;
+        }
+        n += 1;
+    }
+}
+
 /// Step for a recurring reminder stored without an interval (saved before it
 /// was kept): weekly.
-const DEFAULT_STEP_SECS: i64 = 7 * 86_400;
+const DEFAULT_STEP_SECS: i64 = 7 * DAY_SECS;
+
+const DAY_SECS: i64 = 86_400;
 
 /// Raises the alert of every local reminder due at `now` and marks it fired
 /// (persisted), so it never alerts again (a recurring one moves to its next due), also after a restart. Past-due ones
 /// found at startup alert once. While the user's notifications are paused
 /// nothing alerts and nothing is marked: the shell ticks again when the pause
 /// ends, so the held alert comes once, also after a restart.
-pub(crate) fn tick(state: &mut WorkspaceState, now: i64, fx: &mut Vec<Effect>) {
+pub(crate) fn tick(state: &mut WorkspaceState, now: i64, zone: &TimeZone, fx: &mut Vec<Effect>) {
     if state.caps.reminders {
         return;
     }
@@ -383,9 +422,7 @@ pub(crate) fn tick(state: &mut WorkspaceState, now: i64, fx: &mut Vec<Effect>) {
             } else {
                 DEFAULT_STEP_SECS
             };
-            let d = r.due.unwrap_or(now);
-            let missed = (now - d) / step + 1;
-            r.due = Some(d.saturating_add(missed.saturating_mul(step)));
+            r.due = Some(next_due(r.due.unwrap_or(now), step, now, zone));
         } else if series_due {
             r.fired = true;
         }

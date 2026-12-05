@@ -43,7 +43,8 @@ impl WorkspaceSession {
         if next.is_some_and(|at| at <= now) {
             self.reminder_runner.timer = None;
             self.reminder_runner.armed = None;
-            self.apply(Input::ReminderTick { now }, cx);
+            let zone = self.send_later_settings(cx).zone;
+            self.apply(Input::ReminderTick { now, zone }, cx);
             return;
         }
         if self.reminder_runner.armed == next {
@@ -61,7 +62,8 @@ impl WorkspaceSession {
                 s.reminder_runner.timer = None;
                 s.reminder_runner.armed = None;
                 let now = components::now_secs(cx);
-                s.apply(Input::ReminderTick { now }, cx);
+                let zone = s.send_later_settings(cx).zone;
+                s.apply(Input::ReminderTick { now, zone }, cx);
                 // A timer that fired early alerts nothing: arm again.
                 s.arm_reminder_wake(cx);
             })
@@ -298,6 +300,7 @@ impl RemindersSource for WorkspaceSession {
         };
         let text = Arc::from(text.as_str());
         let now = components::now(cx).as_second();
+        let zone = self.send_later_settings(cx).zone;
         self.defer_to(cx, move |s, cx| {
             s.apply(
                 Input::EditReminder {
@@ -306,6 +309,7 @@ impl RemindersSource for WorkspaceSession {
                     due,
                     repeat,
                     now,
+                    zone,
                 },
                 cx,
             )

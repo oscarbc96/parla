@@ -252,6 +252,8 @@ pub enum Input {
         repeat: crate::reminder::ReminderRepeat,
         /// Unix seconds now: a reminder set to repeat moves past it.
         now: i64,
+        /// The user's zone: a repeat keeps its wall-clock time across DST.
+        zone: jiff::tz::TimeZone,
     },
     /// The reminders read from the store at startup (Parla-side list).
     LocalRemindersLoaded(Vec<crate::reminder::Reminder>),
@@ -259,6 +261,8 @@ pub enum Input {
     /// seconds): Parla's own reminders now due raise their alert, once.
     ReminderTick {
         now: i64,
+        /// The user's zone: a repeat keeps its wall-clock time across DST.
+        zone: jiff::tz::TimeZone,
     },
     /// Show the reminder list, loading it once when it is not held yet.
     OpenReminders,
@@ -1024,9 +1028,10 @@ pub fn reduce(state: &mut WorkspaceState, input: Input) -> Vec<Effect> {
             due,
             repeat,
             now,
-        } => reminders_logic::edit(state, &id, text, due, repeat, now, &mut fx),
+            zone,
+        } => reminders_logic::edit(state, &id, text, due, repeat, (now, &zone), &mut fx),
         Input::LocalRemindersLoaded(all) => reminders_logic::local_loaded(state, all, &mut fx),
-        Input::ReminderTick { now } => reminders_logic::tick(state, now, &mut fx),
+        Input::ReminderTick { now, zone } => reminders_logic::tick(state, now, &zone, &mut fx),
         Input::OpenPins(c) => collections::open_pins(state, c, &mut fx),
         Input::OpenBookmarks(c) => collections::open_bookmarks(state, c, &mut fx),
         Input::OpenSaved => collections::open_saved(state, &mut fx),
