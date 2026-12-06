@@ -20,7 +20,7 @@ path = "tests/it.rs"
 [dependencies]
 domain = { path = "../domain" }
 store = { path = "../store" }
-settings = { path = "../settings", default-features = false }
+settings = { path = "../settings", default-features = false, features = ["fs"] }
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true

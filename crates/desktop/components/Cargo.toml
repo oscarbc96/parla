@@ -20,7 +20,10 @@ name = "icon_alloc"
 path = "tests/icon_alloc.rs"
 
 [features]
-default = []
+default = ["native"]
+# What needs the OS: the external editor (processes, threads, a file watch and a
+# temp folder) and the platform cache dir. The web build turns it off.
+native = ["dep:dirs", "dep:notify", "dep:tempfile"]
 # A scripted `GifSource` for tests and visual scenarios.
 test-support = []
 
@@ -28,6 +31,7 @@ test-support = []
 domain.path = "../../core/domain"
 client_plugin_view.path = "../../plugins/client_plugin_view"
 zeroize.workspace = true
+web-time.workspace = true
 themes.path = "../themes"
 gpui.workspace = true
 gpui_base.workspace = true
@@ -40,10 +44,10 @@ i18n = { path = "../../core/i18n", features = ["gpui"] }
 lru = "0.19.0"
 unicode-segmentation = "1.13.3"
 futures.workspace = true
-dirs.workspace = true
+dirs = { workspace = true, optional = true }
 # Open in editor: watch the draft while the default text app has it.
-notify.workspace = true
-tempfile.workspace = true
+notify = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"] }
 image = { workspace = true, features = ["jpeg", "gif", "webp"] }
 

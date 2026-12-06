@@ -30,7 +30,7 @@ name = "it"
 path = "tests/it.rs"
 
 [dependencies]
-settings = { path = "../../core/settings", default-features = false }
+settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true

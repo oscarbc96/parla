@@ -163,6 +163,27 @@ jobs:
           TEST_PROFILE: ${{ matrix.test-profile }}
         run: mise run test -- --profile "$TEST_PROFILE" --locked
 
+  # The crates the web client shares must keep building for the browser
+  # (wasm32-unknown-unknown): `cargo check` only, in its own target dir.
+  web-check:
+    name: web-check
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          rust: "true"
+          rust-cache-key: web-check
+      - name: Check for wasm32
+        run: mise run web:check
+
   # Visual and end-to-end tests: Metal on macOS, wgpu on Mesa's software
   # Vulkan (lavapipe) on Linux and Windows (the setup action installs it).
   # Each OS compares with its own baselines.

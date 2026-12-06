@@ -27,7 +27,7 @@ path = "tests/it.rs"
 [dependencies]
 domain = { path = "../../core/domain" }
 store = { path = "../../core/store" }
-settings = { path = "../../core/settings", default-features = false }
+settings = { path = "../../core/settings", default-features = false, features = ["fs"] }
 write_confirm = { path = "../../core/write_confirm" }
 rmcp = { version = "=3.10.0", default-features = false, features = ["server", "schemars", "transport-async-rw", "transport-io", "base64"] }
 base64 = "0.23"

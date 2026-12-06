@@ -102,7 +102,11 @@ pub fn plan(paths: &[PathBuf]) -> Planned {
 
 /// `<cache_dir>/parla/uploads`, where pasted images wait for their upload.
 pub fn uploads_dir() -> PathBuf {
-    dirs::cache_dir()
+    #[cfg(feature = "native")]
+    let cache = dirs::cache_dir();
+    #[cfg(not(feature = "native"))]
+    let cache = None;
+    cache
         .unwrap_or_else(std::env::temp_dir)
         .join("parla")
         .join("uploads")

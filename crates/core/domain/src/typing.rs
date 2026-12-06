@@ -9,7 +9,8 @@
 //! [`TYPERS_MAX`] typers per place and [`TYPING_PLACES_MAX`] places.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use crate::ids::{ConversationId, MessageTs, UserId};
 use crate::reduce::{Changed, Effect};

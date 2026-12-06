@@ -2,7 +2,8 @@
 
 use std::io::Cursor;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use gpui::RenderImage;
 use image::codecs::gif::GifDecoder;

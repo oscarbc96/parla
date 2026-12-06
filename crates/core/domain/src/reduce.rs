@@ -2,7 +2,7 @@
 //! returned effects.
 
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 use crate::calls::{CallOutput, Load, Loaded, ProviderCall};
 use crate::collections;

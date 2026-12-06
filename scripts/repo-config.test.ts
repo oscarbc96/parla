@@ -549,3 +549,51 @@ describe("release build cache warming", () => {
     }
   });
 });
+
+describe("web build (wasm32-unknown-unknown)", () => {
+  const mise = Bun.TOML.parse(read("mise.toml")) as any;
+  const task = mise.tasks["web:check"];
+  const crates = [
+    "parla_protocol",
+    "parla_call_crypto",
+    "domain",
+    "store",
+    "settings",
+    "i18n",
+    "themes",
+    "write_confirm",
+    "components",
+  ];
+
+  test("rust installs the wasm32-unknown-unknown target", () => {
+    expect(mise.tools.rust.targets.split(",")).toContain("wasm32-unknown-unknown");
+  });
+
+  test("web:check checks every shared crate for wasm32, locked, in its own target dir", () => {
+    const run = Array.isArray(task.run) ? task.run.join("\n") : task.run;
+    expect(run).toContain("CARGO_TARGET_DIR=target/wasm-check");
+    expect(run).toContain("cargo check --locked --target wasm32-unknown-unknown");
+    for (const c of crates) expect(run, c).toMatch(new RegExp(`(^|[\\s"'])${c}([\\s"':]|$)`));
+    // Never the native provider or the SQLite store: they are not part of the web build.
+    expect(run).not.toMatch(/store_sqlite|native/);
+  });
+
+  test("ci.yml runs web:check as a job gated on Rust changes, saving its cache only through the setup action", () => {
+    const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as any;
+    const job = ci.jobs["web-check"];
+    expect(job.needs).toBe("changes");
+    expect(job.if).toBe("needs.changes.outputs.rust == 'true'");
+    expect(job.steps.some((s: any) => s.run === "mise run web:check")).toBe(true);
+    const setup = job.steps.find((s: any) => s.uses === "./.github/actions/setup");
+    expect(setup.with.rust).toBe("true");
+    expect(setup.with["rust-cache-key"]).toBe("web-check");
+    for (const s of job.steps) if (s.uses) expect(s.uses, s.uses).toMatch(/^(\.\/|[^@]+@[0-9a-f]{40}$)/);
+  });
+
+  test("default features of the gated crates stay what the desktop app expects", () => {
+    const features = (p: string) => (Bun.TOML.parse(read(p)) as any).features;
+    expect(features("crates/core/settings/Cargo.toml").default).toEqual(["gpui", "fs"]);
+    expect(features("crates/core/settings/Cargo.toml").fs).toEqual(["dep:dirs", "dep:notify"]);
+    expect(features("crates/desktop/components/Cargo.toml").default).toEqual(["native"]);
+  });
+});

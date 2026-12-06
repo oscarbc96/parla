@@ -28,7 +28,13 @@ Never copy code from GPL-licensed projects such as Zed.
    (with `sccache` installed) to opt in to sccache as the rustc wrapper; it
    is off by default. `mise run check:windows` compile-checks and lints the
    Windows-only code (`settings`, `mcp`) for `x86_64-pc-windows-msvc` from any
-   host; run it when you touch `cfg(windows)` code. The hk
+   host; run it when you touch `cfg(windows)` code. `mise run web:check`
+   checks the crates the web client shares (`parla_protocol`,
+   `parla_call_crypto`, `domain`, `store`, `settings`, `i18n`, `themes`,
+   `write_confirm`, `components`) for `wasm32-unknown-unknown`; run it when
+   you touch them. Use `web_time::Instant` instead of `std::time::Instant`,
+   and keep OS code behind the `settings/fs` and `components/native` default
+   features. The hk
    pre-commit and pre-push hooks enforce this.
    Tools are pinned to exact versions in `mise.toml`, and Renovate proposes
    their bumps. Before a push, a check compares your commits and diff with a
@@ -60,11 +66,12 @@ those jobs; `ci-ok` is the one required check. The Rust jobs are matrices
 | `test` | `ubuntu-latest` | `mise run clippy`, then the whole suite (`mise run test -- --profile ci`) |
 | `test` | `macos-latest` | `mise run clippy`, then only the crates with macOS-only code (`--profile ci-macos`, whose `default-filter` in `.config/nextest.toml` lists them) |
 | `test` | `windows-latest` | `mise run clippy`, then only the crates with code gated on Windows or Unix (`--profile ci-windows`, listed the same way) |
+| `web-check` | `ubuntu-latest` | `mise run web:check`: `cargo check` of the shared crates for `wasm32-unknown-unknown` |
 | `ui` | `macos-latest`, `ubuntu-latest`, `windows-latest` | `mise run test:visual` and `mise run test:e2e` |
 | `deps` (`rust` leg) | `ubuntu-latest` | `cargo deny check` (`mise run deny:rust`), when a `Cargo.toml`, `Cargo.lock` or `deny.toml` changes |
 | `deps` (`site` leg) | `ubuntu-latest` | `mise run deny:site`: `bun audit --audit-level=high` and every npm license (prod and dev) against `deny.toml`'s allowlist, when `site/bun.lock`, `site/package.json`, `site/license-exceptions.json`, `scripts/site-licenses.ts` or `deny.toml` changes |
 
-Jobs show as `test-<os>`, `ui-<os>` and `deps-<leg>`; a push to `main` or a
+Jobs show as `test-<os>`, `ui-<os>`, `deps-<leg>` and `web-check`; a push to `main` or a
 manual dispatch runs every leg. `mise run deny` runs both `deps` legs locally.
 A site package whose license is outside the allowlist goes in
 `site/license-exceptions.json` with its exact license string and a reason
