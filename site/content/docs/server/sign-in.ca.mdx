@@ -58,11 +58,24 @@ obre al navegador amb un enllaç d'un sol ús.
 
 ## Sessions i testimonis
 
-| Clau                             | Per defecte | Significat                                                                                  |
-| -------------------------------- | ----------- | ------------------------------------------------------------------------------------------- |
-| `auth.access_token_ttl_seconds`  | `3600`      | Durada d'un testimoni d'accés.                                                              |
-| `auth.refresh_token_ttl_seconds` | `7776000`   | Durada d'un testimoni de renovació (noranta dies). Cada ús el fa rotar.                     |
-| `auth.anon_sessions_per_address` | `50`        | Sessions de la pàgina d'inici de sessió que pot tenir una adreça abans d'iniciar la sessió. |
+| Clau                                 | Per defecte | Significat                                                                                                                                                               |
+| ------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth.access_token_ttl_seconds`      | `3600`      | Durada d'un testimoni d'accés.                                                                                                                                           |
+| `auth.refresh_token_ttl_seconds`     | `7776000`   | Durada d'un testimoni de renovació (noranta dies). Cada ús el fa rotar.                                                                                                  |
+| `auth.web_refresh_token_ttl_seconds` | `7776000`   | Durada del testimoni de renovació d'un client de navegador (noranta dies). Cada ús el renova.                                                                            |
+| `auth.web_redirect_uris`             | `[]`        | Adreces de redirecció `https` addicionals que pot fer servir el client de navegador, comparades exactament. El `/app/callback/` propi del servidor no necessita entrada. |
+| `auth.anon_sessions_per_address`     | `50`        | Sessions de la pàgina d'inici de sessió que pot tenir una adreça abans d'iniciar la sessió.                                                                              |
+
+El client de navegador inicia la sessió com el seu propi client públic
+(`parla-web`), amb les mateixes pàgines d'inici de sessió, PKCE i codis d'un
+sol ús. La seva adreça de redirecció ha de ser `https` i coincidir exactament
+amb el `<public_url>/app/callback/` propi del servidor (quan serveix el client)
+o amb una entrada d'`auth.web_redirect_uris`. Només un servidor de
+desenvolupament (amb testimonis de desenvolupament) accepta també adreces
+`http` de bucle local. Un navegador rep només l'àmbit `chat` i els seus
+testimonis de renovació estan separats dels de l'escriptori. El seu sòcol
+d'esdeveniments inicia la sessió amb una primera trama en lloc d'una capçalera,
+i el servidor compta per adreça els handshakes sense capçalera que fallen.
 
 Una aplicació d'escriptori renova el testimoni d'accés amb el testimoni de
 renovació. Restablir una contrasenya o un segon factor, desactivar un compte i

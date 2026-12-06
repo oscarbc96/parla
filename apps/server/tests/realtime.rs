@@ -439,7 +439,8 @@ async fn typing_reaches_others_not_the_sender() {
 async fn socket_auth_on_upgrade() {
     let srv = TestServer::start().await;
     let a = srv.client("alice").await;
-    assert!(a.without_token().try_events(None, None).await.is_err());
+    // Without a header the socket opens and waits for the first frame
+    // (tests/web_client.rs covers that path).
     assert!(srv.stranger().try_events(None, None).await.is_err());
     let mut other = a.clone();
     other.ws = "w_nope".into();

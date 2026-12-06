@@ -11,7 +11,11 @@ description = "Parla chat server core"
 # (or `PARLA_GUEST_PAGE_DIST`), built by `mise run server:guest-page`.
 # Without it the server builds without the wasm toolchain and has no guest
 # links.
-guest-page = []
+guest-page = ["web-client"]
+# Embeds the browser client (web client design 5.5) from `apps/web/dist` (or
+# `PARLA_WEB_DIST`); a placeholder page while that is not built. `guest-page`
+# implies it for one release (the release build still names `guest-page`).
+web-client = []
 
 [lib]
 name = "parla_server"

@@ -39,6 +39,8 @@ are rejected with their line number; secrets can be read from files
 | `auth.password_login` | `PARLA_SERVER_AUTH_PASSWORD_LOGIN` | `true` | Offer sign-in with handle or email and a password. |
 | `auth.access_token_ttl_seconds` | `PARLA_SERVER_AUTH_ACCESS_TOKEN_TTL_SECONDS` | `3600` | Lifetime of an access token. |
 | `auth.refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_REFRESH_TOKEN_TTL_SECONDS` | `7776000` | Lifetime of a refresh token (ninety days). Each use rotates it. |
+| `auth.web_refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_WEB_REFRESH_TOKEN_TTL_SECONDS` | `7776000` | Lifetime of a browser client's refresh token (ninety days). Each use rotates it. |
+| `auth.web_redirect_uris` | `PARLA_SERVER_AUTH_WEB_REDIRECT_URIS` | `[]` | Extra https redirect addresses the browser client may use, matched exactly. |
 | `auth.anon_sessions_per_address` | `PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS` | `50` | Anonymous sign-in page sessions one client address may hold; its oldest are dropped first. 0 removes the per-address cap (the global cap stays). |
 | `files.quota_bytes` | `PARLA_SERVER_FILE_QUOTA_BYTES` | none | Bytes of files one workspace may hold. Default: no quota. |
 | `files.upload_ttl_seconds` | `PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS` | `900` | Lifetime of an upload link. |
@@ -165,6 +167,12 @@ duration and the request id, never the query string, tokens, names or content.
 
 The server answers under the prefix of `PARLA_SERVER_PUBLIC_URL` and also at
 the root, so it works behind a proxy that keeps or strips the prefix.
+
+## Browser client
+
+The `web-client` feature embeds the browser client (`apps/web/dist`; without a built
+`index.html` it embeds nothing and the build warns) and serves it at `<public_url>/app/`. See
+[docs/operations.md](docs/operations.md#browser-client).
 
 ## Call guest page
 

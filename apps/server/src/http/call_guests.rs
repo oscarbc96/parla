@@ -63,7 +63,7 @@ fn require_guests(st: &AppState) -> ApiResult<()> {
         .ok_or_else(ApiError::unsupported)
 }
 
-fn limited(detail: serde_json::Value) -> ApiError {
+pub(super) fn limited(detail: serde_json::Value) -> ApiError {
     ApiError::new(
         ErrorCode::RateLimited,
         "Too many requests; wait and try again.",
@@ -71,7 +71,13 @@ fn limited(detail: serde_json::Value) -> ApiError {
     .with_detail(detail)
 }
 
-fn take(st: &AppState, kind: &str, subject: &str, burst: u32, per_s: f64) -> ApiResult<()> {
+pub(super) fn take(
+    st: &AppState,
+    kind: &str,
+    subject: &str,
+    burst: u32,
+    per_s: f64,
+) -> ApiResult<()> {
     let key = st.limiter.key(kind, Class::Write, subject);
     st.limiter
         .take(

@@ -463,6 +463,31 @@ each other's video drawn and decode each other's audio, a denied guest is
 told so, and leaving and the call's end show their messages.
 `SMOKE_VERBOSE=1` prints every console line of the pages and their workers.
 
+## Browser client
+
+With the cargo feature `web-client` the server embeds the browser client from
+`apps/web/dist` (or `PARLA_WEB_DIST`) and serves it at `<public_url>/app/`, with its hashed files under
+`/app/assets/`. Discovery then announces `web_url` and `web.version`. A server
+built without the feature, or with it but without a built `index.html` (the
+build warns, and a bad asset name or type fails it), serves no client: `/app/`
+answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+
+The page is served with a strict policy: scripts, styles and WebAssembly from
+the server only (`script-src 'self' 'wasm-unsafe-eval'`), connections to the
+server and its event socket only, no framing, `Cross-Origin-Opener-Policy:
+same-origin`, no referrer.
+
+The browser signs in as the public client `parla-web` (PKCE, single-use codes).
+Its redirect address is `https` and either the server's own
+`<public_url>/app/callback/` or an exact entry of `auth.web_redirect_uris`;
+`http` loopback callbacks are accepted only on a development server (one with
+`auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`;
+its refresh tokens last `auth.web_refresh_token_ttl_seconds` and are separate
+from the desktop's. Its event socket sends `{ "type": "auth", "token": ... }` as
+the first frame within 10 seconds (capability `events_auth_frame`); failed or
+timed-out handshakes without an `Authorization` header are rate limited per
+address (a successful sign-in costs nothing).
+
 ## Process parts and outbound work
 
 A process can leave parts out (`Part::Jobs`, `Part::Delivery`, ...). With

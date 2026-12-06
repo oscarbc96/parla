@@ -1,0 +1,246 @@
+//! The browser client the server serves: `<public_url>/app/` is the page,
+//! `<public_url>/app/callback/` the same page (the OAuth redirect lands there
+//! and the client finishes the sign-in), and `<public_url>/app/assets/<name>`
+//! its content-hashed files (web client design 5.5).
+//!
+//! The bundle is embedded with the cargo feature `web-client` (from
+//! `apps/web/dist`, or `PARLA_WEB_DIST`; a build without a real
+//! `index.html` embeds nothing, and the build warns); an embedder or a test
+//! may hand its own to [`crate::Config::web_client`]. Without one the server
+//! serves no client: no `web_url`, no `web` in discovery, and these addresses
+//! answer `404`.
+//!
+//! The page loads only its own scripts, styles and WebAssembly and talks only
+//! to this server (the API and its event socket): the policy names nothing
+//! else, there is no inline script, and nothing may frame it.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::State;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::get;
+use bytes::Bytes;
+
+use crate::http::extract::{OrgOnly, P};
+use crate::state::AppState;
+use crate::web_client_names::{content_type, plain_name};
+
+struct Asset {
+    body: Bytes,
+    content_type: &'static str,
+    etag: HeaderValue,
+}
+
+/// A built client: `index.html`, `assets/<name>` and optionally
+/// `version.txt` (reported in discovery, never served).
+pub struct WebClient {
+    index: Bytes,
+    assets: HashMap<String, Asset>,
+    version: Option<String>,
+}
+
+impl std::fmt::Debug for WebClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebClient")
+            .field("assets", &self.assets.len())
+            .field("version", &self.version)
+            .finish()
+    }
+}
+
+impl WebClient {
+    /// A client from its files, named as in `apps/web/dist`.
+    pub fn from_files(
+        files: impl IntoIterator<Item = (String, impl Into<Bytes>)>,
+    ) -> Result<Self, String> {
+        let (mut index, mut version, mut assets) = (None, None, HashMap::new());
+        for (name, body) in files {
+            let body = body.into();
+            if name == "index.html" {
+                index = Some(body);
+            } else if name == "version.txt" {
+                let v = String::from_utf8_lossy(&body).trim().to_owned();
+                version = (!v.is_empty() && v.len() <= 64).then_some(v);
+            } else if let Some(n) = name.strip_prefix("assets/").filter(|n| plain_name(n)) {
+                let content_type =
+                    content_type(n).ok_or_else(|| format!("{name}: unknown file type"))?;
+                let hash = crate::auth::tokens::hex(&<sha2::Sha256 as sha2::Digest>::digest(&body));
+                let etag =
+                    HeaderValue::from_str(&format!("\"{}\"", &hash[..32])).expect("hex is ascii");
+                assets.insert(
+                    n.to_owned(),
+                    Asset {
+                        body,
+                        content_type,
+                        etag,
+                    },
+                );
+            } else {
+                return Err(format!("{name}: not a file of the web client"));
+            }
+        }
+        Ok(Self {
+            index: index.ok_or("index.html is missing")?,
+            assets,
+            version,
+        })
+    }
+
+    /// The bundle built into this binary (feature `web-client`).
+    #[cfg(feature = "web-client")]
+    pub fn embedded() -> Option<Arc<Self>> {
+        static CLIENT: std::sync::OnceLock<Arc<WebClient>> = std::sync::OnceLock::new();
+        mod files {
+            include!(concat!(env!("OUT_DIR"), "/web_client_files.rs"));
+        }
+        if files::FILES.is_empty() {
+            return None;
+        }
+        Some(
+            CLIENT
+                .get_or_init(|| {
+                    let files = files::FILES
+                        .iter()
+                        .map(|(n, b)| ((*n).to_owned(), Bytes::from_static(b)));
+                    Arc::new(WebClient::from_files(files).expect("the embedded client is valid"))
+                })
+                .clone(),
+        )
+    }
+
+    /// Without the feature there is no client.
+    #[cfg(not(feature = "web-client"))]
+    pub fn embedded() -> Option<Arc<Self>> {
+        None
+    }
+
+    /// The bundle's version, when it states one.
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+}
+
+/// The client, when this server serves one.
+pub fn available(st: &AppState) -> Option<&Arc<WebClient>> {
+    st.config.web_client.as_ref()
+}
+
+/// The policy of the page and of its scripts: scripts and styles from this
+/// site only, WebAssembly allowed, connections to this site and its event
+/// socket (`'self'` does not cover `ws:` everywhere), nothing that frames or
+/// submits.
+fn csp(st: &AppState, org: &str) -> String {
+    let public = st.public_url(org);
+    let origin = crate::features::origin_of(&public).unwrap_or_default();
+    let ws = origin
+        .replacen("https://", "wss://", 1)
+        .replacen("http://", "ws://", 1);
+    format!(
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
+         style-src 'self'; img-src 'self' blob: data:; font-src 'self'; media-src 'self' blob:; \
+         manifest-src 'self'; connect-src 'self' {ws}; frame-ancestors 'none'; \
+         form-action 'none'; base-uri 'none'"
+    )
+}
+
+fn common(h: &mut HeaderMap, csp: &str) {
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(csp)
+            .unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'")),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+    // Never the account pages' value: what the page opens gets a browsing
+    // context group of its own.
+    h.insert(
+        "cross-origin-opener-policy",
+        HeaderValue::from_static("same-origin"),
+    );
+}
+
+fn not_found(csp: &str) -> Response {
+    let mut r = StatusCode::NOT_FOUND.into_response();
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    common(h, csp);
+    r
+}
+
+/// `GET /app/` and `GET /app/callback/`: the page. The callback is the same
+/// document; the client reads the query and finishes the sign-in.
+async fn page(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Response {
+    let Some(c) = available(&st) else {
+        return not_found(&csp(&st, &org.org_id));
+    };
+    let mut r = (StatusCode::OK, c.index.clone()).into_response();
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    common(h, &csp(&st, &org.org_id));
+    r
+}
+
+/// `GET /app`: the page has a trailing slash.
+async fn slash(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Response {
+    let mut r = Redirect::permanent("app/").into_response();
+    common(r.headers_mut(), &csp(&st, &org.org_id));
+    r
+}
+
+/// `GET /app/assets/{file}`: names carry a content hash, so they never change.
+async fn hashed(
+    State(st): State<Arc<AppState>>,
+    OrgOnly(org): OrgOnly,
+    P(file): P<String>,
+    req: HeaderMap,
+) -> Response {
+    let Some(a) = available(&st).and_then(|c| c.assets.get(&file)) else {
+        return not_found(&csp(&st, &org.org_id));
+    };
+    let fresh = req
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == a.etag.as_bytes());
+    let mut r = if fresh {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        (StatusCode::OK, a.body.clone()).into_response()
+    };
+    let h = r.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(a.content_type),
+    );
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    h.insert(header::ETAG, a.etag.clone());
+    common(h, &csp(&st, &org.org_id));
+    r
+}
+
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/app", get(slash))
+        .route("/app/", get(page))
+        .route("/app/callback/", get(page))
+        .route("/app/assets/{file}", get(hashed))
+}

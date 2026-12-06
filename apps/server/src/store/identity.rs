@@ -831,18 +831,20 @@ impl SqliteStorage {
     /// Exchanges a refresh token for a new pair, marking the old one used.
     /// Rotates a refresh token. With `lifetime_us` (the organisation's session
     /// lifetime) the session ends that long after the device signed in, however
-    /// often it refreshes.
+    /// often it refreshes. `web` is whether the browser client asks: a web
+    /// device's tokens are the browser client's and nobody else's.
     pub fn rotate_refresh(
         &self,
         old_hash: &str,
         new: &NewTokens<'_>,
         lifetime_us: Option<u64>,
+        web: bool,
     ) -> Result<Rotated> {
         self.write(|t| {
             let row = t
                 .conn
                 .query_row(
-                    "SELECT k.device, k.scope, k.expires, k.used, k.kind, d.user, d.revoked
+                    "SELECT k.device, k.scope, k.expires, k.used, k.kind, d.user, d.revoked, d.kind
                      FROM tokens k JOIN devices d ON d.id = k.device WHERE k.hash = ?1",
                     [old_hash],
                     |r| {
@@ -854,14 +856,16 @@ impl SqliteStorage {
                             r.get::<_, String>(4)?,
                             r.get::<_, String>(5)?,
                             r.get::<_, i64>(6)? != 0,
+                            r.get::<_, String>(7)?,
                         ))
                     },
                 )
                 .optional()?;
-            let Some((device, scope, expires, used, kind, user, revoked)) = row else {
+            let Some((device, scope, expires, used, kind, user, revoked, device_kind)) = row
+            else {
                 return Ok(Rotated::Invalid);
             };
-            if kind != "refresh" || revoked {
+            if kind != "refresh" || revoked || (device_kind == "web") != web {
                 return Ok(Rotated::Invalid);
             }
             if used {

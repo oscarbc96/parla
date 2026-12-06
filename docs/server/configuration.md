@@ -45,6 +45,8 @@ first: environment variable, file value, built-in default.
 | `auth.password_login` | `PARLA_SERVER_AUTH_PASSWORD_LOGIN` | true/false | `true` |
 | `auth.access_token_ttl_seconds` | `PARLA_SERVER_AUTH_ACCESS_TOKEN_TTL_SECONDS` | integer | `3600` |
 | `auth.refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_REFRESH_TOKEN_TTL_SECONDS` | integer | `7776000` |
+| `auth.web_refresh_token_ttl_seconds` | `PARLA_SERVER_AUTH_WEB_REFRESH_TOKEN_TTL_SECONDS` | integer | `7776000` |
+| `auth.web_redirect_uris` | `PARLA_SERVER_AUTH_WEB_REDIRECT_URIS` | list | `[]` |
 | `auth.anon_sessions_per_address` | `PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS` | integer | `50` |
 
 ### `[files]`
@@ -215,6 +217,8 @@ Descriptions:
 - `auth.password_login` (`PARLA_SERVER_AUTH_PASSWORD_LOGIN`): Offer sign-in with handle or email and a password.
 - `auth.access_token_ttl_seconds` (`PARLA_SERVER_AUTH_ACCESS_TOKEN_TTL_SECONDS`): Lifetime of an access token.
 - `auth.refresh_token_ttl_seconds` (`PARLA_SERVER_AUTH_REFRESH_TOKEN_TTL_SECONDS`): Lifetime of a refresh token (ninety days). Each use rotates it.
+- `auth.web_refresh_token_ttl_seconds` (`PARLA_SERVER_AUTH_WEB_REFRESH_TOKEN_TTL_SECONDS`): Lifetime of a browser client's refresh token (ninety days). Each use rotates it.
+- `auth.web_redirect_uris` (`PARLA_SERVER_AUTH_WEB_REDIRECT_URIS`): Extra https redirect addresses the browser client may use, matched exactly. The server's own /app/callback/ needs no entry.
 - `auth.anon_sessions_per_address` (`PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS`): Anonymous sign-in page sessions one client address may hold; its oldest are dropped first. 0 removes the per-address cap (the global cap stays).
 - `files.quota_bytes` (`PARLA_SERVER_FILE_QUOTA_BYTES`): Bytes of files one workspace may hold. Default: no quota.
 - `files.upload_ttl_seconds` (`PARLA_SERVER_FILES_UPLOAD_TTL_SECONDS`): Lifetime of an upload link.

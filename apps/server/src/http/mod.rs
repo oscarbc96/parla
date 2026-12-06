@@ -117,6 +117,7 @@ fn api_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .merge(call_guests::routes())
         .merge(crate::guest_page::routes())
+        .merge(crate::web_client::routes())
         .route("/.well-known/parla", get(discovery::discovery))
         .route("/v1/session", get(discovery::session))
         .route("/v1/workspaces/{w}/bootstrap", get(discovery::bootstrap))

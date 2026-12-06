@@ -41,6 +41,33 @@ fn discovery_example() {
 }
 
 #[test]
+fn discovery_web_fields_are_additive() {
+    let d: Discovery = rt(json!({
+      "protocol": { "versions": [1], "preferred": 1 },
+      "server": { "name": "s", "version": "1" },
+      "organisation": { "id": "o", "name": "n" },
+      "api_url": "https://x/api", "events_url": "wss://x/api",
+      "web_url": "https://x/app/",
+      "auth": { "issuer": "https://x", "client_id": "parla-desktop", "web_client_id": "parla-web" },
+      "web": { "version": "0.1.0" },
+      "capabilities": ["events_auth_frame"]
+    }));
+    assert_eq!(d.auth.web_client_id.as_deref(), Some("parla-web"));
+    assert_eq!(d.web.as_ref().unwrap().version.as_deref(), Some("0.1.0"));
+    assert!(d.has_capability(caps::EVENTS_AUTH_FRAME));
+    let old: Discovery = rt(json!({
+      "protocol": { "versions": [1], "preferred": 1 },
+      "server": { "name": "s", "version": "1" },
+      "organisation": { "id": "o", "name": "n" },
+      "api_url": "https://x/api", "events_url": "wss://x/api",
+      "auth": { "issuer": "https://x", "client_id": "c" }
+    }));
+    assert!(old.web.is_none() && old.auth.web_client_id.is_none());
+    let out = serde_json::to_value(&old).unwrap();
+    assert!(out.get("web").is_none() && out["auth"].get("web_client_id").is_none());
+}
+
+#[test]
 fn discovery_minimal_and_extensions() {
     let d: Discovery = rt(json!({
       "protocol": { "versions": [1, 2], "preferred": 2 },

@@ -40,12 +40,37 @@ RFC 7636 amb `S256`, redirecció de bucle local RFC 8252, pràctica segons RFC 9
 El servidor HA D'ACCEPTAR qualsevol port de bucle local per al client registrat
 (RFC 8252 [§7.3](/parla/ca/docs/protocol/workspace/)) i HA DE REBUTJAR les URI de redirecció que no siguin de bucle local per a aquest client.
 
+### 5.1.1 Client de navegador (`parla-web`) [#browser-client]
+
+Un navegador inicia la sessió amb el mateix flux que un client natiu, com a
+client públic `auth.web_client_id` (per defecte `parla-web`): codi
+d'autorització amb PKCE `S256`, `state` i `iss` a la redirecció, codis d'un sol
+ús i vàlids 60 segons. Es diferencia en quatre punts.
+
+- **Redireccions.** La URI de redirecció és `https` i coincideix exactament
+  amb una d'aquestes: el `{public_url}/app/callback/` propi del servidor (quan
+  serveix el client) o una entrada de la llista `auth.web_redirect_uris` de
+  l'operador. Sense port variable, sense comodins, sense fragment. Només en
+  desenvolupament (`dev_tokens: true`) el callback propi pot ser `http` i
+  s'accepta `http://127.0.0.1:{port}/app/callback/` amb qualsevol port.
+- **Dispositiu.** El `device_kind` de la petició de testimoni és `web` digui el
+  que digui el client, i l'àmbit per defecte és `chat`. Una concessió web mai
+  porta més que `chat`.
+- **Renovació.** Un testimoni de renovació web només val per al client web i un
+  de natiu només per al natiu, amb rotació com a [§5.2](/parla/ca/docs/protocol/authentication/#tokens). La seva durada és
+  `auth.web_refresh_token_ttl_seconds` de l'operador (per defecte, la de
+  renovació nativa); la durada de sessió de l'organització encara l'acota.
+- **Sòcol d'esdeveniments.** El navegador no pot posar `Authorization` en un
+  WebSocket, així que s'autentica amb una primera trama ([§10.1](/parla/ca/docs/protocol/realtime/#connection)).
+
 ## 5.2 Testimonis [#tokens]
 
 - Els testimonis són opacs per al client. Els servidors són lliures de fer servir
   cadenes aleatòries o testimonis signats.
 - El testimoni d'accés s'envia com a `Authorization: Bearer ...` a cada petició
-  HTTP i a la petició d'actualització del WebSocket. Mai no es posa en una URL.
+  HTTP i a la petició d'actualització del WebSocket, o, on el client no pot
+  posar capçaleres (un navegador), a la primera trama del sòcol d'esdeveniments
+  ([§10.1](/parla/ca/docs/protocol/realtime/#connection)). Mai no es posa en una URL.
 - Renovació: `grant_type=refresh_token`. Els testimonis de renovació roten a
   cada ús; la reutilització d'un d'antic revoca el dispositiu (RFC 9700).
 - El `revocation_endpoint` de l'emissor (RFC 7009) tanca la sessió del dispositiu.

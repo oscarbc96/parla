@@ -56,6 +56,9 @@ pub const TABLE: &[(&str, &str, &str)] = &[
     // The call guest join page and its assets (spec 8.6.7): no account; the
     // page holds nothing until a guest enters with the link's code.
     ("call/{code}", "public", "-"),
+    ("app", "public", "-"),
+    ("app/callback", "public", "-"),
+    ("app/assets/{file}", "public", "-"),
     ("call/assets/{file}", "public", "-"),
     ("mic_encoder_worklet.js", "public", "-"),
     ("mic_encoder_bg.wasm", "public", "-"),

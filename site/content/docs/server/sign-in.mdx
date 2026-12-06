@@ -50,11 +50,23 @@ passkey page, which a client opens in the browser with a one-time link.
 
 ## Sessions and tokens
 
-| Key                              | Default   | Meaning                                                         |
-| -------------------------------- | --------- | --------------------------------------------------------------- |
-| `auth.access_token_ttl_seconds`  | `3600`    | Lifetime of an access token.                                    |
-| `auth.refresh_token_ttl_seconds` | `7776000` | Lifetime of a refresh token (ninety days). Each use rotates it. |
-| `auth.anon_sessions_per_address` | `50`      | Sign-in page sessions one address may hold before signing in.   |
+| Key                                  | Default   | Meaning                                                                                                                         |
+| ------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `auth.access_token_ttl_seconds`      | `3600`    | Lifetime of an access token.                                                                                                    |
+| `auth.refresh_token_ttl_seconds`     | `7776000` | Lifetime of a refresh token (ninety days). Each use rotates it.                                                                 |
+| `auth.web_refresh_token_ttl_seconds` | `7776000` | Lifetime of a browser client's refresh token (ninety days). Each use rotates it.                                                |
+| `auth.web_redirect_uris`             | `[]`      | Extra `https` redirect addresses the browser client may use, matched exactly. The server's own `/app/callback/` needs no entry. |
+| `auth.anon_sessions_per_address`     | `50`      | Sign-in page sessions one address may hold before signing in.                                                                   |
+
+The browser client signs in as its own public client (`parla-web`), with the
+same sign-in pages, PKCE and single-use codes. Its redirect address must be
+`https` and match exactly the server's own `<public_url>/app/callback/` (when the
+server serves the client) or an entry of `auth.web_redirect_uris`. Only a
+development server (one with development tokens) also accepts `http`
+loopback addresses. A browser gets the `chat` scope only, and its refresh
+tokens are separate from the desktop's. Its event socket signs in with a first
+frame instead of a header, and a server counts failed handshakes without a header per
+address.
 
 A desktop app renews its access token with the refresh token. Resetting a
 password or second factor, deactivating an account and removing someone from

@@ -215,6 +215,28 @@ impl RateLimiter {
         })
     }
 
+    /// Whether the bucket `key` would pass a request at `now`, without
+    /// taking from it (a bucket not made yet passes).
+    pub fn peek(&self, key: u64, class: Class, now: u64) -> Result<(), Limited> {
+        let mut map = lock(&self.map);
+        let Some(b) = map.get_mut(&key) else {
+            return Ok(());
+        };
+        b.refill(now);
+        if b.tokens >= 1.0 {
+            return Ok(());
+        }
+        let retry_after_s = if b.per_s <= 0.0 {
+            3600
+        } else {
+            (((1.0 - b.tokens) / b.per_s).ceil() as u64).max(1)
+        };
+        Err(Limited {
+            class,
+            retry_after_s,
+        })
+    }
+
     /// Checks a request: its credential's bucket (when it has one) and its
     /// address's bucket. A webhook post is limited per webhook instead.
     pub fn check(

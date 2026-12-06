@@ -127,6 +127,20 @@ pub const KEYS: &[Key] = &[
         "Lifetime of a refresh token (ninety days). Each use rotates it."
     ),
     key!(
+        "auth.web_refresh_token_ttl_seconds",
+        "PARLA_SERVER_AUTH_WEB_REFRESH_TOKEN_TTL_SECONDS",
+        Uint,
+        "7776000",
+        "Lifetime of a browser client's refresh token (ninety days). Each use rotates it."
+    ),
+    key!(
+        "auth.web_redirect_uris",
+        "PARLA_SERVER_AUTH_WEB_REDIRECT_URIS",
+        List,
+        "[]",
+        "Extra https redirect addresses the browser client may use, matched exactly. The server's own /app/callback/ needs no entry."
+    ),
+    key!(
         "auth.anon_sessions_per_address",
         "PARLA_SERVER_AUTH_ANON_SESSIONS_PER_ADDRESS",
         Uint,
@@ -1135,6 +1149,10 @@ pub fn build(r: &Resolved) -> Result<(SocketAddr, Config), String> {
     if let Some(n) = r.uint("auth.refresh_token_ttl_seconds") {
         c.auth.refresh_ttl_s = n;
     }
+    if let Some(n) = r.uint("auth.web_refresh_token_ttl_seconds") {
+        c.auth.web_refresh_ttl_s = n;
+    }
+    c.auth.web_redirect_uris = r.list("auth.web_redirect_uris");
     if let Some(n) = r.uint("auth.anon_sessions_per_address") {
         c.auth.anon_sessions_per_addr = u32::try_from(n).unwrap_or(u32::MAX);
     }

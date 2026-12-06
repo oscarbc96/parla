@@ -41,8 +41,17 @@ pub struct AuthConfig {
     /// Private-use redirect URIs the client may use, compared exactly (the
     /// loopback form `http://127.0.0.1:{port}/...` is always allowed).
     pub redirect_uris: Vec<String>,
+    /// The public client of browsers (`parla-web`).
+    pub web_client_id: String,
+    /// Extra redirect URIs of the browser client: `https` only, compared
+    /// exactly. The page this server serves (`{public_url}/app/callback/`)
+    /// and, in development, the loopback form are always allowed.
+    pub web_redirect_uris: Vec<String>,
     pub access_ttl_s: u64,
     pub refresh_ttl_s: u64,
+    /// Refresh lifetime of a browser session (`chat` scope only). Not
+    /// decided by the owner yet: it follows the desktop's for now.
+    pub web_refresh_ttl_s: u64,
     pub code_ttl_s: u64,
     /// Lifetime of a signed-in browser session.
     pub web_session_ttl_s: u64,
@@ -69,8 +78,11 @@ impl Default for AuthConfig {
         Self {
             client_id: "parla-desktop".into(),
             redirect_uris: vec!["parla://auth/callback".into()],
+            web_client_id: "parla-web".into(),
+            web_redirect_uris: vec![],
             access_ttl_s: 3600,
             refresh_ttl_s: 90 * 24 * 3600,
+            web_refresh_ttl_s: 90 * 24 * 3600,
             code_ttl_s: 60,
             web_session_ttl_s: 8 * 3600,
             anon_session_ttl_s: 1800,

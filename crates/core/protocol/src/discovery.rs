@@ -25,6 +25,9 @@ pub struct Discovery {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permalink: Option<String>,
     pub auth: AuthInfo,
+    /// The browser client the server itself serves at `web_url`, when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebInfo>,
     #[serde(default)]
     pub capabilities: Vec<String>,
     #[serde(default)]
@@ -69,10 +72,22 @@ pub struct OrganisationInfo {
     pub icon_url: Option<String>,
 }
 
+/// The browser client a server serves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WebInfo {
+    /// The bundle's version, when it states one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AuthInfo {
     pub issuer: String,
     pub client_id: String,
+    /// The public client of browsers (`parla-web`); same issuer, PKCE and
+    /// redirect rules, web devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_client_id: Option<String>,
     /// Informational: `password`, `passkey`, `sso`, `token`, others.
     #[serde(default)]
     pub methods: Vec<String>,
