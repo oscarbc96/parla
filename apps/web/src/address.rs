@@ -60,9 +60,13 @@ pub fn normalise_server_address(input: &str) -> Result<String, AddressError> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(AddressError::Credentials);
     }
-    let host = url.host_str().filter(|h| !h.is_empty()).ok_or(AddressError::Invalid)?;
+    let host = url
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or(AddressError::Invalid)?;
     // Re-parse with the final scheme so default ports drop out.
-    let mut origin = Url::parse(&format!("{scheme}://{host}")).map_err(|_| AddressError::Invalid)?;
+    let mut origin =
+        Url::parse(&format!("{scheme}://{host}")).map_err(|_| AddressError::Invalid)?;
     if let Some(port) = url.port_or_known_default() {
         let _ = origin.set_port(Some(port));
     }

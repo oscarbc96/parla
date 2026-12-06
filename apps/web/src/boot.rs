@@ -114,7 +114,10 @@ async fn run() -> Result<(), JsValue> {
             cx.spawn(async move |cx| {
                 use futures::StreamExt as _;
                 while let Some(route) = routes_rx.next().await {
-                    if weak.update(cx, |root, cx| root.set_route(route, cx)).is_err() {
+                    if weak
+                        .update(cx, |root, cx| root.set_route(route, cx))
+                        .is_err()
+                    {
                         break;
                     }
                 }

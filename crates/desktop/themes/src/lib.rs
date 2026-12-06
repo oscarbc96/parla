@@ -77,9 +77,8 @@ pub fn system_appearance(cx: &App) -> WindowAppearance {
 /// window reports once when it opens) is a no-op. Shared by the desktop app and
 /// the browser shell, which each own their settings.
 pub fn follow_appearance(cx: &mut App, appearance: WindowAppearance, settings: &Settings) {
-    let is_dark = |a: WindowAppearance| {
-        matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark)
-    };
+    let is_dark =
+        |a: WindowAppearance| matches!(a, WindowAppearance::Dark | WindowAppearance::VibrantDark);
     if is_dark(system_appearance(cx)) == is_dark(appearance) {
         return;
     }
