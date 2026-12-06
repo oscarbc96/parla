@@ -170,8 +170,8 @@ the root, so it works behind a proxy that keeps or strips the prefix.
 
 ## Browser client
 
-The `web-client` feature embeds the browser client (`apps/web/dist`, or a
-placeholder until it is built) and serves it at `<public_url>/app/`. See
+The `web-client` feature embeds the browser client (`apps/web/dist`; without a built
+`index.html` it embeds nothing and the build warns) and serves it at `<public_url>/app/`. See
 [docs/operations.md](docs/operations.md#browser-client).
 
 ## Call guest page

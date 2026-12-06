@@ -65,7 +65,7 @@ server serves the client) or an entry of `auth.web_redirect_uris`. Only a
 development server (one with development tokens) also accepts `http`
 loopback addresses. A browser gets the `chat` scope only, and its refresh
 tokens are separate from the desktop's. Its event socket signs in with a first
-frame instead of a header, and a server counts handshakes without a header per
+frame instead of a header, and a server counts failed handshakes without a header per
 address.
 
 A desktop app renews its access token with the refresh token. Resetting a

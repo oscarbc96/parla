@@ -4,10 +4,11 @@
 //! its content-hashed files (web client design 5.5).
 //!
 //! The bundle is embedded with the cargo feature `web-client` (from
-//! `apps/web/dist`, or `PARLA_WEB_DIST`; a placeholder page when that is not
-//! built yet); an embedder or a test may hand its own to
-//! [`crate::Config::web_client`]. Without one the server serves no client:
-//! no `web_url`, and these addresses answer `404`.
+//! `apps/web/dist`, or `PARLA_WEB_DIST`; a build without a real
+//! `index.html` embeds nothing, and the build warns); an embedder or a test
+//! may hand its own to [`crate::Config::web_client`]. Without one the server
+//! serves no client: no `web_url`, no `web` in discovery, and these addresses
+//! answer `404`.
 //!
 //! The page loads only its own scripts, styles and WebAssembly and talks only
 //! to this server (the API and its event socket): the policy names nothing
@@ -25,6 +26,7 @@ use bytes::Bytes;
 
 use crate::http::extract::{OrgOnly, P};
 use crate::state::AppState;
+use crate::web_client_names::{content_type, plain_name};
 
 struct Asset {
     body: Bytes,
@@ -47,27 +49,6 @@ impl std::fmt::Debug for WebClient {
             .field("version", &self.version)
             .finish()
     }
-}
-
-fn content_type(name: &str) -> Option<&'static str> {
-    Some(match name.rsplit_once('.')?.1 {
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "wasm" => "application/wasm",
-        "css" => "text/css; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "woff2" => "font/woff2",
-        "json" | "webmanifest" => "application/json",
-        _ => return None,
-    })
-}
-
-fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 impl WebClient {
@@ -114,6 +95,9 @@ impl WebClient {
         static CLIENT: std::sync::OnceLock<Arc<WebClient>> = std::sync::OnceLock::new();
         mod files {
             include!(concat!(env!("OUT_DIR"), "/web_client_files.rs"));
+        }
+        if files::FILES.is_empty() {
+            return None;
         }
         Some(
             CLIENT
@@ -188,10 +172,11 @@ fn common(h: &mut HeaderMap, csp: &str) {
     );
 }
 
-fn not_found() -> Response {
+fn not_found(csp: &str) -> Response {
     let mut r = StatusCode::NOT_FOUND.into_response();
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let h = r.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    common(h, csp);
     r
 }
 
@@ -199,7 +184,7 @@ fn not_found() -> Response {
 /// document; the client reads the query and finishes the sign-in.
 async fn page(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Response {
     let Some(c) = available(&st) else {
-        return not_found();
+        return not_found(&csp(&st, &org.org_id));
     };
     let mut r = (StatusCode::OK, c.index.clone()).into_response();
     let h = r.headers_mut();
@@ -214,8 +199,10 @@ async fn page(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Respons
 }
 
 /// `GET /app`: the page has a trailing slash.
-async fn slash() -> Response {
-    Redirect::permanent("app/").into_response()
+async fn slash(State(st): State<Arc<AppState>>, OrgOnly(org): OrgOnly) -> Response {
+    let mut r = Redirect::permanent("app/").into_response();
+    common(r.headers_mut(), &csp(&st, &org.org_id));
+    r
 }
 
 /// `GET /app/assets/{file}`: names carry a content hash, so they never change.
@@ -226,7 +213,7 @@ async fn hashed(
     req: HeaderMap,
 ) -> Response {
     let Some(a) = available(&st).and_then(|c| c.assets.get(&file)) else {
-        return not_found();
+        return not_found(&csp(&st, &org.org_id));
     };
     let fresh = req
         .get(header::IF_NONE_MATCH)

@@ -74,7 +74,7 @@ desarrollo (con tokens de desarrollo) acepta además direcciones `http` de
 loopback. Un navegador recibe solo el ámbito `chat` y sus tokens de renovación
 están separados de los del escritorio. Su socket de eventos inicia sesión con
 una primera trama en lugar de una cabecera, y el servidor cuenta por dirección
-los handshakes sin cabecera.
+los handshakes sin cabecera que fallan.
 
 Una aplicación de escritorio renueva su token de acceso con el token de
 renovación. Restablecer una contraseña o un segundo factor, desactivar una

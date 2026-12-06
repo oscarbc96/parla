@@ -36,6 +36,7 @@ pub mod services;
 pub mod state;
 pub mod store;
 pub mod web_client;
+mod web_client_names;
 pub mod webinars;
 pub mod workflows;
 

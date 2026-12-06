@@ -23,7 +23,9 @@ La trama DEBE llegar en 10 segundos, ser de texto, de como mucho 4096 bytes, y
 llevar el mismo token de acceso que llevaría la cabecera. Hasta entonces el
 servidor no envía nada. Una trama ausente, tardía o mal formada cierra el
 socket con `1008`; un token caducado, con `4001`; uno revocado o inaceptable, o
-un usuario ajeno al espacio de trabajo, con `4003`. Tras una trama válida el
+un usuario ajeno al espacio de trabajo, con `4003`; un servidor que ahora mismo
+no puede comprobar el token (un fallo de almacenamiento), con `1013` (volver a
+intentar más tarde), tras lo cual el cliente se reconecta con espera creciente. Tras una trama válida el
 socket se comporta exactamente como uno abierto con la cabecera. Un token en la
 URL nunca se lee. Un servidor PUEDE limitar los handshakes sin cabecera por
 dirección de cliente.

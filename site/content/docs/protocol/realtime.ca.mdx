@@ -23,7 +23,10 @@ La trama HA D'ARRIBAR en 10 segons, ser de text, de com a màxim 4096 bytes, i
 portar el mateix testimoni d'accés que portaria la capçalera. Fins aleshores el
 servidor no envia res. Una trama absent, tardana o mal formada tanca el sòcol
 amb `1008`; un testimoni caducat, amb `4001`; un de revocat o inacceptable, o
-un usuari aliè a l'espai de treball, amb `4003`. Després d'una trama vàlida el
+un usuari aliè a l'espai de treball, amb `4003`; un servidor que ara mateix no
+pot comprovar el testimoni (una fallada d'emmagatzematge), amb `1013` (tornar a
+provar més tard), després de la qual el client es reconnecta amb espera
+creixent. Després d'una trama vàlida el
 sòcol es comporta exactament com un obert amb la capçalera. Un testimoni a la
 URL no es llegeix mai. Un servidor POT limitar els handshakes sense capçalera
 per adreça de client.

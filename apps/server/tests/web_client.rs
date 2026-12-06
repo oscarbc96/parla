@@ -411,6 +411,21 @@ async fn try_raw_socket(
     Ok(tokio_tungstenite::connect_async(req).await?.0)
 }
 
+async fn try_raw_socket_from(
+    srv: &TestServer,
+    ws: &str,
+    forwarded_for: &str,
+) -> Result<Socket, tokio_tungstenite::tungstenite::Error> {
+    let url = format!(
+        "{}/v1/workspaces/{ws}/events",
+        srv.base.replacen("http", "ws", 1)
+    );
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut()
+        .insert("x-forwarded-for", forwarded_for.parse().unwrap());
+    Ok(tokio_tungstenite::connect_async(req).await?.0)
+}
+
 async fn next_text(s: &mut Socket, within: Duration) -> Result<Value, Option<u16>> {
     use futures_util::StreamExt;
     loop {
@@ -535,19 +550,52 @@ async fn a_token_that_is_not_in_the_workspace_is_refused() {
     let _ = alice;
 }
 
+fn behind_a_proxy(c: &mut Config) {
+    c.trusted_proxies = vec![parla_server::config::Cidr::parse("127.0.0.0/8").unwrap()];
+    c.events_auth_wait = Duration::from_millis(20);
+}
+
+/// Opens a socket from `addr`, sends nothing and waits for its close.
+async fn fail_a_handshake(srv: &TestServer, ws: &str, addr: &str) -> bool {
+    let Ok(mut s) = try_raw_socket_from(srv, ws, addr).await else {
+        return false;
+    };
+    assert_eq!(
+        next_text(&mut s, Duration::from_secs(5)).await,
+        Err(Some(1008))
+    );
+    true
+}
+
 #[tokio::test]
-async fn handshakes_without_a_header_are_rate_limited_per_address() {
-    let srv = start_with(|c| c.events_auth_wait = Duration::from_millis(50)).await;
+async fn failed_handshakes_are_limited_per_address_and_successes_are_free() {
+    let srv = start_with(behind_a_proxy).await;
     let alice = srv.client("alice").await;
+    // Many successful sign-ins from one address never use the bucket up.
+    for _ in 0..80 {
+        let mut s = try_raw_socket_from(&srv, &alice.ws, "10.0.0.3")
+            .await
+            .expect("a successful sign-in is never refused");
+        send(&mut s, &json!({ "type": "auth", "token": "tok-alice" })).await;
+        assert_eq!(
+            next_text(&mut s, Duration::from_secs(5)).await.unwrap()["type"],
+            "hello"
+        );
+    }
+    // Failed ones (no frame in time) are charged to their address only.
     let mut refused = false;
-    for _ in 0..60 {
-        if try_raw_socket(&srv, &alice.ws, "").await.is_err() {
+    for _ in 0..120 {
+        if !fail_a_handshake(&srv, &alice.ws, "10.0.0.1").await {
             refused = true;
             break;
         }
     }
     assert!(refused, "no handshake was refused");
-    // The header form is not charged to that bucket.
+    assert!(
+        fail_a_handshake(&srv, &alice.ws, "10.0.0.2").await,
+        "another address is not affected"
+    );
+    // The header form is never charged to that bucket.
     alice.events(None, None).await.hello().await;
 }
 
@@ -673,12 +721,83 @@ async fn a_bundle_must_have_an_index_and_known_files() {
     );
 }
 
+/// The placeholder is not a client: while `apps/web/dist/index.html` is not
+/// built, the feature embeds nothing, and the server advertises nothing.
 #[cfg(feature = "web-client")]
 #[tokio::test]
-async fn the_embedded_bundle_is_there_with_the_feature() {
-    let c = WebClient::embedded().expect("embedded");
-    let srv = start_with(move |cfg| cfg.web_client = Some(c)).await;
-    get(&srv, "/app/").await.expect(200);
+async fn without_a_built_client_the_feature_embeds_and_advertises_nothing() {
+    if std::env::var_os("PARLA_WEB_DIST").is_some()
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../web/dist/index.html")
+            .exists()
+    {
+        return;
+    }
+    assert!(WebClient::embedded().is_none());
+    let srv = start().await;
+    let d = discovery(&srv).await;
+    assert!(d.get("web_url").is_none());
+    assert!(d.get("web").is_none());
+    get(&srv, "/app/").await.expect(404);
+}
+
+#[tokio::test]
+async fn a_code_of_the_web_client_works_once() {
+    let srv = start_with(|c| c.web_client = Some(bundle())).await;
+    give_password(&srv, "alice", GOOD_PASSWORD);
+    let (code, req) = web_code(&srv, "alice", None).await;
+    token(&srv, "parla-web", &code, &req, "web")
+        .await
+        .expect(200);
+    let again = token(&srv, "parla-web", &code, &req, "web").await;
+    assert_eq!(
+        again.status,
+        400,
+        "{}",
+        String::from_utf8_lossy(&again.body)
+    );
+    assert_eq!(again.json()["error"], "invalid_grant");
+}
+
+#[tokio::test]
+async fn a_missing_file_and_the_slash_redirect_carry_the_security_headers() {
+    let srv = start_with(|c| c.web_client = Some(bundle())).await;
+    let http = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    for (path, status) in [("/app", 308), ("/app/assets/nope-0123.js", 404)] {
+        let r = http
+            .get(format!("{}{path}", srv.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), status, "{path}");
+        let h = r.headers();
+        for (name, want) in [
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("cross-origin-opener-policy", "same-origin"),
+            ("cross-origin-resource-policy", "same-origin"),
+        ] {
+            assert_eq!(
+                h.get(name).and_then(|v| v.to_str().ok()),
+                Some(want),
+                "{path} {name}"
+            );
+        }
+        assert!(
+            h.get("content-security-policy")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|c| c.contains("frame-ancestors 'none'")),
+            "{path}"
+        );
+    }
+    // No client at all: the 404 is still hardened.
+    let srv = start().await;
+    let r = http.get(format!("{}/app/", srv.base)).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+    assert!(r.headers().get("content-security-policy").is_some());
 }
 
 #[tokio::test]

@@ -2,12 +2,14 @@
 //! (`apps/server/guest-page/dist`, or `PARLA_GUEST_PAGE_DIST`) for
 //! `guest_page::GuestPage::embedded` to include. With the `web-client`
 //! feature, lists the built browser client (`apps/web/dist`, or
-//! `PARLA_WEB_DIST`; a placeholder page when it is not built) for
-//! `web_client::WebClient::embedded`. Without them, nothing.
+//! `PARLA_WEB_DIST`) for `web_client::WebClient::embedded`; without a real
+//! `index.html` there it lists nothing and warns, and the server serves no
+//! client. Without the features, nothing.
 
 use std::path::{Path, PathBuf};
 
-const PLACEHOLDER: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Parla</title><p>The Parla web client is not built into this server.</p></html>";
+#[path = "src/web_client_names.rs"]
+mod web_client_names;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
@@ -19,8 +21,9 @@ fn main() {
     }
 }
 
-/// Lists `apps/web/dist` (`index.html`, `assets/*`, `version.txt`), or a
-/// placeholder index while the client is not built.
+/// Lists `apps/web/dist` (`index.html`, `assets/*`, `version.txt`), or
+/// nothing while the client is not built. An asset the server would refuse
+/// at startup (`WebClient::from_files`) fails the build instead.
 fn web_client() {
     println!("cargo::rerun-if-env-changed=PARLA_WEB_DIST");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
@@ -28,15 +31,14 @@ fn web_client() {
     let wanted = std::env::var_os("PARLA_WEB_DIST")
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("../web/dist"));
-    // A directory that does not exist yet is watched through its parent.
-    println!(
-        "cargo::rerun-if-changed={}",
-        if wanted.exists() {
-            wanted.display().to_string()
-        } else {
-            manifest.join("..").display().to_string()
-        }
-    );
+    // A directory that does not exist yet is watched through its nearest
+    // existing parent (not all of `apps/`).
+    let watched = wanted
+        .ancestors()
+        .find(|p| p.exists())
+        .unwrap_or(&manifest)
+        .to_path_buf();
+    println!("cargo::rerun-if-changed={}", watched.display());
     let mut files: Vec<(String, PathBuf)> = vec![];
     match wanted.canonicalize() {
         Ok(dist) if dist.join("index.html").is_file() => {
@@ -55,14 +57,21 @@ fn web_client() {
             names.sort_by_key(|e| e.file_name());
             for e in names {
                 let name = e.file_name().to_string_lossy().into_owned();
+                assert!(
+                    web_client_names::plain_name(&name),
+                    "assets/{name}: not a plain file name"
+                );
+                assert!(
+                    web_client_names::content_type(&name).is_some(),
+                    "assets/{name}: unknown file type"
+                );
                 files.push((format!("assets/{name}"), e.path()));
             }
         }
-        _ => {
-            let p = out.join("web_client_placeholder.html");
-            std::fs::write(&p, PLACEHOLDER).expect("write the placeholder");
-            files.push(("index.html".to_owned(), p));
-        }
+        _ => println!(
+            "cargo::warning=the web-client feature found no built client in {} (index.html is missing): this server will not serve one",
+            wanted.display()
+        ),
     }
     let mut list = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
     for (name, path) in &files {

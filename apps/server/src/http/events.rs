@@ -14,12 +14,14 @@ use axum::response::Response;
 use parla_protocol::{ClientFrame, ServerFrame};
 use parla_server_ext::OrgContext;
 use serde::Deserialize;
+use serde_json::json;
 use tokio::time::Instant;
 
 use super::discovery::workspace_role;
 use super::error::ApiResult;
 use super::extract::{Authed, MaybeAuthed, OrgOnly, P, Q};
 use super::pages::ClientAddr;
+use crate::ratelimit::Class;
 use crate::realtime::{Registration, WsKey};
 use crate::state::AppState;
 use crate::store::{Resume, Storage, blocking, sql};
@@ -32,10 +34,12 @@ pub struct EventsParams {
     connection: Option<String>,
 }
 
-/// Event socket handshakes one address may make without a header in ten
-/// minutes (the guest socket's numbers).
-const HANDSHAKE_BURST: u32 = 30;
-const HANDSHAKE_PER_S: f64 = 0.05;
+/// Failed handshakes (no first frame in time, a bad frame, a refused token)
+/// one address may make before it is refused; a signed-in socket costs
+/// nothing. The bucket refills one per ten seconds.
+const HANDSHAKE_BURST: u32 = 60;
+const HANDSHAKE_PER_S: f64 = 0.1;
+const HANDSHAKE_KIND: &str = "events-handshake";
 /// The largest first frame: a token in a small JSON object.
 const MAX_AUTH_FRAME: usize = 4 * 1024;
 
@@ -65,17 +69,18 @@ pub async fn events(
             Ok(upgrade.on_upgrade(move |socket| run(st, org, w, who, q, socket)))
         }
         // A browser cannot set the header: the token comes in the first
-        // frame, never in the URL. Handshakes are limited per address.
+        // frame, never in the URL. An address whose handshakes keep failing
+        // is refused; only failures are charged (see `charge`).
         None => {
-            super::call_guests::take(
-                &st,
-                "events-handshake",
-                &format!("{}\u{0}{addr}", org.org_id),
-                HANDSHAKE_BURST,
-                HANDSHAKE_PER_S,
-            )?;
+            let subject = format!("{}\u{0}{addr}", org.org_id);
+            let key = st.limiter.key(HANDSHAKE_KIND, Class::Write, &subject);
+            st.limiter
+                .peek(key, Class::Write, st.clock.now_us())
+                .map_err(|l| {
+                    super::call_guests::limited(json!({ "retry_after_s": l.retry_after_s }))
+                })?;
             let path = uri.path().to_owned();
-            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket)))
+            Ok(upgrade.on_upgrade(move |socket| framed(st, org, path, w, q, socket, subject)))
         }
     }
 }
@@ -112,10 +117,23 @@ async fn who_of(
     Ok((org, who))
 }
 
+/// Charges one failed handshake to the address's bucket.
+fn charge(st: &AppState, subject: &str) {
+    let _ = super::call_guests::take(
+        st,
+        HANDSHAKE_KIND,
+        subject,
+        HANDSHAKE_BURST,
+        HANDSHAKE_PER_S,
+    );
+}
+
 /// A socket opened without a header: waits for `{ "type": "auth", "token" }`
 /// (closing `1008` when it does not come in time or is not that), signs it in
 /// as a request with the header would be (`4001` for an expired token, `4003`
-/// for any other refusal), then serves it.
+/// for any other refusal, `1013` when the server cannot check the token right
+/// now), then serves it. A failed or timed-out handshake is charged to the
+/// address's bucket; a signed-in socket is not.
 async fn framed(
     st: Arc<AppState>,
     org: OrgContext<dyn Storage>,
@@ -123,6 +141,7 @@ async fn framed(
     w: String,
     q: EventsParams,
     mut socket: WebSocket,
+    subject: String,
 ) {
     let first = tokio::time::timeout(st.config.events_auth_wait, socket.recv()).await;
     let token = match first {
@@ -135,6 +154,7 @@ async fn framed(
         _ => None,
     };
     let Some(token) = token else {
+        charge(&st, &subject);
         let _ = socket.send(close(1008)).await;
         return;
     };
@@ -146,11 +166,15 @@ async fn framed(
     match who {
         Ok((org, who)) => run(st, org, w, who, q, socket).await,
         Err(e) => {
-            let code = if e.body.error.code == parla_protocol::ErrorCode::TokenExpired {
-                4001
-            } else {
-                4003
+            let code = match e.body.error.code {
+                parla_protocol::ErrorCode::TokenExpired => 4001,
+                // Not the token's fault: the client may try again.
+                parla_protocol::ErrorCode::ServerError => 1013,
+                _ => 4003,
             };
+            if code != 1013 {
+                charge(&st, &subject);
+            }
             let _ = socket.send(close(code)).await;
         }
     }

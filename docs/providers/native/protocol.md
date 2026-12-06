@@ -4948,7 +4948,9 @@ The frame MUST arrive within 10 seconds, be text, at most 4096 bytes, and the
 token the same access token as the header would carry. Until then the server
 sends nothing. A missing, late or malformed frame closes the socket with
 `1008`; an expired token with `4001`; a revoked or otherwise unacceptable one,
-or a user outside the workspace, with `4003`. After a valid frame the socket
+or a user outside the workspace, with `4003`; a server that cannot check the
+token right now (a storage failure) with `1013` (try again later), after which
+the client reconnects with backoff. After a valid frame the socket
 behaves exactly as one opened with the header. A token in the URL is never
 read. A server MAY rate-limit handshakes without a header per client address.
 

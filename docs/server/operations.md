@@ -466,11 +466,11 @@ told so, and leaving and the call's end show their messages.
 ## Browser client
 
 With the cargo feature `web-client` the server embeds the browser client from
-`apps/web/dist` (or `PARLA_WEB_DIST`; a placeholder page while that is not
-built) and serves it at `<public_url>/app/`, with its hashed files under
+`apps/web/dist` (or `PARLA_WEB_DIST`) and serves it at `<public_url>/app/`, with its hashed files under
 `/app/assets/`. Discovery then announces `web_url` and `web.version`. A server
-built without the feature serves no client: `/app/` answers `404` and
-discovery has no `web_url`. `guest-page` implies `web-client` for one release.
+built without the feature, or with it but without a built `index.html` (the
+build warns, and a bad asset name or type fails it), serves no client: `/app/`
+answers `404` and discovery has no `web_url`. `guest-page` implies `web-client` for one release.
 
 The page is served with a strict policy: scripts, styles and WebAssembly from
 the server only (`script-src 'self' 'wasm-unsafe-eval'`), connections to the
@@ -484,8 +484,9 @@ Its redirect address is `https` and either the server's own
 `auth.dev_tokens`). A browser gets the `chat` scope and `device_kind` `web`;
 its refresh tokens last `auth.web_refresh_token_ttl_seconds` and are separate
 from the desktop's. Its event socket sends `{ "type": "auth", "token": ... }` as
-the first frame within 10 seconds (capability `events_auth_frame`); handshakes
-without an `Authorization` header are rate limited per address.
+the first frame within 10 seconds (capability `events_auth_frame`); failed or
+timed-out handshakes without an `Authorization` header are rate limited per
+address (a successful sign-in costs nothing).
 
 ## Process parts and outbound work
 
