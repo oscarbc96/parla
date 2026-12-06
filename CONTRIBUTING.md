@@ -244,6 +244,7 @@ environment, and it releases only when a commit touches its own files.
 | `client-plugin-klipy` | `plugins/client/klipy` | `client-plugin-klipy-vX.Y.Z` | `plugins/client/klipy/CHANGELOG.md` | `release-client-plugin-klipy` |
 | `client-plugin-github` | `plugins/client/github` | `client-plugin-github-vX.Y.Z` | `plugins/client/github/CHANGELOG.md` | `release-client-plugin-github` |
 | `server` | `apps/server` | `server-vX.Y.Z` | `apps/server/CHANGELOG.md` | `release-server` |
+| `web` | `apps/web` | `web-vX.Y.Z` | `apps/web/CHANGELOG.md` | `release-web` |
 
 Each environment admits only its own tag pattern. The SDK and the examples
 under `plugins/client/` are not released: a change there releases nothing. A plugin
@@ -326,6 +327,16 @@ change touches `apps/server` and releases it. `release.yml` dispatches
 `release-server.yml` on the `server-v*` tag; it builds Linux x86_64 and arm64
 and publishes with `--draft=false --latest=false`, so the server never becomes
 the "latest" release the desktop updater reads (it ignores `server-v*` tags).
+
+The browser app (`apps/web`) works the same way, with `web-vX.Y.Z` and its version
+in `apps/web/version.txt`. `apps/web/inputs.sha256` stamps what the wasm build
+compiles outside `apps/web`, derived from `cargo metadata` (the workspace crates
+`parla_web` depends on, their locked third-party crates, assets, tokens, the
+build script; `mise run web:stamp`, run by the `web_stamp` hook step), so a change
+to a shared crate releases it. `release.yml` dispatches `release-web.yml` on the
+`web-v*` tag (the `release-web` environment admits only `web-v*`): it builds with
+`mise run web:build`, packs `parla-web-<version>.tar.gz` (`mise run release:web`),
+and publishes it with its SBOM, `SHA256SUMS` and attestations, never as latest.
 
 macOS does not trust a self-signed or ad hoc signature: users approve the first
 open. On macOS 15 or later that means opening Parla once, then System Settings >
